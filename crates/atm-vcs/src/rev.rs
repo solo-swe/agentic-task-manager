@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use atm_common::{Error, Result};
+use atm_common::{Error, ObjectId, Result};
 
 /// A revision to give git: a full object ID (a commit's, a tree's, a blob's), or a name (`HEAD`, `main`, `HEAD~1`,
 /// a short SHA) that doesn't start with `-` and has no control character or space. Every method of this crate that
@@ -12,11 +12,7 @@ use atm_common::{Error, Result};
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Rev(String);
 
-/// Whether `text` is a full object ID: SHA-1's 40 hexadecimal digits, or SHA-256's 64.
-#[must_use]
-pub fn is_object_id(text: &str) -> bool {
-    matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
-}
+pub use atm_common::ids::is_object_id;
 
 impl Rev {
     /// A revision by name or ID.
@@ -43,6 +39,12 @@ impl Rev {
             return Err(Error::Invalid(format!("{id:?}: not a full object ID")));
         }
         Ok(Self(id.to_string()))
+    }
+
+    /// The object git named by `id`.
+    #[must_use]
+    pub fn of(id: &ObjectId) -> Self {
+        Self(id.as_str().to_string())
     }
 
     /// `HEAD`: the commit checked out.

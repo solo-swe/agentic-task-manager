@@ -45,6 +45,8 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /api/v2/workspaces/<w>/projects/<id>/claims`, `worktrees`, `logo` | as `/p/<id>/claims.json`, `worktrees.json`, `logo` | yes |
 | `GET /api/v2/workspaces/<w>/projects/<id>/reviews`, `reviews/<CR>` | as the v1 review routes (§2.9) | no |
 | `POST`, `PATCH`, `PUT` `/api/v2/workspaces/<w>/projects/<id>/reviews/…` | a change to that project's code reviews, from atm's own page (§2.9) | no |
+| `GET /api/v1/customization` | the user's customization: which tabs their pages show (§2.11) | yes, its revision |
+| `PUT /api/v1/customization` | the user's customization replaced, from atm's own page, if still at `If-Match` (§2.11) | yes, its new revision |
 | anything else | `404` | |
 
 The routes without a workspace (`api/projects`, `api/search`, `api/v1/…`, `/p/…`) are the `default` workspace's
@@ -335,6 +337,8 @@ text the page reads, never a file it looks up.
 | `/projects` | the overview's project cards; `/board`, `/progress`, `/agents`, `/timeline` (each project's sprints and releases over time, ATM-818: the window as a project's Timeline has it, the projects left out as the Board's `?hide=`) and `/reviews` (every project's reviews, ATM-575, narrowed to some projects by `?projects=atm,compmd`, ATM-757) its other tabs; `/list` every project's tasks as a list (the sidebar's Tasks item, ATM-751; its page is ATM-752's) |
 | `/projects/<id>` | a project on its Overview (the `project` tab; until ATM-751 its saved tab); `/projects/<id>/<tab>` on a tab (`kanban`, `list`, `graph`, `progress`, `agents`, `project`, `reviews`, and the sidebar's `inbox` and `documents`, ATM-751). The Reviews list's filter and search in the query (ATM-697): `?q=&status=waiting,live&author=&reviewer=&tasks=&branch=` |
 | `/new` | the app's new tab: a chooser of scope and item (docs/sidebar-overhaul-design.md §3, ATM-755) |
+| `/settings`, `/settings/<section>` | the Settings page (ATM-964, docs/settings-page-design.md): its sections down the left, the one named on the right (Look without one): `look`, `documents`, `tabs`, `features`, `general`, `about` |
+| `/help` | the Help page (ATM-964): Help's headings as topics down the left, `?topic=<slug>` the one shown (the first without it) |
 | `/workspaces` | the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): every workspace, `?w=<id>` the one selected (else the one shown), `&add` its Add project… open, `?draft` a new, unsaved workspace. The same page in the app and the browser; its changes are §2.8's |
 | `/projects/<id>/reviews/<CR>` | a review's page (ATM-574; its reference letters, digits, `-` and `.`, at most 64) on its Overview, `…/<CR>/diffs` and `…/<CR>/comments` its other sub-tabs (ATM-697), with `?round=&against=&file=` the view and the file gone to and `?comment=c12` a comment in view (never a `#` anchor: the app's `atm://` links carry none), titled by the project's key, the reference and the title. A click opens it in place; ⌘ or Ctrl, or a middle click, in a new tab (ATM-698). In the browser it is a page of its own, without the dashboard's title bar and view tabs; in the app it is in a tab, under the window's title bar and its tabs (ATM-574) |
 | `/projects/<id>/tasks/<key>` | a task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3; its key or ID letters, digits, `-` and `.`, at most 64, found as `?task=` finds one: an earlier key, an alias or the ID too): the details panel's content at the page's width, in the project's page, Back returning to where it was opened from. The details panel links to it (*Open as a page*) |
@@ -346,9 +350,11 @@ document in the viewer. So are a project's filters and search (ATM-894, `filter-
 (Overview, Board, List, Dependencies, Progress, Agents), one parameter per value: `?sprint=active` the Sprint filter
 (T-323: `active`, `backlog`, a sprint's name, `all`), `release`, `component`, `type`, `status`, `priority`, `stage`,
 `label` and `agent` the others (`?status=in_review&status=blocked`), `q` the search. They are the tab's: each tab its
-own, Back walks them, a link carries them; a step to another page leaves them behind. Settings, Help, What's new and About are the app's own,
-above every tab, in no address (ATM-697); an older address's `?about` or `?help` opens its dialog and leaves the
-address. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
+own, Back walks them, a link carries them; a step to another page leaves them behind. Settings and Help are pages
+(ATM-964): `/settings` (on Look) and `/settings/<section>` (`look`, `documents`, `tabs` (Header and tabs),
+`features`, `general`, `about`; any other section gets `404`), and `/help?topic=<topic>` (a heading of Help, its
+slug; the first without one), under `/w/<workspace>/` too; What's new and Connect your agents are dialogs above every tab, in
+no address (ATM-697). An older address's `?about` or `?help` is no longer read. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
 `dashboard/src/lib/address.ts`): a tab is lowercase letters, nothing deeper than a tab but a review under `reviews`
 and its `diffs` or `comments`, a task under `tasks`, and a document's path under `documents`; any other path gets
 `404`. An old link from before T-429 (`/#project=<id>&view=list&doc=…`) still opens: the page reads the
@@ -393,6 +399,8 @@ old parameters from its hash and moves to the new address.
   - `set_up_workspace_project(workspace, path)`: `atm db init`'s work in that folder (the project named after it),
     then added to the workspace and `default`. It answers `{result, project, damaged, set_up}`; a folder that has a
     project is only added.
+  - `move_workspace_project(workspace, project, before)` (ATM-904): answers `{workspace, projects}`, its projects’ IDs
+    in their order after the move.
   - `remove_workspace_project(workspace, project)`: answers `{removed, damaged}`.
   - `prune_workspace(workspace)`: answers `{removed, damaged}`.
   - `choose_folder()`: the system's folder dialog over the calling window. It answers the folder's path, or `null` when
@@ -407,6 +415,7 @@ old parameters from its hash and moves to the new address.
   | PATCH | `/api/v2/workspaces/<w>` | `{name?, icon?, color?, order?: {before?}}` | `200 {workspace, name?, icon?, color?, order?}` |
   | DELETE | `/api/v2/workspaces/<w>` | `{}` | `200 {workspace, deleted: true}`; never `default` |
   | POST | `/api/v2/workspaces/<w>/projects` | `{workspace, project}` | `201 {result: "added", project, damaged}`, or `200` when it was there |
+  | PATCH | `/api/v2/workspaces/<w>/projects/<p>` | `{before}` (a project ID, or null for last) | `200 {workspace, projects}`, the order after (ATM-904) |
   | DELETE | `/api/v2/workspaces/<w>/projects/<p>` | `{}` | `200 {removed, damaged}` |
 
   - **No path:** a project joins by its ID in a workspace that lists it, never by a path; a folder is the app's alone.
@@ -518,6 +527,52 @@ with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p
   `waiting_on_requester`; a reply changes the listing's `ETag`.
 - The app's commands do the same, one each: `project_inbox` (with `which` and `archived`), `add_inbox_item`,
   `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (with `id` and `reply`) and `inbox_asked` (ATM-814).
+
+### 2.11 The user's customization (ATM-903)
+
+Which tabs the user's pages show, in which order, and which chips task cards show (docs/ui-simplification-design.md
+§5; ATM-905): the user's own, the same in the app and every browser, never a project's. Read and replaced whole:
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/v1/customization` | — | `200`, `{generated_at, customization, kept}`, its revision as the `ETag`: `304` while it is unchanged |
+| `PUT /api/v1/customization` | the customization | `200`, the one kept (`kept` true), its new revision as the `ETag`; `409` when it changed since `If-Match`'s revision; `400` when it isn't one (below); `413` over 64 KB |
+
+```json
+{
+  "project_view": [{"tab": "kanban", "shown": true}, {"tab": "list", "shown": false}, …],
+  "all_projects_view": [{"tab": "projects", "shown": true}, {"tab": "board", "shown": false}, …],
+  "timeline_strip": false,
+  "card_chips": [{"chip": "priority", "shown": true, "look": "text"}, {"chip": "kind", "shown": false, "look": "text"}, …],
+  "pills": "basic"
+}
+```
+
+- **A view** is every tab of its page, in the user's order, each `shown` or not: `project_view` is every project's,
+  `all_projects_view` All Projects'. The project tabs are `kanban`, `list`, `graph`, `project`, `inbox`, `reviews`,
+  `documents`, `timeline`, `progress` and `agents`; All Projects' `projects`, `board`, `list`, `reviews`, `timeline`,
+  `progress` and `agents`. `timeline_strip` shows All Projects' Overview's timeline strip. A project with a view of its
+  own is for later.
+- **`card_chips`** (ATM-905) is every chip a task card can show, in the user's order, each `shown` or not and its
+  `look`, `text` (its name) or `color` (a swatch): `priority`, `kind`, `labels` and `components`. Showing none is
+  allowed. By default, the priority only, as text.
+- **`pills`** (ATM-906) is how the headers' Progress and Activity pills show: `hidden`, `basic` (what they show as
+  plain information, its tooltip saying what it is, opening nothing; the default) or `advanced` (buttons that open
+  their details).
+- **A PUT is checked** before anything is kept: exactly these fields, every tab one its view has, none twice, one at
+  least shown; every chip one of the four, none twice, its look `text` or `color`; the pills one of the three. Behind the review routes' checks (§2.9): the server's own `Origin`, the session token, JSON.
+- **Read leniently:** a tab or chip this atm doesn't know (a newer atm's) is left out of the answer, one missing is
+  added hidden at the end (a chip as text), a view showing nothing is its default, and pills this atm doesn't name
+  are basic; what a newer atm keeps beside these fields stays through a
+  change.
+- **`If-Match`** names the revision a change was made from: another window's change since is a `409`, never written
+  over. Without it (or with `*`), the change is kept whatever the revision.
+- **`kept`** (ATM-961) says whether the user has kept a customization of their own: false while atm answers its
+  defaults, never written. The page offers an earlier version's user the minimal style on it: one who used the
+  dashboard before customization came keeps everything they saw, kept then as their choice, and is offered the
+  defaults once.
+- The app's commands do the same: `customization` (`{customization, revision, kept}`) and `customize` (with
+  `customization` and `revision`; a stale revision is a `conflict` error).
 
 ## 3. `GET /api/projects`
 

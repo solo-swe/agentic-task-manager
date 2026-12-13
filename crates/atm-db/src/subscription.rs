@@ -3,28 +3,25 @@
 //! store watches its files ([`watch`]), the memory store is told by its own writes, and a store that can't push may
 //! poll its stamp ([`poll_stamp`]). What subscribes can't tell which.
 
-#[cfg(test)]
-use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
 use atm_common::{Error, Result};
-use serde_json::Value;
 
 // atm-common's, shared with the review store (atm-review, ATM-561), so atm-lib can merge the two
 pub use atm_common::subscription::{OnChange, Subscription};
 // The folder watcher is atm-fs's, shared with the review store (ATM-563); a working copy's, filtered (ATM-607)
-pub use atm_fs::watch::{Keep, SETTLE, watch, watch_tree_where};
+pub use atm_fs::watch::{PathFilter, SETTLE, watch, watch_tree_where};
 
-/// Poll a store's stamp (`stamp`, a value that changes when the data does, as [`crate::Store::stamp`]) every `every`,
-/// calling `on_change` when it differs from the one before, on the poller's own thread: for a store that can't push.
-/// The interval is the store's choice (a remote one can poll more slowly). The stamp is read once now, as the first
-/// to compare with.
+/// Poll a store's stamp (`stamp`, what changes when the data does, as [`crate::Store::stamp`]) every `every`, calling
+/// `on_change` when it differs from the one before, on the poller's own thread: for a store that can't push. The
+/// interval is the store's choice (a remote one can poll more slowly). The stamp is read once now, as the first to
+/// compare with.
 ///
 /// # Errors
 /// The poller's thread can't be started.
-pub fn poll_stamp(
-    mut stamp: impl FnMut() -> Value + Send + 'static,
+pub fn poll_stamp<T: PartialEq + Send + 'static>(
+    mut stamp: impl FnMut() -> T + Send + 'static,
     every: Duration,
     on_change: OnChange,
 ) -> Result<Subscription> {
@@ -46,26 +43,11 @@ pub fn poll_stamp(
     Ok(Subscription::new(stop))
 }
 
-/// An `OnChange` that sends on a channel, and its receiving end: for the tests.
-#[cfg(test)]
-pub(crate) fn told() -> (OnChange, std::sync::mpsc::Receiver<()>) {
-    let (sent, received) = channel();
-    let on_change: OnChange = Arc::new(move || {
-        let _ = sent.send(());
-    });
-    (on_change, received)
-}
-
-/// Whether nothing more is told on `received` for a while (a second): what was told so far is dropped first.
-#[cfg(test)]
-pub(crate) fn quiet(received: &std::sync::mpsc::Receiver<()>) -> bool {
-    while received.try_recv().is_ok() {}
-    received.recv_timeout(Duration::from_secs(1)).is_err()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::told;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     #[test]
@@ -74,7 +56,7 @@ mod tests {
         let read = Arc::clone(&version);
         let (on_change, received) = told();
         let subscription = poll_stamp(
-            move || Value::from(read.load(Ordering::SeqCst)),
+            move || read.load(Ordering::SeqCst),
             Duration::from_millis(10),
             on_change,
         )
@@ -99,7 +81,7 @@ mod tests {
     fn merged_subscriptions_end_together() {
         let (on_change, received) = told();
         let parts = [Duration::from_millis(10), Duration::from_millis(20)]
-            .map(|every| poll_stamp(|| Value::Null, every, Arc::clone(&on_change)).unwrap());
+            .map(|every| poll_stamp(|| (), every, Arc::clone(&on_change)).unwrap());
         drop(on_change);
         let merged = Subscription::merged(parts);
         assert!(format!("{merged:?}").contains("parts: 2"));

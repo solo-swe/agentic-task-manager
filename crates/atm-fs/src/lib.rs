@@ -4,18 +4,16 @@
 
 pub mod git;
 pub mod lock;
+pub mod processes;
 pub mod watch;
-
-#[cfg(test)]
-mod test_dir;
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde::de::DeserializeOwned;
 
-/// A JSON file's value, none when it is missing or not JSON.
+/// A JSON file read as a `T`: none when it is missing, not JSON, or not a `T`.
 #[must_use]
-pub fn read_json(path: &Path) -> Option<Value> {
+pub fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let bytes = std::fs::read(path).ok()?;
     let text = std::str::from_utf8(&bytes).ok()?;
     serde_json::from_str(text).ok()

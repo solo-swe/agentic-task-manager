@@ -4,19 +4,19 @@
 // (sessionStorage is the window's own).
 //
 // Tabs per workspace (ATM-842, docs/workspaces-sidebar-design.md §3): a tab is in the workspace its address names. In
-// the app, in either layout, the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the
-// other's, as it left them, closing nothing. **Pinned tabs belong to the workspace:** the app shares them between its
+// the app the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the other's, as it
+// left them, closing nothing. **Pinned tabs belong to the workspace:** the app shares them between its
 // windows (`onPins` reports a change, `syncPins` takes one from another window). **Open tabs belong to the window.**
 import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
 import type { KeptTabs } from './api/shell';
 import type { HistoryEntry, TabHistory } from './navigation';
 import { getPref, setPref } from './prefs';
+import { withProject } from './routes';
 
 /** The workspace an address without `/w/<w>` is in */
 const DEFAULT_WORKSPACE = 'default';
-/** Where a tab opened for a workspace with none shown starts, in that workspace (ATM-842): New Tab, tab-focused; All
- * projects' Overview, project-focused, as + opens there (ATM-844) */
-const NEW_TAB = '/new';
+/** Where a tab opened for a workspace with none shown starts, in that workspace (ATM-842), until its Projects rows are
+ * there: All Projects */
 const ALL_PROJECTS = '/projects';
 
 /** The pinned tabs as the app shares them between its windows (ATM-842): each workspace's addresses, in order */
@@ -34,6 +34,35 @@ export interface AppTab {
   pinned?: boolean;
   /** Frozen (ATM-890, lib/frozen.ts): it stays as it is; a link followed in it opens in a new tab */
   frozen?: boolean;
+  /** A Projects row (ATM-904, docs/ui-simplification-design.md §3.1): the project it is the row of, or `ALL_PROJECTS_ROW`.
+   * A row is its workspace's: always there, before the pinned tabs, never closed, pinned or frozen by hand, in the
+   * workspace's order (`syncRows`); it keeps the project's own tabs, and a step out of them opens a new tab
+   * (lib/frozen.ts `leavesRow`) */
+  home?: string;
+}
+
+/** The All Projects row's `home` (no project ID has a `*`) */
+export const ALL_PROJECTS_ROW = '*';
+
+/** Where row `home` of workspace `workspace` starts: the project with no tab named, so it opens on the first one shown
+ * (ATM-903), or All Projects */
+export function rowAddress(workspace: string, home: string): string {
+  const all = withWorkspace(ALL_PROJECTS, workspace);
+  return home === ALL_PROJECTS_ROW ? all : withProject(all, home);
+}
+
+/** Whether `tab` is a Projects row */
+export const isRow = (tab: AppTab): boolean => tab.home !== undefined;
+
+/** The Projects row a tab at `address` would be, as an earlier version's tabs are upgraded (ATM-961,
+ * docs/ui-simplification-design.md §7): one of a project's tabs is that project's row, one of All Projects' tabs the
+ * All Projects row; a page of its own (a review, a document, a task's page) and anything else, none */
+export function rowHomeOf(address: string): string | null {
+  const params = addressParams(address);
+  if (['taskpage', 'docpage', 'review'].some((key) => params.has(key))) return null;
+  const project = params.get('project');
+  if (project) return project;
+  return params.has('overview') ? ALL_PROJECTS_ROW : null;
 }
 
 /** Where the frozen tabs' addresses are kept across restarts (ATM-890): the app's prefs; in tests, a stand-in */
@@ -58,14 +87,20 @@ function withHistory(tab: Partial<AppTab> & { id: string; address: string }): Ap
     id: tab.id,
     address: tab.address,
     history: usable ? history : historyAt(tab.address),
-    ...(tab.pinned ? { pinned: true } : {}),
-    ...(tab.frozen ? { frozen: true } : {}),
+    ...(typeof tab.home === 'string'
+      ? { home: tab.home }
+      : { ...(tab.pinned ? { pinned: true } : {}), ...(tab.frozen ? { frozen: true } : {}) }),
   };
 }
 
-/** The list with its pinned tabs first, each section in its own order (a list kept by an older page may mix them) */
-function pinnedFirst(tabs: AppTab[]): AppTab[] {
-  return [...tabs.filter((t) => t.pinned), ...tabs.filter((t) => !t.pinned)];
+/** The list in its sections, each in its own order: the rows, the pinned tabs, the open ones (a list kept by an older
+ * page may mix them) */
+function inSections(tabs: AppTab[]): AppTab[] {
+  return [
+    ...tabs.filter(isRow),
+    ...tabs.filter((t) => !isRow(t) && t.pinned),
+    ...tabs.filter((t) => !isRow(t) && !t.pinned),
+  ];
 }
 
 /** How many entries a tab's history keeps: the oldest go first */
@@ -97,11 +132,8 @@ export class AppTabs implements TabHistory {
   active = $state('');
   /** The workspace the window shows (ATM-842) */
   workspace = $state(DEFAULT_WORKSPACE);
-  /** Whether only the workspace's tabs are shown and switched among: the app's, in either layout (ATM-842; the
-   * project-focused strip too, CR-255) */
+  /** Whether only the workspace's tabs are shown and switched among: the app's (ATM-842) */
   perWorkspace = $state(false);
-  /** The tab-focused layout: a blank tab is New Tab there, All projects' Overview project-focused (ATM-844) */
-  tabFocused = $state(false);
   #next = 1;
   #storage: Storage | null;
   /** The tab each workspace showed when the window left it (nothing drawn reads it: a plain record) */
@@ -125,7 +157,8 @@ export class AppTabs implements TabHistory {
   /** Freeze tab `id` (ATM-890: it stays as it is; its links open in new tabs), or unfreeze it */
   freeze(id: string, frozen: boolean) {
     const tab = this.tabs.find((t) => t.id === id);
-    if (!tab || !!tab.frozen === frozen) return;
+    // A row is always as frozen as it can be (ATM-904)
+    if (!tab || isRow(tab) || !!tab.frozen === frozen) return;
     if (frozen) tab.frozen = true;
     else delete tab.frozen;
     this.#keepFrozen();
@@ -163,7 +196,7 @@ export class AppTabs implements TabHistory {
       });
       const shared = Object.entries(pins ?? {}).flatMap(([, addresses]) => addresses.map((a) => tab(a, true)));
       const kept = restored.addresses.map((a, at) => tab(a, at < (restored.pinned ?? 0)));
-      this.tabs = pinnedFirst([...shared, ...kept]);
+      this.tabs = inSections([...shared, ...kept]);
       this.#refreeze();
       this.workspace = restored.workspace ?? workspaceOf(kept[restored.active]?.address ?? address);
       const pinnedHere = shared.filter((t) => tabWorkspace(t) === this.workspace);
@@ -175,8 +208,8 @@ export class AppTabs implements TabHistory {
         null;
       this.#rememberPins();
       if (!chosen) {
-        // Nothing in the workspace shown: New Tab there
-        return this.append(withWorkspace(this.#blank, this.workspace));
+        // Nothing in the workspace shown: All Projects there, until its rows are in
+        return this.append(withWorkspace(ALL_PROJECTS, this.workspace));
       }
       this.active = chosen.id;
       this.#save();
@@ -190,7 +223,7 @@ export class AppTabs implements TabHistory {
         closed?: ClosedTab[];
       } | null;
       if (kept && kept.tabs.length > 0 && kept.tabs.some((t) => t.id === kept.active)) {
-        this.tabs = pinnedFirst(kept.tabs.map(withHistory));
+        this.tabs = inSections(kept.tabs.map(withHistory));
         this.active = kept.active;
         this.workspace = kept.workspace ?? workspaceOf(this.current?.address ?? address);
         this.closed = Array.isArray(kept.closed)
@@ -223,7 +256,7 @@ export class AppTabs implements TabHistory {
    * place among them; or, when a pinned tab is active, its place among its workspace's pinned (ATM-842: the pinned are
    * the app's, kept apart); and the workspace shown */
   get kept(): KeptTabs {
-    const open = this.tabs.filter((t) => !t.pinned);
+    const open = this.tabs.filter((t) => !t.pinned && !isRow(t));
     const current = this.current;
     const pinnedThere = current?.pinned
       ? this.tabs.filter((t) => t.pinned && tabWorkspace(t) === tabWorkspace(current))
@@ -240,7 +273,7 @@ export class AppTabs implements TabHistory {
     };
   }
 
-  /** The tabs the window shows: the workspace's, tab-focused (ATM-842); every one, project-focused */
+  /** The tabs the window shows: the workspace's (ATM-842) */
   get shown(): AppTab[] {
     return this.perWorkspace ? this.tabs.filter((t) => tabWorkspace(t) === this.workspace) : this.tabs;
   }
@@ -307,15 +340,6 @@ export class AppTabs implements TabHistory {
     return tab ? tab.history.entries[tab.history.at] : null;
   }
 
-  /** The tab shown that holds the project `address` names, the active one first (ATM-892: project-focused keeps
-   * roughly one tab per project); none for an address of no project (All projects, New Tab) */
-  projectTab(address: string): AppTab | undefined {
-    const project = tabProject(address);
-    if (!project) return undefined;
-    const theirs = this.shown.filter((t) => tabProject(t.address) === project);
-    return theirs.find((t) => t.id === this.active) ?? theirs[0];
-  }
-
   /** Tab `id`, active or not, a step on to `address` in its own history (ATM-892: a link opened in its project's tab,
    * which may be in the background) */
   visit(id: string, address: string) {
@@ -338,8 +362,9 @@ export class AppTabs implements TabHistory {
   open(address: string, background = false): string | undefined {
     const tab: AppTab = { id: `t${this.#next++}`, address, history: historyAt(address) };
     const at = this.tabs.findIndex((t) => t.id === this.active);
-    // Beside its opener; an opener that is pinned opens it first among the open tabs (a new tab is never pinned)
-    this.tabs.splice(at < 0 ? this.tabs.length : Math.max(at + 1, this.pinnedCount), 0, tab);
+    // Beside its opener; an opener that is a row or pinned opens it first among the open tabs (a new tab is never
+    // pinned)
+    this.tabs.splice(at < 0 ? this.tabs.length : Math.max(at + 1, this.#openStart), 0, tab);
     if (background && at >= 0) {
       this.#save();
       return undefined;
@@ -349,9 +374,8 @@ export class AppTabs implements TabHistory {
     return address;
   }
 
-  /** A new tab at `address`, after every other, and active (ATM-785: +, File ▸ New Tab and ⌘T open one there, as
-   * browsers do; a tab opened from a link or duplicated goes beside its opener, `open`). Tab-focused, in the workspace
-   * shown (ATM-842). Its address, to go to */
+  /** A new tab at `address`, after every other, and active (a tab opened from a link or duplicated goes beside its
+   * opener, `open`), in the workspace shown (ATM-842). Its address, to go to */
   append(address: string): string {
     const there =
       this.perWorkspace && workspaceOf(address) !== this.workspace ? withWorkspace(address, this.workspace) : address;
@@ -371,15 +395,15 @@ export class AppTabs implements TabHistory {
     return tab.address;
   }
 
-  /** The window to workspace `id` (ATM-842, tab-focused): the tab it showed there last, else its first, else New Tab in
-   * it, opened. Its address, to go to; none when it is the workspace shown already */
+  /** The window to workspace `id` (ATM-842): the tab it showed there last, else its first, else All Projects in it,
+   * opened (its rows follow). Its address, to go to; none when it is the workspace shown already */
   switchTo(id: string): string | null {
     if (id === this.workspace) return null;
     this.#activeIn[this.workspace] = this.active;
     this.workspace = id;
     const shown = this.shown;
     const tab = shown.find((t) => t.id === this.#activeIn[id]) ?? shown[0];
-    return tab ? this.select(tab.id) : this.append(withWorkspace(this.#blank, id));
+    return tab ? this.select(tab.id) : this.append(withWorkspace(ALL_PROJECTS, id));
   }
 
   /** The tab `step` places after the active one (−1 before), round the end, among those shown: its address, to go to */
@@ -392,12 +416,12 @@ export class AppTabs implements TabHistory {
   }
 
   /** Close tab `id`. When it was active, the one taking its place among those shown (the next, else the one before)
-   * is, and its address is the answer, to go to; tab-focused, the workspace's last tab closed opens New Tab in it while
-   * other workspaces have tabs (ATM-842); `null` when it was the window's last tab (the window closes); `undefined`
+   * is, and its address is the answer, to go to; the workspace's last tab closed opens All Projects in it while other
+   * workspaces have tabs (ATM-842); `null` when it was the window's last tab (the window closes); `undefined`
    * when nothing else changes */
   close(id: string): string | null | undefined {
     const tab = this.tabs.find((t) => t.id === id);
-    if (!tab) return undefined;
+    if (!tab || isRow(tab)) return undefined;
     const shownBefore = this.shown;
     const at = shownBefore.findIndex((t) => t.id === id);
     const place = this.tabs.indexOf(tab);
@@ -414,7 +438,7 @@ export class AppTabs implements TabHistory {
       return undefined;
     }
     const shown = this.shown;
-    if (shown.length === 0) return this.append(withWorkspace(this.#blank, this.workspace));
+    if (shown.length === 0) return this.append(withWorkspace(ALL_PROJECTS, this.workspace));
     return this.select(shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
   }
 
@@ -434,10 +458,10 @@ export class AppTabs implements TabHistory {
     const tab: AppTab = { ...was, id: `t${this.#next++}` };
     for (const c of this.closed) if (c.before === was.id) c.before = tab.id;
     const next = before ? this.tabs.findIndex((t) => t.id === before) : -1;
-    const count = this.pinnedCount;
+    const [rows, count] = [this.rowCount, this.#openStart];
     const end = tab.pinned ? count : this.tabs.length;
     // Within its own section: a pinned one among the pinned, an open one among the open
-    const place = next < 0 ? end : tab.pinned ? Math.min(next, count) : Math.max(next, count);
+    const place = next < 0 ? end : tab.pinned ? Math.max(rows, Math.min(next, count)) : Math.max(next, count);
     this.tabs.splice(place, 0, tab);
     this.#show(tab);
     if (tab.pinned) this.#reportPins();
@@ -467,10 +491,10 @@ export class AppTabs implements TabHistory {
    * an open one among the open */
   move(id: string, to: number) {
     const at = this.tabs.findIndex((t) => t.id === id);
-    if (at < 0) return;
+    if (at < 0 || isRow(this.tabs[at])) return;
     const [tab] = this.tabs.splice(at, 1);
-    const pinned = this.pinnedCount;
-    const [low, high] = tab.pinned ? [0, pinned] : [pinned, this.tabs.length];
+    const [rows, pinned] = [this.rowCount, this.#openStart];
+    const [low, high] = tab.pinned ? [rows, pinned] : [pinned, this.tabs.length];
     this.tabs.splice(Math.max(low, Math.min(to, high)), 0, tab);
     this.#reportPins();
     this.#save();
@@ -481,7 +505,7 @@ export class AppTabs implements TabHistory {
   moveShown(id: string, to: number) {
     const shown = this.shown;
     const from = shown.findIndex((t) => t.id === id);
-    if (from < 0 || shown.length === 0) return;
+    if (from < 0 || shown.length === 0 || isRow(shown[from])) return;
     const target = shown[Math.max(0, Math.min(to, shown.length - 1))];
     if (target.id === id) return;
     const at = this.tabs.findIndex((t) => t.id === id);
@@ -492,9 +516,19 @@ export class AppTabs implements TabHistory {
     this.move(id, to > from ? there + 1 : there);
   }
 
-  /** How many tabs are pinned: they are the first ones */
+  /** How many tabs are pinned: they are the first ones after the rows */
   get pinnedCount(): number {
-    return this.tabs.filter((t) => t.pinned).length;
+    return this.tabs.filter((t) => t.pinned && !isRow(t)).length;
+  }
+
+  /** How many tabs are rows (ATM-904): they are the first ones */
+  get rowCount(): number {
+    return this.tabs.filter(isRow).length;
+  }
+
+  /** Where the open tabs start: after the rows and the pinned */
+  get #openStart(): number {
+    return this.rowCount + this.pinnedCount;
   }
 
   /** Tab `id` into the Pinned section (`pinned`) or the Open one, at place `at` in it as the window shows it (ATM-807:
@@ -502,14 +536,14 @@ export class AppTabs implements TabHistory {
    * unpinned at the start of the open ones, next to where it was */
   place(id: string, pinned: boolean, at?: number) {
     const from = this.tabs.findIndex((t) => t.id === id);
-    if (from < 0) return;
+    if (from < 0 || isRow(this.tabs[from])) return;
     const [tab] = this.tabs.splice(from, 1);
     if (pinned) tab.pinned = true;
     else delete tab.pinned;
     // The section as shown (tab-focused, the workspace's own), then where its `at`th is in the whole list
-    const section = this.shown.filter((t) => !!t.pinned === pinned);
+    const section = this.shown.filter((t) => !isRow(t) && !!t.pinned === pinned);
     const within = Math.max(0, Math.min(at ?? (pinned ? section.length : 0), section.length));
-    const count = this.pinnedCount;
+    const [rows, count] = [this.rowCount, this.#openStart];
     const before = section[within];
     const after = section[within - 1];
     const to = before
@@ -518,10 +552,81 @@ export class AppTabs implements TabHistory {
         ? this.tabs.indexOf(after) + 1
         : pinned
           ? count
-          : count + (this.tabs.length - count);
-    this.tabs.splice(pinned ? Math.min(to, count) : Math.max(to, count), 0, tab);
+          : this.tabs.length;
+    this.tabs.splice(pinned ? Math.max(rows, Math.min(to, count)) : Math.max(to, count), 0, tab);
     this.#reportPins();
     this.#save();
+  }
+
+  /** Workspace `workspace`'s Projects rows (ATM-904): one for each of `homes` (a project's ID, or
+   * `ALL_PROJECTS_ROW`), in that order. A row already there keeps its tab (where it is, its history); a new one starts
+   * at `rowAddress`; one no longer listed goes (its project removed from the workspace).
+   *
+   * `upgrade` (once per workspace, ATM-961, docs/ui-simplification-design.md §7): its tabs from an earlier version
+   * become its rows: a tab at one of a project's tabs becomes that project's row, on that tab, the active one if there
+   * are several, else the first, the others closed (`rowHomeOf`); All Projects' likewise; a New Tab is closed; a page
+   * of its own stays where it is.
+   *
+   * When the tab shown went, the tab taking its place is shown: its address is the answer, to go to; else none */
+  syncRows(workspace: string, homes: readonly string[], upgrade = false): string | null {
+    const theirs = (t: AppTab) => isRow(t) && tabWorkspace(t) === workspace;
+    const here = this.tabs.filter(theirs);
+    const activeBefore = this.active;
+    const at = this.shown.findIndex((t) => t.id === this.active);
+    const merged: Partial<Record<string, AppTab>> = upgrade ? this.#upgradeTabs(workspace, homes) : {};
+    const upgraded = Object.keys(merged).length > 0;
+    const rows = homes.map(
+      (home): AppTab =>
+        here.find((t) => t.home === home) ??
+        merged[home] ?? {
+          id: `t${this.#next++}`,
+          address: rowAddress(workspace, home),
+          history: historyAt(rowAddress(workspace, home)),
+          home,
+        },
+    );
+    const same = !upgraded && rows.length === here.length && rows.every((t, at) => t === here[at]);
+    if (same && this.tabs.some((t) => t.id === activeBefore)) return null;
+    const others = this.tabs.filter((t) => !theirs(t) && !rows.includes(t));
+    this.tabs = inSections([...others.filter(isRow), ...rows, ...others.filter((t) => !isRow(t))]);
+    if (upgraded) {
+      this.#reportPins();
+      this.#keepFrozen();
+    }
+    if (this.tabs.some((t) => t.id === this.active)) {
+      this.#save();
+      return null;
+    }
+    const shown = this.shown;
+    if (shown.length === 0) return this.append(withWorkspace(ALL_PROJECTS, workspace));
+    return this.select(shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
+  }
+
+  /** Workspace `workspace`'s tabs as `syncRows` upgrades them: each of `homes` the tab that becomes its row (made one
+   * here), and the tabs merged into a row or at New Tab taken out of the list. A merge into the active tab's row keeps
+   * the window there: the row is shown */
+  #upgradeTabs(workspace: string, homes: readonly string[]): Partial<Record<string, AppTab>> {
+    const mine = this.tabs.filter((t) => !isRow(t) && tabWorkspace(t) === workspace);
+    const rows: Partial<Record<string, AppTab>> = {};
+    const gone: AppTab[] = mine.filter((t) => namesNewTab(t.address));
+    for (const home of homes) {
+      const theirs = mine.filter((t) => rowHomeOf(t.address) === home);
+      if (theirs.length === 0) continue;
+      const row = theirs.find((t) => t.id === this.active) ?? theirs[0];
+      gone.push(...theirs.filter((t) => t !== row));
+      if (theirs.some((t) => t.id === this.active)) this.active = row.id;
+      delete row.pinned;
+      delete row.frozen;
+      row.home = home;
+      rows[home] = row;
+    }
+    this.tabs = this.tabs.filter((t) => !gone.includes(t));
+    return rows;
+  }
+
+  /** Row `home` of the workspace shown (ATM-904), if it has one */
+  row(home: string): AppTab | undefined {
+    return this.tabs.find((t) => t.home === home && tabWorkspace(t) === this.workspace);
   }
 
   /** Workspace `id`'s pinned tabs as another window has them (the app shares them, ATM-842): those here become the
@@ -548,37 +653,21 @@ export class AppTabs implements TabHistory {
       return { id: `t${this.#next++}`, address, history: historyAt(address), pinned: true };
     });
     const gone = unused;
-    const others = this.tabs.filter((t) => !here.includes(t));
+    const rows = this.tabs.filter(isRow);
+    const others = this.tabs.filter((t) => !here.includes(t) && !isRow(t));
     const shownGone = gone.find((t) => t.id === this.active);
     if (shownGone) delete shownGone.pinned;
     // The pinned first, the workspace's in their shared order where its first ones were
     const pinnedOthers = others.filter((t) => t.pinned);
-    this.tabs = [...pinnedOthers, ...kept, ...(shownGone ? [shownGone] : []), ...others.filter((t) => !t.pinned)];
+    this.tabs = [
+      ...rows,
+      ...pinnedOthers,
+      ...kept,
+      ...(shownGone ? [shownGone] : []),
+      ...others.filter((t) => !t.pinned),
+    ];
     this.#reported[id] = JSON.stringify(addresses);
     this.#save();
-  }
-
-  /** Where a tab with nothing chosen yet starts in this layout */
-  get #blank(): string {
-    return this.tabFocused ? NEW_TAB : ALL_PROJECTS;
-  }
-
-  /** Project-focused, New Tab's chooser is the tab-focused layout's (ATM-844): each tab at it (kept from that layout, or
-   * left there when the layout changed) goes to All projects' Overview in its workspace, as + opens there. The active
-   * one's new address, to go to; none when it didn't move */
-  leaveNewTabs(): string | null {
-    if (this.tabFocused) return null;
-    let moved = false;
-    for (const tab of this.tabs) {
-      if (!namesNewTab(tab.address)) continue;
-      const address = withWorkspace(ALL_PROJECTS, tabWorkspace(tab));
-      tab.address = address;
-      tab.history.entries[tab.history.at] = { ...tab.history.entries[tab.history.at], address };
-      moved ||= tab.id === this.active;
-    }
-    if (moved) this.#moved();
-    else this.#save();
-    return moved ? this.current!.address : null;
   }
 
   /** Tab `tab` is now shown: its workspace is the window's */
@@ -587,7 +676,7 @@ export class AppTabs implements TabHistory {
     if (this.perWorkspace) this.workspace = tabWorkspace(tab);
   }
 
-  /** The active tab moved: tab-focused, a move to another workspace's page takes the window there; a pinned tab's move
+  /** The active tab moved: a move to another workspace's page takes the window there; a pinned tab's move
    * is its workspace's to share; a frozen one's (its own controls, in place) is where it is kept frozen */
   #moved() {
     const tab = this.current;

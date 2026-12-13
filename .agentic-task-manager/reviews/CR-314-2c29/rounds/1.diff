@@ -1,0 +1,3279 @@
+diff --git a/crates/atm-cli/src/commands.rs b/crates/atm-cli/src/commands.rs
+index 1c31e865..fd153377 100644
+--- a/crates/atm-cli/src/commands.rs
++++ b/crates/atm-cli/src/commands.rs
+@@ -88,6 +88,21 @@ impl<'a> WorkingFolder<'a> {
+         }
+     }
+ 
++    /// The folder at `path`, in `runtime`, run in by `runner`, its project opened from the folder when first asked for.
++    #[cfg(test)]
++    pub fn in_runtime(
++        path: &'a std::path::Path,
++        runtime: atm_lib::AtmRuntime,
++        runner: atm_common::Actor,
++    ) -> Self {
++        Self {
++            path,
++            runtime: std::cell::OnceCell::from(runtime),
++            project: None,
++            runner: Some(runner),
++        }
++    }
++
+     /// Where it is.
+     #[must_use]
+     pub fn path(&self) -> &'a std::path::Path {
+@@ -284,26 +299,33 @@ pub fn labeled(cwd: &std::path::Path, text: &str) -> String {
+     if !has_uuid(text) {
+         return text.to_string();
+     }
+-    LABELER.with(|cell| {
+-        let mut shared = cell.borrow_mut();
+-        if shared
+-            .as_ref()
+-            .is_none_or(|(dir, labeler)| dir != cwd || labeler.stale())
+-        {
+-            *shared = Some((cwd.to_path_buf(), Labeler::open(cwd)));
+-        }
+-        let (out, missed) = shared.as_ref().map_or_else(
+-            || (text.to_string(), false),
+-            |(_, labeler)| labeler.labels(text),
+-        );
+-        if !missed {
+-            return out;
+-        }
+-        let fresh = Labeler::open(cwd);
+-        let out = fresh.text(text);
+-        *shared = Some((cwd.to_path_buf(), fresh));
+-        out
+-    })
++    let open = |cwd: &std::path::Path| Labeler::open(&WorkingFolder::new(cwd));
++    LABELER.with(|cell| relabeled(&mut cell.borrow_mut(), cwd, text, open))
++}
++
++/// `text` labeled by the labeler `shared` keeps (with the folder it is of): one opened by `open` when it keeps none, one
++/// of another folder, or one whose task file changed since; opened again when `text` names a task it doesn't know.
++fn relabeled(
++    shared: &mut Option<(std::path::PathBuf, Labeler)>,
++    cwd: &std::path::Path,
++    text: &str,
++    open: impl Fn(&std::path::Path) -> Labeler,
++) -> String {
++    if shared
++        .as_ref()
++        .is_some_and(|(dir, labeler)| dir != cwd || labeler.stale())
++    {
++        *shared = None;
++    }
++    let (_, labeler) = shared.get_or_insert_with(|| (cwd.to_path_buf(), open(cwd)));
++    let (out, missed) = labeler.labels(text);
++    if !missed {
++        return out;
++    }
++    let fresh = open(cwd);
++    let out = fresh.text(text);
++    *shared = Some((cwd.to_path_buf(), fresh));
++    out
+ }
+ 
+ thread_local! {
+@@ -340,21 +362,18 @@ fn task_file_stamp(project: &atm_lib::Project) -> Option<(u64, std::time::System
+ }
+ 
+ impl Labeler {
+-    /// The labeler of the project in `cwd`, opened in atm's runtime as its configuration has it (one that can't be
+-    /// opened leaves texts as they are).
++    /// The labeler of the project in `folder`, opened in its runtime (one that can't be opened leaves texts as they
++    /// are).
+     #[must_use]
+-    pub fn open(cwd: &std::path::Path) -> Self {
+-        let project = WorkingFolder::new(cwd)
+-            .open(cwd, false)
+-            .ok()
+-            .map(|project| {
+-                let archive: Vec<atm_common::Task> = project
+-                    .store()
+-                    .list_archived()
+-                    .map(|a| a.into_iter().cloned().collect())
+-                    .unwrap_or_default();
+-                (project, archive)
+-            });
++    pub fn open(folder: &WorkingFolder) -> Self {
++        let project = folder.open(folder.path(), false).ok().map(|project| {
++            let archive: Vec<atm_common::Task> = project
++                .store()
++                .list_archived()
++                .map(|a| a.into_iter().cloned().collect())
++                .unwrap_or_default();
++            (project, archive)
++        });
+         let read = project.as_ref().and_then(|(p, _)| task_file_stamp(p));
+         Labeler { project, read }
+     }
+diff --git a/crates/atm-cli/src/commands/agents.rs b/crates/atm-cli/src/commands/agents.rs
+index a20db473..74d66725 100644
+--- a/crates/atm-cli/src/commands/agents.rs
++++ b/crates/atm-cli/src/commands/agents.rs
+@@ -76,25 +76,24 @@ pub enum HooksAction {
+     },
+ }
+ 
+-/// The project's root for `atm agents hooks --project`: Claude Code reads `.claude/` there.
+-fn hooks_dir(scope: &Scope, folder: &mut WorkingFolder) -> Result<Option<PathBuf>> {
+-    if !scope.project {
+-        return Ok(None);
+-    }
++/// Claude Code's settings file for `atm agents hooks`: with `--project`, the one at the project's root (Claude Code
++/// reads `.claude/` there), else the user's.
++fn hooks_file(scope: &Scope, folder: &mut WorkingFolder) -> Result<PathBuf> {
+     let cwd = folder.path();
+-    Ok(Some(
+-        folder
+-            .project()?
+-            .root()
+-            .map_or_else(|| cwd.to_path_buf(), Path::to_path_buf),
+-    ))
++    let project = if scope.project {
++        let root = folder.project()?.root();
++        Some(root.map_or_else(|| cwd.to_path_buf(), Path::to_path_buf))
++    } else {
++        None
++    };
++    Ok(folder.runtime()?.harnesses().hooks_file(project.as_deref()))
+ }
+ 
+ fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+     use atm_lib::agent_hooks::{HOOK_EVENTS, hooks_status, install_hooks, uninstall_hooks};
+     let (change, verb) = match action {
+         HooksAction::Status { scope } => {
+-            let (file, on) = hooks_status(hooks_dir(&scope, folder)?.as_deref())?;
++            let (file, on) = hooks_status(&hooks_file(&scope, folder)?);
+             if ctx.json {
+                 print_json(&HooksStatus {
+                     file: &file,
+@@ -120,12 +119,11 @@ fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> R
+             }
+             return Ok(0);
+         }
+-        HooksAction::Install { scope } => (
+-            install_hooks(hooks_dir(&scope, folder)?.as_deref())?,
+-            "added to",
+-        ),
++        HooksAction::Install { scope } => {
++            (install_hooks(&hooks_file(&scope, folder)?)?, "added to")
++        }
+         HooksAction::Uninstall { scope } => (
+-            uninstall_hooks(hooks_dir(&scope, folder)?.as_deref())?,
++            uninstall_hooks(&hooks_file(&scope, folder)?)?,
+             "removed from",
+         ),
+     };
+diff --git a/crates/atm-cli/src/commands/agents/tests.rs b/crates/atm-cli/src/commands/agents/tests.rs
+index f17a19aa..f204dbd9 100644
+--- a/crates/atm-cli/src/commands/agents/tests.rs
++++ b/crates/atm-cli/src/commands/agents/tests.rs
+@@ -1,7 +1,7 @@
+-//! `atm agents` with `--project`, in a folder of the test's own (its project in memory, with no working copy, so the
+-//! folder is the project's): the skills installed, reported and removed, and Claude Code's hook. Never without
+-//! `--project`, which writes the user's own folders: atm-lib's tests have those, on folders of their own. atm's record
+-//! of what it wrote is in the test folder's state folder, as its project's environment names it.
++//! `atm agents` in a folder of the test's own (its project in memory, with no working copy, so the folder is the
++//! project's): the skills installed, reported and removed, and Claude Code's hook. Without `--project`, the user's
++//! folders are in the home folder the runtime's environment names, the test folder's `home`; atm's record of what it
++//! wrote is in the test folder's state folder, as its project's environment names it.
+ 
+ use atm_common::Result;
+ use atm_common::test_dir::TestDir;
+@@ -107,6 +107,52 @@ fn installed_as_json_names_what_was_written_and_an_unknown_harness_is_refused()
+     assert_eq!(printed_err(), "");
+ }
+ 
++/// Without `--project`, the user's: the home folder the runtime's environment names, the test's own here. The hook
++/// on some events is said with those it isn't on; the skills are reported for the user's folders
++#[test]
++fn without_a_project_the_hook_and_the_skills_are_the_users() {
++    let dir = TestDir::new();
++    let mut f = folder_in(&dir, json!([]));
++    let settings = dir.path().join("home/.claude/settings.json");
++    let (_, added) = agents(&mut f, &["hooks", "install"], TEXT).unwrap();
++    assert!(
++        added.starts_with(&format!("atm's hook added to {}: ", settings.display())),
++        "{added}"
++    );
++    let mut on: Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
++    let hooks = on["hooks"].as_object_mut().unwrap();
++    let dropped = hooks.keys().next().unwrap().clone();
++    hooks.remove(&dropped);
++    std::fs::write(&settings, on.to_string()).unwrap();
++    let (_, status) = agents(&mut f, &["hooks", "status"], TEXT).unwrap();
++    assert!(
++        status.trim_end().ends_with(&format!(" (not on {dropped})")),
++        "{status}"
++    );
++    let (_, skills) = agents(&mut f, &["status"], TEXT).unwrap();
++    assert!(skills.contains(", user: "), "{skills}");
++    let (_, removed) = agents(&mut f, &["uninstall", "--harness", "claude"], JSON).unwrap();
++    assert_eq!(
++        serde_json::from_str::<Value>(&removed).unwrap(),
++        json!({"removed": []})
++    );
++}
++
++/// A skill folder of atm's that holds something else is left alone, said on standard error, the exit code 1
++#[test]
++fn a_folder_in_the_way_is_left_alone_and_said() {
++    let dir = TestDir::new();
++    let mut f = folder_in(&dir, json!([]));
++    dir.with_file(".claude/skills/atm-do-task/SKILL.md", "someone else's");
++    let install = ["install", "--project", "--harness", "claude"];
++    assert_eq!(
++        run(command::<AgentsCommand>(&install), TEXT, &mut f).unwrap(),
++        1
++    );
++    let said = printed_err();
++    assert!(said.starts_with("atm: left alone: "), "{said}");
++}
++
+ #[test]
+ fn claude_code_s_hook_is_added_reported_and_removed_in_the_project_s_settings() {
+     let dir = TestDir::new();
+diff --git a/crates/atm-cli/src/commands/component/tests.rs b/crates/atm-cli/src/commands/component/tests.rs
+index 33f03e97..cabd81ba 100644
+--- a/crates/atm-cli/src/commands/component/tests.rs
++++ b/crates/atm-cli/src/commands/component/tests.rs
+@@ -155,6 +155,32 @@ fn a_refused_add_prints_nothing_and_writes_nothing() {
+     assert_eq!(meta_now(&mut f).get("components"), None);
+ }
+ 
++/// A component named by what can't be an ID is none of the project's, said with those there are; one added again is
++/// refused
++#[test]
++fn a_component_that_cant_be_one_is_said_with_those_there_are() {
++    let mut none = folder(tasks(), json!([]), json!({}));
++    assert_eq!(
++        run(Options::default().edit("no such"), TEXT, &mut none)
++            .unwrap_err()
++            .to_string(),
++        "no component 'no such'; the components: none yet"
++    );
++    let mut f = folder(
++        tasks(),
++        json!([]),
++        json!({"components": [{"id": "ui", "paths": []}, {"id": "api", "paths": []}]}),
++    );
++    assert_eq!(
++        run(Options::default().edit("no such"), TEXT, &mut f)
++            .unwrap_err()
++            .to_string(),
++        "no component 'no such'; the components: ui, api"
++    );
++    assert!(run(Options::default().add("ui"), TEXT, &mut f).is_err());
++    assert_eq!(printed(), "");
++}
++
+ #[test]
+ fn an_edit_says_what_changed_what_moved_or_that_nothing_did() {
+     let mut f = folder(
+diff --git a/crates/atm-cli/src/commands/db.rs b/crates/atm-cli/src/commands/db.rs
+index 614710b7..f1e94ce8 100644
+--- a/crates/atm-cli/src/commands/db.rs
++++ b/crates/atm-cli/src/commands/db.rs
+@@ -308,64 +308,68 @@ fn init(
+         }
+         None => None,
+     };
+-    let ProjectSetup {
+-        meta,
+-        project_id,
+-        repository,
+-        git,
+-        gitattributes_added,
+-    } = set_up_project(folder.runtime()?, cwd, new.as_ref())?;
++    let setup = set_up_project(folder.runtime()?, cwd, new.as_ref())?;
+     // The dashboard lists every project atm runs in
+     folder.open(cwd, false)?.join_default_workspace()?;
+     if ctx.json {
+         // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
+         print_json(&InitAnswer {
+-            meta: meta
++            meta: setup
++                .meta
+                 .as_ref()
+                 .map(|(created, keys)| MetaWritten { created, keys }),
+-            project_id: &project_id,
+-            repository: &repository,
+-            git,
+-            gitattributes_added,
++            project_id: &setup.project_id,
++            repository: &setup.repository,
++            git: setup.git,
++            gitattributes_added: setup.gitattributes_added,
+         });
+         return Ok(());
+     }
+-    if let Some((created, keys)) = meta {
++    for line in init_lines(&setup) {
++        println!("{line}");
++    }
++    Ok(())
++}
++
++/// What `atm db init` says it did.
++fn init_lines(setup: &ProjectSetup) -> Vec<String> {
++    let mut lines = Vec::new();
++    if let Some((created, keys)) = &setup.meta {
+         let keys = if keys.is_empty() {
+             "-".to_string()
+         } else {
+             keys.join(", ")
+         };
+-        let start = if created {
++        let start = if *created {
+             "Created tasks.json; meta: "
+         } else {
+             "Updated tasks.json meta: "
+         };
+-        println!("{start}{keys}");
++        lines.push(format!("{start}{keys}"));
+     }
+-    if let Some(id) = project_id {
+-        println!(
++    if let Some(id) = &setup.project_id {
++        lines.push(format!(
+             "Gave this project an id ({id}) in tasks.json meta, for the dashboard's saved view."
+-        );
++        ));
+     }
+-    if let Some(repository) = repository {
+-        println!(
++    if let Some(repository) = &setup.repository {
++        lines.push(format!(
+             "Recorded the repository address ({repository}), for commit and PR links on the dashboard."
+-        );
++        ));
+     }
+-    if !git {
+-        println!("Not in a git repository: there is no merge driver to set up.");
+-        return Ok(());
++    if !setup.git {
++        lines.push("Not in a git repository: there is no merge driver to set up.".to_owned());
++        return lines;
+     }
+-    println!(
++    lines.push(format!(
+         "Registered the tasks.json merge driver (git config merge.atm){}",
+-        if gitattributes_added {
++        if setup.gitattributes_added {
+             " and added .agentic-task-manager/.gitattributes (staged)."
+         } else {
+             "; .gitattributes already set."
+         }
+-    );
+-    Ok(())
++    ));
++    lines
+ }
+ 
+ /// Run a `db` command in `folder`; its exit code (1 when a merge kept conflicting edits).
+diff --git a/crates/atm-cli/src/commands/db/tests.rs b/crates/atm-cli/src/commands/db/tests.rs
+index a43a39ec..35c800b6 100644
+--- a/crates/atm-cli/src/commands/db/tests.rs
++++ b/crates/atm-cli/src/commands/db/tests.rs
+@@ -1,17 +1,18 @@
+ //! `atm db` on a project in memory: what the archive moves, keeps and says, what comes back from it, the merge driver
+-//! on files of the test's own, and what each refuses or would do. The task files' moves (migrate, init) are the
+-//! store's, through git: the CLI suite's.
++//! on files of the test's own, and what each refuses or would do; `init` and `migrate` on a project in a test folder
++//! outside git (what they do in git is the CLI suite's, what `init` says of it [`init_lines`]'s).
+ 
+ use atm_common::Result;
+ use atm_common::test_dir::TestDir;
+ use serde_json::{Value, json};
+ 
+ use super::super::test_project::{
+-    DRY, JSON, TEXT, archived_tasks, command, folder, folder_in, folder_with_inbox, nowhere,
+-    printed, printed_err, stored_tasks,
++    DRY, JSON, TEXT, archived_tasks, command, folder, folder_in, folder_with_inbox, meta_now,
++    nowhere, printed, printed_err, project_folder_in, stored_tasks,
+ };
+-use super::{DbCommand, describe_ids, run};
++use super::{DbCommand, describe_ids, init_lines, run};
+ use crate::commands::{Context, WorkingFolder};
++use atm_lib::settings::ProjectSetup;
+ 
+ fn db(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
+     run(command::<DbCommand>(words), ctx, f)?;
+@@ -161,17 +162,114 @@ fn the_inboxs_decided_items_are_archived_and_brought_back() {
+     );
+ }
+ 
+-/// A sprint whose name can't be one is none to archive
++/// A sprint whose name can't be one is none to archive, as is one the project doesn't have
+ #[test]
+ fn a_sprint_that_cant_be_one_is_refused() {
++    for name in ["../x", " padded "] {
++        assert_eq!(
++            db(&mut finished(), &["archive", "--sprint", name], TEXT)
++                .unwrap_err()
++                .to_string(),
++            format!("no sprint {}", atm_common::quote::quoted(name))
++        );
++    }
++}
++
++/// A task in both files (a move cut short) stays in tasks.json and loses its archived copy, said; finished tasks kept
++/// for one reason are said together
++#[test]
++fn an_interrupted_moves_copy_is_dropped_and_tasks_kept_alike_are_said_together() {
++    let recent = |id: &str| json!({"id": id, "status": "done", "type": "feature", "completed_at": "2026-01-01T00:00:00Z"});
++    let mut f = folder(
++        json!([recent("T-2"), recent("T-4"), {"id": "T-5", "status": "todo", "type": "feature"}]),
++        json!([{"id": "T-5", "status": "todo", "type": "feature"}]),
++        json!({}),
++    );
+     assert_eq!(
+-        db(&mut finished(), &["archive", "--sprint", "../x"], TEXT)
+-            .unwrap_err()
+-            .to_string(),
+-        "no sprint '../x'"
++        db(&mut f, &["archive"], TEXT).unwrap(),
++        "Kept T-5 in tasks.json and dropped the archive's copy (an interrupted move).\nNothing to archive.\n\
++         Kept 2 finished: T-2, T-4 (finished in the last 14 days).\n"
++    );
++    assert_eq!(archived_tasks(f.project().unwrap()), json!([]));
++}
++
++/// `db init` in a folder outside git: the project gets an ID and joins the default workspace, nothing set up for git
++#[test]
++fn init_gives_a_folders_project_an_id_and_lists_it() {
++    let dir = TestDir::new();
++    dir.with_file("meta.json", r#"{"project": "Shop"}"#);
++    let mut f = project_folder_in(&dir);
++    let out = db(&mut f, &["init", "--meta-file", "meta.json"], TEXT).unwrap();
++    let id = meta_now(&mut f)["id"].as_str().unwrap().to_owned();
++    assert_eq!(
++        out,
++        format!(
++            "Created tasks.json; meta: project\nGave this project an id ({id}) in tasks.json meta, for the dashboard's \
++             saved view.\nNot in a git repository: there is no merge driver to set up.\n"
++        )
++    );
++    let listed = f.workspaces().unwrap().default_workspace().entries().len();
++    assert_eq!(listed, 1);
++    // Again, as JSON: the meta file updates it, the ID is kept
++    let again: Value =
++        serde_json::from_str(&db(&mut f, &["init", "--meta-file", "meta.json"], JSON).unwrap())
++            .unwrap();
++    assert_eq!(
++        again,
++        json!({"meta": {"created": false, "keys": ["project"]}, "project_id": null,
++               "repository": null, "git": false, "gitattributes_added": false})
+     );
+ }
+ 
++/// What `db init` says, for each part of its work
++#[test]
++fn init_says_what_it_did() {
++    let setup = |meta: Option<(bool, Vec<String>)>, git: bool, gitattributes_added: bool| {
++        init_lines(&ProjectSetup {
++            meta,
++            project_id: None,
++            repository: Some("https://example.com/shop".to_owned()),
++            git,
++            gitattributes_added,
++        })
++    };
++    assert_eq!(
++        setup(Some((false, Vec::new())), true, true),
++        [
++            "Updated tasks.json meta: -",
++            "Recorded the repository address (https://example.com/shop), for commit and PR links on the dashboard.",
++            "Registered the tasks.json merge driver (git config merge.atm) and added \
++             .agentic-task-manager/.gitattributes (staged).",
++        ]
++    );
++    assert_eq!(
++        setup(None, true, false)[1],
++        "Registered the tasks.json merge driver (git config merge.atm); .gitattributes already set."
++    );
++}
++
++/// `db migrate` in a folder whose task file an older atm left in `docs/`: moved into the task folder, said, as text
++/// or JSON
++#[test]
++fn migrate_moves_a_folders_old_task_file_in_and_says_so() {
++    let dir = TestDir::new();
++    dir.with_file("docs/tasks.json", r#"{"meta": {}, "tasks": []}"#);
++    let mut f = project_folder_in(&dir);
++    let out = db(&mut f, &["migrate"], TEXT).unwrap();
++    assert!(out.contains("tasks.json"), "{out}");
++    assert!(
++        dir.path()
++            .join(atm_common::TASK_DIR)
++            .join("tasks.json")
++            .is_file()
++    );
++    assert!(!dir.path().join("docs/tasks.json").exists());
++    let again: Value =
++        serde_json::from_str(&db(&mut project_folder_in(&dir), &["migrate"], JSON).unwrap())
++            .unwrap();
++    assert!(again.is_object(), "{again}");
++}
++
+ #[test]
+ fn migrating_needs_task_files_and_a_dry_run_says_what_it_would_do() {
+     assert_eq!(
+@@ -255,6 +353,39 @@ fn the_merge_driver_keeps_both_sides_and_names_the_edits_that_conflict() {
+     );
+ }
+ 
++/// `db init` without a meta file, where there is no task file, writes none and says so; the merge driver refuses
++/// versions it can't read
++#[test]
++fn init_without_a_meta_file_and_a_merge_of_missing_versions() {
++    let dir = TestDir::new();
++    let mut f = project_folder_in(&dir);
++    assert_eq!(
++        db(&mut f, &["init"], TEXT).unwrap(),
++        "Not in a git repository: there is no merge driver to set up.\n"
++    );
++    let merged = run(
++        command(&["merge-driver", "base", "ours", "theirs"]),
++        TEXT,
++        &mut f,
++    );
++    assert!(merged.is_err());
++}
++
++/// Finished tasks brought back together are said to go again together
++#[test]
++fn finished_tasks_brought_back_together_are_said_in_the_plural() {
++    let mut f = folder(
++        json!([]),
++        json!([{"id": "T-0", "status": "done"}, {"id": "T-9", "status": "done"}]),
++        json!({}),
++    );
++    let out = db(&mut f, &["unarchive", "T-0", "T-9"], TEXT).unwrap();
++    assert!(
++        out.ends_with("T-0, T-9 are finished: the next `atm db archive` moves them back, unless reopened (`atm task state <id> todo --reason …`).\n"),
++        "{out}"
++    );
++}
++
+ #[test]
+ fn ids_are_said_up_to_a_limit_and_the_rest_counted() {
+     assert_eq!(describe_ids(&["T-1", "T-2"], 12), "T-1, T-2");
+diff --git a/crates/atm-cli/src/commands/inbox.rs b/crates/atm-cli/src/commands/inbox.rs
+index c3f760dc..fbc46c05 100644
+--- a/crates/atm-cli/src/commands/inbox.rs
++++ b/crates/atm-cli/src/commands/inbox.rs
+@@ -183,23 +183,17 @@ fn task_keys(item: &InboxItem) -> String {
+ }
+ 
+ /// What an injected item's tasks are now, as one line's end: `ATM-760 (done), ATM-761 (in_progress)`; a task not
+-/// found says so (ATM-773). Without their states, their keys.
++/// found says so (ATM-773). An item has states for each task it names (none when it names none).
+ fn tasks_line(shown: &ShownItem) -> String {
+-    if let Some(states) = &shown.task_states {
+-        return states
+-            .iter()
+-            .map(|s| {
+-                let key = s.key();
+-                if s.found() {
+-                    format!("{key} ({})", or_blank(s.status()))
+-                } else {
+-                    format!("{key} (not found)")
+-                }
+-            })
+-            .collect::<Vec<_>>()
+-            .join(", ");
+-    }
+-    task_keys(&shown.item)
++    let said = |s: &atm_common::inbox::TaskState| {
++        if s.found() {
++            format!("{} ({})", s.key(), or_blank(s.status()))
++        } else {
++            format!("{} (not found)", s.key())
++        }
++    };
++    let states = shown.task_states.iter().flatten();
++    states.map(said).collect::<Vec<_>>().join(", ")
+ }
+ 
+ /// One line per item: its ID, its state, its title, what became of it, and its thread's state (ATM-810): a question
+diff --git a/crates/atm-cli/src/commands/inbox/tests.rs b/crates/atm-cli/src/commands/inbox/tests.rs
+index 560d8357..06e1e324 100644
+--- a/crates/atm-cli/src/commands/inbox/tests.rs
++++ b/crates/atm-cli/src/commands/inbox/tests.rs
+@@ -305,6 +305,95 @@ fn an_injected_items_tasks_are_shown_with_their_states() {
+     );
+ }
+ 
++/// A task an injected item became that is gone is said not found, in its line and in full; a reply of no kind
++/// (an older atm's) is shown without one
++#[test]
++fn a_task_gone_is_said_not_found_and_a_reply_of_no_kind_is_shown() {
++    let mut injected = item("IN-1", "injected", "Faster search");
++    injected["tasks"] = json!(["T-9"]);
++    injected["decided_at"] = json!("2026-01-01T10:00:00Z");
++    injected["decided_by"] = json!(PERSON);
++    injected["replies"] =
++        json!([{"id": "r1", "by": PERSON, "at": "2026-01-01T11:00:00Z", "body": "Seen"}]);
++    let mut f = folder_with_inbox(json!([]), json!([injected]), json!({}));
++    let listed = inbox(&mut f, &["list", "--state", "injected"], TEXT).unwrap();
++    assert!(
++        listed.starts_with("IN-1  injected  Faster search → T-9 (not found) · 1 reply\n"),
++        "{listed}"
++    );
++    let shown = inbox(&mut f, &["show", "IN-1"], TEXT).unwrap();
++    assert!(shown.contains("\n  T-9  not found\n"), "{shown}");
++    assert!(
++        shown.contains(&format!(
++            "\n  r1   · {PERSON} · 2026-01-01T11:00:00Z\n      Seen\n"
++        )),
++        "{shown}"
++    );
++}
++
++/// A reply's body and an injection's note can come from a file; a reply as JSON is the reply made; an injection
++/// refused by the inbox writes nothing
++#[test]
++fn a_reply_or_a_note_from_a_file_and_a_reply_as_json() {
++    let dir = TestDir::new();
++    dir.with_file("body.md", "From a file");
++    let mut f = folder_in(
++        &dir,
++        json!([{"id": "T-1", "name": "One", "status": "todo", "type": "feature"}]),
++    );
++    inbox(&mut f, &["add", "An idea", "--agent", PERSON], TEXT).unwrap();
++    let said = inbox(
++        &mut f,
++        &["reply", "IN-1", "--note", "--body-file", "body.md"],
++        TEXT,
++    )
++    .unwrap();
++    assert!(said.ends_with(" note\n"), "{said}");
++    let reply: Value = serde_json::from_str(
++        &inbox(&mut f, &["reply", "IN-1", "--note", "--body", "x"], JSON).unwrap(),
++    )
++    .unwrap();
++    assert_eq!(reply["body"], json!("x"));
++    let injected = [
++        "inject",
++        "IN-1",
++        "--task",
++        "T-1",
++        "--note-file",
++        "body.md",
++        "--agent",
++        PERSON,
++    ];
++    assert_eq!(
++        inbox(&mut f, &injected, TEXT).unwrap(),
++        "IN-1: injected → T-1\n"
++    );
++    assert!(
++        inbox(
++            &mut f,
++            &["inject", "IN-1", "--task", "T-9", "--agent", PERSON],
++            TEXT
++        )
++        .is_err()
++    );
++}
++
++/// Adding to another project's inbox in a dry run names both projects and adds nothing
++#[test]
++fn adding_to_another_projects_inbox_in_a_dry_run_adds_nothing() {
++    let atm = two_projects(
++        json!({"project": "App", "key": "APP"}),
++        json!({"project": "Web", "key": "WEB"}),
++    );
++    let mut here = folder_on(&atm, "p1", "claude:a");
++    assert_eq!(
++        inbox(&mut here, &["add", "Login fails", "--project", "WEB"], DRY).unwrap(),
++        "[dry-run] would add an item to WEB's inbox, from APP\n"
++    );
++    let listed = inbox(&mut folder_on(&atm, "p2", PERSON), &["list"], TEXT).unwrap();
++    assert!(listed.starts_with("0 items"), "{listed}");
++}
++
+ #[test]
+ fn an_item_names_its_project_by_its_key_or_key_colon_id() {
+     type ItemName<'a> = (&'a str, Option<&'a str>);
+diff --git a/crates/atm-cli/src/commands/label/tests.rs b/crates/atm-cli/src/commands/label/tests.rs
+index 0e5eb7cc..1e0b01c4 100644
+--- a/crates/atm-cli/src/commands/label/tests.rs
++++ b/crates/atm-cli/src/commands/label/tests.rs
+@@ -1,15 +1,13 @@
+ //! `atm label rename` on a project in memory: what it says for each count, its JSON, a refusal that changes nothing,
+ //! and a dry run that opens no project.
+ 
+-use std::path::Path;
+-
+ use serde_json::json;
+ 
+ use super::super::test_project::{
+-    JSON, TEXT, archived_tasks, printed, printed_json, project, project_with, stored_tasks,
++    DRY, JSON, TEXT, archived_tasks, folder, nowhere, printed, printed_json, project, project_with,
++    stored_tasks,
+ };
+ use super::{LabelCommand, rename, run};
+-use crate::commands::{Context, WorkingFolder};
+ 
+ #[test]
+ fn the_label_is_renamed_on_every_task_and_said_with_the_count_and_the_archived_ones() {
+@@ -62,21 +60,26 @@ fn a_name_atm_refuses_or_a_label_no_task_has_prints_nothing_and_changes_nothing(
+     assert_eq!(stored_tasks(&p)[0]["labels"], json!(["ui"]));
+ }
+ 
+-#[test]
+-fn a_dry_run_says_what_it_would_do_without_opening_a_project() {
+-    let dry = Context {
+-        json: false,
+-        dry_run: true,
+-    };
+-    let command = LabelCommand::Rename {
++fn renaming() -> LabelCommand {
++    LabelCommand::Rename {
+         label: "ui".into(),
+         new: "front".into(),
+-    };
+-    run(
+-        command,
+-        dry,
+-        &mut WorkingFolder::new(Path::new("/no/project/here")),
+-    )
+-    .unwrap();
++    }
++}
++
++#[test]
++fn a_dry_run_says_what_it_would_do_without_opening_a_project() {
++    run(renaming(), DRY, &mut nowhere()).unwrap();
+     assert_eq!(printed(), "[dry-run] would rename the label ui to front\n");
+ }
++
++#[test]
++fn the_command_renames_in_the_folders_project() {
++    let mut f = folder(
++        json!([{"id": "T-1", "labels": ["ui"]}]),
++        json!([]),
++        json!({}),
++    );
++    run(renaming(), TEXT, &mut f).unwrap();
++    assert_eq!(printed(), "Renamed the label ui to front on 1 task.\n");
++}
+diff --git a/crates/atm-cli/src/commands/loop_.rs b/crates/atm-cli/src/commands/loop_.rs
+index 9a849640..7c00cac7 100644
+--- a/crates/atm-cli/src/commands/loop_.rs
++++ b/crates/atm-cli/src/commands/loop_.rs
+@@ -111,17 +111,7 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8>
+         args.claim,
+         args.status.as_deref(),
+     )?;
+-    for claim in &result.expired {
+-        eprintln!(
+-            "atm: lease of {} by {} expired; it is available again",
+-            claim
+-                .task()
+-                .map_or_else(|| "None".to_string(), ToString::to_string),
+-            claim
+-                .agent()
+-                .map_or_else(|| "None".to_string(), ToString::to_string)
+-        );
+-    }
++    super::task::state::report_expired(&result.expired);
+     if ctx.json {
+         // Whether the agent's reviews are watched (ATM-642): the loop starts its watch first when not
+         let watch = project
+diff --git a/crates/atm-cli/src/commands/loop_/tests.rs b/crates/atm-cli/src/commands/loop_/tests.rs
+index a8528df8..09b419ea 100644
+--- a/crates/atm-cli/src/commands/loop_/tests.rs
++++ b/crates/atm-cli/src/commands/loop_/tests.rs
+@@ -4,7 +4,7 @@
+ use serde_json::{Value, json};
+ 
+ use super::super::test_project::{
+-    AGENT, DRY, JSON, TEXT, command, folder_with_records, nowhere, printed, stored_tasks,
++    AGENT, DRY, JSON, TEXT, claim, command, folder_with_records, nowhere, printed, stored_tasks,
+ };
+ use super::{LoopCommand, run};
+ use crate::commands::{Context, WorkingFolder};
+@@ -90,6 +90,31 @@ fn as_json_it_is_the_task_the_claim_and_whether_reviews_are_watched() {
+     assert_eq!(keys, ["task", "claim", "reason", "watch"]);
+ }
+ 
++/// Claims found expired are said on standard error; a status the project doesn't have is refused
++#[test]
++fn expired_claims_are_said_and_an_unknown_status_is_refused() {
++    let mut f = folder_with_records(
++        json!([
++            {"id": "T-1", "name": "One", "status": "todo", "type": "feature"},
++            {"id": "T-3", "status": "in_progress", "type": "feature", "started_by": "codex:b"}
++        ]),
++        json!({"claims": {"T-3": claim("T-3", "codex:b", "2026-01-01T00:00:00Z")}}),
++    );
++    run(command(&["next", "--claim"]), TEXT, &mut f).unwrap();
++    assert_eq!(
++        crate::output::printed().1,
++        "atm: lease of T-3 by codex:b expired; it is available again\n"
++    );
++    assert!(
++        run(
++            command(&["next", "--claim", "--status", "nope"]),
++            TEXT,
++            &mut two()
++        )
++        .is_err()
++    );
++}
++
+ #[test]
+ fn two_selections_are_refused_and_a_dry_run_opens_no_project() {
+     let refused = run(
+diff --git a/crates/atm-cli/src/commands/project.rs b/crates/atm-cli/src/commands/project.rs
+index 6e32f067..99b0227a 100644
+--- a/crates/atm-cli/src/commands/project.rs
++++ b/crates/atm-cli/src/commands/project.rs
+@@ -175,7 +175,6 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
+                 return Ok(());
+             }
+             let key = ProjectKey::parse(key.trim())?;
+-            let workspaces = folder.workspaces()?;
+             let project = folder.project()?;
+             // A project of IDs (T-527) gets task keys now, with this key: the first migration (ADR-007 §6)
+             let legacy = !atm_common::keys::keys_format(project.store().record()?);
+@@ -189,7 +188,7 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
+             } else {
+                 atm_lib::settings::set_project_key(project, &key)?
+             };
+-            let others = workspaces.key_users(set.to.as_str(), project.address().as_ref());
++            let others = atm_lib::check::key_users(project, set.to.as_str());
+             let migrated = if legacy {
+                 super::db::maintenance(project)?.migrate_to_keys()?
+             } else {
+@@ -317,17 +316,19 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+         String::new()
+     };
+     let what = if renamed.from == renamed.to {
+-        format!("Relabelled the {list} {} “{}”", renamed.from, renamed.label)
++        format!("Relabeled the {list} {} “{}”", renamed.from, renamed.label)
+     } else {
+         format!(
+             "Renamed the {list} {} to {} (“{}”)",
+             renamed.from, renamed.to, renamed.label
+         )
+     };
+-    println!(
+-        "{what}: {n} task{}{archived} use it.",
+-        if n == 1 { "" } else { "s" }
+-    );
++    let (tasks, use_) = if n == 1 {
++        ("task", "uses")
++    } else {
++        ("tasks", "use")
++    };
++    println!("{what}: {n} {tasks}{archived} {use_} it.");
+     Ok(())
+ }
+ 
+@@ -361,7 +362,6 @@ fn inbox_lines(
+ /// # Errors
+ /// An unknown sprint or release in the scope; task data that can't be read.
+ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+-    let cwd = folder.path();
+     match command {
+         ProjectCommand::Status {
+             sprint,
+@@ -377,6 +377,8 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
+                 component,
+                 ..Filters::default()
+             };
++            // The labels of the lines printed for people, of the project as it is now
++            let labels = (!ctx.json).then(|| super::Labeler::open(folder));
+             let project = folder.project()?;
+             let status = status_report(project, &filters)?;
+             // Another registered project with this project's key (ADR-007 §8)
+@@ -393,7 +395,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             // other registered projects' about what this one left there
+             let questions = atm_lib::inbox::questions_waiting(project)?;
+             let asked_elsewhere = atm_lib::inbox::asked_elsewhere(project).unwrap_or_default();
+-            if ctx.json {
++            let Some(labels) = labels else {
+                 let output = StatusOutput {
+                     report: &status.report,
+                     key_warning: shared.as_deref(),
+@@ -409,38 +411,36 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
+                         .collect(),
+                 };
+                 print_json(&output);
+-            } else {
+-                let labels = super::Labeler::open(cwd);
+-                let sprints =
+-                    atm_common::vocabulary::Vocabulary::of_record(project.store().record()?)
+-                        .map(|v| {
+-                            v.sprints
+-                                .iter()
+-                                .map(|s| (s.id().to_string(), s.state().name().to_string()))
+-                                .collect()
+-                        })
+-                        .unwrap_or_default();
+-                let with = StatusText {
+-                    labels: &labels,
+-                    sprints,
+-                    all,
+-                };
+-                for line in status_lines(&status, &with) {
+-                    crate::output::emit(&line);
+-                }
+-                if let Some(line) = forecast_line(&forecast.forecast) {
+-                    crate::output::emit(&labels.text(&line));
+-                }
+-                for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
+-                    crate::output::emit(&line);
+-                }
+-                if let Some(warning) = shared {
+-                    crate::output::emit(&format!(
+-                        "{} {}",
+-                        crate::output::warning_prefix(),
+-                        labels.text(&warning)
+-                    ));
+-                }
++                return Ok(());
++            };
++            let sprints = atm_common::vocabulary::Vocabulary::of_record(project.store().record()?)
++                .map(|v| {
++                    v.sprints
++                        .iter()
++                        .map(|s| (s.id().to_string(), s.state().name().to_string()))
++                        .collect()
++                })
++                .unwrap_or_default();
++            let with = StatusText {
++                labels: &labels,
++                sprints,
++                all,
++            };
++            for line in status_lines(&status, &with) {
++                crate::output::emit(&line);
++            }
++            if let Some(line) = forecast_line(&forecast.forecast) {
++                crate::output::emit(&labels.text(&line));
++            }
++            for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
++                crate::output::emit(&line);
++            }
++            if let Some(warning) = shared {
++                crate::output::emit(&format!(
++                    "{} {}",
++                    crate::output::warning_prefix(),
++                    labels.text(&warning)
++                ));
+             }
+             Ok(())
+         }
+diff --git a/crates/atm-cli/src/commands/project/tests.rs b/crates/atm-cli/src/commands/project/tests.rs
+index b46c520b..3d399a5b 100644
+--- a/crates/atm-cli/src/commands/project/tests.rs
++++ b/crates/atm-cli/src/commands/project/tests.rs
+@@ -2,10 +2,12 @@
+ //! refusal or a dry run leaves. The report's counts, the stats and the timeline are atm-lib's to test; here, how they
+ //! are shown.
+ 
++use atm_common::test_dir::TestDir;
+ use serde_json::{Value, json};
+ 
+ use super::super::test_project::{
+-    DRY, JSON, TEXT, folder, meta_now, nowhere, printed, printed_json, stored_tasks,
++    AGENT, DRY, JSON, TEXT, folder, folder_on, folder_with_inbox, meta_now, nowhere, printed,
++    printed_json, project_folder_in, stored_tasks, two_projects,
+ };
+ use super::settings::WorkflowArgs;
+ use super::{KeyCommand, ProjectCommand, VocabCommand, inbox_lines, minutes_text, run};
+@@ -191,6 +193,61 @@ fn the_status_breaks_down_by_sprint_in_the_projects_order_marking_the_open_ones_
+     assert_eq!(rows[2][1], "1", "the backlog last: {all:#?}");
+ }
+ 
++/// With an archive, the file line says its size; worth archiving, the status says so
++#[test]
++fn the_status_says_the_archives_size_and_when_to_archive() {
++    let mut f = folder(
++        json!([{"id": "T-1", "status": "done", "type": "feature", "completed_at": "2025-01-01T00:00:00Z"}]),
++        json!([{"id": "T-0", "status": "done", "type": "feature"}]),
++        json!({"archive": {"threshold_tasks": 0, "keep_days": 0}}),
++    );
++    let text = status_lines_of(&mut f, false).join("\n");
++    assert!(text.contains(" · archive: 1 tasks, 0 KB"), "{text}");
++    assert!(text.contains("atm db archive"), "{text}");
++}
++
++/// After tasks finished at a steady pace, the status forecasts the rest; the inbox's open items are said after it
++#[test]
++fn the_status_forecasts_the_work_left_and_says_what_the_inbox_holds() {
++    let finished = |n: u32| {
++        json!({"id": format!("T-{n}"), "status": "done", "type": "feature", "started_by": "claude:a",
++               "started_at": format!("2026-01-01T0{n}:00:00Z"), "completed_at": format!("2026-01-01T0{n}:30:00Z")})
++    };
++    let mut f = folder_with_inbox(
++        json!([finished(1), finished(2), finished(3), finished(4), {"id": "T-5", "status": "todo", "type": "feature"}]),
++        json!([{"id": "IN-1", "text": "x", "state": "created", "created_at": "2026-01-01T09:00:00Z",
++                "created_by": "Ada", "updated_at": "2026-01-01T09:00:00Z"}]),
++        json!({}),
++    );
++    let lines = status_lines_of(&mut f, false);
++    let forecast = lines
++        .iter()
++        .position(|l| l.starts_with("Forecast: the backlog done in about "));
++    let inbox = lines
++        .iter()
++        .position(|l| l == "Inbox: 1 open (/atm-triage-inbox)");
++    assert!(forecast.is_some() && forecast < inbox, "{lines:#?}");
++}
++
++/// Another project of the workspace with this project's key: the status warns, and says so as JSON
++#[test]
++fn the_status_warns_of_a_key_another_project_uses() {
++    let runtime = two_projects(
++        json!({"format": 2, "key": "SHOP"}),
++        json!({"format": 2, "key": "SHOP"}),
++    );
++    let mut f = folder_on(&runtime, "p1", AGENT);
++    let lines = status_lines_of(&mut f, false);
++    assert!(lines.last().unwrap().contains("SHOP"), "{lines:#?}");
++    run(status(false), JSON, &mut f).unwrap();
++    assert!(
++        printed_json()["key_warning"]
++            .as_str()
++            .unwrap()
++            .contains("SHOP")
++    );
++}
++
+ #[test]
+ fn the_status_with_json_is_the_report_with_the_forecast_and_the_inbox() {
+     let mut f = folder(
+@@ -293,7 +350,7 @@ fn the_timeline_says_when_nothing_happened_or_lists_what_did() {
+ }
+ 
+ #[test]
+-fn a_vocabulary_rename_says_what_was_renamed_or_relabelled_and_how_many_tasks_use_it() {
++fn a_vocabulary_rename_says_what_was_renamed_or_relabeled_and_how_many_tasks_use_it() {
+     let mut f = folder(
+         json!([{"id": "T-1", "type": "feature"}, {"id": "T-2", "type": "feature"}]),
+         json!([{"id": "T-0", "type": "feature"}]),
+@@ -317,7 +374,7 @@ fn a_vocabulary_rename_says_what_was_renamed_or_relabelled_and_how_many_tasks_us
+     .unwrap();
+     assert_eq!(
+         printed(),
+-        "Relabelled the type story “User story”: 3 tasks (1 archived) use it.\n"
++        "Relabeled the type story “User story”: 3 tasks (1 archived) use it.\n"
+     );
+     run(rename("priority", "P1", Some("high"), None), JSON, &mut f).unwrap();
+     let renamed = printed_json();
+@@ -419,6 +476,140 @@ fn setting_the_key_of_a_keys_project_says_the_old_one_still_finds_its_tasks() {
+     assert_eq!(printed(), "[dry-run] would set the project's key to X\n");
+ }
+ 
++/// A project of keys with none yet is given one, and says only that
++#[test]
++fn a_keys_project_without_one_is_given_its_first() {
++    let mut f = folder(json!([]), json!([]), json!({"format": 2}));
++    run(
++        ProjectCommand::Key(KeyCommand::Set { key: "NEW".into() }),
++        TEXT,
++        &mut f,
++    )
++    .unwrap();
++    assert_eq!(printed(), "The project's key is NEW now.\n");
++}
++
++/// A relabeled entry no archived task uses says nothing of the archive
++#[test]
++fn a_rename_no_archived_task_uses_says_nothing_of_the_archive() {
++    let mut f = folder(
++        json!([{"id": "T-1", "type": "feature"}]),
++        json!([]),
++        json!({}),
++    );
++    run(rename("type", "feature", None, Some("Story")), TEXT, &mut f).unwrap();
++    assert_eq!(
++        printed(),
++        "Relabeled the type feature “Story”: 1 task uses it.\n"
++    );
++}
++
++/// An item waiting in another worktree names its branch, or says it is detached
++#[test]
++fn an_item_in_another_worktree_names_its_branch() {
++    use atm_lib::status::OtherCopy;
++    assert_eq!(super::elsewhere(None), "");
++    let branch = atm_common::BranchName::parse("dev/x").ok();
++    assert_eq!(
++        super::elsewhere(Some(&OtherCopy { branch })),
++        " [in another worktree, dev/x]"
++    );
++    assert_eq!(
++        super::elsewhere(Some(&OtherCopy { branch: None })),
++        " [in another worktree, detached]"
++    );
++}
++
++/// A project of IDs given a key gets task keys now, said by the migration; given the key it already names, it is
++/// migrated alike
++#[test]
++fn setting_the_key_of_an_old_project_gives_its_tasks_keys() {
++    let set = |key: &str| ProjectCommand::Key(KeyCommand::Set { key: key.into() });
++    for meta in [json!({}), json!({"key": "SHOP"})] {
++        let dir = TestDir::new();
++        let mut f = project_folder_in(&dir);
++        dir.with_file(
++            ".agentic-task-manager/tasks.json",
++            json!({"meta": meta, "tasks": [{"id": "T-1", "status": "todo", "type": "feature"}]})
++                .to_string(),
++        );
++        run(set("SHOP"), TEXT, &mut f).unwrap();
++        assert_eq!(
++            printed(),
++            "Task keys: 1 tasks (0 archived) are stored by UUID now and shown as SHOP-<number>, keeping their \
++             numbers; T-<number> still finds each (staged, not committed).\n",
++            "{meta}"
++        );
++        let mut again = project_folder_in(&dir);
++        assert_eq!(meta_now(&mut again)["key"], json!("SHOP"));
++    }
++    let dir = TestDir::new();
++    let mut f = project_folder_in(&dir);
++    dir.with_file(
++        ".agentic-task-manager/tasks.json",
++        r#"{"meta": {}, "tasks": []}"#,
++    );
++    run(set("SHOP"), JSON, &mut f).unwrap();
++    assert!(printed_json()["migrated"].is_object());
++}
++
++/// A key another project of a workspace uses is set, with a warning naming it
++#[test]
++fn a_key_another_project_uses_is_set_with_a_warning() {
++    let runtime = two_projects(
++        json!({"format": 2, "key": "OLD"}),
++        json!({"format": 2, "key": "SHOP"}),
++    );
++    let mut f = folder_on(&runtime, "p1", AGENT);
++    run(
++        ProjectCommand::Key(KeyCommand::Set { key: "SHOP".into() }),
++        TEXT,
++        &mut f,
++    )
++    .unwrap();
++    assert_eq!(
++        crate::output::printed(),
++        (
++            "The project's key is SHOP now (was OLD; OLD-<number> still finds each task).\n".to_owned(),
++            "warning: p2 (workspace default) uses the key SHOP too: its keys and this project's would read the same \
++             across the workspace; give one another key\n"
++                .to_owned()
++        )
++    );
++}
++
++/// In a folder: the config is where its task files are; a logo is found in the usual places, and one set is kept
++/// relative to the project
++#[test]
++fn a_folders_config_and_logo() {
++    let dir = TestDir::new();
++    let mut f = project_folder_in(&dir);
++    dir.with_file(
++        ".agentic-task-manager/tasks.json",
++        r#"{"meta": {}, "tasks": []}"#,
++    );
++    run(ProjectCommand::Config, TEXT, &mut f).unwrap();
++    assert!(printed().contains("tasks.json"));
++    run(ProjectCommand::Config, JSON, &mut f).unwrap();
++    assert!(printed_json().is_object());
++    dir.with_file("logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
++    run(logo(None, None), TEXT, &mut f).unwrap();
++    assert_eq!(
++        printed(),
++        "logo.svg (found; set one with `atm project logo set <path>`)\n"
++    );
++    dir.with_file(
++        "art/mark.svg",
++        "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
++    );
++    run(logo(Some("set"), Some("art/mark.svg")), TEXT, &mut f).unwrap();
++    assert_eq!(printed(), "Logo set: art/mark.svg\n");
++    run(logo(None, None), TEXT, &mut f).unwrap();
++    assert_eq!(printed(), "art/mark.svg\n");
++    run(logo(Some("set"), Some("logo.svg")), JSON, &mut f).unwrap();
++    assert_eq!(printed_json(), json!({"logo": "logo.svg"}));
++}
++
+ #[test]
+ fn the_workflow_says_none_is_set_or_describes_it() {
+     let mut f = folder(json!([]), json!([]), json!({}));
+@@ -468,6 +659,38 @@ fn a_workflow_without_a_base_uses_the_remote_s_default_branch_and_forbidden_trai
+     );
+ }
+ 
++/// Without a trailer rule, trailers are the agent's; a bad trailer choice or a base that can't be a branch is refused
++/// before anything is written
++#[test]
++fn a_workflows_trailers_and_base_are_checked() {
++    let mut f = folder(
++        json!([]),
++        json!([]),
++        json!({"workflow": {"type": "direct"}}),
++    );
++    run(ProjectCommand::Workflow(workflow(None, None)), TEXT, &mut f).unwrap();
++    assert!(printed().ends_with("  trailers: as the agent writes them\n"));
++    let trailers = WorkflowArgs {
++        trailers: Some("sometimes".into()),
++        ..workflow(Some("set"), Some("direct"))
++    };
++    assert_eq!(
++        run(ProjectCommand::Workflow(trailers), TEXT, &mut nowhere())
++            .unwrap_err()
++            .to_string(),
++        "--trailers: invalid choice 'sometimes' (choose from forbid, require, none)"
++    );
++    let base = WorkflowArgs {
++        base: Some("no..branch".into()),
++        ..workflow(Some("set"), Some("pull-request"))
++    };
++    assert_eq!(
++        run(ProjectCommand::Workflow(base), TEXT, &mut f).unwrap_err(),
++        atm_common::project_info::base_refusal()
++    );
++    assert_eq!(meta_now(&mut f)["workflow"], json!({"type": "direct"}));
++}
++
+ #[test]
+ fn setting_the_workflow_writes_it_and_a_bad_choice_is_refused_first() {
+     let mut f = folder(json!([]), json!([]), json!({}));
+diff --git a/crates/atm-cli/src/commands/release.rs b/crates/atm-cli/src/commands/release.rs
+index f7b6e85b..1d217c9e 100644
+--- a/crates/atm-cli/src/commands/release.rs
++++ b/crates/atm-cli/src/commands/release.rs
+@@ -362,21 +362,21 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             let edit = release_edit(name, target.as_deref())?;
+             let project = folder.project()?;
+             let release_id = release_to_find(project, &release_id)?;
+-            let (edited, changed) = if fields {
+-                let (release, changed) = edit_release(project, &release_id, &edit)?;
+-                (Some(release), changed)
+-            } else {
+-                (None, Vec::new())
+-            };
+-            let marked = match &mark {
+-                Some(mark) => Some(mark_release(project, &release_id, mark, force)?),
+-                None => None,
+-            };
+-            // The release as the last change left it: without a mark, the fields were edited
+-            let release = match (&marked, edited) {
+-                (Some(m), _) => m.release.clone(),
+-                (None, Some(release)) => release,
+-                (None, None) => return Ok(()),
++            // The release as the last change left it: without a mark, the fields are edited
++            let (release, changed, marked) = match &mark {
++                None => {
++                    let (release, changed) = edit_release(project, &release_id, &edit)?;
++                    (release, changed, None)
++                }
++                Some(mark) => {
++                    let changed = if fields {
++                        edit_release(project, &release_id, &edit)?.1
++                    } else {
++                        Vec::new()
++                    };
++                    let marked = mark_release(project, &release_id, mark, force)?;
++                    (marked.release.clone(), changed, Some(marked))
++                }
+             };
+             if ctx.json {
+                 let details = ReleaseDetails::of(release);
+diff --git a/crates/atm-cli/src/commands/release/tests.rs b/crates/atm-cli/src/commands/release/tests.rs
+index ed97e891..19f5fac4 100644
+--- a/crates/atm-cli/src/commands/release/tests.rs
++++ b/crates/atm-cli/src/commands/release/tests.rs
+@@ -244,6 +244,25 @@ fn a_dry_run_says_each_option_given_and_opens_no_project() {
+     }
+ }
+ 
++/// What can't be a release's ID is none of the project's, said with those there are; a dry run with no option names
++/// the release alone
++#[test]
++fn a_release_that_cant_be_one_is_said_with_those_there_are_and_a_bare_dry_run_names_it() {
++    let mut f = in_memory(
++        json!([]),
++        json!([]),
++        json!({"releases": [{"id": "1.0", "name": "First one", "state": "planned"}]}),
++    );
++    assert_eq!(
++        run(edit("First one"), TEXT, &mut f)
++            .unwrap_err()
++            .to_string(),
++        "no release 'First one'; the releases: 1.0"
++    );
++    run(edit("1.0"), DRY, &mut nowhere()).unwrap();
++    assert_eq!(printed(), "[dry-run] would edit release 1.0\n");
++}
++
+ #[test]
+ fn force_without_released_is_refused_before_the_project_is_opened() {
+     let forced = Edit {
+diff --git a/crates/atm-cli/src/commands/review/tests.rs b/crates/atm-cli/src/commands/review/tests.rs
+index 80f15a29..96fa3100 100644
+--- a/crates/atm-cli/src/commands/review/tests.rs
++++ b/crates/atm-cli/src/commands/review/tests.rs
+@@ -218,6 +218,82 @@ fn a_review_names_more_tasks_or_fewer() {
+     );
+ }
+ 
++/// The text of `answer`, as JSON
++fn answer(text: &str) -> Value {
++    serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {text}"))
++}
++
++/// Each move in a review answers with JSON: the comment, the reply and what it answers, the comment edited, the
++/// comment resolved
++#[test]
++fn each_move_in_a_review_answers_as_json() {
++    let dir = TestDir::new();
++    let mut f = with_review(&dir);
++    let commented = as_who(&mut f, &["comment", "CR-1", "--body", "Why?"], PERSON, JSON);
++    let commented = answer(&commented.unwrap());
++    let id = commented["comment"].as_str().unwrap().to_string();
++    assert_eq!(commented, json!({"review": "CR-1", "comment": id}));
++    let replied = answer(&review(&mut f, &["reply", "CR-1", &id, "--body", "So."], JSON).unwrap());
++    assert_eq!(replied["reply_to"], json!(id));
++    assert_eq!(replied["review"], json!("CR-1"));
++    let edited = as_who(
++        &mut f,
++        &["edit", "CR-1", &id, "--body", "Why, here?"],
++        PERSON,
++        JSON,
++    );
++    assert_eq!(
++        answer(&edited.unwrap()),
++        json!({"review": "CR-1", "comment": id})
++    );
++    let resolved = as_who(&mut f, &["resolve", "CR-1", &id], PERSON, JSON);
++    assert_eq!(answer(&resolved.unwrap())["resolved"], json!(true));
++}
++
++/// A draft is a reply to a comment, on a file, on lines of it, or on the review; each answers as JSON too
++#[test]
++fn a_draft_is_said_by_where_it_goes_and_answers_as_json() {
++    let dir = TestDir::new();
++    let mut f = with_review(&dir);
++    let commented = as_who(&mut f, &["comment", "CR-1", "--body", "Why?"], AGENT, TEXT).unwrap();
++    let comment = commented
++        .trim_end()
++        .strip_prefix("CR-1: ")
++        .unwrap()
++        .to_string();
++    let reply = [
++        "draft",
++        "add",
++        "CR-1",
++        "--reply-to",
++        &comment,
++        "--body",
++        "Yes",
++    ];
++    let drafted = answer(&as_who(&mut f, &reply, PERSON, JSON).unwrap());
++    let draft = drafted["id"].as_str().unwrap().to_string();
++    let on_file = [
++        "draft", "add", "CR-1", "--file", "src/a.rs", "--body", "Here",
++    ];
++    as_who(&mut f, &on_file, PERSON, TEXT).unwrap();
++    let listed = as_who(&mut f, &["draft", "list", "CR-1"], PERSON, TEXT).unwrap();
++    assert!(
++        listed.contains(&format!("{draft} (reply to {comment}): Yes\n")),
++        "{listed}"
++    );
++    assert!(listed.ends_with(" (src/a.rs): Here\n"), "{listed}");
++    let edit = ["draft", "edit", "CR-1", &draft, "--body", "No"];
++    assert_eq!(
++        answer(&as_who(&mut f, &edit, PERSON, JSON).unwrap())["body"],
++        json!("No")
++    );
++    let removed = as_who(&mut f, &["draft", "remove", "CR-1", &draft], PERSON, JSON).unwrap();
++    assert_eq!(
++        answer(&removed),
++        json!({"review": "CR-1", "draft": draft, "removed": true})
++    );
++}
++
+ #[test]
+ fn a_person_s_drafts_are_added_listed_changed_and_removed() {
+     let dir = TestDir::new();
+@@ -357,6 +433,20 @@ fn a_review_closed_with_a_reason_says_so() {
+     assert_eq!(header["header"]["status"], json!("closed"));
+ }
+ 
++/// A comment sent as a decision leaves the review as it was; closed with JSON, the review's header is printed
++#[test]
++fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
++    let dir = TestDir::new();
++    let mut f = with_review(&dir);
++    let sent = ["submit", "CR-1", "--comment", "--body", "A look so far."];
++    assert_eq!(
++        as_who(&mut f, &sent, PERSON, TEXT).unwrap(),
++        "CR-1 · waiting · The change · T-1\n"
++    );
++    let closed = as_who(&mut f, &["close", "CR-1", "--reason", "gone"], PERSON, JSON).unwrap();
++    assert_eq!(answer(&closed)["status"], json!("closed"));
++}
++
+ /// What it holds once something was said is atm-lib's to test, on files of its own: the inbox reads from when its file
+ /// was written, the file system's time, which a project at a fixed time can't be after
+ #[test]
+diff --git a/crates/atm-cli/src/commands/sprint/tests.rs b/crates/atm-cli/src/commands/sprint/tests.rs
+index 6c021b28..d8416e1e 100644
+--- a/crates/atm-cli/src/commands/sprint/tests.rs
++++ b/crates/atm-cli/src/commands/sprint/tests.rs
+@@ -287,6 +287,50 @@ fn deleting_says_where_its_tasks_went_and_that_none_is_active_after_the_active_o
+     );
+ }
+ 
++/// A sprint with nothing to carry or move says only that it closed or went; one whose tasks wait for the sprint
++/// review says how many in the list
++#[test]
++fn an_empty_sprint_closes_and_goes_with_nothing_more_said_and_the_list_counts_the_review() {
++    let mut f = folder(
++        json!([{"id": "T-1", "status": "done", "sprint": "S", "sprint_review": "pending"}]),
++        json!([]),
++        json!({"sprints": [{"id": "S", "state": "planned"}, {"id": "E", "state": "planned"}]}),
++    );
++    run(SprintCommand::List { all: false }, TEXT, &mut f).unwrap();
++    let listed = printed();
++    assert!(
++        listed.contains("done 1 · 1 waiting for the sprint review"),
++        "{listed}"
++    );
++    run(close("E", None, None), TEXT, &mut f).unwrap();
++    assert_eq!(printed(), "Closed the sprint “E”: 0 done.\n");
++    run(delete("E", None), TEXT, &mut f).unwrap();
++    assert_eq!(printed(), "Deleted the sprint “E” (closed).\n");
++}
++
++/// Each command that changes a sprint says what it would do in a dry run, and opens no project
++#[test]
++fn each_change_says_what_it_would_do_in_a_dry_run() {
++    let rename = SprintCommand::Rename {
++        name: "S".into(),
++        new: "T".into(),
++        agent: None,
++    };
++    let start = SprintCommand::Start {
++        name: "S".into(),
++        agent: None,
++    };
++    for (command, would) in [
++        (rename, "rename the sprint S to T"),
++        (start, "start the sprint S"),
++        (close("S", None, None), "close the sprint S"),
++        (delete("S", None), "delete the sprint S"),
++    ] {
++        run(command, DRY, &mut nowhere()).unwrap();
++        assert_eq!(printed(), format!("[dry-run] would {would}\n"));
++    }
++}
++
+ #[test]
+ fn a_move_without_to_is_refused_as_a_usage_error_before_the_project_is_opened() {
+     assert_eq!(
+diff --git a/crates/atm-cli/src/commands/task.rs b/crates/atm-cli/src/commands/task.rs
+index a21af20f..6e8a7cd7 100644
+--- a/crates/atm-cli/src/commands/task.rs
++++ b/crates/atm-cli/src/commands/task.rs
+@@ -561,7 +561,7 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
+ mod add;
+ mod edit;
+ mod review;
+-mod state;
++pub(crate) mod state;
+ 
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/commands/task/add/tests.rs b/crates/atm-cli/src/commands/task/add/tests.rs
+index 84bf2602..a84f4948 100644
+--- a/crates/atm-cli/src/commands/task/add/tests.rs
++++ b/crates/atm-cli/src/commands/task/add/tests.rs
+@@ -267,6 +267,47 @@ fn an_entry_of_the_wrong_type_or_an_option_that_isnt_an_id_is_refused_and_adds_n
+     assert!(added.get("sprint").is_none() && added.get("release").is_none());
+ }
+ 
++/// A type or priority that can't be an ID is none of the project's, said with those there are, and adds nothing; a
++/// description file that can't be read refuses the task
++#[test]
++fn a_type_or_priority_that_cant_be_one_is_said_with_those_there_are() {
++    let dir = TestDir::new();
++    let mut f = folder_in(&dir, json!([]));
++    let unknown = |f: &mut WorkingFolder, type_: &str, priority: &str| {
++        let words = [
++            "add",
++            "--name",
++            "x",
++            "--type",
++            type_,
++            "--priority",
++            priority,
++        ];
++        task(f, &words, TEXT).unwrap_err().to_string()
++    };
++    let types = unknown(&mut f, "no such", "P1");
++    assert!(
++        types.starts_with("unknown type 'no such'; use one of feature, "),
++        "{types}"
++    );
++    let priorities = unknown(&mut f, "feature", "no such");
++    assert!(
++        priorities.starts_with("unknown priority 'no such'; use one of P0, "),
++        "{priorities}"
++    );
++    let missing = [
++        "add",
++        "--name",
++        "x",
++        "--type",
++        "feature",
++        "--description-file",
++        "d.md",
++    ];
++    assert!(task(&mut f, &missing, TEXT).is_err());
++    assert_eq!(stored(&mut f), json!([]));
++}
++
+ #[test]
+ fn a_note_is_added_by_its_writer_and_counted() {
+     let mut f = folder(
+diff --git a/crates/atm-cli/src/commands/task/edit/tests.rs b/crates/atm-cli/src/commands/task/edit/tests.rs
+index c0eea337..8b4c44f7 100644
+--- a/crates/atm-cli/src/commands/task/edit/tests.rs
++++ b/crates/atm-cli/src/commands/task/edit/tests.rs
+@@ -125,6 +125,40 @@ fn a_dry_run_finds_the_task_and_its_references_first_and_writes_nothing() {
+     assert_eq!(printed(), "");
+ }
+ 
++/// The sprint, type, priority and release given are the project's: a sprint by its name, the backlog for none; one
++/// that isn't refuses the edit
++#[test]
++fn the_sprint_type_priority_and_release_are_the_projects() {
++    let mut f = folder(
++        json!([{"id": "T-1", "status": "todo", "type": "feature"}]),
++        json!([]),
++        json!({"sprints": [{"id": "S", "state": "planned"}], "releases": [{"id": "1.0", "state": "planned"}]}),
++    );
++    let edit = [
++        "edit",
++        "T-1",
++        "--sprint",
++        "S",
++        "--type",
++        "bugfix",
++        "--priority",
++        "P1",
++        "--release",
++        "1.0",
++    ];
++    assert_eq!(
++        task(&mut f, &edit, TEXT).unwrap(),
++        "T-1: changed sprint, type, priority, release\n"
++    );
++    task(&mut f, &["edit", "T-1", "--backlog"], TEXT).unwrap();
++    assert_eq!(first(&mut f).get("sprint"), None);
++    for option in ["--type", "--priority", "--release"] {
++        let refused = task(&mut f, &["edit", "T-1", option, "no such"], TEXT);
++        assert!(refused.is_err(), "{option}");
++    }
++    assert_eq!(printed(), "");
++}
++
+ #[test]
+ fn the_description_is_read_from_the_file_named() {
+     let dir = TestDir::new();
+diff --git a/crates/atm-cli/src/commands/task/state.rs b/crates/atm-cli/src/commands/task/state.rs
+index 0099db46..7cc1fd6b 100644
+--- a/crates/atm-cli/src/commands/task/state.rs
++++ b/crates/atm-cli/src/commands/task/state.rs
+@@ -219,7 +219,7 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
+ }
+ 
+ /// On stderr, the claims a command found expired (their tasks went back to to do).
+-fn report_expired(expired: &[atm_common::Claim]) {
++pub(crate) fn report_expired(expired: &[atm_common::Claim]) {
+     for claim in expired {
+         eprintln!(
+             "atm: lease of {} by {} expired; it is available again",
+diff --git a/crates/atm-cli/src/commands/task/state/tests.rs b/crates/atm-cli/src/commands/task/state/tests.rs
+index 75b5c5b3..8152e72f 100644
+--- a/crates/atm-cli/src/commands/task/state/tests.rs
++++ b/crates/atm-cli/src/commands/task/state/tests.rs
+@@ -4,8 +4,8 @@
+ use serde_json::{Value, json};
+ 
+ use super::super::super::test_project::{
+-    AGENT, DRY, JSON, TEXT, claim, command, folder_with_records, nowhere, printed, printed_err,
+-    stored_tasks,
++    AGENT, DRY, JSON, TEXT, claim, command, folder, folder_with_records, nowhere, printed,
++    printed_err, stored_tasks,
+ };
+ use super::super::{TaskCommand, run};
+ use crate::commands::{Context, WorkingFolder};
+@@ -120,6 +120,115 @@ fn back_to_to_do_is_the_command_for_where_the_task_is() {
+     );
+ }
+ 
++/// Back to to do with nothing said hands a task in progress back; a blocked one takes its answers; a finished one is
++/// reopened, said to be stranded when its sprint is closed
++#[test]
++fn back_to_to_do_releases_unblocks_or_reopens() {
++    let mut f = working("in_progress");
++    let out = task(&mut f, &["state", "T-1", "todo"], TEXT).unwrap();
++    assert!(out.starts_with("T-1: in_progress -> todo\n"), "{out}");
++    let mut blocked = folder_with_records(
++        json!([{"id": "T-1", "status": "blocked", "type": "feature", "waiting_on": "user",
++                "questions": ["Which one?"]}]),
++        json!({}),
++    );
++    task(
++        &mut blocked,
++        &["state", "T-1", "todo", "--answer", "The first"],
++        TEXT,
++    )
++    .unwrap();
++    assert_eq!(status_of(&mut blocked, 0), json!("todo"));
++    let mut closed = folder(
++        json!([{"id": "T-1", "status": "done", "type": "feature", "sprint": "Old"}]),
++        json!([]),
++        json!({"sprints": [{"id": "Old", "state": "closed"}]}),
++    );
++    assert_eq!(
++        task(
++            &mut closed,
++            &["state", "T-1", "todo", "--reason", "broke"],
++            TEXT
++        )
++        .unwrap(),
++        "T-1: done -> todo\n  T-1 is now open in the closed sprint 'Old', where the loop won't take it: atm sprint \
++         move T-1 --to backlog (or --to active)\n"
++    );
++}
++
++/// Once a day, finishing a task says when the task file is worth archiving
++#[test]
++fn finishing_a_task_says_when_to_archive() {
++    let mut f = folder(
++        json!([
++            {"id": "T-0", "status": "done", "type": "feature", "completed_at": "2026-01-01T00:00:00Z"},
++            {"id": "T-1", "status": "in_progress", "type": "feature"}
++        ]),
++        json!([]),
++        json!({"archive": {"threshold_tasks": 0, "keep_days": 0}}),
++    );
++    let out = task(&mut f, &["state", "T-1", "done"], TEXT).unwrap();
++    assert!(out.starts_with("T-1: in_progress -> done\n"), "{out}");
++    assert!(out.contains("atm db archive"), "{out}");
++}
++
++/// Each command is made of the options it takes; the decisions are `task review`'s, made here alike
++#[test]
++fn each_command_is_made_of_its_options() {
++    use super::{Command, StatusCommand};
++    let args = |words: &[&str]| {
++        let TaskCommand::State(args) =
++            command::<TaskCommand>(&[&["state", "T-1", "todo"], words].concat())
++        else {
++            panic!("a state command")
++        };
++        args
++    };
++    let made = |command: Command, words: &[&str]| {
++        super::status_command(command, &args(words), None).unwrap()
++    };
++    assert!(matches!(
++        made(Command::Review, &["--note", "n"]),
++        StatusCommand::Review { note: Some(_) }
++    ));
++    assert!(matches!(
++        made(Command::Release, &[]),
++        StatusCommand::Release { handoff: None }
++    ));
++    assert!(matches!(
++        made(Command::Drop, &[]),
++        StatusCommand::Drop { handoff: None }
++    ));
++    assert!(matches!(
++        made(Command::Reopen, &["--reason", "r"]),
++        StatusCommand::Reopen { reason: Some(_) }
++    ));
++    assert!(matches!(
++        made(Command::Approve, &[]),
++        StatusCommand::Approve { .. }
++    ));
++    assert!(matches!(
++        made(Command::Reject, &["--reason", "r"]),
++        StatusCommand::Reject { .. }
++    ));
++    let StatusCommand::Unblock { answers, .. } =
++        made(Command::Unblock, &["--answer", "a", "--answer", "b"])
++    else {
++        panic!("an unblock")
++    };
++    assert_eq!(answers.len(), 2);
++    let long = "x".repeat(atm_common::task::MAX_NOTE + 1);
++    assert!(super::status_command(Command::Unblock, &args(&["--answer", &long]), None).is_err());
++    for (command, options) in [
++        (Command::Review, &["note"][..]),
++        (Command::Approve, &["note"]),
++        (Command::Release, &["note"]),
++        (Command::Drop, &[]),
++    ] {
++        assert_eq!(super::takes(command), options, "{command:?}");
++    }
++}
++
+ #[test]
+ fn an_unknown_state_is_refused_before_the_project_is_opened() {
+     assert_eq!(
+diff --git a/crates/atm-cli/src/commands/test_project.rs b/crates/atm-cli/src/commands/test_project.rs
+index 82fdb60d..ae93a924 100644
+--- a/crates/atm-cli/src/commands/test_project.rs
++++ b/crates/atm-cli/src/commands/test_project.rs
+@@ -70,6 +70,15 @@ pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolde
+     in_memory(Path::new(NOWHERE), &runtime_of(store))
+ }
+ 
++/// A folder whose project holds `list`, its version control `repository` (a fake: its files and commits).
++pub fn folder_in_repository(
++    list: Value,
++    repository: &atm_lib::FakeRepository,
++) -> WorkingFolder<'static> {
++    let runtime = runtime_of(store(list, json!([]), json!({}))).with_vcs("p1", repository.handle());
++    in_memory(Path::new(NOWHERE), &runtime)
++}
++
+ /// An atm at [`NOW`] whose `default` workspace lists two projects: `p1` with the settings `meta`, and `p2` with
+ /// `other_meta`, neither with tasks. A folder on either is [`folder_on`].
+ pub fn two_projects(meta: Value, other_meta: Value) -> MemoryRuntime {
+@@ -113,20 +122,11 @@ pub fn meta_now(folder: &mut WorkingFolder) -> Value {
+ }
+ 
+ fn tasks(list: Value) -> Vec<Task> {
+-    match list {
+-        Value::Array(items) => items
+-            .into_iter()
+-            .map(|t| serde_json::from_value::<Task>(t).expect("a task"))
+-            .collect(),
+-        other => panic!("not a list of tasks: {other}"),
+-    }
++    serde_json::from_value(list).expect("a list of tasks")
+ }
+ 
+ fn object(value: Value) -> Map<String, Value> {
+-    match value {
+-        Value::Object(map) => map,
+-        other => panic!("not an object: {other}"),
+-    }
++    serde_json::from_value(value).expect("an object")
+ }
+ 
+ /// The project whose task file holds `list`, with nothing archived and no settings.
+@@ -214,6 +214,23 @@ pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
+     in_dir(dir, runtime)
+ }
+ 
++/// `dir` as a command's folder holding a project in files of its own (its task folder, outside git, with no task file
++/// yet), opened from the folder when a command first asks for it, in an atm at [`NOW`] set up as [`in_dir`]'s, run in
++/// by [`AGENT`].
++pub fn project_folder_in(dir: &TestDir) -> WorkingFolder<'_> {
++    std::fs::create_dir_all(dir.path().join(atm_common::TASK_DIR)).expect("the task folder");
++    let home = dir.path().join("home").to_string_lossy().into_owned();
++    let state = dir.path().join("state");
++    let environment =
++        FakeEnvironment::of(&[("HOME", &home), ("ATM_STATE_DIR", &state.to_string_lossy())]);
++    let runtime = MemoryRuntime::default()
++        .at_iso(NOW)
++        .with_state_dir(&state)
++        .keeping_workspaces_in_state_folder()
++        .in_environment(environment);
++    WorkingFolder::in_runtime(dir.path(), runtime.runtime(), AGENT.into())
++}
++
+ /// `dir` as a command's folder, in `runtime` (at [`NOW`]) with its workspaces kept in the files of its state folder in
+ /// `dir` (`state`, none listed yet) and its environment naming its home folder there too (`home`); its project
+ /// `runtime`'s, in memory.
+diff --git a/crates/atm-cli/src/commands/tests.rs b/crates/atm-cli/src/commands/tests.rs
+index a9bd619e..29006323 100644
+--- a/crates/atm-cli/src/commands/tests.rs
++++ b/crates/atm-cli/src/commands/tests.rs
+@@ -2,11 +2,12 @@
+ 
+ use std::path::Path;
+ 
++use atm_common::test_dir::TestDir;
+ use atm_common::{Date, FieldChange};
+ use serde_json::json;
+ 
+-use super::test_project::{AGENT, folder, nowhere, printed};
+-use super::{date_change, date_option};
++use super::test_project::{AGENT, folder, nowhere, printed, project_folder_in};
++use super::{Labeler, WorkingFolder, date_change, date_option, relabeled};
+ 
+ #[test]
+ fn a_date_option_is_a_day_or_refused_naming_the_option() {
+@@ -90,6 +91,116 @@ fn a_line_names_tasks_by_their_keys() {
+     assert_eq!(nowhere().labeled(&line), line);
+ }
+ 
++/// `dir` holding the keys-format project of [`keyed`] in its task file (ATM-7; ATM-3 archived), and a folder on it
++fn keyed_folder_in(dir: &TestDir) -> WorkingFolder<'_> {
++    let folder = project_folder_in(dir);
++    let tasks = json!({"meta": {"format": 2, "key": "ATM", "next_number": 8},
++                       "tasks": [{"id": SEVEN, "number": 7, "status": "todo"}]});
++    dir.with_file(".agentic-task-manager/tasks.json", tasks.to_string());
++    let archive = json!({"tasks": [{"id": THREE, "number": 3, "status": "done"}]});
++    dir.with_file(
++        ".agentic-task-manager/tasks-archive.json",
++        archive.to_string(),
++    );
++    folder
++}
++
++/// A labeler reads its folder's project once: a line names its tasks by their keys; without a project, a line stays
++/// as it is
++#[test]
++fn a_labeler_names_its_projects_tasks_by_their_keys() {
++    let dir = TestDir::new();
++    let labeler = Labeler::open(&keyed_folder_in(&dir));
++    assert_eq!(
++        labeler.text(&format!("{SEVEN} after {THREE}")),
++        "ATM-7 after ATM-3"
++    );
++    assert_eq!(labeler.text("no task here"), "no task here");
++    let empty = TestDir::new();
++    let none = Labeler::open(&in_runtime_without_project(&empty));
++    assert_eq!(none.text(SEVEN), SEVEN);
++    assert!(none.stale(), "a labeler without a project is opened again");
++}
++
++/// The process's labeler is kept for its folder while its task file is as it read it; another folder, a task file
++/// written since, or a task it doesn't know opens it again
++#[test]
++fn the_process_labeler_is_opened_again_only_when_it_must() {
++    let dir = TestDir::new();
++    let folder = keyed_folder_in(&dir);
++    let opened = std::cell::Cell::new(0);
++    let open = |_: &Path| {
++        opened.set(opened.get() + 1);
++        Labeler::open(&folder)
++    };
++    let mut shared = None;
++    let line = format!("Started {SEVEN}");
++    assert_eq!(
++        relabeled(&mut shared, dir.path(), &line, open),
++        "Started ATM-7"
++    );
++    assert_eq!(
++        relabeled(&mut shared, dir.path(), &line, open),
++        "Started ATM-7"
++    );
++    assert_eq!(opened.get(), 1, "kept");
++    let _ = relabeled(&mut shared, Path::new("/elsewhere"), &line, open);
++    assert_eq!(opened.get(), 2, "another folder");
++    let _ = relabeled(&mut shared, dir.path(), &line, open);
++    assert_eq!(opened.get(), 3, "back to this one");
++    let unknown = format!("Started {UNKNOWN}");
++    assert_eq!(relabeled(&mut shared, dir.path(), &unknown, open), unknown);
++    assert_eq!(opened.get(), 4, "a task it doesn't know: once more");
++    let tasks = json!({"meta": {"format": 2, "key": "ATM", "next_number": 10},
++                       "tasks": [{"id": SEVEN, "number": 7, "status": "todo"}, {"id": UNKNOWN, "number": 9, "status": "todo"}]});
++    dir.with_file(".agentic-task-manager/tasks.json", tasks.to_string());
++    assert_eq!(
++        relabeled(&mut shared, dir.path(), &unknown, open),
++        "Started ATM-9"
++    );
++    assert_eq!(opened.get(), 5, "the task file was written");
++}
++
++/// A folder in an atm with no project there
++fn in_runtime_without_project(dir: &TestDir) -> WorkingFolder<'_> {
++    let runtime = atm_lib::runtime::MemoryRuntime::default().with_state_dir(dir.path());
++    WorkingFolder::in_runtime(dir.path(), runtime.runtime(), AGENT.into())
++}
++
++/// Where the project can't be opened (its settings name a store atm doesn't know), references that are IDs are kept
++/// as given, for the command to report; one that can't be an ID is refused with why the project can't be opened
++#[test]
++fn references_where_the_project_cant_be_opened_are_kept_as_ids_or_refused() {
++    let dir = TestDir::new();
++    let mut f = project_folder_in(&dir);
++    dir.with_file(".agentic-task-manager/config", "store = cloud\n");
++    let opening = f.project().map(|_| ()).unwrap_err();
++    assert_eq!(f.resolved_one("T-1").unwrap().to_string(), "T-1");
++    assert_eq!(f.resolved_one("not an id").unwrap_err(), opening);
++    assert_eq!(f.tolerant_project().map(|_| ()).unwrap_err(), opening);
++    assert_eq!(f.labeled(SEVEN), SEVEN);
++}
++
++/// A task file with problems is read as the dashboard reads it
++#[test]
++fn a_tolerant_project_reads_a_task_file_with_problems() {
++    let dir = TestDir::new();
++    let mut f = project_folder_in(&dir);
++    dir.with_file(
++        ".agentic-task-manager/tasks.json",
++        r#"{"meta": {}, "tasks": [1]}"#,
++    );
++    assert_eq!(
++        f.tolerant_project()
++            .unwrap()
++            .store()
++            .list_tasks()
++            .unwrap()
++            .len(),
++        0
++    );
++}
++
+ /// A task named by its key is its UUID; one that names none is refused
+ #[test]
+ fn a_reference_resolves_to_its_tasks_id() {
+diff --git a/crates/atm-cli/src/commands/vcs/tests.rs b/crates/atm-cli/src/commands/vcs/tests.rs
+index c24c6855..162b5f66 100644
+--- a/crates/atm-cli/src/commands/vcs/tests.rs
++++ b/crates/atm-cli/src/commands/vcs/tests.rs
+@@ -5,7 +5,8 @@ use atm_common::Result;
+ use serde_json::{Value, json};
+ 
+ use super::super::test_project::{
+-    DRY, JSON, TEXT, command, folder, meta_now, nowhere, printed, stored_tasks,
++    DRY, JSON, TEXT, command, folder, folder_in_repository, meta_now, nowhere, printed,
++    stored_tasks,
+ };
+ use super::{VcsCommand, run};
+ use crate::commands::{Context, WorkingFolder};
+@@ -105,6 +106,48 @@ fn a_merge_is_recorded_once_and_says_which_releases_it_completes() {
+     assert_eq!(again["tasks"], json!([]));
+ }
+ 
++/// A release still waiting on more than one task says them in the plural
++#[test]
++fn a_release_waiting_on_several_tasks_says_them_all() {
++    let mut f = folder(
++        json!([
++            {"id": "T-1", "status": "done", "type": "feature", "release": "2.0"},
++            {"id": "T-2", "status": "todo", "type": "feature", "release": "2.0"},
++            {"id": "T-3", "status": "todo", "type": "feature", "release": "2.0"}
++        ]),
++        json!([]),
++        json!({"releases": [{"id": "2.0", "state": "planned"}]}),
++    );
++    vcs(&mut f, &["pr", "T-1", "--number", "5", "--url", URL], TEXT).unwrap();
++    let merged = vcs(&mut f, &["pushed", "--pr", "5"], TEXT).unwrap();
++    assert!(
++        merged.ends_with("2.0 stays planned: T-2, T-3 are not merged yet.\n"),
++        "{merged}"
++    );
++}
++
++/// PR links moved from the old address are counted, in the singular or the plural
++#[test]
++fn the_pr_links_moved_are_counted() {
++    let old =
++        |n: u64| json!({"number": n, "url": format!("https://old.example/acme/app/pull/{n}")});
++    let mut f = folder(
++        json!([{"id": "T-1", "status": "done", "pr": old(5)}, {"id": "T-2", "status": "done", "pr": old(6)}]),
++        json!([]),
++        json!({}),
++    );
++    let set = [
++        "repository",
++        "https://github.com/acme/app",
++        "--from",
++        "https://old.example/acme/app",
++    ];
++    assert_eq!(
++        vcs(&mut f, &set, TEXT).unwrap(),
++        "Repository address set: https://github.com/acme/app (2 PR links moved from https://old.example/acme/app)\n"
++    );
++}
++
+ /// The merge's time is a time, refused before anything is written
+ #[test]
+ fn a_merge_time_that_isnt_one_is_refused_and_nothing_changes() {
+@@ -246,6 +289,76 @@ fn each_dry_run_says_the_command_it_would_run() {
+     }
+ }
+ 
++/// A repository with the task file, `a` and `src/a.rs` tracked, `src/b.rs` new
++fn repository() -> atm_lib::FakeRepository {
++    let mut repository = atm_lib::FakeRepository::with_files(&[
++        (".agentic-task-manager/tasks.json", "{}"),
++        ("a", "a"),
++        ("src/a.rs", "fn a() {}"),
++    ]);
++    repository.file("src/b.rs").data = b"fn b() {}".to_vec();
++    repository
++}
++
++fn working() -> Value {
++    json!([{"id": "T-1", "name": "Fix it", "type": "bugfix", "status": "in_progress"}])
++}
++
++/// A commit is the files named and those changed under the folders named (each once), with the task file: said with
++/// its files, as JSON the commit made
++#[test]
++fn a_commit_is_the_files_and_folders_named_and_said_with_its_files() {
++    let repository = repository();
++    let mut f = folder_in_repository(working(), &repository);
++    let out = vcs(
++        &mut f,
++        &[
++            "commit", "T-1", "--file", "a", "--file", "src/b.rs", "--dir", "src",
++        ],
++        TEXT,
++    )
++    .unwrap();
++    let log = repository.commit_log();
++    assert_eq!(log.len(), 1);
++    let files: Vec<&str> = log[0]
++        .files
++        .iter()
++        .map(atm_common::ProjectPath::as_str)
++        .collect();
++    assert!(
++        files.contains(&"a") && files.contains(&"src/b.rs"),
++        "{files:?}"
++    );
++    assert_eq!(
++        files.iter().filter(|f| **f == "src/b.rs").count(),
++        1,
++        "once"
++    );
++    let (said, listed) = out.trim_end().split_once("\n  ").unwrap();
++    assert!(said.starts_with("T-1: committed "), "{out}");
++    assert_eq!(listed, files.join(", "));
++    let mut again = folder_in_repository(working(), &repository);
++    let made: Value =
++        serde_json::from_str(&vcs(&mut again, &["commit", "T-1", "--file", "a"], JSON).unwrap())
++            .unwrap();
++    assert!(made["files"].is_array(), "{made}");
++}
++
++/// An existing commit recorded on the task: said, or as JSON
++#[test]
++fn an_existing_commit_is_recorded_on_its_task() {
++    let repository = repository();
++    let mut f = folder_in_repository(working(), &repository);
++    vcs(&mut f, &["commit", "T-1", "--file", "a"], TEXT).unwrap();
++    let sha = repository.commit_log()[0].sha.to_string();
++    let out = vcs(&mut f, &["commit", "T-1", "--record", &sha], TEXT).unwrap();
++    assert!(out.contains(&sha[..7]), "{out}");
++    let recorded: Value =
++        serde_json::from_str(&vcs(&mut f, &["commit", "T-1", "--record", &sha], JSON).unwrap())
++            .unwrap();
++    assert!(recorded.is_object(), "{recorded}");
++}
++
+ #[test]
+ fn a_commit_without_version_control_or_recording_with_files_is_refused() {
+     let mut f = released();
+diff --git a/crates/atm-cli/src/commands/workspace/tests.rs b/crates/atm-cli/src/commands/workspace/tests.rs
+index bb13e89c..b87f5d7b 100644
+--- a/crates/atm-cli/src/commands/workspace/tests.rs
++++ b/crates/atm-cli/src/commands/workspace/tests.rs
+@@ -198,6 +198,57 @@ fn a_project_is_added_listed_and_removed_and_prune_finds_none_gone() {
+     assert!(workspace(&f, &["add-project", "default", "nowhere"], TEXT).is_err());
+ }
+ 
++/// A project whose folder is gone is pruned, said line by line or as JSON; removed as JSON it is the entry
++#[test]
++fn prune_removes_the_projects_whose_folder_is_gone() {
++    let dir = TestDir::new();
++    dir.with_file("web/.agentic-task-manager/tasks.json", TASKS);
++    dir.with_file("old/.agentic-task-manager/tasks.json", TASKS);
++    let f = folder_in(&dir, json!([]));
++    workspace(&f, &["add-project", "default", "web"], TEXT).unwrap();
++    json_of(&f, &["add-project", "default", "old"]);
++    std::fs::remove_dir_all(dir.path().join("old")).unwrap();
++    let pruned = workspace(&f, &["prune"], TEXT).unwrap();
++    assert!(
++        pruned.starts_with("Removed from default: ") && pruned.contains("  Web  "),
++        "{pruned}"
++    );
++    assert_eq!(pruned.lines().count(), 1, "{pruned}");
++    std::fs::remove_dir_all(dir.path().join("web")).unwrap();
++    let pruned = json_of(&f, &["prune"]);
++    assert_eq!(
++        pruned["removed"].as_array().map(Vec::len),
++        Some(1),
++        "{pruned}"
++    );
++    dir.with_file("web/.agentic-task-manager/tasks.json", TASKS);
++    let added = json_of(&f, &["add-project", "default", "web"]);
++    let id = added["project"]["id"].as_str().unwrap().to_string();
++    let removed = json_of(&f, &["remove-project", &id]);
++    assert_eq!(removed["removed"]["id"], json!(id), "{removed}");
++}
++
++/// A workspace file atm can't read is moved aside, said, and an empty one started
++#[test]
++fn an_unreadable_workspace_is_moved_aside_and_said() {
++    let dir = TestDir::new();
++    dir.with_file("web/.agentic-task-manager/tasks.json", TASKS);
++    let f = folder_in(&dir, json!([]));
++    workspace(&f, &["list"], TEXT).unwrap();
++    dir.with_file("state/workspaces/default.json", "{");
++    let added = workspace(&f, &["add-project", "default", "web"], TEXT).unwrap();
++    assert!(
++        added.starts_with(
++            "The workspace default (workspaces/default.json) was unreadable: moved it to "
++        ),
++        "{added}"
++    );
++    std::fs::remove_dir_all(dir.path().join("web")).unwrap();
++    dir.with_file("state/workspaces/default.json", "{");
++    let pruned = workspace(&f, &["prune"], TEXT).unwrap();
++    assert!(pruned.contains("was unreadable: moved it to "), "{pruned}");
++}
++
+ #[test]
+ fn each_change_s_dry_run_says_it_and_changes_nothing() {
+     let dir = TestDir::new();
+diff --git a/crates/atm-cli/src/option_file.rs b/crates/atm-cli/src/option_file.rs
+index fbfd78c5..1b9ddb72 100644
+--- a/crates/atm-cli/src/option_file.rs
++++ b/crates/atm-cli/src/option_file.rs
+@@ -45,10 +45,7 @@ pub fn read_option_file(cwd: &Path, option: &str, file: &str) -> Result<String>
+     if !meta.is_file() {
+         return Err(refused("not a regular file".into()));
+     }
+-    if meta.len() > MAX_OPTION_FILE {
+-        return Err(refused("larger than 1 MiB".into()));
+-    }
+-    // Read no more than the limit, should it grow meanwhile
++    // Read no more than one byte past the limit, however large it is or grows meanwhile
+     let mut bytes = Vec::new();
+     std::fs::File::open(&path)
+         .and_then(|f| f.take(MAX_OPTION_FILE + 1).read_to_end(&mut bytes))
+diff --git a/crates/atm-cli/src/output.rs b/crates/atm-cli/src/output.rs
+index 8d0c8b6b..90523dd1 100644
+--- a/crates/atm-cli/src/output.rs
++++ b/crates/atm-cli/src/output.rs
+@@ -27,21 +27,27 @@ struct Settings {
+ 
+ static SETTINGS: OnceLock<Settings> = OnceLock::new();
+ 
++impl ColorMode {
++    /// What anstream makes of it.
++    fn choice(self) -> anstream::ColorChoice {
++        match self {
++            Self::Auto => anstream::ColorChoice::Auto,
++            Self::Always => anstream::ColorChoice::Always,
++            Self::Never => anstream::ColorChoice::Never,
++        }
++    }
++}
++
+ /// Decide, once per process, whether to style and how wide the terminal is. `--json` is never styled.
+ pub fn init(when: ColorMode, json: bool) {
+-    let choice = match when {
+-        ColorMode::Auto => anstream::ColorChoice::Auto,
+-        ColorMode::Always => anstream::ColorChoice::Always,
+-        ColorMode::Never => anstream::ColorChoice::Never,
+-    };
+-    choice.write_global();
++    when.choice().write_global();
+     let stdout = std::io::stdout();
+     let color = !json && anstream::AutoStream::choice(&stdout) != anstream::ColorChoice::Never;
+-    let width = if stdout.is_terminal() {
+-        terminal_size::terminal_size().map(|(w, _)| usize::from(w.0))
+-    } else {
+-        None
+-    };
++    let width = stdout
++        .is_terminal()
++        .then(terminal_size::terminal_size)
++        .flatten();
++    let width = width.map(|(w, _)| usize::from(w.0));
+     let _ = SETTINGS.set(Settings { color, width });
+ }
+ 
+@@ -136,13 +142,17 @@ fn own_sgr(params: &str) -> bool {
+ /// itself.
+ #[must_use]
+ pub fn clean(text: &str) -> std::borrow::Cow<'_, str> {
++    clean_styled(text, settings().color)
++}
++
++/// [`clean`], keeping atm's own styles when `styles` is on.
++fn clean_styled(text: &str, styles: bool) -> std::borrow::Cow<'_, str> {
+     let keep = |c: char| {
+         (c == '\n' || c == '\t' || !c.is_control()) && !atm_common::quote::invisible_format(c)
+     };
+     if text.chars().all(keep) {
+         return text.into();
+     }
+-    let styles = settings().color;
+     let mut out = String::with_capacity(text.len());
+     let mut rest = text;
+     while let Some(c) = rest.chars().next() {
+@@ -169,7 +179,12 @@ pub fn clean(text: &str) -> std::borrow::Cow<'_, str> {
+ /// A style, applied when styling is on.
+ #[must_use]
+ pub fn paint(style: Style, text: &str) -> String {
+-    if settings().color && !text.is_empty() && style != Style::new() {
++    painted(style, text, settings().color)
++}
++
++/// [`paint`], when `styles` is on: `text` in `style` (none for an empty text or a plain style).
++fn painted(style: Style, text: &str, styles: bool) -> String {
++    if styles && !text.is_empty() && style != Style::new() {
+         format!("{style}{text}{style:#}")
+     } else {
+         text.to_string()
+@@ -476,119 +491,4 @@ pub fn section(title: &str, lines: Vec<String>, count: Option<usize>) -> Vec<Str
+ }
+ 
+ #[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    fn table() -> Table {
+-        let mut t = Table::new().cut(1);
+-        t.row(vec!["T-1".into(), "A short name".into(), "ux".into()]);
+-        t.row(vec![
+-            "T-10".into(),
+-            "A much longer name that goes on and on".into(),
+-            "".into(),
+-        ]);
+-        t
+-    }
+-
+-    /// ATM-679 (audit C9): what reaches a terminal has no control character but the line ends and tabs, and no
+-    /// invisible format character (a right-to-left override makes a line read backwards); plain text is borrowed
+-    #[test]
+-    fn clean_drops_control_and_invisible_format_characters() {
+-        let cases = [
+-            (
+-                "Plain text, ünïcode and emoji 🙂",
+-                "Plain text, ünïcode and emoji 🙂",
+-            ),
+-            ("two\nlines\tand a tab", "two\nlines\tand a tab"),
+-            ("a\rb\u{7}c", "abc"),
+-            ("evil\u{202e}txt.exe", "eviltxt.exe"),
+-            ("\u{2066}isolated\u{2069}", "isolated"),
+-            ("zero\u{200b}width\u{200d}joiner\u{feff}", "zerowidthjoiner"),
+-            ("soft\u{ad}hyphen\u{2060}", "softhyphen"),
+-            (
+-                "marks \u{200e}\u{200f} and \u{202a}\u{202b}\u{202c}\u{202d}",
+-                "marks  and ",
+-            ),
+-        ];
+-        for (text, printed) in cases {
+-            assert_eq!(clean(text), printed, "{text:?}");
+-        }
+-        assert!(matches!(clean("as it is"), std::borrow::Cow::Borrowed(_)));
+-    }
+-
+-    #[test]
+-    fn columns_are_padded_to_the_widest_and_the_last_is_not() {
+-        assert_eq!(
+-            table().lines_at(None),
+-            [
+-                "T-1   A short name                            ux",
+-                "T-10  A much longer name that goes on and on",
+-            ]
+-        );
+-    }
+-
+-    #[test]
+-    fn on_a_terminal_the_cut_column_shrinks_to_fit_with_an_ellipsis() {
+-        let lines = table().lines_at(Some(30));
+-        assert_eq!(lines[0], "T-1   A short name          ux");
+-        assert_eq!(lines[1], "T-10  A much longer name …");
+-        assert!(lines.iter().all(|l| l.chars().count() <= 30));
+-    }
+-
+-    #[test]
+-    fn a_cut_column_keeps_a_minimum_and_counts_characters_not_bytes() {
+-        assert_eq!(cut_to("“quoted” text…", 5), "“quo…");
+-        assert_eq!(chars(&cut_to("abcdefghijklmnopqrstuvwxyz", 16)), 16);
+-        let lines = table().lines_at(Some(5));
+-        assert!(lines[1].contains('…'));
+-    }
+-
+-    #[test]
+-    fn empty_columns_take_no_room_and_indent_applies() {
+-        let mut t = Table::new().indent(2);
+-        t.row(vec!["a".into(), "".into(), "b".into()]);
+-        assert_eq!(t.lines_at(None), ["  a  b"]);
+-    }
+-
+-    #[test]
+-    fn wrap_breaks_at_spaces_and_keeps_the_indent() {
+-        assert_eq!(
+-            wrap("    one two three four", Some(14)),
+-            ["    one two", "    three four"]
+-        );
+-        assert_eq!(wrap("one two", None), ["one two"]);
+-        assert_eq!(
+-            wrap("averyveryverylongword x", Some(5)),
+-            ["averyveryverylongword", "x"]
+-        );
+-    }
+-
+-    #[test]
+-    fn an_empty_section_is_left_out() {
+-        assert_eq!(
+-            section("Blocked", Vec::new(), Some(0)),
+-            Vec::<String>::new()
+-        );
+-        assert_eq!(
+-            section("Blocked", vec!["  T-1".into()], Some(1)),
+-            ["", "Blocked (1)", "  T-1"]
+-        );
+-    }
+-
+-    #[test]
+-    fn priorities_are_styled_by_their_place() {
+-        assert_ne!(priority_style(Some(0), 4), Style::new());
+-        assert_ne!(priority_style(Some(1), 4), Style::new());
+-        assert_eq!(priority_style(Some(2), 4), Style::new());
+-        assert_eq!(priority_style(Some(3), 4), DIM);
+-        assert_eq!(priority_style(None, 4), Style::new());
+-        assert_eq!(priority_style(Some(0), 1), Style::new());
+-    }
+-
+-    #[test]
+-    fn nothing_is_styled_unless_styling_is_on() {
+-        // The tests never call init: styling stays off, as in a pipe
+-        assert_eq!(paint(HEADING, "x"), "x");
+-        assert_eq!(error_prefix(), "error:");
+-    }
+-}
++mod tests;
+diff --git a/crates/atm-cli/src/output/tests.rs b/crates/atm-cli/src/output/tests.rs
+new file mode 100644
+index 00000000..6b2e24c9
+--- /dev/null
++++ b/crates/atm-cli/src/output/tests.rs
+@@ -0,0 +1,185 @@
++//! How atm prints for people: control characters and styles cleaned, tables laid out and cut, text wrapped, sections, and the styles of statuses and priorities.
++
++use super::*;
++
++fn table() -> Table {
++    let mut t = Table::new().cut(1);
++    t.row(vec!["T-1".into(), "A short name".into(), "ux".into()]);
++    t.row(vec![
++        "T-10".into(),
++        "A much longer name that goes on and on".into(),
++        "".into(),
++    ]);
++    t
++}
++
++/// ATM-679 (audit C9): what reaches a terminal has no control character but the line ends and tabs, and no
++/// invisible format character (a right-to-left override makes a line read backwards); plain text is borrowed
++#[test]
++fn clean_drops_control_and_invisible_format_characters() {
++    let cases = [
++        (
++            "Plain text, ünïcode and emoji 🙂",
++            "Plain text, ünïcode and emoji 🙂",
++        ),
++        ("two\nlines\tand a tab", "two\nlines\tand a tab"),
++        ("a\rb\u{7}c", "abc"),
++        ("evil\u{202e}txt.exe", "eviltxt.exe"),
++        ("\u{2066}isolated\u{2069}", "isolated"),
++        ("zero\u{200b}width\u{200d}joiner\u{feff}", "zerowidthjoiner"),
++        ("soft\u{ad}hyphen\u{2060}", "softhyphen"),
++        (
++            "marks \u{200e}\u{200f} and \u{202a}\u{202b}\u{202c}\u{202d}",
++            "marks  and ",
++        ),
++    ];
++    for (text, printed) in cases {
++        assert_eq!(clean(text), printed, "{text:?}");
++    }
++    assert!(matches!(clean("as it is"), std::borrow::Cow::Borrowed(_)));
++}
++
++#[test]
++fn columns_are_padded_to_the_widest_and_the_last_is_not() {
++    assert_eq!(
++        table().lines_at(None),
++        [
++            "T-1   A short name                            ux",
++            "T-10  A much longer name that goes on and on",
++        ]
++    );
++}
++
++#[test]
++fn on_a_terminal_the_cut_column_shrinks_to_fit_with_an_ellipsis() {
++    let lines = table().lines_at(Some(30));
++    assert_eq!(lines[0], "T-1   A short name          ux");
++    assert_eq!(lines[1], "T-10  A much longer name …");
++    assert!(lines.iter().all(|l| l.chars().count() <= 30));
++}
++
++#[test]
++fn a_cut_column_keeps_a_minimum_and_counts_characters_not_bytes() {
++    assert_eq!(cut_to("“quoted” text…", 5), "“quo…");
++    assert_eq!(chars(&cut_to("abcdefghijklmnopqrstuvwxyz", 16)), 16);
++    let lines = table().lines_at(Some(5));
++    assert!(lines[1].contains('…'));
++}
++
++#[test]
++fn empty_columns_take_no_room_and_indent_applies() {
++    let mut t = Table::new().indent(2);
++    t.row(vec!["a".into(), "".into(), "b".into()]);
++    assert_eq!(t.lines_at(None), ["  a  b"]);
++}
++
++#[test]
++fn wrap_breaks_at_spaces_and_keeps_the_indent() {
++    assert_eq!(
++        wrap("    one two three four", Some(14)),
++        ["    one two", "    three four"]
++    );
++    assert_eq!(wrap("one two", None), ["one two"]);
++    assert_eq!(
++        wrap("averyveryverylongword x", Some(5)),
++        ["averyveryverylongword", "x"]
++    );
++}
++
++#[test]
++fn an_empty_section_is_left_out() {
++    assert_eq!(
++        section("Blocked", Vec::new(), Some(0)),
++        Vec::<String>::new()
++    );
++    assert_eq!(
++        section("Blocked", vec!["  T-1".into()], Some(1)),
++        ["", "Blocked (1)", "  T-1"]
++    );
++}
++
++#[test]
++fn priorities_are_styled_by_their_place() {
++    assert_ne!(priority_style(Some(0), 4), Style::new());
++    assert_ne!(priority_style(Some(1), 4), Style::new());
++    assert_eq!(priority_style(Some(2), 4), Style::new());
++    assert_eq!(priority_style(Some(3), 4), DIM);
++    assert_eq!(priority_style(None, 4), Style::new());
++    assert_eq!(priority_style(Some(0), 1), Style::new());
++}
++
++#[test]
++fn nothing_is_styled_unless_styling_is_on() {
++    // The tests never call init: styling stays off, as in a pipe
++    assert_eq!(paint(HEADING, "x"), "x");
++    assert_eq!(error_prefix(), "error:");
++    assert_eq!(warning_prefix(), "warning:");
++}
++
++/// With styling on, a text gets its style and ends it; an empty text or a plain style gets none
++#[test]
++fn with_styling_on_text_is_painted_in_its_style() {
++    assert_eq!(painted(HEADING, "x", true), "\u{1b}[1mx\u{1b}[0m");
++    assert_eq!(painted(HEADING, "", true), "");
++    assert_eq!(painted(Style::new(), "x", true), "x");
++    assert_eq!(painted(HEADING, "x", false), "x");
++}
++
++/// With styling on, atm's own SGR sequences stay (in task text too: they can only color); any other sequence goes,
++/// its text staying plain; with styling off, every one goes
++#[test]
++fn with_styling_on_only_atms_own_styles_stay() {
++    for (text, styled) in [
++        ("\u{1b}[1;31mred\u{1b}[0m", "\u{1b}[1;31mred\u{1b}[0m"),
++        ("\u{1b}[mreset\u{1b}[39;49m", "\u{1b}[mreset\u{1b}[39;49m"),
++        ("\u{1b}[5mblink", "[5mblink"),
++        ("\u{1b}[8;31mhidden", "[8;31mhidden"),
++        ("\u{1b}[2Jclear", "[2Jclear"),
++        ("\u{1b}]52;c;aGk=\u{7}", "]52;c;aGk="),
++        ("\u{1b}[31", "[31"),
++    ] {
++        assert_eq!(clean_styled(text, true), styled, "{text:?}");
++    }
++    assert_eq!(clean_styled("\u{1b}[1mbold", false), "[1mbold");
++}
++
++/// `--color` as anstream reads it
++#[test]
++fn the_color_option_is_anstreams_choice() {
++    for (mode, choice) in [
++        (ColorMode::Auto, anstream::ColorChoice::Auto),
++        (ColorMode::Always, anstream::ColorChoice::Always),
++        (ColorMode::Never, anstream::ColorChoice::Never),
++    ] {
++        assert_eq!(mode.choice(), choice);
++    }
++}
++
++/// A status is styled by its kind; to do and a status of no kind are plain
++#[test]
++fn statuses_are_styled_by_their_kind() {
++    let styles: Vec<Style> = [
++        Some(Kind::Active),
++        Some(Kind::Review),
++        Some(Kind::Blocked),
++        Some(Kind::Done),
++    ]
++    .into_iter()
++    .map(kind_style)
++    .collect();
++    for (i, style) in styles.iter().enumerate() {
++        assert_ne!(*style, Style::new());
++        assert!(!styles[..i].contains(style), "each kind its own");
++    }
++    assert_eq!(kind_style(Some(Kind::Skipped)), DIM);
++    assert_eq!(kind_style(Some(Kind::Todo)), Style::new());
++    assert_eq!(kind_style(None), Style::new());
++}
++
++/// A cell of owned text is a plain one; a text that fits its width isn't wrapped
++#[test]
++fn a_cell_of_a_string_is_plain_and_short_text_stays_whole() {
++    let cell = Cell::from("x".to_owned());
++    assert_eq!((cell.text.as_str(), cell.style), ("x", Style::new()));
++    assert_eq!(wrap("one two", Some(20)), ["one two"]);
++}
+diff --git a/crates/atm-db/src/jsongit/migrate.rs b/crates/atm-db/src/jsongit/migrate.rs
+index eb276365..180a0400 100644
+--- a/crates/atm-db/src/jsongit/migrate.rs
++++ b/crates/atm-db/src/jsongit/migrate.rs
+@@ -837,9 +837,9 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String>
+             "Gave {tasks} labeled interactive `with: user` (done together with you; unattended loops skip them)."
+         ));
+     }
+-    let relabelled = count("interactive_label_moved");
+-    if relabelled > 0 {
+-        let tasks = some_tasks(relabelled);
++    let relabeled = count("interactive_label_moved");
++    if relabeled > 0 {
++        let tasks = some_tasks(relabeled);
+         lines.push(format!(
+             "Moved the label interactive to `with: user` on {tasks}, finished ones too: `with: user` alone says the work was done with you."
+         ));
+diff --git a/crates/atm-lib/src/agent_hooks.rs b/crates/atm-lib/src/agent_hooks.rs
+index 2c0b070d..d9fb66ee 100644
+--- a/crates/atm-lib/src/agent_hooks.rs
++++ b/crates/atm-lib/src/agent_hooks.rs
+@@ -48,17 +48,10 @@ impl HookInput {
+     }
+ }
+ 
+-/// The settings file the hook goes in: a project's `.claude/settings.json`, else the user's.
+-///
+-/// # Errors
+-/// No home folder to find the user's in.
+-pub fn settings_file(project_dir: Option<&Path>) -> Result<PathBuf> {
+-    match project_dir {
+-        Some(dir) => Ok(dir.join(".claude").join("settings.json")),
+-        None => atm_common::home::home_dir()
+-            .map(|home| home.join(".claude").join("settings.json"))
+-            .ok_or_else(|| Error::failed("no home folder to find Claude Code's settings in")),
+-    }
++/// Claude Code's settings file in `folder` (a project's, or the user's home folder): `.claude/settings.json`.
++#[must_use]
++pub fn settings_in(folder: &Path) -> PathBuf {
++    folder.join(".claude").join("settings.json")
+ }
+ 
+ /// The settings as they are: none when the file isn't there. A file that isn't a JSON object is refused, never
+@@ -113,14 +106,14 @@ pub struct HooksChange {
+     pub changed: Vec<String>,
+ }
+ 
+-/// Add atm's hook to each of [`HOOK_EVENTS`] it isn't on yet, in the settings for `project_dir` (the user's without
+-/// one). Again changes nothing; the other hooks and settings stay as they were, in their order.
++/// Add atm's hook to each of [`HOOK_EVENTS`] it isn't on yet, in the settings `file` (the runtime's harnesses find
++/// it: [`crate::agents::Harnesses::hooks_file`]). Again changes nothing; the other hooks and settings stay as they
++/// were, in their order.
+ ///
+ /// # Errors
+ /// The settings file isn't a JSON object, or can't be read or written.
+-pub fn install_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
+-    let file = settings_file(project_dir)?;
+-    let mut settings = read_settings(&file)?;
++pub fn install_hooks(file: &Path) -> Result<HooksChange> {
++    let mut settings = read_settings(file)?;
+     let hooks = settings
+         .entry("hooks")
+         .or_insert_with(|| Value::Object(Map::new()));
+@@ -150,7 +143,7 @@ pub fn install_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
+         changed.push(event.to_string());
+     }
+     if !changed.is_empty() {
+-        write_settings(&file, &settings)?;
++        write_settings(file, &settings)?;
+     }
+     Ok(HooksChange {
+         file: file.display().to_string(),
+@@ -158,14 +151,13 @@ pub fn install_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
+     })
+ }
+ 
+-/// Remove atm's hook from every event in the settings for `project_dir`: its entries only (a group left empty goes,
+-/// an event left with none too, `hooks` left empty too); nothing else changes. No file, or none of atm's: nothing.
++/// Remove atm's hook from every event in the settings `file`: its entries only (a group left empty goes, an event left
++/// with none too, `hooks` left empty too); nothing else changes. No file, or none of atm's: nothing.
+ ///
+ /// # Errors
+ /// The settings file isn't a JSON object, or can't be read or written.
+-pub fn uninstall_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
+-    let file = settings_file(project_dir)?;
+-    let mut settings = read_settings(&file)?;
++pub fn uninstall_hooks(file: &Path) -> Result<HooksChange> {
++    let mut settings = read_settings(file)?;
+     let mut changed = Vec::new();
+     if let Some(Value::Object(hooks)) = settings.get_mut("hooks") {
+         for (event, groups) in hooks.iter_mut() {
+@@ -189,7 +181,7 @@ pub fn uninstall_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
+         }
+     }
+     if !changed.is_empty() {
+-        write_settings(&file, &settings)?;
++        write_settings(file, &settings)?;
+     }
+     Ok(HooksChange {
+         file: file.display().to_string(),
+@@ -197,13 +189,10 @@ pub fn uninstall_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
+     })
+ }
+ 
+-/// The events atm's hook is on in the settings for `project_dir`, and the file; an unreadable file counts as none.
+-///
+-/// # Errors
+-/// No home folder to find the user's settings in.
+-pub fn hooks_status(project_dir: Option<&Path>) -> Result<(String, Vec<String>)> {
+-    let file = settings_file(project_dir)?;
+-    let settings = read_settings(&file).unwrap_or_default();
++/// The events atm's hook is on in the settings `file`, and the file as said; an unreadable file counts as none.
++#[must_use]
++pub fn hooks_status(file: &Path) -> (String, Vec<String>) {
++    let settings = read_settings(file).unwrap_or_default();
+     let on = HOOK_EVENTS
+         .iter()
+         .filter(|event| {
+@@ -215,7 +204,7 @@ pub fn hooks_status(project_dir: Option<&Path>) -> Result<(String, Vec<String>)>
+         })
+         .map(|e| (*e).to_string())
+         .collect();
+-    Ok((file.display().to_string(), on))
++    (file.display().to_string(), on)
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/atm-lib/src/agent_hooks/tests.rs b/crates/atm-lib/src/agent_hooks/tests.rs
+index 6fa0338f..c20dcc99 100644
+--- a/crates/atm-lib/src/agent_hooks/tests.rs
++++ b/crates/atm-lib/src/agent_hooks/tests.rs
+@@ -6,7 +6,7 @@ use std::path::Path;
+ use serde_json::{Value, json};
+ 
+ use super::{
+-    HOOK_COMMAND, HOOK_EVENTS, HookInput, has_ours, hooks_status, install_hooks, settings_file,
++    HOOK_COMMAND, HOOK_EVENTS, HookInput, has_ours, hooks_status, install_hooks, settings_in,
+     uninstall_hooks,
+ };
+ use atm_common::test_dir::TestDir;
+@@ -48,19 +48,9 @@ fn with_settings(text: &str) -> TestDir {
+     project
+ }
+ 
+-#[test]
+-fn the_settings_are_the_projects_or_else_the_users() {
+-    let project = TestDir::new();
+-    assert_eq!(
+-        settings_file(Some(project.path())).unwrap(),
+-        project.path().join(".claude/settings.json")
+-    );
+-    if let Some(home) = atm_common::home::home_dir() {
+-        assert_eq!(
+-            settings_file(None).unwrap(),
+-            home.join(".claude/settings.json")
+-        );
+-    }
++/// The settings file of a project's folder, `.claude/settings.json` in it
++fn settings(project: &TestDir) -> std::path::PathBuf {
++    settings_in(project.path())
+ }
+ 
+ #[test]
+@@ -74,7 +64,7 @@ fn install_adds_atms_hook_to_each_event_once_and_keeps_every_other_setting_in_it
+         "model": "opus"
+     });
+     let project = with_settings(&theirs.to_string());
+-    let first = install_hooks(Some(project.path())).unwrap();
++    let first = install_hooks(&settings(&project)).unwrap();
+     assert_eq!(first.changed, HOOK_EVENTS.map(String::from));
+     assert_eq!(
+         first.file,
+@@ -103,10 +93,10 @@ fn install_adds_atms_hook_to_each_event_once_and_keeps_every_other_setting_in_it
+         assert!(has_ours(&after["hooks"][event]), "{event}");
+     }
+     // Again: nothing changes
+-    assert_eq!(install_hooks(Some(project.path())).unwrap().changed, NONE);
++    assert_eq!(install_hooks(&settings(&project)).unwrap().changed, NONE);
+     assert_eq!(settings_of(project.path()), after);
+     assert_eq!(
+-        hooks_status(Some(project.path())).unwrap().1,
++        hooks_status(&settings(&project)).1,
+         HOOK_EVENTS.map(String::from)
+     );
+ }
+@@ -116,7 +106,7 @@ fn install_adds_only_the_events_it_isnt_on_yet() {
+     let ours = json!({"hooks": [{"type": "command", "command": HOOK_COMMAND}]});
+     let project = with_settings(&json!({"hooks": {"Stop": [ours]}}).to_string());
+     assert_eq!(
+-        install_hooks(Some(project.path())).unwrap().changed,
++        install_hooks(&settings(&project)).unwrap().changed,
+         ["UserPromptSubmit", "PostToolUse"]
+     );
+     assert_eq!(
+@@ -135,12 +125,12 @@ fn uninstall_removes_atms_entries_only_and_leaves_the_file_as_it_was_before() {
+         "model": "opus"
+     });
+     let project = with_settings(&theirs.to_string());
+-    install_hooks(Some(project.path())).unwrap();
+-    let removed = uninstall_hooks(Some(project.path())).unwrap();
++    install_hooks(&settings(&project)).unwrap();
++    let removed = uninstall_hooks(&settings(&project)).unwrap();
+     assert_eq!(removed.changed.len(), 3);
+     assert_eq!(settings_of(project.path()), theirs);
+-    assert_eq!(uninstall_hooks(Some(project.path())).unwrap().changed, NONE);
+-    assert_eq!(hooks_status(Some(project.path())).unwrap().1, NONE);
++    assert_eq!(uninstall_hooks(&settings(&project)).unwrap().changed, NONE);
++    assert_eq!(hooks_status(&settings(&project)).1, NONE);
+ }
+ 
+ #[test]
+@@ -152,7 +142,7 @@ fn uninstall_keeps_a_group_with_other_commands_and_events_it_cant_read() {
+     let project =
+         with_settings(&json!({"hooks": {"Stop": [mixed], "Odd": "not a list"}}).to_string());
+     assert_eq!(
+-        uninstall_hooks(Some(project.path())).unwrap().changed,
++        uninstall_hooks(&settings(&project)).unwrap().changed,
+         ["Stop"]
+     );
+     assert_eq!(
+@@ -165,7 +155,7 @@ fn uninstall_keeps_a_group_with_other_commands_and_events_it_cant_read() {
+ fn a_new_file_gets_the_hooks_alone_and_uninstalling_them_leaves_an_empty_object() {
+     let project = TestDir::new();
+     assert_eq!(
+-        uninstall_hooks(Some(project.path())).unwrap().changed,
++        uninstall_hooks(&settings(&project)).unwrap().changed,
+         NONE,
+         "no file: nothing"
+     );
+@@ -173,23 +163,20 @@ fn a_new_file_gets_the_hooks_alone_and_uninstalling_them_leaves_an_empty_object(
+         !project.path().join(".claude").exists(),
+         "and nothing written"
+     );
+-    install_hooks(Some(project.path())).unwrap();
++    install_hooks(&settings(&project)).unwrap();
+     let after = settings_of(project.path());
+     assert_eq!(
+         after.as_object().unwrap().keys().collect::<Vec<_>>(),
+         ["hooks"]
+     );
+-    uninstall_hooks(Some(project.path())).unwrap();
++    uninstall_hooks(&settings(&project)).unwrap();
+     assert_eq!(settings_of(project.path()), json!({}));
+ }
+ 
+ #[test]
+ fn an_empty_settings_file_is_no_settings() {
+     let project = with_settings("  \n");
+-    assert_eq!(
+-        install_hooks(Some(project.path())).unwrap().changed.len(),
+-        3
+-    );
++    assert_eq!(install_hooks(&settings(&project)).unwrap().changed.len(), 3);
+ }
+ 
+ #[test]
+@@ -202,20 +189,16 @@ fn a_settings_file_that_isnt_a_json_object_or_hooks_that_arent_is_left_alone() {
+     ] {
+         let project = with_settings(text);
+         let file = project.path().join(".claude/settings.json");
+-        let error = install_hooks(Some(project.path())).unwrap_err();
++        let error = install_hooks(&settings(&project)).unwrap_err();
+         assert_eq!(error.code(), 2, "{text}");
+         assert!(
+             error.to_string().contains("leaves it alone"),
+             "{text}: {error}"
+         );
+         assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+-        assert_eq!(
+-            hooks_status(Some(project.path())).unwrap().1,
+-            NONE,
+-            "{text}: none on"
+-        );
++        assert_eq!(hooks_status(&settings(&project)).1, NONE, "{text}: none on");
+     }
+-    assert!(uninstall_hooks(Some(with_settings("[1]").path())).is_err());
++    assert!(uninstall_hooks(&settings(&with_settings("[1]"))).is_err());
+ }
+ 
+ #[test]
+@@ -223,7 +206,7 @@ fn a_settings_file_that_cant_be_read_is_refused_and_counts_as_none() {
+     // A folder where the file should be
+     let project = TestDir::new();
+     std::fs::create_dir_all(project.path().join(".claude/settings.json")).unwrap();
+-    let error = install_hooks(Some(project.path())).unwrap_err();
++    let error = install_hooks(&settings(&project)).unwrap_err();
+     assert_eq!(error.code(), 1, "{error}");
+-    assert_eq!(hooks_status(Some(project.path())).unwrap().1, NONE);
++    assert_eq!(hooks_status(&settings(&project)).1, NONE);
+ }
+diff --git a/crates/atm-lib/src/agents.rs b/crates/atm-lib/src/agents.rs
+index 9dc99bc2..34aa8090 100644
+--- a/crates/atm-lib/src/agents.rs
++++ b/crates/atm-lib/src/agents.rs
+@@ -45,6 +45,13 @@ impl Harnesses {
+             folders: UserFolders::of(runtime),
+         }
+     }
++
++    /// Claude Code's settings file, where atm's hook goes (`crate::agent_hooks`): the project's at `project`, else the
++    /// user's, in the home folder.
++    #[must_use]
++    pub fn hooks_file(&self, project: Option<&Path>) -> PathBuf {
++        crate::agent_hooks::settings_in(project.unwrap_or(&self.folders.home))
++    }
+ }
+ 
+ /// Where the harnesses are, for [`Harnesses`] alone: the user's home folder, where the harnesses read the user's skills
+diff --git a/crates/atm-lib/src/agents/tests.rs b/crates/atm-lib/src/agents/tests.rs
+index ce614b1c..2de471b7 100644
+--- a/crates/atm-lib/src/agents/tests.rs
++++ b/crates/atm-lib/src/agents/tests.rs
+@@ -177,6 +177,25 @@ fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and
+     );
+ }
+ 
++/// Claude Code's settings file, atm's hook's, is the project's, else the one in the runtime's home
++#[test]
++fn the_hooks_file_is_the_projects_else_the_one_in_the_runtimes_home() {
++    let harnesses = crate::runtime::MemoryRuntime::default()
++        .in_environment(atm_common::environment::FakeEnvironment::of(&[(
++            "HOME", "/h",
++        )]))
++        .runtime()
++        .harnesses();
++    assert_eq!(
++        harnesses.hooks_file(Some(Path::new("/p"))),
++        Path::new("/p/.claude/settings.json")
++    );
++    assert_eq!(
++        harnesses.hooks_file(None),
++        Path::new("/h/.claude/settings.json")
++    );
++}
++
+ /// What a runtime's harnesses install, they report and uninstall: in the test's own home and state folders
+ #[test]
+ fn a_runtimes_harnesses_install_report_and_uninstall_in_its_folders() {
+diff --git a/crates/atm-lib/src/check.rs b/crates/atm-lib/src/check.rs
+index 687eb27f..cb2cdd9b 100644
+--- a/crates/atm-lib/src/check.rs
++++ b/crates/atm-lib/src/check.rs
+@@ -19,7 +19,8 @@ use atm_common::ids::ProjectKey;
+ use atm_common::quote::quoted;
+ use atm_common::rules::ForeignDependency;
+ use atm_common::{
+-    ForeignReference, MalformedField, ProjectRecord, Result, StatusId, Task, TaskId, Vocabulary,
++    ForeignReference, MalformedField, ProjectId, ProjectRecord, Result, StatusId, Task, TaskId,
++    Vocabulary, WorkspaceId,
+ };
+ 
+ use crate::edit::find_cycle;
+@@ -138,8 +139,7 @@ pub fn check_data(
+ #[must_use]
+ pub fn shared_key_warning(project: &Project, key: Option<&str>) -> Option<String> {
+     let key = key?;
+-    let others = crate::workspaces::Workspaces::at(&project.state_dir())
+-        .key_users(key, project.address().as_ref());
++    let others = key_users(project, key);
+     if others.is_empty() {
+         return None;
+     }
+@@ -154,6 +154,38 @@ pub fn shared_key_warning(project: &Project, key: Option<&str>) -> Option<String
+     ))
+ }
+ 
++/// The other projects the workspaces of `project`'s runtime list whose short name (`meta.key`, ADR-007 §2) is `key` in
++/// any case: `(workspace, project's name)`, for `atm project key set`'s warning and doctor's. `project` itself is left
++/// out by where its runtime found it (a folder's however it is spelled), as is a project that can't be read. `key` is
++/// text: doctor also asks with the text a `meta.key` that is no key holds.
++#[must_use]
++pub fn key_users(project: &Project, key: &str) -> Vec<(WorkspaceId, String)> {
++    let runtime = project.runtime();
++    let asking = project.address().map(crate::foreign::same_place);
++    let mut found = Vec::new();
++    for workspace in runtime.listed_workspaces() {
++        for entry in &workspace.entries {
++            let Some(other) = entry
++                .address()
++                .ok()
++                .filter(|a| Some(crate::foreign::same_place(a.clone())) != asking)
++                .and_then(|address| runtime.open_project(&address, true).ok())
++            else {
++                continue;
++            };
++            if other
++                .store()
++                .record()
++                .is_ok_and(|r| r.key().is_some_and(|k| k.is_named(key)))
++            {
++                let name = entry.name().or(entry.id().map(ProjectId::as_str));
++                found.push((workspace.id.clone(), name.unwrap_or_default().to_owned()));
++            }
++        }
++    }
++    found
++}
++
+ /// `atm doctor`: what is wrong with the task data as stored. With `files`, a finished task's files that don't exist
+ /// are warned about too (relative to the working copy).
+ ///
+diff --git a/crates/atm-lib/src/check/tests.rs b/crates/atm-lib/src/check/tests.rs
+index f4df8a07..24a15055 100644
+--- a/crates/atm-lib/src/check/tests.rs
++++ b/crates/atm-lib/src/check/tests.rs
+@@ -344,29 +344,53 @@ fn an_inbox_atm_cant_read_is_an_error() {
+ /// ADR-007 §8: another project in the workspaces with this one's key, in any case, is named with its workspace
+ #[test]
+ fn another_registered_project_with_the_same_key_is_warned_about() {
+-    let home = atm_common::test_dir::TestDir::new();
+-    let other = home.with_file(
+-        &format!("other/{}/tasks.json", atm_common::TASK_DIR),
+-        r#"{"meta": {"id": "other-id", "project": "other", "format": 2, "key": "atm", "next_number": 1}, "tasks": []}"#,
+-    );
+-    let folder = other.parent().unwrap().parent().unwrap();
+-    let meta = json!({"format": 2, "key": "ATM", "next_number": 1});
+-    let store = atm_db::MemoryStore::new(vec![], vec![], meta.as_object().unwrap()).unwrap();
+-    let project = crate::runtime::MemoryRuntime::of(store)
+-        .with_state_dir(home.path())
+-        .open("p1");
+-    crate::Workspaces::at(&project.state_dir())
+-        .default_workspace()
+-        .add_project(Some(&folder.to_string_lossy()), home.path())
+-        .unwrap();
++    let project = keyed_projects().open("p1");
+     assert_eq!(
+         super::shared_key_warning(&project, Some("ATM")).as_deref(),
+         Some(
+-            "Two projects in your workspaces use the key ATM (other (workspace default)): their keys read the same \
+-             across projects, so they show by UUID there; rename one with `atm project key set`"
++            "Two projects in your workspaces use the key ATM (p2 (workspace default), p2 (workspace work)): their keys \
++             read the same across projects, so they show by UUID there; rename one with `atm project key set`"
+         )
+     );
+-    assert_eq!(super::shared_key_warning(&project, Some("XYZ")), None);
++    assert_eq!(
++        super::shared_key_warning(&project, Some("XYZ"))
++            .as_deref()
++            .map(|w| w.contains("p3")),
++        Some(true)
++    );
++    assert_eq!(super::shared_key_warning(&project, Some("NONE")), None);
++    assert_eq!(super::shared_key_warning(&project, None), None);
++}
++
++/// An atm whose `default` workspace lists `p1` (key `ATM`), `p2` (`atm`) and `p3` (`XYZ`), and whose `work` lists `p2`
++/// again
++fn keyed_projects() -> crate::runtime::MemoryRuntime {
++    let keyed = |key: &str| {
++        let meta = json!({"format": 2, "key": key, "next_number": 1});
++        atm_db::MemoryStore::new(vec![], vec![], meta.as_object().unwrap()).unwrap()
++    };
++    crate::runtime::MemoryRuntime::of(keyed("ATM"))
++        .listing("default", "p2", keyed("atm"))
++        .listing("default", "p3", keyed("XYZ"))
++        .listing("work", "p2", keyed("atm"))
++}
++
++/// The projects with a key, in any case, are found in every workspace that lists them, the one asking left out
++#[test]
++fn the_projects_sharing_a_key_are_found_in_every_workspace_but_the_one_asking() {
++    let runtime = keyed_projects();
++    let work = atm_common::WorkspaceId::parse("work").unwrap();
++    let default = atm_common::WorkspaceId::parse("default").unwrap();
++    assert_eq!(
++        super::key_users(&runtime.open("p1"), "ATM"),
++        [(default.clone(), "p2".to_owned()), (work, "p2".to_owned())]
++    );
++    assert_eq!(super::key_users(&runtime.open("p3"), "xyz"), []);
++    assert_eq!(
++        super::key_users(&runtime.open("p3"), "atm")[0],
++        (default, "p1".to_owned())
++    );
++    assert_eq!(super::key_users(&runtime.open("p1"), "NONE"), []);
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/workspaces/membership.rs b/crates/atm-lib/src/workspaces/membership.rs
+index d7022d46..f0dae4b4 100644
+--- a/crates/atm-lib/src/workspaces/membership.rs
++++ b/crates/atm-lib/src/workspaces/membership.rs
+@@ -1,11 +1,10 @@
+ //! The projects a workspace lists (ATM-840): a project atm knows joining another workspace by its ID, a folder the
+-//! user picked joining (set up first when it has no project yet), a project removed; and which registered projects
+-//! share a short name.
++//! user picked joining (set up first when it has no project yet), a project removed.
+ 
+ use std::path::{Path, PathBuf};
+ 
+ use atm_common::workspace_record::{AddedProject, RemovedProject};
+-use atm_common::{Error, ProjectAddress, ProjectId, Result, WorkspaceId};
++use atm_common::{Error, ProjectId, Result, WorkspaceId};
+ use serde::ser::SerializeStruct;
+ use serde::{Deserialize, Serialize, Serializer};
+ use serde_json::{Map, json};
+@@ -147,45 +146,6 @@ impl Workspaces {
+         added.set_up = Some(set_up);
+         Ok(added)
+     }
+-
+-    /// The registered projects, in any workspace, whose short name (`meta.key`, ADR-007 §2) is `key` in any case, other
+-    /// than the one at `except` (the project asking, by where its runtime found it; a folder's however it is spelled):
+-    /// `(workspace, project's name)`, for `atm project key set`'s warning. A project that can't be read is left out.
+-    /// `key` is text: doctor also asks with the text a `meta.key` that is no key holds.
+-    #[must_use]
+-    pub fn key_users(
+-        &self,
+-        key: &str,
+-        except: Option<&ProjectAddress>,
+-    ) -> Vec<(WorkspaceId, String)> {
+-        let except = except.cloned().map(crate::foreign::same_place);
+-        let mut found = Vec::new();
+-        for id in self.ids() {
+-            let Some(workspace) = self.get(&id) else {
+-                continue;
+-            };
+-            for entry in workspace.entries() {
+-                let here = entry.address().ok().map(crate::foreign::same_place);
+-                if here.is_some() && here == except {
+-                    continue;
+-                }
+-                let Ok(project) = workspace.project_tolerant(&entry) else {
+-                    continue;
+-                };
+-                let Ok(record) = project.store().record() else {
+-                    continue;
+-                };
+-                if record.key().is_some_and(|k| k.is_named(key)) {
+-                    let name = entry
+-                        .name()
+-                        .or(entry.id().map(ProjectId::as_str))
+-                        .unwrap_or_default();
+-                    found.push((id.clone(), name.to_string()));
+-                }
+-            }
+-        }
+-        found
+-    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/atm-lib/src/workspaces/membership/tests.rs b/crates/atm-lib/src/workspaces/membership/tests.rs
+index aa76cf12..b15a8769 100644
+--- a/crates/atm-lib/src/workspaces/membership/tests.rs
++++ b/crates/atm-lib/src/workspaces/membership/tests.rs
+@@ -1,9 +1,9 @@
+ //! The projects a workspace lists (ATM-840): a known project joining by its ID, a picked folder joining (set up first
+-//! when it has none), what a picked folder can't be, a project removed by its ID, and projects sharing a short name.
++//! when it has none), what a picked folder can't be, and a project removed by its ID.
+ 
+ use std::path::PathBuf;
+ 
+-use atm_common::{Error, ProjectAddress, ProjectId, WorkspaceId};
++use atm_common::{Error, ProjectId};
+ use serde_json::{Value, json};
+ 
+ use super::super::Workspaces;
+@@ -235,43 +235,3 @@ fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
+         Vec::<String>::new()
+     );
+ }
+-
+-#[test]
+-fn the_projects_sharing_a_short_name_are_found_in_every_workspace_but_the_one_asking() {
+-    let home = TestDir::new();
+-    let workspaces = Workspaces::at(home.path());
+-    let keyed = |name: &str, key: &str| {
+-        let folder = home.path().join(name);
+-        let file = folder.join(atm_common::TASK_DIR).join("tasks.json");
+-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+-        let meta = json!({"id": format!("{name}-id"), "project": name, "format": 2, "key": key, "next_number": 1});
+-        std::fs::write(&file, json!({"meta": meta, "tasks": []}).to_string()).unwrap();
+-        folder
+-    };
+-    let (mine, other, unrelated) = (
+-        keyed("mine", "ATM"),
+-        keyed("other", "atm"),
+-        keyed("unrelated", "XYZ"),
+-    );
+-    let work = workspace_named("work");
+-    workspaces.create(&work).unwrap();
+-    for folder in [&mine, &other, &unrelated] {
+-        workspaces
+-            .default_workspace()
+-            .add_project(Some(&folder.to_string_lossy()), home.path())
+-            .unwrap();
+-    }
+-    workspaces.add_folder(&work, &other).unwrap();
+-    let mine = ProjectAddress::of_folder(&mine);
+-    assert_eq!(
+-        workspaces.key_users("ATM", Some(&mine)),
+-        [
+-            (workspace_named("default"), "other".to_string()),
+-            (work, "other".to_string())
+-        ]
+-    );
+-    assert_eq!(
+-        workspaces.key_users("NONE", Some(&mine)),
+-        Vec::<(WorkspaceId, String)>::new()
+-    );
+-}
+diff --git a/dashboard/tests/checks/american-english.test.ts b/dashboard/tests/checks/american-english.test.ts
+index 06552fbe..9618cff3 100644
+--- a/dashboard/tests/checks/american-english.test.ts
++++ b/dashboard/tests/checks/american-english.test.ts
+@@ -58,6 +58,8 @@ const WORDS = [
+   'labelled',
+   'labelling',
+   'labeller',
++  'relabelled',
++  'relabelling',
+   'modelled',
+   'modelling',
+   'signalled',
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index d426abe6..36c95a54 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -122,8 +122,8 @@ flowchart TB
+     Pure["atm-common, atm-vcs, atm-review, atm-api, atm-docs: their cases tested, dead branches gone, system git the first adapter (ATM-947)"]:::done
+     LibFull["atm-lib's cases tested, 98.67%, folder projects in unit tests, migrate joining the project's state folder; the rest with ATM-952, 953, 955, 957 and the close (ATM-948)"]:::done
+     DbFull["atm-db and atm-fs: one git runner (Git over GitCommands, SystemGit the adapter, ScriptedGit for unit tests) given to every store, the Store trait's dead defaults gone, the watcher's and the lock's rules out of their adapters (ATM-949)"]:::done
+-    AppFull["the app: every command called through the IPC on the mock (one app_commands list for both runtimes), the menu's front_menus out of setting the bar, the session restored on given screens, test-only reads gone; the real app's own lines left for ATM-955 (ATM-950)"]:::doing
+-    CliFull["the CLI's ordinary commands (ATM-951)"]:::todo
++    AppFull["the app: every command called through the IPC on the mock (one app_commands list for both runtimes), the menu's front_menus out of setting the bar, the session restored on given screens, test-only reads gone; the real app's own lines left for ATM-955 (ATM-950)"]:::done
++    CliFull["the CLI's ordinary commands: folder projects in a test folder, Claude Code's hook and a key's other users through the runtime, the labeler and color as functions of what they are given (ATM-951)"]:::doing
+     ReviewCli["the CLI's review commands on mocked version control (ATM-952)"]:::todo
+     Waiting["waiting on the runtime's clock: review watch, wait, the claim watcher (ATM-953)"]:::todo
+     Processes["Processes, a part of the runtime: atm service, claim hold (ATM-954)"]:::todo
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 684aa5aa..067eebcc 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+ | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
+-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948 and ATM-949 done; ATM-950 in review (their sections below); the rest to do |
++| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948, ATM-949 and ATM-950 done; ATM-951 in review (their sections below); the rest to do |
+ 
+ ## What exists now (atm-common)
+ 
+@@ -1377,6 +1377,39 @@ runtime's expansion apart from the mock's that the IPC test runs; and the code o
+ menu bar, the folder dialog, the opener, notifications, the release-only updater, and the start in `lib.rs`. A few `?`
+ error paths the mock can't produce stay (a shortcut Tauri can't read, a window that can't unmaximize).
+ 
++## ATM-951: the CLI's ordinary commands
++
++atm-cli from 78.47% to 83.39% unit line coverage (1104 lines missed of 6647; floor raised to it), atm-lib's to 98.77%.
++What was done:
++
++- **A folder project in a test folder.** `test_project::project_folder_in` is a folder project (outside git) in an
++  atm of memory parts whose state folder and home are the test's own: `db init`, `db migrate` and the workspaces run
++  there. `folder_in_repository` is a project on a `FakeRepository`, for `vcs commit`. `WorkingFolder::in_runtime`
++  gives a test a folder with no project opened yet.
++- **Claude Code's hook through the runtime.** `agent_hooks::install_hooks`, `uninstall_hooks` and `hooks_status`
++  take the settings file; `Harnesses::hooks_file` names it (the project's, else the one in the runtime's home), so
++  `atm agents hooks` without `--project` writes the test's home, not the user's. Before, it read the process's home.
++- **Who else uses a key, through the runtime.** `check::key_users` opens the other projects the runtime's workspaces
++  list (`Workspaces::key_users` read the state folder's files and is gone), so `project status` and `key set` warn
++  of it on memory projects too.
++- **Thin seams.** The process's labeler (`labeled`) is `relabeled` on a labeler given to it; color is
++  `clean_styled` and `painted` with the setting passed (`output.rs`, its inline tests moved out); what `db init`
++  prints is `init_lines`; `release edit` reads its flow by whether a mark is given; `loop next` reports expired claims
++  with `task state`'s `report_expired`; `option_file` refuses a large file once, after reading at most a byte past
++  the limit.
++- **Tested case by case:** `db` (init, migrate, the archive's moves), `project` (key set on an old project, the
++  status's archive, forecast, inbox and key warning, config, logo, workflow), `task state`, `task add` and `edit`
++  (unknown types, priorities, sprints, releases), `inbox`, `vcs` (commit, existing commit, merges, PR links), the
++  review talk and decisions as JSON and drafts by place, `agents` (the user's folders, a folder in the way),
++  `component`, `release`, `sprint`, `label`, `workspace` (prune, a damaged workspace file), completion.
++- **Fixed on the way:** "1 task use it" says "1 task uses it" (`project vocab rename`); the British spelling of
++  "relabeled" is gone, and the American English check knows it now; the CLI suite's layer rule allows atm-vcs on
++  atm-fs, whose git ATM-949 made it run.
++
++Left: the review commands' git paths (`review/read.rs`, `open.rs`, `review.rs`) for ATM-952; `review/listen.rs` and
++the claim watcher for ATM-953; the service in `maintenance.rs`, `process.rs`, `detach.rs` and `claim hold` for ATM-954;
++`main.rs`, `output::init`, `labeled`'s and completion's reading of the process's folder for ATM-955.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+index 506952b0..ce88c9c9 100644
+--- a/tests/coverage/floors.json
++++ b/tests/coverage/floors.json
+@@ -3,12 +3,12 @@
+   "floors": {
+     "app/src-tauri": 91.54,
+     "crates/atm-api": 95.83,
+-    "crates/atm-cli": 78.47,
++    "crates/atm-cli": 83.39,
+     "crates/atm-common": 99.68,
+     "crates/atm-db": 97.65,
+     "crates/atm-docs": 100,
+     "crates/atm-fs": 96.24,
+-    "crates/atm-lib": 98.73,
++    "crates/atm-lib": 98.77,
+     "crates/atm-review": 100,
+     "crates/atm-vcs": 100
+   },
+diff --git a/tests/scripts/layers.test.mjs b/tests/scripts/layers.test.mjs
+index b6ead3ef..f8e7e980 100644
+--- a/tests/scripts/layers.test.mjs
++++ b/tests/scripts/layers.test.mjs
+@@ -12,7 +12,8 @@ const ALLOWED = {
+   // What the file stores share (ATM-563): git, the lock, the watcher
+   'crates/atm-fs': ['atm-common'],
+   'crates/atm-db': ['atm-common', 'atm-fs'],
+-  'crates/atm-vcs': ['atm-common', 'atm-db'],
++  // The git atm-fs runs for every store (ATM-949)
++  'crates/atm-vcs': ['atm-common', 'atm-db', 'atm-fs'],
+   // The code review tool (docs/code-review-design.md §3.1, ATM-561): a component of its own, which knows a task only
+   // as a key; never atm-db or atm-lib
+   'crates/atm-review': ['atm-common', 'atm-fs', 'atm-vcs'],
+diff --git a/tests/scripts/scenarios/vocab.json b/tests/scripts/scenarios/vocab.json
+index 07dcb763..863c5e4f 100644
+--- a/tests/scripts/scenarios/vocab.json
++++ b/tests/scripts/scenarios/vocab.json
+@@ -63,7 +63,7 @@
+     },
+     "args": ["project", "vocab", "rename", "priority", "P2", "normal"],
+     "expect": {
+-      "stdoutIncludes": ["Renamed the priority P2 to normal", "1 task use it."],
++      "stdoutIncludes": ["Renamed the priority P2 to normal", "1 task uses it."],
+       "files": {
+         ".agentic-task-manager/tasks.json": {
+           "meta": {

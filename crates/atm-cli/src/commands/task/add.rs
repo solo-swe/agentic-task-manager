@@ -1,19 +1,23 @@
-//! `atm task add` and `atm task note` (the Python atm's `task_add` and `task_note`): what they read beyond atm-lib (the
+//! `atm task add` and `atm task note`: what they read beyond atm-lib (the
 //! file `--json-file` names, a description file) and what they print (the components a new task's files suggest).
 
 use std::path::Path;
 
 use atm_common::components::suggest_components;
-use atm_common::py::py_str;
-use atm_common::{Error, Result, Task, Vocabulary};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
+use atm_common::quote::quoted;
+use atm_common::{
+    ComponentId, Error, Label, PriorityId, ProjectPath, ReleaseId, Result, SprintId, Task, TaskId,
+    TypeId, Vocabulary,
+};
 use atm_lib::changes::add_task_note;
-use atm_lib::edit::add_new_tasks;
+use atm_lib::edit::{
+    BatchReference, ComponentChoice, NewTask, add_new_tasks, collaborator, review_mode,
+};
 use clap::Args;
-use serde_json::{Map, Value, json};
+use serde::Deserialize;
+use serde_json::{Map, Value};
 
-use crate::commands::{Context, print_json};
+use crate::commands::{Context, WorkingFolder, print_json};
 
 /// `atm task add`'s options.
 #[derive(Debug, Args)]
@@ -77,24 +81,15 @@ pub struct AddArgs {
 /// `atm task add` / `task edit --add-file` (SR-2.7): the components the task's files suggest that it doesn't have yet,
 /// as a line with the command that sets them; none when there are none (or the project has no components).
 pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
-    let files = task
-        .get("files")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let has = |c: &str| {
-        task.get("components")
-            .and_then(Value::as_array)
-            .is_some_and(|list| list.iter().any(|v| v == c))
-    };
-    let missing: Vec<String> = suggest_components(vocab, &files)
+    let has = |c: &ComponentId| task.components().any(|own| own == c);
+    let missing: Vec<ComponentId> = suggest_components(vocab, &task.files())
         .into_iter()
         .filter(|c| !has(c))
         .collect();
     if missing.is_empty() {
         return None;
     }
-    let id = py_str(&task["id"]);
+    let id = task.id().map_or("None", TaskId::as_str);
     let adds: Vec<String> = missing
         .iter()
         .map(|c| format!("--add-component {c}"))
@@ -102,67 +97,124 @@ pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
     Some(format!(
         "  {id}: its files suggest the component{} {} (atm task edit {id} {})",
         if missing.len() > 1 { "s" } else { "" },
-        missing.join(", "),
+        crate::commands::joined(&missing, ", "),
         adds.join(" ")
     ))
 }
 
-/// The tasks of an `atm task add --json-file`: a list of task objects, or `{"tasks": [...]}`.
-fn read_entries(path: &str, cwd: &Path) -> Result<Vec<Task>> {
-    let refused = || {
+/// One of a file's entries: a JSON object.
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct Entry(Map<String, Value>);
+
+/// What a file of new tasks holds: a list of task objects, or `{"tasks": [...]}`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum EntryFile {
+    List(Vec<Entry>),
+    Tasks { tasks: Vec<Entry> },
+}
+
+/// The tasks of an `atm task add --json-file`: a list of task objects, or `{"tasks": [...]}`, each read as a new task
+/// (a field of the wrong type refused, saying which).
+fn read_entries(path: &str, cwd: &Path) -> Result<Vec<NewTask>> {
+    let text = crate::option_file::read_option_file(cwd, "json-file", path)?;
+    let file: EntryFile = serde_json::from_str(&text).map_err(|_| {
         Error::Invalid(format!(
             "{path}: expected a JSON list of tasks (or {{\"tasks\": [...]}})"
         ))
-    };
-    let text = crate::option_file::read_option_file(cwd, "json-file", path)?;
-    let value: Value = serde_json::from_str(&text).map_err(|_| refused())?;
-    let value = match value {
-        Value::Object(mut map) => map.shift_remove("tasks").unwrap_or(Value::Null),
-        other => other,
-    };
-    match value {
-        Value::Array(items) => items
-            .into_iter()
-            .map(|e| match e {
-                Value::Object(task) => Ok(task),
-                _ => Err(refused()),
-            })
-            .collect(),
-        _ => Err(refused()),
-    }
+    })?;
+    let (EntryFile::List(entries) | EntryFile::Tasks { tasks: entries }) = file;
+    entries
+        .into_iter()
+        .map(|Entry(fields)| {
+            serde_json::from_value(Value::Object(fields)).map_err(|e| Error::Invalid(e.to_string()))
+        })
+        .collect()
 }
 
-/// The one entry the options describe.
-fn entry(args: AddArgs, description: Option<String>) -> Task {
-    let list = |items: Vec<String>| json!(items);
-    let mut fields = Map::new();
-    fields.insert("name".into(), json!(args.name));
-    fields.insert("type".into(), json!(args.type_));
-    fields.insert("priority".into(), json!(args.priority));
-    fields.insert("labels".into(), list(args.label));
-    fields.insert("description".into(), json!(description.unwrap_or_default()));
-    fields.insert("dependencies".into(), list(args.dep));
-    fields.insert("files".into(), list(args.file));
-    fields.insert("requirements".into(), list(args.requirement));
-    fields.insert("sprint".into(), json!(args.sprint));
-    fields.insert("release".into(), json!(args.release));
+/// The type or priority `given` names among the project's `known` ones: one that can't be an ID is none of them, said
+/// with those there are, as an unknown one is.
+pub(super) fn known_id<T>(
+    what: &str,
+    given: &str,
+    parse: fn(&str) -> Result<T>,
+    known: &[String],
+) -> Result<T> {
+    parse(given).map_err(|_| {
+        Error::Invalid(format!(
+            "unknown {what} {}; use one of {}",
+            quoted(given),
+            known.join(", ")
+        ))
+    })
+}
+
+/// The one task the options describe, with the project's vocabularies to name a type or priority that isn't one.
+///
+/// # Errors
+/// A sprint, release or component that isn't an ID of one, a type or priority that isn't one, a label, a file, a
+/// review mode or a collaborator that can't be one (exit code 2).
+fn entry(args: AddArgs, description: Option<String>, vocab: &Vocabulary) -> Result<NewTask> {
+    let named = |items: Vec<String>| items.into_iter().map(BatchReference::Text).collect();
+    let given = |o: Option<String>| o.filter(|v| !v.is_empty());
+    let types = || -> Vec<String> { vocab.types.iter().map(|t| t.id.to_string()).collect() };
+    let priorities =
+        || -> Vec<String> { vocab.priorities.iter().map(|p| p.id.to_string()).collect() };
     let components = if args.components_auto.is_some() {
-        json!("auto")
+        ComponentChoice::Auto
     } else {
-        list(args.component)
+        ComponentChoice::Listed(
+            args.component
+                .iter()
+                .map(|c| ComponentId::parse(c))
+                .collect::<Result<Vec<_>>>()?,
+        )
     };
-    fields.insert("components".into(), components);
-    fields.insert("review".into(), json!(args.review));
-    fields.insert("with".into(), json!(args.with_user));
-    fields.insert("related".into(), list(args.related));
-    fields
+    Ok(NewTask {
+        placeholder: None,
+        name: args.name,
+        task_type: given(args.type_)
+            .map(|t| known_id("type", &t, TypeId::parse, &types()))
+            .transpose()?,
+        priority: args
+            .priority
+            .map(|p| known_id("priority", &p, PriorityId::parse, &priorities()))
+            .transpose()?,
+        description,
+        labels: args
+            .label
+            .iter()
+            .map(|l| Label::parse(l))
+            .collect::<Result<_>>()?,
+        requirements: args.requirement,
+        use_cases: Vec::new(),
+        files: args
+            .file
+            .iter()
+            .map(|f| ProjectPath::parse(f))
+            .collect::<Result<_>>()?,
+        dependencies: named(args.dep),
+        related: named(args.related),
+        sprint: given(args.sprint)
+            .map(|s| SprintId::parse(&s))
+            .transpose()?,
+        release: given(args.release)
+            .map(|r| ReleaseId::parse(&r))
+            .transpose()?,
+        components,
+        review: given(args.review).map(|r| review_mode(&r)).transpose()?,
+        with: given(args.with_user)
+            .map(|w| collaborator(&w))
+            .transpose()?,
+    })
 }
 
-/// Run `atm task add` in `cwd`.
+/// Run `atm task add` in `folder`.
 ///
 /// # Errors
 /// Both `--description` and `--description-file`, a file that can't be read, and what atm-lib refuses.
-pub fn add(args: AddArgs, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn add(args: AddArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let given = |o: &Option<String>| o.as_deref().is_some_and(|v| !v.is_empty());
     if given(&args.description) && given(&args.description_file) {
         return Err(Error::Invalid(
@@ -171,15 +223,17 @@ pub fn add(args: AddArgs, ctx: Context, cwd: &Path) -> Result<()> {
     }
     if ctx.dry_run {
         match &args.json_file {
-            Some(file) if !file.is_empty() => println!("[dry-run] would add tasks from {file}"),
-            _ => println!(
+            Some(file) if !file.is_empty() => say!(folder, "[dry-run] would add tasks from {file}"),
+            _ => say!(
+                folder,
                 "[dry-run] would add task {}",
                 args.name.as_deref().unwrap_or("None")
             ),
         }
         return Ok(());
     }
-    let actor = agent_identity(args.agent.as_deref(), cwd);
+    let cwd = folder.path();
+    let agent = args.agent.clone();
     let entries = if let Some(file) = args.json_file.as_deref().filter(|f| !f.is_empty()) {
         read_entries(file, cwd)?
     } else {
@@ -191,27 +245,29 @@ pub fn add(args: AddArgs, ctx: Context, cwd: &Path) -> Result<()> {
             )?),
             None => args.description.clone(),
         };
-        vec![entry(args, description)]
+        let vocab = folder.project_as(agent.as_deref())?.store().vocabulary()?;
+        vec![entry(args, description, vocab)?]
     };
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
-    let added = add_new_tasks(&mut project, &entries)?;
+    let added = add_new_tasks(folder.project_as(agent.as_deref())?, &entries)?;
     if ctx.json {
-        print_json(&Value::Array(
-            added.tasks.into_iter().map(Value::Object).collect(),
-        ));
+        print_json(&added.tasks);
         return Ok(());
     }
     for task in &added.tasks {
-        crate::commands::say(
-            cwd,
-            &format!("Added {} {}", py_str(&task["id"]), py_str(&task["name"])),
-        );
+        folder.say(&format!(
+            "Added {} {}",
+            task.id().map_or("None", TaskId::as_str),
+            task.name().unwrap_or("None")
+        ));
         if let Some(line) = suggestion_line(&added.vocab, task) {
-            crate::commands::say(cwd, &line);
+            folder.say(&line);
         }
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
 
 /// `atm task note`'s arguments.
 #[derive(Debug, Args)]
@@ -225,34 +281,25 @@ pub struct NoteArgs {
     agent: Option<String>,
 }
 
-/// Run `atm task note` in `cwd`.
+/// Run `atm task note` in `folder`.
 ///
 /// # Errors
 /// An unknown task, a note too long, a store error.
-pub fn note(args: &NoteArgs, ctx: Context, cwd: &Path) -> Result<()> {
-    let actor = agent_identity(args.agent.as_deref(), cwd);
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
+pub fn note(args: &NoteArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let project = folder.project_as(args.agent.as_deref())?;
     let stored = project.working_task(&args.task_id)?;
     if ctx.dry(&format!("add a note to {}", args.task_id)) {
         return Ok(());
     }
-    let task = add_task_note(&mut project, &stored, &args.text)?;
-    let notes = task
-        .get("notes")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let task = add_task_note(project, &stored, &args.text)?;
     if ctx.json {
-        print_json(notes.last().unwrap_or(&Value::Null));
+        print_json(&task.notes().last());
     } else {
-        crate::commands::say(
-            cwd,
-            &format!(
-                "{}: note added ({} in all)",
-                py_str(&task["id"]),
-                notes.len()
-            ),
-        );
+        folder.say(&format!(
+            "{}: note added ({} in all)",
+            task.id().map_or("None", TaskId::as_str),
+            task.notes().count()
+        ));
     }
     Ok(())
 }

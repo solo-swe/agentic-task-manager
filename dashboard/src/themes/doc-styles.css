@@ -369,33 +369,3 @@
     font-size: 0.85em;
   }
 }
-
-/* The sample beside the select in Settings: "Aa" in the style's type, where the theme picker has its swatch */
-.doc-style-sample {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 18px;
-  font-size: 13px;
-  line-height: 1;
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-}
-/* Text size's sample: an "A" at the size chosen */
-.doc-size-sample {
-  font-size: calc(13px * var(--doc-scale));
-}
-.doc-style-sample[data-doc-style='github'] {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
-  font-weight: 600;
-}
-.doc-style-sample[data-doc-style='docs'] {
-  font-family: Charter, 'Iowan Old Style', Georgia, serif;
-}
-.doc-style-sample[data-doc-style='magazine'] {
-  font-family: Didot, 'Bodoni 72', 'Bodoni MT', Georgia, serif;
-  font-weight: 700;
-  color: var(--red);
-}

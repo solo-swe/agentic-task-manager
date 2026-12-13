@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::badge::NeedsYou;
+use crate::badge::BadgeTracker;
 use crate::links::Links;
 use crate::menu::Menus;
 use crate::session::Session;
+use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription, Workspaces};
 use serde::{Deserialize, Serialize};
@@ -16,17 +17,18 @@ use specta::Type;
 use tauri::ipc::Channel;
 
 /// A live subscription: the window whose page made it, and atm-lib's subscription.
-struct Live {
+struct LiveSubscription {
     window: String,
     /// Held only: it tells until it is dropped
     _subscription: Subscription,
 }
 
-/// What every command shares: the user's workspaces, opened when the app starts, the live subscriptions (each its
-/// window's, T-511), the links for each window's page, and which window is in front.
+/// What every command shares: the user's workspaces, opened when the app starts (and the atm they run in, with the
+/// agents' harnesses), the live subscriptions (each its window's, T-511), the links for each window's page, and
+/// which window is in front.
 pub struct AppState {
     pub(super) workspaces: Workspaces,
-    subscriptions: Mutex<HashMap<u32, Live>>,
+    subscriptions: Mutex<HashMap<u32, LiveSubscription>>,
     next: AtomicU32,
     /// The deep links the app was opened with (T-459), and each new window's first page
     pub(super) links: Links,
@@ -39,11 +41,11 @@ pub struct AppState {
     /// The windows' frames and tabs, kept for the next start (T-518)
     session: Session,
     /// The needs-you counts seen last, for the notifications (T-520)
-    needs_you: NeedsYou,
+    needs_you: BadgeTracker,
 }
 
 impl AppState {
-    /// The app's state on `workspaces`.
+    /// The app's state on `workspaces`: its commands' now from their runtime's clock, the agents' harnesses theirs.
     #[must_use]
     pub fn new(workspaces: Workspaces) -> Self {
         Self {
@@ -55,13 +57,13 @@ impl AppState {
             next_window: AtomicU32::new(1),
             menus: Menus::default(),
             session: Session::default(),
-            needs_you: NeedsYou::default(),
+            needs_you: BadgeTracker::default(),
         }
     }
 
     /// The needs-you counts seen last.
     #[must_use]
-    pub fn needs_you(&self) -> &NeedsYou {
+    pub fn needs_you(&self) -> &BadgeTracker {
         &self.needs_you
     }
 
@@ -130,8 +132,8 @@ impl AppState {
         &self,
         window: &str,
         subscribe: impl FnOnce(OnChange) -> atm_common::Result<Subscription>,
-        channel: Channel<Changed>,
-        message: Changed,
+        channel: Channel<ChangeNotice>,
+        message: ChangeNotice,
     ) -> Result<u32, AppError> {
         let subscription = subscribe(Arc::new(move || {
             let _ = channel.send(message.clone());
@@ -139,7 +141,7 @@ impl AppState {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         crate::locked(&self.subscriptions).insert(
             id,
-            Live {
+            LiveSubscription {
                 window: window.to_owned(),
                 _subscription: subscription,
             },
@@ -342,14 +344,14 @@ pub struct Json(#[specta(type = JsonShape)] pub Value);
 /// answer, or none when the tag the page gave (`known`, the one it last got) still matches: the browser's `304`, so an
 /// unchanged reload carries no body across.
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
-pub struct Fresh {
+pub struct ReloadAnswer {
     /// What the answer depends on, hashed: the page gives it back on its next reload.
     pub tag: String,
     /// The answer; none when the page has it already.
     pub body: Option<Json>,
 }
 
-impl Fresh {
+impl ReloadAnswer {
     /// The answer of what depends on `parts`: none when `known` is still its tag, else `body`'s, worked out only then.
     ///
     /// # Errors
@@ -359,7 +361,7 @@ impl Fresh {
         parts: &Value,
         body: impl FnOnce() -> Result<Value, AppError>,
     ) -> Result<Self, AppError> {
-        let digest = atm_common::sha1::sha1_hex(atm_common::py::to_json(parts).as_bytes());
+        let digest = atm_common::sha1::sha1_hex(atm_common::json_text::to_json(parts).as_bytes());
         let tag = format!("\"{}\"", &digest[..16]);
         if known == Some(tag.as_str()) {
             return Ok(Self { tag, body: None });
@@ -373,9 +375,9 @@ impl Fresh {
 
 /// What a subscription's channel says: something it watches changed, so the UI reads it again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-pub struct Changed {
-    /// The workspace.
-    pub workspace: String,
+pub struct ChangeNotice {
+    /// The workspace the subscription watches.
+    pub workspace: WorkspaceId,
     /// The project, for a project's subscription.
-    pub project: Option<String>,
+    pub project: Option<ProjectId>,
 }

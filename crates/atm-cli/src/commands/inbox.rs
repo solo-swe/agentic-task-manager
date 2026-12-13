@@ -5,14 +5,14 @@
 
 use std::path::Path;
 
-use atm_common::{Error, Result};
+use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ItemReference, ReplyKind, ShownItem};
+use atm_common::{Error, Instant, ProjectKey, ProjectReference, Result};
 use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::inbox;
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
+use serde::Serialize;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// An item's text: given, or from a file.
 #[derive(Debug, Args, Default)]
@@ -144,10 +144,6 @@ pub enum InboxCommand {
     },
 }
 
-fn opened(cwd: &Path, agent: Option<&str>) -> Result<Project> {
-    Ok(Project::open(cwd)?.with_actor(Some(agent_identity(agent, cwd))))
-}
-
 fn text_of(text: Text, cwd: &Path) -> Result<String> {
     match (text.text, text.text_file) {
         (Some(text), _) => Ok(text),
@@ -158,13 +154,10 @@ fn text_of(text: Text, cwd: &Path) -> Result<String> {
     }
 }
 
-fn field<'v>(item: &'v Value, key: &str) -> &'v str {
-    item.get(key).and_then(Value::as_str).unwrap_or_default()
-}
-
 /// The text's first line, as the item's title: cut at 80 characters
-fn title(item: &Value) -> String {
-    let first = field(item, "text")
+fn title(item: &InboxItem) -> String {
+    let first = item
+        .text()
         .lines()
         .map(str::trim)
         .find(|l| !l.is_empty())
@@ -176,49 +169,47 @@ fn title(item: &Value) -> String {
     title
 }
 
+/// A value as a line shows it: blank when there is none
+fn or_blank(value: Option<impl std::fmt::Display>) -> String {
+    value.map(|v| v.to_string()).unwrap_or_default()
+}
+
+/// The keys of an injected item's tasks, as a line lists them: `ATM-760, ATM-761`
+fn task_keys(item: &InboxItem) -> String {
+    item.tasks()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// What an injected item's tasks are now, as one line's end: `ATM-760 (done), ATM-761 (in_progress)`; a task not
-/// found says so (ATM-773). Without their states, their keys.
-fn tasks_line(item: &Value) -> String {
-    if let Some(states) = item.get("task_states").and_then(Value::as_array) {
-        return states
-            .iter()
-            .map(|s| {
-                let key = field(s, "key");
-                if s.get("found") == Some(&json!(true)) {
-                    format!("{key} ({})", field(s, "status"))
-                } else {
-                    format!("{key} (not found)")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-    }
-    item.get("tasks")
-        .and_then(Value::as_array)
-        .map(|t| {
-            t.iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default()
+/// found says so (ATM-773). An item has states for each task it names (none when it names none).
+fn tasks_line(shown: &ShownItem) -> String {
+    let said = |s: &atm_common::inbox::TaskState| {
+        if s.found() {
+            format!("{} ({})", s.key(), or_blank(s.status()))
+        } else {
+            format!("{} (not found)", s.key())
+        }
+    };
+    let states = shown.task_states.iter().flatten();
+    states.map(said).collect::<Vec<_>>().join(", ")
 }
 
 /// One line per item: its ID, its state, its title, what became of it, and its thread's state (ATM-810): a question
 /// waiting on its requester, else how many replies
-fn line(item: &Value) -> String {
-    let state = field(item, "state");
+fn line(shown: &ShownItem) -> String {
+    let item = &shown.item;
+    let state = item.state();
     let outcome = match state {
-        "discarded" => format!(" · {}", field(item, "reason")),
-        "injected" => format!(" → {}", tasks_line(item)),
-        _ => String::new(),
+        InboxState::Discarded => format!(" · {}", item.reason().unwrap_or_default()),
+        InboxState::Injected => format!(" → {}", tasks_line(shown)),
+        InboxState::Created => String::new(),
     };
-    let replies = atm_common::inbox::replies_of(item).len();
-    let open = item
-        .get("open_questions")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    let thread = if item.get("waiting_on_requester") == Some(&json!(true)) {
+    let state = state.as_str();
+    let replies = item.reply_count();
+    let open = item.open_questions().len();
+    let thread = if item.waits_on_requester() {
         format!(
             " · {open} question{} waiting on the requester",
             if open == 1 { "" } else { "s" }
@@ -231,92 +222,90 @@ fn line(item: &Value) -> String {
     } else {
         String::new()
     };
-    format!(
-        "{}  {state}  {}{outcome}{thread}",
-        name_of(item),
-        title(item)
-    )
+    format!("{}  {state}  {}{outcome}{thread}", shown.key(), title(item))
 }
 
 /// An item's thread, a reply a block: its ID, kind, who (and from where), when, then its text indented
-fn print_thread(item: &Value) {
-    for reply in atm_common::inbox::replies_of(item) {
-        let kind = match (field(reply, "kind"), field(reply, "answers")) {
-            ("answer", question) => format!("answer to {question}"),
-            ("question", _) if reply.get("open") == Some(&json!(true)) => "question (open)".into(),
-            (kind, _) => kind.to_string(),
+fn print_thread(project: &Project, item: &InboxItem) {
+    for reply in item.thread() {
+        let kind = match reply.kind {
+            Some(ReplyKind::Answer) => {
+                format!("answer to {}", or_blank(reply.answers.as_ref()))
+            }
+            Some(ReplyKind::Question) if reply.open => "question (open)".into(),
+            Some(kind) => kind.as_str().to_string(),
+            None => String::new(),
         };
-        let from = match field(reply, "from_project") {
-            "" => String::new(),
-            project => format!(", from {project}"),
+        let from = match &reply.from_project {
+            None => String::new(),
+            Some(project) => format!(", from {project}"),
         };
-        println!(
+        say!(
+            project,
             "  {}  {kind} · {}{from} · {}",
-            field(reply, "id"),
-            field(reply, "by"),
-            field(reply, "at")
+            or_blank(reply.id.as_ref()),
+            or_blank(reply.by.as_ref()),
+            time_text(reply.at)
         );
-        for text in field(reply, "body").lines() {
-            println!("      {text}");
+        for text in reply.body.lines() {
+            say!(project, "      {text}");
         }
     }
 }
 
-/// The project an inbox is read from (ATM-773): this one, or the user's registered one `project` names (its key or
-/// ID, never a path), read only.
-fn inbox_project(cwd: &Path, project: Option<&str>) -> Result<Project> {
-    let here = Project::open(cwd)?;
-    match project {
-        None => Ok(here),
-        Some(name) => Project::open(&atm_lib::foreign::registered_project(name, here.root())?),
-    }
+/// A time as a line shows it: blank when there is none
+fn time_text(at: Option<Instant>) -> String {
+    at.map(|at| at.to_string()).unwrap_or_default()
+}
+
+/// The user's registered project `name` names (its key or ID, never a path), other than `here` (ATM-773).
+fn other_project(here: &Project, name: &ProjectReference) -> Result<Project> {
+    atm_lib::foreign::registered_project(here, name)
 }
 
 /// An item as `atm inbox show` and `reply` take it: `ATM-IN-3` or `IN-3`; another registered project's by its key
-/// (`LFB-IN-3`, ATM-831), or `KEY:IN-3`, as `--project KEY` does. `here`: this project's key
+/// (`LFB-IN-3`, ATM-831), or `KEY:IN-3`, as `--project KEY` does. `here`: this project's key. The item as named, its
+/// reference, and the project it is in when not this one.
 fn item_and_project<'a>(
     item: &'a str,
     project: Option<&'a str>,
-    here: Option<&str>,
-) -> Result<(&'a str, Option<&'a str>)> {
+    here: Option<&ProjectKey>,
+) -> Result<(&'a str, ItemReference, Option<ProjectReference>)> {
+    // The project named before a `:` is a key or an ID (other_project's name)
     let elsewhere = match item.split_once(':') {
-        Some((key, id)) if !key.trim().is_empty() => Some((key.trim(), id)),
-        _ => match atm_common::inbox::item_reference(item) {
-            Some((Some(key), _))
-                if project.is_some() || !here.is_some_and(|h| h.eq_ignore_ascii_case(key)) =>
+        Some((key, id)) if !key.trim().is_empty() => Some((ProjectReference::parse(key)?, id)),
+        _ => match ItemReference::parse(item) {
+            Some(ItemReference { key: Some(key), .. })
+                if project.is_some() || !here.is_some_and(|h| h.is_named(key.as_str())) =>
             {
-                Some((key, item))
+                Some((ProjectReference::Key(key), item))
             }
             _ => None,
         },
     };
     match elsewhere {
         Some((key, id)) => {
-            if project.is_some_and(|p| !p.eq_ignore_ascii_case(key)) {
+            if project.is_some_and(|p| !p.eq_ignore_ascii_case(key.as_str())) {
                 return Err(Error::Invalid(format!(
                     "{item} names the project {key}, and --project another: give one"
                 )));
             }
-            Ok((id, Some(key)))
+            Ok((id, inbox::item_reference(id)?, Some(key)))
         }
-        None => Ok((item, project)),
+        None => Ok((
+            item,
+            inbox::item_reference(item)?,
+            project.map(ProjectReference::parse).transpose()?,
+        )),
     }
 }
 
-/// How an item is named: its key (`ATM-IN-3`, ATM-831), else its ID
-fn name_of(item: &Value) -> &str {
-    match field(item, "key") {
-        "" => field(item, "id"),
-        key => key,
-    }
-}
-
-/// What a move did, as one line, or the item as JSON
-fn report(ctx: Context, item: &Value, did: &str) {
+/// What a move did, as one line in `project`'s words, or the item as JSON
+fn report(project: &Project, ctx: Context, item: &ChangedItem, did: &str) {
     if ctx.json {
         print_json(item);
     } else {
-        println!("{}: {did}", name_of(item));
+        say!(project, "{}: {did}", item.key());
     }
 }
 
@@ -331,34 +320,44 @@ struct ListOf<'a> {
 
 /// `atm inbox list`: the items `state` names (the open ones without it), of the inbox or its archive, of this project
 /// or another registered one; `mine`, those the one asking added (from this project, to another's)
-fn list(ctx: Context, cwd: &Path, of: &ListOf) -> Result<()> {
-    let project = inbox_project(cwd, of.project)?;
-    let mut listed = inbox::list(&project, inbox::listing_of(of.state)?, of.archived)?;
+fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
+    let listing = inbox::listing_of(of.state)?;
+    let who = folder.actor(of.agent)?;
+    let here = folder.project()?;
+    let from = match of.project {
+        Some(_) => Some(inbox::project_name(here)?),
+        None => None,
+    };
+    let there;
+    let project = match of.project {
+        None => &*here,
+        Some(name) => {
+            there = other_project(here, &ProjectReference::parse(name)?)?;
+            &there
+        }
+    };
+    let mut listed = inbox::list(project, listing, of.archived)?;
     if of.mine {
-        let who = agent_identity(of.agent, cwd);
-        let from = match of.project {
-            Some(_) => Some(inbox::project_name(&Project::open(cwd)?)?),
-            None => None,
-        };
-        listed = inbox::added_by(listed, &who, from.as_deref());
+        listed = inbox::added_by(listed, &who, from.as_ref());
     }
     let archived = of.archived;
     if ctx.json {
-        print_json(&json!({
-            "items": listed.items,
-            "created": listed.created,
-            "discarded": listed.discarded,
-            "injected": listed.injected,
-            "archived": archived,
-        }));
+        print_json(&InboxListing {
+            items: &listed.items,
+            created: listed.created,
+            discarded: listed.discarded,
+            injected: listed.injected,
+            archived,
+        });
         return Ok(());
     }
     for item in &listed.items {
-        println!("{}", line(item));
+        say!(project, "{}", line(item));
     }
     let total = listed.created + listed.discarded + listed.injected;
     let place = if archived { "archived" } else { "in the inbox" };
-    println!(
+    say!(
+        project,
         "{total} item{} {place}: {} open, {} discarded, {} injected",
         if total == 1 { "" } else { "s" },
         listed.created,
@@ -369,60 +368,63 @@ fn list(ctx: Context, cwd: &Path, of: &ListOf) -> Result<()> {
 }
 
 /// `atm inbox show`: an item in full, of this project or another registered one (`--project`, `KEY:IN-3`)
-fn show(ctx: Context, cwd: &Path, item: &str, project: Option<&str>) -> Result<()> {
-    let here = inbox::key_of(&Project::open(cwd)?)?;
-    let (id, project) = item_and_project(item, project, here.as_deref())?;
-    let item = inbox::show(&inbox_project(cwd, project)?, id)?;
+fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&str>) -> Result<()> {
+    let here = folder.project()?;
+    let key = inbox::key_of(here)?;
+    let (_, id, project) = item_and_project(item, project, key.as_ref())?;
+    let there;
+    let project: &Project = match project {
+        None => here,
+        Some(name) => {
+            there = other_project(here, &name)?;
+            &there
+        }
+    };
+    let shown = inbox::show(project, &id)?;
     if ctx.json {
-        print_json(&item);
+        print_json(&shown);
         return Ok(());
     }
-    println!("{}", line(&item));
-    println!(
+    let item = &shown.item;
+    say!(project, "{}", line(&shown));
+    say!(
+        project,
         "  created {} by {}{}",
-        field(&item, "created_at"),
-        field(&item, "created_by"),
-        match field(&item, "from_project") {
-            "" => String::new(),
-            from => format!(", from {from}"),
+        time_text(item.created_at()),
+        or_blank(item.created_by()),
+        match item.from_project() {
+            None => String::new(),
+            Some(from) => format!(", from {from}"),
         }
     );
-    if !field(&item, "decided_at").is_empty() {
-        println!(
-            "  decided {} by {}",
-            field(&item, "decided_at"),
-            field(&item, "decided_by")
+    if let Some(decided_at) = item.decided_at() {
+        say!(
+            project,
+            "  decided {decided_at} by {}",
+            or_blank(item.decided_by())
         );
     }
-    for state in item
-        .get("task_states")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        if state.get("found") == Some(&json!(true)) {
-            println!(
+    for state in shown.task_states.iter().flatten() {
+        if state.found() {
+            say!(
+                project,
                 "  {}  {}  {}{}",
-                field(state, "key"),
-                field(state, "status"),
-                field(state, "name"),
-                if state.get("archived") == Some(&json!(true)) {
-                    " (archived)"
-                } else {
-                    ""
-                }
+                state.key(),
+                or_blank(state.status()),
+                state.name().unwrap_or_default(),
+                if state.archived() { " (archived)" } else { "" }
             );
         } else {
-            println!("  {}  not found", field(state, "key"));
+            say!(project, "  {}  not found", state.key());
         }
     }
     println!();
-    for text in field(&item, "text").lines() {
-        println!("  {text}");
+    for text in item.text().lines() {
+        say!(project, "  {text}");
     }
-    if !atm_common::inbox::replies_of(&item).is_empty() {
+    if item.reply_count() > 0 {
         println!();
-        print_thread(&item);
+        print_thread(project, item);
     }
     Ok(())
 }
@@ -448,9 +450,11 @@ struct ReplyTo {
     agent: Option<String>,
 }
 
-fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
-    let here_key = inbox::key_of(&Project::open(cwd)?)?;
-    let (id, project) = item_and_project(&to.item, to.project.as_deref(), here_key.as_deref())?;
+fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
+    let actor = folder.actor(to.agent.as_deref())?;
+    let here_key = inbox::key_of(folder.project()?)?;
+    let (id, reference, project) =
+        item_and_project(&to.item, to.project.as_deref(), here_key.as_ref())?;
     let (kind, answers) = match (&to.kind.answer, to.kind.question) {
         (Some(question), _) => (
             atm_common::inbox::ReplyKind::Answer,
@@ -459,30 +463,41 @@ fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
         (None, true) => (atm_common::inbox::ReplyKind::Question, None),
         (None, false) => (atm_common::inbox::ReplyKind::Note, None),
     };
-    let here = Project::open(cwd)?;
-    let (mut target, from) = match project {
-        None => (here, None),
+    let answers = inbox::answered_question(answers)?;
+    let mut there;
+    let (target, from) = match project {
+        None => (folder.project_as(to.agent.as_deref())?, None),
         Some(name) => {
-            let from = inbox::project_name(&here)?;
-            let folder = atm_lib::foreign::registered_project(name, here.root())?;
-            (Project::open(&folder)?, Some(from))
+            let here = folder.project()?;
+            let from = inbox::project_name(here)?;
+            there = other_project(here, &name)?.with_actor(Some(actor));
+            (&mut there, Some(from))
         }
     };
-    target = target.with_actor(Some(agent_identity(to.agent.as_deref(), cwd)));
     if ctx.dry(&format!("reply on {id} ({})", kind.as_str())) {
         return Ok(());
     }
-    let reply = inbox::reply(&mut target, id, kind, answers, &to.body, from.as_deref())?;
+    let reply = inbox::reply(
+        target,
+        &reference,
+        kind,
+        answers.as_ref(),
+        &to.body,
+        from.as_ref(),
+    )?;
     if ctx.json {
         print_json(&reply);
     } else {
-        println!(
+        say!(
+            target,
             "{}: {} {}",
             id.to_ascii_uppercase(),
-            field(&reply, "id"),
+            reply.id,
             match kind {
-                atm_common::inbox::ReplyKind::Answer =>
-                    format!("answers {}", answers.unwrap_or_default()),
+                atm_common::inbox::ReplyKind::Answer => format!(
+                    "answers {}",
+                    answers.map(|a| a.to_string()).unwrap_or_default()
+                ),
                 other => other.as_str().to_string(),
             }
         );
@@ -490,35 +505,45 @@ fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
     Ok(())
 }
 
+/// An item added to another project's inbox as `--json` prints it: with its project, so the agent can ask about it
+/// later (atm inbox show --project, ATM-773).
+#[derive(serde::Serialize)]
+struct ItemElsewhere<'a> {
+    #[serde(flatten)]
+    item: &'a ChangedItem,
+    project: &'a str,
+}
+
 /// `atm inbox add --project`: an item in another registered project's inbox (ATM-772), through the same `inbox::add`,
 /// recorded as coming from this project. The project is the user's registered one the key or ID names, never a path.
 fn add_elsewhere(
     ctx: Context,
-    cwd: &Path,
+    folder: &mut WorkingFolder,
     name: &str,
     text: Text,
     agent: Option<&str>,
 ) -> Result<()> {
-    let text = text_of(text, cwd)?;
-    let here = Project::open(cwd)?;
-    let from = inbox::project_name(&here)?;
-    let folder = atm_lib::foreign::registered_project(name, here.root())?;
-    let mut there = Project::open(&folder)?.with_actor(Some(agent_identity(agent, cwd)));
+    let text = text_of(text, folder.path())?;
+    let actor = folder.actor(agent)?;
+    let here = folder.project()?;
+    let from = inbox::project_name(here)?;
+    let mut there = other_project(here, &ProjectReference::parse(name)?)?.with_actor(Some(actor));
     let to = inbox::project_name(&there)?;
     if ctx.dry(&format!("add an item to {to}'s inbox, from {from}")) {
         return Ok(());
     }
     let item = inbox::add(&mut there, &text, Some(&from))?;
     if ctx.json {
-        // With its project, so the agent can ask about it later (atm inbox show --project, ATM-773)
-        let mut answer = item.clone();
-        answer["project"] = json!(to);
-        print_json(&answer);
+        print_json(&ItemElsewhere {
+            item: &item,
+            project: to.as_str(),
+        });
     } else {
-        println!(
+        say!(
+            there,
             "{}: added to {to}'s inbox · {}",
-            name_of(&item),
-            title(&item)
+            item.key(),
+            title(&item.item)
         );
     }
     Ok(())
@@ -527,7 +552,7 @@ fn add_elsewhere(
 /// `atm inbox inject`: the tasks an open item became, and with `note`, the decision in its thread (ATM-810)
 fn inject(
     ctx: Context,
-    cwd: &Path,
+    folder: &mut WorkingFolder,
     item: &str,
     tasks: &[String],
     note: Option<&str>,
@@ -536,52 +561,62 @@ fn inject(
     if ctx.dry(&format!("record that {item} became {}", tasks.join(", "))) {
         return Ok(());
     }
-    let item = inbox::inject(&mut opened(cwd, agent)?, item, tasks, note)?;
-    let keys = item
-        .get("tasks")
-        .and_then(Value::as_array)
-        .map(|t| {
-            t.iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default();
-    report(ctx, &item, &format!("injected → {keys}"));
+    let project = folder.project_as(agent)?;
+    let item = inbox::item_reference(item)?;
+    // Keys, earlier prefixes, aliases or UUIDs (ADR-007 §5), of working tasks
+    let tasks = tasks
+        .iter()
+        .map(|t| project.working_task(t))
+        .collect::<Result<Vec<_>>>()?;
+    let item = inbox::inject(project, &item, &tasks, note)?;
+    let keys = task_keys(&item.item);
+    report(project, ctx, &item, &format!("injected → {keys}"));
     Ok(())
 }
 
-/// Run an inbox command in `cwd`.
+/// `atm inbox add`: an item in this project's inbox (a person only).
+fn add(ctx: Context, folder: &mut WorkingFolder, text: Text, agent: Option<&str>) -> Result<()> {
+    let text = text_of(text, folder.path())?;
+    if ctx.dry("add an item to the inbox") {
+        return Ok(());
+    }
+    let project = folder.project_as(agent)?;
+    let item = inbox::add(project, &text, None)?;
+    report(
+        project,
+        ctx,
+        &item,
+        &format!("added · {}", title(&item.item)),
+    );
+    Ok(())
+}
+
+/// Run an inbox command in `folder`.
 ///
 /// # Errors
 /// What atm-lib refuses (an agent adding, an item not open, a task that doesn't exist), and an inbox that can't be
 /// read.
-pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: InboxCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let cwd = folder.path();
     match command {
         InboxCommand::Add {
             text,
             agent,
             project: None,
-        } => {
-            let text = text_of(text, cwd)?;
-            if ctx.dry("add an item to the inbox") {
-                return Ok(());
-            }
-            let item = inbox::add(&mut opened(cwd, agent.as_deref())?, &text, None)?;
-            report(ctx, &item, &format!("added · {}", title(&item)));
-        }
+        } => add(ctx, folder, text, agent.as_deref())?,
         InboxCommand::Add {
             text,
             agent,
             project: Some(name),
-        } => add_elsewhere(ctx, cwd, &name, text, agent.as_deref())?,
+        } => add_elsewhere(ctx, folder, &name, text, agent.as_deref())?,
         InboxCommand::Edit { item, text, agent } => {
             let text = text_of(text, cwd)?;
             if ctx.dry(&format!("change {item}'s text")) {
                 return Ok(());
             }
-            let item = inbox::edit(&mut opened(cwd, agent.as_deref())?, &item, &text)?;
-            report(ctx, &item, "text changed");
+            let project = folder.project_as(agent.as_deref())?;
+            let item = inbox::edit(project, &inbox::item_reference(&item)?, &text)?;
+            report(project, ctx, &item, "text changed");
         }
         InboxCommand::List {
             state,
@@ -591,7 +626,7 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
             agent,
         } => list(
             ctx,
-            cwd,
+            folder,
             &ListOf {
                 state: state.as_deref(),
                 archived,
@@ -600,7 +635,7 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 agent: agent.as_deref(),
             },
         )?,
-        InboxCommand::Show { item, project } => show(ctx, cwd, &item, project.as_deref())?,
+        InboxCommand::Show { item, project } => show(ctx, folder, &item, project.as_deref())?,
         InboxCommand::Discard {
             item,
             reason,
@@ -609,8 +644,9 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if ctx.dry(&format!("discard {item}")) {
                 return Ok(());
             }
-            let item = inbox::discard(&mut opened(cwd, agent.as_deref())?, &item, &reason)?;
-            report(ctx, &item, &format!("discarded · {reason}"));
+            let project = folder.project_as(agent.as_deref())?;
+            let item = inbox::discard(project, &inbox::item_reference(&item)?, &reason)?;
+            report(project, ctx, &item, &format!("discarded · {reason}"));
         }
         InboxCommand::Inject {
             item,
@@ -623,7 +659,14 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 (None, None) => None,
                 (note, file) => Some(body_of(note, file, cwd, "note-file")?),
             };
-            inject(ctx, cwd, &item, &tasks, note.as_deref(), agent.as_deref())?;
+            inject(
+                ctx,
+                folder,
+                &item,
+                &tasks,
+                note.as_deref(),
+                agent.as_deref(),
+            )?;
         }
         InboxCommand::Reply {
             item,
@@ -641,15 +684,29 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 project,
                 agent,
             };
-            reply(ctx, cwd, &to)?;
+            reply(ctx, folder, &to)?;
         }
         InboxCommand::Restore { item, agent } => {
             if ctx.dry(&format!("restore {item}")) {
                 return Ok(());
             }
-            let item = inbox::restore(&mut opened(cwd, agent.as_deref())?, &item)?;
-            report(ctx, &item, "open again");
+            let project = folder.project_as(agent.as_deref())?;
+            let item = inbox::restore(project, &inbox::item_reference(&item)?)?;
+            report(project, ctx, &item, "open again");
         }
     }
     Ok(())
 }
+
+/// `atm inbox list --json`: the items listed, how many there are in each state, and whether of the archive.
+#[derive(Serialize)]
+struct InboxListing<'a, I, N> {
+    items: &'a I,
+    created: N,
+    discarded: N,
+    injected: N,
+    archived: bool,
+}
+
+#[cfg(test)]
+mod tests;

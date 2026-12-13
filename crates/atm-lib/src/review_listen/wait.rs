@@ -1,8 +1,10 @@
 //! `atm review wait`: until a reviewer submits on a review, or decides it.
 
+use atm_common::WakeUp;
+
 use super::{
-    Arc, Chain, Comment, Duration, FileStore, HashSet, Instant, Project, Receiver, Result,
-    ReviewHeader, ReviewRef, ReviewStore, Status, Value, channel, json, reviews,
+    Actor, Arc, Chain, Comment, Duration, HashSet, HeardComment, Project, Receiver, Result,
+    ReviewRef, ReviewStore, ReviewSubmission, Status, channel, reviews,
 };
 
 /// What [`wait`] waits for.
@@ -12,30 +14,6 @@ pub enum WaitFor {
     Submitted,
     /// A decision: approved, changes requested, or closed.
     Decision,
-}
-
-/// A comment heard, as the listeners print it: its `kind`, `comment`, or `poke` (ATM-611: a person's nudge on the
-/// review, which the agent answers by saying where the review stands).
-pub(super) fn heard(
-    review: &ReviewHeader,
-    chain: &Chain,
-    comment: &Comment,
-    reply_to: Option<&Comment>,
-    task: Option<&str>,
-) -> Value {
-    json!({
-        "review": review.reference.0,
-        "task": task,
-        "chain": chain.id.0,
-        "comment": comment.id.0,
-        "kind": if comment.poke { "poke" } else { "comment" },
-        "reply_to": reply_to.map(|c| c.id.0.clone()),
-        "author": comment.author.0,
-        "at": comment.at,
-        "path": chain.anchor.path,
-        "lines": chain.anchor.lines.map(|(a, b)| json!([a, b])),
-        "body": comment.body,
-    })
 }
 
 /// Every comment of a review with the comment it answers (none for a top-level one), depth first.
@@ -63,7 +41,7 @@ pub(super) fn decided(status: Status) -> bool {
 
 /// Be told of the store's changes on the returned channel, while the subscription (the first value) is kept.
 pub(super) fn listen(
-    store: &FileStore,
+    store: &dyn ReviewStore,
 ) -> Result<(atm_common::subscription::Subscription, Receiver<()>)> {
     let (sent, received) = channel();
     let subscription = store.subscribe(Arc::new(move || {
@@ -82,35 +60,41 @@ pub fn wait(
     reference: &ReviewRef,
     until: WaitFor,
     timeout: Duration,
-    me: &str,
-) -> Result<Option<Value>> {
+    me: &Actor,
+) -> Result<Option<ReviewSubmission>> {
     let store = reviews::store(project)?;
     let start = store.get_review(reference)?;
     let seen: HashSet<String> = start.comments().map(|c| c.id.0.clone()).collect();
     let (_subscription, told) = listen(&store)?;
-    let deadline = Instant::now() + timeout;
+    let clock = project.clock();
+    let mut left = timeout;
     // Looked at once, then each time the reviews change (ATM-727): never on a timer
     let mut look = true;
     loop {
         if !look {
-            let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Ok(None);
             }
-            look = told.recv_timeout(left).is_ok();
+            match clock.wait(&told, left) {
+                WakeUp::Told { after } => {
+                    left = left.saturating_sub(after);
+                    look = true;
+                }
+                WakeUp::TimeUp => left = Duration::ZERO,
+            }
             continue;
         }
         while told.try_recv().is_ok() {}
         look = false;
         let review = store.get_review(&ReviewRef(start.header.id.0.clone()))?;
-        let new: Vec<Value> = review
+        let new: Vec<HeardComment> = review
             .chains
             .iter()
             .flat_map(|chain| {
                 with_parents(chain)
                     .into_iter()
-                    .filter(|(c, _)| !seen.contains(&c.id.0) && c.author.0 != me)
-                    .map(|(c, parent)| heard(&review.header, chain, c, parent, None))
+                    .filter(|(c, _)| !seen.contains(&c.id.0) && c.author != *me)
+                    .map(|(c, parent)| HeardComment::of(&review.header, chain, c, parent, None))
                     .collect::<Vec<_>>()
             })
             .collect();
@@ -123,10 +107,13 @@ pub fn wait(
                         && chain
                             .comments
                             .iter()
-                            .any(|c| !seen.contains(&c.id.0) && c.author.0 != me)
+                            .any(|c| !seen.contains(&c.id.0) && c.author != *me)
                 }));
         if done {
-            return Ok(Some(json!({ "review": review.header, "comments": new })));
+            return Ok(Some(ReviewSubmission {
+                review: review.header,
+                comments: new,
+            }));
         }
     }
 }

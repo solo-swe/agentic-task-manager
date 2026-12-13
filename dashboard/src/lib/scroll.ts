@@ -4,9 +4,13 @@ export const HIGHLIGHT_MS = 2000;
  * What's new) and the document viewer all compact at the same point */
 export const COMPACT_AFTER_PX = 8;
 
-/** Whether a title bar over content scrolled this far is compact */
-export function compactAt(scrollTop: number): boolean {
-  return scrollTop > COMPACT_AFTER_PX;
+/** Whether a title bar over content scrolled this far is compact, `compact` saying whether it is now: it compacts past
+ * COMPACT_AFTER_PX, and grows back only at the top. A bar in the content's flow moves the content when it changes
+ * size, and the browser's scroll anchoring scrolls to make up for it; with one point for both, a page scrolled just
+ * past it went back under it as the bar shrank, and the bar flickered between its sizes. At the top the browser
+ * anchors nothing, so it stays put. */
+export function compactAt(scrollTop: number, compact: boolean): boolean {
+  return compact ? scrollTop > 0 : scrollTop > COMPACT_AFTER_PX;
 }
 
 /** How to scroll: smoothly, but at once for someone who asked their system to reduce motion (T-345) */

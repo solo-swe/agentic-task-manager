@@ -1,19 +1,31 @@
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::*;
 
 fn task(value: Value) -> Task {
-    match value {
-        Value::Object(map) => map,
-        other => panic!("not a task: {other}"),
-    }
+    serde_json::from_value(value).expect("a task")
+}
+
+/// These task IDs, as a selection lists them
+fn ids(ids: &[&str]) -> Vec<TaskId> {
+    ids.iter().map(|id| TaskId::parse(id).unwrap()).collect()
 }
 
 /// The worktree the loop runs in, in these tests.
-const HERE: Option<&str> = Some("/work/here");
+fn here() -> WorktreePath {
+    WorktreePath::parse("/work/here").unwrap()
+}
+
+/// The time the loop decides at, in these tests: 2026-05-01T08:00:00Z
+const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
+
+#[test]
+fn the_tests_now_is_the_one_written() {
+    assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
+}
 
 struct Fixture {
-    document: Value,
+    record: ProjectRecord,
     tasks: Vec<Task>,
 }
 
@@ -27,7 +39,8 @@ impl Fixture {
         document.insert("meta".into(), meta);
         document.insert("tasks".into(), tasks);
         Self {
-            document: Value::Object(document),
+            record: serde_json::from_value::<ProjectRecord>(Value::Object(document))
+                .expect("a record"),
             tasks: list,
         }
     }
@@ -43,42 +56,46 @@ impl Fixture {
 
     /// The order the loop takes the ready tasks in, by ID.
     fn order(&self, sel: &Selection) -> Vec<String> {
-        let vocab = Vocabulary::of_document(&self.document).unwrap();
+        let vocab = Vocabulary::of_record(&self.record).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
-        let store = Map::new();
+        let store = CoordinationRecord::default();
         let order = loop_order(
             &vocab,
-            &self.document,
+            &self.record,
             &tasks,
             &store,
-            HERE,
+            Some(&here()),
             sel,
             None,
             false,
             &|_| Ok(None),
+            &|_| None,
+            NOW,
         )
         .unwrap();
         order
             .ready
             .iter()
-            .map(|t| t["id"].as_str().unwrap().to_string())
+            .map(|t| t.id().unwrap().to_string())
             .collect()
     }
 
     fn refusal(&self, sel: &Selection) -> Error {
-        let vocab = Vocabulary::of_document(&self.document).unwrap();
+        let vocab = Vocabulary::of_record(&self.record).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
-        let store = Map::new();
+        let store = CoordinationRecord::default();
         next_task(
             &vocab,
-            &self.document,
+            &self.record,
             &tasks,
             &store,
-            HERE,
+            Some(&here()),
             sel,
             None,
             false,
             &|_| Ok(None),
+            &|_| None,
+            NOW,
         )
         .unwrap_err()
     }
@@ -90,26 +107,28 @@ impl Fixture {
         agent: Option<&str>,
         with_user: bool,
     ) -> (Option<String>, Option<String>) {
-        let vocab = Vocabulary::of_document(&self.document).unwrap();
+        let vocab = Vocabulary::of_record(&self.record).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
         let store = match store {
-            Value::Object(map) => map,
+            Value::Object(map) => serde_json::from_value(Value::Object(map)).unwrap_or_default(),
             other => panic!("not a store: {other}"),
         };
-        let archived = |_: &str| Ok(None);
+        let archived = |_: &TaskId| Ok(None);
         let (t, reason) = next_task(
             &vocab,
-            &self.document,
+            &self.record,
             &tasks,
             &store,
-            HERE,
+            Some(&here()),
             sel,
-            agent,
+            agent.map(Actor::named).as_ref(),
             with_user,
             &archived,
+            &|_| None,
+            NOW,
         )
         .unwrap();
-        (t.and_then(|t| t["id"].as_str().map(String::from)), reason)
+        (t.and_then(|t| t.id().map(ToString::to_string)), reason)
     }
 }
 
@@ -307,15 +326,13 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
         "T-3": {"task": "T-3", "worktree": "/work/other", "status": "in_review"},
         "T-4": {"task": "T-4", "status": "blocked"}
     }});
-    let vocab = Vocabulary::of_document(&f.document).unwrap();
+    let vocab = Vocabulary::of_record(&f.record).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
-    let Value::Object(store) = store else {
-        unreachable!()
-    };
-    let ready = |here: Option<&str>| -> Vec<String> {
+    let store: CoordinationRecord = serde_json::from_value(store.clone()).unwrap();
+    let ready = |here: Option<&WorktreePath>| -> Vec<String> {
         loop_order(
             &vocab,
-            &f.document,
+            &f.record,
             &tasks,
             &store,
             here,
@@ -323,15 +340,17 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
             None,
             false,
             &|_| Ok(None),
+            &|_| None,
+            NOW,
         )
         .unwrap()
         .ready
         .iter()
-        .map(|t| t["id"].as_str().unwrap().to_string())
+        .map(|t| t.id().unwrap().to_string())
         .collect()
     };
     // Here: its own waits don't count; a record without a worktree (made outside git) is from somewhere else
-    assert_eq!(ready(HERE), ["T-1", "T-2"]);
+    assert_eq!(ready(Some(&here())), ["T-1", "T-2"]);
     // Outside git: only the record without a worktree is its own
     assert_eq!(ready(None), ["T-4"]);
     // Nothing ready elsewhere names only the tasks waiting in another worktree
@@ -380,7 +399,9 @@ fn a_task_back_from_review_waits_a_lease_for_the_agent_that_worked_on_it() {
             }]),
         )
     };
-    let recent = back("2999-01-01T00:00:00Z");
+    // Reviewed a minute ago, 30 minutes ago to the second (the lease run out), and long ago, by the tests' now (08:00)
+    let recent = back("2026-05-01T07:59:00Z");
+    let a_lease_ago = back("2026-05-01T07:30:00Z");
     let long_ago = back("2020-01-01T00:00:00Z");
     let unknown = back("not a time");
     for (f, agent, offered) in [
@@ -388,6 +409,7 @@ fn a_task_back_from_review_waits_a_lease_for_the_agent_that_worked_on_it() {
         (&recent, Some("claude:b"), false),
         (&recent, None, true),
         (&recent, Some(""), true),
+        (&a_lease_ago, Some("claude:b"), true),
         (&long_ago, Some("claude:b"), true),
         (&unknown, Some("claude:b"), true),
     ] {
@@ -407,7 +429,7 @@ fn the_type_narrows_the_selection() {
         ]),
     );
     let features = Selection {
-        task_type: Some("feature".into()),
+        task_type: Some(TypeId::parse("feature").unwrap()),
         ..Selection::default()
     };
     assert_eq!(f.order(&features), ["T-2"]);
@@ -424,7 +446,7 @@ fn a_task_listed_twice_takes_its_last_place() {
         ]),
     );
     let sel = Selection {
-        tasks: vec!["T-1".into(), "T-2".into(), "T-1".into(), "T-3".into()],
+        tasks: ids(&["T-1", "T-2", "T-1", "T-3"]),
         ..Selection::default()
     };
     assert_eq!(f.order(&sel), ["T-2", "T-1"]);
@@ -436,19 +458,21 @@ fn an_archived_dependency_is_done() {
         json!({}),
         json!([{"id": "T-1", "status": "todo", "dependencies": ["T-0"]}]),
     );
-    let vocab = Vocabulary::of_document(&f.document).unwrap();
+    let vocab = Vocabulary::of_record(&f.record).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
-    let store = Map::new();
+    let store = CoordinationRecord::default();
     let (task, _) = next_task(
         &vocab,
-        &f.document,
+        &f.record,
         &tasks,
         &store,
-        HERE,
+        Some(&here()),
         &Selection::default(),
         None,
         false,
         &|id| Ok((id == "T-0").then(|| task(json!({"id": "T-0", "status": "done"})))),
+        &|_| None,
+        NOW,
     )
     .unwrap();
     assert!(task.is_some());
@@ -460,43 +484,23 @@ fn an_archive_that_cant_be_read_is_an_error() {
         json!({}),
         json!([{"id": "T-1", "status": "todo", "dependencies": ["T-0"]}]),
     );
-    let vocab = Vocabulary::of_document(&f.document).unwrap();
+    let vocab = Vocabulary::of_record(&f.record).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
-    let store = Map::new();
+    let store = CoordinationRecord::default();
     let result = next_task(
         &vocab,
-        &f.document,
+        &f.record,
         &tasks,
         &store,
-        HERE,
+        Some(&here()),
         &Selection::default(),
         None,
         false,
         &|_| Err(Error::failed("archive unreadable")),
+        &|_| None,
+        NOW,
     );
     assert_eq!(result.unwrap_err().to_string(), "archive unreadable");
-}
-
-#[test]
-fn a_lease_that_isnt_a_positive_number_is_the_default() {
-    for given in [
-        json!(0),
-        json!("0"),
-        json!("soon"),
-        json!(null),
-        json!([30]),
-        json!(false),
-    ] {
-        let minutes = lease_minutes(&json!({"meta": {"lease_minutes": given}}));
-        assert!(
-            (minutes - DEFAULT_LEASE_MINUTES).abs() < f64::EPSILON,
-            "{given}"
-        );
-    }
-    assert!(
-        (lease_minutes(&json!({"meta": {"lease_minutes": " 45 "}})) - 45.0).abs() < f64::EPSILON
-    );
-    assert!((lease_minutes(&json!({"meta": {"lease_minutes": 0.5}})) - 0.5).abs() < f64::EPSILON);
 }
 
 fn empty_store() -> Value {
@@ -646,27 +650,29 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
         json!([{"id": "T-1", "status": "todo"}, {"id": "T-2", "status": "todo"}]),
     );
     let sel = Selection {
-        tasks: vec!["T-2".into(), "T-1".into()],
+        tasks: ids(&["T-2", "T-1"]),
         ..Selection::default()
     };
     assert_eq!(f.next(&sel, empty_store(), false).0.as_deref(), Some("T-2"));
-    let vocab = Vocabulary::of_document(&f.document).unwrap();
+    let vocab = Vocabulary::of_record(&f.record).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
     let bad = Selection {
-        tasks: vec!["T-9".into()],
+        tasks: ids(&["T-9"]),
         ..Selection::default()
     };
-    let store = Map::new();
+    let store = CoordinationRecord::default();
     let error = next_task(
         &vocab,
-        &f.document,
+        &f.record,
         &tasks,
         &store,
-        HERE,
+        Some(&here()),
         &bad,
         None,
         false,
         &|_| Ok(None),
+        &|_| None,
+        NOW,
     )
     .unwrap_err();
     assert_eq!(
@@ -676,26 +682,14 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
 }
 
 #[test]
-fn the_lease_is_the_projects_when_it_is_a_positive_number() {
-    assert!((lease_minutes(&json!({})) - 120.0).abs() < f64::EPSILON);
-    assert!((lease_minutes(&json!({"meta": {"lease_minutes": 30}})) - 30.0).abs() < f64::EPSILON);
-    assert!((lease_minutes(&json!({"meta": {"lease_minutes": "15"}})) - 15.0).abs() < f64::EPSILON);
-    assert!((lease_minutes(&json!({"meta": {"lease_minutes": -1}})) - 120.0).abs() < f64::EPSILON);
-    // At most a year (ATM-666): a huge one is a year, one that isn't a number at all the default
-    for huge in [json!(1e300), json!("1e300"), json!(MAX_LEASE_MINUTES * 2.0)] {
-        assert!(
-            (lease_minutes(&json!({"meta": {"lease_minutes": huge}})) - MAX_LEASE_MINUTES).abs()
-                < f64::EPSILON
-        );
-    }
-    for not_finite in ["inf", "NaN", "-inf"] {
-        assert!(
-            (lease_minutes(&json!({"meta": {"lease_minutes": not_finite}})) - 120.0).abs()
-                < f64::EPSILON
-        );
-    }
-    // A lease taken now still runs out, a year on at most, never overflowing
-    let until = crate::leases::lease_until(&json!({"meta": {"lease_minutes": 1e300}}));
-    let at = atm_common::time::parse_iso(&until).expect("a time");
-    assert!(at - atm_common::time::now() <= 366 * 24 * 3600, "{until}");
+fn a_lease_of_a_huge_length_still_runs_out_within_a_year() {
+    let long =
+        serde_json::from_value::<ProjectRecord>(json!({"meta": {"lease_minutes": 1e300}})).unwrap();
+    let until = crate::leases::lease_until(&long, NOW);
+    assert!(
+        until
+            .duration_since(NOW)
+            .is_some_and(|lease| lease <= std::time::Duration::from_hours(366 * 24)),
+        "{until}"
+    );
 }

@@ -35,7 +35,10 @@ fn new_review(title: &str, status: Status, tasks: &[&str]) -> NewReview {
     NewReview {
         title: title.into(),
         summary: "Why and what.".into(),
-        tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
+        tasks: tasks
+            .iter()
+            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+            .collect(),
         author: Some(agent()),
         reviewers: vec![hakan()],
         status,
@@ -93,7 +96,10 @@ pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn
         ),
         ("One", Status::Draft, "Why and what.")
     );
-    assert_eq!(review.header.tasks, ["ATM-1"]);
+    assert_eq!(
+        review.header.tasks,
+        ["ATM-1"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+    );
     assert_eq!(review.header.author, Some(agent()));
     assert_eq!(review.header.reviewers, [hakan()]);
     assert_eq!(review.chains, Vec::<Chain>::new());
@@ -160,14 +166,14 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
         (
             ReviewFilter {
                 statuses: Vec::new(),
-                task: Some("ATM-1".into()),
+                task: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
             },
             vec!["Two", "One"],
         ),
         (
             ReviewFilter {
                 statuses: vec![Status::Draft],
-                task: Some("ATM-1".into()),
+                task: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
             },
             vec!["Two"],
         ),
@@ -181,7 +187,7 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
         (
             ReviewFilter {
                 statuses: Vec::new(),
-                task: Some("ATM-9".into()),
+                task: Some(atm_common::TaskHandle::parse("ATM-9").unwrap()),
             },
             vec![],
         ),
@@ -200,7 +206,13 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
         .unwrap();
     store.edit_summary(&id, "Retitled", "New summary.").unwrap();
     store
-        .set_tasks(&id, vec!["ATM-2".into(), "ATM-3".into()])
+        .set_tasks(
+            &id,
+            vec![
+                atm_common::TaskHandle::parse("ATM-2").unwrap(),
+                atm_common::TaskHandle::parse("ATM-3").unwrap(),
+            ],
+        )
         .unwrap();
     store.set_author(&id, &agent()).unwrap();
     assert_eq!(store.add_round(&id, round("+two\n")).unwrap(), 2);
@@ -214,7 +226,10 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
         ),
         (Status::ChangesRequested, "Retitled", "New summary.")
     );
-    assert_eq!(review.header.tasks, ["ATM-2", "ATM-3"]);
+    assert_eq!(
+        review.header.tasks,
+        ["ATM-2", "ATM-3"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+    );
     assert_eq!(review.header.author, Some(agent()));
     assert!(review.header.updated >= review.header.created);
     assert_eq!(
@@ -230,7 +245,7 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
             .unwrap()
             .header
             .tasks,
-        Vec::<String>::new()
+        Vec::<atm_common::TaskHandle>::new()
     );
 }
 

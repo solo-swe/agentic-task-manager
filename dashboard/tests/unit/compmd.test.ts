@@ -1,9 +1,5 @@
 // lib/compmd.ts in the page: where CompMD is loaded from, loading it once, the frontmatter and the task's data, and
-// the links it renders (docs/compmd-rendering-design.md §2, §3, §3b). The processor itself: compmd-processor.test.ts.
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+// the links it renders (docs/compmd-rendering-design.md §2, §3, §3b). The processor itself: compmd-processor.integration.test.ts.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { version } from 'virtual:atm-compmd';
 import { request as base, sandbox } from 'virtual:compmd';
@@ -12,23 +8,29 @@ import {
   compmdOrigin,
   compmdRequest,
   dashboardAddress,
+  documentFolder,
+  externalLinks,
   frontmatter,
   FRONTMATTER_LINES,
   gutterRows,
+  hrefOf,
   legibleRows,
+  LINK_SELECTOR,
+  linkAt,
   loadCompmd,
+  NOWHERE,
   resetCompmd,
   safeDecode,
-  safeHref,
   sandboxOptions,
-  secureLinks,
   slug,
   taskData,
   taskOfHref,
+  withRegistryPacks,
   type GutterRow,
 } from '../../src/lib/compmd';
 import type { Task } from '../../src/lib/types';
 import compmdConfig from '../../compmd.config.json';
+import { FakeLink } from './dom.fakes';
 
 // The Mermaid pack's version, as the build configuration pins it
 const MERMAID = compmdConfig.packs['@comp-markdown/mermaid'].version;
@@ -84,6 +86,7 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
     const options = sandboxOptions(stub, false);
     expect(options).toEqual({
       ...stub.sandbox,
+      modules: expect.any(Function),
       origin: `${location.origin}/assets/compmd/${version}/compmd/`,
       page: 'host',
     });
@@ -91,24 +94,60 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
 
   it('in the app: the bundle’s, with no origin of the page’s, so the sandbox takes the one CompMD’s plugin gives', () => {
     const options = sandboxOptions(stub, true);
-    expect(options).toEqual({ ...stub.sandbox, page: 'host' });
+    expect(options).toEqual({ ...stub.sandbox, modules: expect.any(Function), page: 'host' });
     expect('origin' in options).toBe(false);
   });
 });
 
-describe('the pack modules', () => {
-  it('the Mermaid pack’s module is pinned by the hash of the file it ships (@compmd/vite, T-285)', () => {
-    const found = (sandbox.modules as (place: object) => { path?: string; url?: string; integrity: string })({
-      pack: '@comp-markdown/mermaid',
-      version: MERMAID,
-      path: 'dist/mermaid.js',
-    });
-    expect(found.path ?? found.url).toMatch(new RegExp(`packs/@comp-markdown/mermaid@${MERMAID}/dist/mermaid\\.js$`));
-    const shipped = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), '../../node_modules/@comp-markdown/mermaid/dist/mermaid.js'),
-    );
-    const hashes = found.integrity.split(/\s+/);
-    expect(hashes).toContain(`sha384-${createHash('sha384').update(shipped).digest('base64')}`);
+describe('packs from the registry (ATM-897)', () => {
+  const module = { code: new Blob(['export default 1']) };
+  const place = { pack: '@e2e/note', version: '1.0.0', path: 'dist/note.js' };
+  /** A served module with `registry`, whose resolvePacks answers with `resolve` and records what it was asked */
+  function served(resolve: (request: unknown) => Promise<unknown>, registry: Record<string, unknown> | null = {}) {
+    const asked: unknown[] = [];
+    const compmd = {
+      sandbox,
+      registry: registry ?? undefined,
+      defaultCache: () => 'the cache',
+      resolvePacks: async (request: unknown, options: Record<string, unknown>) => {
+        asked.push({ request, options });
+        return resolve(request);
+      },
+    } as never;
+    return { compmd, asked };
+  }
+
+  it('a text’s request goes through resolvePacks with the registry and the page’s one cache; its result is used', async () => {
+    const resolved = { request: { fetched: true }, modules: () => undefined };
+    const { compmd, asked } = served(async () => resolved, { registries: 'the proxy' });
+    expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ fetched: true });
+    expect(asked).toEqual([{ request: { path: 'a.md' }, options: { registries: 'the proxy', cache: 'the cache' } }]);
+  });
+
+  it('without registries the request is as it was, and nothing is asked', async () => {
+    const { compmd, asked } = served(async () => ({}), null);
+    expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ path: 'a.md' });
+    expect(asked).toEqual([]);
+  });
+
+  it('a resolve that fails leaves the request as it was: the processor then shows the fallbacks', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { compmd } = served(() => Promise.reject(new Error('offline')));
+    expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ path: 'a.md' });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('the sandbox finds a fetched pack’s checked module, and the bundle’s own otherwise', async () => {
+    const { compmd } = served(async () => ({
+      request: {},
+      modules: (asked: typeof place) => (asked.pack === place.pack ? module : undefined),
+    }));
+    await withRegistryPacks(compmd, {});
+    const { modules } = sandboxOptions({ sandbox } as never, false);
+    expect(modules(place)).toBe(module);
+    const bundled = { pack: '@comp-markdown/mermaid', version: MERMAID, path: 'dist/mermaid.js' };
+    expect(modules(bundled)).toEqual(sandbox.modules(bundled));
   });
 });
 
@@ -151,7 +190,7 @@ describe('what CompMD is given', () => {
     expect(FRONTMATTER_LINES).toBe(3);
   });
 
-  it('the request: @compmd/vite’s (packs, ambient, policy), the text behind the frontmatter, the task, no origins', () => {
+  it('the request: @compmd/vite’s (packs, ambient, policy), the text behind the frontmatter, the task', () => {
     const request = compmdRequest(base, '# Hello', task, new Date('2026-11-03T10:00:00Z'), 'Europe/Berlin');
     expect(request).toEqual({
       ...base,
@@ -159,12 +198,10 @@ describe('what CompMD is given', () => {
       files: { 'task.comp.md': frontmatter() + '# Hello' },
       now: '2026-11-03T10:00:00.000Z',
       tz: 'Europe/Berlin',
-      allowedOrigins: [],
       host: { task: taskData(task) },
     });
-    // The dashboard's parts win over anything a configuration might hold
-    const overridden = compmdRequest({ ...base, allowedOrigins: ['https://x'], host: { y: 1 } } as never, '', task);
-    expect(overridden.allowedOrigins).toEqual([]);
+    // The task's data is the dashboard's to give
+    const overridden = compmdRequest({ ...base, host: { y: 1 } } as never, '', task);
     expect(Object.keys(overridden.host)).toEqual(['task']);
   });
 
@@ -298,17 +335,44 @@ describe('legibleRows', () => {
   });
 });
 
-describe('links', () => {
-  it('only web and mail addresses and anchors in the page are followed', () => {
-    expect(['https://a', 'http://a', 'mailto:a@b', '#x', ' #x'].map(safeHref)).toEqual([true, true, true, true, true]);
-    expect(['data:text/html,x', 'javascript:alert(1)', 'file:///etc', 'docs/a.md'].map(safeHref)).toEqual([
-      false,
-      false,
-      false,
-      false,
-    ]);
+describe('a view’s document folder (ATM-898)', () => {
+  const fileUrl = (path: string) => `/files?path=${path}`;
+
+  it.each([
+    ['img/a.png', 'docs/guide.md', '/files?path=docs/img/a.png'],
+    ['./img/a.png', 'docs/guide.md', '/files?path=docs/img/a.png'],
+    ['../logo.svg', 'docs/guide.md', '/files?path=logo.svg'],
+    ['/branding/logo.png', 'docs/deep/guide.md', '/files?path=branding/logo.png'],
+    ['img/a%20b.png', 'docs/guide.md', '/files?path=docs/img/a b.png'],
+    ['img/a.png?raw#top', 'docs/guide.md', '/files?path=docs/img/a.png'],
+    ['img/a.png', undefined, '/files?path=img/a.png'],
+  ])('an image %s in %s resolves from its folder to the project file’s address', (to, from, url) => {
+    expect(documentFolder(fileUrl, from).resolve(to, 'image')).toBe(url);
   });
 
+  it('a font and a file param resolve the same way', () => {
+    const folder = documentFolder(fileUrl, 'docs/guide.md');
+    expect(folder.resolve('fonts/a.woff2', 'font')).toBe('/files?path=docs/fonts/a.woff2');
+    expect(folder.resolve('data.csv', 'file')).toBe('/files?path=docs/data.csv');
+  });
+
+  it.each([['../../etc/passwd'], ['..'], ['a\\b.png'], ['%E0.png'], ['']])(
+    'an image leaving the project or malformed (%s) loads nothing',
+    (to) => {
+      expect(documentFolder(fileUrl, 'docs/guide.md').resolve(to, 'image')).toBe(NOWHERE);
+    },
+  );
+
+  it('an image the source has no address for loads nothing', () => {
+    expect(documentFolder(() => null, 'docs/guide.md').resolve('img/a.png', 'image')).toBe(NOWHERE);
+  });
+
+  it('a relative link stays as written: the tree made a project’s documents viewer links', () => {
+    expect(documentFolder(fileUrl, 'docs/guide.md').resolve('other.md', 'link')).toBe('other.md');
+  });
+});
+
+describe('links', () => {
   it('a `#` link names a heading by its slug', () => {
     expect(slug('Statuses and kinds!')).toBe('statuses-and-kinds');
     expect(slug('  Running agents in parallel ')).toBe('running-agents-in-parallel');
@@ -316,25 +380,62 @@ describe('links', () => {
 });
 
 describe('the links CompMD renders', () => {
-  function rendered(html: string) {
-    const root = document.createElement('div');
-    root.innerHTML = html;
-    secureLinks(root);
-    return root;
+  /** What CompMD drew, faked: its links, found by the selector the unit asks for (dom.fakes.ts) */
+  function rendered(...links: FakeLink[]) {
+    const asked: string[] = [];
+    const root = {
+      querySelectorAll: (selector: string) => {
+        asked.push(selector);
+        return links;
+      },
+    };
+    externalLinks(root as unknown as ParentNode);
+    expect(asked).toEqual([LINK_SELECTOR]);
+    return links;
   }
+  const opensInNewTab = (link: FakeLink) =>
+    link.getAttribute('target') === '_blank' && link.getAttribute('rel') === 'noopener noreferrer';
 
   // ATM-676 (audit D4): an image map's area and a diagram's SVG link are links too
-  it('an area and an SVG link are made safe as a link is: an unsafe one is its text, a web one a new tab', () => {
-    const root = rendered(
-      '<map><area id="bad-area" href="javascript:alert(1)"><area id="web-area" href="https://example.com"></map>' +
-        '<svg><a id="bad-svg" href="javascript:alert(1)"><text>x</text></a>' +
-        '<a id="old-svg" xlink:href="https://example.com"><text>y</text></a></svg>',
+  it('the links are HTML’s a and area and an SVG a, by href or xlink:href', () => {
+    for (const part of ['a[href]', 'area[href]', 'a[*|href]']) expect(LINK_SELECTOR.split(', ')).toContain(part);
+  });
+
+  it('a link’s address: its href, else its xlink:href, trimmed; none is empty', () => {
+    const href = (attributes: Record<string, string>) => hrefOf(new FakeLink(attributes) as unknown as Element);
+    expect(href({ href: ' https://example.com ' })).toBe('https://example.com');
+    expect(href({ 'xlink:href': 'https://old.example.com' })).toBe('https://old.example.com');
+    expect(href({ href: '#a', 'xlink:href': '#b' })).toBe('#a');
+    expect(href({})).toBe('');
+  });
+
+  it('the link a click is on: the closest one to what it landed on; none off a link or off an element', () => {
+    vi.stubGlobal('Element', FakeLink);
+    try {
+      const link = new FakeLink({ href: 'https://example.com' });
+      const span = new FakeLink({}, link);
+      expect(linkAt(span as unknown as Element)).toBe(link);
+      expect(span.closestAsked).toBe(LINK_SELECTOR);
+      expect(linkAt(new FakeLink({}, null) as unknown as Element)).toBeNull();
+      expect(linkAt(null)).toBeNull();
+      expect(linkAt({} as EventTarget)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('an area and an SVG link open in a new tab as a link does', () => {
+    const [area, svg] = rendered(
+      new FakeLink({ href: 'https://example.com' }),
+      new FakeLink({ 'xlink:href': 'https://example.com' }),
     );
-    expect(root.querySelector('#bad-area')).toBeNull();
-    expect(root.querySelector('#bad-svg')).toBeNull();
-    expect(root.textContent).toContain('x');
-    expect(root.querySelector('#web-area')?.getAttribute('target')).toBe('_blank');
-    expect(root.querySelector('#old-svg')?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(opensInNewTab(area)).toBe(true);
+    expect(opensInNewTab(svg)).toBe(true);
+  });
+
+  it('`#` links and links to the dashboard itself stay, to open here', () => {
+    const links = rendered(new FakeLink({ href: '#routes' }), new FakeLink({ href: `${location.origin}/board` }));
+    for (const link of links) expect(link.hasAttribute('target')).toBe(false);
   });
 
   it('a task link or anchor with a malformed % is no task and doesn’t throw (ATM-676, audit D9)', () => {
@@ -345,11 +446,8 @@ describe('the links CompMD renders', () => {
   });
 
   it('web and mail links open in a new tab, without access to the page', () => {
-    const root = rendered('<a href="https://example.com">site</a> <a href="mailto:a@b.c">mail</a>');
-    for (const a of root.querySelectorAll('a')) {
-      expect(a.getAttribute('target')).toBe('_blank');
-      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
-    }
+    const links = rendered(new FakeLink({ href: 'https://example.com' }), new FakeLink({ href: 'mailto:a@b.c' }));
+    for (const link of links) expect(opensInNewTab(link)).toBe(true);
   });
 
   it('a link to the dashboard itself opens in place: its address; any other one opens in a new tab', () => {
@@ -380,22 +478,14 @@ describe('the links CompMD renders', () => {
     expect(dashboardAddress('http://localhost/projects/p1', app)).toBeNull();
     expect(dashboardAddress('tauri://localhost/projects/p1', page)).toBeNull();
     expect(dashboardAddress('atm://localhost/projects/p1', 'atm://localhost/projects/p2')).toBeNull();
-    const here = `${location.origin}${location.pathname}#doc=docs/x.md`;
-    const a = rendered(`<a href="${here}">the design</a>`).querySelector('a');
-    expect(a?.getAttribute('target')).toBeNull();
+    // The page's own address by default
+    const [design] = rendered(new FakeLink({ href: `${location.origin}${location.pathname}#doc=docs/x.md` }));
+    expect(design.getAttribute('target')).toBeNull();
   });
 
   it('a # link stays, for the panel to scroll', () => {
-    const a = rendered('<a href="#setup">setup</a>').querySelector('a');
-    expect(a?.getAttribute('href')).toBe('#setup');
-    expect(a?.hasAttribute('target')).toBe(false);
-  });
-
-  it('any other link becomes its text: javascript:, data:, relative paths', () => {
-    const root = rendered(
-      '<a href="javascript:alert(1)">one</a> <a href="data:text/html,x">two</a> <a href="../api/projects">three</a>',
-    );
-    expect(root.querySelectorAll('a')).toHaveLength(0);
-    expect(root.textContent).toBe('one two three');
+    const [setup] = rendered(new FakeLink({ href: '#setup' }));
+    expect(setup.getAttribute('href')).toBe('#setup');
+    expect(setup.hasAttribute('target')).toBe(false);
   });
 });

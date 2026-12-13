@@ -1,6 +1,5 @@
 //! SHA-256 (FIPS 180-4) and Base64 (RFC 4648), for the dashboard server: the hashes of the page's inline scripts its
-//! Content-Security-Policy allows (`'sha256-…'`), and the ID of an atm folder (`home_id`), as the Python atm's
-//! `hashlib.sha256` makes them.
+//! Content-Security-Policy allows (`'sha256-…'`), and the ID of an atm folder (`home_id`).
 
 use std::fmt::Write;
 

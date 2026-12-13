@@ -5,7 +5,7 @@
 
 /// `review.md`: the header between `+++` lines, then the author's summary.
 pub mod review_md {
-    use atm_common::{Error, Result};
+    use atm_common::{Error, Instant, Result, TaskHandle};
     use serde::{Deserialize, Serialize};
     use toml::value::Datetime;
 
@@ -55,26 +55,47 @@ pub mod review_md {
             })
     }
 
-    fn date(text: &str, what: &str) -> Result<Datetime> {
-        text.parse()
-            .map_err(|e| Error::Invalid(format!("the review's {what} isn't a date ({text}): {e}")))
+    /// A task the header names: by its key, or its ID in a project without keys; one an earlier atm wrote as people
+    /// read a provisional key (`~CMD-36`, ATM-594) is the same key
+    fn task_of(name: &str) -> Result<TaskHandle> {
+        TaskHandle::parse(name.strip_prefix('~').unwrap_or(name)).map_err(|_| {
+            Error::Invalid(format!(
+                "review.md's header can't be read: its task {name:?} is no task's key or ID"
+            ))
+        })
+    }
+
+    fn date(at: Instant, what: &str) -> Result<Datetime> {
+        at.to_string()
+            .parse()
+            .map_err(|e| Error::failed(format!("the review's {what} ({at}): {e}")))
+    }
+
+    /// A date from the header as the time it is (a date or a time without an offset in UTC); a time of day alone is
+    /// none.
+    fn instant(date: &Datetime, what: &str) -> Result<Instant> {
+        Instant::parse_rfc3339(&date.to_string()).ok_or_else(|| {
+            Error::Invalid(format!(
+                "review.md's header can't be read: its {what} ({date}) isn't a date"
+            ))
+        })
     }
 
     /// The file's text.
     ///
     /// # Errors
-    /// A date in the header that isn't one.
+    /// The header can't be written as TOML.
     pub fn write(header: &ReviewHeader, summary: &str) -> Result<String> {
         let toml = toml::to_string(&Header {
             id: header.id.0.clone(),
             number: header.number,
             title: header.title.clone(),
             status: stored(header.status).to_string(),
-            tasks: header.tasks.clone(),
-            author: header.author.as_ref().map(|a| a.0.clone()),
-            reviewers: header.reviewers.iter().map(|r| r.0.clone()).collect(),
-            created: date(&header.created, "creation time")?,
-            updated: date(&header.updated, "update time")?,
+            tasks: header.tasks.iter().map(ToString::to_string).collect(),
+            author: header.author.as_ref().map(ToString::to_string),
+            reviewers: header.reviewers.iter().map(ToString::to_string).collect(),
+            created: date(header.created, "creation time")?,
+            updated: date(header.updated, "update time")?,
         })
         .map_err(|e| Error::failed(format!("the review's header: {e}")))?;
         let summary = summary.trim_end();
@@ -122,13 +143,13 @@ pub mod review_md {
                 // is the same key
                 tasks: header
                     .tasks
-                    .into_iter()
-                    .map(|t| t.strip_prefix('~').map(str::to_string).unwrap_or(t))
-                    .collect(),
-                author: header.author.map(Actor),
-                reviewers: header.reviewers.into_iter().map(Actor).collect(),
-                created: header.created.to_string(),
-                updated: header.updated.to_string(),
+                    .iter()
+                    .map(|t| task_of(t))
+                    .collect::<Result<_>>()?,
+                author: header.author.map(Actor::from),
+                reviewers: header.reviewers.into_iter().map(Actor::from).collect(),
+                created: instant(&header.created, "creation time")?,
+                updated: instant(&header.updated, "update time")?,
             },
             summary,
         ))
@@ -139,11 +160,13 @@ pub mod review_md {
 /// nested list: a top-level comment starts with its resolved box (`[ ]`, `[x]`), a reply has none; then the author,
 /// the time and the ID in bold and `·`s, and the text indented under it.
 pub mod comments_md {
+    use atm_common::Instant;
+
     use crate::model::{Actor, Anchor, Chain, ChainId, Comment, CommentId, Side};
 
     /// A line atm couldn't read, kept where it was: after the chain it followed (or at the top).
     #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct Unread {
+    pub struct UnreadableLine {
         /// The chain it came after, none at the top of the file.
         pub after: Option<ChainId>,
         /// Its line number in the file read (1-based).
@@ -158,7 +181,7 @@ pub mod comments_md {
         /// The chains, in the file's order.
         pub chains: Vec<Chain>,
         /// The lines atm couldn't read, kept.
-        pub unread: Vec<Unread>,
+        pub unread: Vec<UnreadableLine>,
     }
 
     impl CommentsFile {
@@ -211,7 +234,7 @@ pub mod comments_md {
     /// line (`- **author** · at · cN`, with or without a box), which `read_item` would take for a reply or a comment
     /// by whoever it names.
     fn comment_shaped(line: &str) -> bool {
-        read_item(line.trim_start_matches(' ').trim_start_matches(ESCAPE)).is_some()
+        comment_line(line.trim_start_matches(' ').trim_start_matches(ESCAPE)).is_some()
     }
 
     /// A body line as it is written: one of a comment's shape gets an escape mark after its own indent, so it is
@@ -245,7 +268,7 @@ pub mod comments_md {
         };
         out.push(format!(
             "{indent}- {resolved}**{}**{SEP}{}{SEP}{}",
-            comment.author.0, comment.at, comment.id.0
+            comment.author, comment.at, comment.id.0
         ));
         for line in comment.body.trim_end().lines() {
             out.push(if line.is_empty() {
@@ -348,8 +371,35 @@ pub mod comments_md {
         ))
     }
 
-    /// A comment's first line: its depth and the comment, if it is one atm wrote.
+    /// A comment's first line as written, its time as text: what is of a comment's shape whether its time is one or not,
+    /// so a body line of that shape stays escaped as it was (ATM-658).
+    struct CommentLine<'a> {
+        depth: usize,
+        resolved: Option<bool>,
+        poke: bool,
+        author: &'a str,
+        at: &'a str,
+        id: &'a str,
+    }
+
+    /// A comment's first line: its depth and the comment, if it is one atm wrote (its time one).
     fn read_item(line: &str) -> Option<(usize, Comment)> {
+        let item = comment_line(line)?;
+        Some((
+            item.depth,
+            Comment {
+                id: CommentId(item.id.to_string()),
+                author: Actor::from(item.author),
+                at: Instant::parse(item.at)?,
+                body: String::new(),
+                resolved: item.resolved,
+                poke: item.poke,
+                replies: Vec::new(),
+            },
+        ))
+    }
+
+    fn comment_line(line: &str) -> Option<CommentLine<'_>> {
         let spaces = line.len() - line.trim_start_matches(' ').len();
         if !spaces.is_multiple_of(2) {
             return None;
@@ -373,18 +423,14 @@ pub mod comments_md {
         {
             return None;
         }
-        Some((
-            spaces / 2,
-            Comment {
-                id: CommentId(id.to_string()),
-                author: Actor(author.to_string()),
-                at: at.to_string(),
-                body: String::new(),
-                resolved,
-                poke,
-                replies: Vec::new(),
-            },
-        ))
+        Some(CommentLine {
+            depth: spaces / 2,
+            resolved,
+            poke,
+            author,
+            at,
+            id,
+        })
     }
 
     /// Nest a chain's comments by their depth, the first `depth` items under the comment before them.
@@ -404,15 +450,15 @@ pub mod comments_md {
         out
     }
 
-    /// One chain as it is read: its heading's anchor, its quote and its comments, flat with their depths.
-    struct Reading {
+    /// One chain as far as it is read: its heading's anchor, its quote and its comments, flat with their depths.
+    struct PartialChain {
         anchor: Anchor,
         id: ChainId,
         quote: Vec<String>,
         items: Vec<(usize, Comment)>,
     }
 
-    impl Reading {
+    impl PartialChain {
         fn finish(mut self) -> Chain {
             for (_, comment) in &mut self.items {
                 comment.body = comment.body.trim_end().to_string();
@@ -433,11 +479,11 @@ pub mod comments_md {
     pub fn read(text: &str) -> CommentsFile {
         let text = text.replace("\r\n", "\n");
         let mut file = CommentsFile::default();
-        let mut current: Option<Reading> = None;
+        let mut current: Option<PartialChain> = None;
         let mut last_chain: Option<ChainId> = None;
         for (number, line) in text.lines().enumerate().map(|(i, l)| (i + 1, l)) {
             let unread = |file: &mut CommentsFile, after: Option<ChainId>| {
-                file.unread.push(Unread {
+                file.unread.push(UnreadableLine {
                     after,
                     line: number,
                     text: line.to_string(),
@@ -450,7 +496,7 @@ pub mod comments_md {
                 match read_heading(line) {
                     Some((anchor, id)) => {
                         last_chain = Some(id.clone());
-                        current = Some(Reading {
+                        current = Some(PartialChain {
                             anchor,
                             id,
                             quote: Vec::new(),
@@ -474,6 +520,11 @@ pub mod comments_md {
                 continue;
             }
             let previous_depth = chain.items.last().map(|(d, _)| *d);
+            // A comment whose time isn't one is kept as the line it is, not read into the comment before it
+            if comment_line(line).is_some() && read_item(line).is_none() {
+                unread(&mut file, Some(chain.id.clone()));
+                continue;
+            }
             if let Some((depth, comment)) = read_item(line) {
                 let fits = match previous_depth {
                     None => depth == 0,

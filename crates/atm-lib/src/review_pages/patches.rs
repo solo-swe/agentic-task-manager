@@ -113,7 +113,7 @@ pub(super) fn one_file(lines: &[&str]) -> Option<FilePatch> {
 /// has no `Subproject commit` lines (ATM-599: `markdown-rs`, moved into `crates/`, showed as a file not in its
 /// commit).
 pub(super) fn with_links(
-    repo: &atm_vcs::GitVcs,
+    repo: &atm_vcs::Vcs,
     patches: Vec<FilePatch>,
     before: Option<&String>,
     after: &String,
@@ -121,7 +121,9 @@ pub(super) fn with_links(
     // A side is a round's commit or a tree atm rebuilt: a full object ID, or nothing to look up (ATM-659)
     let linked = |object: Option<&String>, path: &str| {
         let object = atm_vcs::Rev::object_id(object?).ok()?;
+        // As the patch names a submodule's commits, for one git marked
         repo.gitlink_in(&object, path)
+            .map(|commit| commit.to_string())
     };
     patches
         .into_iter()

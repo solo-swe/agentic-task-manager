@@ -76,12 +76,23 @@ pub fn respond(files: Files, method: &Method, path: &str) -> Response<Cow<'stati
         .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[][..])))
 }
 
+/// A refusal is readable from the page as a file is: without it, `WebKit` reports a refused import as a cross-origin
+/// denial, and the page says that instead of what was missing.
 fn refuse(status: StatusCode, why: &str) -> Response<Cow<'static, [u8]>> {
     let mut response = Response::new(Cow::Owned(why.as_bytes().to_vec()));
     *response.status_mut() = status;
-    response.headers_mut().insert(
+    let headers = response.headers_mut();
+    headers.insert(
         header::CONTENT_TYPE,
         header::HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        header::HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        header::HeaderValue::from_static("nosniff"),
     );
     response
 }
@@ -238,12 +249,25 @@ mod tests {
             respond(FILES, &Method::HEAD, "/missing.js").status(),
             StatusCode::NOT_FOUND
         );
-        // A refusal is plain text
-        let refused = respond(FILES, &Method::GET, "/missing.js");
-        assert_eq!(
-            header_of(&refused, "content-type"),
-            Some("text/plain; charset=utf-8")
-        );
+        // A refusal is plain text, never sniffed, and readable from the page, so it shows as itself rather than as a
+        // cross-origin denial
+        for refused in [
+            respond(FILES, &Method::GET, "/missing.js"),
+            respond(FILES, &Method::POST, "/missing.js"),
+        ] {
+            assert_eq!(
+                header_of(&refused, "content-type"),
+                Some("text/plain; charset=utf-8")
+            );
+            assert_eq!(
+                header_of(&refused, "access-control-allow-origin"),
+                Some("*")
+            );
+            assert_eq!(
+                header_of(&refused, "x-content-type-options"),
+                Some("nosniff")
+            );
+        }
     }
 
     /// The scheme is the deep links' too, but no asset address opens a page

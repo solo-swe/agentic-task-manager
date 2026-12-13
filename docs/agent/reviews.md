@@ -44,7 +44,9 @@
 - **Resolving and deciding are the reviewer's:** a top-level comment is resolved (`atm review resolve CR-7 c9`) by a
   reviewer or its own author; never resolve a reviewer's comment yourself. `atm review submit` (approve, request
   changes) is the reviewer's decision, which becomes your task's; an agent never submits a verdict on its own work, and
-  no skill pre-approves it. A review is approved only when every top-level comment is resolved.
+  no skill pre-approves it. A review is approved only when every top-level comment is resolved. A decision on the
+  task itself (`atm task review …`) is made in the review waiting on it, by the same rules (rejecting closes it).
+  `atm doctor` names a review still waiting whose tasks were all decided outside it, with the command that ends it.
   `--override-rules '<why>'` lets a person decide a review the rules wouldn't let them (their own, with feedback
   received elsewhere), recorded in the review: the user's call, never yours. Don't use it unless the user asks for it
   in the session; it is never pre-approved, so they are asked every time.

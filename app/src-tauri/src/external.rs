@@ -2,20 +2,19 @@
 //! each one to `open_url`, which checks it and opens it in the user's browser (or mail app) with Tauri's opener plugin,
 //! from Rust. The page has no permission of the plugin's (I25): this command is the one way to it.
 
-use tauri::{AppHandle, Runtime, Url};
-use tauri_plugin_opener::OpenerExt;
+use tauri::Url;
 
 use crate::commands::AppError;
 
 /// The schemes the page may open outside the app: web pages and mail.
 const SCHEMES: [&str; 3] = ["https", "http", "mailto"];
 
-/// `url` when the page may open it outside the app: an absolute `https:` or `http:` URL with a host, or a `mailto:`
-/// one. Anything else is refused: `file:`, `atm:` (the app's own links go to its router), `javascript:`, `data:`, any
-/// other scheme the system would hand to an app.
+/// `url` when the page may open it outside the app: an absolute `https:` or `http:` URL (which the URL standard reads
+/// only with a host), or a `mailto:` one. Anything else is refused: `file:`, `atm:` (the app's own links go to its
+/// router), `javascript:`, `data:`, any other scheme the system would hand to an app.
 ///
 /// # Errors
-/// `Invalid` when `url` isn't a URL; `Refused` for any other scheme, or a web URL without a host.
+/// `Invalid` when `url` isn't a URL (a web URL without a host isn't one); `Refused` for any other scheme.
 pub fn external_url(url: &str) -> Result<Url, AppError> {
     let parsed =
         Url::parse(url.trim()).map_err(|e| AppError::Invalid(format!("not a URL: {e}")))?;
@@ -25,28 +24,15 @@ pub fn external_url(url: &str) -> Result<Url, AppError> {
             parsed.scheme()
         )));
     }
-    if parsed.scheme() != "mailto" && parsed.host_str().is_none_or(str::is_empty) {
-        return Err(AppError::Refused("a web link needs a host".into()));
-    }
     Ok(parsed)
 }
 
-/// Open `url`, one of the page's external links, in the user's browser (a `mailto:` one in their mail app), after
-/// checking it (`external_url`).
-///
-/// # Errors
-/// A URL `external_url` refuses; the system not opening it.
-#[tauri::command]
-#[specta::specta]
-pub async fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), AppError> {
-    let url = external_url(&url)?;
-    app.opener()
-        .open_url(url.as_str(), None::<&str>)
-        .map_err(|e| AppError::Failed(e.to_string()))
-}
+/// The system's opener (`open_url`).
+pub mod opener;
 
 #[cfg(test)]
 mod tests {
+    use super::opener::open_url;
     use super::*;
 
     #[test]
@@ -85,10 +71,26 @@ mod tests {
                 "{url}"
             );
         }
-        // A web URL without a host (`http:` alone parses with an empty host only where the URL standard allows it)
+        // A web URL without a host isn't one
         for url in ["http://", "https:///"] {
-            assert!(external_url(url).is_err(), "{url}");
+            assert!(
+                matches!(external_url(url), Err(AppError::Invalid(_))),
+                "{url}"
+            );
         }
+    }
+
+    /// The command opens nothing it refuses: the opener is never reached (the mock app has none)
+    #[test]
+    fn the_command_refuses_what_external_url_refuses() {
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("the mock app");
+        let refused = tauri::async_runtime::block_on(open_url(
+            app.handle().clone(),
+            "file:///etc/passwd".into(),
+        ));
+        assert!(matches!(refused, Err(AppError::Refused(_))), "{refused:?}");
     }
 
     /// The scheme is read as the URL standard reads it, in any case; what opens is the URL as parsed
@@ -105,9 +107,11 @@ mod tests {
     /// The refusal says which scheme, so the page's note can
     #[test]
     fn a_refusal_names_the_scheme() {
-        let Err(AppError::Refused(why)) = external_url("vscode://file/x") else {
-            panic!("refused");
-        };
-        assert!(why.contains("vscode:"), "{why}");
+        assert_eq!(
+            external_url("vscode://file/x"),
+            Err(AppError::Refused(
+                "the app opens only https, http and mailto links, not vscode:".into()
+            ))
+        );
     }
 }

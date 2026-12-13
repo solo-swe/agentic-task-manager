@@ -1,18 +1,45 @@
 use atm_db::MemoryStore;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
+
+/// The project's summary as it is served
+fn served(project: &Project) -> Result<Value> {
+    project_summary(project).map(|s| json!(s))
+}
+
+/// A sprint's numbers as they are served
+fn numbers_served(sprint: &Sprint, own: &[Option<Kind>], now: Instant) -> Value {
+    json!(sprint_numbers(sprint, own, now))
+}
+
+/// The summaries' now, in these tests: 2026-05-01T08:00:00Z
+const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
+
+/// `days` before [`NOW`]
+fn days_ago(days: u64) -> Instant {
+    NOW - std::time::Duration::from_secs(days * 86_400)
+}
+
+#[test]
+fn the_tests_now_is_the_one_written() {
+    assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
+}
 
 fn project(tasks: &Value, meta: &Value) -> Project {
     let list: Vec<Task> = tasks
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t.as_object().unwrap().clone())
+        .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect();
-    Project::new(Box::new(
-        MemoryStore::new(list, Vec::new(), meta.as_object().unwrap()).unwrap(),
-    ))
+    in_memory(MemoryStore::new(list, Vec::new(), meta.as_object().unwrap()).unwrap())
+}
+
+/// The project of `store`, opened in an atm in memory at [`NOW`]
+fn in_memory(store: MemoryStore) -> Project {
+    MemoryRuntime::of(store).at(NOW).open("p1")
 }
 
 #[test]
@@ -26,7 +53,7 @@ fn counts_are_by_kind_and_skipped_tasks_count_as_neither() {
         ]),
         &json!({}),
     );
-    let s = project_summary(&p).unwrap();
+    let s = served(&p).unwrap();
     assert_eq!(
         (s["total"].clone(), s["done"].clone(), s["skipped"].clone()),
         (json!(4), json!(1), json!(1))
@@ -37,6 +64,98 @@ fn counts_are_by_kind_and_skipped_tasks_count_as_neither() {
     assert_eq!(s["board"]["blocked"]["cards"][0]["questions"], json!(1));
     assert_eq!(s["recent_sprints"], Value::Null);
     assert_eq!(s["stats"]["tasks"], json!(4));
+}
+
+/// The keys of a served object, in their order
+fn keys(object: &Value) -> Vec<&str> {
+    object
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect()
+}
+
+#[test]
+fn the_summary_is_served_in_its_order() {
+    let p = project(
+        &json!([
+            {"id": "T-1", "status": "todo", "with": "user", "dependencies": ["T-2"]},
+            {"id": "T-2", "status": "in_progress", "started_at": "2026-04-30T08:00:00Z"},
+            {"id": "T-3", "status": "blocked", "waiting_on": "user"},
+            {"id": "T-4", "status": "done", "completed_at": "2026-05-01T07:00:00Z"},
+            {"id": "T-5", "status": "in_review"}
+        ]),
+        &json!({"sprints": [{"id": "S1", "state": "active", "due": "2026-05-03"}]}),
+    );
+    let s = served(&p).unwrap();
+    assert_eq!(
+        keys(&s),
+        [
+            "total",
+            "done",
+            "skipped",
+            "percent",
+            "active_sprint",
+            "recent_sprints",
+            "agents_working",
+            "working",
+            "next",
+            "last_done",
+            "needs_you",
+            "needs_you_tasks",
+            "needs_you_reviews",
+            "git",
+            "description",
+            "key",
+            "last_activity",
+            "completions_14d",
+            "board",
+            "board_active_sprint",
+            "stats",
+            "progress",
+            "inbox",
+        ]
+    );
+    assert_eq!(
+        keys(&s["active_sprint"]),
+        [
+            "id",
+            "state",
+            "due",
+            "release",
+            "done",
+            "total",
+            "percent",
+            "days_left",
+            "due_end",
+            "goal"
+        ]
+    );
+    assert_eq!(
+        keys(&s["needs_you"]),
+        ["review", "blocked_on_user", "together", "code_reviews"]
+    );
+    assert_eq!(keys(&s["last_done"]), ["id", "name", "completed_at"]);
+    assert_eq!(keys(&s["git"]), ["branch", "pr"]);
+    assert_eq!(keys(&s["stats"]), ["started", "tasks", "agent_minutes"]);
+    assert_eq!(keys(&s["inbox"]), ["open", "questions"]);
+    assert_eq!(
+        keys(&s["board"]),
+        ["todo", "active", "review", "blocked", "done"]
+    );
+    // Each column's card: the task's fields, then its column's
+    let card = |column: &str| keys(&s["board"][column]["cards"][0]).join(" ");
+    let task = "id name type sprint priority labels";
+    assert_eq!(card("todo"), format!("{task} with_user waiting_for"));
+    assert_eq!(card("active"), format!("{task} by since"));
+    assert_eq!(card("review"), format!("{task} since"));
+    assert_eq!(
+        card("blocked"),
+        format!("{task} since waiting_on questions")
+    );
+    assert_eq!(card("done"), format!("{task} completed_at"));
+    assert_eq!(keys(&s["board"]["todo"]), ["count", "cards"]);
 }
 
 // ATM-832: All projects' board and List link a card's code review, as a project's cards do
@@ -53,13 +172,40 @@ fn a_review_card_carries_its_code_review_and_no_other_card_does() {
         ]),
         &json!({}),
     );
-    let s = project_summary(&p).unwrap();
+    let s = served(&p).unwrap();
     let cards = s["board"]["review"]["cards"].as_array().unwrap();
     let of = |id: &str| cards.iter().find(|c| c["id"] == id).unwrap();
     // The latest link, without a status here: this store has no reviews (another branch's, as a view says it)
     assert_eq!(of("T-1")["review"], json!({"id": "r-2", "ref": "CR-2"}));
     assert_eq!(of("T-2").get("review"), None);
     assert_eq!(s["board"]["done"]["cards"][0].get("review"), None);
+}
+
+/// ATM-606: a code review waiting on the user at the machine is one of what needs them, with its title and why
+#[test]
+fn a_code_review_waiting_on_the_user_needs_them() {
+    use crate::reviews::test_support::{AGENT, in_progress, new_review};
+    let dir = atm_common::test_dir::TestDir::new();
+    let tasks = json!({"tasks": [in_progress("T-1")]});
+    dir.with_file(
+        &format!("{}/tasks.json", atm_common::TASK_DIR),
+        tasks.to_string(),
+    );
+    let mut p = MemoryRuntime::default()
+        .listing_folder("default", "p1", dir.path())
+        .open("p1")
+        .with_actor(Some(AGENT.into()));
+    // With no reviewers named, it waits on anyone but its author
+    let mut review = new_review(&["T-1"], crate::reviews::Status::Waiting, Some(AGENT));
+    review.reviewers.clear();
+    crate::reviews::create(&mut p, review).unwrap();
+    let s = served(&p).unwrap();
+    assert_eq!(s["needs_you"]["code_reviews"], 1);
+    let waiting = &s["needs_you_reviews"][0];
+    assert_eq!(
+        (waiting["title"].as_str(), waiting["why"].as_str()),
+        (Some("The change"), Some("review"))
+    );
 }
 
 #[test]
@@ -77,7 +223,7 @@ fn a_keys_format_project_gives_its_tasks_keys_and_a_legacy_one_does_not() {
         ]),
         &json!({"format": 2, "key": "ATM", "next_number": 14}),
     );
-    let s = project_summary(&keyed).unwrap();
+    let s = served(&keyed).unwrap();
     // The project's own key (ATM-754: the app's tabs are titled by it)
     assert_eq!(s["key"], json!("ATM"));
     // Keys plain (ADR-009): no key_final carried, whatever the file still says
@@ -108,11 +254,11 @@ fn a_keys_format_project_gives_its_tasks_keys_and_a_legacy_one_does_not() {
         ]),
         &json!({}),
     );
-    let s = project_summary(&legacy).unwrap();
+    let s = served(&legacy).unwrap();
     assert_eq!(s["key"], Value::Null);
     // An empty key is none
     let empty = project(&json!([]), &json!({"key": ""}));
-    assert_eq!(project_summary(&empty).unwrap()["key"], Value::Null);
+    assert_eq!(served(&empty).unwrap()["key"], Value::Null);
     for entry in [
         &s["last_done"],
         &s["next"][0],
@@ -135,22 +281,20 @@ fn a_keys_format_project_gives_its_tasks_keys_and_a_legacy_one_does_not() {
 }
 
 fn vocab(meta: &Value) -> Vocabulary {
-    Vocabulary::of_meta(meta.as_object().unwrap()).unwrap()
+    Vocabulary::of_info(&serde_json::from_value(meta.clone()).unwrap()).unwrap()
 }
 
 fn tasks(list: &Value) -> Vec<Task> {
     list.as_array()
         .unwrap()
         .iter()
-        .map(|t| t.as_object().unwrap().clone())
+        .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect()
 }
 
-const H: i64 = 3600;
-
-/// An ISO time `hours` after 2026-01-01T00:00:00Z.
-fn at(hours: i64) -> String {
-    format_iso(parse_iso("2026-01-01T00:00:00Z").unwrap() + hours * H)
+/// `hours` after 2026-01-01T00:00:00Z.
+fn at(hours: u64) -> Instant {
+    Instant::parse("2026-01-01T00:00:00Z").unwrap() + std::time::Duration::from_secs(hours * 3600)
 }
 
 #[test]
@@ -167,15 +311,24 @@ fn the_overall_percent_counts_done_of_the_unskipped_and_an_all_skipped_project_i
             100,
         ),
     ] {
-        let s = project_summary(&project(&list, &json!({}))).unwrap();
+        let s = served(&project(&list, &json!({}))).unwrap();
         assert_eq!(s["percent"], json!(expected), "{list}");
     }
 }
 
+/// The sprint a project's vocabulary makes of a `meta.sprints` entry
+fn sprint(entry: &Value) -> Sprint {
+    let meta = json!({"sprints": [entry]});
+    Vocabulary::of_info(&serde_json::from_value(meta.clone()).unwrap())
+        .unwrap()
+        .sprints
+        .remove(0)
+}
+
 #[test]
 fn a_sprint_without_counted_tasks_is_complete() {
-    let sprint = json!({"id": "S", "state": "active"});
-    let numbers = sprint_numbers(sprint.as_object().unwrap(), &[Some(Kind::Skipped)]);
+    let sprint = sprint(&json!({"id": "S", "state": "active"}));
+    let numbers = numbers_served(&sprint, &[Some(Kind::Skipped)], NOW);
     assert_eq!(
         (
             numbers["done"].clone(),
@@ -184,19 +337,34 @@ fn a_sprint_without_counted_tasks_is_complete() {
         ),
         (json!(0), json!(0), json!(100))
     );
-    let numbers = sprint_numbers(
-        sprint.as_object().unwrap(),
-        &[Some(Kind::Done), Some(Kind::Todo), None],
-    );
+    let numbers = numbers_served(&sprint, &[Some(Kind::Done), Some(Kind::Todo), None], NOW);
     assert_eq!(numbers["percent"], json!(33));
+}
+
+#[test]
+fn an_open_sprints_due_date_counts_its_days_from_now_a_closed_ones_doesnt() {
+    // Due two days after the tests' day, wherever the local zone puts it (08:00 UTC is that day from UTC-8 to UTC+15)
+    let open = sprint(&json!({"id": "S", "state": "active", "due": "2026-05-03"}));
+    let numbers = numbers_served(&open, &[], NOW);
+    assert_eq!(numbers["days_left"], json!(2));
+    assert!(
+        numbers["due_end"]
+            .as_str()
+            .is_some_and(|e| e.starts_with("2026-05-0"))
+    );
+    let later = numbers_served(&open, &[], NOW + std::time::Duration::from_hours(3 * 24));
+    assert_eq!(later["days_left"], json!(-1));
+    let closed = sprint(&json!({"id": "S", "state": "closed", "due": "2026-05-03"}));
+    let numbers = numbers_served(&closed, &[], NOW);
+    assert!(numbers.get("days_left").is_none() && numbers.get("due_end").is_none());
 }
 
 #[test]
 fn the_recent_sprints_are_the_open_ones_with_tasks_then_the_latest_closed_up_to_four() {
     let meta = json!({"sprints": [
-        {"id": "C1", "state": "closed", "end": "2026-01-01"},
-        {"id": "C2", "state": "closed", "end": "2026-03-01"},
-        {"id": "C3", "state": "closed", "end": "2026-02-01"},
+        {"id": "C1", "state": "closed", "end": "2026-01-01T00:00:00Z"},
+        {"id": "C2", "state": "closed", "end": "2026-03-01T00:00:00Z"},
+        {"id": "C3", "state": "closed", "end": "2026-02-01T00:00:00Z"},
         {"id": "Empty"},
         {"id": "Now", "state": "active"},
         {"id": "P1"}
@@ -208,21 +376,22 @@ fn the_recent_sprints_are_the_open_ones_with_tasks_then_the_latest_closed_up_to_
         {"sprint": "P1", "status": "todo"}
     ]));
     let refs: Vec<&Task> = list.iter().collect();
-    let kinds: Vec<Option<Kind>> = refs.iter().map(|t| v.kind_of(t.get("status"))).collect();
-    let ids: Vec<Value> = recent_sprints(&v, &refs, &kinds)
-        .as_array()
+    let kinds: Vec<Option<Kind>> = refs.iter().map(|t| t.kind(&v)).collect();
+    let ids: Vec<String> = recent_sprints(&v, &refs, &kinds, NOW)
         .unwrap()
-        .iter()
-        .map(|s| s["id"].clone())
+        .into_iter()
+        .map(|s| s.id.to_string())
         .collect();
     // in the project's order; an empty sprint is left out; C1 ended first and has no room
-    assert_eq!(ids, [json!("C2"), json!("C3"), json!("Now"), json!("P1")]);
+    assert_eq!(ids, ["C2", "C3", "Now", "P1"]);
+    // None without sprints
+    assert_eq!(recent_sprints(&vocab(&json!({})), &refs, &kinds, NOW), None);
 }
 
 #[test]
 fn agent_time_merges_an_agents_overlapping_work_and_adds_up_parallel_agents() {
     let v = vocab(&json!({}));
-    let done = |by: Option<&str>, from: i64, to: i64| {
+    let done = |by: Option<&str>, from: u64, to: u64| {
         let mut t = json!({"status": "done", "started_at": at(from), "completed_at": at(to)});
         if let Some(by) = by {
             t["started_by"] = json!(by);
@@ -232,7 +401,7 @@ fn agent_time_merges_an_agents_overlapping_work_and_adds_up_parallel_agents() {
     let minutes = |list: Value| {
         let list = tasks(&list);
         let refs: Vec<&Task> = list.iter().collect();
-        agent_minutes(&v, &refs, 0)
+        agent_minutes(&v, &refs, Instant::EPOCH)
     };
     // one agent on two overlapping tasks: 0-3h once
     assert_eq!(
@@ -282,13 +451,88 @@ fn the_git_line_is_the_highest_pr_with_a_web_address_and_merged_once_its_tasks_a
         ]),
         &json!({}),
     );
-    let s = project_summary(&p).unwrap();
+    let s = served(&p).unwrap();
     assert_eq!(
         s["git"]["pr"],
         json!({"number": 7, "url": "https://x/7", "state": "open"})
     );
-    let none = project_summary(&project(&json!([]), &json!({}))).unwrap();
+    let none = served(&project(&json!([]), &json!({}))).unwrap();
     assert_eq!(none["git"]["pr"], Value::Null);
+    let merged = served(&project(
+        &json!([{"id": "T-1", "status": "done", "pr": {"number": 5, "url": "https://x/5"},
+            "merged_at": "2026-01-01T00:00:00Z"}]),
+        &json!({}),
+    ))
+    .unwrap();
+    assert_eq!(merged["git"]["pr"]["state"], "merged");
+}
+
+/// With task keys: two to-dos waiting alike are ordered by number, and what they wait on is labeled by its key, an
+/// archived task's too (one skipped there isn't done); the last day's finished tasks newest first
+#[test]
+fn waiting_to_dos_go_by_number_labeled_by_keys_and_the_finished_newest_first() {
+    const SKIPPED: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8003";
+    let task = |id: &str, number: u64, extra: Value| {
+        let mut t =
+            json!({"id": format!("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80{id}"), "number": number});
+        t.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value::<Task>(t).unwrap()
+    };
+    let waiting = json!({"status": "todo", "dependencies": [SKIPPED]});
+    let store = MemoryStore::new(
+        vec![
+            task("21", 21, waiting.clone()),
+            task("20", 20, waiting),
+            // Waiting on another project's task that can't be found
+            task(
+                "22",
+                22,
+                json!({"status": "todo", "dependencies": ["other-p:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8099"]}),
+            ),
+            task(
+                "30",
+                30,
+                json!({"status": "done", "completed_at": "2026-04-30T12:00:00Z"}),
+            ),
+            task(
+                "31",
+                31,
+                json!({"status": "done", "completed_at": "2026-05-01T07:00:00Z"}),
+            ),
+            task("32", 32, json!({"status": "done"})),
+        ],
+        vec![task("03", 3, json!({"status": "skipped"}))],
+        json!({"format": 2, "key": "ATM", "next_number": 40})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    let s = served(&in_memory(store)).unwrap();
+    let column = |name: &str| -> Vec<Value> {
+        s["board"][name]["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["key"].clone())
+            .collect()
+    };
+    assert_eq!(
+        column("todo"),
+        [json!("ATM-20"), json!("ATM-21"), json!("ATM-22")]
+    );
+    assert_eq!(
+        s["board"]["todo"]["cards"][0]["waiting_for_labels"],
+        json!(["ATM-3"])
+    );
+    // Its project's ID and the UUID's first 8 characters
+    assert_eq!(
+        s["board"]["todo"]["cards"][2]["waiting_for_labels"],
+        json!(["other-p:0193a5b2"])
+    );
+    // The last day's only: one with no time isn't shown
+    assert_eq!(column("done"), [json!("ATM-31"), json!("ATM-30")]);
 }
 
 #[test]
@@ -306,7 +550,7 @@ fn what_needs_the_user_is_a_review_waiting_a_block_on_them_or_ready_work_togethe
         ]),
         &json!({"sprints": [{"id": "Now", "state": "active"}, {"id": "Later"}]}),
     );
-    let s = project_summary(&p).unwrap();
+    let s = served(&p).unwrap();
     let ids: Vec<(Value, Value)> = s["needs_you_tasks"]
         .as_array()
         .unwrap()
@@ -324,7 +568,7 @@ fn what_needs_the_user_is_a_review_waiting_a_block_on_them_or_ready_work_togethe
     );
     assert_eq!(
         s["needs_you"],
-        // No code reviews in a project without a folder (ATM-606: reviews.rs's tests count them)
+        // No code reviews in a project whose review store holds none (ATM-606: reviews.rs's tests count them)
         json!({"review": 2, "blocked_on_user": 1, "together": 1, "code_reviews": 0})
     );
 }
@@ -332,10 +576,10 @@ fn what_needs_the_user_is_a_review_waiting_a_block_on_them_or_ready_work_togethe
 #[test]
 fn only_live_claims_are_work_in_progress_oldest_first() {
     let claims = json!({"claims": {
-        "a": {"task": "T-1", "agent": "claude:a", "claimed_at": "2026-01-02", "lease_expires_at": "2999-01-01T00:00:00Z"},
-        "b": {"task": "T-2", "agent": "claude:b", "claimed_at": "2026-01-01", "lease_expires_at": "2999-01-01T00:00:00Z"},
+        "a": {"task": "T-1", "agent": "claude:a", "claimed_at": "2026-01-02T00:00:00Z", "lease_expires_at": "2999-01-01T00:00:00Z"},
+        "b": {"task": "T-2", "agent": "claude:b", "claimed_at": "2026-01-01T00:00:00Z", "lease_expires_at": "2999-01-01T00:00:00Z"},
         "c": {"task": "T-3", "agent": "claude:c", "lease_expires_at": "2020-01-01T00:00:00Z"},
-        "e": {"task": "T-3", "agent": "claude:e", "claimed_at": "2026-01-01"},
+        "e": {"task": "T-3", "agent": "claude:e", "claimed_at": "2026-01-01T00:00:00Z"},
         "d": "not a claim"
     }});
     let store = MemoryStore::new(
@@ -347,8 +591,8 @@ fn only_live_claims_are_work_in_progress_oldest_first() {
         &Map::new(),
     )
     .unwrap()
-    .with_claims(claims.as_object().unwrap().clone());
-    let s = project_summary(&Project::new(Box::new(store))).unwrap();
+    .with_claims(claims.as_object().unwrap());
+    let s = served(&in_memory(store)).unwrap();
     assert_eq!(s["agents_working"], json!(2));
     assert_eq!(
         s["working"],
@@ -379,7 +623,7 @@ fn the_board_orders_each_column_and_caps_the_to_dos() {
     for i in 0..12 {
         list.push(json!({"id": format!("T-{}", 100 + i), "status": "todo"}));
     }
-    let s = project_summary(&project(&Value::Array(list), &json!({}))).unwrap();
+    let s = served(&project(&Value::Array(list), &json!({}))).unwrap();
     let ids = |column: &str| -> Vec<Value> {
         s["board"][column]["cards"]
             .as_array()
@@ -415,7 +659,7 @@ fn the_to_do_column_puts_the_loops_ready_tasks_first_then_work_together_then_wai
         ]),
         &json!({}),
     );
-    let s = project_summary(&p).unwrap();
+    let s = served(&p).unwrap();
     let cards = s["board"]["todo"]["cards"].as_array().unwrap();
     let ids: Vec<&Value> = cards.iter().map(|c| &c["id"]).collect();
     assert_eq!(
@@ -435,7 +679,7 @@ fn the_active_sprints_board_shows_all_its_finished_work() {
         ]),
         &json!({"sprints": [{"id": "S", "state": "active", "goal": "G"}]}),
     );
-    let s = project_summary(&p).unwrap();
+    let s = served(&p).unwrap();
     assert_eq!(s["board_active_sprint"]["done"]["count"], json!(1));
     assert_eq!(s["active_sprint"]["goal"], json!("G"));
     assert_eq!(s["active_sprint"]["percent"], json!(100));
@@ -443,29 +687,33 @@ fn the_active_sprints_board_shows_all_its_finished_work() {
 
 #[test]
 fn completions_are_counted_by_day_for_two_weeks_and_the_last_activity_is_the_latest_time() {
-    let today = format_iso(now());
+    let today = NOW;
     let p = project(
         &json!([
             {"id": "T-1", "status": "done", "completed_at": today},
             {"id": "T-2", "status": "done", "completed_at": "2020-01-01T00:00:00Z",
              "notes": [{"at": "2999-01-01T00:00:00Z"}]},
             {"id": "T-3", "status": "skipped", "completed_at": today},
-            {"id": "T-4", "status": "done", "completed_at": "not a time"}
+            {"id": "T-4", "status": "done", "completed_at": "not a time"},
+            // 13 days ago: the first day counted; 14, out
+            {"id": "T-5", "status": "done", "completed_at": days_ago(13)},
+            {"id": "T-6", "status": "done", "completed_at": days_ago(14)}
         ]),
         &json!({}),
     );
-    let s = project_summary(&p).unwrap();
+    let s = served(&p).unwrap();
     let days = s["completions_14d"].as_array().unwrap();
     assert_eq!(days.len(), 14);
     assert_eq!(days[13], json!(1), "today is the last");
-    assert_eq!(days.iter().filter_map(Value::as_u64).sum::<u64>(), 1);
+    assert_eq!(days[0], json!(1), "13 days ago is the first");
+    assert_eq!(days.iter().filter_map(Value::as_u64).sum::<u64>(), 2);
     assert_eq!(
         s["last_activity"],
         json!("2999-01-01T00:00:00Z"),
         "a note counts"
     );
     assert_eq!(s["last_done"]["id"], json!("T-1"));
-    let quiet = project_summary(&project(&json!([{"id": "T-1"}]), &json!({}))).unwrap();
+    let quiet = served(&project(&json!([{"id": "T-1"}]), &json!({}))).unwrap();
     assert_eq!(
         (quiet["last_activity"].clone(), quiet["last_done"].clone()),
         (Value::Null, Value::Null)
@@ -483,7 +731,7 @@ fn the_stats_start_with_the_first_task_or_the_project_and_count_the_archive_once
         &Map::new(),
     )
     .unwrap();
-    let s = project_summary(&Project::new(Box::new(store))).unwrap();
+    let s = served(&in_memory(store)).unwrap();
     // the archive's copy of a working task isn't counted, nor its time
     assert_eq!(
         s["stats"],
@@ -491,20 +739,15 @@ fn the_stats_start_with_the_first_task_or_the_project_and_count_the_archive_once
     );
     let fresh = project(&json!([]), &json!({"created": "2026-05-05T00:00:00Z"}));
     assert_eq!(
-        project_summary(&fresh).unwrap()["stats"]["started"],
+        served(&fresh).unwrap()["stats"]["started"],
         json!("2026-05-05T00:00:00Z")
     );
 }
 
 #[test]
 fn names_and_descriptions_are_capped() {
-    assert_eq!(capped(Some(&json!("x".repeat(100)))).chars().count(), 80);
-    assert_eq!(capped(Some(&json!(3))), "");
-    assert_eq!(
-        description(Some(&json!({"description": "  hi  "}))),
-        json!("hi")
-    );
-    assert_eq!(description(Some(&json!({}))), Value::Null);
+    assert_eq!(capped(Some(&"x".repeat(100))).chars().count(), 80);
+    assert_eq!(description(Some("  hi  ")), Some("hi".into()));
     assert!(
         web_address("HTTPS://x/pull/1")
             && !web_address("javascript:x")
@@ -514,27 +757,39 @@ fn names_and_descriptions_are_capped() {
     assert_eq!(percent(3, 8), 38, "37.5 rounds to even");
     // at the cap, kept whole; past it, cut with an ellipsis
     let at_cap = "x".repeat(80);
-    assert_eq!(capped(Some(&json!(at_cap))), at_cap);
-    assert!(capped(Some(&json!("x".repeat(81)))).ends_with('…'));
+    assert_eq!(capped(Some(&at_cap)), at_cap);
+    assert!(capped(Some(&"x".repeat(81))).ends_with('…'));
     assert_eq!(capped(None), "");
     let long = "y".repeat(201);
-    let cut = description(Some(&json!({"description": long})));
-    assert_eq!(cut.as_str().unwrap().chars().count(), 200);
-    assert_eq!(
-        description(Some(&json!({"description": "y".repeat(200)}))),
-        json!("y".repeat(200))
-    );
-    assert_eq!(
-        description(Some(&json!({"description": "   "}))),
-        Value::Null
-    );
-    assert_eq!(description(None), Value::Null);
+    let cut = description(Some(&long)).unwrap();
+    assert_eq!(cut.chars().count(), 200);
+    assert!(cut.ends_with('…'));
+    assert_eq!(description(Some(&"y".repeat(200))), Some("y".repeat(200)));
+    assert_eq!(description(Some("   ")), None);
+    assert_eq!(description(None), None);
     for url in ["http://x", "https://x/y?z=1"] {
         assert!(web_address(url), "{url}");
     }
     for url in ["https://", "ftp://x", "x", ""] {
         assert!(!web_address(url), "{url}");
     }
-    assert_eq!(day_of(-1), -1, "before 1970: the day before");
-    assert_eq!(day_of(86_399), 0);
+    assert_eq!(
+        day_of(Instant::from_unix_seconds(-1)),
+        -1,
+        "before 1970: the day before"
+    );
+    assert_eq!(day_of(Instant::from_unix_seconds(86_399)), 0);
+}
+
+#[test]
+fn what_needs_you_in_all_is_each_reasons_count_added_up() {
+    let counts = |review, blocked_on_user, together, code_reviews| NeedsYouCounts {
+        review,
+        blocked_on_user,
+        together,
+        code_reviews,
+    };
+    assert_eq!(counts(0, 0, 0, 0).total(), 0);
+    assert_eq!(counts(2, 1, 1, 2).total(), 6);
+    assert_eq!(counts(0, 0, 0, 3).total(), 3, "code reviews alone");
 }

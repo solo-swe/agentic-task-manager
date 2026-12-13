@@ -1,0 +1,201 @@
+{
+  "adapter_max_lines": 40,
+  "floors": {
+    "app/src-tauri": 100,
+    "crates/atm-api": 100,
+    "crates/atm-cli": 100,
+    "crates/atm-common": 100,
+    "crates/atm-db": 100,
+    "crates/atm-docs": 100,
+    "crates/atm-fs": 100,
+    "crates/atm-lib": 100,
+    "crates/atm-review": 100,
+    "crates/atm-vcs": 100
+  },
+  "adapters": [
+    {
+      "file": "crates/atm-api/src/ports.rs",
+      "why": "asks the system whether a local port is taken and listens on the first free one, on 127.0.0.1 and [::1] (ATM-954)",
+      "tested_by": "atm-api's integration_tests: a port taken passed over, none free, one freed"
+    },
+    {
+      "file": "crates/atm-api/src/server.rs",
+      "why": "the server process: listens, serves its routes on tokio, records itself, waits for its stop; the facts, routes and record are unit-tested in tests.rs (ATM-954)",
+      "tested_by": "atm-api's integration_tests: the server records itself, answers whoami and stops on SIGTERM; the CLI suite's atm service"
+    },
+    {
+      "file": "crates/atm-api/src/stop_signal.rs",
+      "why": "listens for the system's SIGTERM and SIGINT (Ctrl+C on Windows), which stop the server (ATM-954)",
+      "tested_by": "atm-api's integration_tests: a SIGTERM raised stops the server and removes its record"
+    },
+    {
+      "file": "crates/atm-common/src/clock/system.rs",
+      "why": "the system's clock: reads the time, waits on a channel, sleeps; unit tests run on FixedClock, and only the real runtime names it (test-runtime.test.ts, ATM-987)",
+      "tested_by": "atm-common's tests/system_parts.rs"
+    },
+    {
+      "file": "crates/atm-common/src/environment/system.rs",
+      "why": "the process's environment: its variables and the platform's config, data and home folders; unit tests run on FakeEnvironment, and only the real runtime and atm's starts name it (test-runtime.test.ts, ATM-987)",
+      "tested_by": "atm-common's tests/system_parts.rs"
+    },
+    {
+      "file": "crates/atm-fs/src/git/system.rs",
+      "why": "starts the git installed on the machine, for every store (ATM-949); what atm asks it and makes of its answers is unit-tested on ScriptedGit",
+      "tested_by": "atm-fs's, atm-vcs's and atm-db's integration_tests, on throwaway repositories"
+    },
+    {
+      "file": "crates/atm-fs/src/watch/watcher.rs",
+      "why": "starts the system's file watcher, debounced; which settled burst it tells of is burst_counts in watch.rs, unit-tested (ATM-949)",
+      "tested_by": "atm-fs's watch integration_tests, and the stores' subscriptions in atm-db's and atm-review's, on folders of their own"
+    },
+    {
+      "file": "crates/atm-fs/src/lock/system.rs",
+      "why": "asks the system for this machine's name and whether a process runs, and releases the held locks on SIGTERM; when a lock is stale is lock_is_stale in lock.rs, unit-tested on the answers given (ATM-949)",
+      "tested_by": "atm-fs's lock integration_tests: a dead holder broken, a live one timed out, a holder stopped with SIGTERM releasing its lock"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/system.rs",
+      "why": "the runtime's Processes as the operating system answers, each question handed to table.rs, shell.rs or start.rs; what atm makes of the answers is atm service's, claim hold's and migrate's, unit-tested on FakeProcesses (ATM-954)",
+      "tested_by": "atm-fs's processes integration_tests: this process found, the shell and the user, a process started detached, logged and stopped, a refusal, a silent port"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/table.rs",
+      "why": "asks sysinfo's process table about one process: when it started, whether it is there, what it runs, a signal to it (ATM-954)",
+      "tested_by": "atm-fs's processes integration_tests, on this process and processes they start and stop"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/own.rs",
+      "why": "atm's own process: the user it runs as, and the shell that ran it, its parent on Unix, from the process list on Windows (ATM-482, ATM-954)",
+      "tested_by": "atm-fs's processes integration_tests: the user is the owner of a folder the test made, the shell found is a process that runs"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/start.rs",
+      "why": "starts a process detached from whatever ran atm, its output in a log or nowhere (T-480, ATM-954)",
+      "tested_by": "atm-fs's processes integration_tests: this test binary started, logging, then stopped; a missing program and an unwritable log refused"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/whoami.rs",
+      "why": "asks the server on a local port who it is over TCP; the request and reading its answer are atm-common's dashboard.rs, unit-tested (ATM-954)",
+      "tested_by": "atm-fs's processes integration_tests: a silent port, a closed one, and one answering as an atm server"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/windows.rs",
+      "why": "Windows only: atm's standard handles kept from a process it starts detached (T-480)",
+      "tested_by": "atm-fs's processes integration_tests on Windows CI, and the CLI suite's claim hold there (ATM-482)",
+      "only_on": "win32"
+    },
+    {
+      "file": "crates/atm-lib/src/reviews/live/watch.rs",
+      "why": "starts the system's file watcher on a project's working copy for its live reviews; which changes it tells of is shows_change in live.rs, unit-tested on a mocked version control (ATM-956)",
+      "tested_by": "atm-lib's reviews integration tests (tests/reviews/live.rs): a change in a real repository told, an ignored one not"
+    },
+    {
+      "file": "crates/atm-cli/src/main.rs",
+      "why": "atm's start: the process's arguments, folder and stack handed to cli::run, unit-tested on a WorkingFolder (ATM-955)",
+      "tested_by": "the CLI suite (tests/scripts), which runs every command through the built atm",
+      "run_by": "program"
+    },
+    {
+      "file": "crates/atm-cli/src/output/process.rs",
+      "why": "atm's process's output settings, set once: its terminal's styles and width; how lines are styled and cut is output.rs's, unit-tested (ATM-956), and the tasks in them are labeled by the command's own project (ATM-991)",
+      "tested_by": "the CLI suite, which runs every command through the built atm, piped (plain, uncut)",
+      "run_by": "program"
+    },
+    {
+      "file": "crates/atm-cli/src/commands/completion/shell.rs",
+      "why": "answers the shell's completion request in the folder it is in, in the runtime the process loaded (ATM-987); what each argument completes to is candidates_in's, unit-tested (ATM-956)",
+      "tested_by": "the CLI suite's completion tests (cli.test.mjs), which ask the built atm for completions as a shell does",
+      "run_by": "program"
+    },
+    {
+      "file": "crates/atm-cli/src/standard_input.rs",
+      "why": "reads the process's standard input, which an agent hook's call arrives on; the commands read it from their WorkingFolder (ATM-955)",
+      "tested_by": "the CLI suite's hook tests, which pipe a hook's JSON into the built atm",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/start.rs",
+      "why": "the app's start on the system's windows: Tauri's real runtime, which no test can build, handing its events to functions tested on the mock runtime (ATM-955)",
+      "tested_by": "the app started by hand (cargo tauri dev): its window, its menus, a second instance focusing it",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/start/events.rs",
+      "why": "what the system's windows tell the real app (focus, close, move, quit, macOS's links), handed to functions tested on the mock runtime (ATM-955)",
+      "tested_by": "the app started by hand (cargo tauri dev): its windows focused, moved, closed, and kept as it quits",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/main.rs",
+      "why": "the app's program: calls atm_app::run (ATM-955)",
+      "tested_by": "the app started by hand (cargo tauri dev)",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/unreadable.rs",
+      "why": "the system's message box when atm's configuration can't be read, on Tauri's real runtime (ATM-955)",
+      "tested_by": "the app started by hand on an unreadable configuration",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/menu/bar.rs",
+      "why": "makes the native menu bar and sets it, which Tauri's mock runtime hasn't, and macOS does only on the main thread, where no unit test runs; the menus it sets are front_menus', unit-tested (ATM-955, ATM-997)",
+      "tested_by": "the app started by hand: its menu bar on macOS, hidden on Linux and Windows; made again after a workspace is added",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/menu/native.rs",
+      "why": "makes a menu's entries from the menus' definition (definition, unit-tested) as Tauri's menu items, for bar.rs's build; macOS makes one only on the process's main thread, where no unit test runs (ATM-997)",
+      "tested_by": "the app started by hand: every menu and submenu on macOS, the menus drawn by the page on Linux and Windows",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/menu/system_items.rs",
+      "why": "makes the system's own menu items (Undo, Copy, Hide, …) for the native menu, on the main thread as native.rs does (ATM-997)",
+      "tested_by": "the app started by hand: the Edit and Window menus' system items on macOS",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/commands/workspaces/folder_dialog.rs",
+      "why": "the system's folder dialog for Add project, on the system's windows, which Tauri's mock runtime hasn't; the folder picked is add_workspace_project's to check, unit-tested (ATM-956)",
+      "tested_by": "the app started by hand: Add project's folder dialog, picked and canceled",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/badge/notification.rs",
+      "why": "shows the system's notifications with the notification plugin, which Tauri's mock runtime hasn't; which notices are due is badge.rs's, unit-tested (ATM-956)",
+      "tested_by": "the app started by hand, behind another window, a task of a workspace's project blocked on the user",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/external/opener.rs",
+      "why": "opens a page's external link in the user's browser or mail app with the opener plugin, which Tauri's mock runtime hasn't; which links may be opened is external.rs's external_url, unit-tested, and a refused one never reaches the opener (its unit test) (ATM-956)",
+      "tested_by": "the app started by hand: a link in a task's description opened in the browser",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/updates/check.rs",
+      "why": "Tauri's updater, which only a release build has, and its check of the release's manifest on GitHub; what may be installed is updates.rs's, unit-tested (ATM-956)",
+      "tested_by": "a release build of the app checking for an update (the release task's check)",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/updates/install.rs",
+      "why": "the update's download and install with Tauri's updater, which only a release build has; whether a version may be installed and how its progress is told are updates.rs's, unit-tested (ATM-956)",
+      "tested_by": "a release build of the app updated to the next release",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/updates/restart.rs",
+      "why": "restarts the app into the update just installed, which quits the process (ATM-956)",
+      "tested_by": "a release build of the app updated to the next release, restarted from its Restart Now",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/windows/maximize.rs",
+      "why": "maximizes or restores a window as the system has it now, which the mock app's windows don't keep (ATM-956)",
+      "tested_by": "the app started by hand: its title bar's maximize button, and a double click on it, twice",
+      "run_by": "program"
+    }
+  ]
+}

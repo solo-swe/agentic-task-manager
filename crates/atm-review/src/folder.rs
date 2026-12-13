@@ -17,12 +17,11 @@
 //! temporary file renamed into place. Nothing is read or written through a symlink (I6).
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use atm_common::home::write_text_atomic;
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::time::now_iso;
-use atm_common::{Error, Result, Shown};
-use serde_json::json;
+use atm_common::{Error, PathText, Result, TaskHandle};
 
 use crate::files::comments_md::{self, CommentsFile};
 use crate::files::review_md;
@@ -39,9 +38,17 @@ const COMMENTS_FILE: &str = "comments.md";
 const ROUNDS_DIR: &str = "rounds";
 const COUNTER_FILE: &str = "counter.json";
 
+/// `counter.json`: the number the next review takes, shared by the clone's worktrees. One that isn't a number reads
+/// as none (the reviews there count instead).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct ReviewCounter {
+    #[serde(default, deserialize_with = "atm_common::lenient")]
+    next_number: Option<u32>,
+}
+
 /// A review as the folder holds it.
 #[derive(Debug, Clone)]
-struct Held {
+struct StoredReview {
     folder: PathBuf,
     review: Review,
     comments: CommentsFile,
@@ -49,7 +56,7 @@ struct Held {
 
 /// A review's folder atm can't read (ATM-617): listed as such, never left out without a word.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct Unreadable {
+pub struct UnreadableFolder {
     /// The folder's name (`CR-13-3b8e`).
     pub folder: String,
     /// The review it is, by its folder's number (`CR-13`).
@@ -58,11 +65,28 @@ pub struct Unreadable {
     pub problem: String,
 }
 
-/// A project's reviews in its task folder.
-#[derive(Debug, Clone)]
+/// A project's reviews in its task folder, stamped by its clock's time.
+#[derive(Clone)]
 pub struct FileStore {
     reviews_dir: PathBuf,
-    counter_dir: PathBuf,
+    /// The folder of the counter of review numbers, found when a review is first numbered: finding it runs git, which
+    /// a store opened only to be read never needs
+    counter_dir: Arc<OnceLock<PathBuf>>,
+    /// What stamps its changes: the runtime's (ATM-987: a fixed one in the unit tests, never the system's below the
+    /// runtime); none for a store opened only to be read
+    clock: Option<Arc<dyn atm_common::Clock>>,
+    /// The git it asks for the clone's common folder, to number a review: the runtime's (ATM-987: a scripted one in
+    /// the unit tests, never the machine's below the runtime); none for a store opened only to be read
+    git: Option<atm_fs::git::Git>,
+}
+
+impl std::fmt::Debug for FileStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileStore")
+            .field("reviews_dir", &self.reviews_dir)
+            .field("counter_dir", &self.counter_dir.get())
+            .finish_non_exhaustive()
+    }
 }
 
 fn io(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
@@ -106,7 +130,7 @@ fn folder_name(number: u32, id: &ReviewId) -> String {
 }
 
 /// Give each review its reference: `CR-n`, or `CR-n.1`, `CR-n.2`, … when several share n (by creation, then UUID).
-fn number_references(held: &mut [Held]) {
+fn number_references(held: &mut [StoredReview]) {
     held.sort_by(|a, b| {
         let (a, b) = (&a.review.header, &b.review.header);
         (a.number, &a.created, &a.id).cmp(&(b.number, &b.created, &b.id))
@@ -130,7 +154,8 @@ fn number_references(held: &mut [Held]) {
 }
 
 impl FileStore {
-    /// The reviews of the project whose task folder is `task_dir` (`.agentic-task-manager`).
+    /// The reviews of the project whose task folder is `task_dir` (`.agentic-task-manager`), to read; one that changes
+    /// them needs its clock ([`Self::with_clock`]), and one that numbers new reviews its git too ([`Self::with_git`]).
     ///
     /// # Errors
     /// The task folder, or its `reviews/`, is a symlink (I6).
@@ -144,15 +169,74 @@ impl FileStore {
                 )));
             }
         }
-        let root = task_dir.parent().unwrap_or(task_dir);
-        let counter_dir = match atm_fs::git::where_in_git("--git-common-dir", root) {
-            Some(common) => root.join(common).join("atm").join(REVIEWS_DIR),
-            None => reviews_dir.clone(),
-        };
         Ok(Self {
             reviews_dir,
-            counter_dir,
+            counter_dir: Arc::default(),
+            clock: None,
+            git: None,
         })
+    }
+
+    /// The same store, asking `git` where the clone keeps the counter of review numbers: the runtime's.
+    #[must_use]
+    pub fn with_git(mut self, git: atm_fs::git::Git) -> Self {
+        self.git = Some(git);
+        self
+    }
+
+    /// The same store, stamping by `clock`.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn atm_common::Clock>) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
+    /// The folder of the counter the clone's worktrees share (`<git common dir>/atm/reviews/`), the reviews' folder
+    /// outside git: found the first time it is needed.
+    ///
+    /// # Errors
+    /// A store opened only to be read, without its git: it can't know where the clone counts.
+    fn counter_dir(&self) -> Result<&Path> {
+        if let Some(found) = self.counter_dir.get() {
+            return Ok(found);
+        }
+        let git = self.git.as_ref().ok_or_else(|| {
+            Error::failed("this review store was opened to read: it numbers no review")
+        })?;
+        let common = git.where_in("--git-common-dir", self.project_root());
+        Ok(self
+            .counter_dir
+            .get_or_init(|| self.counter_dir_in(common.as_deref())))
+    }
+
+    /// The time a change is stamped with: its clock's.
+    ///
+    /// # Errors
+    /// A store opened only to be read, without its clock: it stamps no change.
+    fn now(&self) -> Result<atm_common::Instant> {
+        let clock = self.clock.as_ref().ok_or_else(|| {
+            Error::failed("this review store was opened to read: it stamps no change")
+        })?;
+        Ok(clock.now())
+    }
+
+    /// The project's folder: the task folder's.
+    fn project_root(&self) -> &Path {
+        let task_dir = self.reviews_dir.parent().unwrap_or(&self.reviews_dir);
+        task_dir.parent().unwrap_or(task_dir)
+    }
+
+    /// The counter's folder, given git's common folder of the clone (as `git rev-parse --git-common-dir` names it,
+    /// from the project's folder): `atm/reviews/` in it; outside git, the reviews' own folder.
+    fn counter_dir_in(&self, common: Option<&str>) -> PathBuf {
+        match common {
+            Some(common) => self
+                .project_root()
+                .join(common)
+                .join("atm")
+                .join(REVIEWS_DIR),
+            None => self.reviews_dir.clone(),
+        }
     }
 
     /// The folder the reviews are in.
@@ -184,7 +268,7 @@ impl FileStore {
     }
 
     /// One review's folder, read: its header, summary, comments and rounds.
-    fn read_review(folder: &Path) -> Result<Held> {
+    fn read_review(folder: &Path) -> Result<StoredReview> {
         if is_symlink(folder) {
             return Err(Error::Refused(format!(
                 "{} is a symlink; atm reads reviews only from real folders",
@@ -234,7 +318,7 @@ impl FileStore {
             }
         }
         rounds.sort_by_key(|r| r.number);
-        Ok(Held {
+        Ok(StoredReview {
             folder: folder.to_path_buf(),
             review: Review {
                 header,
@@ -247,7 +331,7 @@ impl FileStore {
     }
 
     /// Every review, with its reference given, what couldn't be read (a line each), and the reviews that couldn't.
-    fn read_all(&self) -> Result<(Vec<Held>, Vec<String>, Vec<Unreadable>)> {
+    fn read_all(&self) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>)> {
         let mut held = Vec::new();
         let mut problems = Vec::new();
         let mut unreadable = Vec::new();
@@ -276,7 +360,7 @@ impl FileStore {
                 }
                 Err(e) => {
                     problems.push(format!("{name}: {e}"));
-                    unreadable.push(Unreadable {
+                    unreadable.push(UnreadableFolder {
                         folder: name,
                         reference: format!("CR-{number}"),
                         problem: e.to_string(),
@@ -293,7 +377,7 @@ impl FileStore {
     ///
     /// # Errors
     /// The reviews' folder can't be read.
-    pub fn unreadable(&self) -> Result<Vec<Unreadable>> {
+    pub fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
         Ok(self.read_all()?.2)
     }
 
@@ -347,7 +431,7 @@ impl FileStore {
     }
 
     /// The review a reference names, as the folder holds it.
-    fn find(&self, reference: &ReviewRef) -> Result<Held> {
+    fn find(&self, reference: &ReviewRef) -> Result<StoredReview> {
         let (held, _, unreadable) = self.read_all()?;
         if let Some(found) = held.iter().find(|h| {
             h.review.header.reference == *reference || h.review.header.id.0 == reference.0
@@ -356,7 +440,7 @@ impl FileStore {
         }
         // `CR-8` when CR-8.1 and CR-8.2 share the number
         let prefix = format!("{}.", reference.0);
-        let clashing: Vec<&Held> = held
+        let clashing: Vec<&StoredReview> = held
             .iter()
             .filter(|h| h.review.header.reference.0.starts_with(&prefix))
             .collect();
@@ -381,12 +465,12 @@ impl FileStore {
         )))
     }
 
-    fn by_id(&self, id: &ReviewId) -> Result<Held> {
+    fn by_id(&self, id: &ReviewId) -> Result<StoredReview> {
         self.find(&ReviewRef(id.0.clone()))
     }
 
     /// Write a review's header, summary and comments, each whole.
-    fn write_review(held: &Held) -> Result<()> {
+    fn write_review(held: &StoredReview) -> Result<()> {
         let review_path = held.folder.join(REVIEW_FILE);
         let text = review_md::write(&held.review.header, &held.review.summary)?;
         write_text_atomic(&review_path, &text).map_err(io(&review_path))?;
@@ -414,23 +498,24 @@ impl FileStore {
 
     /// Change one review under its lock: read again there, apply `edit`, mark it updated, write it.
     fn change<T>(&self, id: &ReviewId, edit: impl FnOnce(&mut Review) -> Result<T>) -> Result<T> {
+        let now = self.now()?;
         let folder = self.by_id(id)?.folder;
         let _lock = atm_fs::lock::lock(&folder, None)?;
         let mut held = Self::read_review(&folder)?;
         let out = edit(&mut held.review)?;
-        held.review.header.updated = now_iso();
+        held.review.header.updated = now;
         Self::write_review(&held)?;
         Ok(out)
     }
 
     /// The next number, from the counter the clone's worktrees share, never below what this folder already has.
     fn take_number(&self) -> Result<u32> {
-        std::fs::create_dir_all(&self.counter_dir).map_err(io(&self.counter_dir))?;
-        let _lock = atm_fs::lock::lock(&self.counter_dir, None)?;
-        let path = self.counter_dir.join(COUNTER_FILE);
-        let counted = atm_fs::read_json(&path)
-            .and_then(|v| v.get("next_number").and_then(serde_json::Value::as_u64))
-            .and_then(|n| u32::try_from(n).ok())
+        let counter_dir = self.counter_dir()?;
+        std::fs::create_dir_all(counter_dir).map_err(io(counter_dir))?;
+        let _lock = atm_fs::lock::lock(counter_dir, None)?;
+        let path = counter_dir.join(COUNTER_FILE);
+        let counted = atm_fs::read_json::<ReviewCounter>(&path)
+            .and_then(|counter| counter.next_number)
             .unwrap_or(1);
         let here = std::fs::read_dir(&self.reviews_dir)
             .into_iter()
@@ -440,13 +525,55 @@ impl FileStore {
             .max()
             .map_or(1, |n| n + 1);
         let number = counted.max(here);
-        let text = json!({ "next_number": number + 1 }).to_string() + "\n";
+        let next = ReviewCounter {
+            next_number: Some(number + 1),
+        };
+        let text = serde_json::to_string(&next).map_err(|e| Error::failed(e.to_string()))? + "\n";
         write_text_atomic(&path, &text).map_err(io(&path))?;
         Ok(number)
     }
 }
 
 impl ReviewStore for FileStore {
+    // Its folder read once for all of them, and its stamp from the files' times: the store's own ways
+    fn reviews(&self) -> Result<Vec<Review>> {
+        FileStore::reviews(self)
+    }
+
+    fn problems(&self) -> Result<Vec<String>> {
+        FileStore::problems(self)
+    }
+
+    fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+        FileStore::unreadable(self)
+    }
+
+    fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
+        FileStore::first_round(self, header)
+    }
+
+    fn stamp(&self) -> (u64, u128) {
+        FileStore::stamp(self)
+    }
+
+    fn working_copy(&self) -> Option<PathBuf> {
+        // The reviews' folder is `<working copy>/<task folder>/reviews`
+        Some(self.reviews_dir.parent()?.parent()?.to_path_buf())
+    }
+
+    fn file_of(&self, header: &ReviewHeader) -> Option<String> {
+        let task_dir = self
+            .reviews_dir
+            .parent()?
+            .file_name()?
+            .to_string_lossy()
+            .into_owned();
+        Some(format!(
+            "{task_dir}/{REVIEWS_DIR}/{}/{REVIEW_FILE}",
+            folder_name(header.number, &header.id)
+        ))
+    }
+
     fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>> {
         let (held, ..) = self.read_all()?;
         let mut headers: Vec<ReviewHeader> = held
@@ -464,9 +591,9 @@ impl ReviewStore for FileStore {
     }
 
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
+        let now = self.now()?;
         let number = self.take_number()?;
         let id = ReviewId::new();
-        let now = now_iso();
         let folder = self.reviews_dir.join(folder_name(number, &id));
         std::fs::create_dir_all(&folder).map_err(io(&folder))?;
         let _lock = atm_fs::lock::lock(&folder, None)?;
@@ -479,8 +606,8 @@ impl ReviewStore for FileStore {
             tasks: new.tasks,
             author: new.author,
             reviewers: new.reviewers,
-            created: now.clone(),
-            updated: now.clone(),
+            created: now,
+            updated: now,
         };
         let mut review = Review {
             header: header.clone(),
@@ -488,9 +615,9 @@ impl ReviewStore for FileStore {
             chains: Vec::new(),
             rounds: Vec::new(),
         };
-        review.push_round(&new.first, &now);
+        review.push_round(&new.first, now);
         Self::write_round(&folder, &review.rounds[0], &new.first.patch)?;
-        Self::write_review(&Held {
+        Self::write_review(&StoredReview {
             folder,
             review,
             comments: CommentsFile::default(),
@@ -513,7 +640,7 @@ impl ReviewStore for FileStore {
         })
     }
 
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()> {
+    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
         self.change(id, |review| {
             review.header.tasks = tasks;
             Ok(())
@@ -529,8 +656,9 @@ impl ReviewStore for FileStore {
 
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
         let folder = self.by_id(id)?.folder;
+        let stamp = self.now()?;
         self.change(id, |review| {
-            let number = review.push_round(&round, &now_iso());
+            let number = review.push_round(&round, stamp);
             let added = review.rounds.last().expect("just added");
             Self::write_round(&folder, added, &round.patch)?;
             Ok(number)
@@ -560,9 +688,8 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        self.change(id, |review| {
-            Ok(review.push_chain(anchor, body, by, &now_iso()))
-        })
+        let stamp = self.now()?;
+        self.change(id, |review| Ok(review.push_chain(anchor, body, by, stamp)))
     }
 
     fn add_poke(
@@ -572,9 +699,8 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        self.change(id, |review| {
-            Ok(review.push_poke(anchor, body, by, &now_iso()))
-        })
+        let stamp = self.now()?;
+        self.change(id, |review| Ok(review.push_poke(anchor, body, by, stamp)))
     }
 
     fn reply(
@@ -584,7 +710,8 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        self.change(id, |review| review.push_reply(to, body, by, &now_iso()))
+        let stamp = self.now()?;
+        self.change(id, |review| review.push_reply(to, body, by, stamp))
     }
 
     fn edit_comment(&mut self, id: &ReviewId, comment: &CommentId, body: &str) -> Result<()> {
@@ -603,47 +730,47 @@ impl ReviewStore for FileStore {
 
 /// A review found in one of the project's working copies.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Found {
+pub struct ReviewLocation {
     /// Its header.
     pub header: ReviewHeader,
     /// The working copy's branch, none outside git or on a detached HEAD's copy that has none.
-    pub branch: Option<String>,
-    /// The working copy's folder.
-    pub working_copy: PathBuf,
+    pub branch: Option<atm_common::BranchName>,
+    /// The working copy's folder, whose task folder its files are in; none for a review of the project's own review
+    /// store when the project has no folder (one in memory).
+    pub working_copy: Option<PathBuf>,
 }
 
-/// The reviews of every working copy of the project at `root` (its main checkout and its git worktrees, §3.10), each
-/// with its branch; a review in several (a branch merged into another) is listed once, from the first copy (the main).
+/// One of the project's working copies, to list the reviews in: its folder and the branch checked out there (the
+/// project's task store lists them: its main checkout and its git worktrees, §3.10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkingCopyFolder {
+    pub folder: PathBuf,
+    pub branch: Option<atm_common::BranchName>,
+}
+
+/// The reviews of the project's working copies `copies`, the first the project's own, each with its branch; a review in
+/// several (a branch merged into another) is listed once, from the first copy that has it.
 ///
 /// # Errors
-/// The main copy's reviews can't be read.
-pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<Found>> {
-    let mut copies = vec![root.to_path_buf()];
-    if let Some(list) = atm_fs::git::git(&["worktree", "list", "--porcelain"], root) {
-        for line in list.lines() {
-            if let Some(path) = line.strip_prefix("worktree ") {
-                let path = atm_common::pathtext::real(Path::new(path));
-                if !copies.contains(&path) {
-                    copies.push(path);
-                }
-            }
-        }
-    }
-    let mut found: Vec<Found> = Vec::new();
+/// The first copy's reviews can't be read; another's that can't are passed over.
+pub fn list_everywhere(
+    copies: &[WorkingCopyFolder],
+    filter: &ReviewFilter,
+) -> Result<Vec<ReviewLocation>> {
+    let mut found: Vec<ReviewLocation> = Vec::new();
     for (i, copy) in copies.iter().enumerate() {
-        let task_dir = copy.join(atm_common::TASK_DIR);
+        let task_dir = copy.folder.join(atm_common::TASK_DIR);
         let headers = match FileStore::open(&task_dir).and_then(|s| s.list_reviews(filter)) {
             Ok(headers) => headers,
             Err(e) if i == 0 => return Err(e),
             Err(_) => continue,
         };
-        let branch = atm_fs::git::checked_out_branch(copy);
         for header in headers {
             if !found.iter().any(|f| f.header.id == header.id) {
-                found.push(Found {
+                found.push(ReviewLocation {
                     header,
-                    branch: branch.clone(),
-                    working_copy: copy.clone(),
+                    branch: copy.branch.clone(),
+                    working_copy: Some(copy.folder.clone()),
                 });
             }
         }
@@ -653,3 +780,6 @@ pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<Found>>
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod integration_tests;

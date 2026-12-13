@@ -39,7 +39,7 @@
   style:width="{size}px"
   style:height="{size}px"
   style:--monogram-color={color}
-  style:font-size="{Math.round(size * 0.45)}px"
+  style:font-size="{Math.round(size * 0.55)}px"
   data-initials={src ? null : monogram(project.name)}
   aria-hidden="true"
 >

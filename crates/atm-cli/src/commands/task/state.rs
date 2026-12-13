@@ -1,18 +1,15 @@
-//! `atm task state <id> <state>`: a task to another state (the Python atm's `task_state` and `run_status`). The state
+//! `atm task state <id> <state>`: a task to another state. The state
 //! names the target; the command that gets there is the one for the kind the task is in (back to to do differs by it).
 
-use std::path::Path;
-
-use atm_common::{Error, Result};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
-use atm_lib::changes::{StatusChange, change_task_status, todo_command};
-use atm_lib::state::{Command, Options};
+use atm_common::task::{Answer, Question};
+use atm_common::{Claim, CommitSha, Error, Result, StatusId, Task, TaskId};
+use atm_lib::changes::{StatusChange, TaskDecision, decide_task, todo_command};
+use atm_lib::state::{BlockCause, Command, SkipResolution, StatusCommand, blocked_on, given_note};
 use clap::Args;
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::render_task;
-use crate::commands::{Context, print_json};
+use crate::commands::{Context, WorkingFolder, print_json};
 
 /// `atm task state`'s arguments and options.
 #[derive(Debug, Args)]
@@ -66,7 +63,7 @@ fn takes(command: Command) -> &'static [&'static str] {
     }
 }
 
-/// The options given, by name, in the order the Python atm names them in its messages.
+/// The options given, by name, in the order atm's messages name them.
 fn given(args: &StateArgs) -> [(&'static str, bool); 8] {
     let text = |o: &Option<String>| o.as_deref().is_some_and(|v| !v.is_empty());
     [
@@ -81,42 +78,73 @@ fn given(args: &StateArgs) -> [(&'static str, bool); 8] {
     ]
 }
 
-/// The command's options, only those it takes (as Python passes them to atm-lib).
-fn options(command: Command, args: &StateArgs) -> Options {
-    let has = |name: &str| takes(command).contains(&name);
-    let pick = |name: &str, value: &Option<String>| {
-        if has(name) {
-            value.clone().filter(|v| !v.is_empty())
-        } else {
-            None
+/// `command` with the options it takes ([`takes`]; an empty one is none), each checked: a note or a reason fits in a
+/// note, a block says who decides and what it waits for, a skip's resolution is one there is. `duplicate_of` is the
+/// task a duplicate duplicates, found already.
+///
+/// # Errors
+/// An option that doesn't fit (exit code 2), before the task is looked at.
+fn status_command(
+    command: Command,
+    args: &StateArgs,
+    duplicate_of: Option<TaskId>,
+) -> Result<StatusCommand> {
+    let note = || given_note(args.note.as_deref());
+    let reason = || given_note(args.reason.as_deref());
+    Ok(match command {
+        Command::Start => StatusCommand::Start,
+        Command::Review => StatusCommand::Review { note: note()? },
+        Command::Done => StatusCommand::Done {
+            note: note()?,
+            commit: args
+                .commit
+                .as_deref()
+                .filter(|c| !c.is_empty())
+                .map(CommitSha::parse)
+                .transpose()?,
+        },
+        Command::Fail => StatusCommand::Fail { reason: reason()? },
+        Command::Release => StatusCommand::Release { handoff: note()? },
+        Command::Approve | Command::RequestChanges | Command::Reject => {
+            StatusCommand::decision(command, note()?, reason()?)?
         }
-    };
-    Options {
-        status: args.status.clone(),
-        note: pick("note", &args.note),
-        reason: pick("reason", &args.reason),
-        commit: pick("commit", &args.commit),
-        waiting_on: pick("on", &args.on),
-        questions: if has("question") {
-            args.question.clone()
-        } else {
-            Vec::new()
+        Command::Drop => StatusCommand::Drop { handoff: None },
+        Command::Block => {
+            let on = blocked_on(args.on.as_deref().filter(|o| !o.is_empty()))?;
+            let questions = args
+                .question
+                .iter()
+                .map(|q| Question::try_from(q.as_str()))
+                .collect::<Result<Vec<_>>>()?;
+            StatusCommand::Block {
+                on,
+                cause: BlockCause::new(questions, reason()?)?,
+            }
+        }
+        Command::Unblock => StatusCommand::Unblock {
+            answers: args
+                .answer
+                .iter()
+                .map(|a| Answer::try_from(a.as_str()))
+                .collect::<Result<Vec<_>>>()?,
+            handoff: None,
         },
-        answers: if has("answer") {
-            args.answer.clone()
-        } else {
-            Vec::new()
+        Command::Reopen => StatusCommand::Reopen { reason: reason()? },
+        Command::Skip => StatusCommand::Skip {
+            resolution: SkipResolution::parse(args.resolution.as_deref(), duplicate_of)?,
+            reason: reason()?,
         },
-        resolution: pick("resolution", &args.resolution),
-        duplicate_of: pick("duplicate_of", &args.duplicate_of),
-    }
+    })
 }
 
-/// Run `atm task state` in `cwd`.
+#[cfg(test)]
+mod tests;
+
+/// Run `atm task state` in `folder`.
 ///
 /// # Errors
 /// An unknown state, options the command doesn't take or misses, and what atm-lib refuses.
-pub fn run(args: &StateArgs, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let state = args.next_state.as_str();
     let mut command = match state {
         "in_progress" => Command::Start,
@@ -131,14 +159,13 @@ pub fn run(args: &StateArgs, ctx: Context, cwd: &Path) -> Result<()> {
             )));
         }
     };
-    let actor = agent_identity(args.agent.as_deref(), cwd);
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
+    let project = folder.project_as(args.agent.as_deref())?;
     // A key, an earlier prefix, an alias or a UUID in a keys-format project (ADR-007 §5)
     let stored = project.resolve_task(&args.task_id)?;
-    let task_id = stored.as_str();
+    let task_id = &stored;
     if state == "todo" {
         // Back to to do is a different command for each kind the task is in (a failure says why: --reason)
-        command = todo_command(&project, task_id, args.reason.is_some())?;
+        command = todo_command(project, task_id, args.reason.is_some())?;
     }
     let extra: Vec<String> = given(args)
         .into_iter()
@@ -167,79 +194,133 @@ pub fn run(args: &StateArgs, ctx: Context, cwd: &Path) -> Result<()> {
             command.name()
         )));
     }
-    let mut opts = options(command, args);
-    if let Some(duplicate) = &opts.duplicate_of {
-        opts.duplicate_of = Some(project.resolve_task(duplicate)?);
-    }
-    if ctx.dry(&format!("{} {task_id}", command.name())) {
+    let duplicate_of = match args.duplicate_of.as_deref().filter(|d| !d.is_empty()) {
+        Some(duplicate) => Some(project.resolve_task(duplicate)?),
+        None => None,
+    };
+    let change = status_command(command, args, duplicate_of)?;
+    if ctx.dry(&project.labeled(&format!("{} {task_id}", command.name()))) {
         return Ok(());
     }
     // A task finished whose change an approved live review covers as it is now needs no other review
     // (docs/code-review-design.md §3.5): it is approved, naming the review, first. Never in the way of done itself
     if command == Command::Done
-        && let Ok(Some(header)) = atm_lib::reviews::apply_live_approval(&mut project, task_id)
+        && let Ok(Some(header)) = atm_lib::reviews::apply_live_approval(project, task_id)
         && !ctx.json
     {
-        println!(
+        say!(
+            project,
             "{task_id}: approved in the live review {}",
             header.reference
         );
     }
-    let result = change_task_status(&mut project, command, task_id, &opts)?;
-    report(command, &result, ctx, cwd);
+    let decision = decide_task(project, &change, task_id, args.status.as_deref())?;
+    report_decision(command, &decision, &args.task_id, ctx, folder);
     Ok(())
 }
 
-/// On stderr, the claims a command found expired (their tasks went back to to do).
-fn report_expired(expired: &[Value]) {
+/// A decision as [`report`] reports a status change; one made in the code review waiting on the task (ATM-967) as the
+/// review it was made in, which moved its tasks: `--json` prints the review's header under `review`.
+pub fn report_decision(
+    command: Command,
+    decision: &TaskDecision,
+    task: &str,
+    ctx: Context,
+    folder: &mut WorkingFolder,
+) {
+    match decision {
+        TaskDecision::OnTask(result) => report(command, result, ctx, folder),
+        TaskDecision::InReview(header) => {
+            if ctx.json {
+                print_json(&serde_json::json!({ "review": header }));
+                return;
+            }
+            folder.say(&format!(
+                "{task}: decided in {}, now {}",
+                header.reference,
+                header.status.name().replace('_', " ")
+            ));
+        }
+    }
+}
+
+/// On stderr, the claims a command found expired in `project` (their tasks went back to to do).
+pub(crate) fn report_expired(project: &atm_lib::Project, expired: &[atm_common::Claim]) {
     for claim in expired {
-        eprintln!(
+        esay!(
+            project,
             "atm: lease of {} by {} expired; it is available again",
-            atm_common::py::py_str_opt(claim.get("task")),
-            atm_common::py::py_str_opt(claim.get("agent"))
+            claim
+                .task()
+                .map_or_else(|| "None".to_string(), ToString::to_string),
+            claim
+                .agent()
+                .map_or_else(|| "None".to_string(), ToString::to_string)
         );
     }
 }
 
-/// Print what a status change did, as the Python atm's `run_status` prints it.
-pub fn report(command: Command, result: &StatusChange, ctx: Context, cwd: &Path) {
-    let say = |line: &str| crate::commands::say(cwd, line);
-    report_expired(&result.expired);
+/// A status change as `--json` prints it: the task, then its claim and what the change found (the tasks a finished
+/// one freed, a suggestion to archive, what to do about a task reopened in a closed sprint).
+#[derive(Serialize)]
+struct StatusChangeOutput<'a> {
+    #[serde(flatten)]
+    task: &'a Task,
+    claim: Option<&'a Claim>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unblocked: Option<&'a [TaskId]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suggest: Option<ArchiveSuggestion<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<&'a str>,
+}
+
+/// The suggestion to archive a status change makes, at most once a day per clone.
+#[derive(Serialize)]
+struct ArchiveSuggestion<'a> {
+    archive: &'a atm_common::archive::ArchiveHint,
+}
+
+/// Print what a status change did.
+pub fn report(command: Command, result: &StatusChange, ctx: Context, folder: &mut WorkingFolder) {
+    if let Ok(project) = folder.project() {
+        report_expired(project, &result.expired);
+    }
     if ctx.json {
-        let mut out = result.task.clone();
-        out.insert("claim".into(), result.claim.clone());
-        if command == Command::Done {
-            out.insert("unblocked".into(), json!(result.unblocked));
-        }
-        if let Some(hint) = &result.hint {
-            out.insert("suggest".into(), json!({"archive": hint}));
-        }
-        if let Some(stranded) = &result.stranded {
-            out.insert("hint".into(), json!(stranded));
-        }
-        print_json(&Value::Object(out));
+        print_json(&StatusChangeOutput {
+            task: &result.task,
+            claim: result.claim.as_ref(),
+            unblocked: (command == Command::Done).then_some(result.unblocked.as_slice()),
+            suggest: result
+                .hint
+                .as_ref()
+                .map(|archive| ArchiveSuggestion { archive }),
+            hint: result.stranded.as_deref(),
+        });
         return;
     }
-    let text = |v: Option<&Value>| atm_common::py::py_str_opt(v);
-    say(&format!(
+    folder.say(&format!(
         "{}: {} -> {}",
-        text(result.task.get("id")),
-        atm_common::py::py_str(&result.previous),
-        text(result.task.get("status"))
+        result.task.id().map_or("None", TaskId::as_str),
+        result.previous.as_ref().map_or("None", StatusId::as_str),
+        result.task.status().map_or("None", StatusId::as_str)
     ));
     if let Some(stranded) = &result.stranded {
-        say(&format!("  {stranded}"));
+        folder.say(&format!("  {stranded}"));
     }
     if command == Command::Start
         && let Some(view) = &result.view
     {
-        let labels = crate::commands::Labeler::open(cwd);
-        crate::output::emit(&labels.text(&render_task(view, &labels.palette())));
+        let palette = folder.palette();
+        folder.say(&render_task(view, &palette));
     }
     if !result.unblocked.is_empty() {
-        say(&format!("Now ready: {}", result.unblocked.join(", ")));
+        folder.say(&format!(
+            "Now ready: {}",
+            crate::commands::joined(&result.unblocked, ", ")
+        ));
     }
     if let Some(hint) = &result.hint {
-        println!("{}", text(hint.get("text")));
+        say!(folder, "{}", hint.text);
     }
 }

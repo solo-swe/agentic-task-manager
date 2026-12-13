@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use atm_common::{Kind, Vocabulary};
-use serde_json::{Value, json};
+use atm_common::{Kind, SprintId, SprintState, TaskId, Vocabulary};
+use serde::Serialize;
 
 use super::Item;
 
@@ -19,7 +19,7 @@ pub const MIN_HISTORY: usize = 3;
 const MINUTE: f64 = 60_000.0;
 
 /// Minutes per task: the middle of the recent ones, and the quartiles around it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Pace {
     pub likely: f64,
     pub low: f64,
@@ -27,10 +27,27 @@ pub struct Pace {
     pub based_on: usize,
 }
 
-/// A sprint's tasks (or the backlog's: `sprint` none), counted, and when they may be done.
-#[derive(Debug, Clone, PartialEq)]
+/// A likely value and the range around it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Spread<T> {
+    pub likely: T,
+    pub low: T,
+    pub high: T,
+}
+
+impl<T: Copy> Spread<T> {
+    /// `[likely, low, high]`.
+    #[must_use]
+    pub fn of([likely, low, high]: [T; 3]) -> Self {
+        Self { likely, low, high }
+    }
+}
+
+/// A sprint's tasks (or the backlog's: `sprint` none), counted, and when they may be done. Served with
+/// `completed_at` and `estimate` (`{minutes, finish_at}`, each a [`Spread`]) only when it has them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SprintRow {
-    pub sprint: Option<String>,
+    pub sprint: Option<SprintId>,
     /// All but the skipped ones.
     pub total: usize,
     pub done: usize,
@@ -40,24 +57,58 @@ pub struct SprintRow {
     pub blocked: usize,
     /// In review and waiting for the reviewer, not back with the agent.
     pub in_review: usize,
-    /// `done` (every task finished), `in_progress` (something moved) or `not_started`.
-    pub state: &'static str,
+    pub state: RowProgress,
     /// The last completion, once every task is finished.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub completed_at: Option<i64>,
     /// Working minutes until it is done, and the time then, from now: (likely, low, high) each.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "estimate_fields"
+    )]
     pub estimate: Option<([f64; 3], [i64; 3])>,
 }
 
-/// The pace and the rows.
-#[derive(Debug, Clone, PartialEq)]
+/// How far a row's tasks have come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RowProgress {
+    /// Every task finished.
+    Done,
+    /// Something moved.
+    InProgress,
+    NotStarted,
+}
+
+#[allow(clippy::ref_option)] // reason: serde's serialize_with passes a reference to the field
+fn estimate_fields<S: serde::Serializer>(
+    estimate: &Option<([f64; 3], [i64; 3])>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct Estimate {
+        minutes: Spread<f64>,
+        finish_at: Spread<i64>,
+    }
+    estimate
+        .map(|(minutes, at)| Estimate {
+            minutes: Spread::of(minutes),
+            finish_at: Spread::of(at),
+        })
+        .serialize(serializer)
+}
+
+/// The pace and the rows, served as `{pace, sprints}`, the backlog's `sprint` null.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Forecast {
     pub pace: Option<Pace>,
+    #[serde(rename = "sprints")]
     pub rows: Vec<SprintRow>,
 }
 
 /// Each done task's minutes of work (atm's, every attempt and round), oldest first, as (task, completed at, minutes):
 /// for one without work, the gap since the completion before it, capped; the first such has nothing to measure from.
-pub(super) fn durations(history: &[&Item]) -> Vec<(String, i64, f64)> {
+pub(super) fn durations(history: &[&Item]) -> Vec<(TaskId, i64, f64)> {
     let mut finished: Vec<(&Item, i64)> = history
         .iter()
         .filter(|i| i.kind == Some(Kind::Done))
@@ -107,30 +158,22 @@ pub fn pace(minutes: &[f64]) -> Option<Pace> {
 }
 
 /// Where the loop takes a row's work: the active sprint first, the planned ones, the backlog; a closed one none.
-fn loop_rank(row: &SprintRow, state_of: &HashMap<String, String>) -> Option<u8> {
+fn loop_rank(row: &SprintRow, state_of: &HashMap<SprintId, SprintState>) -> Option<u8> {
     match row.sprint.as_ref() {
         None => Some(2),
-        Some(id) => match state_of.get(id).map(String::as_str) {
-            Some("active") => Some(0),
-            Some("closed") => None,
+        Some(id) => match state_of.get(id) {
+            Some(SprintState::Active) => Some(0),
+            Some(SprintState::Closed) => None,
             _ => Some(1),
         },
     }
 }
 
-fn sprint_states(vocab: &Vocabulary) -> Vec<(String, String)> {
+fn sprint_states(vocab: &Vocabulary) -> Vec<(SprintId, SprintState)> {
     vocab
         .sprints
         .iter()
-        .filter_map(|s| {
-            let id = s.get("id").and_then(Value::as_str)?.to_string();
-            let state = s
-                .get("state")
-                .and_then(Value::as_str)
-                .unwrap_or("planned")
-                .to_string();
-            Some((id, state))
-        })
+        .map(|s| (s.id().clone(), s.state()))
         .collect()
 }
 
@@ -144,35 +187,35 @@ pub(crate) fn forecast(
     vocab: &Vocabulary,
     now: i64,
 ) -> Forecast {
-    let together: std::collections::HashSet<&str> = history
+    let together: std::collections::HashSet<&TaskId> = history
         .iter()
         .filter(|i| i.with_user)
-        .map(|i| i.id.as_str())
+        .map(|i| &i.id)
         .collect();
     let minutes: Vec<f64> = durations(history)
         .into_iter()
-        .filter(|(id, _, _)| !together.contains(id.as_str()))
+        .filter(|(id, _, _)| !together.contains(id))
         .map(|(_, _, m)| m)
         .collect();
     let pace = pace(&minutes);
     let states = sprint_states(vocab);
-    let state_of: HashMap<String, String> = states.iter().cloned().collect();
-    let mut groups: HashMap<Option<String>, Vec<&Item>> = HashMap::new();
+    let state_of: HashMap<SprintId, SprintState> = states.iter().cloned().collect();
+    let mut groups: HashMap<Option<SprintId>, Vec<&Item>> = HashMap::new();
     for item in tasks {
         let key = item.sprint.clone().filter(|s| state_of.contains_key(s));
         groups.entry(key).or_default().push(item);
     }
-    let of_state = |wanted: &str| {
+    let of_state = |wanted: SprintState| {
         states
             .iter()
-            .filter(move |(_, state)| state == wanted)
+            .filter(move |(_, state)| *state == wanted)
             .map(|(id, _)| Some(id.clone()))
             .collect::<Vec<_>>()
     };
-    let keys: Vec<Option<String>> = [
-        of_state("closed"),
-        of_state("active"),
-        of_state("planned"),
+    let keys: Vec<Option<SprintId>> = [
+        of_state(SprintState::Closed),
+        of_state(SprintState::Active),
+        of_state(SprintState::Planned),
         vec![None],
     ]
     .concat()
@@ -185,15 +228,17 @@ pub(crate) fn forecast(
         .collect();
     if let Some(pace) = pace {
         let mut order: Vec<usize> = (0..rows.len())
-            .filter(|&n| rows[n].state != "done" && loop_rank(&rows[n], &state_of).is_some())
+            // One with nothing left adds nothing and gets no estimate
+            .filter(|&n| {
+                rows[n].state != RowProgress::Done
+                    && rows[n].remaining > 0
+                    && loop_rank(&rows[n], &state_of).is_some()
+            })
             .collect();
         order.sort_by_key(|&n| loop_rank(&rows[n], &state_of));
         let mut cumulative = 0usize;
         for n in order {
             cumulative += rows[n].remaining;
-            if rows[n].remaining == 0 {
-                continue;
-            }
             #[allow(clippy::cast_precision_loss)] // reason: a count of tasks
             let left = cumulative as f64;
             let minutes = [left * pace.likely, left * pace.low, left * pace.high];
@@ -206,7 +251,7 @@ pub(crate) fn forecast(
     Forecast { pace, rows }
 }
 
-fn row(sprint: Option<String>, own: &[&Item]) -> SprintRow {
+fn row(sprint: Option<SprintId>, own: &[&Item]) -> SprintRow {
     let count = |f: &dyn Fn(&Item) -> bool| own.iter().filter(|i| f(i)).count();
     let done = count(&|i| i.kind == Some(Kind::Done));
     let skipped = count(&|i| i.kind == Some(Kind::Skipped));
@@ -226,11 +271,11 @@ fn row(sprint: Option<String>, own: &[&Item]) -> SprintRow {
         blocked: count(&|i| i.kind == Some(Kind::Blocked)),
         in_review: count(&|i| i.kind == Some(Kind::Review) && !i.agent_work),
         state: if finished {
-            "done"
+            RowProgress::Done
         } else if started {
-            "in_progress"
+            RowProgress::InProgress
         } else {
-            "not_started"
+            RowProgress::NotStarted
         },
         completed_at: finished
             .then(|| {
@@ -250,7 +295,7 @@ impl Forecast {
     #[must_use]
     pub fn with_estimates_of(mut self, whole: &Forecast) -> Forecast {
         for row in &mut self.rows {
-            row.estimate = if row.state == "done" {
+            row.estimate = if row.state == RowProgress::Done {
                 None
             } else {
                 whole
@@ -267,42 +312,12 @@ impl Forecast {
     /// The row the loop works on first: the first unfinished one in its order.
     #[must_use]
     pub fn next_in_loop(&self, vocab: &Vocabulary) -> Option<&SprintRow> {
-        let state_of: HashMap<String, String> = sprint_states(vocab).into_iter().collect();
+        let state_of: HashMap<SprintId, SprintState> = sprint_states(vocab).into_iter().collect();
         self.rows
             .iter()
-            .filter(|r| r.state != "done")
+            .filter(|r| r.state != RowProgress::Done)
             .filter_map(|r| loop_rank(r, &state_of).map(|rank| (rank, r)))
             .min_by_key(|(rank, _)| *rank)
             .map(|(_, r)| r)
-    }
-
-    /// As the stats route gives it: `{pace, sprints: [{sprint, total, done, skipped, remaining, blocked, in_review,
-    /// state, completed_at?, estimate?: {minutes, finish_at}}]}`, the backlog's `sprint` null.
-    #[must_use]
-    pub fn to_json(&self) -> Value {
-        let rows: Vec<Value> = self
-            .rows
-            .iter()
-            .map(|r| {
-                let mut row = json!({
-                    "sprint": r.sprint, "total": r.total, "done": r.done, "skipped": r.skipped,
-                    "remaining": r.remaining, "blocked": r.blocked, "in_review": r.in_review, "state": r.state,
-                });
-                if let Some(at) = r.completed_at {
-                    row["completed_at"] = json!(at);
-                }
-                if let Some(([likely, low, high], [at_likely, at_low, at_high])) = r.estimate {
-                    row["estimate"] = json!({
-                        "minutes": {"likely": likely, "low": low, "high": high},
-                        "finish_at": {"likely": at_likely, "low": at_low, "high": at_high},
-                    });
-                }
-                row
-            })
-            .collect();
-        json!({
-            "pace": self.pace.map(|p| json!({"likely": p.likely, "low": p.low, "high": p.high, "based_on": p.based_on})),
-            "sprints": rows,
-        })
     }
 }

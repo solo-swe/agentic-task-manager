@@ -1,9 +1,12 @@
 //! The dashboard's pages (T-429; `dashboard/src/lib/address.ts` `PAGE_PATH`): the same page at each, which shows the
 //! one its path names. Nothing else is served under them: a project's ID or tab is only text the page reads.
 
+/// The Settings page's sections, each at `settings/<section>` (`address.ts` `SETTINGS_SECTIONS`)
+const SETTINGS_SECTIONS: [&str; 6] = ["look", "documents", "tabs", "features", "general", "about"];
+
 /// A page's path without its leading `/` and an optional trailing `/`: the root, `board`, `list` (every project's
 /// tasks as a list, ATM-751), `progress`, `agents`, `timeline` (ATM-818), `reviews` (every project's, ATM-575), `new` (the app's new tab,
-/// ATM-751), `projects`, `projects/<id>`, `projects/<id>/<tab>` (a tab in lowercase letters: `inbox` and `documents`
+/// ATM-751), `workspaces` (ATM-844), `settings`, `settings/<section>` and `help` (ATM-964), `projects`, `projects/<id>`, `projects/<id>/<tab>` (a tab in lowercase letters: `inbox` and `documents`
 /// too) or a review's page, `projects/<id>/reviews/<CR>` (its reference: letters, digits, `-` and `.`, as `CR-8.2`),
 /// on its Overview, or `…/<CR>/diffs` or `…/<CR>/comments`, its other sub-tabs (ATM-697), or a task's page,
 /// `projects/<id>/tasks/<key>` (its key or ID, the same characters; ATM-805), or a document's page,
@@ -20,9 +23,15 @@ fn is_form(rest: &str) -> bool {
             | "reviews"
             | "new"
             | "workspaces"
+            | "settings"
+            | "help"
             | "projects"
     ) {
         return true;
+    }
+    // A section of the Settings page (ATM-964)
+    if let Some(section) = rest.strip_prefix("settings/") {
+        return SETTINGS_SECTIONS.contains(&section);
     }
     let Some(after) = rest.strip_prefix("projects/") else {
         return false;
@@ -122,9 +131,22 @@ mod tests {
             "/workspaces",
             "/workspaces/",
             "/w/work/workspaces",
+            // Settings and Help (ATM-964)
+            "/settings",
+            "/settings/",
+            "/w/work/settings",
+            "/settings/look",
+            "/settings/about/",
+            "/w/work/settings/features",
+            "/help",
+            "/w/work/help/",
         ] {
             assert!(is_page(page), "{page}");
         }
+    }
+
+    #[test]
+    fn a_path_under_a_page_or_beside_one_is_not_a_page() {
         for other in [
             "/projects/abcd1234/tasks.json",
             "/projects/abcd1234/list/x",
@@ -156,6 +178,16 @@ mod tests {
             "/timeline/x",
             "/workspaces/work",
             "/workspace",
+            "/settings/colors",
+            // Task cards, Header and Notifications, sections before they were parts of others (ATM-964)
+            "/settings/cards",
+            "/settings/header",
+            "/settings/notifications",
+            "/settings/About",
+            "/settings/about/x",
+            "/settings//",
+            "/help/topics",
+            "/helps",
             "/projects/abcd1234/tasks/ATM-7/notes",
             "/projects/abcd1234/tasks/ATM 7",
             "/projects//tasks/ATM-7",

@@ -9,9 +9,7 @@
   import { REVIEW_STATE_LABELS } from '../review';
   import { priorityOf } from '../vocab';
   import BranchChip from '../ui/BranchChip.svelte';
-  import ComponentChips from '../ui/ComponentChips.svelte';
-  import LabelChips from '../ui/LabelChips.svelte';
-  import PriorityBadge from '../ui/PriorityBadge.svelte';
+  import CardChips from '../ui/CardChips.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
   import StageChip from '../ui/StageChip.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
@@ -22,7 +20,7 @@
   // Its sprint and color, type, kind, claim, wait and review: the same as the Task List card's (ATM-683); a link on
   // the card for its code review opens the review, not the task
   const state = $derived(taskCardState(task, dashboard));
-  const { sprint, sprintColor: pc, typeStyle: ts, stranded, kind, claim, wait, codeReview } = $derived(state);
+  const { sprint, sprintColor: pc, stranded, kind, claim, wait, codeReview } = $derived(state);
   // The tasks it waits for, by their keys (ADR-007)
   const waitingOn = $derived(
     card.readiness && !card.readiness.ready
@@ -51,8 +49,8 @@
         >{#if stranded}<SprintMarker state="closed" />{/if}{sprint ?? 'Backlog'}</span
       >
     {/if}
-    <span class="badge" style="background:{ts.bg};color:{ts.color}">{task.type}</span>
-    <PriorityBadge {task} />
+    <!-- What describes it, as the user chose (ATM-905); then where it stands, when that applies -->
+    <CardChips {task} compact />
     <StageChip {task} />
     {#if kind === 'review' && task.review_state && task.review_state !== 'waiting'}
       <span class="badge review-state-chip" data-review-state={task.review_state}
@@ -60,9 +58,7 @@
       >
     {/if}
     {#if task.with === 'user'}<span class="badge with-user-chip" title="Done together with you">with you</span>{/if}
-    <ComponentChips {task} />
     <BranchChip {task} />
-    <LabelChips {task} compact />
     {#if card.nextUp}<span class="kanban-next-up">Next up</span>{/if}
   </div>
   <!-- A real link to its details (ATM-698): Copy Link, ⌘-click and a middle click work as on any link; a plain

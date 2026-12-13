@@ -1,15 +1,13 @@
-//! The rules of components (the Python atm's `common/components.py`; docs/sprints-and-releases-design.md §2, SR-2.7):
+//! The rules of components (docs/sprints-and-releases-design.md §2, SR-2.7):
 //! the parts of a project (`meta.components`, each with globs over its files), the components a task's files suggest,
 //! and the IDs a task may name. Listing, defining and changing them is atm-lib's.
 
-use serde_json::{Map, Value};
-
 use crate::error::{Error, Result};
-use crate::ids::valid_short_id;
-use crate::py::{py_repr, py_str};
+use crate::ids::{ComponentId, ProjectPath};
+use crate::quote::quoted;
 use crate::vocabulary::Vocabulary;
 
-/// One piece of a glob, as Python's `fnmatch` reads it.
+/// One piece of a glob.
 #[derive(Debug)]
 enum Piece {
     /// `*`: any run of characters, `/` included.
@@ -25,7 +23,7 @@ enum Piece {
     Literal(char),
 }
 
-/// The pieces of a glob. A `[` without its `]` is a plain `[`, as in Python.
+/// The pieces of a glob. A `[` without its `]` is a plain `[`.
 fn pieces(glob: &str) -> Vec<Piece> {
     let chars: Vec<char> = glob.chars().collect();
     let mut out = Vec::new();
@@ -65,7 +63,7 @@ fn pieces(glob: &str) -> Vec<Piece> {
                 let mut k = 0;
                 while k < set.len() {
                     if k + 2 < set.len() && set[k + 1] == '-' {
-                        // A range; one backwards matches nothing (Python 3.9+)
+                        // A range; one backwards matches nothing
                         if set[k] <= set[k + 2] {
                             items.push((set[k], set[k + 2]));
                         }
@@ -93,9 +91,10 @@ fn matches_one(piece: &Piece, c: char) -> bool {
     }
 }
 
-/// Python's `fnmatch.fnmatchcase`: the whole of `text` matches `glob`, case-sensitively. `*` matches across folders.
+/// Whether the whole of `text` matches `glob`, case-sensitively, as a component's globs are read: `*` and `**` both
+/// match across folders (`dashboard/**` is everything under dashboard/).
 #[must_use]
-pub fn fnmatchcase(text: &str, glob: &str) -> bool {
+pub fn glob_matches(text: &str, glob: &str) -> bool {
     let pieces = pieces(glob);
     let text: Vec<char> = text.chars().collect();
     let (mut p, mut t) = (0, 0);
@@ -124,94 +123,68 @@ pub fn fnmatchcase(text: &str, glob: &str) -> bool {
     pieces[p..].iter().all(|piece| matches!(piece, Piece::Star))
 }
 
-/// Whether `path` (a task's file, relative to the project) is in the component: one of its globs matches. `*` and
-/// `**` both match across folders (`dashboard/**` is everything under dashboard/).
-#[must_use]
-pub fn matches(component: &Map<String, Value>, path: &str) -> bool {
-    component
-        .get("paths")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .any(|glob| fnmatchcase(path, glob))
-}
-
-fn component_id(component: &Map<String, Value>) -> &str {
-    component
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-}
-
 /// The components the files are in, in the project's order.
 #[must_use]
-pub fn suggest_components(vocab: &Vocabulary, files: &[Value]) -> Vec<String> {
+pub fn suggest_components<'a>(
+    vocab: &Vocabulary,
+    files: impl IntoIterator<Item = &'a ProjectPath>,
+) -> Vec<ComponentId> {
+    let files: Vec<&ProjectPath> = files.into_iter().collect();
     vocab
         .components
         .iter()
-        .filter(|c| {
-            files
-                .iter()
-                .filter_map(Value::as_str)
-                .any(|f| matches(c, f))
-        })
-        .map(|c| component_id(c).to_string())
+        .filter(|c| files.iter().any(|f| c.holds(f)))
+        .map(|c| c.id().clone())
         .collect()
 }
 
-/// The component IDs a task may have: in a project with components, only theirs; otherwise any ID of letters, digits,
-/// `.`, `-` and `_` (agents put them in shell commands).
+/// Whether a task may have the components `ids`: in a project with components, only theirs; otherwise any component
+/// ID (letters, digits, `.`, `-` and `_`: agents put them in shell commands, [`ComponentId`] says).
 ///
 /// # Errors
-/// The first bad one (exit code 2), with the components there are.
-pub fn component_ids(vocab: &Vocabulary, values: &[Value]) -> Result<Vec<Value>> {
-    let known: Vec<&str> = vocab.components.iter().map(component_id).collect();
-    for value in values {
-        if !value.as_str().is_some_and(valid_short_id) {
-            return Err(Error::Invalid(format!(
-                "component {}: use letters, digits, '.', '-' and '_' (at most 64)",
-                py_repr(value)
-            )));
-        }
-        if !known.is_empty() && !known.contains(&py_str(value).as_str()) {
-            return Err(Error::Invalid(format!(
-                "no component {}; the components: {}",
-                py_repr(value),
-                known.join(", ")
-            )));
-        }
+/// The first the project doesn't have (exit code 2), with the components there are.
+pub fn check_components(vocab: &Vocabulary, ids: &[ComponentId]) -> Result<()> {
+    let known: Vec<&str> = vocab.components.iter().map(|c| c.id().as_str()).collect();
+    match ids
+        .iter()
+        .find(|id| !known.is_empty() && !known.contains(&id.as_str()))
+    {
+        Some(id) => Err(Error::Invalid(format!(
+            "no component {}; the components: {}",
+            quoted(id.as_str()),
+            known.join(", ")
+        ))),
+        None => Ok(()),
     }
-    Ok(values.to_vec())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
-    fn globs_match_as_fnmatchcase_does() {
-        assert!(fnmatchcase("dashboard/src/a.ts", "dashboard/**"));
-        assert!(fnmatchcase("dashboard/src/a.ts", "dashboard/*"));
-        assert!(fnmatchcase("a/b/c.rs", "*.rs"));
-        assert!(!fnmatchcase("a/b/c.rs", "*.ts"));
-        assert!(fnmatchcase("x1", "x?"));
-        assert!(!fnmatchcase("x", "x?"));
-        assert!(fnmatchcase("b", "[abc]"));
-        assert!(!fnmatchcase("d", "[abc]"));
-        assert!(fnmatchcase("d", "[!abc]"));
-        assert!(fnmatchcase("m", "[a-z]"));
-        assert!(!fnmatchcase("m", "[z-a]"));
-        assert!(fnmatchcase("]", "[]]"));
-        assert!(fnmatchcase("[x", "[x"));
-        assert!(!fnmatchcase("A", "a"));
-        assert!(fnmatchcase("", "*"));
-        assert!(fnmatchcase("abcabd", "*abd"));
+    fn a_glob_matches_the_whole_path_case_sensitively_its_star_across_folders() {
+        assert!(glob_matches("dashboard/src/a.ts", "dashboard/**"));
+        assert!(glob_matches("dashboard/src/a.ts", "dashboard/*"));
+        assert!(glob_matches("a/b/c.rs", "*.rs"));
+        assert!(!glob_matches("a/b/c.rs", "*.ts"));
+        assert!(glob_matches("x1", "x?"));
+        assert!(!glob_matches("x", "x?"));
+        assert!(glob_matches("b", "[abc]"));
+        assert!(!glob_matches("d", "[abc]"));
+        assert!(glob_matches("d", "[!abc]"));
+        assert!(glob_matches("m", "[a-z]"));
+        assert!(!glob_matches("m", "[z-a]"));
+        assert!(glob_matches("]", "[]]"));
+        assert!(glob_matches("[x", "[x"));
+        assert!(!glob_matches("A", "a"));
+        assert!(glob_matches("", "*"));
+        assert!(glob_matches("abcabd", "*abd"));
     }
 
     fn vocab(meta: &Value) -> Vocabulary {
-        Vocabulary::of_meta(meta.as_object().unwrap()).unwrap()
+        Vocabulary::of_info(&serde_json::from_value(meta.clone()).unwrap()).unwrap()
     }
 
     #[test]
@@ -220,17 +193,22 @@ mod tests {
             {"id": "cli", "paths": ["atm-cli/**"]},
             {"id": "ui", "paths": ["dashboard/**"]}
         ]}));
-        let files = [json!("dashboard/a.ts"), json!(3), json!("atm-cli/x.py")];
+        let files: Vec<ProjectPath> = ["dashboard/a.ts", "README.md", "atm-cli/x.py"]
+            .iter()
+            .map(|f| ProjectPath::parse(f).unwrap())
+            .collect();
         assert_eq!(suggest_components(&v, &files), ["cli", "ui"]);
     }
 
     #[test]
     fn component_ids_are_checked_against_the_projects() {
+        let id = |id: &str| ComponentId::parse(id).unwrap();
         let none = vocab(&json!({}));
-        assert!(component_ids(&none, &[json!("any.id")]).is_ok());
-        assert!(component_ids(&none, &[json!("a b")]).is_err());
+        assert!(check_components(&none, &[id("any.id")]).is_ok());
+        assert!(check_components(&none, &[]).is_ok());
         let v = vocab(&json!({"components": [{"id": "cli"}]}));
-        let err = component_ids(&v, &[json!("ui")]).unwrap_err();
+        assert!(check_components(&v, &[id("cli")]).is_ok());
+        let err = check_components(&v, &[id("cli"), id("ui")]).unwrap_err();
         assert_eq!(err.to_string(), "no component 'ui'; the components: cli");
     }
 }

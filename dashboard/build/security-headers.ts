@@ -6,7 +6,7 @@ import type { Plugin } from 'vite';
  * What the dev page needs beyond `atm serve`'s policy (atm-common's `page_csp`, T-226), and nothing
  * else: its scripts and styles are the dev server's own files (`'self'`, which also covers the CompMD runtime the
  * server's policy names by its asset folder, forwarded by dev-api.ts), and Vite's client talks over a WebSocket.
- * tests/unit/security-headers.test.ts holds the two policies to this.
+ * tests/checks/security-headers.test.ts holds the two policies to this.
  */
 export const DEV_ADDITIONS: Record<string, string[]> = {
   'script-src': ["'self'"],
@@ -24,7 +24,8 @@ export function devCsp(hashes: string[]): string {
     ["script-src 'self'", ...hashes, "'wasm-unsafe-eval'"].join(' '),
     "frame-src 'self'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    // A document's images from anywhere; CompMD's image gate decides which show (atm-common's IMAGES)
+    "img-src 'self' data: blob: https: http:",
     "connect-src 'self' ws://localhost:* ws://127.0.0.1:*",
     "base-uri 'none'",
     "form-action 'none'",

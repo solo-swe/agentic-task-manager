@@ -1,6 +1,8 @@
 //! What a review waits on whom for (ATM-606): the list's "needs you", and every project's summary.
 
-use super::{Actor, Project, Review, ReviewHeader, Status, Value, json, reviews};
+use atm_common::FolderStamp;
+
+use super::{Actor, Project, Review, ReviewHeader, Status, reviews};
 
 /// Whether `header` waits on `me`: open or live, with `me` one of its reviewers (anyone but its author when it names
 /// none); or sent back, with `me` its author.
@@ -62,7 +64,7 @@ pub fn waiting_reviews(project: &Project) -> Vec<(ReviewHeader, &'static str)> {
         return Vec::new();
     };
     // The user at the machine, whatever environment the summary is made in (an agent's shell started the server, say)
-    let me = Actor(crate::actor::user_identity(root));
+    let me = crate::actor::user_identity(project.runtime(), root);
     let mut waiting: Vec<(ReviewHeader, &'static str)> = store
         .reviews()
         .unwrap_or_default()
@@ -70,16 +72,16 @@ pub fn waiting_reviews(project: &Project) -> Vec<(ReviewHeader, &'static str)> {
         .filter_map(|r| waiting_for(&r, &me).map(|why| (r.header, why)))
         .collect();
     // The longest waiting first
-    waiting.sort_by(|a, b| a.0.updated.cmp(&b.0.updated));
+    waiting.sort_by_key(|(header, _)| header.updated);
     waiting
 }
 
-/// What changes when any of the project's reviews does ([`FileStore::stamp`]), for a summary's cache: `null` without
-/// a review folder.
+/// What changes when any of the project's reviews does ([`FileStore::stamp`]), for a summary's cache: none without a
+/// review folder.
 #[must_use]
-pub fn reviews_stamp(project: &Project) -> Value {
-    reviews::store(project).map_or(Value::Null, |s| {
+pub fn reviews_stamp(project: &Project) -> Option<FolderStamp> {
+    reviews::store(project).ok().map(|s| {
         let (files, latest) = s.stamp();
-        json!([files, latest.to_string()])
+        FolderStamp { files, latest }
     })
 }

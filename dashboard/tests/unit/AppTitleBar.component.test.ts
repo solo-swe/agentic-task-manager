@@ -8,7 +8,7 @@ import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// The bar is the app's: its layouts are the app's (ATM-803, ATM-804)
+// The bar is the app's
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
@@ -28,12 +28,8 @@ describe('AppTitleBar (T-513)', () => {
     resetAppShell();
     loadIntoDashboard(standard);
     appTabs.start('/projects/fixture/kanban');
-    dashboard.layoutChoice = 'tab';
   });
-  afterEach(() => {
-    clearMocks();
-    dashboard.layoutChoice = 'project';
-  });
+  afterEach(() => clearMocks());
 
   it('on macOS leaves room for the system’s buttons while the sidebar is closed, and draws no menus (T-535)', async () => {
     app({ system_menu_bar: true, system_window_buttons: true });
@@ -52,59 +48,7 @@ describe('AppTitleBar (T-513)', () => {
     expect(container.querySelector('#app-sidebar-toggle')).toBeNull();
   });
 
-  it('project-focused, has no sidebar button, open or closed, keeps Back and Forward and the system’s room (ATM-804)', async () => {
-    app({ system_menu_bar: true, system_window_buttons: true });
-    dashboard.layoutChoice = 'project';
-    for (const open of [true, false]) {
-      dashboard.sidebarOpen = open;
-      const { container, unmount } = render(AppTitleBar, { title: 'Standard Project' });
-      await waitFor(() => expect(container.querySelector('.app-titlebar.system-buttons')).not.toBeNull());
-      expect(container.querySelector('#app-sidebar-toggle'), `open ${open}`).toBeNull();
-      expect(container.querySelector('.app-titlebar.flush'), `open ${open}`).toBeNull();
-      expect(container.querySelector('#app-back'), `open ${open}`).not.toBeNull();
-      unmount();
-    }
-    dashboard.sidebarOpen = true;
-  });
-
-  it('names each tab by the page in its own address, chosen or not (T-525, ATM-754): its scope, its item and its icon', async () => {
-    app({ system_menu_bar: true, system_window_buttons: true });
-    // The strip is project-focused's
-    dashboard.layoutChoice = 'project';
-    dashboard.projects = [
-      { id: 'fixture', name: 'Standard Project', path: '', missing: false, summary: { key: 'STD' } },
-    ] as unknown as typeof dashboard.projects;
-    appTabs.open('/');
-    const { container } = render(AppTitleBar, { title: 'Standard Project' });
-    // The page still shows the project (its title), but the chosen tab is All's Overview: named so at once
-    expect(container.querySelector('#dashboard-title')).toHaveTextContent('All - Overview');
-    // The other, the project's board: by its key, with the item's icon
-    expect(container.querySelector('.app-tab-name')).toHaveTextContent('STD - Tasks');
-    const icons = [...container.querySelectorAll('.app-tab-icon svg')].map((s) => s.getAttribute('class'));
-    expect(icons).toEqual([expect.stringContaining('square-kanban'), expect.stringContaining('layout-dashboard')]);
-    dashboard.projects = [];
-  });
-
-  it('project-focused has no pinning or freezing (ATM-892): a pinned, frozen tab is drawn as every tab, no snowflake', () => {
-    app({ system_menu_bar: true, system_window_buttons: true });
-    dashboard.layoutChoice = 'project';
-    appTabs.open('/projects/fixture/reviews');
-    const kept = appTabs.tabs.find((t) => t.address === '/projects/fixture/reviews')!.id;
-    appTabs.place(kept, true);
-    appTabs.freeze(kept, true);
-    const { container } = render(AppTitleBar, { title: 'Standard Project' });
-    const [pinned, open] = [...container.querySelectorAll<HTMLElement>('.title-bar-tab')];
-    appTabs.freeze(kept, false);
-    appTabs.place(kept, false);
-    for (const tab of [pinned, open]) {
-      expect(tab).not.toHaveClass('compact');
-      expect(tab.querySelector('.title-bar-tab-close')).not.toBeNull();
-    }
-    expect(pinned.querySelector('.app-tab-name, h1')).toHaveTextContent('fixture - Code Reviews');
-    expect(container.querySelector('.title-bar-tab-freeze')).toBeNull();
-  });
-
-  it('tab-focused, no strip: the bar shows the active tab’s title and icon (ATM-807)', async () => {
+  it('shows the active tab’s title and icon, no strip of tabs and no New Tab (ATM-807, ATM-961)', () => {
     app({ system_menu_bar: true, system_window_buttons: true });
     appTabs.open('/projects/fixture/reviews');
     const { container } = render(AppTitleBar, { title: 'Standard Project' });

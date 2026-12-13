@@ -10,11 +10,12 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use serde_json::Value;
+use atm_common::{ProjectId, WorkspaceId};
+use atm_lib::summary::NeedsYouCounts;
+use atm_lib::workspaces::ProjectListEntry;
 use tauri::{Manager, Runtime, State, WebviewWindow};
-use tauri_plugin_notification::NotificationExt;
 
-use crate::commands::{AppError, AppState, listed_projects};
+use crate::commands::{AppError, AppState};
 
 /// A notification's title: the app's name (T-531).
 const TITLE: &str = crate::menu::APP_NAME;
@@ -23,8 +24,8 @@ const MAX_NAME: usize = 80;
 
 /// A project with tasks that need the user, and how many.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Waiting {
-    pub id: String,
+pub struct ProjectNeed {
+    pub id: ProjectId,
     pub name: String,
     pub count: u32,
 }
@@ -33,27 +34,26 @@ pub struct Waiting {
 /// user, and work done together, and code reviews waiting on them (ATM-606: a task in review through one of those is
 /// counted once, by atm-lib), as the dashboard counts them (`needsYou`); a missing project has none.
 #[must_use]
-pub fn waiting_of(projects: &[Value]) -> Vec<Waiting> {
-    let count = |n: &Value, key: &str| n.get(key).and_then(Value::as_u64).unwrap_or(0);
+pub fn waiting_of(projects: &[ProjectListEntry]) -> Vec<ProjectNeed> {
     projects
         .iter()
         .filter_map(|p| {
-            let n = p.get("summary")?.get("needs_you")?;
-            let total = count(n, "review")
-                + count(n, "blocked_on_user")
-                + count(n, "together")
-                + count(n, "code_reviews");
-            Some(Waiting {
-                id: p.get("id")?.as_str()?.to_owned(),
-                name: p
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                count: u32::try_from(total).unwrap_or(u32::MAX),
-            })
+            Some(need(
+                p.id.as_ref()?,
+                p.name.as_deref().unwrap_or_default(),
+                &p.summary.as_ref()?.needs_you,
+            ))
         })
         .collect()
+}
+
+/// Project `id`'s need, called `name`: what `counts` add up to, at most what a `u32` holds.
+fn need(id: &ProjectId, name: &str, counts: &NeedsYouCounts) -> ProjectNeed {
+    ProjectNeed {
+        id: id.clone(),
+        name: name.to_owned(),
+        count: u32::try_from(counts.total()).unwrap_or(u32::MAX),
+    }
 }
 
 /// What a notification says of a project whose `count` went up.
@@ -75,30 +75,28 @@ pub fn notice(name: &str, count: u32) -> String {
 /// The counts seen last, per workspace, so a notification says only what is new; and each window's workspace and its
 /// total, for the badge.
 #[derive(Default)]
-pub struct NeedsYou {
-    seen: Mutex<HashMap<String, HashMap<String, u32>>>,
-    shown: Mutex<Shown>,
+pub struct BadgeTracker {
+    seen: Mutex<HashMap<WorkspaceId, HashMap<ProjectId, u32>>>,
+    shown: Mutex<WindowTotals>,
 }
 
-/// Which workspace each window shows, and each workspace's total as last read.
+/// Which workspace each window (by its label) shows, and each workspace's total as last read.
 #[derive(Default)]
-struct Shown {
-    windows: HashMap<String, String>,
-    totals: HashMap<String, u32>,
+struct WindowTotals {
+    windows: HashMap<String, WorkspaceId>,
+    totals: HashMap<WorkspaceId, u32>,
 }
 
-impl NeedsYou {
+impl BadgeTracker {
     /// `window` shows `workspace`, `total` things needing the user: what the app's one badge shows, the totals of the
     /// workspaces the windows show, each workspace once (ATM-677, audit A9: the badge is the app's, not the window's
     /// that asked last).
-    pub fn badge_total(&self, window: &str, workspace: &str, total: u32) -> u32 {
+    pub fn badge_total(&self, window: &str, workspace: &WorkspaceId, total: u32) -> u32 {
         let mut shown = crate::locked(&self.shown);
-        shown
-            .windows
-            .insert(window.to_owned(), workspace.to_owned());
-        shown.totals.insert(workspace.to_owned(), total);
+        shown.windows.insert(window.to_owned(), workspace.clone());
+        shown.totals.insert(workspace.clone(), total);
         // A workspace in two windows counts once, as its latest total (the same projects)
-        let Shown { windows, totals } = &mut *shown;
+        let WindowTotals { windows, totals } = &mut *shown;
         totals.retain(|w, _| windows.values().any(|v| v == w));
         totals.values().fold(0, |sum, n| sum.saturating_add(*n))
     }
@@ -109,16 +107,16 @@ impl NeedsYou {
     }
     /// `workspace`'s projects wait as `now` says: what to notify, a notice per project whose count went up since the
     /// last time. The first time for a workspace (the app's start, a switch) only sets what was seen.
-    pub fn update(&self, workspace: &str, now: &[Waiting]) -> Vec<String> {
+    pub fn update(&self, workspace: &WorkspaceId, now: &[ProjectNeed]) -> Vec<String> {
         let mut seen = crate::locked(&self.seen);
-        let counts: HashMap<String, u32> = now.iter().map(|w| (w.id.clone(), w.count)).collect();
+        let counts: HashMap<ProjectId, u32> = now.iter().map(|w| (w.id.clone(), w.count)).collect();
         let notices = seen.get(workspace).map_or_else(Vec::new, |before| {
             now.iter()
                 .filter(|w| w.count > before.get(&w.id).copied().unwrap_or(0))
                 .map(|w| notice(&w.name, w.count))
                 .collect()
         });
-        seen.insert(workspace.to_owned(), counts);
+        seen.insert(workspace.clone(), counts);
         notices
     }
 }
@@ -135,10 +133,10 @@ pub fn badge_count(count: Option<u32>) -> Option<i64> {
     count.filter(|n| *n > 0).map(i64::from)
 }
 
-/// A 3×5 glyph per character the overlay icon writes, a row per entry, its three bits left to right.
+/// A 3×5 glyph per character the overlay icon writes (1 to 9, and the `+` of "9+"), a row per entry, its three bits
+/// left to right.
 fn glyph(c: char) -> [u8; 5] {
     match c {
-        '0' => [0b111, 0b101, 0b101, 0b101, 0b111],
         '1' => [0b010, 0b110, 0b010, 0b010, 0b111],
         '2' => [0b111, 0b001, 0b111, 0b100, 0b111],
         '3' => [0b111, 0b001, 0b111, 0b001, 0b111],
@@ -200,15 +198,19 @@ pub fn overlay_icon(count: u32) -> Vec<u8> {
     pixels
 }
 
-/// Show `count` (none, or 0, for no badge) on the app's icon, through `window`.
+/// Show `count` (none, or 0, for no badge) on the app's icon, through `window`: on Windows, as an overlay icon.
+#[cfg(target_os = "windows")]
 fn show_badge<R: Runtime>(window: &WebviewWindow<R>, count: Option<u32>) -> tauri::Result<()> {
-    #[cfg(target_os = "windows")]
-    return window.set_overlay_icon(
+    window.set_overlay_icon(
         badge_count(count)
             .and(count)
             .map(|n| tauri::image::Image::new_owned(overlay_icon(n), SIZE, SIZE)),
-    );
-    #[cfg(not(target_os = "windows"))]
+    )
+}
+
+/// Show `count` (none, or 0, for no badge) on the app's icon, through `window`.
+#[cfg(not(target_os = "windows"))]
+fn show_badge<R: Runtime>(window: &WebviewWindow<R>, count: Option<u32>) -> tauri::Result<()> {
     window.set_badge_count(badge_count(count))
 }
 
@@ -223,11 +225,17 @@ fn show_badge<R: Runtime>(window: &WebviewWindow<R>, count: Option<u32>) -> taur
 pub async fn needs_you<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
     badge: bool,
     notify: bool,
 ) -> Result<(), AppError> {
-    let now = waiting_of(&listed_projects(state.workspaces(), &workspace)?);
+    // Its projects as `list_projects` lists them, without making it the one opened last (T-520)
+    let projects = state
+        .workspaces()
+        .workspace(&workspace)?
+        .listing()
+        .projects();
+    let now = waiting_of(&projects);
     let notices = state.needs_you().update(&workspace, &now);
     let total = now.iter().fold(0u32, |sum, w| sum.saturating_add(w.count));
     let all = state
@@ -239,90 +247,93 @@ pub async fn needs_you<R: Runtime>(
         .webview_windows()
         .values()
         .any(|w| w.is_focused().unwrap_or(false));
-    if notify && !in_front {
-        for text in notices {
-            let _ = app.notification().builder().title(TITLE).body(text).show();
-        }
-    }
+    notification::show(app, TITLE, due(notify, in_front, notices));
     Ok(())
 }
+
+/// The notices to show: none unless the page asks for them (`notify`), nor while one of the app's windows is in front,
+/// where the user sees the change.
+fn due(notify: bool, in_front: bool, notices: Vec<String>) -> Vec<String> {
+    if notify && !in_front {
+        notices
+    } else {
+        Vec::new()
+    }
+}
+
+/// The system's notifications.
+mod notification;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn listed(id: &str, name: &str, needs_you: Option<Value>) -> Value {
-        serde_json::json!({"id": id, "name": name, "summary": needs_you.map(|n| serde_json::json!({"needs_you": n}))})
+    fn workspace(id: &str) -> WorkspaceId {
+        WorkspaceId::parse(id).unwrap()
     }
 
+    fn project(id: &str) -> ProjectId {
+        ProjectId::parse(id).unwrap()
+    }
+
+    fn counts(review: usize, code_reviews: usize) -> NeedsYouCounts {
+        NeedsYouCounts {
+            review,
+            blocked_on_user: 1,
+            together: 1,
+            code_reviews,
+        }
+    }
+
+    /// The notices are due when the page asks for them and none of the app's windows is in front
     #[test]
-    fn the_counts_are_the_dashboards() {
-        let projects = [
-            listed(
-                "a",
-                "Alpha",
-                // Code reviews waiting on the user count too (ATM-606)
-                Some(
-                    serde_json::json!({"review": 2, "blocked_on_user": 1, "together": 1, "code_reviews": 2}),
-                ),
-            ),
-            listed(
-                "b",
-                "Beta",
-                Some(serde_json::json!({"review": 0, "blocked_on_user": 0})),
-            ),
-            // A missing project: no summary
-            listed("c", "Gone", None),
-        ];
+    fn notices_are_due_when_asked_for_and_the_app_is_behind() {
+        let notices = || vec!["Alpha needs you".to_owned()];
+        assert_eq!(due(true, false, notices()), notices());
+        assert_eq!(due(true, true, notices()), Vec::<String>::new());
+        assert_eq!(due(false, false, notices()), Vec::<String>::new());
+    }
+
+    /// A project's need is its counts added up (atm-lib's `NeedsYouCounts::total`), more than a `u32` holds its
+    /// largest
+    #[test]
+    fn a_projects_need_is_its_counts_added_up() {
         assert_eq!(
-            waiting_of(&projects),
-            vec![
-                Waiting {
-                    id: "a".into(),
-                    name: "Alpha".into(),
-                    count: 6
-                },
-                Waiting {
-                    id: "b".into(),
-                    name: "Beta".into(),
-                    count: 0
-                },
-            ]
+            need(&project("a"), "Alpha", &counts(2, 2)),
+            ProjectNeed {
+                id: project("a"),
+                name: "Alpha".into(),
+                count: 6
+            }
+        );
+        assert_eq!(
+            need(&project("b"), "", &counts(usize::MAX - 2, 0)).count,
+            u32::MAX
         );
     }
 
-    /// A listing as atm may hand it: no projects; an entry without an ID or with one that isn't text (skipped); a
-    /// count missing or not a number (none); no name (an empty one); more than a `u32` holds (its largest)
+    /// No projects need nothing; a missing project (no summary) and one without an ID are left out
     #[test]
-    fn a_listing_of_any_shape_counts_what_it_can() {
+    fn a_listing_without_summaries_needs_nothing() {
         assert_eq!(waiting_of(&[]), Vec::new());
-        let projects = [
-            serde_json::json!({"name": "No ID", "summary": {"needs_you": {"review": 1}}}),
-            serde_json::json!({"id": 7, "summary": {"needs_you": {"review": 1}}}),
-            serde_json::json!({"id": "a", "summary": {"needs_you": {"review": "2", "together": 3}}}),
-            serde_json::json!({"id": "b", "summary": {"needs_you": {"blocked_on_user": u64::MAX}}}),
-            serde_json::json!({"id": "c", "summary": {}}),
-        ];
+        let entry = |id: Option<&str>, missing| ProjectListEntry {
+            id: id.map(project),
+            name: Some("Gone".into()),
+            path: "/gone".into(),
+            missing,
+            summary: None,
+            worktrees: Vec::new(),
+            logo: None,
+        };
         assert_eq!(
-            waiting_of(&projects),
-            vec![
-                Waiting {
-                    id: "a".into(),
-                    name: String::new(),
-                    count: 3
-                },
-                Waiting {
-                    id: "b".into(),
-                    name: String::new(),
-                    count: u32::MAX
-                },
-            ]
+            waiting_of(&[entry(Some("c"), true), entry(None, false)]),
+            Vec::new()
         );
     }
 
-    fn waiting(id: &str, count: u32) -> Waiting {
-        Waiting {
-            id: id.into(),
+    fn waiting(id: &str, count: u32) -> ProjectNeed {
+        ProjectNeed {
+            id: project(id),
             name: id.to_uppercase(),
             count,
         }
@@ -330,27 +341,28 @@ mod tests {
 
     #[test]
     fn a_notice_only_for_a_count_that_went_up_and_none_at_the_start() {
-        let seen = NeedsYou::default();
+        let seen = BadgeTracker::default();
+        let default = workspace("default");
         assert_eq!(
-            seen.update("default", &[waiting("a", 2)]),
+            seen.update(&default, &[waiting("a", 2)]),
             Vec::<String>::new()
         );
         assert_eq!(
-            seen.update("default", &[waiting("a", 2)]),
+            seen.update(&default, &[waiting("a", 2)]),
             Vec::<String>::new()
         );
         assert_eq!(
-            seen.update("default", &[waiting("a", 3), waiting("b", 1)]),
+            seen.update(&default, &[waiting("a", 3), waiting("b", 1)]),
             ["A: 3 things need you", "B: 1 thing needs you"]
         );
         assert_eq!(
-            seen.update("default", &[waiting("a", 1)]),
+            seen.update(&default, &[waiting("a", 1)]),
             Vec::<String>::new(),
             "fewer"
         );
         // Another workspace starts on its own
         assert_eq!(
-            seen.update("work", &[waiting("a", 9)]),
+            seen.update(&workspace("work"), &[waiting("a", 9)]),
             Vec::<String>::new()
         );
     }
@@ -359,14 +371,15 @@ mod tests {
     /// waiting says nothing
     #[test]
     fn a_project_new_to_the_listing_counts_from_nothing() {
-        let seen = NeedsYou::default();
-        seen.update("default", &[waiting("a", 2)]);
+        let seen = BadgeTracker::default();
+        let default = workspace("default");
+        seen.update(&default, &[waiting("a", 2)]);
         assert_eq!(
-            seen.update("default", &[waiting("b", 0)]),
+            seen.update(&default, &[waiting("b", 0)]),
             Vec::<String>::new()
         );
         assert_eq!(
-            seen.update("default", &[waiting("a", 2), waiting("b", 0)]),
+            seen.update(&default, &[waiting("a", 2), waiting("b", 0)]),
             ["A: 2 things need you"]
         );
     }
@@ -391,24 +404,83 @@ mod tests {
     /// window's no more, and never past what a `u32` holds
     #[test]
     fn the_badge_sums_the_windows_workspaces_each_once() {
-        let needs = NeedsYou::default();
-        assert_eq!(needs.badge_total("main", "default", 3), 3);
-        assert_eq!(needs.badge_total("window-1", "work", 2), 5);
+        let needs = BadgeTracker::default();
+        let (default, work) = (workspace("default"), workspace("work"));
+        assert_eq!(needs.badge_total("main", &default, 3), 3);
+        assert_eq!(needs.badge_total("window-1", &work, 2), 5);
         // Another window on the same workspace: counted once, at its latest total
-        assert_eq!(needs.badge_total("window-2", "work", 4), 7);
+        assert_eq!(needs.badge_total("window-2", &work, 4), 7);
         // The window that asks shows a smaller count now
-        assert_eq!(needs.badge_total("main", "default", 1), 5);
+        assert_eq!(needs.badge_total("main", &default, 1), 5);
         needs.forget("window-1");
         assert_eq!(
-            needs.badge_total("main", "default", 1),
+            needs.badge_total("main", &default, 1),
             5,
             "window-2 shows work"
         );
         needs.forget("window-2");
-        assert_eq!(needs.badge_total("main", "default", 1), 1);
+        assert_eq!(needs.badge_total("main", &default, 1), 1);
         // A window switching workspace counts only the new one
-        assert_eq!(needs.badge_total("main", "work", 6), 6);
-        assert_eq!(needs.badge_total("window-3", "big", u32::MAX), u32::MAX);
+        assert_eq!(needs.badge_total("main", &work, 6), 6);
+        assert_eq!(
+            needs.badge_total("window-3", &workspace("big"), u32::MAX),
+            u32::MAX
+        );
+    }
+
+    /// A page showing a workspace: its projects' needs are read from the app's own listing and seen, so the next
+    /// change notifies only what went up, and the badge shown; a workspace that isn't there is refused. The
+    /// notification itself is the system's (the plugin's): the integration tests'
+    #[test]
+    fn a_page_showing_a_workspace_reads_what_needs_the_user() {
+        use tauri::async_runtime::block_on;
+        let task = serde_json::from_value(serde_json::json!(
+            {"id": "APP-1", "name": "One", "status": "in_review"}
+        ))
+        .expect("a task");
+        let meta = serde_json::json!({"project": "App", "key": "APP"});
+        let store =
+            atm_lib::MemoryStore::new(vec![task], Vec::new(), meta.as_object().expect("settings"))
+                .expect("task data");
+        let app = tauri::test::mock_builder()
+            .manage(AppState::new(
+                atm_lib::runtime::MemoryRuntime::of(store).workspaces(),
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("the mock app");
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+            .build()
+            .expect("a window");
+        let default = WorkspaceId::default_workspace();
+        for badge in [true, false] {
+            assert_eq!(
+                block_on(needs_you(
+                    window.clone(),
+                    app.state(),
+                    default.clone(),
+                    badge,
+                    false
+                )),
+                Ok(())
+            );
+        }
+        // Seen: one more is news at once (a workspace seen the first time would only be noted)
+        let needs = app.state::<AppState>().inner().needs_you();
+        assert_eq!(
+            needs.update(&default, &[waiting("p1", 2)]).len(),
+            1,
+            "a notice for p1"
+        );
+        assert!(matches!(
+            block_on(needs_you(
+                window,
+                app.state(),
+                workspace("gone"),
+                true,
+                false
+            )),
+            Err(AppError::NotFound(_))
+        ));
     }
 
     #[test]

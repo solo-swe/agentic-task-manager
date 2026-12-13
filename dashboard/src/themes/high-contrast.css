@@ -1,7 +1,7 @@
 /* High contrast theme. Designed for WCAG AAA text (7:1) in both modes; colored labels reach at least 4.5:1.
    Colors that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
    graph node fills are the type colors mixed into the background. Contrast is checked by
-   tests/unit/theme-contrast.test.ts (targets in docs/theme-validation.md). */
+   tests/checks/theme-contrast.test.ts (targets in docs/theme-validation.md). */
 
 /* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - burndown series #3987e5/#d95926 (the Default dark pair): brighter lines fail the chart validator's lightness band */

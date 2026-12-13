@@ -9,15 +9,34 @@ publish.workspace = true
 
 # What atm's file stores share (ATM-563): git for a working copy's place, the folder lock, the folder watcher. Below
 # atm-db and atm-review, so neither depends on the other
+[features]
+# `git::scripted::ScriptedGit`, for other crates' unit tests (ATM-949): never in a build atm ships
+scripted-git = []
+
 [dependencies]
 atm-common.workspace = true
 notify.workspace = true
 notify-debouncer-full.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sysinfo.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true
 
-[lints]
-workspace = true
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+# A folder of a test's own (ATM-922)
+atm-common = { workspace = true, features = ["test-dir"] }
+
+# The workspace's lints, but `unsafe_code` denied rather than forbidden: one Windows-only file (`processes/windows.rs`,
+# T-480) calls the Windows API, with its own `#[allow]`. A `forbid` can't be allowed anywhere, and Cargo doesn't let a
+# crate change one entry of the workspace's lints, so they are all here
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

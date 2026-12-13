@@ -1,0 +1,20 @@
+{
+  "number": 12,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/adr/ADR-011-supported-multi-user-workflows.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:c8e6a7cf",
+  "at": "2026-12-06T05:28:40Z"
+}

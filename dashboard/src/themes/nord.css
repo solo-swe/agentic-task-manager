@@ -2,7 +2,7 @@
    sits between Aurora red and purple.
    Colors that missed the contrast targets were moved to the nearest passing shade, as noted per block; the
    graph node fills are the type colors mixed into the background. Contrast is checked by
-   tests/unit/theme-contrast.test.ts (targets in docs/theme-validation.md). */
+   tests/checks/theme-contrast.test.ts (targets in docs/theme-validation.md). */
 
 /* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - red: #bf616a -> #d18d94 (label contrast)

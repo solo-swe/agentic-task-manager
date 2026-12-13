@@ -1,40 +1,18 @@
-//! The loop's rules (docs/parallel-agents-design.md; docs/sprints-and-releases-design.md §3; the Python atm's
-//! `lib/loop.py`): which tasks a selection covers, the order the loop takes them in, and the next one, with why there
+//! The loop's rules (docs/parallel-agents-design.md; docs/sprints-and-releases-design.md §3): which tasks a selection covers, the order the loop takes them in, and the next one, with why there
 //! is none (`project status` shows it; `loop next` hands it out, with its slice). The same order as the dashboard's
 //! Next up.
 
 use std::collections::HashSet;
 
 use atm_common::keys::task_order;
-use atm_common::py::repr_str;
-use atm_common::rules::unfinished_dependencies;
-use atm_common::time::{now, parse_iso};
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
-use serde_json::{Map, Value};
+use atm_common::quote::quoted;
+use atm_common::rules::{ForeignDependency, unfinished_dependencies};
+use atm_common::{
+    Actor, CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result,
+    ReviewState, Sprint, SprintId, SprintState, Task, TaskId, TypeId, Vocabulary, WorktreePath,
+};
 
-/// How long a claim lasts without a renewal, in minutes (`meta.lease_minutes` sets a project's own): two hours
-/// (T-439), as every atm command an agent runs renews its claims.
-pub const DEFAULT_LEASE_MINUTES: f64 = 120.0;
-
-/// The project's lease length in minutes: `meta.lease_minutes` when it is a positive number (or a text of one).
-#[must_use]
-pub fn lease_minutes(document: &Value) -> f64 {
-    let given = document.get("meta").and_then(|m| m.get("lease_minutes"));
-    let minutes = match given {
-        None => Some(DEFAULT_LEASE_MINUTES),
-        Some(Value::Number(n)) => n.as_f64(),
-        Some(Value::String(s)) => s.trim().parse().ok(),
-        Some(Value::Bool(b)) => Some(f64::from(u8::from(*b))),
-        Some(_) => None,
-    };
-    // At most a year (ATM-666, audit L9): `inf` or 1e300 made a lease's seconds overflow, and no claim ever ran out
-    minutes
-        .filter(|m| m.is_finite() && *m > 0.0)
-        .map_or(DEFAULT_LEASE_MINUTES, |m| m.min(MAX_LEASE_MINUTES))
-}
-
-/// The longest lease: a year.
-pub const MAX_LEASE_MINUTES: f64 = 365.0 * 24.0 * 60.0;
+pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
 
 /// What the loop works on (SR-3.2): the active sprint (the default, in a project with sprints), named sprints, a list
 /// of tasks, all tasks, or the backlog; `task_type` narrows it.
@@ -43,24 +21,22 @@ pub struct Selection {
     /// Named sprints.
     pub sprints: Vec<String>,
     /// These tasks, in this order.
-    pub tasks: Vec<String>,
+    pub tasks: Vec<TaskId>,
     /// Every task: the active sprint, then the planned ones in order, then the backlog.
     pub all: bool,
     /// The tasks in no sprint.
     pub backlog: bool,
     /// Only tasks of this type.
-    pub task_type: Option<String>,
+    pub task_type: Option<TypeId>,
 }
 
-use atm_common::task_id as id_of;
-
 fn sprint_id<'v>(vocab: &'v Vocabulary, task: &Task) -> Option<&'v str> {
-    vocab.sprint_id_of(task)
+    vocab.sprint_id_of(task).map(SprintId::as_str)
 }
 
 /// The tasks a selection covers, in any status, with each one's rank in the selection's own order and the words for
 /// it; or why the selection can't be made (no active sprint).
-struct Selected<'t> {
+struct SelectionCoverage<'t> {
     tasks: Vec<&'t Task>,
     rank: Vec<usize>,
     scope: String,
@@ -70,22 +46,21 @@ struct Selected<'t> {
 /// Whether a selection keeps a task, and its rank in the selection's own order.
 type KeepAndRank<'v> = Box<dyn Fn(&Task) -> Option<usize> + 'v>;
 
-#[allow(clippy::too_many_lines)] // reason: one case per kind of selection, as the Python atm's `select` has them
-fn select<'t>(vocab: &Vocabulary, tasks: &[&'t Task], sel: &Selection) -> Result<Selected<'t>> {
+#[allow(clippy::too_many_lines)] // reason: one case per kind of selection
+fn select<'t>(
+    vocab: &Vocabulary,
+    tasks: &[&'t Task],
+    sel: &Selection,
+) -> Result<SelectionCoverage<'t>> {
     let sprints = &vocab.sprints;
-    let names_of = |s: &Map<String, Value>| {
-        s.get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    };
+    let names_of = |s: &Sprint| s.id().to_string();
     let mut scope = "the tasks".to_string();
     let keep_and_rank: KeepAndRank = if !sel.tasks.is_empty() {
         let missing: Vec<&str> = sel
             .tasks
             .iter()
-            .map(String::as_str)
-            .filter(|i| !tasks.iter().any(|t| id_of(t) == Some(i)))
+            .filter(|i| !tasks.iter().any(|t| t.id() == Some(*i)))
+            .map(TaskId::as_str)
             .collect();
         if !missing.is_empty() {
             return Err(Error::Invalid(format!(
@@ -94,9 +69,9 @@ fn select<'t>(vocab: &Vocabulary, tasks: &[&'t Task], sel: &Selection) -> Result
             )));
         }
         scope = "the listed tasks".into();
-        let order: Vec<String> = sel.tasks.clone();
+        let order: Vec<TaskId> = sel.tasks.clone();
         // The last place an ID is listed, as a dict of the IDs by place has it
-        Box::new(move |t| id_of(t).and_then(|id| order.iter().rposition(|o| o == id)))
+        Box::new(move |t| t.id().and_then(|id| order.iter().rposition(|o| o == id)))
     } else if sel.all {
         // The active sprint, then the planned ones in order, then the backlog (closed sprints' leftovers before it)
         let n = sprints.len();
@@ -104,10 +79,10 @@ fn select<'t>(vocab: &Vocabulary, tasks: &[&'t Task], sel: &Selection) -> Result
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let at = match s.get("state").and_then(Value::as_str) {
-                    Some("active") => 0,
-                    Some("planned") => 1 + i,
-                    _ => n + 1,
+                let at = match s.state() {
+                    SprintState::Active => 0,
+                    SprintState::Planned => 1 + i,
+                    SprintState::Closed => n + 1,
                 };
                 (names_of(s), at)
             })
@@ -125,24 +100,22 @@ fn select<'t>(vocab: &Vocabulary, tasks: &[&'t Task], sel: &Selection) -> Result
     } else if !sel.sprints.is_empty() {
         let mut named = Vec::new();
         for name in &sel.sprints {
-            let sprint = vocab
-                .find_sprint(Some(&Value::String(name.clone())))
-                .ok_or_else(|| {
-                    let ids: Vec<String> = sprints.iter().map(names_of).collect();
-                    let known = if ids.is_empty() {
-                        "none".to_string()
-                    } else {
-                        ids.join(", ")
-                    };
-                    Error::Invalid(format!(
-                        "no sprint {}; the sprints: {known}",
-                        repr_str(name)
-                    ))
-                })?;
-            if sprint.get("state").and_then(Value::as_str) == Some("closed") {
+            let found = SprintId::parse(name)
+                .ok()
+                .and_then(|name| vocab.find_sprint(&name));
+            let sprint = found.ok_or_else(|| {
+                let ids: Vec<String> = sprints.iter().map(names_of).collect();
+                let known = if ids.is_empty() {
+                    "none".to_string()
+                } else {
+                    ids.join(", ")
+                };
+                Error::Invalid(format!("no sprint {}; the sprints: {known}", quoted(name)))
+            })?;
+            if sprint.state() == SprintState::Closed {
                 return Err(Error::Invalid(format!(
                     "the sprint {} is closed",
-                    repr_str(&names_of(sprint))
+                    quoted(&names_of(sprint))
                 )));
             }
             named.push(names_of(sprint));
@@ -163,11 +136,11 @@ fn select<'t>(vocab: &Vocabulary, tasks: &[&'t Task], sel: &Selection) -> Result
     } else if !sprints.is_empty() {
         let active: Vec<String> = sprints
             .iter()
-            .filter(|s| s.get("state").and_then(Value::as_str) == Some("active"))
+            .filter(|s| s.state() == SprintState::Active)
             .map(names_of)
             .collect();
         let Some(first) = active.first() else {
-            return Ok(Selected {
+            return Ok(SelectionCoverage {
                 tasks: Vec::new(),
                 rank: Vec::new(),
                 scope: "the active sprint".into(),
@@ -192,13 +165,13 @@ fn select<'t>(vocab: &Vocabulary, tasks: &[&'t Task], sel: &Selection) -> Result
         let type_ok = sel
             .task_type
             .as_ref()
-            .is_none_or(|ty| t.get("type").and_then(Value::as_str) == Some(ty.as_str()));
+            .is_none_or(|ty| t.task_type() == Some(ty));
         if let (Some(r), true) = (keep_and_rank(t), type_ok) {
             kept.push(*t);
             rank.push(r);
         }
     }
-    Ok(Selected {
+    Ok(SelectionCoverage {
         tasks: kept,
         rank,
         scope,
@@ -206,25 +179,19 @@ fn select<'t>(vocab: &Vocabulary, tasks: &[&'t Task], sel: &Selection) -> Result
     })
 }
 
-/// Whether a task back from review may go to `agent`: always to the agent that worked on it; to others once one lease
-/// length has passed since the review ended (SR-3.9).
-fn offered_to(document: &Value, task: &Task, agent: Option<&str>) -> bool {
-    let Some(agent) = agent.filter(|a| !a.is_empty()) else {
+/// Whether a task back from review may go to `agent` at `now`: always to the agent that worked on it; to others once
+/// one lease length has passed since the review ended (SR-3.9).
+fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&Actor>, now: Instant) -> bool {
+    let Some(agent) = agent.filter(|a| **a != "") else {
         return true;
     };
-    if task.get("started_by").and_then(Value::as_str) == Some(agent) {
+    if task.started_by() == Some(agent) {
         return true;
     }
-    let Some(reviewed) = task
-        .get("reviewed_at")
-        .and_then(Value::as_str)
-        .and_then(parse_iso)
-    else {
+    let Some(reviewed) = task.reviewed_at() else {
         return true;
     };
-    #[allow(clippy::cast_possible_truncation)] // reason: minutes of a lease in seconds fit an i64
-    let lease = (lease_minutes(document) * 60.0) as i64;
-    now() >= reviewed.saturating_add(lease)
+    now >= crate::leases::lease_until(record, reviewed)
 }
 
 /// What the loop sees for a selection: the tasks it could take now in its order, the selection's tasks, the
@@ -248,36 +215,34 @@ pub struct LoopOrder<'t> {
 /// The tasks blocked or in review in another worktree than `here` (T-204): this worktree's copy doesn't say so until
 /// the branches merge. A wait recorded here is the task's own status here, which the loop reads from the task itself
 /// (ATM-657: a review decided here left a record that kept the task from its agent).
-fn waiting_elsewhere<'s>(
-    store: &'s Map<String, Value>,
-    here: Option<&str>,
-) -> impl Iterator<Item = &'s String> {
+fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&WorktreePath>) -> HashSet<TaskId> {
     store
-        .get("waiting")
-        .and_then(Value::as_object)
+        .waiting_entries()
         .into_iter()
-        .flatten()
-        .filter(move |(_, record)| record.get("worktree").and_then(Value::as_str) != here)
+        .filter(|(_, record)| record.worktree() != here)
         .map(|(id, _)| id)
+        .collect()
 }
 
 /// Every task the loop could take now, in the order it takes them (tasks back from review first, then the
 /// selection's own order, the most urgent priority and the lowest ID): `loop next` hands out the first. `here` is the
-/// worktree it runs in (the working copy's folder; none outside git).
+/// worktree it runs in (the working copy's folder; none outside git); `now`, the time it decides at.
 ///
 /// # Errors
 /// A selection naming a task or sprint the project doesn't have (exit code 2); an archive that can't be read.
-#[allow(clippy::too_many_arguments)] // reason: the loop's inputs, as the Python atm's loop_order takes them
+#[allow(clippy::too_many_arguments)] // reason: the loop's inputs
 pub fn loop_order<'t>(
     vocab: &Vocabulary,
-    document: &Value,
+    record: &ProjectRecord,
     tasks: &[&'t Task],
-    store: &Map<String, Value>,
-    here: Option<&str>,
+    store: &CoordinationRecord,
+    here: Option<&WorktreePath>,
     sel: &Selection,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     with_user: bool,
     archived: &atm_common::rules::ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
+    now: Instant,
 ) -> Result<LoopOrder<'t>> {
     let selected = select(vocab, tasks, sel)?;
     if let Some(problem) = selected.problem {
@@ -291,12 +256,12 @@ pub fn loop_order<'t>(
         });
     }
     // Tasks back from review come first (SR-3.9): the agent that worked on them gets them back for a lease length
-    let kind = |t: &Task| vocab.kind_of(t.get("status"));
+    let kind = |t: &Task| t.kind(vocab);
     let mut candidates: Vec<(&Task, bool, usize)> = Vec::new();
     for (t, r) in selected.tasks.iter().zip(&selected.rank) {
         let rework = kind(t) == Some(Kind::Review)
-            && atm_common::rules::awaits_agent(t.get("review_state").and_then(Value::as_str))
-            && offered_to(document, t, agent);
+            && t.review_state().is_some_and(ReviewState::awaits_agent)
+            && offered_to(record, t, agent, now);
         if rework {
             candidates.push((t, true, *r));
         }
@@ -307,7 +272,7 @@ pub fn loop_order<'t>(
         }
     }
     // Work done together with the user waits for them, unless they're watching (SR-3.5)
-    let is_together = |t: &Task| t.get("with").and_then(Value::as_str) == Some("user");
+    let is_together = |t: &Task| t.is_with_user();
     let together: Vec<&Task> = candidates
         .iter()
         .map(|c| c.0)
@@ -316,22 +281,12 @@ pub fn loop_order<'t>(
     if !with_user {
         candidates.retain(|c| !is_together(c.0));
     }
-    let section = |key: &str| {
-        store
-            .get(key)
-            .and_then(Value::as_object)
-            .map(|m| m.keys().cloned().collect::<Vec<_>>())
-            .unwrap_or_default()
-    };
-    let taken: HashSet<String> = [section("claims"), section("completed")]
-        .concat()
-        .into_iter()
-        .chain(waiting_elsewhere(store, here).cloned())
-        .collect();
+    let mut taken = waiting_elsewhere(store, here);
+    taken.extend(store.claimed().chain(store.completed()));
     let mut ready = Vec::new();
     for c in &candidates {
-        if id_of(c.0).is_some_and(|id| taken.contains(id))
-            || !unfinished_dependencies(vocab, tasks, c.0, archived)?.is_empty()
+        if c.0.id().is_some_and(|id| taken.contains(id))
+            || !unfinished_dependencies(vocab, tasks, c.0, archived, foreign)?.is_empty()
         {
             continue;
         }
@@ -339,9 +294,8 @@ pub fn loop_order<'t>(
     }
     ready.sort_by(|a, b| {
         (!a.1).cmp(&!b.1).then(a.2.cmp(&b.2)).then_with(|| {
-            vocab
-                .priority_rank(a.0.get("priority"))
-                .cmp(&vocab.priority_rank(b.0.get("priority")))
+            a.0.priority_rank(vocab)
+                .cmp(&b.0.priority_rank(vocab))
                 // By number (ADR-007), else by ID as before task keys
                 .then_with(|| task_order(a.0, b.0))
         })
@@ -361,20 +315,22 @@ pub fn loop_order<'t>(
 ///
 /// # Errors
 /// As [`loop_order`].
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: the loop's inputs and each reason it gives, as the Python atm's next_task has them
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: the loop's inputs and each reason it gives
 pub fn next_task<'t>(
     vocab: &Vocabulary,
-    document: &Value,
+    record: &ProjectRecord,
     tasks: &[&'t Task],
-    store: &Map<String, Value>,
-    here: Option<&str>,
+    store: &CoordinationRecord,
+    here: Option<&WorktreePath>,
     sel: &Selection,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     with_user: bool,
     archived: &atm_common::rules::ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
+    now: Instant,
 ) -> Result<(Option<&'t Task>, Option<String>)> {
     let order = loop_order(
-        vocab, document, tasks, store, here, sel, agent, with_user, archived,
+        vocab, record, tasks, store, here, sel, agent, with_user, archived, foreign, now,
     )?;
     if let Some(problem) = order.problem {
         return Ok((None, Some(problem)));
@@ -384,7 +340,7 @@ pub fn next_task<'t>(
     }
     let ids = |list: &[&Task]| {
         list.iter()
-            .filter_map(|t| id_of(t))
+            .filter_map(|t| t.id().map(TaskId::as_str))
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -410,11 +366,7 @@ pub fn next_task<'t>(
             };
             return Ok((None, Some(format!("{scope} {verb} no tasks"))));
         }
-        let kinds: Vec<Option<Kind>> = order
-            .selected
-            .iter()
-            .map(|t| vocab.kind_of(t.get("status")))
-            .collect();
+        let kinds: Vec<Option<Kind>> = order.selected.iter().map(|t| t.kind(vocab)).collect();
         let count = |k: Kind| kinds.iter().filter(|x| **x == Some(k)).count();
         let open: Vec<String> = [
             (Kind::Active, "in progress"),
@@ -451,28 +403,18 @@ pub fn next_task<'t>(
         }
         return Ok((None, Some("nothing left to do".into())));
     }
-    let in_section = |key: &str, t: &Task| {
-        store
-            .get(key)
-            .and_then(Value::as_object)
-            .is_some_and(|m| id_of(t).is_some_and(|id| m.contains_key(id)))
-    };
-    let pick = |key: &str| {
+    let pick = |held: &dyn Fn(&TaskId) -> bool| {
         order
             .candidates
             .iter()
-            .filter(|t| in_section(key, t))
+            .filter(|t| t.id().is_some_and(held))
             .copied()
             .collect::<Vec<_>>()
     };
-    let elsewhere: HashSet<&String> = waiting_elsewhere(store, here).collect();
-    let (claimed, done_elsewhere) = (pick("claims"), pick("completed"));
-    let waiting_elsewhere: Vec<&Task> = order
-        .candidates
-        .iter()
-        .filter(|t| id_of(t).is_some_and(|id| elsewhere.contains(&id.to_string())))
-        .copied()
-        .collect();
+    let elsewhere = waiting_elsewhere(store, here);
+    let claimed = pick(&|id| store.claimed().any(|c| c == *id));
+    let done_elsewhere = pick(&|id| store.is_completed(id));
+    let waiting_elsewhere = pick(&|id| elsewhere.contains(id));
     let mut parts = vec![format!(
         "{} todo task(s) waiting on dependencies",
         order.candidates.len()

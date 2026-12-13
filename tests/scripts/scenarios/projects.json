@@ -70,7 +70,8 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": { "meta": { "id": "abcd1234", "project": "Demo" }, "tasks": [] },
-        ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n"
+        ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n"
       }
     },
     "args": ["db", "migrate"],
@@ -325,6 +326,36 @@
     }
   },
   {
+    "name": "atm's config file names its state folder, where the workspaces are kept (ADR-013)",
+    "setup": { "files": { "conf/config": "# atm's state\nstate.dir = ../configured-state\n" } },
+    "env": { "ATM_HOME": "", "ATM_CONFIG": "{root}/conf/config" },
+    "args": ["workspace", "create", "work"],
+    "expect": {
+      "stdoutIncludes": ["Made the workspace work."],
+      "files": { "configured-state/workspaces/work.json": { "version": 1, "projects": [] } }
+    }
+  },
+  {
+    "name": "a workspace store atm doesn't have is refused, from the config file or its variable (ADR-013)",
+    "setup": {
+      "files": { "conf/config": "workspaces.store = cloud\n" },
+      "commands": [
+        [
+          "sh",
+          "-c",
+          "ATM_HOME=\"$PWD/.atm-home\" ATM_WORKSPACES_STORE=sqlite \"$ATM\" workspace list 2> variable.txt; true"
+        ]
+      ]
+    },
+    "env": { "ATM_CONFIG": "{root}/conf/config" },
+    "args": ["workspace", "list"],
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["workspaces.store = cloud: atm keeps workspaces in files only"],
+      "files": { "variable.txt": "atm: workspaces.store = sqlite: atm keeps workspaces in files only\n" }
+    }
+  },
+  {
     "name": "workspace rename moves its file; the last opened follows it",
     "setup": {
       "files": { ".atm-home/recent.json": { "workspace": "work" } },
@@ -336,7 +367,11 @@
       "files": {
         ".atm-home/workspaces/work.json": false,
         ".atm-home/workspaces/client.json": { "version": 1, "projects": [] },
-        ".atm-home/recent.json": { "workspace": "client" }
+        ".atm-home/recent.json": {
+          "workspace": "client",
+          "projects": {},
+          "accessed": { "workspaces": ["client"], "projects": {} }
+        }
       }
     }
   },
@@ -443,7 +478,7 @@
     }
   },
   {
-    "name": "workspace move puts one before another or at the end; the list follows; a rename keeps its place (ATM-839)",
+    "name": "workspace move puts one before another or at the end; the list follows; a rename keeps its place; with none opened, the first is the one opened on (ATM-839)",
     "setup": {
       "commands": [
         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
@@ -455,7 +490,7 @@
     },
     "args": ["workspace", "list"],
     "expect": {
-      "stdout": "client   0 projects\nhome     0 projects\ndefault  0 projects  (opened last)\n",
+      "stdout": "client   0 projects  (opened last)\nhome     0 projects\ndefault  0 projects\n",
       "files": {
         "moved.txt": "Moved the workspace work before default: work, default, home.\n",
         "end.txt": "Moved the workspace default to the end: work, home, default.\n",

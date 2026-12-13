@@ -1,5 +1,7 @@
 use super::*;
 
+mod files;
+
 /// A small seeded generator (xorshift), so the property tests are random but repeatable.
 struct Rng(u64);
 
@@ -103,7 +105,7 @@ fn every_task_either_side_added_is_kept_with_an_id_of_its_own() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|t| py_str(&t["name"]))
+                .map(|t| as_text(&t["name"]))
                 .collect()
         };
         let added = |side: &Value| {
@@ -642,6 +644,22 @@ fn keyed_a_task_given_a_deleted_tasks_number_takes_a_free_one() {
     );
 }
 
+/// A file as a person may have left it: a task or a sprint stored twice (the last counts), and a keyed task with no
+/// number (neither renumbered nor moved off a deleted task's number)
+#[test]
+fn a_side_with_a_task_or_item_twice_or_a_task_without_a_number_merges() {
+    let twice = json!({"tasks": [{"id": "T-1", "v": 1}, {"id": "T-1", "v": 2}], "meta": {"sprints": [{"id": "s", "n": 1}, {"id": "S", "n": 2}]}});
+    let (merged, conflicts) = merge_task_files(&twice, &twice, &twice);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(merged["meta"]["sprints"], json!([{"id": "S", "n": 2}]));
+    let tombstone = json!({"id": B, "key": "ATM-5", "at": "2026-12-02T00:00:00Z", "by": "me"});
+    let mut ours = keyed(json!([{"id": A}]));
+    ours["meta"]["deleted"] = json!([tombstone]);
+    let (merged, conflicts) = merge_task_files(&keyed(json!([])), &ours, &keyed(json!([])));
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(merged["tasks"], json!([{"id": A}]));
+}
+
 #[test]
 fn the_same_task_added_on_both_sides_is_kept_once() {
     let added = json!({"tasks": [{"id": "T-2", "name": "n"}]});
@@ -884,91 +902,6 @@ fn keyed_the_next_number_is_never_below_the_highest_number_plus_one() {
             json!(next),
             "stored {stored}"
         );
-    }
-}
-
-fn write(dir: &Path, name: &str, text: &str) -> std::path::PathBuf {
-    let path = dir.join(name);
-    std::fs::write(&path, text).unwrap();
-    path
-}
-
-#[test]
-fn the_merge_driver_writes_the_merged_file_over_ours_and_returns_the_conflicts() {
-    let dir = crate::test_dir::TestDir::new();
-    let base = write(
-        dir.path(),
-        "base",
-        r#"{"tasks": [{"id": "T-1", "name": "a"}]}"#,
-    );
-    let ours = write(
-        dir.path(),
-        "ours",
-        r#"{"tasks": [{"id": "T-1", "name": "b"}]}"#,
-    );
-    let theirs = write(
-        dir.path(),
-        "theirs",
-        r#"{"tasks": [{"id": "T-1", "name": "c"}, {"id": "T-2"}]}"#,
-    );
-    let conflicts = merge_files(&base, &ours, &theirs).unwrap();
-    assert_eq!(conflicts, ["T-1: both branches changed name"]);
-    let text = std::fs::read_to_string(&ours).unwrap();
-    assert!(text.ends_with('\n'));
-    let written: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        written,
-        json!({"tasks": [{"id": "T-1", "name": "b"}, {"id": "T-2"}]})
-    );
-}
-
-#[test]
-fn the_merge_driver_reads_an_empty_base_as_a_file_added_on_both_branches() {
-    let dir = crate::test_dir::TestDir::new();
-    let base = write(dir.path(), "base", "");
-    let ours = write(dir.path(), "ours", r#"{"tasks": [{"id": "T-1"}]}"#);
-    let theirs = write(dir.path(), "theirs", r#"{"tasks": [{"id": "T-2"}]}"#);
-    assert_eq!(
-        merge_files(&base, &ours, &theirs).unwrap(),
-        Vec::<String>::new()
-    );
-    let written: Value = serde_json::from_str(&std::fs::read_to_string(&ours).unwrap()).unwrap();
-    assert_eq!(written["tasks"], json!([{"id": "T-1"}, {"id": "T-2"}]));
-}
-
-#[test]
-fn the_merge_driver_refuses_a_side_that_is_not_task_data_and_leaves_ours_alone() {
-    let good = r#"{"tasks": []}"#;
-    // (which side is bad, its text: None for a missing file)
-    for (side, bad) in [
-        (0, Some("{not json")),
-        (1, Some("[1, 2]")),
-        (2, Some(r#"{"tasks": {}}"#)),
-        (1, None),
-        (2, None),
-    ] {
-        let dir = crate::test_dir::TestDir::new();
-        let paths: Vec<_> = ["base", "ours", "theirs"]
-            .iter()
-            .enumerate()
-            .map(|(i, name)| match (i == side, bad) {
-                (true, None) => dir.path().join(name),
-                (true, Some(text)) => write(dir.path(), name, text),
-                (false, _) => write(dir.path(), name, good),
-            })
-            .collect();
-        let error = merge_files(&paths[0], &paths[1], &paths[2]).unwrap_err();
-        assert!(
-            error.to_string().contains("resolve the conflict by hand"),
-            "{side} {bad:?}: {error}"
-        );
-        let ours_now = std::fs::read_to_string(&paths[1]).ok();
-        let ours_before = if side == 1 {
-            bad.map(str::to_string)
-        } else {
-            Some(good.to_string())
-        };
-        assert_eq!(ours_now, ours_before, "{side} {bad:?}");
     }
 }
 

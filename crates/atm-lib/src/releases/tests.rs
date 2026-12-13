@@ -1,13 +1,25 @@
+use atm_common::{PullRequestRef, TaskId, TypeId};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m,
-        other => panic!("not a task: {other}"),
-    }
+    serde_json::from_value(v).expect("a task")
+}
+
+/// A release's fields, none changed.
+fn kept() -> ReleaseEdit {
+    ReleaseEdit::default()
+}
+
+fn date(text: &str) -> Date {
+    Date::parse(text).unwrap()
+}
+
+fn id(text: &str) -> ReleaseId {
+    ReleaseId::parse(text).unwrap()
 }
 
 fn list(tasks: Value) -> Vec<Task> {
@@ -22,13 +34,17 @@ fn project(tasks: Value, meta: Value) -> Project {
 }
 
 fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
-    Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), &task(meta)).unwrap(),
-    ))
+    let store = MemoryStore::new(
+        list(tasks),
+        list(archive),
+        &serde_json::from_value(meta).expect("settings"),
+    )
+    .unwrap();
+    MemoryRuntime::of(store).open("p1")
 }
 
 fn document(p: &Project) -> Value {
-    p.store().document().unwrap().clone()
+    serde_json::to_value(p.store().record().unwrap()).unwrap()
 }
 
 /// The refusal's message, with the store left as it was.
@@ -44,61 +60,37 @@ fn refused<T: std::fmt::Debug>(
 }
 
 #[test]
-fn a_release_id_is_a_short_id() {
-    let mut p = project(json!([]), json!({}));
-    for bad in ["", "1 0", "a/b", &"x".repeat(65)] {
-        assert!(
-            refused(&mut p, |p| add_release(p, bad, None, None, &[], None))
-                .ends_with(": a release ID is letters, digits, '.', '-' and '_' (at most 64)"),
-            "{bad}"
-        );
-    }
-    add_release(&mut p, &"x".repeat(64), None, None, &[], None).unwrap();
-    add_release(&mut p, "v1.0_rc-1", None, None, &[], None).unwrap();
+fn a_release_already_there_is_refused() {
+    let mut p = project(json!([]), json!({"releases": [{"id": "1.0"}]}));
+    assert_eq!(
+        refused(&mut p, |p| add_release(p, &id("1.0"), &kept(), &[], None)),
+        "there is already a release '1.0'"
+    );
 }
 
 #[test]
-fn a_new_release_checks_its_pr_numbers_time_and_target() {
+fn a_new_release_checks_its_pr_numbers_and_takes_its_target() {
     let mut p = project(json!([]), json!({}));
     for n in [0, -3] {
         assert_eq!(
-            refused(&mut p, |p| add_release(p, "1.0", None, None, &[n], None)),
+            refused(&mut p, |p| add_release(p, &id("1.0"), &kept(), &[n], None)),
             "--pr needs a pull request number"
         );
     }
-    assert_eq!(
-        refused(&mut p, |p| add_release(
-            p,
-            "1.0",
-            None,
-            None,
-            &[],
-            Some("yesterday")
-        )),
-        "--released-at needs a time like 2026-10-24T18:00:00Z, not 'yesterday'"
-    );
-    assert_eq!(
-        refused(&mut p, |p| add_release(
-            p,
-            "1.0",
-            None,
-            Some("soon"),
-            &[],
-            None
-        )),
-        "--target 'soon': use a date, YYYY-MM-DD"
-    );
+    let target = ReleaseEdit {
+        target: FieldChange::Set(date("2026-12-01")),
+        ..kept()
+    };
     let added = add_release(
         &mut p,
-        "1.0",
-        None,
-        Some("2026-12-01"),
+        &id("1.0"),
+        &target,
         &[],
-        Some("2026-10-24T18:00:00Z"),
+        atm_common::Instant::parse("2026-10-24T18:00:00Z"),
     )
     .unwrap();
     assert_eq!(
-        added.release,
+        json!(added.release),
         json!({"id": "1.0", "state": "released", "target": "2026-12-01", "released_at": "2026-10-24T18:00:00Z"})
     );
     assert_eq!(added.tasks.len(), 0);
@@ -116,22 +108,30 @@ fn a_release_from_pull_requests_takes_their_tasks_in_both_files() {
         json!({}),
     );
     assert_eq!(
-        refused(&mut p, |p| add_release(p, "1.0", None, None, &[7, 5], None)),
+        refused(&mut p, |p| add_release(
+            p,
+            &id("1.0"),
+            &kept(),
+            &[7, 5],
+            None
+        )),
         "no task is in pull request #5"
     );
-    let added = add_release(&mut p, "1.0", None, None, &[7, 8], None).unwrap();
+    let added = add_release(&mut p, &id("1.0"), &kept(), &[7, 8], None).unwrap();
     assert_eq!(added.tasks, ["T-1", "T-0", "T-2"]);
     // the PR recorded is the last one with an address
     assert_eq!(
-        added.release["pr"],
-        json!({"number": 7, "url": "https://x/7"})
+        added.release.pull_request(),
+        Some(&PullRequestRef::new(7, Some("https://x/7")))
     );
     let doc = document(&p);
     assert_eq!(doc["tasks"][1]["release"], json!("1.0"));
     assert!(doc["tasks"][2].get("release").is_none());
     assert_eq!(
-        p.store().list_archived().unwrap()[0]["release"],
-        json!("1.0")
+        p.store().list_archived().unwrap()[0]
+            .release()
+            .map(ReleaseId::as_str),
+        Some("1.0")
     );
 }
 
@@ -141,10 +141,10 @@ fn the_release_list_counts_each_tasks_effective_release_by_kind_and_stage() {
         json!([
             {"id": "T-1", "status": "done", "release": "1.0"},
             {"id": "T-2", "status": "done", "release": "1.0", "pr": {"number": 1}},
-            {"id": "T-3", "status": "done", "release": "1.0", "pr": {"number": 1}, "merged_at": "M"},
+            {"id": "T-3", "status": "done", "release": "1.0", "pr": {"number": 1}, "merged_at": "2026-05-01T08:00:00Z"},
             {"id": "T-4", "status": "todo", "sprint": "S"},
             {"id": "T-5", "status": "todo", "sprint": "S", "release": "2.0"},
-            {"id": "T-6", "status": "done", "release": "1.0", "merged_at": "M"}
+            {"id": "T-6", "status": "done", "release": "1.0", "merged_at": "2026-05-01T08:00:00Z"}
         ]),
         json!([{"id": "T-0", "status": "done", "release": "1.0"}]),
         json!({
@@ -156,15 +156,54 @@ fn the_release_list_counts_each_tasks_effective_release_by_kind_and_stage() {
     assert!(any);
     assert_eq!(listed.len(), 2, "the archived release is hidden");
     let one = &listed[0];
-    assert_eq!(one["tasks"], json!(6));
-    assert_eq!(one["by_kind"], json!({"todo": 1, "done": 5}));
+    assert_eq!(one.tasks, 6);
+    assert_eq!(
+        (one.by_kind.of(Kind::Todo), one.by_kind.of(Kind::Done)),
+        (1, 5)
+    );
     // Merged once pushed or its PR merged, as the task views and the dashboard say it (ATM-667, audit L11): a
     // merged_at without a PR is a direct push's
-    assert_eq!(one["by_stage"], json!({"done": 2, "in_pr": 1, "merged": 2}));
-    assert_eq!(listed[1]["by_kind"], json!({"todo": 1}));
+    assert_eq!(
+        one.by_stage,
+        StageCounts {
+            done: 2,
+            in_pr: 1,
+            merged: 2
+        }
+    );
+    // Served as the release with its counts beside its fields; a stage no task is at is left out
+    assert_eq!(
+        serde_json::to_value(&listed[1]).unwrap(),
+        json!({"id": "2.0", "state": "planned", "tasks": 1, "by_kind": {"todo": 1}, "by_stage": {}})
+    );
     assert_eq!(list_releases(&p, true).unwrap().0.len(), 3);
     let none = project(json!([]), json!({}));
     assert_eq!(list_releases(&none, true).unwrap(), (Vec::new(), false));
+}
+
+/// A release is served as its entry, its state said after its fields only where the entry has none
+#[test]
+fn a_release_is_served_as_its_entry_with_its_state_said_once() {
+    let served = |entry: &str| {
+        let release = serde_json::from_str(entry).unwrap();
+        serde_json::to_string(&ReleaseDetails::of(release)).unwrap()
+    };
+    for (entry, text) in [
+        (
+            r#"{"id":"1.0","name":"One"}"#,
+            r#"{"id":"1.0","name":"One","state":"planned"}"#,
+        ),
+        (
+            r#"{"state":"archived","id":"1.0"}"#,
+            r#"{"state":"archived","id":"1.0"}"#,
+        ),
+        (
+            r#"{"id":"1.0","state":"gone"}"#,
+            r#"{"id":"1.0","state":"gone"}"#,
+        ),
+    ] {
+        assert_eq!(served(entry), text, "{entry}");
+    }
 }
 
 #[test]
@@ -173,20 +212,39 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
         json!([]),
         json!({"releases": [{"id": "1.0", "name": "One"}]}),
     );
-    let (release, changed) = edit_release(&mut p, "1.0", Some("One"), None).unwrap();
+    let named = |name: &str| ReleaseEdit {
+        name: FieldChange::Set(name.into()),
+        ..kept()
+    };
+    let (release, changed) = edit_release(&mut p, &id("1.0"), &named("One")).unwrap();
     assert_eq!(changed.len(), 0);
-    assert_eq!(release, json!({"id": "1.0", "name": "One"}));
     assert_eq!(
-        refused(&mut p, |p| edit_release(p, "2.0", Some("x"), None)),
-        "no release '2.0'; the releases: 1.0"
+        json!(ReleaseDetails::of(release)),
+        json!({"id": "1.0", "name": "One", "state": "planned"}),
+        "served with its state said"
     );
     assert_eq!(
-        refused(&mut p, |p| edit_release(p, "1.0", None, Some("2026/12/01"))),
-        "--target '2026/12/01': use a date, YYYY-MM-DD"
+        serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"]["releases"],
+        json!([{"id": "1.0", "name": "One"}]),
+        "the file is left as it was"
+    );
+    assert_eq!(
+        refused(&mut p, |p| edit_release(p, &id("2.0"), &named("x"))),
+        "no release '2.0'; the releases: 1.0"
+    );
+    let edit = ReleaseEdit {
+        name: FieldChange::Remove,
+        target: FieldChange::Set(date("2026-12-01")),
+    };
+    let (release, changed) = edit_release(&mut p, &id("1.0"), &edit).unwrap();
+    assert_eq!(changed, ["name", "target"]);
+    assert_eq!(
+        json!(ReleaseDetails::of(release)),
+        json!({"id": "1.0", "target": "2026-12-01", "state": "planned"})
     );
     let mut empty = project(json!([]), json!({}));
     assert_eq!(
-        refused(&mut empty, |p| edit_release(p, "1.0", None, None)),
+        refused(&mut empty, |p| edit_release(p, &id("1.0"), &kept())),
         "no release '1.0'; the releases: none yet: atm release add <R>"
     );
 }
@@ -205,12 +263,12 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
             "sprints": [{"id": "S", "release": "1.0"}]
         }),
     );
-    let renamed = rename_release(&mut p, "1.0", "1.1").unwrap();
+    let renamed = rename_release(&mut p, &id("1.0"), &id("1.1")).unwrap();
     assert_eq!(
         renamed,
         RenamedRelease {
-            from: "1.0".into(),
-            to: "1.1".into(),
+            from: id("1.0"),
+            to: id("1.1"),
             tasks: 1,
             archived: 1,
             sprints: 1
@@ -225,28 +283,29 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
     assert_eq!(doc["tasks"][0]["updated_at"], json!("U"));
     assert_eq!(doc["meta"]["sprints"][0]["release"], json!("1.1"));
     assert_eq!(
-        p.store().list_archived().unwrap()[0]["release"],
-        json!("1.1")
+        p.store().list_archived().unwrap()[0]
+            .release()
+            .map(ReleaseId::as_str),
+        Some("1.1")
     );
 }
 
 #[test]
-fn a_release_is_renamed_only_to_a_free_valid_id() {
+fn a_release_is_renamed_only_to_a_free_id() {
     let mut p = project(
         json!([]),
         json!({"releases": [{"id": "1.0"}, {"id": "2.0"}]}),
     );
-    assert!(refused(&mut p, |p| rename_release(p, "1.0", "a b")).ends_with("(at most 64)"));
     assert_eq!(
-        refused(&mut p, |p| rename_release(p, "1.0", "1.0")),
+        refused(&mut p, |p| rename_release(p, &id("1.0"), &id("1.0"))),
         "the release is already '1.0'"
     );
     assert_eq!(
-        refused(&mut p, |p| rename_release(p, "1.0", "2.0")),
+        refused(&mut p, |p| rename_release(p, &id("1.0"), &id("2.0"))),
         "there is already a release '2.0'"
     );
     assert_eq!(
-        refused(&mut p, |p| rename_release(p, "3.0", "4.0")),
+        refused(&mut p, |p| rename_release(p, &id("3.0"), &id("4.0"))),
         "no release '3.0'; the releases: 1.0, 2.0"
     );
 }
@@ -264,31 +323,31 @@ fn marking_a_release_counts_its_sprints_and_archived_tasks_and_dates_it_now_with
     assert_eq!(
         refused(&mut p, |p| mark_release(
             p,
-            "1.0",
+            &id("1.0"),
             &Mark::Released(None),
             false
         )),
         "T-1, T-2 are still open in the release '1.0': finish them, move them to another release, or mark it with --force"
     );
-    let marked = mark_release(&mut p, "1.0", &Mark::Released(None), true).unwrap();
+    let marked = mark_release(&mut p, &id("1.0"), &Mark::Released(None), true).unwrap();
     assert_eq!(marked.unmerged, ["T-0"]);
-    let at = marked.release["released_at"].as_str().unwrap();
-    assert!(parse_iso(at).is_some(), "{at}");
+    // Released now, by the project's clock
+    assert_eq!(marked.release.released_at(), Some(p.now()));
 }
 
 #[test]
 fn an_archived_release_isnt_archived_again_and_an_unknown_one_is_refused() {
     let mut p = project(json!([]), json!({"releases": [{"id": "1.0"}]}));
     assert_eq!(
-        archive_release(&mut p, "1.0").unwrap(),
+        json!(archive_release(&mut p, &id("1.0")).unwrap()),
         json!({"id": "1.0", "state": "archived"})
     );
     assert_eq!(
-        refused(&mut p, |p| archive_release(p, "1.0")),
+        refused(&mut p, |p| archive_release(p, &id("1.0"))),
         "the release '1.0' is already archived"
     );
     assert_eq!(
-        refused(&mut p, |p| archive_release(p, "2.0")),
+        refused(&mut p, |p| archive_release(p, &id("2.0"))),
         "no release '2.0'; the releases: 1.0"
     );
 }
@@ -312,20 +371,18 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
             "sprints": [{"id": "S", "release": "1.0"}]
         }),
     );
-    let notes = release_notes(&p, "1.0").unwrap();
-    assert_eq!(notes["release"]["id"], json!("1.0"));
-    let groups: Vec<(Value, Vec<Value>)> = notes["groups"]
-        .as_array()
-        .unwrap()
+    let notes = release_notes(&p, &id("1.0")).unwrap();
+    assert_eq!(notes.release.release().id(), "1.0");
+    let groups: Vec<(Option<&str>, Vec<Option<&str>>)> = notes
+        .draft
+        .groups
         .iter()
         .map(|g| {
             (
-                g["type"].clone(),
-                g["tasks"]
-                    .as_array()
-                    .unwrap()
+                g.task_type.as_ref().map(TypeId::as_str),
+                g.tasks
                     .iter()
-                    .map(|t| t["id"].clone())
+                    .map(|t| t.id.as_ref().map(TaskId::as_str))
                     .collect(),
             )
         })
@@ -339,17 +396,30 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
     assert_eq!(
         groups,
         [
-            (json!("feature"), vec![json!("T-2"), json!("T-0")]),
-            (json!("bugfix"), vec![json!("T-1")]),
+            (Some("feature"), vec![Some("T-2"), Some("T-0")]),
+            (Some("bugfix"), vec![Some("T-1")]),
             // a type the project doesn't list comes last, under its own name
-            (json!("odd"), vec![json!("T-3")]),
+            (Some("odd"), vec![Some("T-3")]),
         ]
     );
-    assert_eq!(notes["groups"][1]["tasks"][0]["outcome"], json!("last"));
-    assert_eq!(notes["groups"][0]["tasks"][0]["outcome"], json!(null));
-    assert_eq!(notes["groups"][2]["label"], json!("odd"));
+    let groups = &notes.draft.groups;
+    // the last outcome note; none without one
+    assert_eq!(groups[1].tasks[0].outcome.as_deref(), Some("last"));
+    assert_eq!(groups[0].tasks[0].outcome, None);
+    assert_eq!(groups[2].label.as_deref(), Some("odd"));
+    // Served as the release, its groups and its open tasks; a task without a key has none
+    let served = serde_json::to_value(&notes).unwrap();
     assert_eq!(
-        notes["open"],
+        served["release"],
+        json!({"id": "1.0", "state": "planned"}),
+        "its state said where its entry has none"
+    );
+    assert_eq!(
+        served["groups"][1],
+        json!({"type": "bugfix", "label": groups[1].label, "tasks": [{"id": "T-1", "name": "Fix", "outcome": "last"}]})
+    );
+    assert_eq!(
+        served["open"],
         json!([{"id": "T-4", "name": "Wait", "status": "blocked"}])
     );
 }
@@ -363,28 +433,44 @@ fn a_release_takes_the_tasks_of_its_pull_requests() {
         ]),
         json!({}),
     );
-    assert!(add_release(&mut p, "1 0", None, None, &[], None).is_err());
-    assert!(add_release(&mut p, "1.0", None, None, &[9], None).is_err());
-    let added = add_release(&mut p, "1.0", Some("One"), None, &[7], None).unwrap();
+    assert!(add_release(&mut p, &id("1.0"), &kept(), &[9], None).is_err());
+    let one = ReleaseEdit {
+        name: FieldChange::Set("One".into()),
+        ..kept()
+    };
+    let added = add_release(&mut p, &id("1.0"), &one, &[7], None).unwrap();
     assert_eq!(added.tasks, ["T-1"]);
     assert_eq!(
-        added.release["pr"],
-        json!({"number": 7, "url": "https://x/7"})
+        added.release.pull_request(),
+        Some(&PullRequestRef::new(7, Some("https://x/7")))
     );
-    assert!(add_release(&mut p, "1.0", None, None, &[], None).is_err());
+    assert!(add_release(&mut p, &id("1.0"), &kept(), &[], None).is_err());
     let (listed, any) = list_releases(&p, false).unwrap();
     assert!(any);
-    assert_eq!(listed[0]["by_stage"], json!({"in_pr": 1}));
-    let (edited, changed) = edit_release(&mut p, "1.0", Some(""), Some("2026-12-01")).unwrap();
+    assert_eq!(
+        listed[0].by_stage,
+        StageCounts {
+            in_pr: 1,
+            ..StageCounts::default()
+        }
+    );
+    let edit = ReleaseEdit {
+        name: FieldChange::Remove,
+        target: FieldChange::Set(date("2026-12-01")),
+    };
+    let (edited, changed) = edit_release(&mut p, &id("1.0"), &edit).unwrap();
     assert_eq!(changed, ["name", "target"]);
-    assert!(edited.get("name").is_none());
-    let notes = release_notes(&p, "1.0").unwrap();
-    assert_eq!(notes["groups"][0]["type"], json!("feature"));
-    archive_release(&mut p, "1.0").unwrap();
-    assert!(archive_release(&mut p, "1.0").is_err());
+    assert_eq!(edited.name(), None);
+    let notes = release_notes(&p, &id("1.0")).unwrap();
+    assert_eq!(
+        notes.draft.groups[0].task_type.as_ref().map(TypeId::as_str),
+        Some("feature")
+    );
+    archive_release(&mut p, &id("1.0")).unwrap();
+    assert!(archive_release(&mut p, &id("1.0")).is_err());
     assert_eq!(list_releases(&p, false).unwrap().0.len(), 0);
     assert_eq!(
-        release_notes(&p, "2.0").unwrap_err().to_string(),
+        release_notes(&p, &id("2.0")).unwrap_err().to_string(),
         "no release '2.0'; the releases: 1.0"
     );
 }
@@ -402,23 +488,30 @@ fn a_release_is_marked_released_by_hand_and_open_tasks_refuse_it() {
         ]),
         json!({"releases": [{"id": "1.0"}]}),
     );
-    let refused =
-        mark_release(&mut p, "1.0", &Mark::Released(Some("2026-11-13")), false).unwrap_err();
+    let on = Mark::Released(Some(date("2026-11-13")));
+    let refused = mark_release(&mut p, &id("1.0"), &on, false).unwrap_err();
     assert!(
         refused
             .to_string()
             .starts_with("T-4 is still open in the release '1.0'"),
         "{refused}"
     );
-    assert!(mark_release(&mut p, "1.0", &Mark::Released(Some("13/11/2026")), true).is_err());
-    let marked = mark_release(&mut p, "1.0", &Mark::Released(Some("2026-11-13")), true).unwrap();
+    let no_such_day = Mark::Released(Some(date("2026-02-30")));
+    assert!(mark_release(&mut p, &id("1.0"), &no_such_day, true).is_err());
+    let marked = mark_release(&mut p, &id("1.0"), &on, true).unwrap();
     assert_eq!(marked.open, ["T-4"]);
     assert_eq!(marked.unmerged, ["T-2"]);
-    assert_eq!(marked.release["state"], json!("released"));
-    assert_eq!(marked.release["released_at"], json!("2026-11-13T00:00:00Z"));
-    let planned = mark_release(&mut p, "1.0", &Mark::Planned, false).unwrap();
-    assert_eq!(planned.release, json!({"id": "1.0", "state": "planned"}));
-    assert!(mark_release(&mut p, "2.0", &Mark::Planned, false).is_err());
+    assert_eq!(marked.release.state(), ReleaseState::Released);
+    assert_eq!(
+        marked.release.released_at(),
+        atm_common::Instant::parse("2026-11-13T00:00:00Z")
+    );
+    let planned = mark_release(&mut p, &id("1.0"), &Mark::Planned, false).unwrap();
+    assert_eq!(
+        json!(planned.release),
+        json!({"id": "1.0", "state": "planned"})
+    );
+    assert!(mark_release(&mut p, &id("2.0"), &Mark::Planned, false).is_err());
 }
 
 /// ATM-720: the releases as atm serves them with the tasks, so the dashboard counts nothing itself
@@ -446,52 +539,83 @@ fn each_release_with_its_sprints_counts_by_stage_and_notes() {
         }),
     );
     let views = release_views(&p).unwrap();
-    let figures: Vec<Value> = views
+    let figures: Vec<_> = views
         .iter()
         .map(|r| {
-            json!([
-                r["id"],
-                r["state"],
-                r["sprints"],
-                r["total"],
-                r["done"],
-                r["in_pr"],
-                r["merged"]
-            ])
+            (
+                r.release.release().id().as_str(),
+                r.release.release().state(),
+                r.sprints
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>(),
+                r.total,
+                r.done,
+                r.in_pr,
+                r.merged,
+            )
         })
         .collect();
     assert_eq!(
         figures,
         [
-            json!(["1.0", "planned", ["S"], 4, 3, 1, 1]),
+            (
+                "1.0",
+                ReleaseState::Planned,
+                vec!["S".to_string()],
+                4,
+                3,
+                1,
+                1
+            ),
             // Archived releases come too: the dashboard decides whether to show them
-            json!(["2.0", "archived", [], 1, 1, 0, 0])
+            ("2.0", ReleaseState::Archived, vec![], 1, 1, 0, 0)
         ]
     );
-    assert_eq!(views[0]["name"], json!("First"));
-    let notes = &views[0]["notes"];
-    let done: Vec<Value> = notes["groups"]
-        .as_array()
-        .unwrap()
+    let notes = &views[0].notes;
+    let done: Vec<(Option<&str>, Option<&str>, Option<String>)> = notes
+        .groups
         .iter()
         .flat_map(|g| {
-            g["tasks"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|t| json!([g["type"], t["id"], t.get("key")]))
+            g.tasks.iter().map(|t| {
+                (
+                    g.task_type.as_ref().map(TypeId::as_str),
+                    t.id.as_ref().map(TaskId::as_str),
+                    t.key.as_ref().map(ToString::to_string),
+                )
+            })
         })
         .collect();
     assert_eq!(
         done,
         [
-            json!(["feature", "T-1", "ATM-1"]),
-            json!(["feature", "T-0", null]),
-            json!(["bugfix", "T-2", null])
+            (Some("feature"), Some("T-1"), Some("ATM-1".to_string())),
+            (Some("feature"), Some("T-0"), None),
+            (Some("bugfix"), Some("T-2"), None)
         ]
     );
+    // Served as the release's stored fields, then its figures and notes
+    let served = serde_json::to_value(&views[0]).unwrap();
+    assert_eq!(served["name"], json!("First"));
+    let keys: Vec<&str> = served
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     assert_eq!(
-        notes["open"],
+        keys,
+        [
+            "id", "name", "state", "sprints", "total", "done", "in_pr", "merged", "notes"
+        ],
+        "its state said after its entry's fields, where the entry has none"
+    );
+    assert_eq!(
+        (served["total"].clone(), served["merged"].clone()),
+        (json!(4), json!(1))
+    );
+    assert_eq!(
+        served["notes"]["open"],
         json!([{"id": "T-4", "key": "ATM-4", "name": "d", "status": "todo"}])
     );
 }

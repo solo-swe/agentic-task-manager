@@ -26,7 +26,7 @@ function viewedCopies(list: unknown[]): Task[] {
     .map((v) => (v.derived ? { ...v.task, derived: v.derived } : v.task));
 }
 
-export interface Merged {
+export interface WorktreeTasks {
   tasks: Task[];
   /** The branch each task is shown from, for tasks that come from a linked worktree */
   branches: ReadonlyMap<string, string>;
@@ -36,7 +36,7 @@ export interface Merged {
  * The main worktree's tasks, each replaced by the linked worktree's copy atm shows (its `shown`), plus the tasks only
  * linked worktrees have, after the others in ID order. Which copy got further is atm's to say, never worked out here.
  */
-export function mergeWorktrees(tasks: Task[], worktrees: readonly Worktree[]): Merged {
+export function mergeWorktrees(tasks: Task[], worktrees: readonly Worktree[]): WorktreeTasks {
   const shown = new Map(tasks.map((t) => [t.id, t]));
   const branches = new Map<string, string>();
   for (const tree of worktrees) {

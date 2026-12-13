@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FakeDocument } from './browser.fakes';
 import {
   fetchFile,
   fetchProjectFile,
@@ -12,7 +13,7 @@ import {
   type Fetch,
   type Validators,
 } from '../../src/lib/api/http';
-import { apiWorkspace, setApiWorkspace, workspacePrefix } from '../../src/lib/api/workspace';
+import { setApiWorkspace } from '../../src/lib/api/workspace';
 
 describe('an ID in an API path (ATM-676, audit D7)', () => {
   it('is escaped; ., .. and empty are refused, never a path the URL parser would work out', () => {
@@ -119,16 +120,38 @@ describe('fetchFile', () => {
   });
 });
 
-// The workspace requests go to (lib/api/workspace.ts, ADR-003 §5)
-describe('the workspace requests go to', () => {
-  afterEach(() => setApiWorkspace('default'));
+// The transport (ATM-457): the browser's fetch, or in the app the app's commands. Whether the page is in the app is
+// read once, when the module loads, so each case loads it anew; the app's IPC transport is ipc.ts's (ipc.test.ts)
+const fakes = vi.hoisted(() => ({ tauri: false, asked: [] as string[] }));
+vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => fakes.tauri }));
+vi.mock('../../src/lib/api/ipc', () => ({
+  ipcFetch: async (input: string) => (fakes.asked.push(`ipc ${input}`), new Response('ipc')),
+}));
 
-  it('is `default`, with no prefix, until another is set; none given is `default` again', () => {
-    expect([apiWorkspace(), workspacePrefix()]).toEqual(['default', null]);
-    setApiWorkspace('a b/c');
-    expect([apiWorkspace(), workspacePrefix()]).toEqual(['a b/c', '/api/v2/workspaces/a%20b%2Fc']);
-    setApiWorkspace('');
-    expect([apiWorkspace(), workspacePrefix()]).toEqual(['default', null]);
+describe('browserFetch', () => {
+  afterEach(() => {
+    fakes.tauri = false;
+    fakes.asked = [];
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('in the browser, its fetch', async () => {
+    vi.stubGlobal('fetch', async (input: string) => (fakes.asked.push(`fetch ${input}`), new Response('net')));
+    vi.resetModules();
+    const http = await import('../../src/lib/api/http');
+    expect(http.inApp).toBe(false);
+    expect(await (await http.browserFetch('/a')).text()).toBe('net');
+    expect(fakes.asked).toEqual(['fetch /a']);
+  });
+
+  it('in the app, its commands', async () => {
+    fakes.tauri = true;
+    vi.resetModules();
+    const http = await import('../../src/lib/api/http');
+    expect(http.inApp).toBe(true);
+    expect(await (await http.browserFetch('/a')).text()).toBe('ipc');
+    expect(fakes.asked).toEqual(['ipc /a']);
   });
 });
 
@@ -176,16 +199,14 @@ describe('the review routes’ addresses', () => {
 
   // ATM-672, audit H9: what the browser keeps for good is kept per atm version, the page's own
   it('a file or an image at a revision names atm’s version, so another atm’s answer is another address', () => {
-    const meta = document.head.appendChild(document.createElement('meta'));
-    meta.name = 'atm-dashboard-version';
-    meta.content = '0.43.0';
+    vi.stubGlobal('document', new FakeDocument().meta('atm-dashboard-version', '0.43.0'));
     try {
       expect(v1DocumentAtUrl('p1', 'a.md', '3fa1')).toBe('/api/v1/projects/p1/documents?path=a.md&at=3fa1&v=0.43.0');
       expect(v1FileUrl('p1', 'a.png', '3fa1')).toBe('/api/v1/projects/p1/files?path=a.png&at=3fa1&v=0.43.0');
       // The working copy's file: asked again each time, no version needed
       expect(v1FileUrl('p1', 'a.png')).toBe('/api/v1/projects/p1/files?path=a.png');
     } finally {
-      meta.remove();
+      vi.unstubAllGlobals();
     }
   });
 });

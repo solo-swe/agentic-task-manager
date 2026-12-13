@@ -31,7 +31,7 @@ test.describe('Projects Overview: the Reviews tab', () => {
     tasksServer.setReviews({ reviews: [entry(1, 'Ours', { updated: '2026-11-18T10:00:00Z' })], you: 'Ana' });
     tasksServer.setProjectReviews('second', { reviews: [entry(1, 'Theirs')], you: 'Ana' });
     await page.goto('/projects');
-    await page.locator('#item-reviews').click();
+    await page.locator('#overview-tab-reviews').click();
     await expect(page).toHaveURL(/\/reviews(\?|$)/);
     const rows = page.locator('#overview-reviews .review-row');
     await expect(rows).toHaveCount(2);
@@ -88,7 +88,8 @@ test.describe('Projects Overview: the Reviews tab', () => {
     await page.locator('#overview-reviews .review-row').first().getByRole('link').click();
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-1');
     const back = page.locator('.review-back');
-    await expect(back).toHaveText('All reviews');
+    // The page as its tab names it (ATM-964)
+    await expect(back).toHaveText('Code Reviews');
     await back.click();
     await expect(page).toHaveURL(/\/reviews(\?|$)/);
     await expect(page.locator('#overview-reviews')).toBeVisible();

@@ -5,7 +5,7 @@ with Homebrew or a release download ([packaging/README.md](packaging/README.md))
 0.32.0 is retired (T-454).
 
 atm is written in American English: its UI, output, skills, docs, code and tests (color, behavior, license, center,
-gray, canceled; ATM-824). `dashboard/tests/unit/american-english.test.ts` fails on a British spelling.
+gray, canceled; ATM-824). `dashboard/tests/checks/american-english.test.ts` fails on a British spelling.
 
 ## Layout
 - `crates/` — atm, one crate per layer (below); the binary is `atm-cli`'s `atm`
@@ -36,6 +36,21 @@ gray, canceled; ATM-824). `dashboard/tests/unit/american-english.test.ts` fails 
 - `docs/guides/` — the coding guides: [Svelte](docs/guides/svelte.md) (the dashboard), [Rust](docs/guides/rust.md)
   (atm) and [Tauri](docs/guides/tauri.md) (the atm app). Where the code doesn't follow a guide yet, a task says so;
   follow the guide in new code
+
+## Naming and types
+These hold in every language here (Rust, TypeScript, Svelte); the guides say how each applies them.
+- **Types are concrete nouns.** Name a struct, class, interface, enum or type alias after **what the data is** (a
+  domain entity or an artifact), never after **what happened to it** (a past participle or a verb): `VisitedSet`, not
+  `Seen`; `ExecutionReport`, not `Ran`; `Ast`, not `Parsed`; `VerifiedPayload`, not `Validated`; `BatchSummary`, not
+  `Processed`; `SearchMatch`, not `Found`.
+- **No state-wrapper newtypes.** Never wrap a boolean or a simple status flag in a type named after an adjective
+  (`struct Ran(bool)`). Use the language's own constructs (`Result`, `Option`, `T | null`) or a domain enum that names
+  the outcomes (`enum TaskOutcome { Completed, Skipped }`).
+- **Past participles only for typestate markers:** zero-sized marker types used only as generic parameters in a
+  typestate pattern (`Connection<Authenticated>`), never as data containers or return types.
+- **No tautological doc comments.** A comment that restates the type's name as a sentence (`/// Represents a seen
+  item` on `struct Seen`) is not written. A doc comment says what the name can't: a domain invariant, a lifecycle
+  constraint, non-obvious behavior.
 
 ## Security
 `docs/security-architecture.md` holds the threat model and the invariants every change keeps, each with its check.
@@ -88,7 +103,13 @@ Commands (run in `dashboard/`):
 - `pnpm run build` — single-file build, and the CompMD runtime the details panel loads (`vite.compmd.config.ts`,
   into `dist/assets/compmd/<version>/`), both into `dist/`, never committed
 - `pnpm run size` — the build, with what the single file is made of, largest first (before a guardrail change)
-- `pnpm test` / `pnpm run test:coverage` — Vitest unit tests (`tests/unit/`, 90% line threshold on `src/lib`)
+- `pnpm test` / `pnpm run test:coverage` — the Vitest unit tests (`tests/unit/`, in Node, with no DOM: what they read
+  of the browser is faked, `tests/unit/browser.fakes.ts` and `dom.fakes.ts`; their line coverage of all the
+  dashboard's code, nothing excluded, is held at a floor in `vitest.config.ts` that only goes up)
+- `pnpm run test:integration` — the components rendered in jsdom (`*.component.test.ts`), what needs a real page
+  (selectors matched on it) and CompMD's real processor (`*.integration.test.ts`)
+- `pnpm run test:checks` — the repository checks (`tests/checks/`: American English, tokens, security invariants, CI
+  workflow, skills, …); `pnpm run check` runs them too
 - `pnpm run test:e2e` — build, then the Playwright e2e suite without the screenshots
 - `pnpm run test:e2e:visual` / `test:e2e:visual:update` — the screenshots, in Docker (Linux baselines), against a
   Linux atm that `pnpm run build:atm-linux` builds first (in the pinned Rust image, into `target/linux/`)
@@ -115,6 +136,32 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
 - The e2e suite's fixture gets its task views and summaries from the binary too (`pnpm run test:e2e` builds it).
 
 ## Testing conventions
+- **Unit or integration (ATM-918).** A unit test tests its unit alone: everything it integrates with (another layer,
+  git, the clock, the environment, a process, the network, the UI, the browser's DOM; in the dashboard, another
+  module with rules of its own, stubbed with `vi.mock`) is replaced by a fake. Pure helpers and value types stay
+  real. A store kept in files (the workspaces' state folder, a reviewer's drafts, a review folder) is unit-tested in a
+  folder of the test's own (`test_dir::TestDir`), never the user's: its folder is its seam. A test that goes through
+  git, a real file watcher, timing or another of them is an integration or e2e test. Every unit, the adapters and
+  orchestrators too, has its unit tests, toward full coverage. Coverage is measured on the unit tests only; the
+  integration and e2e tests run in CI. In Rust, both run under cargo-nextest: the integration tests are a crate's
+  `tests/` folder,
+  and, where they need the crate's private items, a `src/` module named `integration_tests` beside its unit `tests`;
+  every other `src/` test is a unit test. In the dashboard, Vitest's projects: `unit` (Node, no DOM), `integration`
+  (`*.component.test.ts`, `*.integration.test.ts`, jsdom) and `checks` (`tests/checks/`, the repository read to check
+  something about it).
+- **cargo-make** (`Makefile.toml`) runs them: `cargo make dev` while developing (clippy, then the unit tests with
+  their coverage), `cargo make unit` for the unit tests alone, `cargo make integration` and `cargo make e2e` for the
+  rest, `cargo make ci` for every check CI runs. `cargo make dashboard` builds the dashboard atm embeds.
+- **Rust coverage's gate (ATM-946).** `cargo make coverage-rust` fails when a crate's unit line coverage is under its
+  floor in `tests/coverage/floors.json` (`tests/coverage/report.mjs`), and lists the files with lines missed, most
+  first. A floor only goes up: raise it when the report says a crate is above it, in the commit that got it there.
+  The goal is 100%. Left out of it are only the **adapters** on that file's allowlist: the thin code that talks to the
+  operating system (starts a process, watches a folder, serves a port, runs git) that no unit test can run without the
+  real thing. An adapter is a file of its own, of at most `adapter_max_lines` lines of code, with no rule in it (a
+  decision it would make is a function elsewhere, unit-tested), and its entry says why and which integration tests
+  run it; `cargo make coverage-combined` checks that the unit and integration tests together run every line of every
+  adapter. A file with logic is never an adapter: give it a seam (a part of the runtime, a trait that names something
+  real) instead.
 - **What to test: every case, not a coverage number.** A unit's tests cover each case it has, judged from what it
   promises, not from which lines ran: the happy paths, each failure mode and refusal, each class of input (empty,
   one, many; missing, malformed, too large; at and past each limit), each state it can be in (a task free, claimed by
@@ -123,13 +170,36 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   are tested. Keep them maintainable with judgment: one test per behavior, tables of cases for one rule over many
   inputs, shared fixtures rather than copies, and no test of the framework or of another layer's rule.
 - **A unit test tests its unit alone.** What it calls in another layer is replaced by a fake behind a trait (in
-  TypeScript, a stub of the module or the API): a REST route's tests give it a fake atm-lib that answers each class of
-  result (data, nothing, each refusal) and records what it was asked, and check the route's own work: the call it
-  makes, the status and body it maps each answer to, its `ETag`s and headers. The rules below (who may claim a task,
+  TypeScript, a stub of the module or the API). A REST route's tests are the exception that proves it (ADR-013 §5):
+  a route is a thin mapping of atm-lib onto HTTP, so its tests give it fixtures, an `AtmRuntime` of memory parts
+  (atm-lib's `MemoryRuntime`, shared by every front end's tests: a
+  `MemoryWorkspaceStore` listing `memory:` projects, each with its task data, reviews and, where
+  git is needed, a `MockVersionControl`), built per class of result (data, nothing, too large, each refusal), and
+  check the route's own work: the status and body it maps each to, its `ETag`s (that they move when the data does)
+  and headers. The rules below (who may claim a task,
   from which worktree) are that layer's own unit tests. Going through the layers together is what the integration
   tests are for: a crate's `tests/`, the CLI suite (`tests/scripts/`) for behavior as users run it, e2e for the
-  dashboard's flows. Fakes are hand-written, beside the tests that use them; a mocking library is a dependency like
-  any other.
+  dashboard's flows. A project is its parts (ATM-929: its task store, version control and review store) run in an
+  atm, so the seams are its parts and its runtime's: the task store (`MemoryStore`), the review store
+  (`MemoryRuntime::with_reviews`: atm-review's `MemoryStore`, or `MockReviewStore` with its `mock` feature; a memory
+  project has an empty one of its own otherwise), version control (`MemoryRuntime::with_vcs`: `VersionControl`, mocked
+  with mockall's `MockVersionControl`, atm-vcs's `mock` feature, or atm-vcs's `FakeRepository`), and the runtime's
+  clock (`FixedClock`), environment (`FakeEnvironment`), state folder and the projects its workspaces list: atm-lib's
+  `MemoryRuntime` (its `memory` feature) builds an `AtmRuntime` of memory parts, seeded with each project's task data
+  (`MemoryRuntime::of(store)` lists it as `p1` of `default`, `listing(workspace, id, store)` another), and a test
+  opens a project through it (`atm.open("p1")`), again to see what a command wrote; the memory scheme's projects are
+  its own, never named by a test. A fake is hand-written where it is small; a trait's mock is mockall's. A front end
+  reaches the stores in memory through atm-lib's `memory` feature (`MemoryStore`, `ReviewMemoryStore`), turned on in
+  its dev-dependency only. A CLI command runs in a `WorkingFolder` (`crates/atm-cli/src/commands.rs`: the folder, the
+  atm it runs in, its project opened through it when first asked for, who runs it); its unit tests give it one from
+  `commands/test_project.rs` and read what it printed
+  (`printed()`), and a folder on disk, for a file an option names, is a `TestDir` there
+  (`docs/layered-architecture.md` §1).
+- **No abstraction only for a test (ATM-918).** A trait earns its place when it names something real that the code
+  works with: say it in a sentence with what uses it ("the project's version control resolves a revision"). One
+  added only so a test can swap it, with one implementation, duplicating another's methods, or with an escape hatch
+  back to the concrete type, is a sign to stop. An orchestrator (calling a store and the rules) is unit-tested on the
+  seams above, its own work checked: what it writes, in what order, and that a refusal writes nothing.
 - e2e specs import `test`/`expect` from `tests/e2e/helpers.ts`. `tasks.json` is never served from disk: use the
   `tasksServer` fixture (`openDashboard(page, tasksServer, 'standard')` or an inline object), which plays atm serve's
   API: `api/projects` lists one project (`FIXTURE_PROJECT`), its tasks are served by the v1 route the dashboard loads
@@ -177,9 +247,11 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   README.
 - **Workflow:** `pull-request` (also in `tasks.json` `meta.workflow`, so `/atm-push` knows): work happens on a
   release branch (e.g. `dev/v4`) and reaches `main` through **one combined PR per release branch**.
-- **When CI runs** (ATM-487, [docs/ci-review.md](docs/ci-review.md)): on every push to `main` and `dev/**`, on pull
-  requests, and dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the
+- **When CI runs** (ATM-487, [docs/ci-review.md](docs/ci-review.md), [ADR-015](docs/adr/ADR-015-ci-on-every-branch.md)):
+  on every push to any branch, except one that changes only `.agentic-task-manager/` (task starts, review files), on
+  pull requests, and dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the
   branch's run still going (not on `main`); with the release PR open, a push runs twice, the push's and the PR's.
+  The Rust tests run under cargo-nextest with `--no-fail-fast`, so a run lists every failing test on every platform.
   The jobs are named by platform (`Rust (Linux)`, …), and `.github/rulesets/main.json` requires them by those names:
   rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
 - **The Rust build cache** (`Swatinem/rust-cache`): per platform, saved from `main` only, so a branch's first run
@@ -206,7 +278,9 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
 - **Performance budgets:** the e2e interaction budget is 200 ms locally and twice that in CI
   (`tests/e2e/performance.spec.ts`), and CI runners are about 3× slower than a developer Mac. A failure only in CI
   (e.g. 407 ms against 400) still needs a local measurement and a real fix: never raise the budget or just re-run.
-  The large-file benchmark (`tests/scripts/bench.mjs --check`) has generous limits and fails only far over them.
+  The large-file benchmark (`tests/scripts/bench.mjs --check`, `cargo make bench`) has generous limits and fails only
+  far over them. Over them is a regression to find, not noise: `cargo make bench-profile` prints where a status
+  change on 10,000 tasks spends its time (atm's `ATM_TIMINGS=1` phases, on a release build).
 
 ## Versions
 atm's version is the Rust workspace's (`Cargo.toml`, `[workspace.package]`, with the description, author, license and

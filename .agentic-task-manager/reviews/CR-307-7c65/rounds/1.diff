@@ -1,0 +1,4478 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 2f7f9baf..0641e5c4 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -356,6 +356,7 @@ dependencies = [
+  "atm-common",
+  "notify",
+  "notify-debouncer-full",
++ "serde",
+  "serde_json",
+  "signal-hook",
+  "sysinfo",
+diff --git a/crates/atm-api/src/lib.rs b/crates/atm-api/src/lib.rs
+index 5a2d64f7..6fde7fde 100644
+--- a/crates/atm-api/src/lib.rs
++++ b/crates/atm-api/src/lib.rs
+@@ -223,18 +223,18 @@ async fn serve_checked_review_change(
+     let Ok(bytes) = axum::body::to_bytes(request.into_body(), MAX_CHANGE_BYTES).await else {
+         return send_error(StatusCode::PAYLOAD_TOO_LARGE, "the body is too large");
+     };
+-    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
++    let Some(body) = routes::RequestBody::parse(bytes.to_vec()) else {
+         return send_error(StatusCode::BAD_REQUEST, "the body isn't JSON");
+     };
+     tokio::task::spawn_blocking(move || {
+         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+             // An inbox change (ATM-761), or a workspaces' change (ATM-841), behind the same checks, to its own routes
+             if routes::is_inbox_path(&path) {
+-                routes::serve_inbox_change(&served.projects, &method, &path, body)
++                routes::serve_inbox_change(&served.projects, &method, &path, &body)
+             } else if routes::is_workspaces_path(&path) {
+-                routes::serve_workspace_change(&served.projects, &method, &path, body)
++                routes::serve_workspace_change(&served.projects, &method, &path, &body)
+             } else {
+-                routes::serve_review_change(&served.projects, &method, &path, body)
++                routes::serve_review_change(&served.projects, &method, &path, &body)
+             }
+         }))
+         .unwrap_or_else(|_| send_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))
+@@ -485,10 +485,8 @@ fn listen(first: u16) -> Option<(TcpListener, Option<TcpListener>)> {
+ fn forget(record_path: &Path) {
+     let ours = std::fs::read_to_string(record_path)
+         .ok()
+-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+-        .is_some_and(|r| {
+-            r.get("pid").and_then(serde_json::Value::as_u64) == Some(u64::from(std::process::id()))
+-        });
++        .and_then(|t| atm_common::server_record::ServerRecord::parse(&t))
++        .is_some_and(|r| r.server.pid == std::process::id());
+     if ours {
+         let _ = std::fs::remove_file(record_path);
+     }
+diff --git a/crates/atm-api/src/routes.rs b/crates/atm-api/src/routes.rs
+index 417080ad..8f84dadc 100644
+--- a/crates/atm-api/src/routes.rs
++++ b/crates/atm-api/src/routes.rs
+@@ -35,7 +35,6 @@ use atm_lib::workspaces::{project_id, workspace_id};
+ use atm_lib::{AtmRuntime, Workspace, Workspaces};
+ use axum::http::{HeaderMap, StatusCode};
+ use axum::response::Response;
+-use serde_json::{Value, json};
+ 
+ use super::{send, send_error};
+ 
+@@ -84,18 +83,88 @@ fn now_in(workspace: &Workspace) -> Instant {
+     workspace.runtime().clock().now()
+ }
+ 
+-/// A strong `ETag` from what a response depends on.
+-fn etag(parts: &Value) -> String {
++/// A strong `ETag` from what a response depends on (several parts a tuple, written as a list).
++fn etag<T: serde::Serialize + ?Sized>(parts: &T) -> String {
+     format!("\"{}\"", &sha1_hex(to_json(parts).as_bytes())[..16])
+ }
+ 
+-/// `body` with `generated_at` (`now`) first, as every JSON answer has it.
+-fn stamped(body: Value, now: Instant) -> Value {
+-    let mut out = json!({"generated_at": now});
+-    if let (Some(out), Value::Object(body)) = (out.as_object_mut(), body) {
+-        out.extend(body);
++/// A JSON answer: `generated_at` first, as every one has it, then its body's fields.
++#[derive(Debug, serde::Serialize)]
++struct Stamped<T> {
++    generated_at: Instant,
++    #[serde(flatten)]
++    body: T,
++}
++
++/// `body` stamped with `now` ([`Stamped`]).
++fn stamped<T>(body: T, now: Instant) -> Stamped<T> {
++    Stamped {
++        generated_at: now,
++        body,
++    }
++}
++
++/// A change's body: JSON, checked to be when it came in, read as the request each route takes.
++pub struct RequestBody(Vec<u8>);
++
++impl RequestBody {
++    /// The body `bytes` are; none when they aren't JSON.
++    #[must_use]
++    pub fn parse(bytes: Vec<u8>) -> Option<Self> {
++        serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).ok()?;
++        Some(Self(bytes))
++    }
++
++    /// The body read as the request `T`.
++    ///
++    /// # Errors
++    /// `Invalid` naming what doesn't fit (an unknown field, a missing one).
++    fn request<T: serde::de::DeserializeOwned>(&self) -> atm_common::Result<T> {
++        atm_lib::review_requests::request_from(&mut serde_json::Deserializer::from_slice(&self.0))
++    }
++
++    /// The body read as the request `T`, when it is an object: a list would fill a request's fields in order.
++    ///
++    /// # Errors
++    /// `Invalid` when it isn't an object, or as [`RequestBody::request`].
++    fn object_request<T: serde::de::DeserializeOwned>(&self) -> atm_common::Result<T> {
++        serde_json::from_slice::<JsonObject>(&self.0).map_err(|_| {
++            atm_common::Error::Invalid("not this request: the body is an object".into())
++        })?;
++        self.request()
++    }
++}
++
++/// A JSON object, whatever it holds: what an object request's body is checked to be, and how many fields it has (a
++/// removal's body is an empty one).
++struct JsonObject {
++    fields: usize,
++}
++
++impl<'de> serde::Deserialize<'de> for JsonObject {
++    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
++        struct ObjectVisitor;
++        impl<'de> serde::de::Visitor<'de> for ObjectVisitor {
++            type Value = JsonObject;
++            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
++                f.write_str("an object")
++            }
++            fn visit_map<A: serde::de::MapAccess<'de>>(
++                self,
++                mut map: A,
++            ) -> Result<JsonObject, A::Error> {
++                let mut fields = 0;
++                while map
++                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
++                    .is_some()
++                {
++                    fields += 1;
++                }
++                Ok(JsonObject { fields })
++            }
++        }
++        deserializer.deserialize_map(ObjectVisitor)
+     }
+-    out
+ }
+ 
+ fn ok_json<T: serde::Serialize + ?Sized>(body: &T, tag: Option<&str>) -> Response {
+diff --git a/crates/atm-api/src/routes/claims.rs b/crates/atm-api/src/routes/claims.rs
+index 5e87c4dc..4a24ce92 100644
+--- a/crates/atm-api/src/routes/claims.rs
++++ b/crates/atm-api/src/routes/claims.rs
+@@ -4,22 +4,31 @@ use atm_common::json_text::to_json;
+ use atm_lib::workspaces::Member;
+ use axum::http::HeaderMap;
+ use axum::response::Response;
+-use serde_json::json;
++use serde::Serialize;
+ 
+ use super::{etag, now_of, stamped};
+ use crate::send_conditional;
+ 
++/// `GET …/projects/<p>/claims`'s body.
++#[derive(Serialize)]
++struct ClaimsAnswer<T> {
++    claims: T,
++}
++
++/// `GET …/projects/<p>/worktrees`'s body.
++#[derive(Serialize)]
++struct WorktreesAnswer<T> {
++    worktrees: T,
++}
++
+ /// `GET …/projects/<p>/claims` (`/p/<p>/claims.json`): the claims of all its worktrees held now, from the shared
+ /// claims store (an expired lease left out by atm-lib, ATM-724). The `ETag` changes with the claims store and with
+ /// which claims are held, so a lease running out is a new version though nothing was written.
+ pub(super) fn get_claims(project: &Member, request: &HeaderMap) -> Response {
+     let claims = project.claims();
+-    let held: Vec<_> = claims
+-        .iter()
+-        .map(|c| json!([c.task(), c.agent()]))
+-        .collect();
+-    let tag = etag(&json!(["claims", project.stamp.claims, held]));
+-    let body = || to_json(&stamped(json!({"claims": claims}), now_of(project))).into_bytes();
++    let held: Vec<_> = claims.iter().map(|c| (c.task(), c.agent())).collect();
++    let tag = etag(&("claims", &project.stamp.claims, held));
++    let body = || to_json(&stamped(ClaimsAnswer { claims: &claims }, now_of(project))).into_bytes();
+     send_conditional(request, &tag, body, "application/json", &[])
+ }
+ 
+@@ -27,10 +36,12 @@ pub(super) fn get_claims(project: &Member, request: &HeaderMap) -> Response {
+ /// differ in the others; the claims decide which copy of a task is stale, so the `ETag` changes with both.
+ pub(super) fn get_worktrees(project: &Member, request: &HeaderMap) -> Response {
+     let stamp = &project.stamp;
+-    let tag = etag(&json!(["worktrees", stamp.copies, stamp.claims]));
++    let tag = etag(&("worktrees", &stamp.copies, &stamp.claims));
+     let body = || {
+         to_json(&stamped(
+-            json!({"worktrees": project.worktrees()}),
++            WorktreesAnswer {
++                worktrees: project.worktrees(),
++            },
+             now_of(project),
+         ))
+         .into_bytes()
+diff --git a/crates/atm-api/src/routes/documents.rs b/crates/atm-api/src/routes/documents.rs
+index ced320d3..eba338f1 100644
+--- a/crates/atm-api/src/routes/documents.rs
++++ b/crates/atm-api/src/routes/documents.rs
+@@ -6,7 +6,6 @@ use atm_common::{DocumentPath, FileStamp, ObjectId};
+ use atm_lib::workspaces::Member;
+ use axum::http::{HeaderMap, StatusCode};
+ use axum::response::Response;
+-use serde_json::json;
+ 
+ use super::query::Query;
+ use super::{IMAGE_HEADERS, error_response, etag, not_modified, ok_json, unchanged};
+@@ -46,7 +45,7 @@ pub(super) fn get_document(project: &Member, query: &Query, request: &HeaderMap)
+         Err(e) => return error_response(&e),
+     };
+     // atm's version in the tag (ATM-672, audit H9): another atm may answer the same revision otherwise
+-    let tag = etag(&json!(["document-at", VERSION, at, path]));
++    let tag = etag(&("document-at", VERSION, &at, &path));
+     if unchanged(request, &tag) {
+         return not_modified(&tag, &[KEPT]);
+     }
+@@ -68,7 +67,7 @@ fn get_working_document(project: &Member, path: &DocumentPath, request: &HeaderM
+         Ok(version) => version,
+         Err(e) => return error_response(&e),
+     };
+-    let tag = etag(&json!(["document", version, project.head()]));
++    let tag = etag(&("document", version, project.head()));
+     if unchanged(request, &tag) {
+         return not_modified(&tag, &[]);
+     }
+@@ -84,7 +83,7 @@ fn get_working_document(project: &Member, path: &DocumentPath, request: &HeaderM
+ /// without the listing being made again; a project without git isn't tagged.
+ fn list_documents(project: &Member, q: &str, request: &HeaderMap) -> Response {
+     let tag = match project.documents_stamp() {
+-        Ok(stamp) => stamp.map(|stamp| etag(&json!(["documents", stamp, q]))),
++        Ok(stamp) => stamp.map(|stamp| etag(&("documents", stamp, q))),
+         Err(e) => return error_response(&e),
+     };
+     if let Some(tag) = &tag
+@@ -122,7 +121,7 @@ pub(super) fn get_file(project: &Member, query: &Query, request: &HeaderMap) ->
+         Err(e) => return error_response(&e),
+     };
+     if let Some(at) = at {
+-        let tag = etag(&json!(["image-at", VERSION, at, path]));
++        let tag = etag(&("image-at", VERSION, &at, &path));
+         if unchanged(request, &tag) {
+             return not_modified(&tag, &IMAGE_KEPT);
+         }
+diff --git a/crates/atm-api/src/routes/inbox.rs b/crates/atm-api/src/routes/inbox.rs
+index 0d844e05..8c13fda7 100644
+--- a/crates/atm-api/src/routes/inbox.rs
++++ b/crates/atm-api/src/routes/inbox.rs
+@@ -19,16 +19,15 @@ use atm_common::inbox::ChangedItem;
+ use atm_common::json_text::to_json;
+ use atm_lib::Project;
+ use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, NewItem, listing_of};
+-use atm_lib::review_requests::request_from;
+ use atm_lib::workspaces::{Member, project_id, workspace_id};
+ use axum::http::{HeaderMap, Method, StatusCode};
+ use axum::response::Response;
+ use serde::Serialize;
+-use serde_json::Value;
+ 
+ use super::query::Query;
+ use super::{
+-    Projects, error_response, etag, not_modified, now_in, now_of, ok_json, stamped, unchanged,
++    Projects, RequestBody, error_response, etag, not_modified, now_in, now_of, ok_json, stamped,
++    unchanged,
+ };
+ use crate::{send, send_error};
+ 
+@@ -52,14 +51,11 @@ pub(super) fn get_inbox(project: &Member, query: &Query, request: &HeaderMap) ->
+         Ok(listed) => listed,
+         Err(e) => return error_response(&e),
+     };
+-    let tag = etag(&serde_json::json!(["inbox", archived, &listed]));
++    let tag = etag(&("inbox", archived, &listed));
+     if unchanged(request, &tag) {
+         return not_modified(&tag, &[]);
+     }
+-    ok_json(
+-        &stamped(serde_json::json!(listed), now_of(project)),
+-        Some(&tag),
+-    )
++    ok_json(&stamped(&listed, now_of(project)), Some(&tag))
+ }
+ 
+ /// `GET …/inbox/asked` (ATM-814, docs/inbox-replies-design.md §4): *Asked of you*, the open items this project left in
+@@ -70,29 +66,41 @@ pub(super) fn get_asked(project: &Member, request: &HeaderMap) -> Response {
+         Ok(asked) => asked,
+         Err(e) => return error_response(&e),
+     };
+-    let tag = etag(&serde_json::json!(["asked", &asked]));
++    let tag = etag(&("asked", &asked));
+     if unchanged(request, &tag) {
+         return not_modified(&tag, &[]);
+     }
+     ok_json(
+-        &stamped(serde_json::json!({ "asked": asked }), now_of(project)),
++        &stamped(AskedAnswer { asked: &asked }, now_of(project)),
+         Some(&tag),
+     )
+ }
+ 
++/// `GET …/inbox/asked`'s body.
++#[derive(Serialize)]
++struct AskedAnswer<'a, T> {
++    asked: &'a T,
++}
++
++/// A change's body: the item it made or changed.
++#[derive(Serialize)]
++struct ItemAnswer<T> {
++    item: T,
++}
++
++/// A reply's body: the reply it made.
++#[derive(Serialize)]
++struct ReplyAnswer<T> {
++    reply: T,
++}
++
+ /// The answer to an inbox change at `now`: 201 with the item made, 200 with the item changed, or atm-lib's refusal.
+ fn answer(made: bool, result: atm_common::Result<ChangedItem>, now: Instant) -> Response {
+-    answer_as("item", made, result, now)
++    answer_as(made, result.map(|item| ItemAnswer { item }), now)
+ }
+ 
+-/// The answer to a change at `now`: 201 with what it made, 200 with what it changed, under `field`; or atm-lib's
+-/// refusal.
+-fn answer_as<T: Serialize>(
+-    field: &str,
+-    made: bool,
+-    result: atm_common::Result<T>,
+-    now: Instant,
+-) -> Response {
++/// The answer to a change at `now`: 201 with what it made, 200 with what it changed; or atm-lib's refusal.
++fn answer_as<T: Serialize>(made: bool, result: atm_common::Result<T>, now: Instant) -> Response {
+     match result {
+         Ok(value) => send(
+             if made {
+@@ -100,7 +108,7 @@ fn answer_as<T: Serialize>(
+             } else {
+                 StatusCode::OK
+             },
+-            to_json(&stamped(serde_json::json!({ field: value }), now)).into_bytes(),
++            to_json(&stamped(value, now)).into_bytes(),
+             "application/json",
+             None,
+             &[],
+@@ -145,55 +153,40 @@ fn route<'a>(
+     })
+ }
+ 
+-/// The body, when it is an object: a list would fill a request's fields in order (the workspaces' changes too)
+-pub(super) fn object(body: Value) -> atm_common::Result<Value> {
+-    if body.is_object() {
+-        Ok(body)
+-    } else {
+-        Err(atm_common::Error::Invalid(
+-            "not this request: the body is an object".into(),
+-        ))
+-    }
+-}
+-
+ /// The page's: the user adding to the project shown, its own inbox
+-fn add(project: &mut Project, body: Value, now: Instant) -> Response {
++fn add(project: &mut Project, body: &RequestBody, now: Instant) -> Response {
+     answer(
+         true,
+-        object(body)
+-            .and_then(request_from::<NewItem>)
++        body.object_request::<NewItem>()
+             .and_then(|item| inbox::add(project, &item.text, None)),
+         now,
+     )
+ }
+ 
+-fn edit(project: &mut Project, item: &str, body: Value, now: Instant) -> Response {
++fn edit(project: &mut Project, item: &str, body: &RequestBody, now: Instant) -> Response {
+     answer(
+         false,
+-        object(body)
+-            .and_then(request_from::<ItemEdit>)
++        body.object_request::<ItemEdit>()
+             .and_then(|e| inbox::edit(project, &inbox::item_reference(item)?, &e.text)),
+         now,
+     )
+ }
+ 
+-fn decide(project: &mut Project, item: &str, body: Value, now: Instant) -> Response {
++fn decide(project: &mut Project, item: &str, body: &RequestBody, now: Instant) -> Response {
+     answer(
+         true,
+-        object(body)
+-            .and_then(request_from::<ItemDecision>)
++        body.object_request::<ItemDecision>()
+             .and_then(|d| inbox::decide(project, &inbox::item_reference(item)?, &d)),
+         now,
+     )
+ }
+ 
+-fn reply(project: &mut Project, item: &str, body: Value, now: Instant) -> Response {
++fn reply(project: &mut Project, item: &str, body: &RequestBody, now: Instant) -> Response {
+     answer_as(
+-        "reply",
+         true,
+-        object(body)
+-            .and_then(request_from::<ItemReply>)
+-            .and_then(|r| inbox::reply_to(project, &inbox::item_reference(item)?, &r)),
++        body.object_request::<ItemReply>()
++            .and_then(|r| inbox::reply_to(project, &inbox::item_reference(item)?, &r))
++            .map(|reply| ReplyAnswer { reply }),
+         now,
+     )
+ }
+@@ -204,7 +197,7 @@ pub fn serve_inbox_change(
+     projects: &Projects,
+     method: &Method,
+     path: &str,
+-    body: Value,
++    body: &RequestBody,
+ ) -> Response {
+     let Some(rest) = path.strip_prefix("/api/v2/workspaces/") else {
+         return send_error(StatusCode::NOT_FOUND, "not found");
+diff --git a/crates/atm-api/src/routes/inbox/tests.rs b/crates/atm-api/src/routes/inbox/tests.rs
+index 0900ef3b..a3f85713 100644
+--- a/crates/atm-api/src/routes/inbox/tests.rs
++++ b/crates/atm-api/src/routes/inbox/tests.rs
+@@ -5,7 +5,7 @@
+ use atm_common::inbox::InboxState;
+ use atm_lib::MemoryStore;
+ use atm_lib::inbox::{InboxPage, Listing};
+-use serde_json::json;
++use serde_json::{Value, json};
+ 
+ use atm_lib::runtime::MemoryRuntime;
+ 
+@@ -71,7 +71,7 @@ fn send(fixture: &MemoryRuntime, method: &Method, resource: &str, body: Value) -
+         &Projects::of(fixture.workspaces()),
+         method,
+         &format!("{INBOX}{resource}"),
+-        body,
++        &super::super::tests::body(body),
+     ))
+ }
+ 
+@@ -424,7 +424,7 @@ fn an_unknown_workspace_or_project_or_a_path_outside_is_404() {
+             &Projects::of(fixture.workspaces()),
+             &Method::POST,
+             path,
+-            json!({"text": "x"}),
++            &super::super::tests::body(json!({"text": "x"})),
+         ));
+         assert_eq!(got.status, StatusCode::NOT_FOUND, "{path}");
+     }
+diff --git a/crates/atm-api/src/routes/logo.rs b/crates/atm-api/src/routes/logo.rs
+index d1af7aa4..03628fc0 100644
+--- a/crates/atm-api/src/routes/logo.rs
++++ b/crates/atm-api/src/routes/logo.rs
+@@ -4,7 +4,6 @@ use atm_common::FileStamp;
+ use atm_lib::workspaces::Member;
+ use axum::http::{HeaderMap, StatusCode};
+ use axum::response::Response;
+-use serde_json::json;
+ 
+ use super::{IMAGE_HEADERS, etag, unchanged};
+ use crate::{send_conditional, send_error};
+@@ -18,7 +17,7 @@ pub(super) fn get_logo(project: &Member, request: &HeaderMap) -> Response {
+     let Some(stamp) = FileStamp::of(&file) else {
+         return send_error(StatusCode::NOT_FOUND, "no logo");
+     };
+-    let tag = etag(&json!(stamp));
++    let tag = etag(&stamp);
+     if unchanged(request, &tag) {
+         return send_conditional(request, &tag, Vec::new, kind, &IMAGE_HEADERS);
+     }
+diff --git a/crates/atm-api/src/routes/reviews.rs b/crates/atm-api/src/routes/reviews.rs
+index 4930f1a8..d0596f28 100644
+--- a/crates/atm-api/src/routes/reviews.rs
++++ b/crates/atm-api/src/routes/reviews.rs
+@@ -23,16 +23,17 @@ use atm_common::json_text::to_json;
+ use atm_lib::Project;
+ use atm_lib::review_drafts::{self, Draft, DraftId};
+ use atm_lib::review_pages::ReviewQuery;
+-use atm_lib::review_requests::{self, request_from};
+-use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
++use atm_lib::review_requests;
++use atm_lib::reviews::{CommentId, ReviewRef};
+ use atm_lib::workspaces::{Member, project_id, workspace_id};
+ use axum::http::{HeaderMap, Method, StatusCode};
+ use axum::response::Response;
+-use serde_json::{Value, json};
++use serde::Serialize;
+ 
+ use super::query::Query;
+ use super::{
+-    Projects, error_response, etag, not_modified, now_in, now_of, ok_json, stamped, unchanged,
++    JsonObject, Projects, RequestBody, error_response, etag, not_modified, now_in, now_of, ok_json,
++    stamped, unchanged,
+ };
+ use crate::{send, send_error};
+ 
+@@ -50,7 +51,7 @@ pub(super) fn get_reviews(project: &Member, query: &Query) -> Response {
+         branch: first("branch"),
+     };
+     match project.reviews(&wanted) {
+-        Ok(listed) => ok_json(&stamped(json!(listed), now_of(project)), None),
++        Ok(listed) => ok_json(&stamped(listed, now_of(project)), None),
+         Err(e) => error_response(&e),
+     }
+ }
+@@ -83,7 +84,7 @@ pub(super) fn get_review(
+         (Err(why), _) | (_, Err(why)) => return send_error(StatusCode::BAD_REQUEST, &why),
+     };
+     let tag = match project.live_review_stamp(review, round, against) {
+-        Ok(stamp) => stamp.map(|s| etag(&json!(s))),
++        Ok(stamp) => stamp.map(|s| etag(&s)),
+         Err(e) => return error_response(&e),
+     };
+     if let Some(tag) = &tag
+@@ -92,13 +93,54 @@ pub(super) fn get_review(
+         return not_modified(tag, &[]);
+     }
+     match project.review(review, round, against) {
+-        Ok(page) => ok_json(&stamped(json!(page), now_of(project)), tag.as_deref()),
++        Ok(page) => ok_json(&stamped(page, now_of(project)), tag.as_deref()),
+         Err(e) => error_response(&e),
+     }
+ }
+ 
++/// A comment made or changed: its review and its ID.
++#[derive(Serialize)]
++struct CommentAnswer<'a, C> {
++    review: &'a str,
++    comment: C,
++}
++
++/// A reply made: its review, its ID and the comment it answers.
++#[derive(Serialize)]
++struct ReplyAnswer<'a, C> {
++    review: &'a str,
++    comment: C,
++    reply_to: &'a CommentId,
++}
++
++/// A poke made: its review and its ID.
++#[derive(Serialize)]
++struct PokeAnswer<'a, P> {
++    review: &'a str,
++    poke: P,
++}
++
++/// The user's drafts on a review.
++#[derive(Serialize)]
++struct DraftsAnswer<'a> {
++    review: &'a str,
++    drafts: Vec<Draft>,
++}
++
++/// A draft thrown away: its review, its ID, and that it is.
++#[derive(Serialize)]
++struct DraftRemoval<'a> {
++    review: &'a str,
++    draft: &'a DraftId,
++    removed: bool,
++}
++
+ /// The answer to a review request at `now`: 201 with what was made, 200 with what changed, or atm-lib's refusal.
+-fn review_answer(now: Instant, made: bool, result: atm_common::Result<Value>) -> Response {
++fn review_answer<T: Serialize>(
++    now: Instant,
++    made: bool,
++    result: atm_common::Result<T>,
++) -> Response {
+     match result {
+         Ok(body) => send(
+             if made {
+@@ -115,29 +157,28 @@ fn review_answer(now: Instant, made: bool, result: atm_common::Result<Value>) ->
+     }
+ }
+ 
+-fn as_json(header: &ReviewHeader) -> atm_common::Result<Value> {
+-    serde_json::to_value(header).map_err(|e| atm_common::Error::failed(e.to_string()))
+-}
+-
+ /// `POST …/reviews`: a review opened (or a draft, or a live review).
+-fn post_review(project: &mut Project, body: Value, now: Instant) -> Response {
++fn post_review(project: &mut Project, body: &RequestBody, now: Instant) -> Response {
+     review_answer(
+         now,
+         true,
+-        request_from(body)
+-            .and_then(|opening| review_requests::open_review(project, opening))
+-            .and_then(|h| as_json(&h)),
++        body.request()
++            .and_then(|opening| review_requests::open_review(project, opening)),
+     )
+ }
+ 
+ /// `PATCH …/reviews/<CR>`: the review closed.
+-fn patch_review(project: &mut Project, review: &ReviewRef, body: Value, now: Instant) -> Response {
++fn patch_review(
++    project: &mut Project,
++    review: &ReviewRef,
++    body: &RequestBody,
++    now: Instant,
++) -> Response {
+     review_answer(
+         now,
+         false,
+-        request_from(body)
+-            .and_then(|closing| review_requests::close_review(project, review, &closing))
+-            .and_then(|h| as_json(&h)),
++        body.request()
++            .and_then(|closing| review_requests::close_review(project, review, &closing)),
+     )
+ }
+ 
+@@ -145,37 +186,48 @@ fn patch_review(project: &mut Project, review: &ReviewRef, body: Value, now: Ins
+ fn put_review_tasks(
+     project: &mut Project,
+     review: &ReviewRef,
+-    body: Value,
++    body: &RequestBody,
+     now: Instant,
+ ) -> Response {
+     review_answer(
+         now,
+         false,
+-        request_from(body)
+-            .and_then(|tasks| review_requests::set_review_tasks(project, review, &tasks))
+-            .and_then(|h| as_json(&h)),
++        body.request()
++            .and_then(|tasks| review_requests::set_review_tasks(project, review, &tasks)),
+     )
+ }
+ 
+ /// `POST …/reviews/<CR>/decisions`: a reviewer's decision (or the user's, overriding who decides).
+-fn post_decision(project: &mut Project, review: &ReviewRef, body: Value, now: Instant) -> Response {
++fn post_decision(
++    project: &mut Project,
++    review: &ReviewRef,
++    body: &RequestBody,
++    now: Instant,
++) -> Response {
+     review_answer(
+         now,
+         true,
+-        request_from(body)
+-            .and_then(|decision| review_requests::submit_decision(project, review, &decision))
+-            .and_then(|h| as_json(&h)),
++        body.request()
++            .and_then(|decision| review_requests::submit_decision(project, review, &decision)),
+     )
+ }
+ 
+ /// `POST …/reviews/<CR>/comments`: a new chain.
+-fn post_comment(project: &mut Project, review: &ReviewRef, body: Value, now: Instant) -> Response {
++fn post_comment(
++    project: &mut Project,
++    review: &ReviewRef,
++    body: &RequestBody,
++    now: Instant,
++) -> Response {
+     review_answer(
+         now,
+         true,
+-        request_from(body)
++        body.request()
+             .and_then(|comment| review_requests::add_comment(project, review, comment))
+-            .map(|id| json!({ "review": review.0, "comment": id })),
++            .map(|id| CommentAnswer {
++                review: &review.0,
++                comment: id,
++            }),
+     )
+ }
+ 
+@@ -184,15 +236,18 @@ fn patch_comment(
+     project: &mut Project,
+     review: &ReviewRef,
+     comment: &CommentId,
+-    body: Value,
++    body: &RequestBody,
+     now: Instant,
+ ) -> Response {
+     review_answer(
+         now,
+         false,
+-        request_from(body)
++        body.request()
+             .and_then(|update| review_requests::update_comment(project, review, comment, update))
+-            .map(|()| json!({ "review": review.0, "comment": comment })),
++            .map(|()| CommentAnswer {
++                review: &review.0,
++                comment,
++            }),
+     )
+ }
+ 
+@@ -201,44 +256,53 @@ fn post_reply(
+     project: &mut Project,
+     review: &ReviewRef,
+     comment: &CommentId,
+-    body: Value,
++    body: &RequestBody,
+     now: Instant,
+ ) -> Response {
+     review_answer(
+         now,
+         true,
+-        request_from(body)
++        body.request()
+             .and_then(|reply| review_requests::reply_to_comment(project, review, comment, &reply))
+-            .map(|id| json!({ "review": review.0, "comment": id, "reply_to": comment })),
++            .map(|id| ReplyAnswer {
++                review: &review.0,
++                comment: id,
++                reply_to: comment,
++            }),
+     )
+ }
+ 
+ /// `POST …/reviews/<CR>/pokes` (ATM-611): a poke, with an optional message.
+-fn post_poke(project: &mut Project, review: &ReviewRef, body: Value, now: Instant) -> Response {
++fn post_poke(
++    project: &mut Project,
++    review: &ReviewRef,
++    body: &RequestBody,
++    now: Instant,
++) -> Response {
+     review_answer(
+         now,
+         true,
+-        request_from(body)
++        body.request()
+             .and_then(|poke| review_requests::poke_review(project, review, &poke))
+-            .map(|id| json!({ "review": review.0, "poke": id })),
++            .map(|id| PokeAnswer {
++                review: &review.0,
++                poke: id,
++            }),
+     )
+ }
+ 
+-fn draft_json(draft: &Draft) -> atm_common::Result<Value> {
+-    serde_json::to_value(draft).map_err(|e| atm_common::Error::failed(e.to_string()))
+-}
+-
+ /// `GET …/reviews/<CR>/drafts` (ATM-612): the user's drafts on the review, read as the user; never cached.
+ pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
+     let listed = project
+         .project_as_user()
+         .and_then(|user| review_drafts::list_drafts(&user, review));
+-    match listed.and_then(|drafts| {
+-        serde_json::to_value(&drafts).map_err(|e| atm_common::Error::failed(e.to_string()))
+-    }) {
++    match listed {
+         Ok(drafts) => ok_json(
+             &stamped(
+-                json!({ "review": review.0, "drafts": drafts }),
++                DraftsAnswer {
++                    review: &review.0,
++                    drafts,
++                },
+                 now_of(project),
+             ),
+             None,
+@@ -248,13 +312,17 @@ pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
+ }
+ 
+ /// `POST …/reviews/<CR>/drafts`: a draft.
+-fn post_draft(project: &mut Project, review: &ReviewRef, body: Value, now: Instant) -> Response {
++fn post_draft(
++    project: &mut Project,
++    review: &ReviewRef,
++    body: &RequestBody,
++    now: Instant,
++) -> Response {
+     review_answer(
+         now,
+         true,
+-        request_from(body)
+-            .and_then(|draft| review_drafts::add_draft(project, review, draft))
+-            .and_then(|d| draft_json(&d)),
++        body.request()
++            .and_then(|draft| review_drafts::add_draft(project, review, draft)),
+     )
+ }
+ 
+@@ -263,15 +331,14 @@ fn patch_draft(
+     project: &mut Project,
+     review: &ReviewRef,
+     draft: &DraftId,
+-    body: Value,
++    body: &RequestBody,
+     now: Instant,
+ ) -> Response {
+     review_answer(
+         now,
+         false,
+-        request_from(body)
+-            .and_then(|update| review_drafts::update_draft(project, review, draft, &update))
+-            .and_then(|d| draft_json(&d)),
++        body.request()
++            .and_then(|update| review_drafts::update_draft(project, review, draft, &update)),
+     )
+ }
+ 
+@@ -280,10 +347,10 @@ fn delete_draft(
+     project: &mut Project,
+     review: &ReviewRef,
+     draft: &DraftId,
+-    body: &Value,
++    body: &RequestBody,
+     now: Instant,
+ ) -> Response {
+-    if body.as_object().is_none_or(|o| !o.is_empty()) {
++    if !body.request::<JsonObject>().is_ok_and(|o| o.fields == 0) {
+         return send_error(
+             StatusCode::BAD_REQUEST,
+             "a draft is removed with an empty body ({})",
+@@ -292,8 +359,11 @@ fn delete_draft(
+     review_answer(
+         now,
+         false,
+-        review_drafts::remove_draft(project, review, draft)
+-            .map(|()| json!({ "review": review.0, "draft": draft, "removed": true })),
++        review_drafts::remove_draft(project, review, draft).map(|()| DraftRemoval {
++            review: &review.0,
++            draft,
++            removed: true,
++        }),
+     )
+ }
+ 
+@@ -360,7 +430,7 @@ pub fn serve_review_change(
+     projects: &Projects,
+     method: &Method,
+     path: &str,
+-    body: Value,
++    body: &RequestBody,
+ ) -> Response {
+     let Some(rest) = path.strip_prefix("/api/v2/workspaces/") else {
+         return send_error(StatusCode::NOT_FOUND, "not found");
+@@ -403,7 +473,7 @@ pub fn serve_review_change(
+         Route::Poke(review) => post_poke(reviews, &review, body, now),
+         Route::AddDraft(review) => post_draft(reviews, &review, body, now),
+         Route::UpdateDraft(review, draft) => patch_draft(reviews, &review, &draft, body, now),
+-        Route::RemoveDraft(review, draft) => delete_draft(reviews, &review, &draft, &body, now),
++        Route::RemoveDraft(review, draft) => delete_draft(reviews, &review, &draft, body, now),
+     }
+ }
+ 
+diff --git a/crates/atm-api/src/routes/reviews/tests.rs b/crates/atm-api/src/routes/reviews/tests.rs
+index c484aff3..8847ce40 100644
+--- a/crates/atm-api/src/routes/reviews/tests.rs
++++ b/crates/atm-api/src/routes/reviews/tests.rs
+@@ -12,6 +12,7 @@ use atm_lib::runtime::MemoryRuntime;
+ use super::super::test_support::{Answer, answer, having, plain, project_with, query};
+ use super::*;
+ use atm_common::test_dir::TestDir;
++use serde_json::{Value, json};
+ 
+ const REVIEWS: &str = "/api/v2/workspaces/default/projects/p1/reviews";
+ 
+@@ -57,7 +58,7 @@ fn send(fixture: &MemoryRuntime, method: &Method, resource: &str, body: Value) -
+         &Projects::of(fixture.workspaces()),
+         method,
+         &format!("{REVIEWS}{resource}"),
+-        body,
++        &super::super::tests::body(body),
+     ))
+ }
+ 
+@@ -729,7 +730,7 @@ fn a_path_outside_a_projects_reviews_is_not_found() {
+             &Projects::of(fixture.workspaces()),
+             &Method::POST,
+             path,
+-            json!({"title": "x", "change": {"files": ["a.txt"]}}),
++            &super::super::tests::body(json!({"title": "x", "change": {"files": ["a.txt"]}})),
+         ));
+         assert_eq!(got.status, StatusCode::NOT_FOUND, "{path}");
+     }
+@@ -750,7 +751,7 @@ fn an_unknown_workspace_or_project_or_one_outside_git_is_refused() {
+             &Projects::of(fixture.workspaces()),
+             &Method::POST,
+             path,
+-            json!({"title": "x", "change": {"files": ["a.txt"]}}),
++            &super::super::tests::body(json!({"title": "x", "change": {"files": ["a.txt"]}})),
+         ))
+     };
+     let unknown = open("/api/v2/workspaces/nope/projects/p1/reviews");
+diff --git a/crates/atm-api/src/routes/stats.rs b/crates/atm-api/src/routes/stats.rs
+index 51b9801e..fe9af18c 100644
+--- a/crates/atm-api/src/routes/stats.rs
++++ b/crates/atm-api/src/routes/stats.rs
+@@ -7,7 +7,6 @@ use atm_common::Error;
+ use atm_lib::stats::StatsQuery;
+ use atm_lib::workspaces::Member;
+ use axum::response::Response;
+-use serde_json::json;
+ 
+ use super::query::Query;
+ use super::{error_response, now_of, ok_json, stamped};
+@@ -50,7 +49,7 @@ pub(super) fn stats_query(query: &Query) -> atm_common::Result<StatsQuery> {
+ /// (work going on, time idle since the last).
+ pub(super) fn get_stats(project: &Member, query: &Query) -> Response {
+     match stats_query(query).and_then(|q| project.stats(&q)) {
+-        Ok(stats) => ok_json(&stamped(json!(stats), now_of(project)), None),
++        Ok(stats) => ok_json(&stamped(stats, now_of(project)), None),
+         Err(e) => error_response(&e),
+     }
+ }
+diff --git a/crates/atm-api/src/routes/tasks.rs b/crates/atm-api/src/routes/tasks.rs
+index af73f47a..5e183e72 100644
+--- a/crates/atm-api/src/routes/tasks.rs
++++ b/crates/atm-api/src/routes/tasks.rs
+@@ -4,7 +4,6 @@ use atm_lib::query::Filters;
+ use atm_lib::workspaces::{Member, too_large};
+ use axum::http::HeaderMap;
+ use axum::response::Response;
+-use serde_json::json;
+ 
+ use super::query::Query;
+ use super::{error_response, etag, not_modified, now_of, ok_json, stamped, unchanged};
+@@ -50,17 +49,17 @@ pub(super) fn get_tasks(project: &Member, query: &Query, request: &HeaderMap) ->
+     {
+         return error_response(&e);
+     }
+-    let tag = etag(&json!([
+-        stamp.tasks,
+-        stamp.archive,
++    let tag = etag(&(
++        &stamp.tasks,
++        &stamp.archive,
+         query,
+-        project.others_version()
+-    ]));
++        project.others_version(),
++    ));
+     if unchanged(request, &tag) {
+         return not_modified(&tag, &[]);
+     }
+     match project.tasks(&task_filters(query)) {
+-        Ok(snapshot) => ok_json(&stamped(json!(snapshot), now_of(project)), Some(&tag)),
++        Ok(snapshot) => ok_json(&stamped(snapshot, now_of(project)), Some(&tag)),
+         // As every route maps them (ATM-664): a filter naming no such sprint or release 400, an unreadable task file 500
+         Err(e) => error_response(&e),
+     }
+diff --git a/crates/atm-api/src/routes/tests.rs b/crates/atm-api/src/routes/tests.rs
+index 81572427..7e65c35e 100644
+--- a/crates/atm-api/src/routes/tests.rs
++++ b/crates/atm-api/src/routes/tests.rs
+@@ -9,6 +9,7 @@ use super::test_support::{
+     Answer, answer, having, plain, project_named, project_with, query, refusals, workspace_named,
+ };
+ use super::*;
++use serde_json::{Value, json};
+ 
+ #[test]
+ fn an_etag_is_a_quoted_hash_that_changes_with_what_it_depends_on() {
+@@ -29,10 +30,11 @@ fn an_etag_is_a_quoted_hash_that_changes_with_what_it_depends_on() {
+ 
+ #[test]
+ fn a_json_answer_starts_with_when_it_was_made_then_the_body_in_its_order() {
+-    let body = stamped(
++    let body = serde_json::to_value(stamped(
+         json!({"tasks": [], "meta": {}, "a": 1}),
+         atm_common::Instant::from_unix_seconds(1_777_622_400),
+-    );
++    ))
++    .unwrap();
+     let keys: Vec<&str> = body
+         .as_object()
+         .expect("an object")
+@@ -41,15 +43,52 @@ fn a_json_answer_starts_with_when_it_was_made_then_the_body_in_its_order() {
+         .collect();
+     assert_eq!(keys, ["generated_at", "tasks", "meta", "a"]);
+     assert_eq!(body["generated_at"], json!("2026-05-01T08:00:00Z"));
+-    // A body that isn't an object has nothing to add
+-    for other in [json!([1]), json!("x"), Value::Null] {
+-        let only = stamped(other.clone(), atm_common::Instant::EPOCH);
+-        assert_eq!(
+-            only.as_object().map(serde_json::Map::len),
+-            Some(1),
+-            "{other}"
++}
++
++/// A request's body as the page sends it
++pub(super) fn body(value: impl serde::Serialize) -> RequestBody {
++    RequestBody::parse(serde_json::to_vec(&value).expect("JSON")).expect("JSON")
++}
++
++#[test]
++fn a_body_is_json_read_as_its_request_and_an_object_request_only_from_an_object() {
++    #[derive(Debug, PartialEq, serde::Deserialize)]
++    #[serde(deny_unknown_fields)]
++    struct Named {
++        name: String,
++    }
++    for not_json in ["", "{", "{\"a\": 1} x", "nope"] {
++        assert!(
++            RequestBody::parse(not_json.as_bytes().to_vec()).is_none(),
++            "{not_json}"
+         );
+     }
++    let named = body(json!({"name": "x"}));
++    assert_eq!(
++        named.object_request::<Named>().unwrap(),
++        Named { name: "x".into() }
++    );
++    // A list would fill the fields in order: read as a request, refused as an object request
++    let listed = body(json!(["x"]));
++    assert_eq!(listed.request::<Named>().unwrap().name, "x");
++    assert_eq!(
++        listed.object_request::<Named>().unwrap_err().to_string(),
++        "not this request: the body is an object"
++    );
++    let unknown = body(json!({"name": "x", "other": 1}))
++        .object_request::<Named>()
++        .unwrap_err();
++    assert!(
++        unknown
++            .to_string()
++            .starts_with("not this request: unknown field `other`"),
++        "{unknown}"
++    );
++    // An object of any fields, counted
++    for (value, fields) in [(json!({}), 0), (json!({"a": [1], "b": {"c": null}}), 2)] {
++        assert_eq!(body(value).request::<JsonObject>().unwrap().fields, fields);
++    }
++    assert!(body(json!([])).request::<JsonObject>().is_err());
+ }
+ 
+ #[test]
+diff --git a/crates/atm-api/src/routes/timeline.rs b/crates/atm-api/src/routes/timeline.rs
+index 629ac344..70f72823 100644
+--- a/crates/atm-api/src/routes/timeline.rs
++++ b/crates/atm-api/src/routes/timeline.rs
+@@ -15,7 +15,7 @@ use atm_lib::timeline::{self, Bucket, Window, window_of};
+ use atm_lib::workspaces::Member;
+ use axum::http::{HeaderMap, StatusCode};
+ use axum::response::Response;
+-use serde_json::{Value, json};
++use serde::Serialize;
+ 
+ use super::query::Query;
+ use super::{error_response, etag, not_modified, now_in, now_of, ok_json, stamped, unchanged};
+@@ -39,12 +39,12 @@ fn window_and_bucket(query: &Query, now: Instant) -> atm_common::Result<(Window,
+ }
+ 
+ /// The answer, tagged by what it holds (a poll of it unchanged is a 304), stamped `now`
+-fn tagged(answer: &Value, request: &HeaderMap, now: Instant) -> Response {
++fn tagged<T: Serialize>(answer: &T, request: &HeaderMap, now: Instant) -> Response {
+     let tag = etag(answer);
+     if unchanged(request, &tag) {
+         return not_modified(&tag, &[]);
+     }
+-    ok_json(&stamped(answer.clone(), now), Some(&tag))
++    ok_json(&stamped(answer, now), Some(&tag))
+ }
+ 
+ /// `GET …/projects/<p>/timeline?from=&to=&bucket=`: the project's timeline in the window
+@@ -58,7 +58,7 @@ pub(super) fn get_timeline(project: &Member, query: &Query, request: &HeaderMap)
+         .project()
+         .and_then(|p| timeline::timeline(&p, window, bucket, now))
+     {
+-        Ok(timeline) => tagged(&json!(timeline), request, now_of(project)),
++        Ok(timeline) => tagged(&timeline, request, now_of(project)),
+         Err(e) => error_response(&e),
+     }
+ }
+@@ -82,7 +82,7 @@ pub(super) fn get_all_timeline(
+         Err(e) => return error_response(&e),
+     };
+     tagged(
+-        &json!(timeline::of_workspace(workspace, window, now)),
++        &timeline::of_workspace(workspace, window, now),
+         request,
+         now_in(workspace),
+     )
+diff --git a/crates/atm-api/src/routes/timeline/tests.rs b/crates/atm-api/src/routes/timeline/tests.rs
+index 500a6543..73acc660 100644
+--- a/crates/atm-api/src/routes/timeline/tests.rs
++++ b/crates/atm-api/src/routes/timeline/tests.rs
+@@ -13,6 +13,7 @@ use super::super::test_support::{
+     Answer, NOW, add_task, answer, having, plain, project_with, query,
+ };
+ use super::*;
++use serde_json::{Value, json};
+ 
+ /// [`NOW`] (08:00:30) to the minute: 08:00:00
+ const MINUTE: Instant = Instant::from_unix_seconds(1_777_622_400);
+diff --git a/crates/atm-api/src/routes/workspaces.rs b/crates/atm-api/src/routes/workspaces.rs
+index 6ac10c9d..69f9cb9d 100644
+--- a/crates/atm-api/src/routes/workspaces.rs
++++ b/crates/atm-api/src/routes/workspaces.rs
+@@ -18,16 +18,13 @@ use atm_common::Instant;
+ use atm_common::json_text::to_json;
+ use atm_common::workspace_record::Registration;
+ use atm_lib::Workspace;
+-use atm_lib::review_requests::request_from;
+ use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange, project_id, workspace_id};
+ use axum::http::{HeaderMap, Method, StatusCode};
+ use axum::response::Response;
+ use serde::Serialize;
+-use serde_json::{Value, json};
+ 
+-use super::inbox::object;
+ use super::query::Query;
+-use super::{Projects, error_response, etag, now_in, ok_json, stamped};
++use super::{JsonObject, Projects, RequestBody, error_response, etag, now_in, ok_json, stamped};
+ use crate::{send, send_conditional, send_error};
+ 
+ /// Whether `path` is one of the workspaces' change routes' resources (the table above), where a POST, PATCH or DELETE
+@@ -72,6 +69,25 @@ fn route<'a>(
+     })
+ }
+ 
++/// A workspace deleted: which, and that it is.
++#[derive(Serialize)]
++struct WorkspaceDeletion<'a> {
++    workspace: &'a str,
++    deleted: bool,
++}
++
++/// `GET …/<w>/projects`'s body.
++#[derive(Serialize)]
++struct ProjectsAnswer<T> {
++    projects: T,
++}
++
++/// `GET …/<w>/members`'s body.
++#[derive(Serialize)]
++struct MembersAnswer<T> {
++    members: T,
++}
++
+ /// The answer to a change: `status` with what atm-lib answered, stamped `now`; or its refusal.
+ fn answer<T: Serialize>(
+     status: StatusCode,
+@@ -81,7 +97,7 @@ fn answer<T: Serialize>(
+     match result {
+         Ok(value) => send(
+             status,
+-            to_json(&stamped(json!(value), now)).into_bytes(),
++            to_json(&stamped(value, now)).into_bytes(),
+             "application/json",
+             None,
+             &[],
+@@ -96,7 +112,7 @@ pub fn serve_workspace_change(
+     projects: &Projects,
+     method: &Method,
+     path: &str,
+-    body: Value,
++    body: &RequestBody,
+ ) -> Response {
+     let resource: Vec<&str> = match path.strip_prefix("/api/v2/workspaces") {
+         Some("") => Vec::new(),
+@@ -115,40 +131,37 @@ pub fn serve_workspace_change(
+     };
+     let workspaces = &projects.workspaces;
+     let now = projects.runtime().clock().now();
+-    let body = object(body);
+     match route {
+         Route::Create => answer(
+             StatusCode::CREATED,
+-            body.and_then(request_from::<NewWorkspace>)
++            body.object_request::<NewWorkspace>()
+                 .and_then(|new| workspaces.create_with(&new)),
+             now,
+         ),
+         Route::Change(w) => answer(
+             StatusCode::OK,
+-            body.and_then(request_from::<WorkspaceChange>)
++            body.object_request::<WorkspaceChange>()
+                 .and_then(|change| workspaces.change(&workspace_id(w)?, &change)),
+             now,
+         ),
+         Route::Delete(w) => answer(
+             StatusCode::OK,
+-            body.and_then(|_| workspace_id(w))
++            body.object_request::<JsonObject>()
++                .and_then(|_| workspace_id(w))
+                 .and_then(|w| match workspaces.get(&w) {
+                     Some(_) => workspaces.delete(&w),
+                     None => Err(atm_common::Error::NotFound("unknown workspace".into())),
+                 })
+-                .map(|()| json!({"workspace": w, "deleted": true})),
++                .map(|()| WorkspaceDeletion {
++                    workspace: w,
++                    deleted: true,
++                }),
+             now,
+         ),
+         Route::AddProject(w) => {
+-            let added = body
+-                .and_then(request_from::<KnownProject>)
+-                .and_then(|known| {
+-                    workspaces.add_known_project(
+-                        &workspace_id(w)?,
+-                        &known.workspace,
+-                        &known.project,
+-                    )
+-                });
++            let added = body.object_request::<KnownProject>().and_then(|known| {
++                workspaces.add_known_project(&workspace_id(w)?, &known.workspace, &known.project)
++            });
+             // Made when it joined; already there, as it was
+             let status = match &added {
+                 Ok(added) if added.result == Registration::Added => StatusCode::CREATED,
+@@ -158,7 +171,8 @@ pub fn serve_workspace_change(
+         }
+         Route::RemoveProject(w, p) => answer(
+             StatusCode::OK,
+-            body.and_then(|_| workspaces.remove_listed_project(&workspace_id(w)?, &project_id(p)?)),
++            body.object_request::<JsonObject>()
++                .and_then(|_| workspaces.remove_listed_project(&workspace_id(w)?, &project_id(p)?)),
+             now,
+         ),
+     }
+@@ -168,7 +182,7 @@ pub fn serve_workspace_change(
+ pub(super) fn get_workspaces(projects: &Projects) -> Response {
+     ok_json(
+         &stamped(
+-            json!(projects.workspaces.summary()),
++            projects.workspaces.summary(),
+             projects.runtime().clock().now(),
+         ),
+         None,
+@@ -181,8 +195,11 @@ pub(super) fn get_workspaces(projects: &Projects) -> Response {
+ pub(super) fn get_projects(workspace: &Workspace, request: &HeaderMap) -> Response {
+     let now = now_in(workspace);
+     let listing = workspace.listing();
+-    let tag = etag(&json!(listing.stamp));
+-    let body = move || to_json(&stamped(json!({"projects": listing.projects()}), now)).into_bytes();
++    let tag = etag(&listing.stamp);
++    let body = move || {
++        let projects = listing.projects();
++        to_json(&stamped(ProjectsAnswer { projects }, now)).into_bytes()
++    };
+     send_conditional(request, &tag, body, "application/json", &[])
+ }
+ 
+@@ -191,8 +208,8 @@ pub(super) fn get_projects(workspace: &Workspace, request: &HeaderMap) -> Respon
+ /// open the workspace and reads no project's tasks; tagged by the list, so a poll of it unchanged is a 304.
+ pub(super) fn get_members(workspace: &Workspace, request: &HeaderMap) -> Response {
+     let members = workspace.members();
+-    let body = json!({ "members": members });
+-    let tag = etag(&json!(["members", &body]));
++    let body = MembersAnswer { members };
++    let tag = etag(&("members", &body));
+     send_conditional(
+         request,
+         &tag,
+@@ -208,10 +225,7 @@ pub(super) fn get_members(workspace: &Workspace, request: &HeaderMap) -> Respons
+ pub(super) fn get_search(workspace: &Workspace, query: &Query) -> Response {
+     // Stamped as every JSON answer is (ATM-672, audit H13); a reader takes the project entries, lists, beside it
+     ok_json(
+-        &stamped(
+-            json!(workspace.search(query.parameter("q"))),
+-            now_in(workspace),
+-        ),
++        &stamped(workspace.search(query.parameter("q")), now_in(workspace)),
+         None,
+     )
+ }
+diff --git a/crates/atm-api/src/routes/workspaces/tests.rs b/crates/atm-api/src/routes/workspaces/tests.rs
+index 199a1e68..ffb2b958 100644
+--- a/crates/atm-api/src/routes/workspaces/tests.rs
++++ b/crates/atm-api/src/routes/workspaces/tests.rs
+@@ -3,7 +3,7 @@
+ //! answers, and each class of refusal.
+ 
+ use atm_lib::runtime::MemoryRuntime;
+-use serde_json::Value;
++use serde_json::{Value, json};
+ 
+ use super::super::test_support::{
+     Answer, add_task, answer, folder_project, having, plain, project, project_with, query,
+@@ -34,7 +34,12 @@ fn two_projects() -> MemoryRuntime {
+ 
+ fn change(projects: &Projects, method: &str, path: &str, body: Value) -> Answer {
+     let method = Method::from_bytes(method.as_bytes()).expect("a method");
+-    answer(serve_workspace_change(projects, &method, path, body))
++    answer(serve_workspace_change(
++        projects,
++        &method,
++        path,
++        &super::super::tests::body(body),
++    ))
+ }
+ 
+ /// The IDs of the projects `workspace` lists.
+diff --git a/crates/atm-cli/src/commands/agents.rs b/crates/atm-cli/src/commands/agents.rs
+index ff0c19d1..a20db473 100644
+--- a/crates/atm-cli/src/commands/agents.rs
++++ b/crates/atm-cli/src/commands/agents.rs
+@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
+ use atm_common::Result;
+ use atm_lib::agents::{FolderSkills, SkillAction, project_folder};
+ use clap::{Args, Subcommand};
+-use serde_json::json;
++use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+@@ -96,7 +96,10 @@ fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> R
+         HooksAction::Status { scope } => {
+             let (file, on) = hooks_status(hooks_dir(&scope, folder)?.as_deref())?;
+             if ctx.json {
+-                print_json(&json!({"file": file, "events": on}));
++                print_json(&HooksStatus {
++                    file: &file,
++                    events: &on,
++                });
+             } else if on.is_empty() {
+                 println!("atm's hook isn't in {file}");
+             } else {
+@@ -127,7 +130,7 @@ fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> R
+         ),
+     };
+     if ctx.json {
+-        print_json(&json!({"file": change.file, "changed": change.changed}));
++        print_json(&change);
+     } else if change.changed.is_empty() {
+         println!("{}: nothing to change", change.file);
+     } else {
+@@ -214,7 +217,10 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) ->
+                 version,
+             )?;
+             if ctx.json {
+-                print_json(&json!({"written": result.written, "refused": result.refused}));
++                print_json(&SkillsInstall {
++                    written: &result.written,
++                    refused: &result.refused,
++                });
+             } else {
+                 let mut lines: Vec<String> = result
+                     .written
+@@ -244,7 +250,7 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) ->
+                 .harnesses()
+                 .status(project.as_deref(), version);
+             if ctx.json {
+-                print_json(&json!(report));
++                print_json(&report);
+                 return Ok(0);
+             }
+             let lines: Vec<String> = report.iter().flat_map(status_lines).collect();
+@@ -258,7 +264,7 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) ->
+                 .harnesses()
+                 .uninstall(harness.as_deref(), project.as_deref())?;
+             if ctx.json {
+-                print_json(&json!({"removed": removed}));
++                print_json(&SkillsRemoval { removed: &removed });
+             } else if removed.is_empty() {
+                 println!("nothing atm installed to remove");
+             } else {
+@@ -270,5 +276,25 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) ->
+     }
+ }
+ 
++/// `atm agents hooks status --json`: the settings file, and the events atm's hook is on there.
++#[derive(Serialize)]
++struct HooksStatus<'a> {
++    file: &'a str,
++    events: &'a [String],
++}
++
++/// `atm agents install --json`: what was written, and what was refused.
++#[derive(Serialize)]
++struct SkillsInstall<'a, W, R> {
++    written: &'a W,
++    refused: &'a R,
++}
++
++/// `atm agents uninstall --json`: what was removed.
++#[derive(Serialize)]
++struct SkillsRemoval<'a, R> {
++    removed: &'a R,
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/commands/claim.rs b/crates/atm-cli/src/commands/claim.rs
+index 5992c6e5..30573547 100644
+--- a/crates/atm-cli/src/commands/claim.rs
++++ b/crates/atm-cli/src/commands/claim.rs
+@@ -12,7 +12,7 @@ use atm_lib::claims::{expire_claims, renew_due_claims, renew_lease};
+ 
+ use crate::process::process_started;
+ use clap::{Args, Subcommand};
+-use serde_json::{Value, json};
++use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+@@ -123,7 +123,7 @@ fn list(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+     let current = project.now();
+     let live = expire_claims(project)?.claims;
+     if ctx.json {
+-        print_json(&json!(live));
++        print_json(&live);
+         return Ok(());
+     }
+     if live.is_empty() {
+@@ -173,20 +173,10 @@ impl HookCall {
+ 
+     /// The call `text` tells of
+     fn read(text: &str) -> Self {
+-        let Ok(Value::Object(payload)) = serde_json::from_str::<Value>(text) else {
+-            return Self::default();
+-        };
++        let input = atm_lib::agent_hooks::HookInput::parse(text);
+         Self {
+-            folder: payload
+-                .get("cwd")
+-                .and_then(Value::as_str)
+-                .filter(|cwd| !cwd.is_empty())
+-                .map(PathBuf::from),
+-            session: payload
+-                .get("session_id")
+-                .and_then(Value::as_str)
+-                .filter(|session| !session.is_empty())
+-                .map(String::from),
++            folder: input.cwd.filter(|cwd| !cwd.is_empty()).map(PathBuf::from),
++            session: input.session_id.filter(|session| !session.is_empty()),
+         }
+     }
+ }
+@@ -334,13 +324,13 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
+         folder.path(),
+     )?;
+     let until = now + max;
+-    let held = json!({
+-        "task": args.task_id,
+-        "claim": renewed.claim,
+-        "watcher": watcher,
+-        "watching": shell,
+-        "until": until,
+-    });
++    let held = HeldClaim {
++        task: &args.task_id,
++        claim: &renewed.claim,
++        watcher: &watcher,
++        watching: &shell,
++        until,
++    };
+     if ctx.json {
+         print_json(&held);
+     } else {
+@@ -405,5 +395,16 @@ fn watch_goes_on<T>(renewed: &Result<T>) -> bool {
+     !matches!(renewed, Err(Error::Conflict(_)))
+ }
+ 
++/// `atm claim hold --json`: the task, its claim renewed, the watcher holding it, the shell it watches, and until when
++/// at most.
++#[derive(Serialize)]
++struct HeldClaim<'a, T, C, W, S> {
++    task: &'a T,
++    claim: &'a C,
++    watcher: &'a W,
++    watching: &'a S,
++    until: atm_common::Instant,
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/commands/component.rs b/crates/atm-cli/src/commands/component.rs
+index af6d3475..e53a8936 100644
+--- a/crates/atm-cli/src/commands/component.rs
++++ b/crates/atm-cli/src/commands/component.rs
+@@ -9,7 +9,7 @@ use atm_lib::components::{
+ };
+ use atm_lib::edit::no_task_with_label;
+ use clap::Subcommand;
+-use serde_json::json;
++use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+@@ -148,7 +148,7 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder)
+         ComponentCommand::List => {
+             let listed = list_components(folder.project()?)?;
+             if ctx.json {
+-                print_json(&json!(listed));
++                print_json(&listed);
+             } else if listed.is_empty() {
+                 println!("No components yet: atm component add <id> --path GLOB.");
+             } else {
+@@ -212,11 +212,11 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder)
+                 assign,
+             )?;
+             if ctx.json {
+-                print_json(&json!({
+-                    "component": ComponentDetails::of(component),
+-                    "from_label": moved.from_label,
+-                    "by_files": moved.by_files,
+-                }));
++                print_json(&ComponentAddition {
++                    component: ComponentDetails::of(component),
++                    from_label: &moved.from_label,
++                    by_files: &moved.by_files,
++                });
+                 return Ok(());
+             }
+             let text = moved_text(from_label.as_deref(), &moved, assign);
+@@ -256,12 +256,12 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder)
+             let moving = label_to_move(from_label.as_deref())?;
+             let edited = edit_component(project, &id, &edit, &add_path, moving.as_ref(), assign)?;
+             if ctx.json {
+-                print_json(&json!({
+-                    "component": ComponentDetails::of(edited.component),
+-                    "changed": edited.changed,
+-                    "from_label": edited.moved.from_label,
+-                    "by_files": edited.moved.by_files,
+-                }));
++                print_json(&ComponentChange {
++                    component: ComponentDetails::of(edited.component),
++                    changed: &edited.changed,
++                    from_label: &edited.moved.from_label,
++                    by_files: &edited.moved.by_files,
++                });
+                 return Ok(());
+             }
+             let mut parts = Vec::new();
+@@ -289,12 +289,12 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder)
+             let id = component_to_find(project, &component_id)?;
+             let renamed = rename_component(project, &id, &new)?;
+             if ctx.json {
+-                print_json(&json!({
+-                    "from": renamed.from,
+-                    "to": renamed.to,
+-                    "tasks": renamed.tasks,
+-                    "archived": renamed.archived,
+-                }));
++                print_json(&ComponentRename {
++                    from: &renamed.from,
++                    to: &renamed.to,
++                    tasks: renamed.tasks,
++                    archived: renamed.archived,
++                });
+                 return Ok(());
+             }
+             let n = renamed.tasks + renamed.archived;
+@@ -314,5 +314,31 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder)
+     Ok(())
+ }
+ 
++/// `atm component add --json`: the component, and the tasks it took from a label and by their files.
++#[derive(Serialize)]
++struct ComponentAddition<'a, C, M> {
++    component: C,
++    from_label: &'a M,
++    by_files: &'a M,
++}
++
++/// `atm component edit --json`: the component, what changed, and the tasks it took.
++#[derive(Serialize)]
++struct ComponentChange<'a, C, F, M> {
++    component: C,
++    changed: &'a F,
++    from_label: &'a M,
++    by_files: &'a M,
++}
++
++/// `atm component rename --json`: its ID before and now, and how many tasks follow it.
++#[derive(Serialize)]
++struct ComponentRename<'a, I, N> {
++    from: &'a I,
++    to: &'a I,
++    tasks: N,
++    archived: N,
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/commands/db.rs b/crates/atm-cli/src/commands/db.rs
+index dc1c9c4d..432c4cf0 100644
+--- a/crates/atm-cli/src/commands/db.rs
++++ b/crates/atm-cli/src/commands/db.rs
+@@ -9,7 +9,8 @@ use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tas
+ use atm_lib::maintenance::{StoreMaintenance, merge_versions};
+ use atm_lib::settings::{ProjectSetup, set_up_project};
+ use clap::Subcommand;
+-use serde_json::{Value, json};
++use serde::Serialize;
++use serde_json::Value;
+ 
+ use super::{Context, WorkingFolder, joined, print_json};
+ 
+@@ -137,18 +138,15 @@ fn archive(
+     let (ids, dropped, kept) = (&result.moved, &result.duplicates_dropped, &result.kept);
+     let (tasks_kb, archive_kb) = (result.sizes.0 / 1024, result.sizes.1 / 1024);
+     if ctx.json {
+-        let mut out = json!({
+-            "moved": ids,
+-            "dry_run": ctx.dry_run,
+-            "tasks_kb": tasks_kb,
+-            "archive_kb": archive_kb,
+-            "duplicates_dropped": dropped,
+-            "kept": kept,
++        print_json(&ArchiveAnswer {
++            moved: ids,
++            dry_run: ctx.dry_run,
++            tasks_kb,
++            archive_kb,
++            duplicates_dropped: dropped,
++            kept,
++            inbox_moved: &inbox_moved,
+         });
+-        if !inbox_moved.is_empty() {
+-            out["inbox_moved"] = json!(inbox_moved);
+-        }
+-        print_json(&out);
+         return Ok(());
+     }
+     if !inbox_moved.is_empty() {
+@@ -190,6 +188,54 @@ fn archive(
+     Ok(())
+ }
+ 
++/// `atm db archive --json`: the tasks moved (or that would be), the files' sizes after, the copies dropped, the
++/// finished tasks kept, and the inbox items moved (left out when none).
++#[derive(Serialize)]
++struct ArchiveAnswer<'a, T, D, K, I> {
++    moved: &'a T,
++    dry_run: bool,
++    tasks_kb: u64,
++    archive_kb: u64,
++    duplicates_dropped: &'a D,
++    kept: &'a K,
++    #[serde(skip_serializing_if = "<[I]>::is_empty")]
++    inbox_moved: &'a [I],
++}
++
++/// `atm db unarchive --json`: the tasks brought back, those the next archive moves back, and the inbox items (left
++/// out when none).
++#[derive(Serialize)]
++struct UnarchiveAnswer<'a, T, I> {
++    restored: &'a [T],
++    moves_back: &'a [T],
++    #[serde(skip_serializing_if = "<[I]>::is_empty")]
++    inbox_restored: &'a [I],
++}
++
++/// What `atm db init --meta-file` did to the meta: whether it made tasks.json, and the keys it set.
++#[derive(Serialize)]
++struct MetaWritten<'a, K> {
++    created: &'a bool,
++    keys: &'a K,
++}
++
++/// `atm db init --json`: the meta file's work (none without one), the project's new ID and repository address (none
++/// when it had them), whether it is in git, and whether .gitattributes was added.
++#[derive(Serialize)]
++struct InitAnswer<'a, K, P, R> {
++    meta: Option<MetaWritten<'a, K>>,
++    project_id: &'a P,
++    repository: &'a R,
++    git: bool,
++    gitattributes_added: bool,
++}
++
++/// `atm db merge-driver --json`: the conflicting edits kept as this branch had them.
++#[derive(Serialize)]
++struct MergeAnswer<'a, C> {
++    conflicts: &'a C,
++}
++
+ fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result<()> {
+     if ctx.dry_run {
+         println!("[dry-run] would unarchive {}", ids.join(", "));
+@@ -219,11 +265,11 @@ fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result
+     let (restored, moves_back) =
+         result.map_or_else(|| (Vec::new(), Vec::new()), |r| (r.restored, r.moves_back));
+     if ctx.json {
+-        let mut out = json!({"restored": restored, "moves_back": moves_back});
+-        if !back.is_empty() {
+-            out["inbox_restored"] = json!(back);
+-        }
+-        print_json(&out);
++        print_json(&UnarchiveAnswer {
++            restored: &restored,
++            moves_back: &moves_back,
++            inbox_restored: &back,
++        });
+         return Ok(());
+     }
+     println!("Brought back {} from the archive.", ids.join(", "));
+@@ -273,17 +319,15 @@ fn init(
+     folder.open(cwd, false)?.join_default_workspace()?;
+     if ctx.json {
+         // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
+-        let meta = meta.map_or(
+-            Value::Null,
+-            |(created, keys)| json!({ "created": created, "keys": keys }),
+-        );
+-        print_json(&json!({
+-            "meta": meta,
+-            "project_id": project_id,
+-            "repository": repository,
+-            "git": git,
+-            "gitattributes_added": gitattributes_added,
+-        }));
++        print_json(&InitAnswer {
++            meta: meta
++                .as_ref()
++                .map(|(created, keys)| MetaWritten { created, keys }),
++            project_id: &project_id,
++            repository: &repository,
++            git,
++            gitattributes_added,
++        });
+         return Ok(());
+     }
+     if let Some((created, keys)) = meta {
+@@ -361,7 +405,9 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
+                 path.as_deref(),
+             )?;
+             if ctx.json {
+-                print_json(&json!({"conflicts": conflicts}));
++                print_json(&MergeAnswer {
++                    conflicts: &conflicts,
++                });
+             }
+             if conflicts.is_empty() {
+                 return Ok(0);
+diff --git a/crates/atm-cli/src/commands/inbox.rs b/crates/atm-cli/src/commands/inbox.rs
+index 2c2df46d..c3f760dc 100644
+--- a/crates/atm-cli/src/commands/inbox.rs
++++ b/crates/atm-cli/src/commands/inbox.rs
+@@ -10,7 +10,7 @@ use atm_common::{Error, Instant, ProjectKey, ProjectReference, Result};
+ use atm_lib::Project;
+ use atm_lib::inbox;
+ use clap::{Args, Subcommand};
+-use serde_json::json;
++use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+@@ -347,13 +347,13 @@ fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
+     }
+     let archived = of.archived;
+     if ctx.json {
+-        print_json(&json!({
+-            "items": listed.items,
+-            "created": listed.created,
+-            "discarded": listed.discarded,
+-            "injected": listed.injected,
+-            "archived": archived,
+-        }));
++        print_json(&InboxListing {
++            items: &listed.items,
++            created: listed.created,
++            discarded: listed.discarded,
++            injected: listed.injected,
++            archived,
++        });
+         return Ok(());
+     }
+     for item in &listed.items {
+@@ -683,5 +683,15 @@ pub fn run(command: InboxCommand, ctx: Context, folder: &mut WorkingFolder) -> R
+     Ok(())
+ }
+ 
++/// `atm inbox list --json`: the items listed, how many there are in each state, and whether of the archive.
++#[derive(Serialize)]
++struct InboxListing<'a, I, N> {
++    items: &'a I,
++    created: N,
++    discarded: N,
++    injected: N,
++    archived: bool,
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/commands/label.rs b/crates/atm-cli/src/commands/label.rs
+index ae4636f2..8b48e09a 100644
+--- a/crates/atm-cli/src/commands/label.rs
++++ b/crates/atm-cli/src/commands/label.rs
+@@ -4,7 +4,7 @@ use atm_common::{Label, Result};
+ use atm_lib::Project;
+ use atm_lib::edit::{no_task_with_label, relabel};
+ use clap::Subcommand;
+-use serde_json::json;
++use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+@@ -43,12 +43,12 @@ fn rename(project: &mut Project, ctx: Context, label: &str, new: &str) -> Result
+     let from = Label::parse(label).map_err(|_| no_task_with_label(label))?;
+     let renamed = relabel(project, &from, &to)?;
+     if ctx.json {
+-        print_json(&json!({
+-            "from": label,
+-            "to": new,
+-            "tasks": renamed.tasks,
+-            "archived": renamed.archived,
+-        }));
++        print_json(&LabelRename {
++            from: label,
++            to: new,
++            tasks: renamed.tasks,
++            archived: renamed.archived,
++        });
+         return Ok(());
+     }
+     let n = renamed.tasks + renamed.archived;
+@@ -64,5 +64,14 @@ fn rename(project: &mut Project, ctx: Context, label: &str, new: &str) -> Result
+     Ok(())
+ }
+ 
++/// `atm label rename --json`: the label before and now, and how many tasks follow it.
++#[derive(Serialize)]
++struct LabelRename<'a, N> {
++    from: &'a str,
++    to: &'a str,
++    tasks: N,
++    archived: N,
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/commands/loop_.rs b/crates/atm-cli/src/commands/loop_.rs
+index 6fa1892a..9a849640 100644
+--- a/crates/atm-cli/src/commands/loop_.rs
++++ b/crates/atm-cli/src/commands/loop_.rs
+@@ -4,7 +4,7 @@ use atm_common::{Error, Result, SprintId, TaskId, TypeId};
+ use atm_lib::changes::next_task_for;
+ use atm_lib::loop_rules::Selection;
+ use clap::{Args, Subcommand};
+-use serde_json::json;
++use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+@@ -127,9 +127,12 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8>
+         let watch = project
+             .actor()
+             .and_then(|me| atm_lib::review_listen::watch_state(project, me).ok());
+-        print_json(
+-            &json!({"task": result.task, "claim": result.claim, "reason": result.reason, "watch": watch}),
+-        );
++        print_json(&LoopPick {
++            task: &result.task,
++            claim: &result.claim,
++            reason: &result.reason,
++            watch: &watch,
++        });
+     } else if let Some(task) = &result.task {
+         let verb = if result.claim.is_some() {
+             "Claimed"
+@@ -152,5 +155,14 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8>
+     Ok(if result.task.is_some() { 0 } else { 3 })
+ }
+ 
++/// `atm loop next --json`: the task picked (none: why), its claim, and the reviews' watch.
++#[derive(Serialize)]
++struct LoopPick<'a, T, C, R, W> {
++    task: &'a T,
++    claim: &'a C,
++    reason: &'a R,
++    watch: &'a W,
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/commands/maintenance.rs b/crates/atm-cli/src/commands/maintenance.rs
+index 38775d0c..df11f5ed 100644
+--- a/crates/atm-cli/src/commands/maintenance.rs
++++ b/crates/atm-cli/src/commands/maintenance.rs
+@@ -16,7 +16,7 @@ use atm_common::dashboard::{
+ use atm_common::home::{STATE_DIR_KEY, ensure_home, legacy_folder_of, state_dir};
+ use atm_common::{Error, Result, ServerIdentity, ServerRecord};
+ use atm_lib::check::check_project;
+-use serde_json::{Map, Value, json};
++use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+@@ -42,7 +42,7 @@ pub fn doctor(files: bool, ctx: Context, folder: &mut WorkingFolder) -> Result<u
+     };
+     let (errors, warnings) = (&label(&result.errors), &label(&result.warnings));
+     if ctx.json {
+-        print_json(&json!({"errors": errors, "warnings": warnings}));
++        print_json(&DoctorAnswer { errors, warnings });
+     } else {
+         for e in errors {
+             crate::output::emit(&format!("{} {e}", crate::output::error_prefix()));
+@@ -289,15 +289,15 @@ fn ensure_server(home: &Path, port: u16) -> Result<(ServerRecord, bool)> {
+ 
+ /// What a service command did (ATM-679, audit C11): its lines for people, and the same as one JSON object for
+ /// `--json`.
+-struct ServiceReport {
++struct ServiceReport<T> {
+     lines: Vec<String>,
+-    json: Map<String, Value>,
++    answer: T,
+ }
+ 
+-impl ServiceReport {
++impl<T: Serialize> ServiceReport<T> {
+     fn print(&self, json: bool) {
+         if json {
+-            print_json(&Value::Object(self.json.clone()));
++            print_json(&self.answer);
+         } else {
+             for line in &self.lines {
+                 println!("{line}");
+@@ -308,11 +308,15 @@ impl ServiceReport {
+ 
+ /// Start (or reuse) the server; the URL to show: the project's (at or above `cwd`), or the overview's. `--json`:
+ /// `{url, started, listed, migrated}`.
+-fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, ServiceReport)> {
++fn serve_start(
++    cwd: &Path,
++    port: u16,
++    overview: bool,
++) -> Result<(String, ServiceReport<ServiceStart>)> {
+     let mut project = None;
+     let mut lines = Vec::new();
+     let mut migrated = Vec::new();
+-    let mut listed = Value::Null;
++    let mut listed = None;
+     if !overview {
+         // Opened again after the migration, which may have moved the task file
+         let folder = super::WorkingFolder::new(cwd);
+@@ -329,7 +333,7 @@ fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Service
+             ));
+         }
+         let (id, shown) = folder.open(cwd, false)?.join_default_workspace()?;
+-        listed = Value::Bool(shown);
++        listed = Some(shown);
+         if shown {
+             project = Some(id);
+         } else {
+@@ -350,9 +354,53 @@ fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Service
+             "already running"
+         }
+     ));
+-    let json = json!({ "url": url, "started": started, "listed": listed, "migrated": migrated });
+-    let json = json.as_object().cloned().unwrap_or_default();
+-    Ok((url, ServiceReport { lines, json }))
++    let answer = ServiceStart {
++        url: url.clone(),
++        started,
++        listed,
++        migrated,
++    };
++    Ok((url, ServiceReport { lines, answer }))
++}
++
++/// `atm service start --json`: the URL shown, whether this call started the server, whether the project is listed
++/// on the dashboard (none for the overview), and what the migration did.
++#[derive(Serialize)]
++struct ServiceStart {
++    url: String,
++    started: bool,
++    listed: Option<bool>,
++    migrated: Vec<String>,
++}
++
++/// `atm service stop --json`: the servers stopped, and the pid of a record whose server was gone (removed).
++#[derive(Serialize)]
++struct ServiceStop {
++    stopped: Vec<StoppedServer>,
++    stale_record: Option<u32>,
++}
++
++/// A server `atm service stop` stopped: whether the record named it.
++#[derive(Serialize)]
++struct StoppedServer {
++    pid: u32,
++    port: u16,
++    recorded: bool,
++}
++
++/// `atm service --refresh --json`: whether the server was restarted, and its dashboard's version and URL then.
++#[derive(Serialize)]
++struct ServiceRefresh<'a> {
++    restarted: bool,
++    version: Option<&'a String>,
++    url: &'a Option<String>,
++}
++
++/// `atm doctor --json`.
++#[derive(Serialize)]
++struct DoctorAnswer<'a> {
++    errors: &'a [String],
++    warnings: &'a [String],
+ }
+ 
+ /// How many checks in a row must miss a process before it counts as gone: a busy machine can make one look miss it.
+@@ -490,27 +538,24 @@ fn older_atms_servers(home: &Path, servers: &[ServerIdentity]) -> Vec<ServerIden
+ 
+ /// Stop the server, and any atm server the record doesn't name. `--json`: `{stopped: [{pid, port, recorded}],
+ /// stale_record}` (the pid of a record whose server was gone, removed).
+-fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
++fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport<ServiceStop>> {
+     let record = read_record(home);
+     let live = record
+         .as_ref()
+         .is_some_and(|r| ask(r.server.port).is_some_and(|i| answers_for(&i, r, home)));
+     let recorded = record.as_ref().filter(|_| live).map(|r| r.server.pid);
+     let strays = unrecorded_servers(home, &servers_on(port), recorded);
+-    let mut said = ServiceReport {
+-        lines: Vec::new(),
+-        json: Map::new(),
+-    };
++    let mut lines = Vec::new();
+     let mut stopped = Vec::new();
+-    let mut stale = Value::Null;
++    let mut stale = None;
+     match &record {
+-        None if strays.is_empty() => said.lines.push("Dashboard server is not running.".into()),
++        None if strays.is_empty() => lines.push("Dashboard server is not running.".into()),
+         None => {}
+         Some(record) if !live => {
+             let _ = std::fs::remove_file(record_path(home));
+-            stale = json!(record.server.pid);
++            stale = Some(record.server.pid);
+             if strays.is_empty() {
+-                said.lines.push(format!(
++                lines.push(format!(
+                     "Dashboard server is not running (removed a stale record for pid {}).",
+                     record.server.pid
+                 ));
+@@ -519,14 +564,22 @@ fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
+         Some(record) => {
+             let ServerIdentity { pid, port, .. } = record.server;
+             stop_server(home, pid, Some(record))?;
+-            said.lines
+-                .push(format!("Dashboard server stopped (pid {pid})."));
+-            stopped.push(json!({ "pid": pid, "port": port, "recorded": true }));
++            lines.push(format!("Dashboard server stopped (pid {pid})."));
++            stopped.push(StoppedServer {
++                pid,
++                port,
++                recorded: true,
++            });
+         }
+     }
+-    let failed = stop_strays(home, &strays, &mut said.lines, &mut stopped);
+-    said.json.insert("stopped".into(), Value::Array(stopped));
+-    said.json.insert("stale_record".into(), stale);
++    let failed = stop_strays(home, &strays, &mut lines, &mut stopped);
++    let said = ServiceReport {
++        lines,
++        answer: ServiceStop {
++            stopped,
++            stale_record: stale,
++        },
++    };
+     failed.map_or(Ok(said), Err)
+ }
+ 
+@@ -536,7 +589,7 @@ fn stop_strays(
+     home: &Path,
+     strays: &[ServerIdentity],
+     lines: &mut Vec<String>,
+-    stopped: &mut Vec<Value>,
++    stopped: &mut Vec<StoppedServer>,
+ ) -> Option<Error> {
+     let mut failed = None;
+     for info in strays {
+@@ -546,7 +599,11 @@ fn stop_strays(
+                 lines.push(format!(
+                     "Stopped a dashboard server the record didn't name (pid {pid}, port {port})."
+                 ));
+-                stopped.push(json!({ "pid": pid, "port": port, "recorded": false }));
++                stopped.push(StoppedServer {
++                    pid,
++                    port,
++                    recorded: false,
++                });
+             }
+             Err(e) => {
+                 eprintln!("atm: port {port}: {e}");
+@@ -605,8 +662,31 @@ pub fn refresh_server(home: &Path) -> Result<Option<ServerRecord>> {
+ }
+ 
+ /// A server the record doesn't name, as `atm service status --json` lists it.
+-fn listed(server: &ServerIdentity) -> Value {
+-    json!({"pid": server.pid, "port": server.port, "version": server.version})
++#[derive(Serialize)]
++struct ListedServer<'a> {
++    pid: u32,
++    port: u16,
++    version: &'a Option<String>,
++}
++
++fn listed(server: &ServerIdentity) -> ListedServer<'_> {
++    ListedServer {
++        pid: server.pid,
++        port: server.port,
++        version: &server.version,
++    }
++}
++
++/// `atm service status --json`: whether the server runs, its record's fields, its URL (none when it doesn't run), and
++/// the servers the record doesn't name and those of an older atm.
++#[derive(Serialize)]
++struct ServiceStatus<'a> {
++    running: bool,
++    #[serde(flatten)]
++    record: Option<&'a ServerRecord>,
++    url: Option<String>,
++    unrecorded: Vec<ListedServer<'a>>,
++    older_atms: Vec<ListedServer<'a>>,
+ }
+ 
+ fn serve_status(home: &Path, as_json: bool, port: u16) {
+@@ -615,26 +695,13 @@ fn serve_status(home: &Path, as_json: bool, port: u16) {
+     let strays = unrecorded_servers(home, &servers, record.as_ref().map(|r| r.server.pid));
+     let older = older_atms_servers(home, &servers);
+     if as_json {
+-        let mut status = Map::new();
+-        status.insert("running".into(), json!(record.is_some()));
+-        if let Some(Value::Object(fields)) = record.as_ref().map(|r| json!(r)) {
+-            status.extend(fields);
+-        }
+-        status.insert(
+-            "url".into(),
+-            record
+-                .as_ref()
+-                .map_or(Value::Null, |r| json!(server_url(r.server.port, None))),
+-        );
+-        status.insert(
+-            "unrecorded".into(),
+-            Value::Array(strays.iter().map(listed).collect()),
+-        );
+-        status.insert(
+-            "older_atms".into(),
+-            Value::Array(older.iter().map(listed).collect()),
+-        );
+-        print_json(&Value::Object(status));
++        print_json(&ServiceStatus {
++            running: record.is_some(),
++            record: record.as_ref(),
++            url: record.as_ref().map(|r| server_url(r.server.port, None)),
++            unrecorded: strays.iter().map(listed).collect(),
++            older_atms: older.iter().map(listed).collect(),
++        });
+         return;
+     }
+     match &record {
+@@ -719,10 +786,11 @@ pub fn service(args: &ServiceArgs, ctx: Context, cwd: &Path) -> Result<()> {
+         let restarted = refresh_server(&home)?;
+         let url = restarted.as_ref().map(|r| server_url(r.server.port, None));
+         if ctx.json {
+-            let version = restarted.as_ref().and_then(|r| r.server.version.clone());
+-            print_json(
+-                &json!({ "restarted": restarted.is_some(), "version": version, "url": url }),
+-            );
++            print_json(&ServiceRefresh {
++                restarted: restarted.is_some(),
++                version: restarted.as_ref().and_then(|r| r.server.version.as_ref()),
++                url: &url,
++            });
+         } else if let (Some(record), Some(url)) = (&restarted, &url) {
+             println!(
+                 "Dashboard server restarted with dashboard {}: {url}",
+diff --git a/crates/atm-cli/src/commands/maintenance/tests.rs b/crates/atm-cli/src/commands/maintenance/tests.rs
+index d6014fbb..bf37db88 100644
+--- a/crates/atm-cli/src/commands/maintenance/tests.rs
++++ b/crates/atm-cli/src/commands/maintenance/tests.rs
+@@ -5,7 +5,7 @@
+ //! says. Starting, asking, signaling and stopping a server process is the CLI suite's.
+ 
+ use atm_common::test_dir::TestDir;
+-use serde_json::{Map, Value, json};
++use serde_json::{Value, json};
+ 
+ use super::super::test_project::{DRY, JSON, TEXT, folder, printed};
+ use super::*;
+@@ -20,14 +20,6 @@ fn identity(value: &Value) -> ServerIdentity {
+     ServerIdentity::parse(&value.to_string(), 7777).expect("an atm server's answer")
+ }
+ 
+-/// `value` as an object
+-fn object(value: Value) -> Map<String, Value> {
+-    match value {
+-        Value::Object(fields) => fields,
+-        other => panic!("not an object: {other}"),
+-    }
+-}
+-
+ fn args(action: &str) -> ServiceArgs {
+     ServiceArgs {
+         action: action.into(),
+@@ -275,7 +267,7 @@ fn refreshing_a_server_not_running_or_not_outdated_does_nothing() {
+ fn a_service_report_is_its_lines_or_its_json() {
+     let said = ServiceReport {
+         lines: vec!["one".into(), "two".into()],
+-        json: object(json!({"url": "http://localhost:7777/"})),
++        answer: json!({"url": "http://localhost:7777/"}),
+     };
+     said.print(false);
+     assert_eq!(printed(), "one\ntwo\n");
+diff --git a/crates/atm-cli/src/commands/meta.rs b/crates/atm-cli/src/commands/meta.rs
+index b03abaf8..801aa37a 100644
+--- a/crates/atm-cli/src/commands/meta.rs
++++ b/crates/atm-cli/src/commands/meta.rs
+@@ -1,7 +1,7 @@
+ //! `atm version` and `atm docs` (and, with its slice, `atm help`): the commands about atm itself.
+ 
+ use atm_common::{Error, Result};
+-use serde_json::{Value, json};
++use serde::Serialize;
+ 
+ use super::{Context, print_json};
+ 
+@@ -10,7 +10,9 @@ include!(concat!(env!("OUT_DIR"), "/agent_docs.rs"));
+ /// `atm version`: atm's version, as text or `{"version": …}`.
+ pub fn version(ctx: Context) {
+     if ctx.json {
+-        print_json(&json!({"version": atm_common::VERSION}));
++        print_json(&VersionAnswer {
++            version: atm_common::VERSION,
++        });
+     } else {
+         println!("{}", atm_common::VERSION);
+     }
+@@ -28,11 +30,15 @@ fn text_of(raw: &str) -> String {
+ pub fn docs(topic: Option<&str>, ctx: Context) -> Result<()> {
+     let Some(topic) = topic else {
+         if ctx.json {
+-            let topics: Vec<Value> = AGENT_DOCS
++            let topics: Vec<DocTopic> = AGENT_DOCS
+                 .iter()
+-                .map(|(name, summary, _)| json!({"topic": name, "summary": summary}))
++                .map(|(name, summary, _)| DocTopic {
++                    topic: name,
++                    summary,
++                    text: None,
++                })
+                 .collect();
+-            print_json(&Value::Array(topics));
++            print_json(&topics);
+         } else {
+             let width = AGENT_DOCS
+                 .iter()
+@@ -56,13 +62,32 @@ pub fn docs(topic: Option<&str>, ctx: Context) -> Result<()> {
+     };
+     let text = text_of(raw);
+     if ctx.json {
+-        print_json(&json!({"topic": name, "summary": summary, "text": text}));
++        print_json(&DocTopic {
++            topic: name,
++            summary,
++            text: Some(&text),
++        });
+     } else {
+         println!("{}", text.trim_end_matches('\n'));
+     }
+     Ok(())
+ }
+ 
++/// `atm version --json`.
++#[derive(Serialize)]
++struct VersionAnswer {
++    version: &'static str,
++}
++
++/// A topic of `atm docs`: its name and summary, and its text when it is the one asked for.
++#[derive(Serialize)]
++struct DocTopic<'a> {
++    topic: &'a str,
++    summary: &'a str,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    text: Option<&'a str>,
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/atm-cli/src/commands/project.rs b/crates/atm-cli/src/commands/project.rs
+index 6a3b870d..6e32f067 100644
+--- a/crates/atm-cli/src/commands/project.rs
++++ b/crates/atm-cli/src/commands/project.rs
+@@ -106,7 +106,7 @@ fn stats(
+     };
+     let project = folder.tolerant_project()?;
+     let now = project.now();
+-    print_json(&serde_json::json!(project_stats(project, &query, now)?));
++    print_json(&project_stats(project, &query, now)?);
+     Ok(())
+ }
+ 
+@@ -129,7 +129,7 @@ fn timeline(
+         .transpose()?;
+     let shown = timeline(project, window, bucket, now)?;
+     if ctx.json {
+-        print_json(&serde_json::json!(shown));
++        print_json(&shown);
+         return Ok(());
+     }
+     let (start, end) = (shown.from, shown.to);
+@@ -153,11 +153,11 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
+             let key = record.key();
+             let history: Vec<&str> = record.key_history().collect();
+             if ctx.json {
+-                print_json(&serde_json::json!({
+-                    "key": key,
+-                    "history": history,
+-                    "format": record.format(),
+-                }));
++                print_json(&KeyShown {
++                    key,
++                    history: &history,
++                    format: record.format(),
++                });
+             } else {
+                 match key {
+                     Some(k) => println!("key: {k}"),
+@@ -196,16 +196,16 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
+                 None
+             };
+             if ctx.json {
+-                print_json(&serde_json::json!({
+-                    "from": set.from,
+-                    "to": set.to,
+-                    "history": set.history,
+-                    "migrated": migrated,
+-                    "also_used_by": others
++                print_json(&KeyChange {
++                    from: set.from.as_ref(),
++                    to: &set.to,
++                    history: &set.history,
++                    migrated: migrated.as_ref(),
++                    also_used_by: others
+                         .iter()
+-                        .map(|(w, p)| serde_json::json!({"workspace": w, "project": p}))
+-                        .collect::<Vec<_>>(),
+-                }));
++                        .map(|(workspace, project)| KeyUser { workspace, project })
++                        .collect(),
++                });
+             } else {
+                 if let Some(migration) = &migrated {
+                     for line in &migration.lines {
+@@ -300,14 +300,14 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+     })?;
+     let renamed = rename_term(project, &from, new.as_ref(), label.as_deref())?;
+     if ctx.json {
+-        print_json(&serde_json::json!({
+-            "list": list,
+-            "from": renamed.from,
+-            "to": renamed.to,
+-            "label": renamed.label,
+-            "tasks": renamed.tasks,
+-            "archived": renamed.archived,
+-        }));
++        print_json(&TermRename {
++            list: &list,
++            from: &renamed.from,
++            to: &renamed.to,
++            label: &renamed.label,
++            tasks: renamed.tasks,
++            archived: renamed.archived,
++        });
+         return Ok(());
+     }
+     let n = renamed.tasks + renamed.archived;
+@@ -408,7 +408,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
+                         })
+                         .collect(),
+                 };
+-                print_json(&serde_json::json!(output));
++                print_json(&output);
+             } else {
+                 let labels = super::Labeler::open(cwd);
+                 let sprints =
+@@ -451,7 +451,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
+         }
+         ProjectCommand::Summary => {
+             let summary = atm_lib::summary::project_summary(folder.project()?)?;
+-            print_json(&serde_json::json!(summary));
++            print_json(&summary);
+             Ok(())
+         }
+         ProjectCommand::Stats { tasks, from, to } => stats(tasks, from, to, folder),
+@@ -468,6 +468,43 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
+ }
+ 
+ mod settings;
++/// `atm project key show --json`: the key, the earlier ones that still find tasks, the task file's format.
++#[derive(Serialize)]
++struct KeyShown<'a, K, F> {
++    key: K,
++    history: &'a [&'a str],
++    format: F,
++}
++
++/// `atm project key set --json`: the key before and now, the earlier ones, the keys migration it ran, and the
++/// projects that use the key too.
++#[derive(Serialize)]
++struct KeyChange<'a> {
++    from: Option<&'a atm_common::ProjectKey>,
++    to: &'a atm_common::ProjectKey,
++    history: &'a [String],
++    migrated: Option<&'a atm_lib::maintenance::KeysMigration>,
++    also_used_by: Vec<KeyUser<'a>>,
++}
++
++/// A project of another workspace's that uses the key too.
++#[derive(Serialize)]
++struct KeyUser<'a> {
++    workspace: &'a atm_common::WorkspaceId,
++    project: &'a str,
++}
++
++/// `atm project vocab rename --json`: the entry renamed in its list, and how many tasks follow it.
++#[derive(Serialize)]
++struct TermRename<'a, N> {
++    list: &'a str,
++    from: &'a atm_lib::settings::TermId,
++    to: &'a atm_lib::settings::TermId,
++    label: &'a str,
++    tasks: usize,
++    archived: N,
++}
++
+ #[cfg(test)]
+ mod tests;
+ 
+diff --git a/crates/atm-cli/src/commands/project/settings.rs b/crates/atm-cli/src/commands/project/settings.rs
+index dbd8051a..d96d915f 100644
+--- a/crates/atm-cli/src/commands/project/settings.rs
++++ b/crates/atm-cli/src/commands/project/settings.rs
+@@ -8,7 +8,7 @@ use atm_lib::settings::{
+     WorkflowChange, get_logo, get_workflow, set_logo, set_workflow, unset_logo,
+ };
+ use clap::Args;
+-use serde_json::{Value, json};
++use serde::Serialize;
+ 
+ use crate::commands::{Context, WorkingFolder, print_json};
+ 
+@@ -35,7 +35,7 @@ fn dry(ctx: Context, what: &str) -> bool {
+ pub fn config(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+     let paths = crate::commands::db::maintenance(folder.project()?)?.task_paths()?;
+     if ctx.json {
+-        print_json(&serde_json::json!(paths));
++        print_json(&paths);
+         return Ok(());
+     }
+     for line in paths.lines() {
+@@ -155,7 +155,7 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
+     if ctx.json {
+         match &current {
+             Some(workflow) => print_json(workflow),
+-            None => print_json(&json!({"type": null})),
++            None => print_json(&NoWorkflow { r#type: None }),
+         }
+     } else {
+         println!("{}", describe_workflow(current.as_ref(), project));
+@@ -163,6 +163,26 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
+     Ok(())
+ }
+ 
++/// `atm project workflow --json` when the project names none.
++#[derive(Serialize)]
++struct NoWorkflow {
++    r#type: Option<&'static str>,
++}
++
++/// `atm project logo --json`: the logo the dashboard shows and where it is from (none: no logo), and `meta.logo`.
++#[derive(Serialize)]
++struct LogoShown<'a, P, S, C> {
++    logo: Option<&'a P>,
++    source: Option<&'a S>,
++    set: &'a C,
++}
++
++/// `atm project logo set|unset --json`: the logo now (none: unset).
++#[derive(Serialize)]
++struct LogoSet<P> {
++    logo: Option<P>,
++}
++
+ /// `atm project logo [set PATH | unset]`: print, set or unset the project's logo (`meta.logo`).
+ ///
+ /// # Errors
+@@ -190,10 +210,11 @@ pub fn logo(
+             }
+             let (found, chosen) = get_logo(project)?;
+             if ctx.json {
+-                let (logo, source) = found.as_ref().map_or((Value::Null, Value::Null), |l| {
+-                    (json!(l.path), json!(l.source))
++                print_json(&LogoShown {
++                    logo: found.as_ref().map(|l| &l.path),
++                    source: found.as_ref().map(|l| &l.source),
++                    set: &chosen,
+                 });
+-                print_json(&json!({"logo": logo, "source": source, "set": chosen}));
+             } else if let Some(found) = found {
+                 let hint = if found.source == "found" {
+                     " (found; set one with `atm project logo set <path>`)"
+@@ -214,7 +235,7 @@ pub fn logo(
+         Some("unset") => {
+             let removed = unset_logo(project)?;
+             if ctx.json {
+-                print_json(&json!({"logo": null}));
++                print_json(&LogoSet::<&str> { logo: None });
+             } else {
+                 println!(
+                     "{}",
+@@ -234,7 +255,9 @@ pub fn logo(
+             // project
+             let relative = set_logo(project, path, cwd)?;
+             if ctx.json {
+-                print_json(&json!({"logo": relative}));
++                print_json(&LogoSet {
++                    logo: Some(&relative),
++                });
+             } else {
+                 println!("Logo set: {relative}");
+             }
+diff --git a/crates/atm-cli/src/commands/release.rs b/crates/atm-cli/src/commands/release.rs
+index 01c48ab5..f7b6e85b 100644
+--- a/crates/atm-cli/src/commands/release.rs
++++ b/crates/atm-cli/src/commands/release.rs
+@@ -10,7 +10,7 @@ use atm_lib::releases::{
+     edit_release, list_releases, mark_release, release_notes, rename_release,
+ };
+ use clap::Subcommand;
+-use serde_json::json;
++use serde::Serialize;
+ 
+ use atm_lib::Project;
+ 
+@@ -252,7 +252,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+         ReleaseCommand::List { all } => {
+             let (releases, any) = list_releases(folder.project()?, all)?;
+             if ctx.json {
+-                print_json(&json!(releases));
++                print_json(&releases);
+             } else if releases.is_empty() {
+                 println!(
+                     "{}",
+@@ -295,10 +295,10 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             let id = ReleaseId::parse(&release_id)?;
+             let added = add_release(folder.project()?, &id, &edit, &pr, released_at)?;
+             if ctx.json {
+-                print_json(&json!({
+-                    "release": ReleaseDetails::of(added.release),
+-                    "tasks": added.tasks,
+-                }));
++                print_json(&ReleaseAddition {
++                    release: ReleaseDetails::of(added.release),
++                    tasks: &added.tasks,
++                });
+                 return Ok(());
+             }
+             let mut line = format!(
+@@ -381,9 +381,11 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             if ctx.json {
+                 let details = ReleaseDetails::of(release);
+                 match &marked {
+-                    Some(m) => print_json(
+-                        &json!({"release": details, "open": m.open, "unmerged": m.unmerged}),
+-                    ),
++                    Some(m) => print_json(&ReleaseMark {
++                        release: details,
++                        open: &m.open,
++                        unmerged: &m.unmerged,
++                    }),
+                     None => print_json(&details),
+                 }
+                 return Ok(());
+@@ -424,13 +426,13 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             let release_id = release_to_find(project, &release_id)?;
+             let renamed = rename_release(project, &release_id, &new)?;
+             if ctx.json {
+-                print_json(&json!({
+-                    "from": renamed.from,
+-                    "to": renamed.to,
+-                    "tasks": renamed.tasks,
+-                    "archived": renamed.archived,
+-                    "sprints": renamed.sprints,
+-                }));
++                print_json(&ReleaseRename {
++                    from: &renamed.from,
++                    to: &renamed.to,
++                    tasks: renamed.tasks,
++                    archived: renamed.archived,
++                    sprints: &renamed.sprints,
++                });
+                 return Ok(());
+             }
+             let n = renamed.tasks + renamed.archived;
+@@ -468,7 +470,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             let release_id = release_to_find(project, &release_id)?;
+             let notes = release_notes(project, &release_id)?;
+             if ctx.json {
+-                print_json(&json!(notes));
++                print_json(&notes);
+             } else {
+                 for line in describe_notes(&notes) {
+                     println!("{line}");
+@@ -479,5 +481,30 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+     Ok(())
+ }
+ 
++/// `atm release add --json`: the release, and the tasks its pull requests put in it.
++#[derive(Serialize)]
++struct ReleaseAddition<'a, R, T> {
++    release: R,
++    tasks: &'a T,
++}
++
++/// `atm release edit --json` with a mark: the release, and the tasks still open and not merged in it.
++#[derive(Serialize)]
++struct ReleaseMark<'a, R, O, U> {
++    release: R,
++    open: &'a O,
++    unmerged: &'a U,
++}
++
++/// `atm release rename --json`: its ID before and now, and the tasks and sprints that follow it.
++#[derive(Serialize)]
++struct ReleaseRename<'a, I, N, S> {
++    from: &'a I,
++    to: &'a I,
++    tasks: N,
++    archived: N,
++    sprints: &'a S,
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/commands/review.rs b/crates/atm-cli/src/commands/review.rs
+index 8fa9ebd3..9c7e6aa4 100644
+--- a/crates/atm-cli/src/commands/review.rs
++++ b/crates/atm-cli/src/commands/review.rs
+@@ -13,7 +13,7 @@ use atm_lib::reviews::{
+     vcs as vcs_of,
+ };
+ use clap::{Args, Subcommand};
+-use serde_json::{Value, json};
++use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+@@ -171,10 +171,80 @@ fn summary_line(header: &ReviewHeader) -> String {
+ }
+ 
+ /// A review's value as JSON (its types are serde's; the CLI names no serde itself).
+-macro_rules! as_json {
+-    ($value:expr) => {
+-        serde_json::to_value($value).unwrap_or(Value::Null)
+-    };
++/// A comment made, changed or reopened: its review and its ID.
++#[derive(Serialize)]
++struct CommentAnswer<'a, R, C> {
++    review: &'a R,
++    comment: &'a C,
++}
++
++/// A reply made: its review, its ID and the comment it answers.
++#[derive(Serialize)]
++struct ReplyAnswer<'a, R, C, T> {
++    review: &'a R,
++    comment: &'a C,
++    reply_to: &'a T,
++}
++
++/// A comment resolved or reopened: its review, its ID and whether it is resolved now.
++#[derive(Serialize)]
++struct CommentResolution<'a, R, C> {
++    review: &'a R,
++    comment: &'a C,
++    resolved: bool,
++}
++
++/// A poke made: its review and its ID.
++#[derive(Serialize)]
++struct PokeAnswer<'a, R, P> {
++    review: &'a R,
++    poke: &'a P,
++}
++
++/// The user's drafts on a review.
++#[derive(Serialize)]
++struct DraftsAnswer<'a, R, D> {
++    review: &'a R,
++    drafts: &'a D,
++}
++
++/// A draft thrown away: its review, its ID, and that it is.
++#[derive(Serialize)]
++struct DraftRemoval<'a, R, D> {
++    review: &'a R,
++    draft: &'a D,
++    removed: bool,
++}
++
++/// A round added: its review, its number, and whether it was recorded (false: the same as the last).
++#[derive(Serialize)]
++struct RoundRecord<'a, R, N, B> {
++    review: &'a R,
++    round: N,
++    recorded: B,
++}
++
++/// A review's diff: its review, the round and the one it is against, and the patch.
++#[derive(Serialize)]
++struct ReviewDiff<'a, R, N, A, D> {
++    review: &'a R,
++    round: N,
++    against: A,
++    diff: &'a D,
++}
++
++/// A review listed: its header, and the branch it is on.
++#[derive(Serialize)]
++struct ListedReview<'a, H, B> {
++    review: &'a H,
++    branch: &'a B,
++}
++
++/// A wait that ended with nothing to tell.
++#[derive(Serialize)]
++struct WaitTimeout<'a, R> {
++    review: &'a R,
++    timed_out: bool,
+ }
+ 
+ // The commands, a module per group (ATM-711), after the macro they use
+diff --git a/crates/atm-cli/src/commands/review/decide.rs b/crates/atm-cli/src/commands/review/decide.rs
+index b6ea3b38..02557248 100644
+--- a/crates/atm-cli/src/commands/review/decide.rs
++++ b/crates/atm-cli/src/commands/review/decide.rs
+@@ -3,8 +3,8 @@
+ use clap::Subcommand;
+ 
+ use super::{
+-    Body, Context, Error, Result, ReviewStore, Value, WorkingFolder, print_json, reference,
+-    reviews, summary_line, text_of,
++    Body, Context, Error, Result, ReviewStore, WorkingFolder, print_json, reference, reviews,
++    summary_line, text_of,
+ };
+ 
+ /// The commands that decide a review (in `atm review`'s list, ATM-711).
+@@ -98,7 +98,7 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
+                 },
+             )?;
+             if ctx.json {
+-                print_json(&as_json!(&header));
++                print_json(&header);
+             } else {
+                 println!("{}", summary_line(&header));
+             }
+@@ -119,7 +119,7 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
+                 .get_review(&reference(&review))?
+                 .header;
+             if ctx.json {
+-                print_json(&as_json!(&header));
++                print_json(&header);
+             } else {
+                 println!("{}", summary_line(&header));
+             }
+diff --git a/crates/atm-cli/src/commands/review/listen.rs b/crates/atm-cli/src/commands/review/listen.rs
+index 5ab75823..cc5e4670 100644
+--- a/crates/atm-cli/src/commands/review/listen.rs
++++ b/crates/atm-cli/src/commands/review/listen.rs
+@@ -2,9 +2,8 @@
+ 
+ use clap::Subcommand;
+ 
+-use super::{
+-    Context, Error, Path, Result, Value, WorkingFolder, json, print_json, reference, summary_line,
+-};
++use super::WaitTimeout;
++use super::{Context, Error, Path, Result, WorkingFolder, print_json, reference, summary_line};
+ 
+ /// The commands that listen to the reviews (in `atm review`'s list, ATM-711).
+ #[derive(Debug, Subcommand)]
+@@ -85,14 +84,17 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
+             )?;
+             let Some(waited) = waited else {
+                 if ctx.json {
+-                    print_json(&json!({ "review": review, "timed_out": true }));
++                    print_json(&WaitTimeout {
++                        review: &review,
++                        timed_out: true,
++                    });
+                 } else {
+                     println!("{review}: nothing yet (the time is up)");
+                 }
+                 return Ok(3);
+             };
+             if ctx.json {
+-                print_json(&json!(waited));
++                print_json(&waited);
+             } else {
+                 println!("{}", summary_line(&waited.review));
+                 for heard in &waited.comments {
+@@ -113,7 +115,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
+             let mut emit = |heard: atm_lib::review_listen::ReviewEvent| {
+                 if ctx.json {
+                     // One object a line, exactly, as print_json prints (I30): a reader takes each as it comes
+-                    crate::output::out(&format!("{}\n", json!(heard)));
++                    crate::output::out(&atm_common::json_text::to_json_line(&heard));
+                 } else {
+                     println!("{}", heard.line());
+                 }
+@@ -147,7 +149,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
+             if ctx.json {
+                 for event in &unread {
+                     // One object a line, as the watch prints them (I30)
+-                    crate::output::out(&format!("{}\n", json!(event)));
++                    crate::output::out(&atm_common::json_text::to_json_line(event));
+                 }
+             } else if unread.is_empty() {
+                 println!("Nothing unread about your work.");
+@@ -178,21 +180,22 @@ pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
+     {
+         return 0;
+     }
+-    let input: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+-    let Some(event) = input["hook_event_name"].as_str() else {
++    let input = atm_lib::agent_hooks::HookInput::parse(&text);
++    let Some(event) = input.hook_event_name.as_deref() else {
+         return 0;
+     };
+     if !atm_lib::agent_hooks::HOOK_EVENTS.contains(&event) {
+         return 0;
+     }
+-    let folder = input["cwd"]
+-        .as_str()
++    let folder = input
++        .cwd
++        .as_deref()
+         .map_or_else(|| cwd.to_path_buf(), std::path::PathBuf::from);
+     let Ok(project) = crate::commands::WorkingFolder::new(&folder).open(&folder, false) else {
+         return 0;
+     };
+     // The session's identity, as its own commands have it: from the input, as a hook's environment may not name it
+-    let me = match (agent, input["session_id"].as_str()) {
++    let me = match (agent, input.session_id.as_deref()) {
+         (Some(agent), _) if !agent.is_empty() => atm_lib::reviews::Actor::from(agent),
+         (_, Some(session)) if std::env::var("ATM_AGENT").map_or(true, |a| a.is_empty()) => {
+             atm_lib::actor::session_identity(session, &folder)
+@@ -203,7 +206,7 @@ pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
+         return 0;
+     };
+     if let Some(answer) = atm_lib::agent_hooks::hook_answer(event, &unread) {
+-        crate::output::out(&format!("{}\n", json!(answer)));
++        crate::output::out(&atm_common::json_text::to_json_line(&answer));
+     }
+     0
+ }
+diff --git a/crates/atm-cli/src/commands/review/open.rs b/crates/atm-cli/src/commands/review/open.rs
+index fe4c6234..b87a2263 100644
+--- a/crates/atm-cli/src/commands/review/open.rs
++++ b/crates/atm-cli/src/commands/review/open.rs
+@@ -2,9 +2,10 @@
+ 
+ use clap::Subcommand;
+ 
++use super::RoundRecord;
+ use super::{
+-    Actor, Change, Context, NewReview, Result, ReviewStore, Status, Value, WorkingFolder, json,
+-    new_round, print_json, reference, reviews, summary_line, task_list,
++    Actor, Change, Context, NewReview, Result, ReviewStore, Status, WorkingFolder, new_round,
++    print_json, reference, reviews, summary_line, task_list,
+ };
+ 
+ /// The commands that open a review and add to it (in `atm review`'s list, ATM-711).
+@@ -128,7 +129,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
+                 },
+             )?;
+             if ctx.json {
+-                print_json(&as_json!(&header));
++                print_json(&header);
+             } else {
+                 println!("Opened {}", summary_line(&header));
+             }
+@@ -166,7 +167,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
+                 },
+             )?;
+             if ctx.json {
+-                print_json(&as_json!(&header));
++                print_json(&header);
+             } else {
+                 println!("Opened {}", summary_line(&header));
+             }
+@@ -213,9 +214,11 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
+                 reviews::edit_summary(project, &found.header.reference, summary.trim_end())?;
+             }
+             if ctx.json {
+-                print_json(
+-                    &json!({ "review": found.header.reference, "round": number, "recorded": added.recorded }),
+-                );
++                print_json(&RoundRecord {
++                    review: &found.header.reference,
++                    round: number,
++                    recorded: added.recorded,
++                });
+             } else {
+                 println!("{}: round {number}", found.header.reference);
+                 // Its range recorded from where the round before ended (ATM-725), saying so
+@@ -241,7 +244,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
+             );
+             let header = reviews::set_tasks(project, &reference(&review), &add, &remove)?;
+             if ctx.json {
+-                print_json(&as_json!(&header));
++                print_json(&header);
+             } else {
+                 println!(
+                     "{}: {}",
+diff --git a/crates/atm-cli/src/commands/review/read.rs b/crates/atm-cli/src/commands/review/read.rs
+index 39ceef89..8b02566b 100644
+--- a/crates/atm-cli/src/commands/review/read.rs
++++ b/crates/atm-cli/src/commands/review/read.rs
+@@ -4,9 +4,10 @@ use clap::Subcommand;
+ 
+ use super::{
+     CommentFilter, CommentsFile, Context, Error, FileStore, Result, ReviewFilter, ReviewRef,
+-    ReviewStore, RoundKind, Value, WorkingFolder, comments_md, json, print_json, reference,
+-    reviews, rounds, status_of, summary_line, vcs_of,
++    ReviewStore, RoundKind, WorkingFolder, comments_md, print_json, reference, reviews, rounds,
++    status_of, summary_line, vcs_of,
+ };
++use super::{ListedReview, ReviewDiff};
+ 
+ /// The commands that read the reviews (in `atm review`'s list, ATM-711).
+ #[derive(Debug, Subcommand)]
+@@ -123,12 +124,14 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
+                 })
+                 .collect();
+             if ctx.json {
+-                print_json(&Value::Array(
+-                    found
+-                        .iter()
+-                        .map(|f| json!({ "review": as_json!(&f.header), "branch": f.branch }))
+-                        .collect(),
+-                ));
++                let listed: Vec<_> = found
++                    .iter()
++                    .map(|f| ListedReview {
++                        review: &f.header,
++                        branch: &f.branch,
++                    })
++                    .collect();
++                print_json(&listed);
+                 for line in &unreadable {
+                     eprintln!("atm: {line}");
+                 }
+@@ -162,16 +165,19 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
+                 let view = rounds::between(&vcs_of(project)?, &store, &found, since, round)?;
+                 let patch = view.diff.patch;
+                 if ctx.json {
+-                    print_json(
+-                        &json!({ "review": found.header.reference, "round": round, "against": against, "diff": patch }),
+-                    );
++                    print_json(&ReviewDiff {
++                        review: &found.header.reference,
++                        round,
++                        against,
++                        diff: &patch,
++                    });
+                 } else {
+                     print!("{patch}");
+                 }
+                 return Ok(0);
+             }
+             if ctx.json {
+-                print_json(&as_json!(&found));
++                print_json(&found);
+                 return Ok(0);
+             }
+             println!("{}", summary_line(&found.header));
+@@ -241,7 +247,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
+             let chains =
+                 store.list_comments(&found.header.id, &CommentFilter { open_only: open })?;
+             if ctx.json {
+-                print_json(&as_json!(&chains));
++                print_json(&chains);
+             } else if chains.is_empty() {
+                 println!(
+                     "{}: no comments{}",
+diff --git a/crates/atm-cli/src/commands/review/talk.rs b/crates/atm-cli/src/commands/review/talk.rs
+index c2522bbb..1263d95a 100644
+--- a/crates/atm-cli/src/commands/review/talk.rs
++++ b/crates/atm-cli/src/commands/review/talk.rs
+@@ -3,8 +3,11 @@
+ use clap::Subcommand;
+ 
+ use super::{
+-    Body, CommentId, Context, Error, Result, ReviewStore, Reviews, Side, Value, WorkingFolder,
+-    json, print_json, reference, reviews, text_of,
++    Body, CommentId, Context, Error, Result, ReviewStore, Reviews, Side, WorkingFolder, print_json,
++    reference, reviews, text_of,
++};
++use super::{
++    CommentAnswer, CommentResolution, DraftRemoval, DraftsAnswer, PokeAnswer, ReplyAnswer,
+ };
+ 
+ /// The commands that talk in a review: comments, replies, pokes and drafts (in `atm review`'s list, ATM-711).
+@@ -191,7 +194,10 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
+             let id =
+                 atm_lib::review_requests::add_comment(project, &found.header.reference, comment)?;
+             if ctx.json {
+-                print_json(&json!({ "review": found.header.reference, "comment": id }));
++                print_json(&CommentAnswer {
++                    review: &found.header.reference,
++                    comment: &id,
++                });
+             } else {
+                 println!("{}: {id}", found.header.reference);
+             }
+@@ -213,7 +219,10 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
+                 &atm_lib::review_requests::NewPoke { body },
+             )?;
+             if ctx.json {
+-                print_json(&json!({ "review": review, "poke": id }));
++                print_json(&PokeAnswer {
++                    review: &review,
++                    poke: &id,
++                });
+             } else {
+                 println!("{review}: poked ({id})");
+             }
+@@ -239,7 +248,11 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
+                 &project.review_actor(),
+             )?;
+             if ctx.json {
+-                print_json(&json!({ "review": review, "comment": id, "reply_to": comment }));
++                print_json(&ReplyAnswer {
++                    review: &review,
++                    comment: &id,
++                    reply_to: &comment,
++                });
+             } else {
+                 println!("{review}: {id}, in reply to {comment}");
+             }
+@@ -264,7 +277,10 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
+                 &project.review_actor(),
+             )?;
+             if ctx.json {
+-                print_json(&json!({ "review": review, "comment": comment }));
++                print_json(&CommentAnswer {
++                    review: &review,
++                    comment: &comment,
++                });
+             } else {
+                 println!("{review}: {comment} changed");
+             }
+@@ -289,7 +305,11 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
+                 &project.review_actor(),
+             )?;
+             if ctx.json {
+-                print_json(&json!({ "review": review, "comment": comment, "resolved": !reopen }));
++                print_json(&CommentResolution {
++                    review: &review,
++                    comment: &comment,
++                    resolved: !reopen,
++                });
+             } else {
+                 println!(
+                     "{review}: {comment} {}",
+@@ -362,7 +382,7 @@ pub(super) fn run_draft(
+             }
+             let draft = drafts::add_draft(project, &reference(&review), new)?;
+             if ctx.json {
+-                print_json(&as_json!(&draft));
++                print_json(&draft);
+             } else {
+                 println!("{review}: drafted {}", draft_line(&draft));
+             }
+@@ -371,7 +391,10 @@ pub(super) fn run_draft(
+             let project = folder.project_as(agent.as_deref())?;
+             let listed = drafts::list_drafts(project, &reference(&review))?;
+             if ctx.json {
+-                print_json(&json!({ "review": review, "drafts": as_json!(&listed) }));
++                print_json(&DraftsAnswer {
++                    review: &review,
++                    drafts: &listed,
++                });
+             } else if listed.is_empty() {
+                 println!("{review}: no drafts");
+             } else {
+@@ -396,7 +419,7 @@ pub(super) fn run_draft(
+             let changed =
+                 drafts::update_draft(project, &reference(&review), &DraftId(draft), &update)?;
+             if ctx.json {
+-                print_json(&as_json!(&changed));
++                print_json(&changed);
+             } else {
+                 println!("{review}: changed {}", draft_line(&changed));
+             }
+@@ -412,7 +435,11 @@ pub(super) fn run_draft(
+             }
+             drafts::remove_draft(project, &reference(&review), &DraftId(draft.clone()))?;
+             if ctx.json {
+-                print_json(&json!({ "review": review, "draft": draft, "removed": true }));
++                print_json(&DraftRemoval {
++                    review: &review,
++                    draft: &draft,
++                    removed: true,
++                });
+             } else {
+                 println!("{review}: removed {draft}");
+             }
+diff --git a/crates/atm-cli/src/commands/review/tests.rs b/crates/atm-cli/src/commands/review/tests.rs
+index 695bfa39..80f15a29 100644
+--- a/crates/atm-cli/src/commands/review/tests.rs
++++ b/crates/atm-cli/src/commands/review/tests.rs
+@@ -4,6 +4,7 @@
+ //! `live`, `round`, a round's diff), and the list reads every working copy's folder: the CLI suite has those.
+ 
+ use atm_common::test_dir::TestDir;
++use serde_json::{Value, json};
+ 
+ use super::super::test_project::{DRY, JSON, TEXT, command, printed, review_folder_in};
+ use super::*;
+diff --git a/crates/atm-cli/src/commands/sprint.rs b/crates/atm-cli/src/commands/sprint.rs
+index 75b30137..a19d244f 100644
+--- a/crates/atm-cli/src/commands/sprint.rs
++++ b/crates/atm-cli/src/commands/sprint.rs
+@@ -11,7 +11,7 @@ use atm_lib::sprints::{
+     start_sprint,
+ };
+ use clap::Subcommand;
+-use serde_json::json;
++use serde::Serialize;
+ 
+ use super::task::{TaskRow, list_lines};
+ use super::{Context, WorkingFolder, date_change, print_json};
+@@ -232,10 +232,10 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
+ 
+ fn show_close(result: &SprintClosure, ctx: Context) {
+     if ctx.json {
+-        print_json(&json!({
+-            "sprint": SprintDetails::of(result.sprint.clone()),
+-            "created": result.created.clone().map(SprintDetails::of),
+-        }));
++        print_json(&SprintClosing {
++            sprint: SprintDetails::of(result.sprint.clone()),
++            created: result.created.clone().map(SprintDetails::of),
++        });
+         return;
+     }
+     let (done, carried, added) = (
+@@ -288,12 +288,12 @@ fn sprint_or_backlog(sprint: Option<&str>) -> &str {
+ 
+ fn show_delete(result: &SprintDeletion, ctx: Context) {
+     if ctx.json {
+-        print_json(&json!({
+-            "deleted": result.sprint.id(),
+-            "state": result.state,
+-            "moved": result.moved,
+-            "to": result.target.as_ref().map_or("backlog", SprintId::as_str),
+-        }));
++        print_json(&SprintRemoval {
++            deleted: result.sprint.id(),
++            state: &result.state,
++            moved: &result.moved,
++            to: result.target.as_ref().map_or("backlog", SprintId::as_str),
++        });
+         return;
+     }
+     let mut line = format!(
+@@ -338,7 +338,10 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+         SprintCommand::List { all } => {
+             let listed = list_sprints(folder.project()?, all)?;
+             if ctx.json {
+-                print_json(&json!({"sprints": listed.sprints, "backlog": listed.backlog}));
++                print_json(&SprintList {
++                    sprints: &listed.sprints,
++                    backlog: &listed.backlog,
++                });
+                 return Ok(());
+             }
+             if listed.sprints.is_empty() {
+@@ -414,13 +417,13 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             let (name, new) = (SprintId::parse(&name)?, sprint_name(&new)?);
+             let renamed = rename_sprint(folder.project_as(agent.as_deref())?, &name, &new)?;
+             if ctx.json {
+-                print_json(&json!({
+-                    "from": renamed.from,
+-                    "to": renamed.to,
+-                    "tasks": renamed.tasks,
+-                    "archived": renamed.archived,
+-                    "reports": renamed.reports,
+-                }));
++                print_json(&SprintRename {
++                    from: &renamed.from,
++                    to: &renamed.to,
++                    tasks: renamed.tasks,
++                    archived: renamed.archived,
++                    reports: &renamed.reports,
++                });
+             } else {
+                 let n = (renamed.tasks + renamed.archived) as u64;
+                 let mut line = format!(
+@@ -512,7 +515,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             let to = sprint_destination(project, &to, MOVE_WORDS)?;
+             let moved = move_tasks(project, &ids, &to)?;
+             if ctx.json {
+-                print_json(&json!(moved));
++                print_json(&moved);
+                 return Ok(());
+             }
+             for m in &moved {
+@@ -564,5 +567,38 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+     Ok(())
+ }
+ 
++/// `atm sprint close --json`: the sprint closed, and the one made for what it carried, if any.
++#[derive(Serialize)]
++struct SprintClosing<S> {
++    sprint: S,
++    created: Option<S>,
++}
++
++/// `atm sprint delete --json`: the sprint, the state it was in, the tasks moved and where to.
++#[derive(Serialize)]
++struct SprintRemoval<'a, I, S, M> {
++    deleted: I,
++    state: &'a S,
++    moved: &'a M,
++    to: &'a str,
++}
++
++/// `atm sprint list --json`: the sprints listed, and the backlog.
++#[derive(Serialize)]
++struct SprintList<'a, S, B> {
++    sprints: &'a S,
++    backlog: &'a B,
++}
++
++/// `atm sprint rename --json`: its ID before and now, and the tasks and reports that follow it.
++#[derive(Serialize)]
++struct SprintRename<'a, I, N, R> {
++    from: &'a I,
++    to: &'a I,
++    tasks: N,
++    archived: N,
++    reports: &'a R,
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/commands/task.rs b/crates/atm-cli/src/commands/task.rs
+index 6aa3c1b0..a21af20f 100644
+--- a/crates/atm-cli/src/commands/task.rs
++++ b/crates/atm-cli/src/commands/task.rs
+@@ -8,7 +8,6 @@ use atm_common::{
+ use atm_lib::query::{Filters, task_dependencies, task_views};
+ use atm_lib::tasks::{TaskDetails, show_tasks};
+ use clap::{Args, Subcommand};
+-use serde_json::json;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+@@ -172,7 +171,7 @@ fn delete(
+     }
+     let answer = atm_lib::delete::delete_tasks(folder.project_as(agent)?, &ids, force)?;
+     if ctx.json {
+-        print_json(&json!(answer));
++        print_json(&answer);
+         return Ok(());
+     }
+     for task in &answer.deleted {
+@@ -189,7 +188,7 @@ fn delete(
+ fn deps(task_id: &atm_common::TaskId, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+     let deps = task_dependencies(folder.project()?, task_id)?;
+     if ctx.json {
+-        print_json(&json!(deps));
++        print_json(&deps);
+         return Ok(());
+     }
+     let line = |tasks: &[atm_lib::query::LinkedTask]| {
+@@ -220,18 +219,14 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()>
+     if derived && tolerant {
+         // The REST API's snapshot, as the dashboard reads a malformed task file (T-377), without its size
+         let snapshot = atm_lib::snapshot::task_snapshot(folder.tolerant_project()?, &filters)?;
+-        let mut printed = json!(snapshot);
+-        if let Some(fields) = printed.as_object_mut() {
+-            fields.shift_remove("bytes");
+-        }
+-        print_json(&printed);
++        print_json(&snapshot.listed());
+         return Ok(());
+     }
+     let project = folder.project()?;
+     let views = task_views(project, &filters)?;
+     if derived {
+         // JSON either way: it is for tools (the dashboard's tests take atm's own values from it)
+-        print_json(&json!(views));
++        print_json(&views);
+         return Ok(());
+     }
+     let rows: Vec<TaskRow> = views
+diff --git a/crates/atm-cli/src/commands/task/add.rs b/crates/atm-cli/src/commands/task/add.rs
+index e678a39c..10b8c50b 100644
+--- a/crates/atm-cli/src/commands/task/add.rs
++++ b/crates/atm-cli/src/commands/task/add.rs
+@@ -15,7 +15,7 @@ use atm_lib::edit::{
+ };
+ use clap::Args;
+ use serde::Deserialize;
+-use serde_json::{Map, Value, json};
++use serde_json::{Map, Value};
+ 
+ use crate::commands::{Context, WorkingFolder, print_json};
+ 
+@@ -292,8 +292,7 @@ pub fn note(args: &NoteArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
+     }
+     let task = add_task_note(project, &stored, &args.text)?;
+     if ctx.json {
+-        let last = task.notes().last().map_or(Value::Null, |n| json!(n));
+-        print_json(&last);
++        print_json(&task.notes().last());
+     } else {
+         folder.say(&format!(
+             "{}: note added ({} in all)",
+diff --git a/crates/atm-cli/src/commands/vcs.rs b/crates/atm-cli/src/commands/vcs.rs
+index d337f339..98dc44fd 100644
+--- a/crates/atm-cli/src/commands/vcs.rs
++++ b/crates/atm-cli/src/commands/vcs.rs
+@@ -7,7 +7,7 @@ use atm_lib::code::{
+     repository_paths, set_repository,
+ };
+ use clap::Subcommand;
+-use serde_json::json;
++use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, joined, print_json};
+ 
+@@ -143,7 +143,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+                 }
+                 let recorded = record_commit(project, vcs, &task_id, &rev)?;
+                 if ctx.json {
+-                    print_json(&json!(recorded));
++                    print_json(&recorded);
+                 } else {
+                     for line in recorded.lines() {
+                         println!("{line}");
+@@ -161,7 +161,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+             }
+             let made = commit_task(project, vcs, &task_id, &files, message.as_deref())?;
+             if ctx.json {
+-                print_json(&json!(made));
++                print_json(&made);
+                 return Ok(());
+             }
+             folder.say(&made.line());
+@@ -189,7 +189,10 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+             let ids = project.resolve_tasks(&ids)?;
+             let recorded = record_pr(project, &ids, number, &url)?;
+             if ctx.json {
+-                print_json(&json!({"tasks": recorded, "pr": {"number": number, "url": url}}));
++                print_json(&PullRequestRecord {
++                    tasks: &recorded,
++                    pr: PullRequestLink { number, url: &url },
++                });
+             } else {
+                 folder.say(&format!(
+                     "{}: in PR #{number} ({url})",
+@@ -216,7 +219,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+             }
+             folder.project()?;
+             if ctx.json {
+-                print_json(&json!({ "tasks": [] }));
++                print_json(&PushRecord { tasks: Vec::new() });
+             } else {
+                 println!("Nothing to record without --pr: a direct push changes no task.");
+             }
+@@ -236,7 +239,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+             let at = at.as_deref().map(merge_time).transpose()?;
+             let result = record_merge(folder.project_as(agent.as_deref())?, pr, at)?;
+             if ctx.json {
+-                print_json(&json!(result));
++                print_json(&result);
+                 return Ok(());
+             }
+             if result.tasks.is_empty() {
+@@ -278,7 +281,9 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+                 }
+                 let current = get_repository(project)?;
+                 if ctx.json {
+-                    print_json(&json!({"repository": current}));
++                    print_json(&RepositoryAddress {
++                        repository: &current,
++                    });
+                 } else if let Some(current) = current {
+                     println!("{current}");
+                 } else {
+@@ -291,7 +296,10 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+             let result = set_repository(project, &url, old.as_deref())?;
+             let moved = result.moved_links;
+             if ctx.json {
+-                print_json(&json!({"repository": result.repository, "moved_links": moved}));
++                print_json(&RepositoryChange {
++                    repository: &result.repository,
++                    moved_links: moved,
++                });
+             } else {
+                 let links = if moved > 0 {
+                     format!(
+@@ -309,5 +317,38 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
+     Ok(())
+ }
+ 
++/// `atm vcs pr --json`: the tasks recorded in the pull request, and it.
++#[derive(Serialize)]
++struct PullRequestRecord<'a, T, N> {
++    tasks: &'a T,
++    pr: PullRequestLink<'a, N>,
++}
++
++/// A pull request as `atm vcs pr` names it.
++#[derive(Serialize)]
++struct PullRequestLink<'a, N> {
++    number: N,
++    url: &'a str,
++}
++
++/// `atm vcs pushed --json` without a pull request: no task recorded.
++#[derive(Serialize)]
++struct PushRecord {
++    tasks: Vec<String>,
++}
++
++/// `atm vcs repository --json`: the project's repository address, if it has one.
++#[derive(Serialize)]
++struct RepositoryAddress<'a, T> {
++    repository: &'a T,
++}
++
++/// `atm vcs repository URL --json`: the address set, and how many PR links moved to it.
++#[derive(Serialize)]
++struct RepositoryChange<'a, T, N> {
++    repository: &'a T,
++    moved_links: N,
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/commands/workspace.rs b/crates/atm-cli/src/commands/workspace.rs
+index c2259bda..e68dac14 100644
+--- a/crates/atm-cli/src/commands/workspace.rs
++++ b/crates/atm-cli/src/commands/workspace.rs
+@@ -11,7 +11,7 @@ use atm_common::{Error, ProjectEntry, Result, WorkspaceLook};
+ use atm_lib::Workspaces;
+ use atm_lib::workspaces::{Workspace, workspace_id};
+ use clap::Subcommand;
+-use serde_json::json;
++use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+@@ -161,7 +161,10 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
+             }
+             let made = workspaces.create(&WorkspaceId::parse(&workspace)?)?;
+             if ctx.json {
+-                print_json(&serde_json::json!({"workspace": workspace, "created": made}));
++                print_json(&WorkspaceCreation {
++                    workspace: &workspace,
++                    created: made,
++                });
+             } else if made {
+                 println!(
+                     "Made the workspace {workspace}. `atm workspace add-project {workspace} [FOLDER]` adds a project."
+@@ -177,7 +180,10 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
+             }
+             workspaces.delete(&workspace_id(&workspace)?)?;
+             if ctx.json {
+-                print_json(&serde_json::json!({"workspace": workspace, "deleted": true}));
++                print_json(&WorkspaceDeletion {
++                    workspace: &workspace,
++                    deleted: true,
++                });
+             } else {
+                 println!("Deleted the workspace {workspace}; its projects are where they were.");
+             }
+@@ -189,7 +195,10 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
+             }
+             workspaces.rename(&workspace_id(&workspace)?, &WorkspaceId::parse(&new)?)?;
+             if ctx.json {
+-                print_json(&serde_json::json!({"workspace": new, "was": workspace}));
++                print_json(&WorkspaceRename {
++                    workspace: &new,
++                    was: &workspace,
++                });
+             } else {
+                 println!("Renamed the workspace {workspace} to {new}.");
+             }
+@@ -242,7 +251,7 @@ fn edit(
+     }
+     let edited = workspaces.edit(&workspace_id(workspace)?, name, icon, color)?;
+     if ctx.json {
+-        print_json(&json!(edited));
++        print_json(&edited);
+     } else {
+         println!("{}", describe_look(workspace, &edited.look));
+     }
+@@ -263,7 +272,10 @@ fn move_workspace(
+     let before = before.map(workspace_id).transpose()?;
+     let order = workspaces.move_before(&workspace_id(workspace)?, before.as_ref())?;
+     if ctx.json {
+-        print_json(&serde_json::json!({"workspace": workspace, "order": order}));
++        print_json(&WorkspaceOrder {
++            workspace,
++            order: &order,
++        });
+     } else {
+         let order: Vec<&str> = order.iter().map(WorkspaceId::as_str).collect();
+         println!(
+@@ -373,7 +385,7 @@ fn prune(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<()>
+ fn list(workspaces: &Workspaces, ctx: Context) {
+     let summary = workspaces.summary();
+     if ctx.json {
+-        print_json(&json!(summary));
++        print_json(&summary);
+         return;
+     }
+     let all = &summary.workspaces;
+@@ -439,5 +451,33 @@ fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<(
+     Ok(())
+ }
+ 
++/// `atm workspace create --json`: the workspace, and whether it was made (false: it was there).
++#[derive(Serialize)]
++struct WorkspaceCreation<'a> {
++    workspace: &'a str,
++    created: bool,
++}
++
++/// `atm workspace delete --json`.
++#[derive(Serialize)]
++struct WorkspaceDeletion<'a> {
++    workspace: &'a str,
++    deleted: bool,
++}
++
++/// `atm workspace rename --json`: its new ID, and the one it had.
++#[derive(Serialize)]
++struct WorkspaceRename<'a> {
++    workspace: &'a str,
++    was: &'a str,
++}
++
++/// `atm workspace move --json`: the workspace moved, and the workspaces' order now.
++#[derive(Serialize)]
++struct WorkspaceOrder<'a> {
++    workspace: &'a str,
++    order: &'a [WorkspaceId],
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-cli/src/main.rs b/crates/atm-cli/src/main.rs
+index 22c89c6e..15502d90 100644
+--- a/crates/atm-cli/src/main.rs
++++ b/crates/atm-cli/src/main.rs
+@@ -56,7 +56,6 @@ use commands::{
+     vcs::VcsCommand,
+     workspace::WorkspaceCommand,
+ };
+-use serde_json::json;
+ 
+ /// atm, the Agentic Task Manager's command line: its commands, by group. `atm <command> --help` describes one.
+ ///
+@@ -249,11 +248,23 @@ fn renew_own_claims(folder: &mut commands::WorkingFolder) {
+     }
+ }
+ 
++/// An error as `--json` reports it, on stderr.
++#[derive(serde::Serialize)]
++struct ErrorAnswer<'a> {
++    error: &'a str,
++    code: u8,
++}
++
+ /// An error as atm reports it: `atm: <message>` on stderr, or `{"error", "code"}` with `--json`.
+ fn report(message: &str, code: u8, as_json: bool) {
+     if as_json {
+         // Exactly, as print_json prints
+-        output::err(&(to_json(&json!({"error": message, "code": code})) + "\n"));
++        output::err(
++            &(to_json(&ErrorAnswer {
++                error: message,
++                code,
++            }) + "\n"),
++        );
+     } else {
+         eprintln!("atm: {message}");
+     }
+diff --git a/crates/atm-common/src/json_record.rs b/crates/atm-common/src/json_record.rs
+index 5ca0d119..9ee8ebe9 100644
+--- a/crates/atm-common/src/json_record.rs
++++ b/crates/atm-common/src/json_record.rs
+@@ -27,8 +27,12 @@ use serde_json::{Map, Value};
+ use crate::Instant;
+ use crate::quote::quoted_value;
+ 
+-/// A field read as what it should be, or absent when it is anything else.
+-pub(crate) fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(
++/// A field read as what it should be, or absent when it is anything else: any record's `deserialize_with` for an
++/// optional field, with `#[serde(default)]`.
++///
++/// # Errors
++/// Only when the input isn't JSON at all (the deserializer's own error).
++pub fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+     deserializer: D,
+ ) -> Result<Option<T>, D::Error> {
+     let value = Value::deserialize(deserializer)?;
+diff --git a/crates/atm-common/src/json_text.rs b/crates/atm-common/src/json_text.rs
+index 93324e5d..0ecbca83 100644
+--- a/crates/atm-common/src/json_text.rs
++++ b/crates/atm-common/src/json_text.rs
+@@ -11,6 +11,15 @@ pub fn to_json<T: serde::Serialize + ?Sized>(value: &T) -> String {
+     serde_json::to_string_pretty(value).expect("JSON values always serialize")
+ }
+ 
++/// JSON on one line, compact, and the line's end: what a stream of objects (a watch's events) prints for each.
++///
++/// # Panics
++/// Never, as [`to_json`].
++#[must_use]
++pub fn to_json_line<T: serde::Serialize + ?Sized>(value: &T) -> String {
++    serde_json::to_string(value).expect("JSON values always serialize") + "\n"
++}
++
+ /// A stored value as a line of text names it: a text as it is, anything else as its JSON (`7`, `null`, `["a"]`).
+ #[must_use]
+ pub fn as_text(value: &Value) -> String {
+@@ -33,6 +42,14 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn a_line_is_compact_and_ends_the_line() {
++        assert_eq!(
++            to_json_line(&json!({"a": [1, "é"], "b": {}})),
++            "{\"a\":[1,\"é\"],\"b\":{}}\n"
++        );
++    }
++
+     #[test]
+     fn keys_keep_their_order() {
+         let value: Value = serde_json::from_str(r#"{"z": 1, "a": 2}"#).unwrap();
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 9ee163cc..96095025 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -73,7 +73,7 @@ pub use ids::{
+     WorktreePath,
+ };
+ pub use instant::{Instant, InvalidInstant};
+-pub use json_record::MalformedField;
++pub use json_record::{MalformedField, lenient};
+ pub use kind_counts::KindCounts;
+ pub use pathtext::PathText;
+ pub use project_address::ProjectAddress;
+diff --git a/crates/atm-common/src/server_record.rs b/crates/atm-common/src/server_record.rs
+index 63ee8bbd..795d7dba 100644
+--- a/crates/atm-common/src/server_record.rs
++++ b/crates/atm-common/src/server_record.rs
+@@ -6,7 +6,6 @@
+ //! (never as a refusal of the whole), and only what identifies a server (its process, where it listens) is required.
+ 
+ use serde::{Deserialize, Serialize};
+-use serde_json::Value;
+ 
+ use crate::Instant;
+ use crate::json_record::{lenient, lenient_rfc3339};
+@@ -37,18 +36,10 @@ pub struct ServerRecord {
+ 
+ impl ServerRecord {
+     /// The record `text` is; none for a text that isn't one (not JSON, not an object, no pid or port that is one).
++    /// Its flattened identity makes serde read it from an object only.
+     #[must_use]
+     pub fn parse(text: &str) -> Option<Self> {
+-        Self::of_value(serde_json::from_str(text).ok()?)
+-    }
+-
+-    /// The record a stored value is; none for one that isn't (serde would read a struct from an array too).
+-    #[must_use]
+-    pub fn of_value(value: Value) -> Option<Self> {
+-        value
+-            .is_object()
+-            .then(|| serde_json::from_value(value).ok())
+-            .flatten()
++        serde_json::from_str(text).ok()
+     }
+ }
+ 
+@@ -96,19 +87,41 @@ impl ServerIdentity {
+     /// (a per-project server's answer didn't).
+     #[must_use]
+     pub fn parse(body: &str, answered_on: u16) -> Option<Self> {
+-        let Value::Object(mut answer) = serde_json::from_str(body).ok()? else {
+-            return None;
+-        };
+-        if answer.get("atm") != Some(&Value::Bool(true)) {
+-            return None;
+-        }
+-        if answer
+-            .get("port")
+-            .is_none_or(|port| serde_json::from_value::<u16>(port.clone()).is_err())
+-        {
+-            answer.insert("port".into(), answered_on.into());
+-        }
+-        serde_json::from_value(Value::Object(answer)).ok()
++        let answer: WhoamiAnswer = serde_json::from_str(body).ok()?;
++        (answer.atm == Some(true)).then(|| Self {
++            pid: answer.pid,
++            port: answer.port.unwrap_or(answered_on),
++            version: answer.version,
++            build: answer.build,
++            home: answer.home,
++            folder: answer.folder,
++        })
++    }
++}
++
++/// Whoami's answer as a server gives it: a server's identity, its `atm` saying it is atm's, its port none when it
++/// names none that is one (a per-project server's answer named none). Read from an object only.
++#[derive(Deserialize)]
++#[serde(remote = "Self")]
++struct WhoamiAnswer {
++    #[serde(default, deserialize_with = "lenient")]
++    atm: Option<bool>,
++    pid: u32,
++    #[serde(default, deserialize_with = "lenient")]
++    port: Option<u16>,
++    #[serde(default, deserialize_with = "lenient")]
++    version: Option<String>,
++    #[serde(default, deserialize_with = "lenient")]
++    build: Option<String>,
++    #[serde(default, deserialize_with = "lenient")]
++    home: Option<String>,
++    #[serde(default, deserialize_with = "lenient")]
++    folder: Option<String>,
++}
++
++impl<'de> Deserialize<'de> for WhoamiAnswer {
++    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
++        crate::json_record::from_object(deserializer, Self::deserialize)
+     }
+ }
+ 
+diff --git a/crates/atm-db/src/jsongit/migrate.rs b/crates/atm-db/src/jsongit/migrate.rs
+index e0cacda8..847343a1 100644
+--- a/crates/atm-db/src/jsongit/migrate.rs
++++ b/crates/atm-db/src/jsongit/migrate.rs
+@@ -17,7 +17,7 @@ use atm_common::{Error, Instant, Kind, Result, ServerRecord, Vocabulary};
+ use serde_json::{Map, Value, json};
+ 
+ use super::claims::{CLAIMS_SNAPSHOT, read_store, write_claims_snapshot};
+-use super::files::{archive_document, load_stored, read_json};
++use super::files::{archive_document, load_stored};
+ use super::lock::lock;
+ use super::paths::{DASHBOARD_FILE, Paths, legacy_files};
+ use super::setup::{ensure_merge_driver, in_git, is_tracked, rel, stage};
+@@ -184,12 +184,13 @@ fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
+     let mut stopped = None;
+     let record_path = task_dir.join(OLD_SERVER_RECORD);
+     let record = if written_by_atm(&paths.root, &record_path) {
+-        read_json(&record_path)
++        std::fs::read_to_string(&record_path).ok()
+     } else {
+         None
+     };
+     let recorded = record
+-        .and_then(ServerRecord::of_value)
++        .as_deref()
++        .and_then(ServerRecord::parse)
+         .map(|record| record.server);
+     if let Some(recorded) = recorded
+         && let Some(info) = whoami(recorded.port)
+diff --git a/crates/atm-db/src/jsongit/migrate/tests/files.rs b/crates/atm-db/src/jsongit/migrate/tests/files.rs
+index b1b939b3..5a8c6c4e 100644
+--- a/crates/atm-db/src/jsongit/migrate/tests/files.rs
++++ b/crates/atm-db/src/jsongit/migrate/tests/files.rs
+@@ -2,6 +2,7 @@
+ //! are the tests above.
+ 
+ use super::*;
++use crate::jsongit::files::read_json;
+ use crate::jsongit::paths::find_paths;
+ use atm_common::TASK_DIR;
+ use atm_common::test_dir::TestDir;
+diff --git a/crates/atm-fs/Cargo.toml b/crates/atm-fs/Cargo.toml
+index e5792538..e65a1f63 100644
+--- a/crates/atm-fs/Cargo.toml
++++ b/crates/atm-fs/Cargo.toml
+@@ -13,6 +13,7 @@ publish.workspace = true
+ atm-common.workspace = true
+ notify.workspace = true
+ notify-debouncer-full.workspace = true
++serde.workspace = true
+ serde_json.workspace = true
+ sysinfo.workspace = true
+ 
+diff --git a/crates/atm-fs/src/lib.rs b/crates/atm-fs/src/lib.rs
+index 0c4dd740..c008fae6 100644
+--- a/crates/atm-fs/src/lib.rs
++++ b/crates/atm-fs/src/lib.rs
+@@ -8,11 +8,11 @@ pub mod watch;
+ 
+ use std::path::Path;
+ 
+-use serde_json::Value;
++use serde::de::DeserializeOwned;
+ 
+-/// A JSON file's value, none when it is missing or not JSON.
++/// A JSON file read as a `T`: none when it is missing, not JSON, or not a `T`.
+ #[must_use]
+-pub fn read_json(path: &Path) -> Option<Value> {
++pub fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
+     let bytes = std::fs::read(path).ok()?;
+     let text = std::str::from_utf8(&bytes).ok()?;
+     serde_json::from_str(text).ok()
+diff --git a/crates/atm-fs/src/lock.rs b/crates/atm-fs/src/lock.rs
+index 2afb146f..d72748fd 100644
+--- a/crates/atm-fs/src/lock.rs
++++ b/crates/atm-fs/src/lock.rs
+@@ -12,11 +12,9 @@ use std::time::{Duration, Instant};
+ use std::{fs, io};
+ 
+ use atm_common::home::write_text_atomic;
+-use atm_common::json_text::{as_text, to_json};
+-use atm_common::{Error, Result};
+-use serde_json::{Value, json};
+-
+-use crate::read_json;
++use atm_common::json_text::to_json;
++use atm_common::{Error, Result, lenient};
++use serde::{Deserialize, Serialize};
+ 
+ /// The lock's folder, in the folder it locks.
+ pub const LOCK_DIR: &str = ".lock";
+@@ -55,18 +53,47 @@ fn pid_alive(pid: u32) -> bool {
+         .is_some_and(|p| p.status() != sysinfo::ProcessStatus::Zombie)
+ }
+ 
+-fn owner_of(lock: &Path) -> Option<Value> {
+-    read_json(&lock.join(LOCK_OWNER))
++/// `owner.json`: who holds the lock. Each field read leniently: one that isn't what it should be is unknown, and the
++/// lock then breaks only by its age.
++#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
++struct LockOwner {
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    host: Option<String>,
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pid: Option<u32>,
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    acquired_at: Option<atm_common::Instant>,
++    /// Unique to one holding of the lock (ATM-481); an older atm wrote none.
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    token: Option<String>,
++}
++
++/// The owner `lock`'s `owner.json` names: none when it can't be read or isn't an object.
++fn owner_of(lock: &Path) -> Option<LockOwner> {
++    crate::read_json(&lock.join(LOCK_OWNER))
+ }
+ 
+ /// How long ago the lock was taken: by `owner.json`, or the folder itself if `owner.json` isn't written yet; none when
+ /// that can't be read or is later than the system's clock.
+-fn lock_age(lock: &Path, owner: Option<&Value>) -> Duration {
++fn lock_age(lock: &Path, owner: Option<&LockOwner>) -> Duration {
+     let since = match owner {
+-        Some(owner) => owner
+-            .get("acquired_at")
+-            .and_then(Value::as_str)
+-            .and_then(atm_common::Instant::parse),
++        Some(owner) => owner.acquired_at,
+         None => fs::metadata(lock)
+             .and_then(|m| m.modified())
+             .ok()
+@@ -77,13 +104,10 @@ fn lock_age(lock: &Path, owner: Option<&Value>) -> Duration {
+         .unwrap_or(Duration::ZERO)
+ }
+ 
+-fn lock_is_stale(lock: &Path, owner: Option<&Value>) -> bool {
++fn lock_is_stale(lock: &Path, owner: Option<&LockOwner>) -> bool {
+     if let Some(o) = owner
+-        && o.get("host").and_then(Value::as_str) == Some(host_name().as_str())
+-        && let Some(pid) = o
+-            .get("pid")
+-            .and_then(Value::as_u64)
+-            .and_then(|p| u32::try_from(p).ok())
++        && o.host.as_deref() == Some(host_name().as_str())
++        && let Some(pid) = o.pid
+         && !pid_alive(pid)
+     {
+         return true;
+@@ -93,7 +117,7 @@ fn lock_is_stale(lock: &Path, owner: Option<&Value>) -> bool {
+ 
+ /// Move a stale lock aside; true if this process broke it. Rename first, then check the owner inside the renamed
+ /// folder (docs/security-review.md F13): if what was moved isn't the stale lock judged here, it goes back.
+-fn break_lock(lock: &Path, owner: Option<&Value>) -> bool {
++fn break_lock(lock: &Path, owner: Option<&LockOwner>) -> bool {
+     let name = lock
+         .file_name()
+         .map_or_else(|| LOCK_DIR.into(), |n| n.to_string_lossy().into_owned());
+@@ -113,18 +137,16 @@ fn break_lock(lock: &Path, owner: Option<&Value>) -> bool {
+     true
+ }
+ 
+-fn describe_owner(owner: Option<&Value>) -> String {
++fn describe_owner(owner: Option<&LockOwner>) -> String {
++    let known = |field: Option<String>| field.unwrap_or_else(|| "unknown".to_owned());
+     match owner {
+         None => "another process".into(),
+-        Some(o) => {
+-            let field = |key: &str| o.get(key).map_or_else(|| "unknown".to_owned(), as_text);
+-            format!(
+-                "pid {} on {} since {}",
+-                field("pid"),
+-                field("host"),
+-                field("acquired_at")
+-            )
+-        }
++        Some(o) => format!(
++            "pid {} on {} since {}",
++            known(o.pid.map(|pid| pid.to_string())),
++            known(o.host.clone()),
++            known(o.acquired_at.map(|at| at.to_string()))
++        ),
+     }
+ }
+ 
+@@ -172,10 +194,21 @@ fn io_error(path: &Path) -> impl Fn(io::Error) -> Error + '_ {
+     move |e| Error::failed(format!("{}: {e}", path.shown()))
+ }
+ 
+-/// What tells one holding of the lock from the next: the owner's `token`, unique to each holding (ATM-481), else the
+-/// rest of `owner.json` (a lock written by an older atm).
+-fn holding(owner: Option<&Value>) -> Option<Value> {
+-    owner.map(|o| o.get("token").cloned().unwrap_or_else(|| o.clone()))
++/// What tells one holding of the lock from the next.
++#[derive(Debug, Clone, PartialEq, Eq)]
++enum LockHolding {
++    /// The owner's `token`, unique to each holding (ATM-481).
++    Token(String),
++    /// The rest of `owner.json`, for a lock written by an older atm.
++    Owner(LockOwner),
++}
++
++fn holding(owner: Option<&LockOwner>) -> Option<LockHolding> {
++    owner.map(|o| {
++        o.token
++            .clone()
++            .map_or_else(|| LockHolding::Owner(o.clone()), LockHolding::Token)
++    })
+ }
+ 
+ /// A token unique to one holding of a lock: the process, the time and a count.
+@@ -196,7 +229,7 @@ struct Queue {
+     wait: Duration,
+     deadline: Instant,
+     last_deadline: Instant,
+-    seen: Option<Value>,
++    seen: Option<LockHolding>,
+ }
+ 
+ impl Queue {
+@@ -210,7 +243,7 @@ impl Queue {
+     }
+ 
+     /// The lock is taken, by `holding` as far as it could be read, at `now`: whether to wait on (false: time's up).
+-    fn waits_on(&mut self, holding: Option<Value>, now: Instant) -> bool {
++    fn waits_on(&mut self, holding: Option<LockHolding>, now: Instant) -> bool {
+         if let Some(holding) = holding
+             && self.seen.as_ref() != Some(&holding)
+         {
+@@ -269,10 +302,12 @@ pub fn lock(directory: &Path, timeout: Option<f64>) -> Result<Lock> {
+         held.push(lock.clone());
+     }
+     let held = Lock { path: lock };
+-    let owner = json!({
+-        "host": host_name(), "pid": std::process::id(), "acquired_at": atm_common::Instant::now(),
+-        "token": new_token()
+-    });
++    let owner = LockOwner {
++        host: Some(host_name()),
++        pid: Some(std::process::id()),
++        acquired_at: Some(atm_common::Instant::now()),
++        token: Some(new_token()),
++    };
+     write_text_atomic(&held.path.join(LOCK_OWNER), &(to_json(&owner) + "\n"))
+         .map_err(io_error(&held.path))?;
+     Ok(held)
+diff --git a/crates/atm-fs/src/lock/integration_tests.rs b/crates/atm-fs/src/lock/integration_tests.rs
+index 2897e579..b3194a43 100644
+--- a/crates/atm-fs/src/lock/integration_tests.rs
++++ b/crates/atm-fs/src/lock/integration_tests.rs
+@@ -71,7 +71,7 @@ fn a_waiter_takes_the_lock_when_its_holder_leaves_and_writes_its_own_token() {
+     leaves.join().unwrap();
+     assert!(held.is_ok(), "{held:?}");
+     let owner = owner_of(&path).unwrap();
+-    assert!(owner["token"].as_str().is_some_and(|t| t != "holder"));
++    assert!(owner.token.is_some_and(|t| t != "holder"));
+ }
+ 
+ #[test]
+diff --git a/crates/atm-fs/src/lock/tests.rs b/crates/atm-fs/src/lock/tests.rs
+index eeee2052..2282354f 100644
+--- a/crates/atm-fs/src/lock/tests.rs
++++ b/crates/atm-fs/src/lock/tests.rs
+@@ -1,8 +1,15 @@
+ //! The lock's rules on made-up times and owners: how long a waiter waits, what a holding is, how an owner is
+ //! described, and when another machine's lock is stale.
+ 
++use serde_json::{Value, json};
++
+ use super::*;
+ 
++/// The owner `owner.json` holding `value` names
++fn owner(value: Value) -> LockOwner {
++    serde_json::from_value(value).unwrap()
++}
++
+ // The queue's waits on made-up times (`Queue`): real threads handing a lock around stall on shared CI runners
+ // longer than any wait a test can afford, so these timed the runner, not the lock (CI runs 44013270217,
+ // 44014913433, 44016638568). The suite's stress test has 16 real agents queueing for the lock.
+@@ -12,8 +19,8 @@ fn at(start: Instant, ms: u64) -> Instant {
+ }
+ // reason: it stands for what `holding` reads, which is an Option
+ #[allow(clippy::unnecessary_wraps)]
+-fn holder(token: &str) -> Option<Value> {
+-    Some(json!(token))
++fn holder(token: &str) -> Option<LockHolding> {
++    Some(LockHolding::Token(token.to_string()))
+ }
+ 
+ #[test]
+@@ -64,11 +71,14 @@ fn a_waiter_that_keeps_losing_gives_up_after_six_waits() {
+ fn a_holding_is_its_token_else_the_whole_owner_an_older_atm_wrote() {
+     assert_eq!(holding(None), None);
+     assert_eq!(
+-        holding(Some(&json!({"pid": 1, "token": "t"}))),
+-        Some(json!("t"))
++        holding(Some(&owner(json!({"pid": 1, "token": "t"})))),
++        holder("t")
++    );
++    let older = owner(json!({"pid": 1, "host": "h"}));
++    assert_eq!(
++        holding(Some(&older)),
++        Some(LockHolding::Owner(older.clone()))
+     );
+-    let older = json!({"pid": 1, "host": "h"});
+-    assert_eq!(holding(Some(&older)), Some(older.clone()));
+     assert_ne!(new_token(), new_token());
+ }
+ 
+@@ -76,22 +86,29 @@ fn a_holding_is_its_token_else_the_whole_owner_an_older_atm_wrote() {
+ fn an_owner_is_described_by_its_pid_host_and_time_and_none_as_another_process() {
+     assert_eq!(describe_owner(None), "another process");
+     assert_eq!(
+-        describe_owner(Some(&json!({}))),
++        describe_owner(Some(&LockOwner::default())),
+         "pid unknown on unknown since unknown"
+     );
+     assert_eq!(
+-        describe_owner(Some(
+-            &json!({"pid": 7, "host": "h", "acquired_at": "2026-01-01T00:00:00Z"})
+-        )),
++        describe_owner(Some(&owner(
++            json!({"pid": 7, "host": "h", "acquired_at": "2026-01-01T00:00:00Z"})
++        ))),
+         "pid 7 on h since 2026-01-01T00:00:00Z"
+     );
++    // A field that isn't what it should be is unknown
++    assert_eq!(
++        describe_owner(Some(&owner(
++            json!({"pid": "7", "host": 1, "acquired_at": "soon"})
++        ))),
++        "pid unknown on unknown since unknown"
++    );
+ }
+ 
+ #[test]
+ fn a_lock_of_another_machine_is_stale_by_its_age_only_and_one_at_an_unreadable_time_is_not() {
+     // An owner with its time: the folder is never read, so it needn't exist
+     let lock = Path::new("never-read").join(LOCK_DIR);
+-    let since = |at: &Value| json!({"host": "elsewhere", "pid": 999_999, "acquired_at": at});
++    let since = |at: &Value| owner(json!({"host": "elsewhere", "pid": 999_999, "acquired_at": at}));
+     let now = atm_common::Instant::real_now();
+     // (acquired at, stale)
+     for (at, stale) in [
+diff --git a/crates/atm-fs/src/lock/tests/folders.rs b/crates/atm-fs/src/lock/tests/folders.rs
+index a2aa69d6..ed9f0eb1 100644
+--- a/crates/atm-fs/src/lock/tests/folders.rs
++++ b/crates/atm-fs/src/lock/tests/folders.rs
+@@ -6,7 +6,7 @@ use std::path::Path;
+ 
+ use serde_json::json;
+ 
+-use super::super::{LOCK_DIR, LOCK_OWNER, break_lock, host_name, lock, owner_of};
++use super::super::{LOCK_DIR, LOCK_OWNER, LockOwner, break_lock, host_name, lock, owner_of};
+ use atm_common::Instant;
+ use atm_common::test_dir::TestDir;
+ 
+@@ -25,8 +25,9 @@ fn the_lock_is_a_folder_with_its_owner_removed_when_dropped() {
+     let dir = TestDir::new();
+     let held = lock(dir.path(), None).unwrap();
+     let owner = owner_of(&dir.path().join(LOCK_DIR)).unwrap();
+-    assert_eq!(owner["pid"], json!(std::process::id()));
+-    assert_eq!(owner["host"], json!(host_name()));
++    assert_eq!(owner.pid, Some(std::process::id()));
++    assert_eq!(owner.host, Some(host_name()));
++    assert!(owner.acquired_at.is_some() && owner.token.is_some());
+     drop(held);
+     assert!(!dir.path().join(LOCK_DIR).exists());
+ }
+@@ -58,9 +59,15 @@ fn breaking_a_lock_puts_back_one_that_changed_hands_since_it_was_judged() {
+     let dir = TestDir::new();
+     let path = dir.path().join(LOCK_DIR);
+     plant(&path, "new holder");
+-    let judged = json!({"token": "old holder"});
++    let judged = LockOwner {
++        token: Some("old holder".into()),
++        ..LockOwner::default()
++    };
+     assert!(!break_lock(&path, Some(&judged)));
+-    assert_eq!(owner_of(&path).unwrap()["token"], json!("new holder"));
++    assert_eq!(
++        owner_of(&path).unwrap().token.as_deref(),
++        Some("new holder")
++    );
+     // The one judged: moved aside and removed
+     let owner = owner_of(&path);
+     assert!(break_lock(&path, owner.as_ref()));
+diff --git a/crates/atm-lib/src/agent_hooks.rs b/crates/atm-lib/src/agent_hooks.rs
+index 39ac4ecc..2c0b070d 100644
+--- a/crates/atm-lib/src/agent_hooks.rs
++++ b/crates/atm-lib/src/agent_hooks.rs
+@@ -25,6 +25,29 @@ pub const HOOK_EVENTS: [&str; 3] = ["UserPromptSubmit", "PostToolUse", "Stop"];
+ /// How long Claude Code lets the hook run, in seconds: it reads the reviews' files, no network.
+ const HOOK_TIMEOUT_SECS: u64 = 10;
+ 
++/// What Claude Code gives the hook on stdin: the event, the session, and the folder it runs in. Each read leniently:
++/// a field that isn't text is none, and an input that isn't Claude Code's has none of them.
++#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Deserialize)]
++pub struct HookInput {
++    #[serde(default, deserialize_with = "atm_common::lenient")]
++    pub hook_event_name: Option<String>,
++    #[serde(default, deserialize_with = "atm_common::lenient")]
++    pub session_id: Option<String>,
++    #[serde(default, deserialize_with = "atm_common::lenient")]
++    pub cwd: Option<String>,
++}
++
++impl HookInput {
++    /// The input `text` is: none of its fields when it isn't a JSON object.
++    #[must_use]
++    pub fn parse(text: &str) -> Self {
++        serde_json::from_str::<Self>(text)
++            .ok()
++            .filter(|_| text.trim_start().starts_with('{'))
++            .unwrap_or_default()
++    }
++}
++
+ /// The settings file the hook goes in: a project's `.claude/settings.json`, else the user's.
+ ///
+ /// # Errors
+diff --git a/crates/atm-lib/src/agent_hooks/tests.rs b/crates/atm-lib/src/agent_hooks/tests.rs
+index 7e83f0d6..6fa0338f 100644
+--- a/crates/atm-lib/src/agent_hooks/tests.rs
++++ b/crates/atm-lib/src/agent_hooks/tests.rs
+@@ -6,11 +6,33 @@ use std::path::Path;
+ use serde_json::{Value, json};
+ 
+ use super::{
+-    HOOK_COMMAND, HOOK_EVENTS, has_ours, hooks_status, install_hooks, settings_file,
++    HOOK_COMMAND, HOOK_EVENTS, HookInput, has_ours, hooks_status, install_hooks, settings_file,
+     uninstall_hooks,
+ };
+ use atm_common::test_dir::TestDir;
+ 
++#[test]
++fn a_hooks_input_is_its_event_session_and_folder_each_none_when_not_text() {
++    assert_eq!(
++        HookInput::parse(
++            r#"{"hook_event_name": "Stop", "session_id": "s1", "cwd": "/p", "other": [1]}"#
++        ),
++        HookInput {
++            hook_event_name: Some("Stop".into()),
++            session_id: Some("s1".into()),
++            cwd: Some("/p".into()),
++        }
++    );
++    assert_eq!(
++        HookInput::parse(r#"{"hook_event_name": 3, "session_id": null}"#),
++        HookInput::default()
++    );
++    // Not Claude Code's: none of them
++    for text in ["", "nope", "[\"Stop\", \"s1\", \"/p\"]", "3"] {
++        assert_eq!(HookInput::parse(text), HookInput::default(), "{text}");
++    }
++}
++
+ /// No events
+ const NONE: [String; 0] = [];
+ 
+diff --git a/crates/atm-lib/src/review_requests/bodies.rs b/crates/atm-lib/src/review_requests/bodies.rs
+index c393b021..a9b74b10 100644
+--- a/crates/atm-lib/src/review_requests/bodies.rs
++++ b/crates/atm-lib/src/review_requests/bodies.rs
+@@ -149,12 +149,12 @@ pub struct ReviewTasks {
+     pub tasks: Vec<String>,
+ }
+ 
+-/// A page's JSON as the request it is.
++/// A page's JSON, as `body` reads it (the request's text, or the app's argument), as the request it is.
+ ///
+ /// # Errors
+ /// `Invalid` naming what doesn't fit (an unknown field, a missing one).
+-pub fn request_from<T: for<'de> Deserialize<'de>>(body: serde_json::Value) -> Result<T> {
+-    serde_json::from_value(body).map_err(|e| Error::Invalid(format!("not this request: {e}")))
++pub fn request_from<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(body: D) -> Result<T> {
++    T::deserialize(body).map_err(|e| Error::Invalid(format!("not this request: {e}")))
+ }
+ 
+ /// A request's text, checked: not empty, at most [`MAX_TEXT`] characters.
+diff --git a/crates/atm-lib/src/review_requests/bodies/tests.rs b/crates/atm-lib/src/review_requests/bodies/tests.rs
+index 0df0c15a..86aa1035 100644
+--- a/crates/atm-lib/src/review_requests/bodies/tests.rs
++++ b/crates/atm-lib/src/review_requests/bodies/tests.rs
+@@ -42,20 +42,23 @@ fn each_request_is_its_own_body_and_takes_nothing_else() {
+     // An unknown field (another author, an action), a missing one, a wrong kind: refused, naming why
+     for (bad, what) in [
+         (
+-            request_from::<NewReply>(json!({"body": "x", "author": "claude:x"})).err(),
++            request_from::<NewReply, _>(json!({"body": "x", "author": "claude:x"})).err(),
+             "an unknown field",
+         ),
+-        (request_from::<NewReply>(json!({})).err(), "a missing one"),
+         (
+-            request_from::<Decision>(json!({"decision": "merge"})).err(),
++            request_from::<NewReply, _>(json!({})).err(),
++            "a missing one",
++        ),
++        (
++            request_from::<Decision, _>(json!({"decision": "merge"})).err(),
+             "an unknown decision",
+         ),
+         (
+-            request_from::<ReviewTasks>(json!({"tasks": "T-1"})).err(),
++            request_from::<ReviewTasks, _>(json!({"tasks": "T-1"})).err(),
+             "not a list",
+         ),
+         (
+-            request_from::<NewPoke>(json!({"body": 3})).err(),
++            request_from::<NewPoke, _>(json!({"body": 3})).err(),
+             "not a text",
+         ),
+     ] {
+@@ -96,11 +99,11 @@ fn the_page_bodies_take_their_defaults() {
+         (None, None, Side::New, None)
+     );
+     assert_eq!(
+-        request_from::<CommentUpdate>(json!({})).unwrap(),
++        request_from::<CommentUpdate, _>(json!({})).unwrap(),
+         CommentUpdate::default()
+     );
+     assert_eq!(
+-        request_from::<NewPoke>(json!({})).unwrap(),
++        request_from::<NewPoke, _>(json!({})).unwrap(),
+         NewPoke::default()
+     );
+     let closing: ReviewClosing = request_from(json!({"status": "closed", "reason": "r"})).unwrap();
+@@ -113,7 +116,7 @@ fn the_page_bodies_take_their_defaults() {
+         json!({"title": "T", "change": {"range": "a..b", "extra": 1}}),
+     ] {
+         assert!(matches!(
+-            request_from::<ReviewOpening>(bad),
++            request_from::<ReviewOpening, _>(bad),
+             Err(Error::Invalid(_))
+         ));
+     }
+diff --git a/crates/atm-lib/src/snapshot.rs b/crates/atm-lib/src/snapshot.rs
+index f849b7f8..ca06759b 100644
+--- a/crates/atm-lib/src/snapshot.rs
++++ b/crates/atm-lib/src/snapshot.rs
+@@ -58,6 +58,35 @@ impl Default for TaskSnapshot {
+     }
+ }
+ 
++/// A snapshot as `atm task list --json --all` prints it: without its size, which only the REST API serves.
++#[derive(Debug, Clone, Serialize)]
++pub struct ListedSnapshot<'a> {
++    pub meta: &'a ProjectInfo,
++    pub vocabulary: &'a VocabularyView,
++    pub sprints: &'a SprintViews,
++    pub releases: &'a [ReleaseView],
++    pub tasks: &'a [TaskView],
++    pub problems: &'a [String],
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub archive_hint: Option<&'a ArchiveHint>,
++}
++
++impl TaskSnapshot {
++    /// The snapshot without its size ([`ListedSnapshot`]).
++    #[must_use]
++    pub fn listed(&self) -> ListedSnapshot<'_> {
++        ListedSnapshot {
++            meta: &self.meta,
++            vocabulary: &self.vocabulary,
++            sprints: &self.sprints,
++            releases: &self.releases,
++            tasks: &self.tasks,
++            problems: &self.problems,
++            archive_hint: self.archive_hint.as_ref(),
++        }
++    }
++}
++
+ /// The project's tasks the filters keep, with its meta, vocabulary, sprints, releases and size in the same snapshot.
+ ///
+ /// # Errors
+diff --git a/crates/atm-review/src/folder.rs b/crates/atm-review/src/folder.rs
+index 7cf1248c..ab561b86 100644
+--- a/crates/atm-review/src/folder.rs
++++ b/crates/atm-review/src/folder.rs
+@@ -22,7 +22,6 @@ use std::sync::{Arc, OnceLock};
+ use atm_common::home::write_text_atomic;
+ use atm_common::subscription::{OnChange, Subscription};
+ use atm_common::{Error, PathText, Result, TaskHandle};
+-use serde_json::json;
+ 
+ use crate::files::comments_md::{self, CommentsFile};
+ use crate::files::review_md;
+@@ -39,6 +38,14 @@ const COMMENTS_FILE: &str = "comments.md";
+ const ROUNDS_DIR: &str = "rounds";
+ const COUNTER_FILE: &str = "counter.json";
+ 
++/// `counter.json`: the number the next review takes, shared by the clone's worktrees. One that isn't a number reads
++/// as none (the reviews there count instead).
++#[derive(Debug, serde::Serialize, serde::Deserialize)]
++struct ReviewCounter {
++    #[serde(default, deserialize_with = "atm_common::lenient")]
++    next_number: Option<u32>,
++}
++
+ /// A review as the folder holds it.
+ #[derive(Debug, Clone)]
+ struct StoredReview {
+@@ -457,9 +464,8 @@ impl FileStore {
+         std::fs::create_dir_all(counter_dir).map_err(io(counter_dir))?;
+         let _lock = atm_fs::lock::lock(counter_dir, None)?;
+         let path = counter_dir.join(COUNTER_FILE);
+-        let counted = atm_fs::read_json(&path)
+-            .and_then(|v| v.get("next_number").and_then(serde_json::Value::as_u64))
+-            .and_then(|n| u32::try_from(n).ok())
++        let counted = atm_fs::read_json::<ReviewCounter>(&path)
++            .and_then(|counter| counter.next_number)
+             .unwrap_or(1);
+         let here = std::fs::read_dir(&self.reviews_dir)
+             .into_iter()
+@@ -469,7 +475,10 @@ impl FileStore {
+             .max()
+             .map_or(1, |n| n + 1);
+         let number = counted.max(here);
+-        let text = json!({ "next_number": number + 1 }).to_string() + "\n";
++        let next = ReviewCounter {
++            next_number: Some(number + 1),
++        };
++        let text = serde_json::to_string(&next).map_err(|e| Error::failed(e.to_string()))? + "\n";
+         write_text_atomic(&path, &text).map_err(io(&path))?;
+         Ok(number)
+     }
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 844f7bb0..fd43eb0f 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -106,7 +106,8 @@ flowchart TB
+     TypedReviews["code reviews typed (ATM-940): a task's code review links' ReviewId and ReviewRef, CodeReviewStatuses keyed by ReviewId with a CodeReviewStanding (a review's Status, or unreadable), a review's tasks TaskHandles (its header, NewReview, ReviewFilter, set_tasks, TaskNames, task_reference, the listener's work), what a watch tells (ReviewRef, ChainId, CommentId, TaskHandle), a draft's DraftId and a reply's CommentId; a person's text parsed once at the edge (reviews::task_handle)"]:::done
+     TypedCoordination["the coordination record typed (ATM-941): each claim's, completion's, wait's and decision's TaskId, Actor, BranchName (git's rule for a branch; atm's narrower valid_branch stays the base's) and WorktreePath, read leniently; the record keyed by TaskId; branches typed where they come from (HEAD, the working copy, the remote's default, meta.workflow.base); the change code on the project's Actor"]:::done
+     TypedVcs["version control typed (ATM-942): every object ID git answers an ObjectId, parsed where its answer is read (resolve, head, commits, blobs, gitlinks, trees, a commit made), Rev::of and CommitSha::of from one; a path in the repository a ProjectPath (what paths and changes_under give, what commit, diff_files and the file questions take, a listed file), through a task's commit, a files round, a live review and the document viewer; FakeRepository's IDs ObjectIds"]:::done
+-    TypedLeft["typed strings left: no serde_json::Value in production code (ATM-944)"]:::todo
++    TypedJson["JSON as typed answers (ATM-944): a REST body a RequestBody read as its request, every REST and --json answer a struct of its own (Stamped, the ETags of tuples), Claude Code's hook input a HookInput, the server record, a lock's owner and the review counter read leniently"]:::done
++    TypedLeft["Value kept in the records, the merge drivers and the migrations, and the app's commands (the user's decision): reconsidered in the backlog (ATM-945)"]:::done
+   end
+ 
+   subgraph finish["closing ATM-918"]
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 0f925ddd..c8878f7f 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -1181,6 +1181,36 @@ No object ID or path in the project kept as text in `VersionControl`'s answers o
+   (each type serializes as its text). A recorded round whose head or base isn't a full ID is no longer a commit the
+   review keys look in.
+ 
++## ATM-944: no `serde_json::Value` in production code where atm knows the shape
++
++What atm writes and reads as a shape it knows is a type of its own, not a JSON tree:
++- **REST (atm-api):** a request body is a `RequestBody` (its bytes, checked to be JSON once), read as the request it
++  is (`request::<T>()`, or `object_request::<T>()`, which refuses a body that isn't an object; `JsonObject` counts an
++  object's fields where only `{}` is taken). Every answer is a small `Serialize` struct of the route's (generic over
++  the fields' types where atm-lib gives them), a stamped answer `Stamped<T>` (`generated_at` and the body flattened),
++  and an `ETag` is made of a tuple of the parts it depends on (`etag<T: Serialize>`). atm-lib's `request_from` is
++  generic over the deserializer.
++- **The CLI (`--json`):** every command's answer is a struct beside the command (the review commands' in
++  `review.rs`, shared by its subcommands; `as_json!` is gone), `print_json(&x)` with no `json!`; the watch's and the
++  hook's one-object-a-line output is `json_text::to_json_line`. `ServiceReport<T>` is generic over the service
++  command's answer (`ServiceStart`, `ServiceStop`); `atm service status --json` flattens the `ServerRecord` into
++  `ServiceStatus`. `atm task list --json --all --tolerant` prints `TaskSnapshot::listed()` (`ListedSnapshot`: the
++  snapshot without its size). Claude Code's hook input is atm-lib's `agent_hooks::HookInput` (event, session, folder,
++  each read leniently), read by `atm review inbox --hook` and `atm claim heartbeat --auto`.
++- **Small records:** the server record (`ServerRecord::parse`, `ServerIdentity::parse` through a lenient
++  `WhoamiAnswer`), a lock's owner (`atm_fs::lock::LockOwner`, each field lenient; `LockHolding` the token or the
++  owner), the review counter (`ReviewCounter`), each read with `atm_common::lenient` (now public);
++  `atm_fs::read_json<T>` is generic over what it reads.
++
++Kept, by the user's decision (2026-12-11), and reconsidered in the backlog task ATM-945:
++1. **The records, the merge drivers and the migrations** (`json_record`'s layout, atm-db's `jsongit/merge.rs`,
++   `inbox_merge.rs`, `migrate*`, `files.rs`; `atm db init --meta-file`'s keys, a new task's entry in `task add`, a
++   migration's result): `Value` is the generic JSON tree there on purpose (a record keeps the fields atm doesn't
++   know, in their order; a merge and a migration work on any field). Replacing it means `RawValue` and a canonicalizer
++   of atm's own: a design decision.
++2. **The app's commands** (`app/src-tauri/src/commands/*`): returning typed answers means `specta::Type` on
++   atm-lib's views, which reach the task record's layout: a cascade across the crates.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
+@@ -1252,6 +1282,9 @@ cases before it is decided. The whole plan stays in ATM-918 (no split into furth
+   and `ATM_HOME`. A project's config file may name its review store (`reviews = folder`, the default; another is
+   refused), and `atm db migrate` writes that line in a new config file. A project in memory (a test's) always has a
+   review store, so an agent's move to review there needs a review, as in a folder.
++- ATM-944: a REST body refused as "not this request: …" may now end with serde's "at line N column M". A lock's owner
++  field of the wrong type shows as "unknown" in the message about who holds it. The server's own record is forgotten
++  on shutdown only when it reads as a whole record (its pid and port).
+ 
+ ## How each step is checked
+ 

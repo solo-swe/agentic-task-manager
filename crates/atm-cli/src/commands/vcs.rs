@@ -1,19 +1,15 @@
-//! `atm vcs`: version control (the Python atm's `cli/commands/vcs.py`): commit, pr, pushed, repository.
+//! `atm vcs`: version control: commit, pr, pushed, repository.
 
-use std::path::Path;
-
-use atm_common::py::py_str;
-use atm_common::{Error, Result};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
+use atm_common::quote::quoted;
+use atm_common::{Error, Instant, ProjectPath, Result};
 use atm_lib::code::{
     commit_task, folder_changes, get_repository, record_commit, record_merge, record_pr,
     repository_paths, set_repository,
 };
 use clap::Subcommand;
-use serde_json::json;
+use serde::Serialize;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, joined, print_json};
 
 /// The version-control commands.
 #[derive(Debug, Subcommand)]
@@ -84,8 +80,18 @@ fn missing(option: &str) -> Error {
     Error::Invalid(format!("Missing option '{option}'."))
 }
 
-fn dry_run(parts: &[String]) {
-    println!("[dry-run] would run: {}", parts.join(" "));
+/// `--at`'s time, when a PR was merged, or why it isn't one
+fn merge_time(text: &str) -> Result<Instant> {
+    Instant::parse(text).ok_or_else(|| {
+        Error::Invalid(format!(
+            "--at needs a time like 2026-10-24T18:00:00Z, not {}",
+            quoted(text)
+        ))
+    })
+}
+
+fn dry_run(folder: &mut WorkingFolder, parts: &[String]) {
+    say!(folder, "[dry-run] would run: {}", parts.join(" "));
 }
 
 /// `--flag value` for each value given.
@@ -98,12 +104,12 @@ fn flags(parts: &mut Vec<String>, flag: &str, values: &[&String]) {
     );
 }
 
-/// Run a version-control command in `cwd`.
+/// Run a version-control command in `folder`.
 ///
 /// # Errors
 /// What atm-lib or git refuses.
-#[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's vcs_app has them
-pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
+#[allow(clippy::too_many_lines)] // reason: one arm per command
+pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         VcsCommand::Commit {
             task_id,
@@ -120,11 +126,11 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 flags(&mut parts, "message", &message.iter().collect::<Vec<_>>());
                 flags(&mut parts, "record", &record.iter().collect::<Vec<_>>());
                 flags(&mut parts, "agent", &agent.iter().collect::<Vec<_>>());
-                dry_run(&parts);
+                dry_run(folder, &parts);
                 return Ok(());
             }
-            let mut project =
-                Project::open(cwd)?.with_actor(Some(agent_identity(agent.as_deref(), cwd)));
+            let cwd = folder.path();
+            let project = folder.project_as(agent.as_deref())?;
             // A key, an earlier prefix, an alias or a UUID (ADR-007 §5)
             let task_id = project.resolve_task(&task_id)?;
             let vcs = project.vcs();
@@ -135,65 +141,32 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                         "--record records an existing commit: no --file, --dir or --message".into(),
                     ));
                 }
-                let result = record_commit(&mut project, vcs, &task_id, &rev)?;
+                let recorded = record_commit(project, vcs, &task_id, &rev)?;
                 if ctx.json {
-                    // Every field the text says, always there (ATM-679, audit C11): `hint` null when there is none
-                    print_json(&json!({
-                        "task": result["task"],
-                        "commit": result["commit"],
-                        "summary": result["summary"],
-                        "recorded": true,
-                        "hint": result["hint"],
-                    }));
-                    return Ok(());
-                }
-                let sha = py_str(&result["commit"]);
-                let line = format!(
-                    "{}: recorded {} {}",
-                    py_str(&result["task"]),
-                    &sha[..7.min(sha.len())],
-                    py_str(&result["summary"])
-                );
-                println!("{}", line.trim_end());
-                if let Some(hint) = result["hint"].as_str() {
-                    println!("  {hint}");
+                    print_json(&recorded);
+                } else {
+                    for line in recorded.lines() {
+                        say!(project, "{line}");
+                    }
                 }
                 return Ok(());
             }
             let mut files = repository_paths(vcs, &file, cwd)?;
             if !dir.is_empty() {
-                for f in folder_changes(&project, vcs, &task_id, &dir, cwd)? {
+                for f in folder_changes(project, vcs, &task_id, &dir, cwd)? {
                     if !files.contains(&f) {
                         files.push(f);
                     }
                 }
             }
-            let result = commit_task(&mut project, vcs, &task_id, &files, message.as_deref())?;
+            let made = commit_task(project, vcs, &task_id, &files, message.as_deref())?;
             if ctx.json {
-                print_json(&result);
+                print_json(&made);
                 return Ok(());
             }
-            let sha = py_str(&result["commit"]);
-            let first = py_str(&result["message"])
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .to_string();
-            super::say(
-                cwd,
-                &format!(
-                    "{}: committed {} {first}",
-                    py_str(&result["task"]),
-                    &sha[..7.min(sha.len())]
-                ),
-            );
-            let listed: Vec<String> = result["files"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(py_str)
-                .collect();
-            println!("  {}", listed.join(", "));
+            say!(folder, "{}", made.line());
+            let files: Vec<&str> = made.files.iter().map(ProjectPath::as_str).collect();
+            say!(folder, "  {}", files.join(", "));
         }
         VcsCommand::Pr {
             ids,
@@ -209,19 +182,22 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                     ids.join(" ")
                 )];
                 flags(&mut parts, "agent", &agent.iter().collect::<Vec<_>>());
-                dry_run(&parts);
+                dry_run(folder, &parts);
                 return Ok(());
             }
-            let mut project =
-                Project::open(cwd)?.with_actor(Some(agent_identity(agent.as_deref(), cwd)));
+            let project = folder.project_as(agent.as_deref())?;
             let ids = project.resolve_tasks(&ids)?;
-            let recorded = record_pr(&mut project, &ids, number, &url)?;
+            let recorded = record_pr(project, &ids, number, &url)?;
             if ctx.json {
-                print_json(&json!({"tasks": recorded, "pr": {"number": number, "url": url}}));
+                print_json(&PullRequestRecord {
+                    tasks: &recorded,
+                    pr: PullRequestLink { number, url: &url },
+                });
             } else {
-                super::say(
-                    cwd,
-                    &format!("{}: in PR #{number} ({url})", recorded.join(", ")),
+                say!(
+                    folder,
+                    "{}: in PR #{number} ({url})",
+                    joined(&recorded, ", ")
                 );
             }
         }
@@ -239,14 +215,17 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 ));
             }
             if ctx.dry_run {
-                dry_run(&["atm vcs pushed".to_string()]);
+                dry_run(folder, &["atm vcs pushed".to_string()]);
                 return Ok(());
             }
-            Project::open(cwd)?;
+            folder.project()?;
             if ctx.json {
-                print_json(&json!({ "tasks": [] }));
+                print_json(&PushRecord { tasks: Vec::new() });
             } else {
-                println!("Nothing to record without --pr: a direct push changes no task.");
+                say!(
+                    folder,
+                    "Nothing to record without --pr: a direct push changes no task."
+                );
             }
         }
         VcsCommand::Pushed {
@@ -258,41 +237,34 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 let mut parts = vec![format!("atm vcs pushed --pr {pr}")];
                 flags(&mut parts, "at", &at.iter().collect::<Vec<_>>());
                 flags(&mut parts, "agent", &agent.iter().collect::<Vec<_>>());
-                dry_run(&parts);
+                dry_run(folder, &parts);
                 return Ok(());
             }
-            let mut project =
-                Project::open(cwd)?.with_actor(Some(agent_identity(agent.as_deref(), cwd)));
-            let result = record_merge(&mut project, pr, at.as_deref())?;
+            let at = at.as_deref().map(merge_time).transpose()?;
+            let result = record_merge(folder.project_as(agent.as_deref())?, pr, at)?;
             if ctx.json {
                 print_json(&result);
                 return Ok(());
             }
-            let ids: Vec<String> = result["tasks"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(py_str)
-                .collect();
-            if ids.is_empty() {
-                println!("PR #{pr}: already recorded as merged");
+            if result.tasks.is_empty() {
+                say!(folder, "PR #{pr}: already recorded as merged");
             } else {
-                println!("PR #{pr} merged: {}", ids.join(", "));
+                say!(folder, "PR #{pr} merged: {}", joined(&result.tasks, ", "));
             }
-            for release in result["released"].as_array().into_iter().flatten() {
-                println!("Released {}: all its tasks are merged.", py_str(release));
+            for release in &result.released {
+                say!(folder, "Released {release}: all its tasks are merged.");
             }
-            for (release, waiting) in result["pending"].as_object().into_iter().flatten() {
-                let waiting: Vec<String> = waiting
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(py_str)
-                    .collect();
-                let verb = if waiting.len() == 1 { "is" } else { "are" };
-                println!(
-                    "{release} stays planned: {} {verb} not merged yet.",
-                    waiting.join(", ")
+            for pending in &result.pending {
+                let verb = if pending.waiting.len() == 1 {
+                    "is"
+                } else {
+                    "are"
+                };
+                say!(
+                    folder,
+                    "{} stays planned: {} {verb} not merged yet.",
+                    pending.release,
+                    joined(&pending.waiting, ", ")
                 );
             }
         }
@@ -302,49 +274,91 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 parts.extend(url.iter().filter(|u| !u.is_empty()).cloned());
                 flags(&mut parts, "from", &old.iter().collect::<Vec<_>>());
                 flags(&mut parts, "agent", &agent.iter().collect::<Vec<_>>());
-                dry_run(&parts);
+                dry_run(folder, &parts);
                 return Ok(());
             }
-            let mut project =
-                Project::open(cwd)?.with_actor(Some(agent_identity(agent.as_deref(), cwd)));
+            let project = folder.project_as(agent.as_deref())?;
             let Some(url) = url else {
                 if let Some(old) = old {
                     return Err(Error::Invalid(format!(
                         "unexpected argument '{old}' (atm vcs repository URL)"
                     )));
                 }
-                let current = get_repository(&project)?;
+                let current = get_repository(project)?;
                 if ctx.json {
-                    print_json(&json!({"repository": current}));
+                    print_json(&RepositoryAddress {
+                        repository: &current,
+                    });
                 } else if let Some(current) = current {
-                    println!("{current}");
+                    say!(project, "{current}");
                 } else {
-                    println!(
+                    say!(
+                        project,
                         "No repository address yet. Set it with `atm vcs repository <url>` (a git remote works too)."
                     );
                 }
                 return Ok(());
             };
-            let result = set_repository(&mut project, &url, old.as_deref())?;
-            let moved = result["moved_links"].as_u64().unwrap_or(0);
+            let result = set_repository(project, &url, old.as_deref())?;
+            let moved = result.moved_links;
             if ctx.json {
-                print_json(&json!({"repository": result["repository"], "moved_links": moved}));
+                print_json(&RepositoryChange {
+                    repository: &result.repository,
+                    moved_links: moved,
+                });
             } else {
                 let links = if moved > 0 {
                     format!(
                         " ({moved} PR link{} moved from {})",
                         if moved == 1 { "" } else { "s" },
-                        py_str(&result["previous"])
+                        result.previous.as_deref().unwrap_or("None")
                     )
                 } else {
                     String::new()
                 };
-                println!(
+                say!(
+                    project,
                     "Repository address set: {}{links}",
-                    py_str(&result["repository"])
+                    result.repository
                 );
             }
         }
     }
     Ok(())
 }
+
+/// `atm vcs pr --json`: the tasks recorded in the pull request, and it.
+#[derive(Serialize)]
+struct PullRequestRecord<'a, T, N> {
+    tasks: &'a T,
+    pr: PullRequestLink<'a, N>,
+}
+
+/// A pull request as `atm vcs pr` names it.
+#[derive(Serialize)]
+struct PullRequestLink<'a, N> {
+    number: N,
+    url: &'a str,
+}
+
+/// `atm vcs pushed --json` without a pull request: no task recorded.
+#[derive(Serialize)]
+struct PushRecord {
+    tasks: Vec<String>,
+}
+
+/// `atm vcs repository --json`: the project's repository address, if it has one.
+#[derive(Serialize)]
+struct RepositoryAddress<'a, T> {
+    repository: &'a T,
+}
+
+/// `atm vcs repository URL --json`: the address set, and how many PR links moved to it.
+#[derive(Serialize)]
+struct RepositoryChange<'a, T, N> {
+    repository: &'a T,
+    moved_links: N,
+}
+
+#[cfg(test)]
+mod tests;

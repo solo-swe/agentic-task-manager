@@ -1,12 +1,12 @@
 //! The window's live parts: its subscriptions to a workspace, a project or a working copy, its links, and the agents'
 //! skills (their status, and connecting them).
 
+use atm_common::{ProjectId, WorkspaceId};
 use serde_json::json;
 use tauri::ipc::Channel;
 use tauri::{Runtime, State, WebviewWindow};
 
-use super::reads::{member, workspace};
-use super::state::{AppError, AppState, Changed, Json};
+use super::state::{AppError, AppState, ChangeNotice, Json};
 
 /// Be told on `channel` when a workspace's list or any of its projects changes. The subscription's ID.
 ///
@@ -17,11 +17,11 @@ use super::state::{AppError, AppState, Changed, Json};
 pub async fn subscribe_workspace<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
-    workspace: String,
-    channel: Channel<Changed>,
+    workspace: WorkspaceId,
+    channel: Channel<ChangeNotice>,
 ) -> Result<u32, AppError> {
-    let found = self::workspace(&state.workspaces, &workspace)?;
-    let message = Changed {
+    let found = state.workspaces.workspace(&workspace)?;
+    let message = ChangeNotice {
         workspace,
         project: None,
     };
@@ -37,12 +37,12 @@ pub async fn subscribe_workspace<R: Runtime>(
 pub async fn subscribe_project<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
-    channel: Channel<Changed>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    channel: Channel<ChangeNotice>,
 ) -> Result<u32, AppError> {
-    let found = member(&state.workspaces, &workspace, &project)?;
-    let message = Changed {
+    let found = state.workspaces.workspace(&workspace)?.member(&project)?;
+    let message = ChangeNotice {
         workspace,
         project: Some(project),
     };
@@ -59,12 +59,12 @@ pub async fn subscribe_project<R: Runtime>(
 pub async fn subscribe_working_copy<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
-    channel: Channel<Changed>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    channel: Channel<ChangeNotice>,
 ) -> Result<u32, AppError> {
-    let found = member(&state.workspaces, &workspace, &project)?;
-    let message = Changed {
+    let found = state.workspaces.workspace(&workspace)?.member(&project)?;
+    let message = ChangeNotice {
         workspace,
         project: Some(project),
     };
@@ -83,11 +83,14 @@ pub async fn subscribe_working_copy<R: Runtime>(
 /// None: a `Result`, as every async command is.
 #[tauri::command]
 #[specta::specta]
-pub async fn agents_status() -> Result<Json, AppError> {
-    Ok(Json(json!(atm_lib::agents::skills_status(
-        None,
-        atm_common::VERSION
-    ))))
+pub async fn agents_status(state: State<'_, AppState>) -> Result<Json, AppError> {
+    Ok(Json(json!(
+        state
+            .workspaces
+            .runtime()
+            .harnesses()
+            .status(None, atm_common::VERSION)
+    )))
 }
 
 /// `atm agents install --harness <harness>` (T-458): this version's skills where the harness reads the user's, the
@@ -98,9 +101,13 @@ pub async fn agents_status() -> Result<Json, AppError> {
 /// A harness atm doesn't know; a folder or file that can't be written.
 #[tauri::command]
 #[specta::specta]
-pub async fn connect_agents(harness: String) -> Result<Json, AppError> {
-    let installed =
-        atm_lib::agents::install_skills(Some(&harness), None, false, atm_common::VERSION)?;
+pub async fn connect_agents(state: State<'_, AppState>, harness: String) -> Result<Json, AppError> {
+    let installed = state.workspaces.runtime().harnesses().install(
+        Some(&harness),
+        None,
+        false,
+        atm_common::VERSION,
+    )?;
     Ok(Json(
         json!({"written": installed.written, "refused": installed.refused}),
     ))
@@ -134,3 +141,6 @@ pub async fn unsubscribe<R: Runtime>(
 ) -> Result<bool, AppError> {
     Ok(state.unwatch(window.label(), id))
 }
+
+#[cfg(test)]
+mod tests;

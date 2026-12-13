@@ -2,7 +2,7 @@
 
 use super::*;
 use atm_lib::query::Filters;
-use atm_lib::{OnChange, Subscription, Workspaces};
+use atm_lib::{OnChange, Subscription};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,9 +17,9 @@ struct FakeStore {
 }
 
 /// Set when the subscription holding it is dropped.
-struct Ends(Arc<AtomicBool>);
+struct DropSignal(Arc<AtomicBool>);
 
-impl Drop for Ends {
+impl Drop for DropSignal {
     fn drop(&mut self) {
         self.0.store(true, Ordering::SeqCst);
     }
@@ -28,7 +28,7 @@ impl Drop for Ends {
 impl FakeStore {
     fn subscribe(&self, on_change: OnChange) -> Subscription {
         self.told.lock().expect("the fake's lock").push(on_change);
-        Subscription::new(Ends(self.ended.clone()))
+        Subscription::new(DropSignal(self.ended.clone()))
     }
 
     /// The store says its data changed.
@@ -44,8 +44,8 @@ impl FakeStore {
 }
 
 /// A channel that hands what it is sent to the returned receiver.
-fn recorded() -> (
-    Channel<Changed>,
+pub(super) fn recorded() -> (
+    Channel<ChangeNotice>,
     std::sync::mpsc::Receiver<tauri::ipc::InvokeResponseBody>,
 ) {
     let (sent, received) = std::sync::mpsc::channel();
@@ -56,22 +56,60 @@ fn recorded() -> (
     (channel, received)
 }
 
-fn json_of(body: tauri::ipc::InvokeResponseBody) -> Value {
+pub(super) fn json_of(body: tauri::ipc::InvokeResponseBody) -> Value {
     let tauri::ipc::InvokeResponseBody::Json(text) = body else {
         panic!("a JSON message");
     };
     serde_json::from_str(&text).expect("json")
 }
 
-/// Its workspaces are never read by these tests: the subscriptions are fakes
-fn state() -> AppState {
-    AppState::new(Workspaces::at(&std::env::temp_dir().join("atm-app-unread")))
+/// A mock app whose state is `atm`'s workspaces: what a command is given as the page calls it (`app.state()`)
+pub(super) fn app_on(
+    atm: &atm_lib::runtime::MemoryRuntime,
+) -> tauri::App<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+        .manage(AppState::new(atm.workspaces()))
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .expect("the mock app")
 }
 
-fn changed(project: Option<&str>) -> Changed {
-    Changed {
-        workspace: "work".into(),
-        project: project.map(str::to_owned),
+/// What atm-lib answered, as the JSON a command answers it
+pub(super) fn as_json(value: &impl serde::Serialize) -> Json {
+    Json(serde_json::to_value(value).expect("JSON"))
+}
+
+/// Task data in memory: `tasks` and the settings `meta`
+pub(super) fn tasks_with(tasks: &Value, meta: &Value) -> atm_lib::MemoryStore {
+    let tasks = tasks
+        .as_array()
+        .expect("a list of tasks")
+        .iter()
+        .map(|t| serde_json::from_value(t.clone()).expect("a task"))
+        .collect();
+    let meta = meta.as_object().cloned().unwrap_or_default();
+    atm_lib::MemoryStore::new(tasks, Vec::new(), &meta).expect("task data")
+}
+
+/// `id` as a workspace's ID, which a test gives as a valid one
+pub(super) fn workspace_id(id: &str) -> atm_common::WorkspaceId {
+    atm_common::WorkspaceId::parse(id).expect("a workspace ID")
+}
+
+/// `id` as a project's ID, which a test gives as a valid one
+pub(super) fn project_id(id: &str) -> atm_common::ProjectId {
+    atm_common::ProjectId::parse(id).expect("a project ID")
+}
+
+/// Its workspaces (an atm of memory parts) and the user's folders are never read by these tests: the subscriptions are
+/// fakes
+fn state() -> AppState {
+    AppState::new(atm_lib::runtime::MemoryRuntime::default().workspaces())
+}
+
+fn changed(project: Option<&str>) -> ChangeNotice {
+    ChangeNotice {
+        workspace: atm_common::WorkspaceId::parse("work").expect("a workspace ID"),
+        project: project.map(|p| atm_common::ProjectId::parse(p).expect("a project ID")),
     }
 }
 
@@ -280,6 +318,22 @@ fn errors_keep_their_kind_and_message() {
     }
 }
 
+/// What the window, a file or JSON fail at is a failure, with what they said
+#[test]
+fn a_window_file_or_json_error_is_a_failure_with_its_message() {
+    assert_eq!(
+        AppError::from(tauri::Error::WindowNotFound),
+        AppError::Failed(tauri::Error::WindowNotFound.to_string())
+    );
+    assert_eq!(
+        AppError::from(std::io::Error::other("disk full")),
+        AppError::Failed("disk full".into())
+    );
+    let json = serde_json::from_str::<Value>("{").expect_err("not JSON");
+    let said = json.to_string();
+    assert_eq!(AppError::from(json), AppError::Failed(said));
+}
+
 /// The page's task filters are `atm task list`'s: each named as the REST route's query parameter (`type`, not
 /// `type_`), each handed on to atm-lib as it came
 #[test]
@@ -387,18 +441,18 @@ fn a_reload_answers_its_body_unless_the_page_has_it() {
         Ok(json!({"claims": []}))
     };
     // None known: the body, and its tag (16 hex digits, quoted)
-    let first = Fresh::of(None, &parts, body).expect("an answer");
+    let first = ReloadAnswer::of(None, &parts, body).expect("an answer");
     assert_eq!(first.body, Some(Json(json!({"claims": []}))));
-    let digest = atm_common::sha1::sha1_hex(atm_common::py::to_json(&parts).as_bytes());
+    let digest = atm_common::sha1::sha1_hex(atm_common::json_text::to_json(&parts).as_bytes());
     assert_eq!(first.tag, format!("\"{}\"", &digest[..16]));
     // Its tag known: no body, and it wasn't worked out
-    let again = Fresh::of(Some(&first.tag), &parts, body).expect("an answer");
+    let again = ReloadAnswer::of(Some(&first.tag), &parts, body).expect("an answer");
     assert_eq!((again.tag.as_str(), again.body), (first.tag.as_str(), None));
     assert_eq!(worked.get(), 1);
     // A stale tag, or one unquoted: the body
     for stale in ["\"0000000000000000\"", first.tag.trim_matches('"'), ""] {
         assert!(
-            Fresh::of(Some(stale), &parts, body)
+            ReloadAnswer::of(Some(stale), &parts, body)
                 .expect("an answer")
                 .body
                 .is_some(),
@@ -407,25 +461,25 @@ fn a_reload_answers_its_body_unless_the_page_has_it() {
     }
     // Other parts, another tag; the same parts, the same tag
     assert_ne!(
-        Fresh::of(None, &json!(["claims", [1, 3], []]), body)
+        ReloadAnswer::of(None, &json!(["claims", [1, 3], []]), body)
             .expect("an answer")
             .tag,
         first.tag
     );
     assert_eq!(
-        Fresh::of(None, &parts, body).expect("an answer").tag,
+        ReloadAnswer::of(None, &parts, body).expect("an answer").tag,
         first.tag
     );
     // The body's error is the answer's, unless the page has it
     let failing = || Err(AppError::NotFound("gone".into()));
     assert!(matches!(
-        Fresh::of(None, &parts, failing),
+        ReloadAnswer::of(None, &parts, failing),
         Err(AppError::NotFound(_))
     ));
-    assert!(Fresh::of(Some(&first.tag), &parts, failing).is_ok());
+    assert!(ReloadAnswer::of(Some(&first.tag), &parts, failing).is_ok());
     // As the page reads it: the tag, and the body or null
     assert_eq!(
-        serde_json::to_value(Fresh::of(Some(&first.tag), &parts, body).expect("an answer"))
+        serde_json::to_value(ReloadAnswer::of(Some(&first.tag), &parts, body).expect("an answer"))
             .expect("json"),
         json!({"tag": first.tag, "body": null})
     );

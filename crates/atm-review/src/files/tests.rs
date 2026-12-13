@@ -1,5 +1,7 @@
 use super::comments_md::{self, CommentsFile};
 use super::review_md;
+use atm_common::Instant;
+
 use crate::model::{Actor, ChainId, ReviewHeader, ReviewId, ReviewRef, Side, Status};
 
 /// docs/code-review-design.md §3.4's example, as atm writes it.
@@ -98,6 +100,7 @@ A note someone put at the top.
 ## src/a.rs:3 · round 1 · t1
 - [ ] **Hakan Serce** · 2026-11-17T03:31:00Z · c1
   Why?
+  - **claude:0f56a916** · soon · c4
 written at the margin by hand
 - **a reply without its box** · 2026-11-17T03:32:00Z · c2
 
@@ -106,12 +109,14 @@ written at the margin by hand
 ";
     let file = comments_md::read(broken);
     assert_eq!(file.chains.len(), 1);
+    // A reply whose time isn't one: kept as its line, not read into the comment's text
     assert_eq!(file.chains[0].comments[0].body, "Why?");
+    assert_eq!(file.chains[0].comments[0].replies, []);
     let lines: Vec<usize> = file.unread.iter().map(|u| u.line).collect();
-    assert_eq!(lines, [1, 6, 7, 9, 10]);
+    assert_eq!(lines, [1, 6, 7, 8, 10, 11]);
     assert_eq!(file.unread[0].after, None);
     assert_eq!(file.unread[1].after, Some(ChainId("t1".into())));
-    assert!(file.problems()[1].starts_with("comments.md line 6: not a comment atm can read"));
+    assert!(file.problems()[2].starts_with("comments.md line 7: not a comment atm can read"));
     // Written back, nothing is lost; read again, the same
     let again = comments_md::read(&comments_md::write(&file));
     assert_eq!(again.chains, file.chains);
@@ -143,12 +148,16 @@ fn header() -> ReviewHeader {
         number: 7,
         title: "Claim hold on Windows".into(),
         status: Status::ChangesRequested,
-        tasks: vec!["ATM-482".into()],
+        tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(Actor::from("claude:0f56a916")),
         reviewers: vec![Actor::from("Hakan Serce")],
-        created: "2026-11-17T03:20:00Z".into(),
-        updated: "2026-11-17T04:02:00Z".into(),
+        created: at("2026-11-17T03:20:00Z"),
+        updated: at("2026-11-17T04:02:00Z"),
     }
+}
+
+fn at(text: &str) -> Instant {
+    Instant::parse(text).unwrap()
 }
 
 /// ATM-594: an earlier atm wrote a provisional key as people read it; it reads as the key, and is written so
@@ -159,12 +168,30 @@ fn a_task_written_with_a_provisional_keys_mark_reads_as_its_key() {
         "tasks = [\"~CMD-36\", \"ATM-482\", \"T-1\"]",
     );
     let (read, _) = review_md::read(&text).unwrap();
-    assert_eq!(read.tasks, ["CMD-36", "ATM-482", "T-1"]);
+    assert_eq!(
+        read.tasks,
+        ["CMD-36", "ATM-482", "T-1"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+    );
     let again = review_md::write(&read, "").unwrap();
     assert!(
         again.contains("tasks = [\"CMD-36\", \"ATM-482\", \"T-1\"]"),
         "{again}"
     );
+}
+
+/// ATM-940: a review names its tasks by key or ID; one written by hand that can be neither is no task
+#[test]
+fn a_task_that_is_no_tasks_key_or_id_cant_be_read() {
+    for name in ["", "~", "two words"] {
+        let text = review_md::write(&header(), "")
+            .unwrap()
+            .replace("tasks = [\"ATM-482\"]", &format!("tasks = [{name:?}]"));
+        assert_eq!(
+            review_md::read(&text).unwrap_err().to_string(),
+            format!("review.md's header can't be read: its task {name:?} is no task's key or ID"),
+            "{name:?}"
+        );
+    }
 }
 
 #[test]
@@ -261,6 +288,7 @@ fn a_review_md_with_a_status_or_date_atm_doesnt_know_cant_be_read() {
         "id = \"u\"\nnumber = 1\ntitle = \"T\"\nstatus = \"open\"\ncreated = \"yesterday\"\nupdated = 2026-11-17T03:20:00Z\n",
         "id = \"u\"\nnumber = -1\ntitle = \"T\"\nstatus = \"open\"\ncreated = 2026-11-17T03:20:00Z\nupdated = 2026-11-17T03:20:00Z\n",
         "id = \"u\"\ntitle = \"T\"\nstatus = \"open\"\ncreated = 2026-11-17T03:20:00Z\nupdated = 2026-11-17T03:20:00Z\n",
+        "id = \"u\"\nnumber = 1\ntitle = \"T\"\nstatus = \"open\"\ncreated = 2026-11-17T03:20:00Z\nupdated = 03:20:00\n",
     ] {
         let read = review_md::read(&format!("+++\n{header}+++\n"));
         assert!(
@@ -269,13 +297,26 @@ fn a_review_md_with_a_status_or_date_atm_doesnt_know_cant_be_read() {
             "{header}: {read:?}"
         );
     }
-    let mut bad = header();
-    bad.updated = "later".into();
+}
+
+/// A date written by hand with an offset, without one or without a time of day reads as the time it is (UTC), and is
+/// written back so
+#[test]
+fn a_review_md_date_written_by_hand_reads_as_the_time_it_is() {
+    let by_hand = "+++\nid = \"u\"\nnumber = 3\ntitle = \"T\"\nstatus = \"draft\"\n\
+                   created = 2026-11-17T05:20:00+02:00\nupdated = 2026-11-17\n+++\n";
+    let (read, _) = review_md::read(by_hand).unwrap();
+    assert_eq!(
+        (read.created.to_string(), read.updated.to_string()),
+        (
+            "2026-11-17T03:20:00Z".to_string(),
+            "2026-11-17T00:00:00Z".to_string()
+        )
+    );
+    let text = review_md::write(&read, "").unwrap();
     assert!(
-        review_md::write(&bad, "")
-            .unwrap_err()
-            .to_string()
-            .contains("update time")
+        text.contains("created = 2026-11-17T03:20:00Z\nupdated = 2026-11-17T00:00:00Z\n"),
+        "{text}"
     );
 }
 
@@ -556,7 +597,10 @@ fn a_review_md_without_a_readable_header_is_refused_naming_why() {
         .unwrap_err()
         .to_string();
     assert!(wrong.contains("can't be read"), "{wrong}");
-    let mut bad = header();
-    bad.created = "yesterday".into();
-    assert!(review_md::write(&bad, "").is_err());
+    let undated = review_md::read(
+        "+++\nid = \"u\"\nnumber = 1\ntitle = \"T\"\nstatus = \"open\"\ncreated = 03:20:00\nupdated = 2026-11-17T03:20:00Z\n+++\n",
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(undated.contains("creation time (03:20:00)"), "{undated}");
 }

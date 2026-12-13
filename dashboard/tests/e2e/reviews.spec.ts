@@ -196,6 +196,33 @@ async function openDiffs(page: Page, tasksServer: TasksServer, rest = '') {
   await drawn(diffOf(page, 'src/a.rs'));
 }
 
+/** What a refresh did to each file's diff (ATM-910): the DOM changes in its text (its chains aside), whether one of its
+ * CompMD blocks went back to loading (a blank), its lines when watched and the fewest it showed meanwhile */
+type Redraws = Record<string, { changes: number; blank: boolean; lines: number; fewest: number }>;
+
+/** Start watching `paths`' diffs for redraws, read with `redraws` */
+async function watchRedraws(page: Page, paths: string[]) {
+  await page.evaluate((ps) => {
+    const outside = (n: Node | null) =>
+      !(n instanceof Element ? n : n?.parentElement)?.closest('[data-chain], .diff-elsewhere');
+    const seen: Redraws = {};
+    (window as unknown as { __redraws: Redraws }).__redraws = seen;
+    for (const p of ps) {
+      const view = document.querySelector(`.diff-view[data-path="${CSS.escape(p)}"]`)!;
+      const count = () => view.querySelectorAll('.diff-line').length;
+      const mine: Redraws[string] = { changes: 0, blank: false, lines: count(), fewest: count() };
+      seen[p] = mine;
+      new MutationObserver((records) => {
+        mine.changes += records.filter((r) => outside(r.target)).length;
+        mine.fewest = Math.min(mine.fewest, count());
+        if ([...view.querySelectorAll('.compmd:not([data-compmd="ready"])')].some(outside)) mine.blank = true;
+      }).observe(view, { childList: true, subtree: true, characterData: true, attributes: true });
+    }
+  }, paths);
+}
+
+const redraws = (page: Page) => page.evaluate(() => (window as unknown as { __redraws: Redraws }).__redraws);
+
 /** CompMD done drawing what `within` holds (ATM-780, ATM-781): until then its lines still move, and a test that measures
  * a line first and points at it after can point at another. A text that changes (more lines shown) goes back to
  * `loading` before it is drawn again, so this waits for that drawing too */
@@ -210,7 +237,7 @@ test.describe('the reviews tab', () => {
     tasksServer,
   }) => {
     await openReviews(page, tasksServer);
-    await expect(page.locator('#item-reviews')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#tab-reviews')).toHaveAttribute('aria-selected', 'true');
     const rows = page.locator('.review-row');
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toHaveAttribute('data-review', 'CR-2');
@@ -222,7 +249,7 @@ test.describe('the reviews tab', () => {
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('?q=names&status=open');
   });
 
-  test('what waits for you (ATM-606): a count on the Code Reviews item, and a review answered since you wrote marked', async ({
+  test('what waits for you (ATM-606): a count on the Code Reviews tab, and a review answered since you wrote marked', async ({
     page,
     tasksServer,
   }) => {
@@ -230,7 +257,7 @@ test.describe('the reviews tab', () => {
       summary({ needs_you: { review: 0, blocked_on_user: 0, together: 0, code_reviews: 2 }, needs_you_reviews: [] }),
     );
     await openReviews(page, tasksServer);
-    const tab = page.locator('#item-reviews');
+    const tab = page.locator('#tab-reviews');
     await expect(page.locator('#reviews-waiting')).toHaveText('2');
     await expect(tab).toHaveAccessibleName(
       'Code Reviews, 2 waiting for you: a decision, a round, or an answer to read',
@@ -386,7 +413,7 @@ test.describe('the reviews tab', () => {
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
     expect(shown(page)).toBe(reviewPath(tasksServer, '/CR-2'));
     expect(page.context().pages()).toHaveLength(1);
-    await page.getByRole('link', { name: 'Reviews', exact: true }).click();
+    await page.getByRole('link', { name: 'Code Reviews', exact: true }).click();
     await expect(page.locator('#review-list')).toBeVisible();
     expect(shown(page)).toBe(reviewPath(tasksServer));
     await page.getByRole('button', { name: /Next review needing you/ }).click();
@@ -422,7 +449,7 @@ test.describe('the reviews tab', () => {
       await withReviewedTask(page, tasksServer, 'kanban');
       await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
       await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
-      await expect(back(page)).toHaveText('Board');
+      await expect(back(page)).toHaveText('Kanban');
       await back(page).click();
       await expect(page.locator('#kanban')).toBeVisible();
       expect(new URL(page.url()).pathname).toBe(`/projects/${tasksServer.projectId}/kanban`);
@@ -521,7 +548,7 @@ test.describe('the reviews tab', () => {
       await expect(page.locator('#detail-overlay')).toHaveClass(/open/);
       await page.keyboard.press('Escape');
       await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
-      await expect(back(page)).toHaveText('Board');
+      await expect(back(page)).toHaveText('Kanban');
       await back(page).click();
       await expect(page.locator('#kanban')).toBeVisible();
     });
@@ -531,7 +558,8 @@ test.describe('the reviews tab', () => {
       tasksServer,
     }) => {
       await openReviews(page, tasksServer, 'CR-2');
-      await expect(back(page)).toHaveText('Reviews');
+      // Its reviews as their tab names them (ATM-964)
+      await expect(back(page)).toHaveText('Code Reviews');
       const depth = await page.evaluate(() => history.length);
       await back(page).click();
       await expect(page.locator('#review-list')).toBeVisible();
@@ -543,7 +571,7 @@ test.describe('the reviews tab', () => {
       await openReviews(page, tasksServer);
       await page.locator('.review-row[data-review="CR-2"] .review-link').click();
       await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
-      await expect(back(page)).toHaveText('Reviews');
+      await expect(back(page)).toHaveText('Code Reviews');
       await back(page).click();
       await expect(page.locator('#review-list')).toBeVisible();
       await page.goForward();
@@ -575,7 +603,7 @@ test.describe('the reviews tab', () => {
       await page.goForward();
       await selected(page, /^Comments/);
       // A sub-tab is the review's own page: its back button still says where the review came from
-      await expect(page.locator('.review-back')).toHaveText('Reviews');
+      await expect(page.locator('.review-back')).toHaveText('Code Reviews');
     });
 
     test('a comment in view is in the query: going to it from the Comments tab, a link to it, Back', async ({
@@ -687,14 +715,14 @@ test.describe('a review’s page', () => {
     await openReviews(page, tasksServer, 'CR-2');
     await expect(page.locator('#review-window #review-page')).toBeVisible();
     await expect(page).toHaveTitle(/^\S.* CR-2: Review 2$/);
-    await expect(page.locator('#item-reviews')).toHaveCount(0);
+    await expect(page.locator('#tab-reviews')).toHaveCount(0);
     // Its task leads the heading, `[T-1] CR-2 …`, a link: the task's key says the project, so the project's isn't said
     await expect(page.locator('.review-title .review-title-task').first()).toHaveAttribute('href', /task=/);
     await expect(page.locator('.review-title .review-project')).toHaveCount(0);
     // Back to the list, in the dashboard again
-    await page.getByRole('link', { name: 'Reviews', exact: true }).click();
+    await page.getByRole('link', { name: 'Code Reviews', exact: true }).click();
     await expect(page.locator('#review-list')).toBeVisible();
-    await expect(page.locator('#item-reviews')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#tab-reviews')).toHaveAttribute('aria-selected', 'true');
   });
 
   // ATM-593: a task named in a review opens its details over the review, closed back to the review as it was
@@ -1263,6 +1291,40 @@ test.describe('a review’s page', () => {
     // Not an image: listed, not shown
     await expect(card(page, 'bin/tool.wasm')).toContainText('A binary file: listed, not shown.');
     await expect(sides('bin/tool.wasm')).toHaveCount(0);
+  });
+
+  // ATM-898: a rendered side's relative images as its own revision has them, not the working copy's
+  test('Rendered: each side’s relative image loads at that side’s revision', async ({ page, tasksServer }) => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      'base64',
+    );
+    const doc = 'docs/guide.md';
+    const before = '# Guide\n\n![the old flow](img/flow.png)\n';
+    const after = '# Guide\n\n![the new flow](img/flow.png)\n';
+    tasksServer.setRevisionDocument('base1', projectDocument(doc, before, { kind: 'markdown', line_offset: 1 }));
+    tasksServer.setRevisionDocument('head3', projectDocument(doc, after, { kind: 'markdown', line_offset: 1 }));
+    tasksServer.setImage('docs/img/flow.png', 'image/png', png, 'base1');
+    tasksServer.setImage('docs/img/flow.png', 'image/png', png, 'head3');
+    const patch =
+      `diff --git a/${doc} b/${doc}\n--- a/${doc}\n+++ b/${doc}\n@@ -3,1 +3,1 @@\n` +
+      '-![the old flow](img/flow.png)\n+![the new flow](img/flow.png)\n';
+    await openReviews(page, tasksServer);
+    tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files: [file(doc, patch)] } }));
+    await page.goto(reviewPath(tasksServer, '/CR-2'));
+    await page.getByRole('tab', { name: /^Diffs/ }).click();
+    await page.getByRole('button', { name: 'Rendered', exact: true }).click();
+    for (const alt of ['the old flow', 'the new flow'])
+      await expect
+        .poll(() =>
+          diffOf(page, doc)
+            .locator(`.doc-sheet img[alt="${alt}"]`)
+            .evaluate((el) => (el as HTMLImageElement).naturalWidth),
+        )
+        .toBe(1);
+    expect(tasksServer.fileRequests).toEqual(
+      expect.arrayContaining(['docs/img/flow.png@base1', 'docs/img/flow.png@head3']),
+    );
   });
 
   // ATM-626 (Hakan, the app): the Rendered view of a new Markdown document showed only about its first page
@@ -1842,6 +1904,102 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(page.getByRole('group', { name: 'Layout' }).getByRole('button')).toHaveCount(3);
     await expect(page.getByRole('button', { name: 'Final' })).toHaveAttribute('aria-pressed', 'true');
   });
+
+  // ATM-910: Final flickered now and then, as the page asked for the review again
+  test('Final across refreshes: the same review redraws nothing; a reply redraws only its chain', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.clock.install();
+    await openDiffs(page, tasksServer);
+    await page.getByRole('button', { name: 'Final' }).click();
+    const paths = ['src/a.rs', 'docs/b.md', 'README.md'];
+    for (const p of paths) await drawn(diffOf(page, p));
+    // Settled first: what is drawn when the page is idle drawn
+    await page.clock.runFor(2000);
+    for (const p of paths) await drawn(diffOf(page, p));
+    const nothing = { changes: 0, blank: false, lines: 0, fewest: 0 };
+    await watchRedraws(page, paths);
+    await page.clock.runFor(10_000);
+    for (const [p, seen] of Object.entries(await redraws(page)))
+      expect(seen, p).toEqual({ ...nothing, lines: seen.lines, fewest: seen.lines });
+    // A reply on the chain at line 3: shown, the file's text untouched
+    const replied = reviewPage();
+    replied.chains[0].comments[0].replies.push(comment('c9', 'Because.'));
+    tasksServer.setReview('CR-2', replied);
+    await watchRedraws(page, paths);
+    await page.clock.runFor(10_000);
+    await expect(diffOf(page, 'src/a.rs').locator('[data-chain="t1"]').getByText('Because.')).toBeVisible();
+    for (const [p, seen] of Object.entries(await redraws(page)))
+      expect(seen, p).toEqual({ ...nothing, lines: seen.lines, fewest: seen.lines });
+  });
+
+  // ATM-910: a live review's every refresh is a new revision of each file; a file longer than a chunk (Final shows each
+  // whole) was drawn again from its first chunk each time, its CompMD blocks blank until drawn
+  for (const view of ['source', 'rendered'] as const)
+    test(
+      `Final on a live review (${view}): a new revision of the same long text redraws nothing`,
+      WEBKIT_TOO,
+      async ({ page, tasksServer }) => {
+        await page.clock.install();
+        const code = Array.from({ length: 300 }, (_, k) => `let value_${k} = ${k};`);
+        // Short, so the long file after it is in view and made
+        const plan = Array.from({ length: 60 }, (_, k) =>
+          k % 3 === 0 ? `## Part ${k}` : `Paragraph ${k} of the plan.`,
+        );
+        /** A file grown from one line to `lines`, its after side the revision `rev` */
+        const entry = (
+          path: string,
+          lines: string[],
+          rev: string,
+          doc: (text: string) => ReturnType<typeof projectDocument>,
+        ) => {
+          const added = lines.map((l) => `+${l}`).join('\n');
+          const patch = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1,${lines.length} @@\n-old\n${added}\n`;
+          tasksServer
+            .setRevisionDocument(`base-${path}`, doc('old\n'))
+            .setRevisionDocument(rev, doc(lines.join('\n') + '\n'));
+          return { ...file(path, patch, 'modified', `base-${path}`), after: rev };
+        };
+        const rust = { kind: 'code', language: 'rust', line_offset: 1 } as const;
+        const live = (rev: string) =>
+          reviewPage({
+            review: header(5, 'live'),
+            rounds: [{ number: 1, kind: { kind: 'working' }, files: [], by: 'claude:a', at: '' }],
+            chains: [],
+            view: {
+              round: 2,
+              against: null,
+              now: true,
+              files: [
+                entry('src/long.rs', code, `${rev}-rs`, (t) => projectDocument('src/long.rs', t, rust)),
+                entry('docs/plan.md', plan, `${rev}-md`, (t) => projectDocument('docs/plan.md', t)),
+              ],
+            },
+            needs_you: false,
+          });
+        tasksServer.setReview('CR-5', live('a'));
+        await openReviews(page, tasksServer, 'CR-5');
+        await page.getByRole('tab', { name: /^Diffs/ }).click();
+        await page.getByRole('button', { name: 'Final' }).click();
+        if (view === 'rendered') await page.getByRole('button', { name: 'Rendered', exact: true }).click();
+        const paths = ['src/long.rs', 'docs/plan.md'];
+        for (const p of paths) await drawn(diffOf(page, p));
+        // Every chunk drawn first
+        await page.clock.runFor(2000);
+        await expect(diffOf(page, 'src/long.rs').locator('.diff-line')).toHaveCount(300);
+        for (const rev of ['b', 'c', 'd']) {
+          tasksServer.setReview('CR-5', live(rev));
+          await watchRedraws(page, paths);
+          await page.clock.runFor(5000);
+          // The new revision read (the refresh happened), then time for what it would draw a chunk at a time
+          await expect.poll(() => tasksServer.documentRequests, rev).toContain(`src/long.rs@${rev}-rs`);
+          await page.clock.runFor(2000);
+          for (const [p, seen] of Object.entries(await redraws(page)))
+            expect(seen, `${rev}: ${p}`).toEqual({ changes: 0, blank: false, lines: seen.lines, fewest: seen.lines });
+        }
+      },
+    );
 
   test('Rendered: a Markdown file on the document viewer’s page, with its line numbers; Unified shows one side', async ({
     page,
@@ -2839,7 +2997,7 @@ test.describe('the diff viewer on a review’s page', () => {
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp({ layout: 'tab' });
+    await tasksServer.asApp();
     const draft = {
       id: 'd1',
       at: '2026-11-19T10:00:00Z',
@@ -2914,15 +3072,14 @@ test.describe('the diff viewer on a review’s page', () => {
 
   // ATM-883 (inbox IN-23): a comment or reply half written was lost when the page was left (another tab, a reload)
   for (const [where, layout] of [
-    ['the browser', null],
-    ['the app, project-focused', 'project'],
-    ['the app, tab-focused', 'tab'],
+    ['the browser', false],
+    ['the app', true],
   ] as const)
     test(
       `a comment and a reply being typed are kept as unfinished drafts: back after leaving and a reload; sent, gone (${where})`,
       WEBKIT_TOO,
       async ({ page, tasksServer }) => {
-        if (layout) await tasksServer.asApp({ layout });
+        if (layout) await tasksServer.asApp();
         await openReviews(page, tasksServer);
         const address = reviewPath(tasksServer, '/CR-2?file=src/a.rs');
         await page.goto(address);
@@ -2975,7 +3132,7 @@ test.describe('the diff viewer on a review’s page', () => {
 
         if (layout) {
           // Another tab shown, and back: both boxes as they were
-          await tasksServer.chooseMenu({ kind: 'new_tab' });
+          await tasksServer.pushLink('/board');
           await expect(page.locator('#review-page')).toHaveCount(0);
           await tasksServer.chooseMenu({ kind: 'previous_tab' });
           await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');

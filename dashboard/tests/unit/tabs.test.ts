@@ -8,11 +8,34 @@ import {
   itemOfOverviewTab,
   itemOfView,
   namesView,
+  OVERVIEW_ICONS,
+  OVERVIEW_LABELS,
   PROJECT_ITEM_VIEWS,
+  tabEntry,
+  VIEW_ICONS,
+  VIEW_LABELS,
   viewOf,
   VIEWS,
   withView,
 } from '../../src/lib/tabs';
+
+describe('a tab’s name and icon', () => {
+  it('a project’s tab: its view’s', () => {
+    expect(tabEntry('project', 'graph')).toEqual({ id: 'graph', label: 'Dependencies', icon: 'network' });
+    for (const view of VIEWS)
+      expect(tabEntry('project', view)).toEqual({ id: view, label: VIEW_LABELS[view], icon: VIEW_ICONS[view] });
+  });
+
+  it('All Projects’ tabs: the project view each is, every project’s at once; the board is the Omniboard', () => {
+    expect(tabEntry('all', 'projects')).toEqual({ id: 'projects', label: 'Overview', icon: 'layout-dashboard' });
+    expect(tabEntry('all', 'board')).toEqual({ id: 'board', label: 'Omniboard', icon: 'square-kanban' });
+    // Every tab named and drawn
+    for (const tab of OVERVIEW_TABS) {
+      expect(OVERVIEW_LABELS[tab], tab).toBeTruthy();
+      expect(OVERVIEW_ICONS[tab], tab).toBeTruthy();
+    }
+  });
+});
 
 describe('viewOf', () => {
   it("reads the project's tab from its address (T-429)", () => {
@@ -23,12 +46,12 @@ describe('viewOf', () => {
     expect(namesView('/projects/p1')).toBe(false);
   });
 
-  it('falls back to the Overview, the Project tab (ATM-751: no longer the Kanban, T-251)', () => {
-    expect(DEFAULT_VIEW).toBe('project');
-    expect(viewOf('')).toBe('project');
-    expect(viewOf('/')).toBe('project');
-    expect(viewOf('/projects/p1')).toBe('project');
-    expect(viewOf('/projects/p1/nope')).toBe('project');
+  it('falls back to the first tab, the Kanban (ATM-902: no longer the Overview, ATM-751)', () => {
+    expect(DEFAULT_VIEW).toBe('kanban');
+    expect(viewOf('')).toBe('kanban');
+    expect(viewOf('/')).toBe('kanban');
+    expect(viewOf('/projects/p1')).toBe('kanban');
+    expect(viewOf('/projects/p1/nope')).toBe('kanban');
     expect(viewOf('/projects/p1/graph')).toBe('graph');
   });
 });

@@ -10,9 +10,8 @@
 
 ![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
 
-> [!NOTE]
-> **Used the Claude Code plugin (0.32.0 and before)?** atm is now the `atm` command, with its own skills. Your
-> projects and tasks stay as they are: see [Moving from the plugin](#moving-from-the-plugin).
+**Get started:** [with the CLI](#quick-start-with-the-cli) (lightweight, or on a remote host) or
+[with the desktop app](#quick-start-with-the-desktop-app) (on a macOS, Windows or Linux desktop).
 
 ---
 
@@ -59,90 +58,126 @@
 
 ## Quick Start
 
-### Install atm and its skills
+**How atm works.** You work with an AI agent in its harness (Claude Code, say), and the agent works through atm.
+Its skills (`/atm-create-tasks`, `/atm-loop-tasks`, …) tell it what to do. It breaks what you want into small
+tasks, kept in `.agentic-task-manager/tasks.json` in your repository. Then it takes them one at a time: it claims a
+task, does the work, checks it, commits it, and marks it done, asks for your review, or asks you a question. Every
+change goes through the `atm` command, so the file stays valid while several agents work at once. You follow along
+and decide in the dashboard, in your browser or in the app.
+
+Two ways in:
+
+- **[Quick Start with the CLI](#quick-start-with-the-cli):** best for a lightweight install, or when you work on a
+  remote host over SSH. The dashboard opens in your browser.
+- **[Quick Start with the desktop app](#quick-start-with-the-desktop-app):** best on a macOS, Windows or Linux
+  desktop. The dashboard is a window of its own, with nothing to start.
+
+Either way you need an agent harness and git: see [Prerequisites](#prerequisites).
+
+### Quick Start with the CLI
+
+**1. Install atm.** Check the [Prerequisites](#prerequisites) first. Then pick your platform:
+
+- **macOS**, with [Homebrew](https://brew.sh):
+
+  ```bash
+  brew install solo-swe/tap/atm
+  ```
+
+- **Linux:** download your machine's archive from the
+  [releases](https://github.com/solo-swe/agentic-task-manager/releases) (`x86_64-unknown-linux-gnu`, or
+  `aarch64-unknown-linux-gnu` on arm64), check it, and unpack `atm` into a folder on your PATH:
+
+  ```bash
+  VERSION=0.49.0                    # the latest release's version
+  TARGET=x86_64-unknown-linux-gnu
+  curl -LO https://github.com/solo-swe/agentic-task-manager/releases/download/v$VERSION/atm-$VERSION-$TARGET.tar.gz
+  curl -LO https://github.com/solo-swe/agentic-task-manager/releases/download/v$VERSION/SHA256SUMS
+  sha256sum -c SHA256SUMS --ignore-missing
+  mkdir -p ~/.local/bin             # on your PATH in most distributions
+  tar -xzf atm-$VERSION-$TARGET.tar.gz -C ~/.local/bin
+  ```
+
+  Already use Homebrew on Linux? `brew install solo-swe/tap/atm` works too. More in [Linux](#linux).
+
+- **Windows:** download `atm-<version>-x86_64-pc-windows-msvc.zip` from the
+  [releases](https://github.com/solo-swe/agentic-task-manager/releases). Then, in PowerShell:
+
+  ```powershell
+  Expand-Archive atm-<version>-x86_64-pc-windows-msvc.zip -DestinationPath "$env:LOCALAPPDATA\Programs\atm"
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  [Environment]::SetEnvironmentVariable('Path', "$userPath;$env:LOCALAPPDATA\Programs\atm", 'User')
+  ```
+
+  Open a new terminal, so it has the new PATH. More in [Windows](#windows).
+
+Check it with `atm version`.
+
+**2. Install the skills** where your agent harness reads them:
 
 ```bash
-brew install solo-swe/tap/atm     # or a download: see Installation
-atm agents install                # the skills, where Claude Code reads them
+atm agents install
 ```
 
-Then start a new Claude Code session (terminal or VS Code), so it lists the skills.
+**3. Try it on [your first project](#your-first-project).** Its last step opens the dashboard in your browser.
 
-### Create tasks
+### Quick Start with the desktop app
 
-```
-/atm-create-tasks
-```
+**1. Install the app.** Check the [Prerequisites](#prerequisites) first. Then pick your platform:
 
-The agent searches your project for requirement documents (PRD, use cases, ADRs, roadmap) and decomposes them into granular tasks. If it can't find any, it asks you where to look or lets you describe requirements directly.
+- **macOS** (signed and notarized, for Apple silicon and Intel), with [Homebrew](https://brew.sh):
 
-Tasks go to `.agentic-task-manager/tasks.json` in your project.
+  ```bash
+  brew install --cask solo-swe/tap/atm-app
+  ```
 
-### Start the dashboard
+  Or download `atm-app-<version>-universal.dmg` from the
+  [releases](https://github.com/solo-swe/agentic-task-manager/releases) and drag the app to Applications. The app
+  brings its own `atm` command, puts it on your PATH, and updates itself.
+- **Windows and Linux:** the app isn't released for them yet. Build it from source as
+  [The Agentic Task Manager app](#the-agentic-task-manager-app) shows, and put the `atm` command it builds on your
+  PATH.
 
-```
-/atm-serve --open
-```
+**2. Install the skills** where your agent harness reads them:
 
-This starts a small local server in the background and opens the dashboard in your browser. One dashboard shows all
-your projects: switch with the arrow next to the title, or open **All projects** for an overview of what each one is
-doing and what needs you. It refreshes every 5 seconds, so it stays live while agents work. `/atm-serve stop` stops
-it; it otherwise keeps running after you close Claude Code.
-
-### Execute tasks
-
-Do a single task:
-
-```
-/atm-do-task T-001
+```bash
+atm agents install
 ```
 
-Or let the agent pick the next available task:
+**3. Try it on [your first project](#your-first-project).** Its last step opens the app, which shows the dashboard
+for all your projects: each one appears in it as soon as atm runs there.
 
-```
-/atm-do-task
-```
+### Your first project
 
-Or loop through everything:
+1. **Make a project** to try atm on. Any folder works, a git repository is best:
 
-```
-/atm-loop-tasks
-```
-
----
-
-## Moving from the plugin
-
-0.32.0 was the last version of atm as a Claude Code plugin. From 0.33.0, atm is the `atm` command on its own: one
-program, rewritten in Rust, with nothing else to install (no Python). It brings the dashboard and the skills with it,
-and installs the skills where your agents read them: Claude Code first, and other agents' shared folder
-(`~/.agents/skills`) as they are supported. A macOS app follows. Why, and the plan:
-[docs/better-way-to-distribute-atm.md](docs/better-way-to-distribute-atm.md).
-
-**What stays the same:** your projects' `.agentic-task-manager/` folders, tasks, sprints and history; the dashboard and
-its address; every `atm` command and option.
-
-**What changes:** the skills are called `atm-do-task`, `atm-loop-tasks`, `atm-create-tasks`, `atm-plan-sprint`,
-`atm-close-sprint`, `atm-push` and `atm-serve` instead of `/atm:do-task` and the rest, and they need the `atm` command
-on your PATH. Asking in your own words ("loop the tasks") works as before.
-
-**Moving:**
-
-1. Install the CLI: `brew install solo-swe/tap/atm` on macOS or Linux, or download your platform's archive from the
-   [releases](https://github.com/solo-swe/agentic-task-manager/releases) and put `atm` on your PATH. Check it with
-   `atm --version`.
-2. Install the skills: `atm agents install`. It prints every folder it writes; `atm agents status` shows what is
-   installed where.
-3. Stop the plugin's dashboard server (`/atm:serve stop`, the plugin's skill), then remove the plugin and its
-   marketplace in Claude Code:
+   ```bash
+   mkdir todo-app && cd todo-app && git init
    ```
-   /plugin uninstall atm@solo-swe-plugins
-   /plugin marketplace remove solo-swe-plugins
-   ```
-4. Start a new Claude Code session, so it lists the new skills, and `atm service start --open` (or ask for the
-   dashboard) to bring it back.
 
-Updates come with `brew upgrade` (or a new download), and `atm agents install` again updates the skills.
+2. **Start your agent harness** in that folder. With [Claude Code](https://claude.com/code), run `claude` there (or
+   open the folder in VS Code with the Claude Code extension). Start a new session after `atm agents install`, so it
+   lists the skills: type `/atm-` to see them. Other harnesses work the same way: `atm agents install` also writes
+   the skills to the shared folder (`~/.agents/skills`), and to those of the tools it finds. `--harness` names one:
+   `codex`, `copilot`, `cursor`, `opencode`, `gemini` or `antigravity`.
+
+3. **Ask for tasks.** Describe what to build, or point the agent at your requirements (a PRD, use cases, a roadmap):
+
+   ```
+   /atm-create-tasks A small command-line to-do app in Python: add, list and complete items, saved to a JSON file, with unit tests
+   ```
+
+   The agent shows you the tasks it drafted, with their priorities and dependencies, and asks you to confirm them. Then
+   it writes them to `.agentic-task-manager/tasks.json`.
+
+4. **Let the agents work.** `/atm-do-task` does one task, and `/atm-loop-tasks` works through all of them. The
+   agent asks for you when it needs a review or a decision. You can also just ask in your own words: "plan a sprint",
+   "loop the tasks", "push it".
+
+5. **Open the dashboard** to watch the tasks move as the agents go, review their work and answer their questions:
+   - **With the `atm` command only:** type `/atm-serve --open` in your agent harness, or run `atm service --open` in
+     a terminal. It starts a small local server and opens the dashboard in your browser.
+   - **With the desktop app:** open Agentic Task Manager. Your project is already listed there.
 
 ---
 
@@ -150,38 +185,78 @@ Updates come with `brew upgrade` (or a new download), and `atm agents install` a
 
 ### Prerequisites
 
-- An agent harness: [Claude Code](https://claude.com/code) (CLI or VS Code extension) today; others through their
-  shared skills folder as they are supported (T-413)
+- An agent harness: [Claude Code](https://claude.com/code) (CLI or VS Code extension), or another that reads skills
+  (`atm agents install --harness` lists them: Codex, Copilot, Cursor, OpenCode, Gemini, Antigravity, and the shared
+  `~/.agents/skills`)
 - `git`, for the project's history (atm runs it for commits and merges)
 
-atm runs on macOS (arm64, x86_64), Linux (x86_64, arm64) and Windows (x86_64).
+The `atm` command is released for macOS (Apple silicon, Intel), Linux (x86_64, arm64; glibc 2.35 or later, Ubuntu
+22.04's) and Windows (x86_64). Every [release](https://github.com/solo-swe/agentic-task-manager/releases) has an
+archive per platform (`atm-<version>-<target>.tar.gz`, `.zip` for Windows) and `SHA256SUMS`. The app is released for
+macOS only so far: on Linux and Windows you build it yourself
+([The Agentic Task Manager app](#the-agentic-task-manager-app)).
 
-### Homebrew (macOS, Linux)
+| Platform | The `atm` command                                                      | The app                   |
+| -------- | ---------------------------------------------------------------------- | ------------------------- |
+| macOS    | Homebrew, or `aarch64-apple-darwin` / `x86_64-apple-darwin`            | Homebrew cask, or the DMG |
+| Linux    | Homebrew, or `x86_64-unknown-linux-gnu` / `aarch64-unknown-linux-gnu` | From source               |
+| Windows  | `x86_64-pc-windows-msvc`                                               | From source               |
+
+### macOS
 
 ```bash
 brew install solo-swe/tap/atm
 ```
 
-`brew upgrade` gets a new version.
-
-### The Agentic Task Manager app (macOS)
-
-The dashboard in a window of its own, with the `atm` CLI built with it. It is called Agentic Task Manager in the menu
-bar, the Dock and Finder (its file is `atm.app`); the command stays `atm`:
+`brew upgrade` gets a new version. Or download your Mac's archive (signed and notarized), check it, and put `atm` on
+your PATH:
 
 ```bash
-brew install --cask solo-swe/tap/atm-app
+shasum -a 256 -c SHA256SUMS --ignore-missing
+mkdir -p ~/.local/bin                       # a folder on your PATH
+tar -xzf atm-<version>-aarch64-apple-darwin.tar.gz -C ~/.local/bin
 ```
 
-It puts its own `atm` on PATH, so it replaces the `atm` formula: uninstall that first (`brew uninstall atm`). Or
-download `atm-app-<version>-universal.dmg` from a release (signed and notarized, for Apple silicon and Intel) and drag
-the app to Applications.
+### Linux
 
-### A download
+Download your machine's archive and `SHA256SUMS` from the
+[releases](https://github.com/solo-swe/agentic-task-manager/releases): `x86_64-unknown-linux-gnu`, or
+`aarch64-unknown-linux-gnu` on arm64 (glibc 2.35 or later). Check it, and unpack `atm` into a folder on your PATH:
 
-Every [release](https://github.com/solo-swe/agentic-task-manager/releases) has an archive per platform
-(`atm-<version>-<target>.tar.gz`, `.zip` for Windows) and `SHA256SUMS`. Check the archive against it, unpack it and
-put `atm` on your PATH. The macOS builds are signed and notarized.
+```bash
+VERSION=0.49.0                    # the latest release's version
+TARGET=x86_64-unknown-linux-gnu
+curl -LO https://github.com/solo-swe/agentic-task-manager/releases/download/v$VERSION/atm-$VERSION-$TARGET.tar.gz
+curl -LO https://github.com/solo-swe/agentic-task-manager/releases/download/v$VERSION/SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+mkdir -p ~/.local/bin
+tar -xzf atm-$VERSION-$TARGET.tar.gz -C ~/.local/bin
+```
+
+`~/.local/bin` is on the PATH in most distributions (Ubuntu, Debian, Fedora). If `atm version` isn't found, add
+`export PATH="$HOME/.local/bin:$PATH"` to your shell's profile, or unpack it into `/usr/local/bin` with `sudo`
+instead. A new version is a new download, unpacked over the old one.
+
+With [Homebrew](https://brew.sh) on Linux, `brew install solo-swe/tap/atm` installs it too, and `brew upgrade`
+updates it. For a machine without glibc 2.35 (an older distribution, or musl), build it
+[from source](#from-source).
+
+### Windows
+
+Download `atm-<version>-x86_64-pc-windows-msvc.zip` and `SHA256SUMS` from the
+[releases](https://github.com/solo-swe/agentic-task-manager/releases). In PowerShell, compare the archive's hash with
+its line in `SHA256SUMS`, unpack `atm.exe` into a folder of its own and add that folder to your PATH:
+
+```powershell
+Get-FileHash atm-<version>-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+Expand-Archive atm-<version>-x86_64-pc-windows-msvc.zip -DestinationPath "$env:LOCALAPPDATA\Programs\atm"
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+[Environment]::SetEnvironmentVariable('Path', "$userPath;$env:LOCALAPPDATA\Programs\atm", 'User')
+```
+
+Open a new terminal, so it has the new PATH, and check it with `atm version`. `atm.exe` isn't code-signed: if Windows
+refuses to run it, `Unblock-File "$env:LOCALAPPDATA\Programs\atm\atm.exe"`. A new version is a new download, unpacked
+over the old one (`Expand-Archive … -Force`). Git for Windows provides the `git` atm runs.
 
 ### The skills
 
@@ -197,17 +272,56 @@ commits them). Nothing installs them but you: run `atm agents install` again aft
 After an upgrade, the next `/atm-serve` (`atm service start`) restarts a running dashboard server on the new version,
 and the open dashboard offers a **Reload**; its version label opens what's new.
 
-### From source
+### The Agentic Task Manager app
+
+The dashboard in a window of its own, for all your projects, without a browser or a server to start. It is called
+Agentic Task Manager in the menu bar, the Dock and Finder (`Agentic Task Manager.app`); the command stays `atm`.
+
+**macOS** (released, signed and notarized, for Apple silicon and Intel):
+
+```bash
+brew install --cask solo-swe/tap/atm-app
+```
+
+It brings its own `atm` and puts it on PATH, so it replaces the `atm` formula: uninstall that first
+(`brew uninstall atm`). Or download `atm-app-<version>-universal.dmg` from a release and drag the app to
+Applications. The app updates itself, its `atm` with it.
+
+**Linux and Windows** (not released yet): build it from source, with the prerequisites in
+[Development](#development) (on Linux, WebKitGTK's development packages; on Windows, the MSVC build tools and the
+WebView2 runtime Windows 10 and 11 already have):
 
 ```bash
 git clone https://github.com/solo-swe/agentic-task-manager.git
-cd agentic-task-manager/dashboard && pnpm install --frozen-lockfile && pnpm run build && cd ..
-cargo install --path crates/atm-cli
+cd agentic-task-manager/dashboard
+pnpm install --frozen-lockfile
+pnpm run build                               # the dashboard the app shows: build it first
+cd ..
+cargo build --release -p atm-app -p atm-cli
+```
+
+The app is `target/release/atm-app` (`atm-app.exe` on Windows): copy it where you keep programs and start it from
+there. Put `target/release/atm` (`atm.exe`) on your PATH too, and run `atm agents install`: the app built this way
+doesn't bring the command with it. What a built app doesn't do yet on Linux and Windows: update itself (a new version
+is a new build) and open `atm://` links.
+
+### From source
+
+The `atm` command alone, on any platform, with the prerequisites in [Development](#development) (Rust, Node.js,
+pnpm and the C tools Rust links with; on Linux, not WebKitGTK):
+
+```bash
+git clone https://github.com/solo-swe/agentic-task-manager.git
+cd agentic-task-manager/dashboard
+pnpm install --frozen-lockfile
+pnpm run build                               # atm embeds the dashboard: build it first
+cd ..
+cargo install --locked --path crates/atm-cli
 ```
 
 ### Verify installation
 
-`atm version` prints the version. In Claude Code, type `/atm-`: you should see seven skills in autocomplete:
+`atm version` prints the version. In Claude Code, type `/atm-`: you should see eight skills in autocomplete:
 
 - `/atm-create-tasks`
 - `/atm-plan-sprint`
@@ -216,6 +330,7 @@ cargo install --path crates/atm-cli
 - `/atm-loop-tasks`
 - `/atm-push`
 - `/atm-serve`
+- `/atm-triage-inbox`
 
 ---
 
@@ -348,6 +463,19 @@ It proposes and you decide: nothing is moved, started or dated without your yes,
 3. Chooses with you where carried tasks go: the next planned sprint, another one, or a new one
 4. Closes it, which keeps the sprint's report (done, carried, added mid-sprint), and offers `/atm-plan-sprint` for the
    next one
+
+### `/atm-triage-inbox`
+
+**Turn what you noted for later into tasks, with you.** The project's inbox holds what you noted for later (`atm inbox
+add "…"`), each item named like `ATM-IN-3` and shown on the dashboard's Inbox page.
+
+1. Reads the open items and their threads
+2. Proposes for each, a few at a time: the tasks it becomes, a merge into an existing task, a discard with a reason,
+   or a question to whoever wrote it
+3. Records what you decide (new tasks go through `/atm-create-tasks`), with a note in the item's thread
+4. Offers to commit the inbox and the tasks, and reports what became of each item
+
+It proposes and you decide; it never runs unattended.
 
 ### `/atm-push`
 
@@ -566,7 +694,7 @@ never hold dependent tasks up.
 
 ### The archive
 
-Finished tasks pile up: at 10,000 tasks, `tasks.json` is several megabytes and slow for everyone to read. `atm
+Finished tasks pile up: at 10,000 tasks, `tasks.json` is several megabytes and slow for everyone to read. `atm db
 archive` moves done and skipped tasks older than two weeks (and not in an open PR) to `tasks-archive.json` next to
 it. atm suggests it when `tasks.json` passes 1 MB or 500 archivable tasks (`meta.archive` changes the thresholds,
 `"auto": false` stops agents from doing it on their own), and the agents archive at a break between tasks, in a
@@ -631,7 +759,7 @@ projects and their files from it, so opening the HTML file another way doesn't w
 
 ## Git Push Strategies
 
-**Workflows.** A project pushes its work in one of two ways, saved in `tasks.json` (`atm workflow set
+**Workflows.** A project pushes its work in one of two ways, saved in `tasks.json` (`atm project workflow set
 direct|pull-request`; `/atm-create-tasks` and `/atm-push` ask once): **direct** pushes to the main branch,
 **pull-request** pushes a branch and opens or updates its pull request. Your project's `CLAUDE.md` comes first if it
 says how to push. Either way, `/atm-push` watches CI and fixes failures; see [`/atm-push`](#atm-push).
@@ -788,6 +916,7 @@ decide, and an agent should have to ask before it runs one.
 agentic-task-manager/
 ├── Cargo.toml                   # The Rust workspace; atm's version
 ├── crates/                      # atm, one crate per layer (atm-cli is the `atm` binary)
+├── app/src-tauri/               # The Agentic Task Manager app (Tauri), on the same layers
 ├── skills/atm-*/SKILL.md        # The skills, embedded in atm (`atm agents install`)
 ├── docs/agent/                  # What `atm docs <topic>` prints for agents
 ├── dashboard/                   # The dashboard: Svelte 5 + TypeScript, built into dist/ and embedded in atm
@@ -805,39 +934,96 @@ agentic-task-manager/
 
 ## Development
 
-atm is Rust (`crates/`, the [Rust guide](docs/guides/rust.md)); the dashboard is Svelte 5, TypeScript and Vite
-(`dashboard/`, the [Svelte guide](docs/guides/svelte.md)), built into a **single self-contained HTML file**
-(`dashboard/dist/tasks-dashboard.html`, never committed) that the binary embeds, so build it before `cargo build`.
-[AGENTS.md](AGENTS.md) has the details.
+atm is Rust (`crates/`, one crate per layer, the [Rust guide](docs/guides/rust.md)); the dashboard is Svelte 5,
+TypeScript and Vite (`dashboard/`, the [Svelte guide](docs/guides/svelte.md)), built into a **single self-contained
+HTML file** (`dashboard/dist/tasks-dashboard.html`, never committed) that the binary embeds, so build it before
+`cargo build`; the app is Tauri 2 (`app/src-tauri/`, the [Tauri guide](docs/guides/tauri.md)), a member of the same
+workspace. [AGENTS.md](AGENTS.md) has the conventions, the tests' rules and CI.
 
-The dashboard uses [pnpm](https://pnpm.io/installation) (installed with its standalone installer, not through
-corepack):
+### Prerequisites
+
+On every platform:
+
+- **git**
+- **Rust** through [rustup](https://rustup.rs): the toolchain pinned in `rust-toolchain.toml` installs itself on the
+  first `cargo` command
+- **Node.js 24** and **pnpm 12.14.0**, pnpm from its [standalone installer](https://pnpm.io/installation) (not
+  corepack, not npm). `dashboard/package.json` pins both (`devEngines`): pnpm switches to the pinned version and
+  downloads the pinned Node.js when yours differs
+- Optional: [cargo-make](https://github.com/sagiegurari/cargo-make), with
+  [cargo-nextest](https://nexte.st) and [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) for its test and
+  coverage tasks, and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) 0.20.2; Docker for the screenshots and
+  the agent sandbox
+
+Per platform, for the app (`cargo build` builds the whole workspace, the app included):
+
+| Platform | Install                                                                                                         |
+| -------- | --------------------------------------------------------------------------------------------------------------- |
+| macOS    | Xcode's command line tools (`xcode-select --install`)                                                           |
+| Linux    | A C toolchain and WebKitGTK's development packages; on Debian and Ubuntu: `sudo apt-get install build-essential libwebkit2gtk-4.1-dev libxdo-dev` |
+| Windows  | The [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++"; WebView2 (Windows 10 and 11 have it); [Git for Windows](https://git-scm.com/download/win), whose Git Bash runs the scripts that need a POSIX shell |
+
+Rust links with these C tools on macOS and Windows, so they are needed there even for the `atm` command alone. On
+Linux, building only the command (`cargo build -p atm-cli`, or the `cargo install` in [From source](#from-source))
+needs a C toolchain but not WebKitGTK.
+
+### Build and run
 
 ```bash
 cd dashboard
 pnpm install --frozen-lockfile
-pnpm run build                   # the page atm embeds
-cd .. && cargo build             # atm, with it
+pnpm run build                   # the page atm and the app embed
+cd ..
+cargo build                      # atm (target/debug/atm) and the app (target/debug/atm-app)
+cargo run -p atm-cli -- project status
+cargo run -p atm-app             # the app, showing the page as last built
 cd dashboard
-pnpm run dev                     # Vite dev server, on this checkout's atm
-pnpm run verify                  # check + unit tests with coverage + build + the CLI suite + e2e
+pnpm run dev                     # Vite dev server, on this checkout's atm and this repo's tasks
 ```
 
-| Script                                 | What it does                                                                          |
-| -------------------------------------- | ------------------------------------------------------------------------------------- |
-| `pnpm run build`                       | Builds `dist/tasks-dashboard.html` and CompMD's runtime; the version comes from `Cargo.toml` |
-| `pnpm test` / `pnpm run test:coverage` | Vitest unit and component tests (`tests/unit/`), 90% line threshold on `src/lib`      |
-| `pnpm run test:scripts`                | Builds atm, then the CLI suite against it (`tests/scripts/`)                          |
-| `pnpm run test:e2e`                    | Build, then the Playwright regression suite (`tests/e2e/`)                            |
-| `pnpm run check`                       | Release notes, svelte-check, ESLint, Prettier                                         |
+`pnpm run dev` runs this checkout's atm on a temporary state folder, so your own `atm service` is untouched; a
+`cargo build` is enough for it to pick up an atm change. `cargo tauri dev` runs the app on the page's sources,
+rebuilt as you edit; on Windows, run `pnpm run watch:page` in `dashboard/` yourself first (the
+[Tauri guide](docs/guides/tauri.md)).
+
+### Tests and checks
+
+Run from `dashboard/`:
+
+| Script                                 | What it does                                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `pnpm run build`                       | Builds `dist/tasks-dashboard.html` and CompMD's runtime; the version comes from `Cargo.toml`       |
+| `pnpm test` / `pnpm run test:coverage` | The unit tests (`tests/unit/`, in Node), coverage held at the floor in `vitest.config.ts`           |
+| `pnpm run test:integration`            | The components rendered in jsdom, and CompMD's real processor                                      |
+| `pnpm run test:checks`                 | The repository checks (American English, tokens, security invariants, CI workflow, skills, …)     |
+| `pnpm run check`                       | Release notes, svelte-check, ESLint, Prettier and the repository checks                            |
+| `pnpm run test:scripts`                | Builds atm, then the CLI suite against it (`tests/scripts/`)                                       |
+| `pnpm run test:e2e`                    | Build, then the Playwright suite (`tests/e2e/`), without the screenshots                           |
+| `pnpm run test:e2e:visual`             | The screenshots, in Docker against Linux baselines (`:update` regenerates the changed ones)        |
+| `pnpm run verify`                      | All of the above (needs Docker)                                                                    |
+
+Run from the repository root:
+
+| Command                                          | What it does                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `cargo test`                                     | atm's and the app's Rust tests                                                  |
+| `cargo clippy --all-targets -- -D warnings`      | The lints CI holds to                                                           |
+| `cargo fmt --all`                                | Formatting                                                                      |
+| `cargo deny check`                               | Licenses, advisories and sources of every dependency                            |
+| `cargo make dev`                                 | While developing: clippy, then the unit tests with their coverage               |
+| `cargo make unit`, `integration`, `e2e`          | The unit tests alone; the integration tests; the e2e suite                      |
+| `cargo make coverage-rust`                       | Rust's unit coverage, failing under a crate's floor (`tests/coverage/floors.json`) |
+| `cargo make ci`                                  | Every check CI runs                                                             |
+
+The coverage tasks run shell scripts: on Windows, from Git Bash. CI runs the Rust build and the CLI suite on Linux,
+macOS and Windows, and the dashboard's checks and Playwright on Linux.
 
 **Tests.** e2e specs play atm serve's API with fixtures from `tests/fixtures/` as each project's `tasks.json`, and
-fail on any external request.
-They run against the build, with strict screenshot baselines per platform; CI runs them in the pinned Playwright
-container and generates any missing Linux baselines for you to commit.
+fail on any external request. They run against the build. Screenshots have Linux baselines only, made in the pinned
+Playwright container (on macOS the tests skip); CI generates missing ones for you to commit.
 
 **Releasing.** Bump `version` in `Cargo.toml`, with entries in `CHANGELOG.md` and `WHATS-NEW.md`
-(`pnpm run check` enforces them); [packaging/README.md](packaging/README.md) has the rest.
+(`pnpm run check` enforces them); [packaging/README.md](packaging/README.md) has the rest, the app's bundle included.
 
 ---
 

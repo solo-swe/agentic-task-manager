@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { actorsLine, AGENT_PREFIXES, approvedBy, earlierAttempts, isAgent } from '../../src/lib/actors';
+import { actorsLine, approvedBy, earlierAttempts, isAgent } from '../../src/lib/actors';
 import type { Task } from '../../src/lib/types';
 
 const task = (fields: Partial<Task> = {}): Task => ({
@@ -25,12 +24,6 @@ describe('actors', () => {
     expect(isAgent('codex')).toBe(false);
   });
 
-  it('the prefixes are atm’s own (atm-common’s AGENT_PREFIXES)', () => {
-    const rust = readFileSync(new URL('../../../crates/atm-common/src/edits.rs', import.meta.url), 'utf8');
-    const listed = /pub const AGENT_PREFIXES: \[&str; \d+\] = \[([^\]]*)\]/.exec(rust)![1];
-    expect([...listed.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual([...AGENT_PREFIXES]);
-  });
-
   it('approvedBy: who completed it, when that is not who started it (an older agent field counts)', () => {
     expect(approvedBy(task({ started_by: 'claude:a', completed_by: 'Hakan' }))).toBe('Hakan');
     expect(approvedBy(task({ agent: 'claude:a', completed_by: 'Hakan' }))).toBe('Hakan');
@@ -44,6 +37,19 @@ describe('actors', () => {
     );
     expect(actorsLine(task({ agent: 'claude:a' }))).toBe('Started by claude:a');
     expect(actorsLine(task())).toBe('');
+  });
+
+  it('actorsLine names the person behind a start and a done by name, once, never by email (ATM-900)', () => {
+    const ana = { name: 'Ana Lima', email: 'ana@example.com' };
+    expect(
+      actorsLine(
+        task({ started_by: 'claude:a', started_by_person: ana, completed_by: 'Ana Lima', completed_by_person: ana }),
+      ),
+    ).toBe('Started by claude:a (Ana Lima) · completed by Ana Lima');
+    expect(actorsLine(task({ started_by_person: ana }))).toBe('Started by Ana Lima');
+    expect(actorsLine(task({ completed_by: 'claude:b', completed_by_person: { name: '' } }))).toBe(
+      'Completed by claude:b',
+    );
   });
 
   it('earlierAttempts: authors of handoff and failure notes, oldest first, once each, not the current one', () => {

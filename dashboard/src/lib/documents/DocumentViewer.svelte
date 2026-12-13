@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
-  import type { Validators } from '../api/http';
+  import { inApp, type Validators } from '../api/http';
+  import { printWindow } from '../api/shell';
   import {
     clampGeometry,
     defaultGeometry,
@@ -9,7 +10,6 @@
     isGeometry,
     parseTextFragment,
     pathToCopy,
-    resolvePath,
     VIEWER_NARROW,
     type DocumentError,
     type DocumentRef,
@@ -22,6 +22,7 @@
   import { latest } from '../latest';
   import type { DocumentRefresh, DocumentSource } from './source';
   import DocumentPage from './DocumentPage.svelte';
+  import { printDocument } from './print';
   import Icon from '../ui/Icon.svelte';
   import FindBar from '../ui/FindBar.svelte';
   import { findAll, markMatches, stepped } from '../find';
@@ -163,12 +164,9 @@
   // Open on GitHub (or the project's host), as the source says
   const repoFile = $derived(doc && ref && source ? source.repositoryLink(doc, ref) : null);
 
-  /** A relative image in the document, resolved from its folder, loads as the source says (V5); any other image
-   * shows its alt text */
-  const localImage = (url: string): string | null => {
-    const resolved = doc && source ? resolvePath(url, doc.path) : null;
-    return resolved && source ? source.imageUrl(resolved) : null;
-  };
+  /** A project file's address as the source gives it: the document's relative images load from it, resolved from its
+   * folder (V5, ATM-898) */
+  const imageUrl = (path: string): string | null => source?.imageUrl(path) ?? null;
 
   // A code or text file's lines (V2a): CompMD renders it as one code block, its lines never wrapping, so the gutter
   // numbers them at the block's top and line height, measured after each render and on resize. A Markdown document's
@@ -491,6 +489,13 @@
     foundAt = stepped(foundAt, found.length, step);
     showFound();
   }
+  // Print / Save as PDF (ATM-909): this viewer's document alone, as CompMD drew it, through the system's print dialog
+  // (documents/print.ts; in the app its own command, as WKWebView prints nothing for the page)
+  function print() {
+    const viewer = pageEl?.closest<HTMLElement>('.doc-viewer');
+    if (!viewer) return;
+    void printDocument(viewer, { root: document.documentElement, view: window, ...(inApp ? { printWindow } : {}) });
+  }
   function closeFind() {
     finding = false;
     found = [];
@@ -727,6 +732,15 @@
             onclick={() => setFit('page')}><Icon name="scan" size={13} /></button
           >
         </div>
+        {#if doc}
+          <button
+            class="doc-action"
+            id="doc-print"
+            title="Print the document, or save it as a PDF from the print dialog"
+            aria-label="Print / Save as PDF"
+            onclick={print}><Icon name="printer" size={14} />Print</button
+          >
+        {/if}
         <button class="doc-action" id="doc-copy" title="Copy the path" onclick={copyPath}
           ><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy path'}</button
         >
@@ -761,7 +775,7 @@
       id="doc-body"
       bind:this={bodyEl}
       onscroll={(e) => {
-        scrolled = compactAt(e.currentTarget.scrollTop);
+        scrolled = compactAt(e.currentTarget.scrollTop, scrolled);
         followSection();
       }}
       onclick={clearTextFragment}
@@ -846,7 +860,7 @@
               path={doc.path}
               kind={doc.kind}
               lines={doc.lines}
-              {localImage}
+              {imageUrl}
               {onopen}
               marked={inLink}
               onplaced={placedOn}

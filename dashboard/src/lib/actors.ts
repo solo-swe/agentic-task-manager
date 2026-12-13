@@ -18,13 +18,24 @@ export function approvedBy(task: Task): string | undefined {
   return completed && started && completed !== started ? completed : undefined;
 }
 
+/**
+ * Who acted, with the person behind it (ATM-900) by name when it isn't the same: "claude:a (Ana Lima)", "Ana Lima";
+ * the email is never shown.
+ */
+function withPerson(actor: string | undefined, person: { name: string } | undefined): string | undefined {
+  const name = person?.name || undefined;
+  if (actor && name && name !== actor) return `${actor} (${name})`;
+  return actor || name;
+}
+
 /** "Created by X · started by Y · completed by Z", with what the task records; empty when it records none. */
 export function actorsLine(task: Task): string {
   const parts: string[] = [];
   if (task.created_by) parts.push(`created by ${task.created_by}`);
-  const started = startedBy(task);
+  const started = withPerson(startedBy(task), task.started_by_person);
   if (started) parts.push(`started by ${started}`);
-  if (task.completed_by) parts.push(`completed by ${task.completed_by}`);
+  const completed = withPerson(task.completed_by, task.completed_by_person);
+  if (completed) parts.push(`completed by ${completed}`);
   const line = parts.join(' · ');
   return line.charAt(0).toUpperCase() + line.slice(1);
 }

@@ -34,10 +34,10 @@ describe('prefs', () => {
   });
 
   it('never throws when storage itself throws', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('quota');
     });
     expect(() => setPref('autoRefresh', false)).not.toThrow();
@@ -45,7 +45,7 @@ describe('prefs', () => {
   });
 
   it('never throws when localStorage is inaccessible', () => {
-    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+    vi.spyOn(globalThis, 'localStorage', 'get').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');
     });
     expect(getPref('autoRefreshSeconds', 5)).toBe(5);
@@ -65,7 +65,7 @@ describe('storageAvailable', () => {
 
   it('is false when writing throws', async () => {
     const { storageAvailable } = await import('../../src/lib/prefs');
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('quota');
     });
     expect(storageAvailable()).toBe(false);
@@ -73,7 +73,7 @@ describe('storageAvailable', () => {
 
   it('is false when localStorage is inaccessible', async () => {
     const { storageAvailable } = await import('../../src/lib/prefs');
-    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+    vi.spyOn(globalThis, 'localStorage', 'get').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');
     });
     expect(storageAvailable()).toBe(false);

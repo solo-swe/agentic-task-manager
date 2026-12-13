@@ -1,0 +1,43 @@
+diff --git a/README.md b/README.md
+index 0fc20612..99c8e9ec 100644
+--- a/README.md
++++ b/README.md
+@@ -119,8 +119,7 @@ Check it with `atm version`.
+ atm agents install
+ ```
+ 
+-**3. Try it on [your first project](#your-first-project).** To see the dashboard there, ask your agent for it, or
+-type `/atm-serve --open`. It starts a small local server and opens the dashboard in your browser.
++**3. Try it on [your first project](#your-first-project).** Its last step opens the dashboard in your browser.
+ 
+ ### Quick Start with the desktop app
+ 
+@@ -145,8 +144,8 @@ type `/atm-serve --open`. It starts a small local server and opens the dashboard
+ atm agents install
+ ```
+ 
+-**3. Open Agentic Task Manager** and try it on [your first project](#your-first-project). The app shows the
+-dashboard for all your projects, and each one appears in it as soon as atm runs there.
++**3. Try it on [your first project](#your-first-project).** Its last step opens the app, which shows the dashboard
++for all your projects: each one appears in it as soon as atm runs there.
+ 
+ ### Your first project
+ 
+@@ -171,9 +170,14 @@ dashboard for all your projects, and each one appears in it as soon as atm runs
+    The agent shows you the tasks it drafted, with their priorities and dependencies, and asks you to confirm them. Then
+    it writes them to `.agentic-task-manager/tasks.json`.
+ 
+-4. **Let the agents work.** `/atm-do-task` does one task, and `/atm-loop-tasks` works through all of them. Watch
+-   tasks move on the dashboard as the agent goes. It asks for you when it needs a review or a decision. You can also
+-   just ask in your own words: "plan a sprint", "loop the tasks", "push it".
++4. **Let the agents work.** `/atm-do-task` does one task, and `/atm-loop-tasks` works through all of them. The
++   agent asks for you when it needs a review or a decision. You can also just ask in your own words: "plan a sprint",
++   "loop the tasks", "push it".
++
++5. **Open the dashboard** to watch the tasks move as the agents go, review their work and answer their questions:
++   - **With the `atm` command only:** type `/atm-serve --open` in your agent harness, or run `atm service --open` in
++     a terminal. It starts a small local server and opens the dashboard in your browser.
++   - **With the desktop app:** open Agentic Task Manager. Your project is already listed there.
+ 
+ ---
+ 

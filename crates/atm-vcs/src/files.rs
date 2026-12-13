@@ -3,9 +3,12 @@
 
 use std::path::PathBuf;
 
-use atm_common::{Error, Result};
+use atm_common::document::DocumentSubmodule;
+pub use atm_common::document::ListedSubmodule;
+use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
 
-use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev, ask, run, run_fed};
+use crate::git::GitAnswer;
+use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev};
 
 impl GitVcs {
     // The working copy's files, for the document viewer (docs/compmd-viewer-design.md §4). atm-docs checks the path
@@ -23,17 +26,10 @@ impl GitVcs {
         current.is_file().then_some(current)
     }
 
-    /// `(size, nanosecond mtime)` of a file of the working copy, or none when it isn't one atm reads.
+    /// The stamp of a file of the working copy, or none when it isn't one atm reads.
     #[must_use]
-    pub fn file_stamp(&self, relative: &str) -> Option<(u64, u128)> {
-        let meta = std::fs::metadata(self.file(relative)?).ok()?;
-        let mtime = meta
-            .modified()
-            .ok()?
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?
-            .as_nanos();
-        Some((meta.len(), mtime))
+    pub fn file_stamp(&self, relative: &str) -> Option<FileStamp> {
+        FileStamp::of(&self.file(relative)?)
     }
 
     /// The bytes of a file of the working copy.
@@ -60,20 +56,17 @@ impl GitVcs {
     /// A regular file as `commit` (a SHA, as [`GitVcs::resolve`] gives it) has it: its size and its blob; none when the
     /// commit has no regular file there (no entry, a symlink, a submodule, a folder).
     #[must_use]
-    pub fn blob_in(&self, commit: &Rev, relative: &str) -> Option<(u64, String)> {
-        let output = run(
-            &[
-                "ls-tree",
-                "-z",
-                "--long",
-                END_OF_OPTIONS,
-                commit.as_str(),
-                "--",
-                relative,
-            ],
-            &self.root,
-        )?;
-        if !output.status.success() {
+    pub fn blob_in(&self, commit: &Rev, relative: &str) -> Option<(u64, ObjectId)> {
+        let output = self.run(&[
+            "ls-tree",
+            "-z",
+            "--long",
+            END_OF_OPTIONS,
+            commit.as_str(),
+            "--",
+            relative,
+        ])?;
+        if !output.success() {
             return None;
         }
         let listing = String::from_utf8_lossy(&output.stdout);
@@ -86,35 +79,32 @@ impl GitVcs {
             return None;
         };
         matches!(*mode, "100644" | "100755").then_some(())?;
-        Some((size.parse().ok()?, (*blob).to_string()))
+        Some((size.parse().ok()?, ObjectId::parse(blob).ok()?))
     }
 
     /// The commit a submodule is at in `object` (a commit or a tree): its entry at `relative` is a link (mode
     /// 160000); none for anything else there, or nothing (ATM-599: a submodule only moved has no other trace in a
     /// diff).
     #[must_use]
-    pub fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<String> {
+    pub fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<ObjectId> {
         // Named as the project has it; read as this repository has it (a submodule's round, ATM-583)
         let relative = self.inside_path(relative)?;
-        let output = run(
-            &[
-                "ls-tree",
-                "-z",
-                END_OF_OPTIONS,
-                object.as_str(),
-                "--",
-                relative,
-            ],
-            &self.root,
-        )?;
-        if !output.status.success() {
+        let output = self.run(&[
+            "ls-tree",
+            "-z",
+            END_OF_OPTIONS,
+            object.as_str(),
+            "--",
+            relative,
+        ])?;
+        if !output.success() {
             return None;
         }
         let listing = String::from_utf8_lossy(&output.stdout);
         let (meta, path) = listing.split('\0').next()?.split_once('\t')?;
         let parts: Vec<&str> = meta.split_whitespace().collect();
         match parts.as_slice() {
-            ["160000", "commit", sha] if path == relative => Some((*sha).to_string()),
+            ["160000", "commit", sha] if path == relative => ObjectId::parse(sha).ok(),
             _ => None,
         }
     }
@@ -124,12 +114,10 @@ impl GitVcs {
     /// # Errors
     /// git isn't available, or there is no such blob.
     pub fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>> {
-        let output = run(
-            &["cat-file", "blob", END_OF_OPTIONS, blob.as_str()],
-            &self.root,
-        )
-        .ok_or_else(|| Error::failed("git isn't available"))?;
-        if !output.status.success() {
+        let output = self
+            .run(&["cat-file", "blob", END_OF_OPTIONS, blob.as_str()])
+            .ok_or_else(|| Error::failed("git isn't available"))?;
+        if !output.success() {
             return Err(Error::NotFound(format!("{blob}: no such blob")));
         }
         Ok(output.stdout)
@@ -145,7 +133,8 @@ impl GitVcs {
             if std::fs::symlink_metadata(self.root.join(&folder).join(".git")).is_err() {
                 continue;
             }
-            let listed = ask(&[LITERAL, "ls-files", "--stage", "--", &folder], &self.root)
+            let listed = self
+                .ask(&[LITERAL, "ls-files", "--stage", "--", &folder])
                 .unwrap_or_default();
             for line in listed.lines() {
                 let (meta, path) = line.split_once('\t').unwrap_or((line, ""));
@@ -161,7 +150,7 @@ impl GitVcs {
     #[must_use]
     pub fn in_submodule(&self, relative: &str) -> Option<(GitVcs, String)> {
         self.submodule(relative)
-            .map(|(folder, inside)| (GitVcs::new(&self.root.join(folder)), inside))
+            .map(|(folder, inside)| (self.beside(&self.root.join(folder)), inside))
     }
 
     /// git's ignore rules, as `git status` applies them: a file git tracks is never ignored. It fails closed: only
@@ -175,8 +164,8 @@ impl GitVcs {
         if let Some((sub, inside)) = self.in_submodule(relative) {
             return sub.ignored(&inside);
         }
-        run(&["check-ignore", "-q", "--", relative], &self.root)
-            .is_none_or(|o| o.status.code() != Some(1))
+        self.run(&["check-ignore", "-q", "--", relative])
+            .is_none_or(|o| o.code != Some(1))
     }
 
     /// The working copy's state as a live review shows it (ATM-607), cheap to make: the commit checked out, and each
@@ -185,12 +174,12 @@ impl GitVcs {
     /// a repository, or when git can't say.
     #[must_use]
     pub fn working_state(&self) -> Option<String> {
-        let head = ask(&["rev-parse", "--verify", "-q", "HEAD"], &self.root).unwrap_or_default();
-        let status = run(
-            &["status", "--porcelain", "-z", "--untracked-files=all"],
-            &self.root,
-        )
-        .filter(|o| o.status.success())?;
+        let head = self
+            .ask(&["rev-parse", "--verify", "-q", "HEAD"])
+            .unwrap_or_default();
+        let status = self
+            .run(&["status", "--porcelain", "-z", "--untracked-files=all"])
+            .filter(GitAnswer::success)?;
         let status = String::from_utf8_lossy(&status.stdout).into_owned();
         let task_folder = format!("{}/", atm_common::TASK_DIR);
         let mut state = vec![head];
@@ -243,12 +232,11 @@ impl GitVcs {
             .iter()
             .flat_map(|p| p.bytes().chain(std::iter::once(0)))
             .collect();
-        let Some(output) = run_fed(&["check-ignore", "--stdin", "-z"], &self.root, Some(&input))
-        else {
+        let Some(output) = self.run_fed(&["check-ignore", "--stdin", "-z"], Some(&input)) else {
             return true;
         };
         // Exit 0: some are ignored, listed; 1, none is; anything else, git couldn't say (both of those count)
-        if output.status.code() != Some(0) {
+        if output.code != Some(0) {
             return true;
         }
         let ignored: std::collections::HashSet<&[u8]> = output
@@ -271,24 +259,28 @@ impl GitVcs {
         Some(self.known(relative))
     }
 
-    /// For a file in a submodule (the innermost): `{path: its folder from the root, commit: its HEAD, repository: its
-    /// origin's web address or null}`; none for any other file.
+    /// For a file in a submodule, the innermost one it is in, by its folder from this root; none for any other file.
     #[must_use]
-    pub fn submodule_of(&self, relative: &str) -> Option<serde_json::Value> {
+    pub fn submodule_of(&self, relative: &str) -> Option<DocumentSubmodule> {
         if !self.in_repository() {
             return None;
         }
         let (folder, inside) = self.submodule(relative)?;
-        let sub = GitVcs::new(&self.root.join(&folder));
-        if let Some(mut nested) = sub.submodule_of(&inside) {
-            let path = format!("{folder}/{}", nested["path"].as_str().unwrap_or_default());
-            nested["path"] = serde_json::json!(path);
-            return Some(nested);
+        let sub = self.beside(&self.root.join(&folder));
+        if let Some(nested) = sub.submodule_of(&inside) {
+            return Some(DocumentSubmodule {
+                path: ProjectPath::parse(&format!("{folder}/{}", nested.path)).ok()?,
+                ..nested
+            });
         }
         let repository = sub
             .remote_url()
             .and_then(|r| atm_common::repository::repository_url(&r));
-        Some(serde_json::json!({"path": folder, "commit": sub.head(), "repository": repository}))
+        Some(DocumentSubmodule {
+            path: ProjectPath::parse(&folder).ok()?,
+            commit: sub.head(),
+            repository,
+        })
     }
 
     /// The working copy's files, as git has them (ATM-764, docs/documents-design.md §2): those it tracks (`ls-files`)
@@ -302,13 +294,12 @@ impl GitVcs {
             return None;
         }
         // NUL-separated, so no name is quoted or split; literal pathspecs, though none is given (I7)
-        let tracked = run(&[LITERAL, "ls-files", "-z", "--stage"], &self.root)
-            .filter(|o| o.status.success())?;
-        let untracked = run(
-            &[LITERAL, "ls-files", "-z", "--others", "--exclude-standard"],
-            &self.root,
-        )
-        .filter(|o| o.status.success())?;
+        let tracked = self
+            .run(&[LITERAL, "ls-files", "-z", "--stage"])
+            .filter(GitAnswer::success)?;
+        let untracked = self
+            .run(&[LITERAL, "ls-files", "-z", "--others", "--exclude-standard"])
+            .filter(GitAnswer::success)?;
         let mut listing = Listing::default();
         for entry in String::from_utf8_lossy(&tracked.stdout).split('\0') {
             // `<mode> <object> <stage>\t<path>`; a conflicted file is listed once per stage
@@ -318,24 +309,32 @@ impl GitVcs {
             if meta.starts_with("160000 ") {
                 let checked_out =
                     std::fs::symlink_metadata(self.root.join(path).join(".git")).is_ok();
-                listing.submodules.push(ListedSubmodule {
-                    path: path.to_string(),
-                    checked_out,
-                });
-            } else if listing.files.last().is_none_or(|f| f.path != path) {
+                // A folder git records is a path in the repository; one that couldn't be has no files to list
+                if let Ok(path) = ProjectPath::parse(path) {
+                    listing
+                        .submodules
+                        .push(ListedSubmodule { path, checked_out });
+                }
+            } else if listing.files.last().is_none_or(|f| f.path != path)
+                && let Ok(path) = ProjectPath::parse(path)
+            {
                 listing.files.push(ListedFile {
-                    path: path.to_string(),
+                    path,
                     tracked: true,
                 });
             }
         }
         for path in String::from_utf8_lossy(&untracked.stdout).split('\0') {
             // A folder (`dir/`) is a repository of its own that this one doesn't record: not its files
-            if path.is_empty() || path.ends_with('/') {
+            if path.ends_with('/') {
                 continue;
             }
+            // An empty entry (the list's end) names no file
+            let Ok(path) = ProjectPath::parse(path) else {
+                continue;
+            };
             listing.files.push(ListedFile {
-                path: path.to_string(),
+                path,
                 tracked: false,
             });
         }
@@ -353,14 +352,9 @@ pub struct Listing {
 /// A file git tracks, or has untracked and doesn't ignore: its path from the repository's root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedFile {
-    pub path: String,
+    pub path: ProjectPath,
     pub tracked: bool,
 }
 
-/// A submodule the repository records: its folder, and whether it is checked out (`git submodule status` says `-`
-/// for one that isn't).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListedSubmodule {
-    pub path: String,
-    pub checked_out: bool,
-}
+#[cfg(test)]
+mod tests;

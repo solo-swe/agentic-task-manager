@@ -26,6 +26,24 @@ const FRAMES_AND_FILES: [(&str, &str); 4] = [
     ("http", "atm.localhost"),
 ];
 
+/// The app's page as this platform serves it, for the tests' calls (ATM-997): Tauri counts a call as the page's own
+/// (local, under the window's capability) only from its platform's form, so a test calling from `tauri://localhost`
+/// on Windows is a remote page there, refused before the app's guard sees it.
+#[cfg(test)]
+pub(crate) const PLATFORM_PAGE: &str = if cfg!(any(windows, target_os = "android")) {
+    "http://tauri.localhost"
+} else {
+    "tauri://localhost"
+};
+
+/// The `CompMD` frames' origin as this platform serves them, for the tests' calls ([`PLATFORM_PAGE`]'s reason).
+#[cfg(test)]
+pub(crate) const PLATFORM_FRAMES: &str = if cfg!(any(windows, target_os = "android")) {
+    "http://compmd.localhost"
+} else {
+    "compmd://localhost"
+};
+
 /// A development build's page, from the dev server on this machine.
 fn dev_page(url: &Url) -> bool {
     cfg!(debug_assertions)
@@ -72,17 +90,20 @@ pub fn guarded<R: Runtime>(
     }
 }
 
+/// Whether a webview goes to `url` ([`may_load`]); one refused is said on stderr.
+fn navigates(url: &Url) -> bool {
+    let allowed = may_load(url);
+    if !allowed {
+        eprintln!("atm-app: a webview's navigation to {url} was refused");
+    }
+    allowed
+}
+
 /// The guard on every webview's navigation, as a plugin, so the windows made from the configuration have it too.
 #[must_use]
 pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("atm-navigation")
-        .on_navigation(|_webview, url| {
-            let allowed = may_load(url);
-            if !allowed {
-                eprintln!("atm-app: a webview's navigation to {url} was refused");
-            }
-            allowed
-        })
+        .on_navigation(|_webview, url| navigates(url))
         .build()
 }
 
@@ -148,6 +169,58 @@ mod tests {
         ] {
             assert!(!may_invoke(Some(refused)), "{refused}");
         }
+    }
+
+    #[tauri::command]
+    fn ping() -> &'static str {
+        "pong"
+    }
+
+    /// The guarded handler answers a call from the app's page (or one without an origin) and refuses one from any
+    /// other origin, saying so, without calling the command
+    #[test]
+    fn only_the_apps_page_reaches_a_command() {
+        let app = tauri::test::mock_builder()
+            .invoke_handler(guarded(tauri::generate_handler![ping]))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("the mock app");
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+            .build()
+            .expect("a window");
+        let call = |origin: Option<&str>| {
+            let mut headers = tauri::http::HeaderMap::new();
+            if let Some(origin) = origin {
+                headers.insert("origin", origin.parse().expect("a header"));
+            }
+            tauri::test::get_ipc_response(
+                &window,
+                tauri::webview::InvokeRequest {
+                    cmd: "ping".into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: url(PLATFORM_PAGE),
+                    body: tauri::ipc::InvokeBody::default(),
+                    headers,
+                    invoke_key: tauri::test::INVOKE_KEY.to_string(),
+                },
+            )
+            .map(|body| body.deserialize::<String>().expect("text"))
+        };
+        assert_eq!(call(None), Ok("pong".to_string()));
+        assert_eq!(call(Some(PLATFORM_PAGE)), Ok("pong".to_string()));
+        assert_eq!(
+            call(Some("https://example.com")),
+            Err(serde_json::json!(
+                "only the app's page calls the app's commands"
+            ))
+        );
+    }
+
+    /// The guard lets a webview go where it may load, and refuses anywhere else
+    #[test]
+    fn the_guard_lets_a_webview_go_only_where_it_may_load() {
+        assert!(navigates(&url("tauri://localhost/tasks-dashboard.html")));
+        assert!(!navigates(&url("https://example.com/")));
     }
 
     /// A development build's page comes from the dev server; a release build's never does

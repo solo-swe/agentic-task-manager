@@ -62,6 +62,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n",
         ".agentic-task-manager/tasks.json": {
           "tasks": [
             { "id": "T-1", "status": "todo", "labels": ["interactive"] },
@@ -91,6 +92,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n",
         ".agentic-task-manager/tasks.json": {
           "meta": { "migrations": ["interactive-label"] },
           "tasks": [{ "id": "T-1", "status": "done", "labels": ["interactive", "ux"] }]
@@ -113,6 +115,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n",
         ".agentic-task-manager/tasks.json": {
           "meta": { "migrations": ["interactive-label", "interactive-label-moved"] },
           "tasks": [{ "id": "T-1", "status": "todo", "labels": ["interactive"] }]

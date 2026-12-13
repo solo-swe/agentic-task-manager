@@ -1,0 +1,27 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "range",
+    "base": "46b4faec7bdab59b7743cd423fdb85654d562cc9",
+    "head": "ab72cd195290c94c89cdf7c1830510a266cfc730"
+  },
+  "files": [
+    {
+      "path": "crates/atm-common/src/task/mentions.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-common/src/task/mentions/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/agent/tasks.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-11T09:14:43Z"
+}

@@ -49,6 +49,20 @@ Written in American English, its UI text, names and comments alike: `color`, `be
   date and stops when its component is destroyed. Components never re-fetch whole lists.
 - Shared UI state lives in `.svelte.ts` modules with `$state`, not in global stores.
 
+## Naming and types
+
+The rules in [AGENTS.md](../../AGENTS.md) (Naming and types), as they apply in TypeScript and Svelte:
+
+- **Interfaces, type aliases, classes and enums are concrete nouns:** what the data is, never what happened to it.
+  `DocumentView`, not `Rendered`; `PackResolution`, not `Resolved`; `SearchMatch`, not `Found`. Components are nouns too (`TaskCard`, not `Loaded`).
+- **No wrapper types for a flag:** never `type Done = { done: boolean }` or a class around one boolean. Use the
+  boolean itself, `T | null`, or a union of named outcomes (`type TaskOutcome = 'completed' | 'skipped'`, or a
+  discriminated union when outcomes carry data).
+- **Past participles only for typestate brands:** a phantom brand used only as a type parameter
+  (`Connection<Authenticated>`), never a value's type on its own.
+- **No tautological JSDoc** (`/** Represents a loaded task. */` on `LoadedTask`): a comment says the invariant, the
+  lifecycle or the non-obvious behavior, or there is none.
+
 ## Navigation
 
 - **Views are SvelteKit routes,** so back, forward and deep links work: the all-projects overview, a project and its
@@ -82,8 +96,8 @@ Written in American English, its UI text, names and comments alike: `color`, `be
 ## Tests
 
 - **Every case, not a coverage number** (AGENTS.md, Testing conventions): each component and module tested for its
-  happy paths, failure modes (an API error, a 304, no data), input classes and states; the 90% threshold is the
-  guardrail, not the goal.
+  happy paths, failure modes (an API error, a 304, no data), input classes and states; the coverage floor
+  (`vitest.config.ts`, the unit tests over all the code) is the guardrail, not the goal.
 - **Vitest** for live-data helpers, state modules and components (with Testing Library for Svelte).
 - **Playwright** for end-to-end flows, against the API played by the `tasksServer` fixture (AGENTS.md, Testing
   conventions), and with mocked Tauri IPC for the app ([Tauri guide](tauri.md)).

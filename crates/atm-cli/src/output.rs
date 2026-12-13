@@ -3,15 +3,17 @@
 //! color on a terminal unless `NO_COLOR` is set or `TERM` is `dumb` (anstream's rules, as clap's help has them).
 //! Agents run atm with standard output piped, so they get plain text, uncut, which the CLI suite checks.
 
-use std::io::IsTerminal;
 use std::sync::OnceLock;
 
 use anstyle::{AnsiColor, Effects, Style};
 use atm_common::vocabulary::{Kind, Vocabulary};
 
+mod process;
+pub use process::init;
+
 /// `--color`: when atm styles its output.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
-pub enum ColorWhen {
+pub enum ColorMode {
     // No doc comments: clap would show them, and the help in its long form (the flag's own help names the values)
     #[default]
     Auto,
@@ -27,22 +29,15 @@ struct Settings {
 
 static SETTINGS: OnceLock<Settings> = OnceLock::new();
 
-/// Decide, once per process, whether to style and how wide the terminal is. `--json` is never styled.
-pub fn init(when: ColorWhen, json: bool) {
-    let choice = match when {
-        ColorWhen::Auto => anstream::ColorChoice::Auto,
-        ColorWhen::Always => anstream::ColorChoice::Always,
-        ColorWhen::Never => anstream::ColorChoice::Never,
-    };
-    choice.write_global();
-    let stdout = std::io::stdout();
-    let color = !json && anstream::AutoStream::choice(&stdout) != anstream::ColorChoice::Never;
-    let width = if stdout.is_terminal() {
-        terminal_size::terminal_size().map(|(w, _)| usize::from(w.0))
-    } else {
-        None
-    };
-    let _ = SETTINGS.set(Settings { color, width });
+impl ColorMode {
+    /// What anstream makes of it.
+    pub(crate) fn choice(self) -> anstream::ColorChoice {
+        match self {
+            Self::Auto => anstream::ColorChoice::Auto,
+            Self::Always => anstream::ColorChoice::Always,
+            Self::Never => anstream::ColorChoice::Never,
+        }
+    }
 }
 
 fn settings() -> Settings {
@@ -58,29 +53,42 @@ pub fn width() -> Option<usize> {
     settings().width
 }
 
-/// Print a line, styles and all (anstream turns them into the Windows console's own where it needs to).
+/// Print a line, styles and all (anstream turns them into the Windows console's own where it needs to), cleaned
+/// ([`clean`]); a line naming tasks is labeled before (`WorkingFolder::say`).
 pub fn emit(line: &str) {
-    anstream::println!("{}", for_people(line));
+    #[cfg(not(test))]
+    anstream::println!("{}", clean(line));
+    #[cfg(test)]
+    out(&(clean(line) + "\n"));
 }
 
-static PROJECT_DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
-
-/// The folder atm runs in, once per process: the project whose task keys [`for_people`] shows.
-pub fn set_project_dir(dir: &std::path::Path) {
-    let _ = PROJECT_DIR.set(dir.to_path_buf());
+/// Text on standard output, as the crate's print macros and JSON results write it. In a unit test it is kept for the
+/// test to read ([`printed`]), so a command's tests check what it prints.
+pub fn out(text: &str) {
+    #[cfg(not(test))]
+    ::std::print!("{text}");
+    #[cfg(test)]
+    PRINTED.with_borrow_mut(|p| p.0.push_str(text));
 }
 
-/// A line as people read it, as everything atm prints for them is (the crate's print macros): a task named by its
-/// UUID shown by its key (ATM-557: `crate::commands::labeled`, which opens the project only for a line holding a
-/// UUID), and no control character of task text ([`clean`]). A table's cells get their keys before it is laid out,
-/// as the width would change here.
-#[must_use]
-pub fn for_people(text: &str) -> String {
-    let labeled = match PROJECT_DIR.get() {
-        Some(dir) => crate::commands::labeled(dir, text),
-        None => text.to_string(),
-    };
-    clean(&labeled).into_owned()
+/// Text on standard error, as the crate's `eprint` macros write it; kept in a unit test, as [`out`]'s is.
+pub fn err(text: &str) {
+    #[cfg(not(test))]
+    ::std::eprint!("{text}");
+    #[cfg(test)]
+    PRINTED.with_borrow_mut(|p| p.1.push_str(text));
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What this test's thread wrote to standard output and to standard error, not yet taken
+    static PRINTED: std::cell::RefCell<(String, String)> = const { std::cell::RefCell::new((String::new(), String::new())) };
+}
+
+/// What the test printed on standard output and on standard error since it last asked, taken.
+#[cfg(test)]
+pub fn printed() -> (String, String) {
+    PRINTED.with_borrow_mut(std::mem::take)
 }
 
 /// The SGR parameters atm's own styles use (bold, dim, italic, underline and their ends, the 16 colors and the
@@ -99,18 +107,22 @@ fn own_sgr(params: &str) -> bool {
 /// window's title or a link, clear the screen, move the cursor or hide text, and a carriage return could print over a
 /// line. Every control character goes but the line ends and tabs, the rest of its sequence staying as plain text for
 /// the reader to see; with styling on, an SGR sequence of atm's own styles stays (the same in task text: it can only
-/// color). The invisible format characters go too (ATM-679, [`atm_common::py::invisible_format`]): a bidirectional
+/// color). The invisible format characters go too (ATM-679, [`atm_common::quote::invisible_format`]): a bidirectional
 /// override makes a line read in another order than it runs. `--json` is untouched: JSON escapes control characters
 /// itself.
 #[must_use]
 pub fn clean(text: &str) -> std::borrow::Cow<'_, str> {
+    clean_styled(text, settings().color)
+}
+
+/// [`clean`], keeping atm's own styles when `styles` is on.
+fn clean_styled(text: &str, styles: bool) -> std::borrow::Cow<'_, str> {
     let keep = |c: char| {
-        (c == '\n' || c == '\t' || !c.is_control()) && !atm_common::py::invisible_format(c)
+        (c == '\n' || c == '\t' || !c.is_control()) && !atm_common::quote::invisible_format(c)
     };
     if text.chars().all(keep) {
         return text.into();
     }
-    let styles = settings().color;
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
@@ -137,7 +149,12 @@ pub fn clean(text: &str) -> std::borrow::Cow<'_, str> {
 /// A style, applied when styling is on.
 #[must_use]
 pub fn paint(style: Style, text: &str) -> String {
-    if settings().color && !text.is_empty() && style != Style::new() {
+    painted(style, text, settings().color)
+}
+
+/// [`paint`], when `styles` is on: `text` in `style` (none for an empty text or a plain style).
+fn painted(style: Style, text: &str, styles: bool) -> String {
+    if styles && !text.is_empty() && style != Style::new() {
         format!("{style}{text}{style:#}")
     } else {
         text.to_string()
@@ -202,9 +219,9 @@ pub struct Palette {
 impl Palette {
     /// The palette of a project's task file (none when it can't be read: everything plain).
     #[must_use]
-    pub fn of_document(document: &serde_json::Value) -> Self {
+    pub fn of_record(record: &atm_common::ProjectRecord) -> Self {
         Palette {
-            vocab: Vocabulary::of_document(document).ok(),
+            vocab: Vocabulary::of_record(record).ok(),
         }
     }
 
@@ -444,119 +461,4 @@ pub fn section(title: &str, lines: Vec<String>, count: Option<usize>) -> Vec<Str
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn table() -> Table {
-        let mut t = Table::new().cut(1);
-        t.row(vec!["T-1".into(), "A short name".into(), "ux".into()]);
-        t.row(vec![
-            "T-10".into(),
-            "A much longer name that goes on and on".into(),
-            "".into(),
-        ]);
-        t
-    }
-
-    /// ATM-679 (audit C9): what reaches a terminal has no control character but the line ends and tabs, and no
-    /// invisible format character (a right-to-left override makes a line read backwards); plain text is borrowed
-    #[test]
-    fn clean_drops_control_and_invisible_format_characters() {
-        let cases = [
-            (
-                "Plain text, ünïcode and emoji 🙂",
-                "Plain text, ünïcode and emoji 🙂",
-            ),
-            ("two\nlines\tand a tab", "two\nlines\tand a tab"),
-            ("a\rb\u{7}c", "abc"),
-            ("evil\u{202e}txt.exe", "eviltxt.exe"),
-            ("\u{2066}isolated\u{2069}", "isolated"),
-            ("zero\u{200b}width\u{200d}joiner\u{feff}", "zerowidthjoiner"),
-            ("soft\u{ad}hyphen\u{2060}", "softhyphen"),
-            (
-                "marks \u{200e}\u{200f} and \u{202a}\u{202b}\u{202c}\u{202d}",
-                "marks  and ",
-            ),
-        ];
-        for (text, printed) in cases {
-            assert_eq!(clean(text), printed, "{text:?}");
-        }
-        assert!(matches!(clean("as it is"), std::borrow::Cow::Borrowed(_)));
-    }
-
-    #[test]
-    fn columns_are_padded_to_the_widest_and_the_last_is_not() {
-        assert_eq!(
-            table().lines_at(None),
-            [
-                "T-1   A short name                            ux",
-                "T-10  A much longer name that goes on and on",
-            ]
-        );
-    }
-
-    #[test]
-    fn on_a_terminal_the_cut_column_shrinks_to_fit_with_an_ellipsis() {
-        let lines = table().lines_at(Some(30));
-        assert_eq!(lines[0], "T-1   A short name          ux");
-        assert_eq!(lines[1], "T-10  A much longer name …");
-        assert!(lines.iter().all(|l| l.chars().count() <= 30));
-    }
-
-    #[test]
-    fn a_cut_column_keeps_a_minimum_and_counts_characters_not_bytes() {
-        assert_eq!(cut_to("“quoted” text…", 5), "“quo…");
-        assert_eq!(chars(&cut_to("abcdefghijklmnopqrstuvwxyz", 16)), 16);
-        let lines = table().lines_at(Some(5));
-        assert!(lines[1].contains('…'));
-    }
-
-    #[test]
-    fn empty_columns_take_no_room_and_indent_applies() {
-        let mut t = Table::new().indent(2);
-        t.row(vec!["a".into(), "".into(), "b".into()]);
-        assert_eq!(t.lines_at(None), ["  a  b"]);
-    }
-
-    #[test]
-    fn wrap_breaks_at_spaces_and_keeps_the_indent() {
-        assert_eq!(
-            wrap("    one two three four", Some(14)),
-            ["    one two", "    three four"]
-        );
-        assert_eq!(wrap("one two", None), ["one two"]);
-        assert_eq!(
-            wrap("averyveryverylongword x", Some(5)),
-            ["averyveryverylongword", "x"]
-        );
-    }
-
-    #[test]
-    fn an_empty_section_is_left_out() {
-        assert_eq!(
-            section("Blocked", Vec::new(), Some(0)),
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            section("Blocked", vec!["  T-1".into()], Some(1)),
-            ["", "Blocked (1)", "  T-1"]
-        );
-    }
-
-    #[test]
-    fn priorities_are_styled_by_their_place() {
-        assert_ne!(priority_style(Some(0), 4), Style::new());
-        assert_ne!(priority_style(Some(1), 4), Style::new());
-        assert_eq!(priority_style(Some(2), 4), Style::new());
-        assert_eq!(priority_style(Some(3), 4), DIM);
-        assert_eq!(priority_style(None, 4), Style::new());
-        assert_eq!(priority_style(Some(0), 1), Style::new());
-    }
-
-    #[test]
-    fn nothing_is_styled_unless_styling_is_on() {
-        // The tests never call init: styling stays off, as in a pipe
-        assert_eq!(paint(HEADING, "x"), "x");
-        assert_eq!(error_prefix(), "error:");
-    }
-}
+mod tests;

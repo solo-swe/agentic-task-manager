@@ -1,0 +1,1390 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index d2b8cd78..7a85ad9a 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -10,10 +10,10 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+ 
+ ### Added
+ 
+-- **Customization** (ATM-903, docs/ui-simplification-design.md §5): Settings' _Customize…_ (the ⋯ menu, in the app and
+-  the browser) opens a dialog that chooses which tabs projects and All Projects show, and in which order: the Project
+-  view, which every project shows, and the All Projects view with Overview's timeline strip. Checked or not, dragged by ⠿ or moved with ⌥↑ and ⌥↓; one tab always stays. _Show everything_ and _Back
+-  to the defaults_ ask first. A new user's defaults: Kanban only, Overview only, no strip.
++- **Customization** (ATM-903, docs/ui-simplification-design.md §5; Settings ▸ Header and tabs since ATM-964):
++  chooses which tabs projects and All Projects show, and in which order: the Project view, which every project
++  shows, and the All Projects view (Overview's timeline strip is Features' now). Checked or not, dragged by ⠿ or
++  moved with ⌥↑ and ⌥↓; one tab always stays. A new user's defaults: Kanban only, Overview only, no strip.
+ - **A link to a tab not shown** visits it: at the row's end, dashed, with _Add to my tabs_, until it is left (§2.3). A
+   project without a tab in its address opens on its view's first.
+ - **Kept by atm** (§6): `GET` and `PUT /api/v1/customization` (an `ETag` of its revision, `If-Match` on a change, a
+@@ -32,7 +32,7 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+   `{"before": <project> | null}` (last), as JSON from atm's own page with its token, and the app's
+   `move_workspace_project` command, from atm-lib's `Workspaces::move_listed_project`; a project before itself is a
+   400, one the workspace doesn't list a 404. It answers the workspace's order.
+-- **The chips task cards show** (ATM-905, §5.2): Customization's _Task cards_ chooses which of a task's priority, kind,
++- **The chips task cards show** (ATM-905, §5.2): _Task cards_ (Settings ▸ Look) chooses which of a task's priority, kind,
+   labels and components cards show, in which order (dragged by ⠿, or ⌥↑ and ⌥↓), and each _as text_ (its badge) or
+   _as color_ (a swatch, named in its tooltip and for screen readers; a label's or component's color is its ID's, the
+   same on every board). Kanban's cards, the Task List's, the Omniboard's and All Projects' Task List's alike; the chips
+@@ -40,8 +40,8 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+   is a choice too. A new user's cards show their priority only; _Show everything_ shows every chip as text, as cards
+   were. Kept with the rest as `card_chips` (`{chip, shown, look}`), read leniently: a chip this atm doesn't know is
+   left out, one missing added hidden.
+-- **The Progress and Activity pills, hidden, basic or advanced** (ATM-906, §5.3): Customization's _Progress and
+-  activity pills_ chooses how the two at the right of the header show: _Hidden_, not at all; _Basic_, the ring and its
++- **The Progress and Activity pills, hidden, basic or advanced** (ATM-906, §5.3): Settings ▸ Header and tabs' _Header_
++  chooses how the two at the right of the header show: _Hidden_, not at all; _Basic_, the ring and its
+   share, and the sparkline, as plain information, not buttons, each named for screen readers and its tooltip saying
+   what it is (without _click for details_), opening nothing; _Advanced_, the buttons that open their details, as
+   before. A new user's are basic; _Show everything_ makes them advanced. Kept with the rest as `pills`, read
+@@ -56,6 +56,34 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+ 
+ ### Changed
+ 
++- **Settings is a page** (ATM-964, docs/settings-page-design.md): every setting in one page, its sections down the
++  left, a search over their rows at the top, at `/settings/<section>` (`look`, `documents`, `tabs`, `features`,
++  `general`, `about`; atm-api's `pages.rs` serves them, any other section a 404), in the app a tab of its own (the menu
++  bar's _Settings…_ or ⌘, shows the one open). _Look_: the mode, the board (Cards, Sticky notes, Hand-drawn), the
++  color theme (the drawn boards' palettes as Blackboard and Notebook, and _Custom_, one's own colors per mode with
++  _Reset_), and the task cards' chips beside a sample card. _Documents_: the style, the text size as a slider, a
++  preview. _Header and tabs_: the views' tabs with _Show all_ and _Reset_, and the pills as three cards. _General_:
++  auto-refresh on the web, and the app's notifications. _About_: atm's facts, the About dialog's. The ⋯ menu, the
++  same in the app (its sheet is gone), keeps the mode, then _Settings…_, _Workspaces…_, _What's new_ and _Help_, and
++  on the web when the tasks were last loaded. Gone: the settings sheet, the Customize… dialog, the About and Help
++  dialogs (an address's `?about` or `?help` is no longer read), and the title bar's version chip (the ⋯ menu's
++  _What's new_ says _new_ while the notes are unread).
++- **Features** (ATM-964, §3.4): Settings ▸ Features turns parts of atm on or off for the dashboard (never what atm
++  does): Components, Live reviews, Inbox, Timeline (with the timeline strip on Overview), Analysis with Progress and
++  Activity, and Workspaces; Sprints, Releases and Forecasts are listed, _soon_, and Review metrics, Agent reviews and
++  Remote projects as coming. A feature off takes out its tabs (grayed in Header and tabs, _Off in Features_), its
++  pill, its sidebar count and its menu items: Workspaces off, the ⋯ menu's _Workspaces…_, and in the app the menu
++  bar's Workspaces menu and the sidebar's workspace switcher. Kept with the customization as `features` (`{feature,
++  on}`, each one of atm-common's `FEATURES`, none twice; one unknown refused, one no longer there read without). A new
++  user's are all off; a user of an earlier version has them all on, and Header and tabs' _Show all_ and _Reset_ and
++  _Try minimal_ never turn one on or off.
++- **Help is a page** (ATM-964, §4): `/help`, Help's headings as topics down the left, `?topic=<slug>` the one shown;
++  in the app a tab of its own, like Settings and the Workspaces screen, each opened or shown from wherever it is
++  asked for (the Workspaces screen replaced the tab it was asked from). The menu bar's _Configure Workspaces…_ is
++  _Workspaces…_.
++- **All Projects' board is the Omniboard again** (ATM-964): its tab, and back buttons name a page as its tab does
++  (_Code Reviews_ for the reviews list, from a project or All Projects, where they said _Reviews_ or _All reviews_).
++  The projects' logos' monograms are larger and bolder, everywhere they show.
+ - **One layout in the app** (ATM-961, docs/ui-simplification-design.md): the sidebar's, with its Projects rows; the
+   project-focused layout, its strip of tabs in the title bar and Settings' _Layout_ choice are gone (`layout` in the
+   page's preferences is no longer read; the page's `data-layout` is `tab` in the app, `project` in the browser).
+diff --git a/WHATS-NEW.md b/WHATS-NEW.md
+index 88e54621..756fa178 100644
+--- a/WHATS-NEW.md
++++ b/WHATS-NEW.md
+@@ -4,9 +4,10 @@ The short version, for people using atm. The full list of changes, for developer
+ 
+ ## [0.49.0] - 2026-12-13
+ 
+-- Choose what you see: Customize… in the ⋯ menu picks the tabs projects and All Projects show, in your order, the
+-  chips on task cards, and the header's progress and activity pills.
+-- Your choices follow you to the app and every browser, and a link to a tab you don't show still opens it.
++- Settings and Help are pages of their own: every setting in one place, with a search, and the dark and light switch
++  still a click away in the ⋯ menu.
++- Choose what you see: your tabs, in your order, the chips on task cards, the header's pills, and the parts of atm
++  you use. Your choices follow you to every browser and the app.
+ - Print a document, or save it as a PDF, from the document viewer.
+ - The app has one layout: your projects at the top of its sidebar, in your order, ⌘1 to ⌘9 to jump to them. Updating
+   keeps all you saw, and offers the minimal look.
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index ee01ebaa..177801dc 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -65,7 +65,7 @@
+     taskHref,
+     tasks,
+     backHref,
+-    backLabel = 'Reviews',
++    backLabel = 'Code Reviews',
+     busy = false,
+     problem = null,
+     docStyle = null,
+@@ -109,7 +109,7 @@
+     tasks?: TaskLinks;
+     /** Where the back button goes: the page the review was opened from, else the reviews page (ATM-686) */
+     backHref?: string;
+-    /** That place's name, on the button */
++    /** That place's name, on the button, as its tab names it (ATM-964) */
+     backLabel?: string;
+     busy?: boolean;
+     problem?: string | null;
+@@ -905,7 +905,7 @@
+           <a
+             class="review-back"
+             href={backHref ?? '#'}
+-            title={backLabel === 'Reviews' ? 'All reviews' : `Back to ${backLabel}`}
++            title="Back to {backLabel}"
+             onclick={(e) => {
+               if (!onback) return;
+               e.preventDefault();
+diff --git a/dashboard/src/lib/shell/ReviewsTab.svelte b/dashboard/src/lib/shell/ReviewsTab.svelte
+index 7e5223e3..c33cc4d3 100644
+--- a/dashboard/src/lib/shell/ReviewsTab.svelte
++++ b/dashboard/src/lib/shell/ReviewsTab.svelte
+@@ -333,7 +333,7 @@
+           taskHref={taskPage}
+           tasks={taskLinks}
+           backHref={inApp ? undefined : (cameFrom ?? listAddress)}
+-          backLabel={cameFrom ? placeName(cameFrom) : 'Reviews'}
++          backLabel={placeName(cameFrom ?? listAddress)}
+           onback={inApp ? undefined : () => (cameFrom ? goBack() : go(listAddress, true))}
+           {busy}
+           {problem}
+diff --git a/dashboard/tests/e2e/all-projects-board.spec.ts b/dashboard/tests/e2e/all-projects-board.spec.ts
+index f73e1859..f2e31a73 100644
+--- a/dashboard/tests/e2e/all-projects-board.spec.ts
++++ b/dashboard/tests/e2e/all-projects-board.spec.ts
+@@ -410,14 +410,15 @@ test.describe('All projects board', () => {
+     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(720);
+   });
+ 
+-  test('Its Kanban and Task List tabs (ATM-902); the ⓘ says what they show and where the details are (T-266)', async ({
++  test('Its Omniboard and Task List tabs (ATM-902, ATM-964); the ⓘ says what they show and where the details are (T-266)', async ({
+     page,
+     tasksServer,
+   }) => {
+     await openBoard(page, tasksServer);
+     await expect(page.getByRole('tablist', { name: 'All projects' }).getByRole('tab')).toHaveText([
+       'Overview',
+-      'Kanban',
++      // Every project's tasks: the Omniboard, a Features switch of its own (docs/settings-page-design.md §4)
++      'Omniboard',
+       'Task List',
+       'Code Reviews',
+       'Timeline',
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index c613e258..75cd9b7b 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1,6 +1,6 @@
+ // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
+ // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
+-import { addressOf, expect, loadFixture, openView, projectDocument, test } from './helpers';
++import { addressOf, expect, loadFixture, openSettings, openView, projectDocument, test } from './helpers';
+ import { PREFS_KEY } from '../../src/lib/prefs';
+ 
+ test.describe('the dashboard in the atm app', () => {
+@@ -53,11 +53,13 @@ test.describe('the dashboard in the atm app', () => {
+     await page.keyboard.press('Escape');
+     await expect.poll(() => tasksServer.menuState?.filters).toBe(false);
+ 
++    // About is Settings' last section (ATM-964; a dialog before)
+     await tasksServer.chooseMenu({ kind: 'about' });
+-    await expect(page.locator('#about-overlay')).toHaveClass(/open/);
++    await expect(page.locator('#settings-about')).toBeVisible();
++    await expect.poll(() => addressOf(page)).toMatch(/\/settings\/about$/);
+   });
+ 
+-  test('Settings is a sheet (T-517): from the menu’s Settings… and the ⋯, with the badge’s switch', async ({
++  test('Settings is a page of its own (ATM-964; a sheet before, T-517): from the ⋯ menu and the menu bar’s Settings…, with the badge’s switch', async ({
+     page,
+     tasksServer,
+   }) => {
+@@ -65,34 +67,34 @@ test.describe('the dashboard in the atm app', () => {
+     tasksServer.use('standard');
+     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+-    // No popup in the app: the sheet only
+-    await expect(page.locator('#settings-menu')).toHaveCount(0);
+ 
+-    await tasksServer.chooseMenu({ kind: 'settings' });
+-    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
+-    const sheet = page.locator('#settings-sheet');
+-    await expect(sheet.locator('#mode-control')).toBeVisible();
+-    await expect(sheet.locator('#theme-select')).toBeVisible();
+-    await expect(sheet.locator('#doc-style-select')).toBeVisible();
+-    // The badge's switch, remembered
+-    const badge = sheet.locator('#needs-you-badge-check');
++    // The title bar's ⋯ is the small menu, as in the browser: the mode, then Settings…
++    await page.locator('#settings-btn').click();
++    await expect(page.locator('#settings-menu #mode-control')).toBeVisible();
++    await page.locator('#settings-open').click();
++    await expect(page.locator('#settings-page')).toBeVisible();
++    await expect.poll(() => addressOf(page)).toMatch(/\/settings(\/look)?$/);
++    await expect(page.locator('#settings-theme')).toBeVisible();
++    // A setting applies at once
++    await page.locator('#settings-mode-dark').click();
++    await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
++
++    // General: the page follows each change, nothing to set; the badge's switch, remembered
++    await page.locator('#settings-item-general').click();
++    await expect(page.locator('#general-live')).toBeVisible();
++    await expect(page.locator('#auto-refresh-check')).toHaveCount(0);
++    const badge = page.locator('#needs-you-badge-check');
+     await expect(badge).toBeChecked();
+-    await sheet.locator('label:has(#needs-you-badge-check)').click();
++    await page.locator('label:has(#needs-you-badge-check)').click();
+     await expect(badge).not.toBeChecked();
+     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}').needsYouBadge)).toBe(
+       false,
+     );
+-    // A setting applies at once
+-    await sheet.locator('[data-mode="dark"]').click();
+-    await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
+-    await page.keyboard.press('Escape');
+-    await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
+ 
+-    // The title bar's ⋯ opens it too
+-    await page.locator('#settings-btn').click();
+-    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
+-    await page.keyboard.press('Escape');
+-    await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
++    // The menu bar's Settings… shows the same page
++    await tasksServer.chooseMenu({ kind: 'settings' });
++    await expect(page.locator('#settings-page')).toBeVisible();
++    await expect(page.locator('#settings-page')).toHaveCount(1);
+   });
+ 
+   // ATM-809 (docs/tab-focused-layout-design.md §5.2, §8.2): a click opens a page in the tab, as a link in a browser
+@@ -136,8 +138,8 @@ test.describe('the dashboard in the atm app', () => {
+     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+     await expect(page.locator('html')).toHaveAttribute('data-layout', 'project');
+-    await page.locator('#settings-btn').click();
+-    await expect(page.locator('#theme-select')).toBeVisible();
++    await openSettings(page);
++    await expect(page.locator('#settings-theme')).toBeVisible();
+     await expect(page.locator('#layout-control')).toHaveCount(0);
+   });
+ 
+@@ -692,7 +694,7 @@ test.describe('the dashboard in the atm app', () => {
+   });
+ 
+   // Tab-focused: the same review open in two tabs (project-focused keeps one tab per project, ATM-892)
+-  test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
++  test('a Submit review form left open is there again on its tab, Settings opened in a tab of its own meanwhile', async ({
+     page,
+     tasksServer,
+   }) => {
+@@ -743,13 +745,12 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+     await expect(page.getByLabel('Summary')).toHaveCount(0);
+ 
+-    // Settings is the app's: open across a switch of tab
++    // Settings is a tab of its own (ATM-964; a sheet over every tab before): the form stays in the review's tab
+     await tasksServer.chooseMenu({ kind: 'settings' });
+-    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
+-    // The link's tab opened right of the first; the one before it is the first, with its form
+-    await tasksServer.chooseMenu({ kind: 'previous_tab' });
+-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+-    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
++    await expect(tabs).toHaveCount(4);
++    await expect(page.locator('#settings-page')).toBeVisible();
++    await tabs.nth(0).click();
++    await expect(page.locator('#settings-page')).toHaveCount(0);
+     await expect(page.getByLabel('Summary')).toHaveValue('Half written');
+   });
+ 
+@@ -878,13 +879,13 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(page.locator('#app-sidebar-open .app-sidebar-name')).toHaveText(['Standard Project - CR-2']);
+     // The window's own bar and sidebar toggle are there, as on every tab
+     await expect(page.locator('#app-titlebar')).toBeVisible();
+-    // ATM-691 (Hakan): and the ⋯ at its right end, which opens Settings, the document's text size with them
++    // ATM-691 (Hakan): and the ⋯ at its right end, whose Settings… opens Settings, the document's text size in its
++    // Documents (ATM-964)
+     await page.locator('#app-titlebar-end #settings-btn').click();
+-    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
+-    await page.locator('#settings-sheet #doc-size-select').selectOption('large');
++    await page.locator('#settings-open').click();
++    await page.locator('#settings-item-documents').click();
++    await page.locator('#doc-size-slider').fill('3');
+     await expect(page.locator('html')).toHaveAttribute('data-doc-size', 'large');
+-    await page.keyboard.press('Escape');
+-    await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
+     expect(tasksServer.httpRequests).toEqual([]);
+   });
+ 
+@@ -1492,12 +1493,12 @@ test.describe('the dashboard in the atm app', () => {
+       await expect(bar).toBeVisible();
+       for (const scrolled of [0, 200]) {
+         await page.evaluate((y) => window.scrollTo(0, y), scrolled);
++        // The ⋯ menu (ATM-964; a sheet before)
+         await page.locator('#app-titlebar-end #settings-btn').click();
+-        await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
+-        await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
++        await expect(page.locator('#settings-menu')).toBeVisible();
+         expect((await bar.boundingBox())!.y, `scrolled ${scrolled}`).toBe(0);
+         await page.keyboard.press('Escape');
+-        await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
++        await expect(page.locator('#settings-menu')).toHaveCount(0);
+         expect((await bar.boundingBox())!.y).toBe(0);
+       }
+     },
+@@ -1803,8 +1804,9 @@ test.describe('the dashboard in the atm app', () => {
+     await bar.locator('#footer-version').click();
+     await expect(page.locator('#whats-new-overlay')).toHaveClass(/open/);
+     await page.keyboard.press('Escape');
++    // About: Settings ▸ About (ATM-964)
+     await bar.locator('#footer-about').click();
+-    await expect(page.locator('#about-overlay')).toHaveClass(/open/);
++    await expect(page.locator('#settings-about')).toBeVisible();
+   });
+ 
+   test('Connect your agents (T-458): opening it only reads the status; a click connects, saying what it wrote where', async ({
+@@ -2455,11 +2457,12 @@ test.describe('the dashboard in the atm app', () => {
+     const card = page.locator(`#kanban .kanban-card[data-id="${task.id}"]`);
+     await expect(card).toContainText(task.name);
+ 
+-    // No interval on the reload button, no auto-refresh in the settings
++    // No interval on the reload button, and no "last loaded" in the ⋯ menu (Settings ▸ General says the page updates
++    // as tasks change, with no auto-refresh to set: the Settings test above)
+     await expect(page.locator('#reload-btn .refresh-state')).toHaveCount(0);
+     await page.locator('#settings-btn').click();
+-    await expect(page.locator('#auto-refresh-check')).toHaveCount(0);
+-    await expect(page.locator('#last-loaded')).toContainText('Updates as tasks change');
++    await expect(page.locator('#settings-menu')).toBeVisible();
++    await expect(page.locator('#last-loaded')).toHaveCount(0);
+     await page.keyboard.press('Escape');
+ 
+     // It watches its workspace and the open project
+@@ -2649,10 +2652,12 @@ test.describe('the dashboard in the atm app', () => {
+       if (/\/compmd\/frames\/[0-9a-f]{16}\/strict\.html$/.test(url)) frames.push(url);
+     });
+     await page.goto('/');
+-    // Help ▸ Help (the app's footer is a status bar, T-516)
++    // Help ▸ Help (the app's footer is a status bar, T-516), the Help page, on the topic with the diagram (ATM-964)
+     await expect(page.locator('#dashboard-title')).not.toBeEmpty();
+     await tasksServer.chooseMenu({ kind: 'help' });
+-    const svg = page.frameLocator('#help-panel iframe').locator('svg').first();
++    await expect(page.locator('#help-topic')).toBeVisible();
++    await page.getByRole('button', { name: 'The task details' }).click();
++    const svg = page.frameLocator('#help-topic iframe').locator('svg').first();
+     await expect(svg).toBeVisible({ timeout: 15_000 });
+     await expect(svg).toContainText('In progress');
+     // The frame came from the origin the plugin gave the page, under the bundle's hash; the pack's module was loaded
+@@ -2692,14 +2697,13 @@ test.describe('the dashboard in the atm app', () => {
+     expect(tasksServer.openedUrls).toHaveLength(2);
+     await page.keyboard.press('Escape');
+ 
+-    // About's source link, and Help ▸ CompMD
++    // About's source link (Settings ▸ About, ATM-964), and Help ▸ CompMD
+     await tasksServer.chooseMenu({ kind: 'about' });
+-    const source = page.locator('#about-overlay .about-facts a').first();
++    const source = page.locator('#settings-about .about-facts a').first();
+     const repository = (await source.getAttribute('href'))!;
+     expect(repository).toMatch(/^https:\/\//);
+     await source.click();
+     await expect.poll(() => tasksServer.openedUrls.at(-1)).toBe(repository);
+-    await page.keyboard.press('Escape');
+     await tasksServer.chooseMenu({ kind: 'compmd' });
+     await expect.poll(() => tasksServer.openedUrls.at(-1)).toBe('https://compmd.dev/');
+     expect(tasksServer.openedUrls).toHaveLength(4);
+@@ -2718,7 +2722,7 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(commit).toHaveAttribute('rel', 'noopener noreferrer');
+     await page.keyboard.press('Escape');
+     await page.locator('#footer-about').click();
+-    const source = page.locator('#about-overlay .about-facts a').first();
++    const source = page.locator('#settings-about .about-facts a').first();
+     await expect(source).toHaveAttribute('target', '_blank');
+     await expect(source).toHaveAttribute('rel', 'noopener noreferrer');
+     expect(tasksServer.openedUrls).toEqual([]);
+diff --git a/dashboard/tests/e2e/customization.spec.ts b/dashboard/tests/e2e/customization.spec.ts
+index f3f43fc1..ae2a5baf 100644
+--- a/dashboard/tests/e2e/customization.spec.ts
++++ b/dashboard/tests/e2e/customization.spec.ts
+@@ -17,6 +17,9 @@ import {
+ const tabNames = (page: Page, list = '#graph-section [role=tablist]') =>
+   page.locator(`${list} [role=tab]`).allTextContents();
+ 
++/** A switch turned over as the user does: a click on it, its label (its box is drawn by the track beside it) */
++const flip = (page: Page, id: string) => page.locator(`label:has(> #${id})`).click();
++
+ test.describe('customization', () => {
+   test('a new user’s defaults: a project shows its Kanban alone, no tab row; All projects its Overview, no strip', async ({
+     page,
+@@ -66,8 +69,8 @@ test.describe('customization', () => {
+     await tasksServer.customize(DEFAULTS);
+     await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
+     await openCustomization(page);
+-    await page.locator('#customize-project-list').check();
+-    await page.locator('#customize-project-agents').check();
++    await flip(page, 'customize-project-list');
++    await flip(page, 'customize-project-agents');
+     await page.locator('#customize-project-agents').press('Alt+ArrowUp');
+     await expect(page.locator('#customize-project-agents')).toBeFocused();
+     await leaveSettings(page);
+@@ -87,8 +90,10 @@ test.describe('customization', () => {
+     await openDashboard(page, tasksServer, 'standard');
+     await expect(page.locator('#projects-grid')).toBeVisible();
+     await openCustomization(page);
+-    await page.locator('#customize-all-list').check();
+-    await page.locator('#customize-timeline-strip').check();
++    await flip(page, 'customize-all-list');
++    // The strip: an option of Features ▸ Timeline (ATM-964)
++    await page.locator('#settings-item-features').click();
++    await flip(page, 'customize-timeline-strip');
+     await leaveSettings(page);
+     expect(await tabNames(page, '#projects-overview [role=tablist]')).toEqual(['Overview', 'Task List']);
+     await expect(page.locator('#all-recent-title')).toBeVisible();
+@@ -108,12 +113,13 @@ test.describe('customization', () => {
+     const card = page.locator('.kanban-card[data-id="T-007"]');
+     await expect(card.locator('.priority-badge')).toBeVisible();
+     await expect(card.locator('.kind-chip, .label-chip, .component-chip, .chip-swatch')).toHaveCount(0);
+-    await openCustomization(page);
+-    await page.locator('#view-part-cards').click();
+-    await page.locator('#customize-chips-kind').check();
++    // Settings ▸ Look ▸ Task cards (ATM-964)
++    await openSettings(page);
++    await flip(page, 'customize-chips-kind');
+     await page.locator('#customize-chips-kind').press('Alt+ArrowUp');
+-    await page.locator('#customize-chips-labels').check();
+-    await page.locator('#customize-chips-labels-look').selectOption('color');
++    await flip(page, 'customize-chips-labels');
++    await page.locator('#customize-chips-labels-color').click();
++    await expect(page.locator('#customize-chips-labels-color')).toHaveAttribute('aria-checked', 'true');
+     await leaveSettings(page);
+     await expect(card.locator('.kanban-card-top > .kind-chip')).toHaveText('feature');
+     // The kind first now, then the priority
+@@ -135,22 +141,28 @@ test.describe('customization', () => {
+     await expect(row.locator('.chip-swatch[data-label]').first()).toBeVisible();
+   });
+ 
+-  test('Show everything asks first, then shows every tab and the strip; Back to the defaults likewise', async ({
++  test('Show everything asks first, then shows every tab of both views; Back to the defaults likewise', async ({
+     page,
+     tasksServer,
+   }) => {
+-    await tasksServer.customize(DEFAULTS);
++    await tasksServer.customize({ ...DEFAULTS, pills: 'advanced' });
+     await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
+     await openCustomization(page);
+     await page.locator('#customize-everything').click();
+     await expect(page.locator('#customize-confirm-no')).toBeFocused();
+     await page.locator('#customize-confirm-yes').click();
+-    // Every tab, and the features left as they were (ATM-964)
+-    await expect.poll(() => tasksServer.customization).toEqual({ ...EVERYTHING, features: ALL_FEATURES });
++    // Every tab of both views; the rest (the cards' chips, the strip, the pills, the features) as it was (ATM-964)
++    const everyTab = {
++      ...DEFAULTS,
++      pills: 'advanced',
++      project_view: EVERYTHING.project_view,
++      all_projects_view: EVERYTHING.all_projects_view,
++      features: ALL_FEATURES,
++    };
++    await expect.poll(() => tasksServer.customization).toEqual(everyTab);
+     await leaveSettings(page);
+     expect(await tabNames(page)).toHaveLength(10);
+-    await page.goto('/projects');
+-    await expect(page.locator('#all-recent-title')).toBeVisible();
++    // Back to the defaults: the tabs and the pills a new user's
+     await openCustomization(page);
+     await page.locator('#customize-defaults').click();
+     await page.locator('#customize-confirm-yes').click();
+@@ -167,7 +179,7 @@ test.describe('customization', () => {
+     await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
+     await openCustomization(page);
+     // Its tab listed, off, with a link to its switch
+-    await expect(page.locator('#customize-project-inbox-off')).toContainText('off in Features');
++    await expect(page.locator('#customize-project-inbox-off')).toContainText('Off in Features');
+     await page.locator('#customize-project-inbox-off button').click();
+     await expect(page).toHaveURL(/\/settings\/features$/);
+     await expect(page.locator('#feature-inbox')).toBeFocused();
+@@ -263,9 +275,11 @@ test.describe('customization', () => {
+     // Another window's change, after this page read it
+     tasksServer.customization = { ...DEFAULTS, timeline_strip: true };
+     await tasksServer.customize(tasksServer.customization);
+-    await page.locator('#customize-project-list').check();
++    await flip(page, 'customize-project-list');
+     await expect(page.locator('#customize-problem')).toContainText('another window');
+     await expect(page.locator('#customize-project-list')).not.toBeChecked();
++    // Theirs shown: the strip on, in Features ▸ Timeline
++    await page.locator('#settings-item-features').click();
+     await expect(page.locator('#customize-timeline-strip')).toBeChecked();
+   });
+ });
+diff --git a/dashboard/tests/e2e/documents.spec.ts b/dashboard/tests/e2e/documents.spec.ts
+index 54a417ed..051d21c6 100644
+--- a/dashboard/tests/e2e/documents.spec.ts
++++ b/dashboard/tests/e2e/documents.spec.ts
+@@ -1,7 +1,18 @@
+ import { createHash } from 'node:crypto';
+ import { gzipSync } from 'node:zlib';
+ import type { Page } from '@playwright/test';
+-import { expect, openDashboard, openMenu, projectDocument, test, type TasksServer, follow, addressOf } from './helpers';
++import {
++  expect,
++  openDashboard,
++  openMenu,
++  openSettingsSection,
++  leaveSettings,
++  projectDocument,
++  test,
++  type TasksServer,
++  follow,
++  addressOf,
++} from './helpers';
+ 
+ // The document viewer (T-393, docs/compmd-viewer-design.md §2, §6): a window over the details panel that shows a
+ // file of the project through the documents route, rendered by CompMD. Opened here by its address (?doc=), as a
+@@ -23,6 +34,14 @@ async function openWithDocument(page: Page, tasksServer: TasksServer, query = 'd
+   await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+ }
+ 
++/** `choose` done in Settings ▸ Documents (ATM-964), then Back to the document, open again as it was */
++async function chooseDocuments(page: Page, choose: (page: Page) => Promise<unknown>) {
++  await openSettingsSection(page, 'documents');
++  await choose(page);
++  await leaveSettings(page);
++  await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
++}
++
+ async function box(page: Page) {
+   return (await viewer(page).boundingBox())!;
+ }
+@@ -327,7 +346,7 @@ test.describe('the document viewer', () => {
+       (sel ? page_.locator(sel) : page_).evaluate((el, p) => getComputedStyle(el)[p], prop);
+     // A reader who never chose one gets GitHub (ATM-706)
+     await expect(viewer(page)).toHaveAttribute('data-doc-style', 'github');
+-    await openMenu(page, '#settings-btn');
++    await openSettingsSection(page, 'documents');
+     await expect(page.locator('#doc-style-select')).toHaveValue('github');
+     await expect(page.locator('#doc-style-select option')).toHaveText([
+       'GitHub',
+@@ -335,13 +354,15 @@ test.describe('the document viewer', () => {
+       'Magazine',
+       'Theme (the theme’s page)',
+     ]);
+-    // Every style's page is GitHub's width, its type its own
++    await leaveSettings(page);
++    // Every style's page is GitHub's width, its type its own: each chosen in Settings ▸ Documents, then Back to the
++    // document, open as it was (ATM-964)
+     for (const [id, font, size, width] of [
+       ['docs', 'Charter', '18px', '980px'],
+       ['magazine', 'Bodoni', '17px', '980px'],
+       ['github', 'Segoe UI', '16px', '980px'],
+     ]) {
+-      await page.locator('#doc-style-select').selectOption(id);
++      await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption(id));
+       await expect(viewer(page)).toHaveAttribute('data-doc-style', id);
+       expect(await style('fontSize')).toBe(size);
+       expect(await style('maxWidth', '')).toBe(width);
+@@ -350,12 +371,11 @@ test.describe('the document viewer', () => {
+       const heading = await page_.locator('h1').evaluate((el) => getComputedStyle(el).fontFamily);
+       expect(id === 'magazine' ? heading : await style('fontFamily')).toContain(font);
+     }
+-    await page.locator('#doc-style-select').selectOption('magazine');
++    await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption('magazine'));
+     await page.reload();
+     await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+     await expect(viewer(page)).toHaveAttribute('data-doc-style', 'magazine');
+-    await openMenu(page, '#settings-btn');
+-    await page.locator('#doc-style-select').selectOption('auto');
++    await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption('auto'));
+     await expect(viewer(page)).not.toHaveAttribute('data-doc-style');
+     expect(await style('backgroundImage', '')).toContain('repeating-linear-gradient');
+   });
+@@ -369,17 +389,24 @@ test.describe('the document viewer', () => {
+     const page_ = viewer(page).locator('.doc-page');
+     const size = () => page_.locator('.compmd').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+     const medium = await size();
+-    await openMenu(page, '#settings-btn');
+-    await expect(page.locator('#doc-size-select')).toHaveValue('medium');
+-    await expect(page.locator('#doc-size-select option')).toHaveText(['Tiny', 'Small', 'Medium', 'Large', 'Huge']);
++    // A slider over the sizes, Tiny to Huge (ATM-964: Settings ▸ Documents), Medium by default
++    const slider = (p: Page) => p.locator('#doc-size-slider');
++    await openSettingsSection(page, 'documents');
++    await expect(slider(page)).toHaveValue('2');
++    await expect(slider(page)).toHaveAttribute('aria-valuetext', 'Medium');
++    await expect(page.locator('#doc-size-stops option').first()).toHaveAttribute('label', 'Tiny');
++    await expect(page.locator('#doc-size-stops option').last()).toHaveAttribute('label', 'Huge');
++    await leaveSettings(page);
+     // The theme's page: its own size, scaled
+-    await page.locator('#doc-size-select').selectOption('huge');
++    await chooseDocuments(page, (p) => slider(p).fill('4'));
+     await expect.poll(size).toBeCloseTo(medium * 1.3, 1);
+-    await page.locator('#doc-size-select').selectOption('tiny');
++    await chooseDocuments(page, (p) => slider(p).fill('0'));
+     await expect.poll(size).toBeCloseTo(medium * 0.8, 1);
+     // A style's page: the style's size, scaled; the heading with it
+-    await page.locator('#doc-style-select').selectOption('github');
+-    await page.locator('#doc-size-select').selectOption('large');
++    await chooseDocuments(page, async (p) => {
++      await p.locator('#doc-style-select').selectOption('github');
++      await slider(p).fill('3');
++    });
+     await expect.poll(size).toBeCloseTo(16 * 1.15, 1);
+     const heading = page_.locator('.compmd-page h1');
+     expect(await heading.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo(16 * 1.15 * 2, 1);
+@@ -923,11 +950,7 @@ test.describe('the document viewer: contents', () => {
+     async ({ page, tasksServer }) => {
+       await open(page, tasksServer);
+       for (const id of ['github', 'docs', 'magazine', 'auto']) {
+-        await openMenu(page, '#settings-btn');
+-        await page.locator('#doc-style-select').selectOption(id);
+-        // The settings closed by their button again (Escape would close the viewer under them)
+-        await page.locator('#settings-btn').click();
+-        await expect(page.locator('#settings-menu')).toHaveCount(0);
++        await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption(id));
+         expect(await fromCorner(page), id).toEqual({ left: 6, top: 6 });
+         // Left of where the text starts, never over it
+         const text = await viewer(page).locator('.compmd-page').first().boundingBox();
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index b55d023e..f50d35c5 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -59,11 +59,17 @@ export async function leaveSettings(page: Page) {
+   await expect(page.locator('#settings-page')).toHaveCount(0);
+ }
+ 
+-/** Settings ▸ View, where the views, the cards' chips and the pills are chosen (ATM-903, ATM-964) */
+-export async function openCustomization(page: Page) {
++/** The Settings page on `section` (look, documents, tabs, features, general, about), from the ⋯ menu */
++export async function openSettingsSection(page: Page, section: string) {
+   await openSettings(page);
+-  await page.locator('#settings-item-view').click();
+-  await expect(page.locator('#settings-view')).toBeVisible();
++  await page.locator(`#settings-item-${section}`).click();
++  await expect(page.locator(`#settings-${section}`)).toBeVisible();
++}
++
++/** Settings ▸ Header and tabs, where the views' tabs and the pills are chosen (ATM-903, ATM-964); the cards' chips
++ * are Look's */
++export async function openCustomization(page: Page) {
++  await openSettingsSection(page, 'tabs');
+ }
+ 
+ /** The workspaces the specs use, their tabs already turned into Projects rows (ATM-961) */
+diff --git a/dashboard/tests/e2e/overview-reviews.spec.ts b/dashboard/tests/e2e/overview-reviews.spec.ts
+index 00cd8c59..becb53cc 100644
+--- a/dashboard/tests/e2e/overview-reviews.spec.ts
++++ b/dashboard/tests/e2e/overview-reviews.spec.ts
+@@ -88,7 +88,8 @@ test.describe('Projects Overview: the Reviews tab', () => {
+     await page.locator('#overview-reviews .review-row').first().getByRole('link').click();
+     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-1');
+     const back = page.locator('.review-back');
+-    await expect(back).toHaveText('All reviews');
++    // The page as its tab names it (ATM-964)
++    await expect(back).toHaveText('Code Reviews');
+     await back.click();
+     await expect(page).toHaveURL(/\/reviews(\?|$)/);
+     await expect(page.locator('#overview-reviews')).toBeVisible();
+diff --git a/dashboard/tests/e2e/projects.spec.ts b/dashboard/tests/e2e/projects.spec.ts
+index 642dc445..907bc299 100644
+--- a/dashboard/tests/e2e/projects.spec.ts
++++ b/dashboard/tests/e2e/projects.spec.ts
+@@ -19,7 +19,7 @@ test.describe('projects', () => {
+     await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
+   });
+ 
+-  test("About names the open project, and has no project section on the overview (it was the last project's)", async ({
++  test('Settings ▸ About is atm’s alone, from a project as from the overview: a project’s facts are its Overview tab’s (ATM-964)', async ({
+     page,
+     tasksServer,
+   }) => {
+@@ -27,17 +27,7 @@ test.describe('projects', () => {
+     await openDashboard(page, tasksServer, 'standard');
+     await page.locator('.project-card[data-id="second"] .project-card-open').click();
+     await page.locator('#footer-about').click();
+-    await expect(page.locator('#about-project')).toHaveText('Minimal Project');
+-    await expect(page.locator('#about-project .project-logo')).toHaveCount(1);
+-    await expect(page.locator('#about-vocab')).toBeVisible();
+-    await page.keyboard.press('Escape');
+-
+-    // To All projects in the same page, so the last project's data is still loaded
+-    await page.locator('#project-selector').click();
+-    await page.locator('#project-option-overview').click();
+-    await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
+-    await page.locator('#footer-about').click();
+-    await expect(page.locator('#about-panel')).toContainText('Version');
++    await expect(page.locator('#settings-about')).toContainText('Version');
+     await expect(page.locator('#about-project')).toHaveCount(0);
+     await expect(page.locator('#about-vocab')).toHaveCount(0);
+   });
+@@ -563,7 +553,7 @@ test.describe('projects', () => {
+     await expect(page.locator('#active-projects-only')).toHaveCount(0);
+   });
+ 
+-  test('overview cards: one line of stats; About links to the Project tab (T-255)', async ({ page, tasksServer }) => {
++  test('overview cards: one line of stats (T-255)', async ({ page, tasksServer }) => {
+     await page.clock.setFixedTime(new Date('2026-10-26T12:00:00Z'));
+     const stats = { started: '2026-08-12T12:00:00Z', tasks: 236, agent_minutes: 4440 };
+     tasksServer
+@@ -576,14 +566,6 @@ test.describe('projects', () => {
+     );
+     // An older server sends no stats: no line
+     await expect(page.locator('.project-card[data-id="old"] .project-card-stats')).toHaveCount(0);
+-
+-    await page.locator('.project-card[data-id="busy"] .project-card-open').click();
+-    await page.locator('#footer-about').click();
+-    await page.locator('#about-project-details').click();
+-    await expect(page.locator('#about-overlay.open')).toHaveCount(0);
+-    await expect(page.locator('#tab-project')).toHaveAttribute('aria-selected', 'true');
+-    // About links to the project's Overview, its Project tab (T-255)
+-    await expect(page).toHaveURL(/\/projects\/busy\/project(\?|$)/);
+   });
+ 
+   test('a project whose folder is gone says how to remove it', async ({ page, tasksServer }) => {
+diff --git a/dashboard/tests/e2e/refresh.spec.ts b/dashboard/tests/e2e/refresh.spec.ts
+index 00473b9e..1e2bc024 100644
+--- a/dashboard/tests/e2e/refresh.spec.ts
++++ b/dashboard/tests/e2e/refresh.spec.ts
+@@ -6,7 +6,8 @@ import {
+   matchCount,
+   openDashboard,
+   openFilters,
+-  openMenu,
++  leaveSettings,
++  openSettingsSection,
+   openView,
+   test,
+ } from './helpers';
+@@ -46,9 +47,9 @@ test.describe('reload', () => {
+ 
+ test.describe('auto-refresh', () => {
+   const requests = (tasksServer: { requests: number }) => expect.poll(() => tasksServer.requests);
+-  // The settings are in the ⋯ menu next to the Reload button (T-323)
+-  const menu = (page: Page) => openMenu(page, '#settings-btn');
+-  const toggle = (page: Page) => page.locator('.auto-refresh-toggle');
++  // Settings ▸ General ▸ Updates (ATM-964; the ⋯ menu's before, T-323)
++  const general = (page: Page) => openSettingsSection(page, 'general');
++  const toggle = (page: Page) => page.locator('label:has(#auto-refresh-check)');
+   const check = (page: Page) => page.locator('#auto-refresh-check');
+   const interval = (page: Page) => page.locator('#auto-refresh-interval');
+   const state = (page: Page) => page.locator('#reload-btn .refresh-state');
+@@ -57,20 +58,25 @@ test.describe('auto-refresh', () => {
+     await page.clock.install();
+     // A fresh browser profile: no stored preferences, so the dashboard's defaults apply
+     await openDashboard(page, tasksServer, 'standard', { autoRefresh: true });
+-    await menu(page);
+   });
+ 
+   test('is on by default and polls every 5 seconds', async ({ page, tasksServer }) => {
+     await expect(state(page)).toHaveText('5s');
++    await general(page);
+     await expect(check(page)).toBeChecked();
+     await expect(interval(page)).toHaveValue('5');
++    // Back on the project, whose tasks it polls
++    await leaveSettings(page);
++    await expect(page.locator('#panel-kanban')).toBeVisible();
++    const before = tasksServer.requests;
+     await page.clock.runFor(5_000);
+-    await requests(tasksServer).toBe(2);
++    await requests(tasksServer).toBe(before + 1);
+     await page.clock.runFor(5_000);
+-    await requests(tasksServer).toBe(3);
++    await requests(tasksServer).toBe(before + 2);
+   });
+ 
+   test('stops polling when switched off', async ({ page, tasksServer }) => {
++    await general(page);
+     await toggle(page).click();
+     await expect(check(page)).not.toBeChecked();
+     await expect(state(page)).toHaveText(''); // a pause icon instead of the interval
+@@ -79,9 +85,10 @@ test.describe('auto-refresh', () => {
+   });
+ 
+   test('switching it off is remembered across reloads', async ({ page, tasksServer }) => {
++    await general(page);
+     await toggle(page).click();
++    // The page reloaded is Settings ▸ General still
+     await page.reload();
+-    await menu(page);
+     await expect(check(page)).not.toBeChecked();
+     const afterReload = tasksServer.requests;
+     await page.clock.runFor(30_000);
+@@ -99,7 +106,6 @@ test.describe('auto-refresh', () => {
+     tasksServer,
+   }) => {
+     // A marker on a rendered card survives only if the card isn't rendered again
+-    await page.keyboard.press('Escape'); // the settings menu
+     await openView(page, 'list');
+     await page.locator('.task-card[data-id="T-005"]').evaluate((el) => el.setAttribute('data-marker', '1'));
+     await page.clock.runFor(10_000);
+@@ -114,21 +120,25 @@ test.describe('auto-refresh', () => {
+   });
+ 
+   test('a changed interval applies immediately and is remembered', async ({ page, tasksServer }) => {
++    await general(page);
+     await interval(page).fill('2');
+     await interval(page).press('Tab');
++    // Back on the project, whose tasks it polls
++    await leaveSettings(page);
++    const before = tasksServer.requests;
+     await page.clock.runFor(2_000);
+-    await requests(tasksServer).toBe(2);
++    await requests(tasksServer).toBe(before + 1);
+     await page.clock.runFor(2_000);
+-    await requests(tasksServer).toBe(3);
++    await requests(tasksServer).toBe(before + 2);
+     await page.reload();
+     await expect(state(page)).toHaveText('2s');
+-    await menu(page);
++    await general(page);
+     await expect(interval(page)).toHaveValue('2');
+     await expect(check(page)).toBeChecked();
+   });
+ });
+ 
+-test('the ⋯ settings menu: auto-refresh, mode and theme; closes on Escape and on a click outside (T-323)', async ({
++test('the ⋯ menu: the mode, then Settings…, Workspaces…, What’s new and Help; closes on Escape and on a click outside (T-323, ATM-964)', async ({
+   page,
+   tasksServer,
+ }) => {
+@@ -137,15 +147,9 @@ test('the ⋯ settings menu: auto-refresh, mode and theme; closes on Escape and
+   await button.click();
+   const settings = page.locator('#settings-menu');
+   await expect(settings).toBeVisible();
+-  await expect(settings.locator('.menu-label')).toHaveText([
+-    'Auto-refresh',
+-    'Mode',
+-    'Theme',
+-    'Document style',
+-    'Text size',
+-    // Its Customize… opens a dialog of its own (ATM-903)
+-    'Customization',
+-  ]);
++  await expect(settings.locator('.menu-label')).toHaveText(['Mode']);
++  // The rest of the settings are on the Settings page
++  await expect(settings.locator('.menu-item')).toHaveText(['Settings…⌘,', 'Workspaces…', /^What’s new/, 'Help']);
+   await expect(button).toHaveAttribute('aria-expanded', 'true');
+   await page.keyboard.press('Escape');
+   await expect(settings).toHaveCount(0);
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 8800158f..89461d4b 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -413,7 +413,7 @@ test.describe('the reviews tab', () => {
+     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+     expect(shown(page)).toBe(reviewPath(tasksServer, '/CR-2'));
+     expect(page.context().pages()).toHaveLength(1);
+-    await page.getByRole('link', { name: 'Reviews', exact: true }).click();
++    await page.getByRole('link', { name: 'Code Reviews', exact: true }).click();
+     await expect(page.locator('#review-list')).toBeVisible();
+     expect(shown(page)).toBe(reviewPath(tasksServer));
+     await page.getByRole('button', { name: /Next review needing you/ }).click();
+@@ -558,7 +558,8 @@ test.describe('the reviews tab', () => {
+       tasksServer,
+     }) => {
+       await openReviews(page, tasksServer, 'CR-2');
+-      await expect(back(page)).toHaveText('Reviews');
++      // Its reviews as their tab names them (ATM-964)
++      await expect(back(page)).toHaveText('Code Reviews');
+       const depth = await page.evaluate(() => history.length);
+       await back(page).click();
+       await expect(page.locator('#review-list')).toBeVisible();
+@@ -570,7 +571,7 @@ test.describe('the reviews tab', () => {
+       await openReviews(page, tasksServer);
+       await page.locator('.review-row[data-review="CR-2"] .review-link').click();
+       await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+-      await expect(back(page)).toHaveText('Reviews');
++      await expect(back(page)).toHaveText('Code Reviews');
+       await back(page).click();
+       await expect(page.locator('#review-list')).toBeVisible();
+       await page.goForward();
+@@ -602,7 +603,7 @@ test.describe('the reviews tab', () => {
+       await page.goForward();
+       await selected(page, /^Comments/);
+       // A sub-tab is the review's own page: its back button still says where the review came from
+-      await expect(page.locator('.review-back')).toHaveText('Reviews');
++      await expect(page.locator('.review-back')).toHaveText('Code Reviews');
+     });
+ 
+     test('a comment in view is in the query: going to it from the Comments tab, a link to it, Back', async ({
+@@ -719,7 +720,7 @@ test.describe('a review’s page', () => {
+     await expect(page.locator('.review-title .review-title-task').first()).toHaveAttribute('href', /task=/);
+     await expect(page.locator('.review-title .review-project')).toHaveCount(0);
+     // Back to the list, in the dashboard again
+-    await page.getByRole('link', { name: 'Reviews', exact: true }).click();
++    await page.getByRole('link', { name: 'Code Reviews', exact: true }).click();
+     await expect(page.locator('#review-list')).toBeVisible();
+     await expect(page.locator('#tab-reviews')).toHaveAttribute('aria-selected', 'true');
+   });
+diff --git a/dashboard/tests/e2e/theme.spec.ts b/dashboard/tests/e2e/theme.spec.ts
+index da2e8ac2..c521f22c 100644
+--- a/dashboard/tests/e2e/theme.spec.ts
++++ b/dashboard/tests/e2e/theme.spec.ts
+@@ -1,12 +1,12 @@
+ import type { Page } from '@playwright/test';
+-import { expect, openDashboard, openMenu, test } from './helpers';
++import { expect, openDashboard, openMenu, openSettings, test } from './helpers';
+ 
+ // FR-2: light and dark modes. The dashboard follows the OS (prefers-color-scheme) until a mode is chosen; the
+ // choice is remembered per browser and applied before the first paint.
+ const html = (page: Page) => page.locator('html');
+-/** Mode and theme are in the ⋯ settings menu, top right (T-323) */
++/** The mode is in the ⋯ menu, top right (T-323); the theme is Settings ▸ Look's (ATM-964) */
+ const menu = (page: Page) => openMenu(page, '#settings-btn');
+-const themeSelect = (page: Page) => page.locator('#theme-select');
++const themeSelect = (page: Page) => page.locator('#settings-theme');
+ const bodyBackground = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+ const DARK_BG = 'rgb(13, 17, 23)';
+ const LIGHT_BG = 'rgb(255, 255, 255)';
+@@ -69,9 +69,13 @@ test.describe('themes', () => {
+       return { bg: s.getPropertyValue('--bg').trim(), accent: s.getPropertyValue('--accent').trim() };
+     });
+ 
+-  test('picking a theme changes the colors, per mode, and is remembered', async ({ page, tasksServer }) => {
++  test('picking a theme in Settings ▸ Look changes the colors, per mode, and is remembered', async ({
++    page,
++    tasksServer,
++  }) => {
+     await openDashboard(page, tasksServer, 'standard');
+-    await menu(page);
++    await openSettings(page);
++    // The drawn boards' palettes are themes too (their board is Look's Board, ATM-964); Custom is one's own colors
+     await expect(themeSelect(page).locator('option')).toHaveText([
+       'Default',
+       'Nord',
+@@ -84,8 +88,9 @@ test.describe('themes', () => {
+       'Noctis',
+       'Sublime Material',
+       'High contrast',
+-      'Sticky notes',
+-      'Hand-drawn',
++      'Blackboard',
++      'Notebook',
++      'Custom',
+     ]);
+     const before = await tokens(page);
+     await themeSelect(page).selectOption('nord');
+@@ -93,10 +98,9 @@ test.describe('themes', () => {
+     await expect(html(page)).toHaveAttribute('data-theme', 'nord');
+     expect(await tokens(page)).toEqual({ bg: '#2e3440', accent: '#88c0d0' });
+     expect(await tokens(page)).not.toEqual(before);
+-    await page.locator('.mode-btn[data-mode="light"]').click();
++    await page.locator('#settings-mode-light').click();
+     expect((await tokens(page)).bg).toBe('#eceff4');
+     await page.reload();
+-    await menu(page);
+     await expect(themeSelect(page)).toHaveValue('nord');
+     await expect(html(page)).toHaveAttribute('data-theme', 'nord');
+     await expect(html(page)).toHaveAttribute('data-mode', 'light');
+@@ -105,51 +109,27 @@ test.describe('themes', () => {
+   test('an unknown stored theme falls back to Default', async ({ page, tasksServer }) => {
+     await page.addInitScript(() => localStorage.setItem('atm-dashboard', JSON.stringify({ theme: 'vaporwave' })));
+     await openDashboard(page, tasksServer, 'standard');
+-    await menu(page);
++    await openSettings(page);
+     await expect(themeSelect(page)).toHaveValue('default');
+     await expect(html(page)).toHaveAttribute('data-theme', 'default');
+     expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(DARK_BG);
+   });
+ 
+-  test('the theme is a compact combo box, labeled, with the current theme and its swatch', async ({
++  test('the theme is a compact combo box, labeled Color theme, with the current theme', async ({
+     page,
+     tasksServer,
+   }) => {
+     await page.addInitScript(() => localStorage.setItem('atm-dashboard', JSON.stringify({ theme: 'noctis' })));
+     await openDashboard(page, tasksServer, 'standard');
+-    await menu(page);
+-    await expect(page.getByLabel('Theme', { exact: true })).toHaveValue('noctis');
+-    await expect(page.locator('.theme-picker .theme-swatch span')).toHaveCount(4);
++    await openSettings(page);
++    await expect(page.getByLabel('Color theme', { exact: true })).toHaveValue('noctis');
+     // One line, not a list of every theme
+-    const picker = page.locator('.theme-picker:has(#theme-select)');
+-    const height = (await picker.boundingBox())!.height;
+-    expect(height).toBeLessThan(40);
+-    // The document style below it (T-404): the same combo box, a sample of its type where the theme has its swatch,
+-    // its select as wide as the theme's
+-    const docStyle = page.locator('.doc-style-picker');
+-    // GitHub by default (ATM-706)
+-    await expect(page.getByLabel('Document style', { exact: true })).toHaveValue('github');
+-    await expect(docStyle.locator('.doc-style-sample')).toHaveText('Aa');
+-    const [a, b] = [await picker.locator('select').boundingBox(), await docStyle.locator('select').boundingBox()];
+-    expect([b!.x, b!.width]).toEqual([a!.x, a!.width]);
++    expect((await themeSelect(page).boundingBox())!.height).toBeLessThan(40);
+   });
+ 
+-  test('a separator line sets the themes that draw the board apart, before Sticky notes', async ({
+-    page,
+-    tasksServer,
+-  }) => {
+-    await openDashboard(page, tasksServer, 'standard');
+-    await menu(page);
+-    const entries = await themeSelect(page).evaluate((select) =>
+-      [...select.children].map((e) => (e.tagName === 'HR' ? '—' : (e as HTMLOptionElement).value)),
+-    );
+-    expect(entries.filter((e) => e === '—')).toHaveLength(1);
+-    expect(entries.slice(entries.indexOf('—') + 1)).toEqual(['sticky-notes', 'hand-drawn']);
+-  });
+-
+-  test('the keyboard: Tab reaches the theme, typing a letter picks one', async ({ page, tasksServer }) => {
++  test('the keyboard: typing a letter on the theme picks one', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, 'standard');
+-    await menu(page);
++    await openSettings(page);
+     await themeSelect(page).focus();
+     await page.keyboard.type('g');
+     await expect(html(page)).toHaveAttribute('data-theme', 'gruvbox');
+@@ -159,7 +139,7 @@ test.describe('themes', () => {
+   test('the ⋯ button opens the menu and Escape closes it', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, 'standard');
+     const button = page.locator('#settings-btn');
+-    await expect(button).toHaveAccessibleName('Settings');
++    await expect(button).toHaveAccessibleName('Menu');
+     await button.click();
+     await expect(button).toHaveAttribute('aria-expanded', 'true');
+     await expect(page.locator('#settings-menu')).toBeVisible();
+diff --git a/dashboard/tests/e2e/visual.spec.ts b/dashboard/tests/e2e/visual.spec.ts
+index 0c781d31..6a147708 100644
+--- a/dashboard/tests/e2e/visual.spec.ts
++++ b/dashboard/tests/e2e/visual.spec.ts
+@@ -264,23 +264,24 @@ for (const mode of ['dark', 'light'] as const) {
+       });
+     });
+ 
++    // Settings ▸ About and the Help page (ATM-964; dialogs before)
+     test('About and Help', async ({ page, tasksServer }) => {
+       await openDashboard(page, tasksServer, 'v4');
+       await page.locator('#footer-about').click();
+       // The version changes with every release: masked
+-      await expect(page.locator('#about-panel')).toHaveScreenshot(`v4-${mode}-about.png`, {
+-        mask: [page.locator('#about-panel dd').nth(0)],
++      await expect(page.locator('#settings-about')).toHaveScreenshot(`v4-${mode}-about.png`, {
++        mask: [page.locator('#about-version')],
+       });
+-      await page.keyboard.press('Escape');
++      await page.goBack();
+       await page.locator('#footer-help').click();
+-      await expect(page.locator('#help-panel .compmd')).toHaveAttribute('data-compmd', 'ready');
+-      await expect(page.locator('#help-panel')).toHaveScreenshot(`v4-${mode}-help.png`);
++      await expect(page.locator('#help-topic .compmd')).toHaveAttribute('data-compmd', 'ready');
++      await expect(page.locator('#help-topic')).toHaveScreenshot(`v4-${mode}-help.png`);
+     });
+   });
+ }
+ 
+-// The ⋯ settings menu (T-323): auto-refresh, the mode switch, the theme combo box with the current theme's swatch,
+-// and resetting the project's view
++// The ⋯ menu (T-323, ATM-964): the mode switch, then Settings…, Workspaces…, What's new and Help, and when the tasks
++// were last loaded
+ for (const mode of ['dark', 'light'] as const) {
+   test(`visual: settings menu (${mode})`, async ({ page, tasksServer }) => {
+     await page.addInitScript(
+diff --git a/dashboard/tests/e2e/widgets.spec.ts b/dashboard/tests/e2e/widgets.spec.ts
+index c1936b45..198b40ef 100644
+--- a/dashboard/tests/e2e/widgets.spec.ts
++++ b/dashboard/tests/e2e/widgets.spec.ts
+@@ -1,5 +1,15 @@
+ import type { Page } from '@playwright/test';
+-import { EVERYTHING, expect, follow, loadFixture, openCustomization, openDashboard, sparkline, test } from './helpers';
++import {
++  EVERYTHING,
++  expect,
++  follow,
++  leaveSettings,
++  loadFixture,
++  openCustomization,
++  openDashboard,
++  sparkline,
++  test,
++} from './helpers';
+ 
+ // The top bar: compact Progress and Activity pills between the title and the controls; a click opens the details.
+ // Numbers from fixtures/agents.md: 6 of 8 tasks done, completions between 08:00 and 11:00 UTC.
+@@ -497,7 +507,7 @@ test.describe('the pills as customized', () => {
+     await expect(page.locator('header.topbar .widget button')).toHaveCount(0);
+   });
+ 
+-  test('hidden: neither is drawn; chosen in Customize… they go at once, and advanced brings the buttons back', async ({
++  test('hidden: neither is drawn; Advanced in Settings ▸ Header and tabs brings the buttons back', async ({
+     page,
+     tasksServer,
+   }) => {
+@@ -507,8 +517,10 @@ test.describe('the pills as customized', () => {
+     await expect(progressPill(page)).toHaveCount(0);
+     await expect(activityPill(page)).toHaveCount(0);
+     await openCustomization(page);
+-    await page.locator('#customize-pills-advanced').check();
+-    await page.keyboard.press('Escape');
++    // The card is the radio's label
++    await page.locator('label:has(> #customize-pills-advanced)').click();
++    await expect(page.locator('#customize-pills-advanced')).toBeChecked();
++    await leaveSettings(page);
+     await expect(progressPill(page)).toHaveRole('button');
+     await progressPill(page).click();
+     await expect(page.locator('#progress-panel')).toBeVisible();
+diff --git a/dashboard/tests/unit/ReviewPage.component.test.ts b/dashboard/tests/unit/ReviewPage.component.test.ts
+index e29e1d92..e0e34df4 100644
+--- a/dashboard/tests/unit/ReviewPage.component.test.ts
++++ b/dashboard/tests/unit/ReviewPage.component.test.ts
+@@ -162,7 +162,8 @@ describe('ReviewPage: the top bar', () => {
+     expect(container.querySelector('.review-top .review-project')).toBeNull();
+     expect(top.getByText('Waiting for review')).toBeTruthy();
+     expect(top.getByText('Needs you')).toBeTruthy();
+-    const back = top.getByRole('link', { name: 'Reviews' });
++    const back = top.getByRole('link', { name: 'Code Reviews' });
++    expect(back.getAttribute('title')).toBe('Back to Code Reviews');
+     expect(back.querySelector('.icon-arrow-left')).not.toBeNull();
+     expect(back.getAttribute('href')).toBe('/projects/p1/reviews');
+     await fireEvent.click(back);
+@@ -204,7 +205,7 @@ describe('ReviewPage: the top bar', () => {
+       'CR-7 Trim the names',
+     );
+     expect(screen.queryByText('Needs you')).toBeNull();
+-    expect(screen.queryByRole('link', { name: 'Reviews' })).toBeNull();
++    expect(screen.queryByRole('link', { name: 'Code Reviews' })).toBeNull();
+   });
+ 
+   it('shows a problem as an alert', () => {
+diff --git a/dashboard/tests/unit/ViewTabs.component.test.ts b/dashboard/tests/unit/ViewTabs.component.test.ts
+index 5dd8e980..9cabec8a 100644
+--- a/dashboard/tests/unit/ViewTabs.component.test.ts
++++ b/dashboard/tests/unit/ViewTabs.component.test.ts
+@@ -52,7 +52,7 @@ describe('ViewTabs', () => {
+     expect(container.querySelectorAll('[role=tablist]')).toHaveLength(1);
+   });
+ 
+-  it('All projects’: Overview first, then Kanban and Task List', () => {
++  it('All projects’: Overview first, then the Omniboard and Task List', () => {
+     const views = ALL_TABS.map((id) => ({ id, label: OVERVIEW_LABELS[id], icon: OVERVIEW_ICONS[id] }));
+     const { container } = render(ViewTabs<(typeof ALL_TABS)[number]>, {
+       views,
+@@ -64,14 +64,15 @@ describe('ViewTabs', () => {
+     });
+     expect(names(container)).toEqual([
+       'Overview',
+-      'Kanban',
++      // Every project's tasks: the Omniboard (ATM-964)
++      'Omniboard',
+       'Task List',
+       'Code Reviews',
+       'Timeline',
+       'Progress',
+       'Agents',
+     ]);
+-    expect(container.querySelector('#overview-tab-board')).toHaveTextContent('Kanban');
++    expect(container.querySelector('#overview-tab-board')).toHaveTextContent('Omniboard');
+   });
+ 
+   it('a click selects a tab; the arrow keys move to the next and the previous, wrapping', async () => {
+diff --git a/dashboard/tests/unit/appearance.test.ts b/dashboard/tests/unit/appearance.test.ts
+index ca3516f9..5926154b 100644
+--- a/dashboard/tests/unit/appearance.test.ts
++++ b/dashboard/tests/unit/appearance.test.ts
+@@ -53,13 +53,39 @@ describe('appearance', () => {
+     for (const bad of ['gigantic', '', null, 2]) expect(knownDocSize(bad)).toBe('medium');
+   });
+ 
+-  it('applies theme, mode, text size and layout as attributes on the root element', () => {
+-    // The root element is the function's parameter: a fake one with the dataset it writes
+-    const root = { dataset: {} } as HTMLElement;
++  /** A fake root element: the dataset and the style properties applyAppearance writes */
++  function fakeRoot() {
++    const properties = new Map<string, string>();
++    const style = {
++      setProperty: (name: string, value: string) => properties.set(name, value),
++      removeProperty: (name: string) => properties.delete(name),
++    };
++    return { root: { dataset: {}, style } as unknown as HTMLElement, properties };
++  }
++
++  it('applies theme, mode, text size, layout and board as attributes on the root element', () => {
++    const { root } = fakeRoot();
++    applyAppearance(root, 'default', 'light');
++    expect(root.dataset).toMatchObject({
++      theme: 'default',
++      mode: 'light',
++      docSize: 'medium',
++      layout: 'project',
++      board: 'cards',
++    });
++    applyAppearance(root, 'default', 'dark', 'large', 'tab', 'sticky-notes');
++    expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large', layout: 'tab', board: 'sticky-notes' });
++  });
++
++  it('a person’s own colors (ATM-964): the mode’s set on the root, the other mode’s not; none left once cleared', () => {
++    const { root, properties } = fakeRoot();
++    const overrides = { dark: { bg: '#112233', accent: '#445566' }, light: { bg: '#eeeeee' } };
++    applyAppearance(root, 'default', 'dark', 'medium', 'project', 'cards', overrides);
++    expect(Object.fromEntries(properties)).toEqual({ '--bg': '#112233', '--accent': '#445566' });
++    applyAppearance(root, 'default', 'light', 'medium', 'project', 'cards', overrides);
++    expect(Object.fromEntries(properties)).toEqual({ '--bg': '#eeeeee' });
+     applyAppearance(root, 'default', 'light');
+-    expect(root.dataset).toMatchObject({ theme: 'default', mode: 'light', docSize: 'medium', layout: 'project' });
+-    applyAppearance(root, 'default', 'dark', 'large', 'tab');
+-    expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large', layout: 'tab' });
++    expect(properties.size).toBe(0);
+   });
+ 
+   it('the layout (ATM-961): the app’s sidebar in the app, the web app’s page in the browser, no choice', () => {
+diff --git a/dashboard/tests/unit/history-list.test.ts b/dashboard/tests/unit/history-list.test.ts
+index 59d6ad5c..60a8761a 100644
+--- a/dashboard/tests/unit/history-list.test.ts
++++ b/dashboard/tests/unit/history-list.test.ts
+@@ -17,7 +17,8 @@ describe('historyItems', () => {
+ 
+   it('lists the entries after it, nearest first, with negative steps (forward)', () => {
+     expect(historyItems({ entries, at: 1 }, 1, name)).toEqual([
+-      { address: '/board', name: 'Kanban', steps: -1 },
++      // All projects' board, as its tab names it (ATM-964)
++      { address: '/board', name: 'Omniboard', steps: -1 },
+       { address: '/projects/api/reviews/CR-7', name: 'CR-7 — api', steps: -2 },
+     ]);
+   });
+@@ -35,8 +36,9 @@ describe('entryName', () => {
+     ['/projects/web/graph', 'Dependencies — Website'],
+     ['/projects/web?doc=docs/x.md', 'Document — Website'],
+     ['/projects/other/list', 'Task List — other'],
+-    ['/projects', 'Projects'],
+-    ['/reviews', 'All reviews'],
++    // All projects' pages as their tabs name them (ATM-964)
++    ['/projects', 'Overview'],
++    ['/reviews', 'Code Reviews'],
+   ])('names %s "%s"', (address, expected) => {
+     expect(entryName(address, name)).toBe(expected);
+   });
+diff --git a/docs/help.md b/docs/help.md
+index 48a4d38e..41489a3f 100644
+--- a/docs/help.md
++++ b/docs/help.md
+@@ -104,10 +104,26 @@ In both layouts:
+ - **Activity** — tasks completed over time. Click it for the details: completions by type, agents at work, time per
+   task and idle stretches, for a period you choose.
+ - **N need you** — tasks waiting for your review or for your answer. Click it for the Kanban board.
+-- **Refresh** — in a browser, reload now, or change how often the dashboard reloads by itself. The app needs none: it
+-  shows each change as it happens.
+-- **Appearance** — light or dark mode, one of 11 themes, picked from a drop-down list, and the document viewer's
+-  style.
++- **Refresh** — in a browser, reload now; how often the dashboard reloads by itself is in **Settings ▸ General**. The
++  app needs none: it shows each change as it happens.
++- **⋯** — light, dark or system mode, then **Settings…** (⌘,), **Workspaces…**, **What's new** and **Help**.
++
++## Settings
++
++**Settings…** in the **⋯** menu (or ⌘,) opens every setting in one page, in the app a tab of its own; the search at
++the top finds a setting by its name. Changes apply at once.
++
++- **Look** — the mode, the board (cards, sticky notes or hand-drawn), the color theme, or your own colors for each
++  mode, and the chips task cards show, each as text or as a color.
++- **Documents** — how the document viewer shows a document: its style and text size, with a preview.
++- **Header and tabs** — which tabs a project and All projects show, in your order, and the header's Progress and
++  Activity pills: hidden, as information, or as buttons that open their details.
++- **Features** — turn off the parts of atm you don't use (the inbox, the timeline, the charts, workspaces…): their
++  tabs, pills and menu items go. Nothing in your tasks changes, and agents work as before.
++- **General** — the browser's auto-refresh, and the app's count and notification when a task starts needing you.
++- **About** — atm's version, license and source.
++
++Your choices are kept by atm, so they follow you to the app and every browser.
+ 
+ ## Views
+ 
+@@ -243,7 +259,7 @@ A task's files and the documents it refers to open in the **document viewer**, a
+ - **The window** — drag its title bar to move it and its corner to resize it (or the arrow keys, Shift to resize); it
+   keeps its place. **Copy path** copies the file's path with its lines, for an agent; **Open on GitHub** shows the
+   file in the repository. **‹** goes back to the document before, **×** closes it;
+-- **Its look** — **Document style** in the settings menu, under the theme: **Auto** writes the document on the
++- **Its look** — the style in **Settings ▸ Documents**, beside the text size: **Theme** writes the document on the
+   theme's own page, **GitHub** as a README, **Docs** in a narrow serif column for reading, **Magazine** with display
+   headings and a drop cap. Each follows light and dark mode.
+ 
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index 34d2005c..3d9e41f9 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -337,6 +337,8 @@ text the page reads, never a file it looks up.
+ | `/projects` | the overview's project cards; `/board`, `/progress`, `/agents`, `/timeline` (each project's sprints and releases over time, ATM-818: the window as a project's Timeline has it, the projects left out as the Board's `?hide=`) and `/reviews` (every project's reviews, ATM-575, narrowed to some projects by `?projects=atm,compmd`, ATM-757) its other tabs; `/list` every project's tasks as a list (the sidebar's Tasks item, ATM-751; its page is ATM-752's) |
+ | `/projects/<id>` | a project on its Overview (the `project` tab; until ATM-751 its saved tab); `/projects/<id>/<tab>` on a tab (`kanban`, `list`, `graph`, `progress`, `agents`, `project`, `reviews`, and the sidebar's `inbox` and `documents`, ATM-751). The Reviews list's filter and search in the query (ATM-697): `?q=&status=waiting,live&author=&reviewer=&tasks=&branch=` |
+ | `/new` | the app's new tab: a chooser of scope and item (docs/sidebar-overhaul-design.md §3, ATM-755) |
++| `/settings`, `/settings/<section>` | the Settings page (ATM-964, docs/settings-page-design.md): its sections down the left, the one named on the right (Look without one): `look`, `documents`, `tabs`, `features`, `general`, `about` |
++| `/help` | the Help page (ATM-964): Help's headings as topics down the left, `?topic=<slug>` the one shown (the first without it) |
+ | `/workspaces` | the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): every workspace, `?w=<id>` the one selected (else the one shown), `&add` its Add project… open, `?draft` a new, unsaved workspace. The same page in the app and the browser; its changes are §2.8's |
+ | `/projects/<id>/reviews/<CR>` | a review's page (ATM-574; its reference letters, digits, `-` and `.`, at most 64) on its Overview, `…/<CR>/diffs` and `…/<CR>/comments` its other sub-tabs (ATM-697), with `?round=&against=&file=` the view and the file gone to and `?comment=c12` a comment in view (never a `#` anchor: the app's `atm://` links carry none), titled by the project's key, the reference and the title. A click opens it in place; ⌘ or Ctrl, or a middle click, in a new tab (ATM-698). In the browser it is a page of its own, without the dashboard's title bar and view tabs; in the app it is in a tab, under the window's title bar and its tabs (ATM-574) |
+ | `/projects/<id>/tasks/<key>` | a task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3; its key or ID letters, digits, `-` and `.`, at most 64, found as `?task=` finds one: an earlier key, an alias or the ID too): the details panel's content at the page's width, in the project's page, Back returning to where it was opened from. The details panel links to it (*Open as a page*) |
+@@ -349,8 +351,9 @@ document in the viewer. So are a project's filters and search (ATM-894, `filter-
+ (T-323: `active`, `backlog`, a sprint's name, `all`), `release`, `component`, `type`, `status`, `priority`, `stage`,
+ `label` and `agent` the others (`?status=in_review&status=blocked`), `q` the search. They are the tab's: each tab its
+ own, Back walks them, a link carries them; a step to another page leaves them behind. Settings and Help are pages
+-(ATM-964): `/settings/<section>` (`look`, `documents`, `view`, `features`, `notifications`, `general`, `about`) and
+-`/help?topic=<topic>`, under `/w/<workspace>/` too; What's new and Connect your agents are dialogs above every tab, in
++(ATM-964): `/settings` (on Look) and `/settings/<section>` (`look`, `documents`, `tabs` (Header and tabs),
++`features`, `general`, `about`; any other section gets `404`), and `/help?topic=<topic>` (a heading of Help, its
++slug; the first without one), under `/w/<workspace>/` too; What's new and Connect your agents are dialogs above every tab, in
+ no address (ATM-697). An older address's `?about` or `?help` is no longer read. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
+ `dashboard/src/lib/address.ts`): a tab is lowercase letters, nothing deeper than a tab but a review under `reviews`
+ and its `diffs` or `comments`, a task under `tasks`, and a document's path under `documents`; any other path gets
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 8937cf86..10fb1507 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -88,7 +88,7 @@ with the task that adds it.
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                                             |
+ | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I10 | **Loopback only, matching Host**: the server binds 127.0.0.1 and refuses any other Host header (DNS rebinding)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `serve.test.mjs` "a request for another Host is refused"                                                                                                |
+-| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces and customization, from atm's own page** (the customization, ATM-903: `PUT /api/v1/customization` `{project_view, all_projects_view, timeline_strip, card_chips, pills}` (ATM-905: the cards' chips, each one of four names, its look `text` or `color`; ATM-906: the pills one of `hidden`, `basic` and `advanced`), at most 64 KB, read with `deny_unknown_fields` and every view and the chips checked before atm-db's `CustomizationStore` keeps it, with `If-Match` its revision, a stale one a 409; the user's own, never a project's; its read `GET /api/v1/customization` with its revision as the `ETag`; the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, `PATCH …/<w>/projects/<p>` `{before}` (ATM-904: its place in the workspace’s order, before another project by its ID, or last for null) and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, and ATM-883's `unfinished` ones, what a comment or reply box held as it was typed, never sent with a decision nor in an approval's way; written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672; and under the bundle CompMD's registry proxy, `/assets/compmd/<version>/compmd/registry/`, GET and HEAD only, a pack's metadata and tarballs from the configured registries alone, nothing of the reader's request passed on, `compmd-host`'s `Proxy`, ATM-897), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
++| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces and customization, from atm's own page** (the customization, ATM-903: `PUT /api/v1/customization` `{project_view, all_projects_view, timeline_strip, card_chips, pills, features}` (ATM-905: the cards' chips, each one of four names, its look `text` or `color`; ATM-906: the pills one of `hidden`, `basic` and `advanced`; ATM-964: the features' switches, each one of eleven names, none twice), at most 64 KB, read with `deny_unknown_fields` and every view and the chips checked before atm-db's `CustomizationStore` keeps it, with `If-Match` its revision, a stale one a 409; the user's own, never a project's; its read `GET /api/v1/customization` with its revision as the `ETag`; the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, `PATCH …/<w>/projects/<p>` `{before}` (ATM-904: its place in the workspace’s order, before another project by its ID, or last for null) and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, and ATM-883's `unfinished` ones, what a comment or reply box held as it was typed, never sent with a decision nor in an approval's way; written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672; and under the bundle CompMD's registry proxy, `/assets/compmd/<version>/compmd/registry/`, GET and HEAD only, a pack's metadata and tarballs from the configured registries alone, nothing of the reader's request passed on, `compmd-host`'s `Proxy`, ATM-897), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
+ | I12 | **Only the registered projects' data is served**; never git's or atm's own folders, in any case (`.GIT`, and Windows' `.git.`), a logo neither, nor one through a symbolic link, and a logo that can't be read is a 404; a file at a revision is named by a full object ID only (ATM-671): their task data, read from regular files only, never through a symlink (a task folder with a linked file is refused whole, checked on every request), and, for the document viewer, files of their working copy under the checks of I11, never a hidden, ignored or key file, nothing outside the project (a git submodule's checkout is inside it; a file in it is ignored by the submodule's own rules)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `serve.test.mjs` "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "a project's files for the document viewer…" |
+ | I13 | **Every response has `nosniff` and CORP same-origin, but `/assets/`'s, which are `nosniff`, CORP cross-origin and readable from anywhere, each one, a refusal too (I11, ATM-672); a response that can't be built is a bare 500 with them, never a 200 without; the page has the strict CSP** (own scripts by hash, and the CompMD runtime from the asset folder only, `http://<the page's host>/assets/compmd/`, which may compile WebAssembly, `'wasm-unsafe-eval'`; never `'self'`, `'unsafe-eval'` or inline scripts; frames only CompMD's sandbox frames from the same folder, `frame-src`; `connect-src 'self'`, `frame-ancestors 'none'`; images `'self' data: blob: https: http:`, which CompMD's image gate decides on, ATM-896)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `serve.test.mjs` "security headers"; `dashboard/tests/e2e/security.spec.ts`; `security-headers.test.ts`                                                 |
+ 
+@@ -1897,7 +1897,23 @@ entry points, the third exception to ADR-003 §5's read-only routes:
+   user has kept one (`kept`, ATM-961: whether the store holds one, read only); the page, for a user with preferences
+   from an earlier version and none kept, keeps everything through the same checked PUT and offers the minimal style.
+ 
+-Tests: atm-common's `customization` tests (each refusal, unknown entries skipped, a newer atm's fields kept), atm-db's
++**The features' switches (ATM-964, docs/settings-page-design.md §3.4).** The customization gains `features`, a list
++of `{feature, on}`, each one of atm-common's `FEATURES` (eleven names), none twice: one it doesn't name is refused
++(400) with the rest, before anything is written; a record keeping one no longer there reads without it. No new route
++or command: the same `PUT` and `customize`, behind the same checks. A switch is what the dashboard shows, never what
++atm does: off, no task, review or note is changed, agents work as before, and a task in review is still decided from
++its Review lane and its review link, which have no switch.
++
++**Settings and Help are pages (ATM-964).** `/settings`, `/settings/<section>` (one of six names, any other `404`)
++and `/help` are atm-api's `pages.rs` page paths: the same page as `/`, with the same headers and
++Content-Security-Policy; a section or a topic is only text the page reads, never a file looked up. They read and
++change what the ⋯ menu, the settings sheet and the Customize… dialog did before (the browser's preferences, and the
++customization through its checked `PUT`); no new state, route or command. The Help page renders `docs/help.md`,
++embedded at build time, with CompMD as Help did (*One Markdown renderer*, above).
++
++Tests: atm-common's `customization` tests (each refusal, an unknown or doubled feature among them, unknown entries
++skipped, a newer atm's fields kept), atm-api's `pages` tests (each Settings section and Help a page, another
++section, a deeper path or another case not), atm-db's
+ `customization_store` tests (both backends, a stale revision, a damaged file, the file's mode), atm-lib's
+ `customization` tests, atm-api's `routes::customization` tests (each answer, the `ETag`, a conflict, too large,
+ malformed, an unknown field, a method it doesn't take) and `the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_from`
+diff --git a/docs/settings-page-design.md b/docs/settings-page-design.md
+index aeccce8e..4846ded9 100644
+--- a/docs/settings-page-design.md
++++ b/docs/settings-page-design.md
+@@ -1,6 +1,7 @@
+ # Settings as a page: design
+ 
+-**Status: proposal (ATM-964), a mock to review before any code.**
++**Status: built (ATM-964, reviewed in CR-336 and CR-340).** The sections below are the proposal as reviewed; §6 says
++where what was built differs from it.
+ 
+ Settings today is in three places: the ⋯ popup on the web, a sheet in the app, and the Customization dialog that
+ opens from either. This design puts them in **one Settings page**, opened as a tab, with a small menu left for the one
+@@ -490,3 +491,37 @@ All with Hakan, in CR-336:
+ - The search at the top of the sections, there from the start, part of the page and not a feature to switch.
+ - Help a page of its own, opened as a tab like Settings; What's new and Help in the ⋯ menu.
+ - About a section of its own on the left.
++
++## 6. As built (ATM-964)
++
++What changed from the proposal while it was built, with Hakan in CR-340:
++
++- **Six sections:** Look, Documents, Header and tabs, Features, General, About (`/settings/<section>`: `look`,
++  `documents`, `tabs`, `features`, `general`, `about`; `/settings` is Look). View became **Header and tabs**, its
++  Task cards moved to Look, and Notifications joined General.
++- **Look:** the mode; the **board** (Cards, Sticky notes or Hand-drawn), apart from the colors; the **color theme**, a
++  combo box rather than cards, the drawn boards' palettes in it as Blackboard and Notebook, and **Custom**: one's own
++  colors for each mode, from the current theme's, with *Reset*; then **Task cards**, the chips and their looks beside
++  a sample card.
++- **Documents:** the style, the text size as a slider from Tiny to Huge, and a preview drawn in both.
++- **Header and tabs:** a project's tabs and All Projects', each shown or not and dragged or moved with ⌥↑ and ⌥↓,
++  with *Show all* and *Reset*; then the pills, as three cards. A tab of a feature turned off is grayed, *Off in
++  Features* linking to its switch.
++- **Features:** fewer switches than §3.4's table. A view that is only a tab (Task List, the Omniboard, Dependencies, a
++  project's Overview, Documents, Code Reviews, Agents) has none: Header and tabs shows or hides it. The groups:
++  Tasks (Sprints and Releases, *soon*; Components), Code reviews (Live reviews; Review metrics and Agent reviews
++  coming), Inbox, Timeline (with *Timeline strip on Overview*, the customization's own choice), Analysis (Progress;
++  Forecasts, *soon*; Activity) and **Projects** (Workspaces; Remote projects coming). Sprints, Releases and Forecasts
++  are listed but can't be switched yet: taking them out of the pages is a task of its own. Workspaces off hides the ⋯
++  menu's *Workspaces…*, and in the app the menu bar's Workspaces menu and the sidebar's workspace switcher.
++- **General:** Updates (the web's auto-refresh; in the app, that the page updates as tasks change) and
++  Notifications (the app's count on its icon and its notification; on the web, a line saying the app does them).
++- **About:** atm's name, version, author, license, source and what renders its text; no *What's new* button. The
++  title bar's version chip is gone: the ⋯ menu's *What's new* says *new* while this version's notes are unread.
++- **The ⋯ menu:** the mode, then *Settings…* (⌘,), *Workspaces…* (with the feature on), *What's new* and *Help*; on
++  the web, when the tasks were last loaded. The same menu in the app; its sheet is gone.
++- **One tab each:** Settings, Help and the Workspaces screen open in the app in a tab of their own, or show the one
++  open, from the menu bar, the ⋯ menu or a shortcut; on the web they are pages, Back returning where you were.
++- **Help's topic** is in its query (`/help?topic=the-task-details`), not a `#` anchor, which the app's links don't
++  carry.
++- **Back buttons** name a page as its tab does: *Code Reviews*, *Omniboard*, *Overview*.

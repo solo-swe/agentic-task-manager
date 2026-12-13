@@ -11,9 +11,15 @@ publish.workspace = true
 atm-common.workspace = true
 # git, the lock and the folder watcher, shared with the review store (ATM-563)
 atm-fs.workspace = true
+serde.workspace = true
 serde_json.workspace = true
-sysinfo.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+# A folder of a test's own (ATM-922)
+atm-common = { workspace = true, features = ["test-dir"] }
+# git answering from a script (ATM-949)
+atm-fs = { workspace = true, features = ["scripted-git"] }
 
 [lints]
 workspace = true

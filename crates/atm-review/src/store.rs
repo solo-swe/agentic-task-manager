@@ -2,66 +2,21 @@
 //! them, with one method per thing a review does, so a store on another system can map each to its own calls. The
 //! rules (who may, and when) are [`crate::rules`]', above every store; a store only keeps what it is given.
 
-use atm_common::Result;
 use atm_common::subscription::{OnChange, Subscription};
+use atm_common::{Result, TaskHandle};
+
+use crate::folder::UnreadableFolder;
 
 use crate::model::{
-    Actor, Anchor, Chain, Comment, CommentId, FileChange, Patch, Review, ReviewHeader, ReviewId,
-    ReviewRef, RoundKind, Status,
+    Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
+    Round, Status,
 };
 
-/// A new review (§3.2): its header's fields, and its first round.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewReview {
-    /// One line.
-    pub title: String,
-    /// The author's summary, in Markdown.
-    pub summary: String,
-    /// The keys of the tasks it reviews.
-    pub tasks: Vec<String>,
-    /// Whose change it is; none when not known yet (see `ReviewHeader::author`).
-    pub author: Option<Actor>,
-    /// Who decides it; empty: anyone but the author.
-    pub reviewers: Vec<Actor>,
-    /// Draft, open or live.
-    pub status: Status,
-    /// Its first round.
-    pub first: NewRound,
-}
-
-/// A new round: what it was made from, its files and its diff.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewRound {
-    /// What it was made from.
-    pub kind: RoundKind,
-    /// The submodule its commits are in, none for the project's own (ATM-583).
-    pub submodule: Option<String>,
-    /// Its files.
-    pub files: Vec<FileChange>,
-    /// Its diff.
-    pub patch: Patch,
-    /// Who makes it.
-    pub by: Actor,
-}
-
-/// Which reviews to list; the default lists them all.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ReviewFilter {
-    /// Only these statuses (none: any).
-    pub statuses: Vec<Status>,
-    /// Only reviews of this task (its key).
-    pub task: Option<String>,
-}
-
-/// Which chains to list; the default lists them all.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct CommentFilter {
-    /// Only chains with an open top-level comment.
-    pub open_only: bool,
-}
+pub use crate::model::{CommentFilter, NewReview, NewRound, ReviewFilter};
 
 /// What holds a project's reviews: the folder under the task folder (ATM-563), or the memory, or (later) another
 /// system. Every method keeps what it is given; [`crate::rules::Reviews`] decides whether it may be given.
+#[cfg_attr(feature = "mock", mockall::automock)]
 pub trait ReviewStore {
     /// The reviews' headers, newest first.
     ///
@@ -97,7 +52,7 @@ pub trait ReviewStore {
     ///
     /// # Errors
     /// No such review, or it can't be written.
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()>;
+    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()>;
 
     /// Name whose change it is (a review whose author wasn't known when it was opened).
     ///
@@ -177,4 +132,63 @@ pub trait ReviewStore {
     /// # Errors
     /// When the store can't be watched.
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription>;
+
+    /// Every review it can read, whole, with its comments (ATM-606: what waits on the user, in one read). A store
+    /// that reads them in one go says so; the default reads each.
+    ///
+    /// # Errors
+    /// When the reviews can't be read.
+    fn reviews(&self) -> Result<Vec<Review>> {
+        self.list_reviews(&ReviewFilter::default())?
+            .iter()
+            .map(|h| self.get_review(&ReviewRef(h.id.0.clone())))
+            .collect()
+    }
+
+    /// What it holds that atm can't read, a line each (for `atm doctor`); none for a store that only keeps what it
+    /// was given.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn problems(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    /// The reviews it holds but can't read, by where they are (ATM-617: `atm review list` and the Reviews tab list
+    /// them); none for a store that only keeps what it was given.
+    ///
+    /// # Errors
+    /// When the store can't be read.
+    fn unreadable(&self) -> Result<Vec<UnreadableFolder>> {
+        Ok(Vec::new())
+    }
+
+    /// The first round of the review `header` is of; none when it has no readable one (ATM-630: the commit it was
+    /// made at says which task its keys meant then).
+    fn first_round(&self, header: &ReviewHeader) -> Option<Round> {
+        self.get_review(&ReviewRef(header.id.0.clone()))
+            .ok()?
+            .rounds
+            .into_iter()
+            .find(|r| r.number == 1)
+    }
+
+    /// What changes when any review does, without reading one (ATM-606, for a summary's cache and its `ETag`): two
+    /// numbers that move with every change.
+    fn stamp(&self) -> (u64, u128);
+
+    /// The working copy whose files it keeps the reviews in (its git has their history); none for a store that keeps
+    /// them elsewhere.
+    fn working_copy(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    /// The file a review's header is kept in, from [`ReviewStore::working_copy`] (`/` between its parts, as git names
+    /// files); none for a store that keeps them elsewhere.
+    fn file_of(&self, header: &ReviewHeader) -> Option<String> {
+        let _ = header;
+        None
+    }
 }
+
+mod shared;

@@ -1,13 +1,37 @@
 use super::served;
+use atm_common::ProjectInfo;
 use atm_common::vocabulary::Vocabulary;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
+fn info(meta: Value) -> ProjectInfo {
+    assert!(meta.is_object(), "a meta object");
+    serde_json::from_value(meta).unwrap()
+}
+
+/// The vocabulary of `meta`, as it is served
 fn serve(meta: Value) -> Value {
-    let Value::Object(meta) = meta else {
-        panic!("a meta object")
-    };
-    let meta: Map<String, Value> = meta;
-    served(&Vocabulary::of_meta(&meta).unwrap(), &meta)
+    let info = info(meta);
+    json!(served(&Vocabulary::of_info(&info).unwrap(), &info))
+}
+
+#[test]
+fn the_vocabulary_is_served_in_its_order() {
+    let v = serve(json!({}));
+    let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "statuses",
+            "types",
+            "priorities",
+            "default_priority",
+            "labels",
+            "components",
+            "workflow",
+            "review",
+            "phases"
+        ]
+    );
 }
 
 #[test]
@@ -116,15 +140,21 @@ fn the_workflow_has_its_defaults_filled_in() {
     assert_eq!(v["workflow"]["base"], json!("main"));
     assert_eq!(v["workflow"]["max_rounds"], json!(3));
     assert_eq!(v["workflow"]["verify"], json!(true));
+    assert_eq!(
+        serde_json::to_string(&v["workflow"]).unwrap(),
+        r#"{"verify":true,"max_rounds":3,"commit_template":"feat({id}): {name}","type":"pull-request","base":"main"}"#,
+        "the defaults first, as the dashboard has had it"
+    );
 }
 
 #[test]
 fn a_broken_list_is_served_as_its_default_by_a_tolerant_read() {
     // The tolerant read leaves out what doesn't work (and reports it); what is served is the rest
-    let meta = json!({"statuses": [{"id": "x", "kind": "nonsense"}], "types": [{"id": "chore"}]});
-    let (vocab, problems, usable) = Vocabulary::tolerant(Some(&meta));
+    let meta =
+        info(json!({"statuses": [{"id": "x", "kind": "nonsense"}], "types": [{"id": "chore"}]}));
+    let (vocab, problems, usable) = Vocabulary::tolerant(&meta);
     assert_eq!(problems.len(), 1, "{problems:?}");
-    let v = served(&vocab, &usable);
+    let v = json!(served(&vocab, &usable));
     assert_eq!(v["statuses"][0]["id"], json!("todo"));
     assert_eq!(v["types"], json!([{"id": "chore", "label": "Chore"}]));
 }

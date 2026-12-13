@@ -1,0 +1,77 @@
+//! A project's configuration (ADR-013 §5, ATM-929): `key = value`s, as its config file has them, and where the project
+//! is, which whoever opens it adds (the file scheme: the folder it found). The same for everyone working on the project.
+//! Each part's factory reads its own key and says what its value may be: atm-db the store (`store`), atm-vcs the version
+//! control (`vcs`), atm-review the review store (`reviews`); a key left out is that part's default.
+//!
+//! ```text
+//! store = json-git
+//! vcs = git
+//! reviews = folder
+//! ```
+
+use std::path::{Path, PathBuf};
+
+use crate::ConfigValues;
+
+/// The key naming the project's store.
+pub const STORE_KEY: &str = "store";
+/// The key naming the project's version control.
+pub const VCS_KEY: &str = "vcs";
+/// The key naming the project's review store.
+pub const REVIEWS_KEY: &str = "reviews";
+/// The key saying where the project is: its working copy's top folder. Its opener sets it; a config file doesn't.
+pub const ROOT_KEY: &str = "root";
+/// The keys a project's config file may have.
+pub const FILE_KEYS: [&str; 3] = [STORE_KEY, VCS_KEY, REVIEWS_KEY];
+
+/// A project's configuration: keys and their values.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectConfig(ConfigValues);
+
+impl ProjectConfig {
+    /// The configuration these values say.
+    #[must_use]
+    pub fn of(values: ConfigValues) -> Self {
+        Self(values)
+    }
+
+    /// Key `key`'s value, if it is set.
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.0.get(key)
+    }
+
+    /// The same, `key` set to `value`.
+    ///
+    /// # Panics
+    /// `key` isn't a configuration key: the caller's constant is wrong.
+    #[must_use]
+    pub fn with(self, key: &'static str, value: &str) -> Self {
+        Self(self.0.with(key, value))
+    }
+
+    /// The same, the project at `root`.
+    #[must_use]
+    pub fn at(self, root: &Path) -> Self {
+        self.with(ROOT_KEY, &root.to_string_lossy())
+    }
+
+    /// Where the project is: its working copy's top folder; none for a project nowhere on disk.
+    #[must_use]
+    pub fn root(&self) -> Option<PathBuf> {
+        self.get(ROOT_KEY).map(PathBuf::from)
+    }
+
+    /// The keys its file has that this atm doesn't know (a newer atm's, or a typo), for `atm doctor` to name.
+    #[must_use]
+    pub fn unknown_keys(&self) -> Vec<String> {
+        self.0
+            .unknown_keys(&FILE_KEYS)
+            .into_iter()
+            .filter(|key| key != ROOT_KEY)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

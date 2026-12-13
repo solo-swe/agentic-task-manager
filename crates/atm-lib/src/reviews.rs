@@ -5,12 +5,11 @@
 //!
 //! The front ends call these, never `atm-review`'s store directly, so the tasks always follow.
 
-use atm_common::edits::is_agent;
 use atm_common::{Error, Kind, Result, TASK_DIR, Task, Vocabulary};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 pub use atm_review::files::comments_md;
-pub use atm_review::folder::{FileStore, Found, list_everywhere};
+pub use atm_review::folder::{FileStore, ReviewLocation, WorkingCopyFolder, list_everywhere};
 pub use atm_review::rounds;
 pub use atm_review::{
     Side,
@@ -27,17 +26,14 @@ pub use atm_review::{
 use crate::changes::move_task_status as change_task_status;
 use crate::project::Project;
 use crate::review_keys;
-use crate::state::{Command, Options};
+use crate::state::StatusCommand;
 
-/// The project's reviews, in its task folder.
+/// Where the project's reviews are kept: its review store ([`Project::review_store`]).
 ///
 /// # Errors
-/// The project wasn't opened from a folder, or its reviews' folder is a symlink.
-pub fn store(project: &Project) -> Result<FileStore> {
-    let root = project
-        .root()
-        .ok_or_else(|| Error::failed("this project has no folder to keep reviews in"))?;
-    FileStore::open(&root.join(TASK_DIR))
+/// None since every project has its review store (ATM-929): the callers' `?` goes with ATM-925's audit.
+pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
+    Ok(Box::new(project.review_store()))
 }
 
 mod commands;
@@ -51,9 +47,12 @@ pub use commands::*;
 pub use doctor::*;
 pub(crate) use linking::{Opening, asked_into_review, kind_of, named, openings};
 use linking::{agent_at_work, agent_of_tasks, ask_review, id_of, link, resolve};
+pub use linking::{task_handle, task_handles};
 pub use live::*;
 pub use naming::*;
 pub use repo::*;
 
+#[cfg(test)]
+pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;

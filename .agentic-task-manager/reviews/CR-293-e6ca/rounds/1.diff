@@ -1,0 +1,1166 @@
+diff --git a/crates/atm-api/src/lib.rs b/crates/atm-api/src/lib.rs
+index b495a357..205a78df 100644
+--- a/crates/atm-api/src/lib.rs
++++ b/crates/atm-api/src/lib.rs
+@@ -22,12 +22,12 @@ use std::path::{Path, PathBuf};
+ use std::sync::Arc;
+ use std::time::Duration;
+ 
+-use atm_common::Instant;
+ use atm_common::dashboard::{
+     PAGE, SERVER_RECORD, WHOAMI, home_id, page_csp, page_tags, script_hashes,
+ };
+ use atm_common::home::write_private_atomic;
+ use atm_common::py::to_json;
++use atm_common::{Instant, ServerIdentity, ServerRecord};
+ use axum::Router;
+ use axum::body::Body;
+ use axum::extract::{Request, State};
+@@ -82,18 +82,30 @@ impl ServerFacts {
+         plugin_root: &str,
+         started_at: Instant,
+     ) -> std::io::Result<()> {
+-        let record = json!({
+-            "pid": std::process::id(),
+-            "port": self.port,
+-            "version": self.version,
+-            "build": self.build,
+-            "plugin_root": plugin_root,
+-            "home": self.home,
+-            "started_at": started_at,
+-        });
++        let record = ServerRecord {
++            pid: std::process::id(),
++            port: self.port,
++            version: Some(self.version.clone()),
++            build: Some(self.build.clone()),
++            plugin_root: Some(plugin_root.to_string()),
++            home: Some(self.home.clone()),
++            started_at: Some(started_at),
++        };
+         write_private_atomic(path, &(to_json(&record) + "\n"))
+     }
+ 
++    /// Who this server is, as it answers whoami.
++    fn identity(&self) -> ServerIdentity {
++        ServerIdentity {
++            pid: std::process::id(),
++            port: Some(self.port),
++            version: Some(self.version.clone()),
++            build: Some(self.build.clone()),
++            home: Some(self.home.clone()),
++            folder: None,
++        }
++    }
++
+     /// Whether `host` (a Host header, or an Origin without its scheme) is this server's own: `localhost:<port>` or
+     /// `127.0.0.1:<port>`, never another name pointed at it (DNS rebinding). ATM-682: the one check, for both.
+     fn is_own_host(&self, host: &str) -> bool {
+@@ -397,14 +409,17 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
+         );
+     }
+     if path == WHOAMI {
+-        let info = json!({
+-            "atm": true,
+-            "pid": std::process::id(),
+-            "port": served.port,
+-            "version": served.version,
+-            "build": served.build,
+-            "home": served.home,
+-        });
++        /// whoami's answer: that it is an atm server, and who.
++        #[derive(serde::Serialize)]
++        struct WhoamiAnswer {
++            atm: bool,
++            #[serde(flatten)]
++            identity: ServerIdentity,
++        }
++        let info = WhoamiAnswer {
++            atm: true,
++            identity: served.identity(),
++        };
+         return send(
+             StatusCode::OK,
+             to_json(&info).into_bytes(),
+diff --git a/crates/atm-cli/src/commands/maintenance.rs b/crates/atm-cli/src/commands/maintenance.rs
+index f967642f..ad4199cf 100644
+--- a/crates/atm-cli/src/commands/maintenance.rs
++++ b/crates/atm-cli/src/commands/maintenance.rs
+@@ -14,8 +14,7 @@ use atm_common::dashboard::{
+     PAGE, SCAN_PORTS, SERVER_LOG, SERVER_RECORD, home_id, page_tags, parse_version, whoami,
+ };
+ use atm_common::home::{STATE_DIR_KEY, ensure_home, legacy_folder_of, state_dir};
+-use atm_common::py::py_str_opt;
+-use atm_common::{Error, Result};
++use atm_common::{Error, Result, ServerIdentity, ServerRecord};
+ use atm_lib::check::check_project;
+ use serde_json::{Map, Value, json};
+ 
+@@ -154,8 +153,7 @@ pub struct ServiceArgs {
+ }
+ 
+ /// The dashboard's address: the project's page (`/projects/<id>`, T-429), or the overview.
+-fn server_url(port: &Value, project: Option<&str>) -> String {
+-    let port = py_str_opt(Some(port));
++fn server_url(port: u16, project: Option<&str>) -> String {
+     match project {
+         Some(project) => format!("http://localhost:{port}/projects/{project}"),
+         None => format!("http://localhost:{port}/"),
+@@ -164,42 +162,33 @@ fn server_url(port: &Value, project: Option<&str>) -> String {
+ 
+ /// Whether whoami's answer is the server `record` names, of this atm folder: the same pid, and `home` this folder's
+ /// (T-501: a record moved from `~/.agentic-task-manager` names a server an older atm runs for that folder).
+-fn answers_for(info: &Map<String, Value>, record: &Map<String, Value>, home: &Path) -> bool {
+-    info.get("pid") == record.get("pid") && info.get("home") == Some(&json!(home_id(home)))
++fn answers_for(info: &ServerIdentity, record: &ServerRecord, home: &Path) -> bool {
++    info.pid == record.pid && info.home.as_deref() == Some(home_id(home).as_str())
+ }
+ 
+ fn record_path(home: &Path) -> PathBuf {
+     home.join(SERVER_RECORD)
+ }
+ 
+-fn read_record(home: &Path) -> Option<Map<String, Value>> {
+-    let text = std::fs::read_to_string(record_path(home)).ok()?;
+-    serde_json::from_str::<Value>(&text)
+-        .ok()?
+-        .as_object()
+-        .cloned()
+-}
+-
+-fn port_of(record: &Map<String, Value>) -> u64 {
+-    record.get("port").and_then(Value::as_u64).unwrap_or(0)
++/// The server's record in the state folder `home`; none when there is none, or it isn't one.
++fn read_record(home: &Path) -> Option<ServerRecord> {
++    ServerRecord::parse(&std::fs::read_to_string(record_path(home)).ok()?)
+ }
+ 
+-fn pid_of(record: &Map<String, Value>) -> Option<u32> {
+-    record
+-        .get("pid")
+-        .and_then(Value::as_u64)
+-        .and_then(|p| u32::try_from(p).ok())
++fn ask(port: u16) -> Option<ServerIdentity> {
++    whoami(port, Duration::from_secs(1))
+ }
+ 
+-fn ask(port: u64) -> Option<Map<String, Value>> {
+-    whoami(port, Duration::from_secs(1))
++/// What a field of a server's says where atm shows it: `None` when it doesn't say.
++fn shown<T: std::fmt::Display>(field: Option<T>) -> String {
++    field.map_or_else(|| "None".into(), |value| value.to_string())
+ }
+ 
+ /// The record of the user's running server, or none. A stale record is removed, and so is one naming another atm
+ /// folder's server.
+-fn live_server(home: &Path) -> Option<Map<String, Value>> {
++fn live_server(home: &Path) -> Option<ServerRecord> {
+     let record = read_record(home)?;
+-    let info = ask(port_of(&record));
++    let info = ask(record.port);
+     if info.is_some_and(|i| answers_for(&i, &record, home)) {
+         return Some(record);
+     }
+@@ -246,7 +235,7 @@ impl ServerLock {
+ }
+ 
+ /// Start the server process (this binary, as `atm _serve <home> <port>`, detached) and wait for its record.
+-fn start_server(home: &Path, port: u64) -> Result<Map<String, Value>> {
++fn start_server(home: &Path, port: u16) -> Result<ServerRecord> {
+     let log_path = home.join(SERVER_LOG);
+     let log = std::fs::OpenOptions::new()
+         .create(true)
+@@ -272,8 +261,8 @@ fn start_server(home: &Path, port: u64) -> Result<Map<String, Value>> {
+     let deadline = Instant::now() + START_WAIT;
+     while Instant::now() < deadline {
+         if let Some(record) = read_record(home)
+-            && pid_of(&record) == Some(child.id())
+-            && ask(port_of(&record)).is_some()
++            && record.pid == child.id()
++            && ask(record.port).is_some()
+         {
+             return Ok(record);
+         }
+@@ -290,7 +279,7 @@ fn start_server(home: &Path, port: u64) -> Result<Map<String, Value>> {
+ 
+ /// The running server's record, starting the server if none runs: (record, started). Under the server lock, so two
+ /// at once start one server, and the second gets the first's.
+-fn ensure_server(home: &Path, port: u64) -> Result<(Map<String, Value>, bool)> {
++fn ensure_server(home: &Path, port: u16) -> Result<(ServerRecord, bool)> {
+     let _lock = ServerLock::take(home)?;
+     if let Some(record) = live_server(home) {
+         return Ok((record, false));
+@@ -351,11 +340,8 @@ fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Service
+         }
+     }
+     let home = state_dir();
+-    let (record, started) = ensure_server(&home, u64::from(port))?;
+-    let url = server_url(
+-        record.get("port").unwrap_or(&Value::Null),
+-        project.as_deref(),
+-    );
++    let (record, started) = ensure_server(&home, port)?;
++    let url = server_url(record.port, project.as_deref());
+     lines.push(format!(
+         "Dashboard server {}: {url}",
+         if started {
+@@ -410,17 +396,10 @@ const RECORD_SLACK: Duration = Duration::from_secs(30);
+ 
+ /// Whether a process that started at `started` is the one `record` names: the record's server, started when it says
+ /// (ATM-673, audit C14: its pid alone may be a later process's)
+-fn started_as_recorded(started: atm_common::Instant, record: &Map<String, Value>) -> bool {
+-    // To the second: a record written elsewhere may carry fractions of one (`…:05.123Z`)
+-    let at = record
+-        .get("started_at")
+-        .and_then(Value::as_str)
+-        .and_then(|text| text.get(..19))
+-        .and_then(|seconds| atm_common::Instant::parse(&format!("{seconds}Z")));
+-    let Some(at) = at else {
+-        return false;
+-    };
+-    (at - RECORD_SLACK..=at + RECORD_SLACK).contains(&started)
++fn started_as_recorded(started: atm_common::Instant, record: &ServerRecord) -> bool {
++    record
++        .started_at
++        .is_some_and(|at| (at - RECORD_SLACK..=at + RECORD_SLACK).contains(&started))
+ }
+ 
+ /// Stop a server of the user's (whose pid whoami confirmed): SIGTERM, then SIGKILL if it outlives the wait. Only a
+@@ -428,10 +407,10 @@ fn started_as_recorded(started: atm_common::Instant, record: &Map<String, Value>
+ /// in a folder only its owner reads); or, found by asking the ports (no record), an atm server, `atm _serve` (audit
+ /// C6: anyone may answer whoami on a local port, naming any pid). Its record goes only once it is gone, and only if it
+ /// is that server's: a server still running is never forgotten.
+-fn stop_server(home: &Path, pid: u32, record: Option<&Map<String, Value>>) -> Result<()> {
++fn stop_server(home: &Path, pid: u32, record: Option<&ServerRecord>) -> Result<()> {
+     let Some(server) = ProcessIdentity::find(pid) else {
+         // Gone already
+-        if read_record(home).is_some_and(|r| pid_of(&r) == Some(pid)) {
++        if read_record(home).is_some_and(|r| r.pid == pid) {
+             let _ = std::fs::remove_file(record_path(home));
+         }
+         return Ok(());
+@@ -460,7 +439,7 @@ fn stop_server(home: &Path, pid: u32, record: Option<&Map<String, Value>>) -> Re
+             )));
+         }
+     }
+-    if read_record(home).is_some_and(|r| pid_of(&r) == Some(pid)) {
++    if read_record(home).is_some_and(|r| r.pid == pid) {
+         let _ = std::fs::remove_file(record_path(home));
+     }
+     Ok(())
+@@ -468,10 +447,10 @@ fn stop_server(home: &Path, pid: u32, record: Option<&Map<String, Value>>) -> Re
+ 
+ /// The atm servers answering on the usual ports (from `first_port`), asked all at once: a port nothing listens on can
+ /// take the whole timeout to answer (Windows: ATM-482), so one after the other they would add up to seconds.
+-fn servers_on(first_port: u16) -> Vec<Map<String, Value>> {
++fn servers_on(first_port: u16) -> Vec<ServerIdentity> {
+     std::thread::scope(|scope| {
+         let asks: Vec<_> = (first_port..first_port.saturating_add(SCAN_PORTS))
+-            .map(|port| scope.spawn(move || whoami(u64::from(port), Duration::from_millis(500))))
++            .map(|port| scope.spawn(move || whoami(port, Duration::from_millis(500))))
+             .collect();
+         asks.into_iter()
+             .filter_map(|ask| ask.join().ok().flatten())
+@@ -483,13 +462,13 @@ fn servers_on(first_port: u16) -> Vec<Map<String, Value>> {
+ /// overwritten. A server of another folder isn't this folder's to stop.
+ fn unrecorded_servers(
+     home: &Path,
+-    servers: &[Map<String, Value>],
+-    recorded: Option<&Value>,
+-) -> Vec<Map<String, Value>> {
+-    let mine = json!(home_id(home));
++    servers: &[ServerIdentity],
++    recorded: Option<u32>,
++) -> Vec<ServerIdentity> {
++    let mine = home_id(home);
+     servers
+         .iter()
+-        .filter(|info| info.get("home") == Some(&mine) && info.get("pid") != recorded)
++        .filter(|info| info.home.as_deref() == Some(mine.as_str()) && Some(info.pid) != recorded)
+         .cloned()
+         .collect()
+ }
+@@ -497,14 +476,14 @@ fn unrecorded_servers(
+ /// The servers among `servers` an older atm runs for `~/.agentic-task-manager`, after this state folder took its
+ /// content (T-501): reported, never stopped. None for a state folder set with `ATM_STATE_DIR` (`legacy_folder_of`),
+ /// and servers of any other folder aren't this atm's business.
+-fn older_atms_servers(home: &Path, servers: &[Map<String, Value>]) -> Vec<Map<String, Value>> {
++fn older_atms_servers(home: &Path, servers: &[ServerIdentity]) -> Vec<ServerIdentity> {
+     let Some(legacy) = legacy_folder_of(home) else {
+         return Vec::new();
+     };
+-    let theirs = json!(home_id(&legacy));
++    let theirs = home_id(&legacy);
+     servers
+         .iter()
+-        .filter(|info| info.get("home") == Some(&theirs))
++        .filter(|info| info.home.as_deref() == Some(theirs.as_str()))
+         .cloned()
+         .collect()
+ }
+@@ -515,8 +494,8 @@ fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
+     let record = read_record(home);
+     let live = record
+         .as_ref()
+-        .is_some_and(|r| ask(port_of(r)).is_some_and(|i| answers_for(&i, r, home)));
+-    let recorded = record.as_ref().filter(|_| live).and_then(|r| r.get("pid"));
++        .is_some_and(|r| ask(r.port).is_some_and(|i| answers_for(&i, r, home)));
++    let recorded = record.as_ref().filter(|_| live).map(|r| r.pid);
+     let strays = unrecorded_servers(home, &servers_on(port), recorded);
+     let mut said = ServiceReport {
+         lines: Vec::new(),
+@@ -529,21 +508,19 @@ fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
+         None => {}
+         Some(record) if !live => {
+             let _ = std::fs::remove_file(record_path(home));
+-            stale = record.get("pid").cloned().unwrap_or(Value::Null);
++            stale = json!(record.pid);
+             if strays.is_empty() {
+                 said.lines.push(format!(
+                     "Dashboard server is not running (removed a stale record for pid {}).",
+-                    py_str_opt(record.get("pid"))
++                    record.pid
+                 ));
+             }
+         }
+         Some(record) => {
+-            if let Some(pid) = pid_of(record) {
+-                stop_server(home, pid, Some(record))?;
+-                said.lines
+-                    .push(format!("Dashboard server stopped (pid {pid})."));
+-                stopped.push(json!({ "pid": pid, "port": record.get("port"), "recorded": true }));
+-            }
++            stop_server(home, record.pid, Some(record))?;
++            said.lines
++                .push(format!("Dashboard server stopped (pid {}).", record.pid));
++            stopped.push(json!({ "pid": record.pid, "port": record.port, "recorded": true }));
+         }
+     }
+     let failed = stop_strays(home, &strays, &mut said.lines, &mut stopped);
+@@ -556,23 +533,23 @@ fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
+ /// reported (ATM-673, audit C6), and the others are still stopped. The last refusal, if any.
+ fn stop_strays(
+     home: &Path,
+-    strays: &[Map<String, Value>],
++    strays: &[ServerIdentity],
+     lines: &mut Vec<String>,
+     stopped: &mut Vec<Value>,
+ ) -> Option<Error> {
+     let mut failed = None;
+     for info in strays {
+-        let Some(pid) = pid_of(info) else { continue };
++        let pid = info.pid;
+         match stop_server(home, pid, None) {
+             Ok(()) => {
+                 lines.push(format!(
+                     "Stopped a dashboard server the record didn't name (pid {pid}, port {}).",
+-                    py_str_opt(info.get("port"))
++                    shown(info.port)
+                 ));
+-                stopped.push(json!({ "pid": pid, "port": info.get("port"), "recorded": false }));
++                stopped.push(json!({ "pid": pid, "port": info.port, "recorded": false }));
+             }
+             Err(e) => {
+-                eprintln!("atm: port {}: {e}", py_str_opt(info.get("port")));
++                eprintln!("atm: port {}: {e}", shown(info.port));
+                 failed = Some(e);
+             }
+         }
+@@ -588,30 +565,22 @@ fn real_path(path: &str) -> PathBuf {
+ /// build of this atm's own dashboard (it was rebuilt since the server started). A newer server is left alone, so a
+ /// session still on an older atm never downgrades it; so is another install of the same version (its record names
+ /// another `plugin_root`), so installs don't restart the server in turn.
+-fn outdated(record: &Map<String, Value>) -> bool {
++fn outdated(record: &ServerRecord) -> bool {
+     let (mine, mine_build) = page_tags(PAGE);
+-    let text = |key: &str| {
+-        record
+-            .get(key)
+-            .filter(|v| !v.is_null())
+-            .map(|v| py_str_opt(Some(v)))
+-            .unwrap_or_default()
+-    };
+-    let (theirs, theirs_build) = (text("version"), text("build"));
+-    let (a, b) = (parse_version(&mine), parse_version(&theirs));
++    let theirs = record.version.as_deref().unwrap_or_default();
++    let (a, b) = (parse_version(&mine), parse_version(theirs));
+     if a != b {
+         return a > b;
+     }
+-    let theirs_root = text("plugin_root");
+-    if !theirs_root.is_empty() {
++    if let Some(theirs_root) = record.plugin_root.as_deref().filter(|r| !r.is_empty()) {
+         let own = std::env::current_exe()
+             .map(|p| p.shown())
+             .unwrap_or_default();
+-        if real_path(&theirs_root) != real_path(&own) {
++        if real_path(theirs_root) != real_path(&own) {
+             return false;
+         }
+     }
+-    !mine_build.is_empty() && mine_build != theirs_build
++    !mine_build.is_empty() && mine_build != record.build.as_deref().unwrap_or_default()
+ }
+ 
+ /// Restart the user's server on the same port if it runs an older dashboard than this atm's. Cheap when there is
+@@ -620,7 +589,7 @@ fn outdated(record: &Map<String, Value>) -> bool {
+ ///
+ /// # Errors
+ /// The server lock, or a server that wouldn't stop or start.
+-pub fn refresh_server(home: &Path) -> Result<Option<Map<String, Value>>> {
++pub fn refresh_server(home: &Path) -> Result<Option<ServerRecord>> {
+     let Some(record) = read_record(home) else {
+         return Ok(None);
+     };
+@@ -631,39 +600,40 @@ pub fn refresh_server(home: &Path) -> Result<Option<Map<String, Value>>> {
+     let Some(live) = live_server(home) else {
+         return Ok(None);
+     };
+-    if let Some(pid) = pid_of(&live) {
+-        stop_server(home, pid, Some(&live))?;
+-    }
+-    start_server(home, port_of(&live)).map(Some)
++    stop_server(home, live.pid, Some(&live))?;
++    start_server(home, live.port).map(Some)
++}
++
++/// A server the record doesn't name, as `atm service status --json` lists it.
++fn listed(server: &ServerIdentity) -> Value {
++    json!({"pid": server.pid, "port": server.port, "version": server.version})
+ }
+ 
+ fn serve_status(home: &Path, as_json: bool, port: u16) {
+     let record = live_server(home);
+     let servers = servers_on(port);
+-    let strays = unrecorded_servers(home, &servers, record.as_ref().and_then(|r| r.get("pid")));
++    let strays = unrecorded_servers(home, &servers, record.as_ref().map(|r| r.pid));
+     let older = older_atms_servers(home, &servers);
+     if as_json {
+         let mut status = Map::new();
+         status.insert("running".into(), json!(record.is_some()));
+-        if let Some(record) = &record {
+-            status.extend(record.clone());
++        if let Some(Value::Object(fields)) = record.as_ref().map(|r| json!(r)) {
++            status.extend(fields);
+         }
+         status.insert(
+             "url".into(),
+-            record.as_ref().map_or(Value::Null, |r| {
+-                json!(server_url(r.get("port").unwrap_or(&Value::Null), None))
+-            }),
++            record
++                .as_ref()
++                .map_or(Value::Null, |r| json!(server_url(r.port, None))),
++        );
++        status.insert(
++            "unrecorded".into(),
++            Value::Array(strays.iter().map(listed).collect()),
++        );
++        status.insert(
++            "older_atms".into(),
++            Value::Array(older.iter().map(listed).collect()),
+         );
+-        let unrecorded: Vec<Value> = strays
+-            .iter()
+-            .map(|s| json!({"pid": s.get("pid"), "port": s.get("port"), "version": s.get("version")}))
+-            .collect();
+-        status.insert("unrecorded".into(), Value::Array(unrecorded));
+-        let older_atms: Vec<Value> = older
+-            .iter()
+-            .map(|s| json!({"pid": s.get("pid"), "port": s.get("port"), "version": s.get("version")}))
+-            .collect();
+-        status.insert("older_atms".into(), Value::Array(older_atms));
+         print_json(&Value::Object(status));
+         return;
+     }
+@@ -673,16 +643,14 @@ fn serve_status(home: &Path, as_json: bool, port: u16) {
+             let now = atm_common::Instant::real_now();
+             // Up since it started: none when its record says no time, or one still to come
+             let up = record
+-                .get("started_at")
+-                .and_then(Value::as_str)
+-                .and_then(atm_common::Instant::parse)
++                .started_at
+                 .and_then(|started| now.duration_since(started))
+                 .unwrap_or_default();
+             println!(
+                 "Dashboard server running: {} (pid {}, dashboard {}, up {})",
+-                server_url(record.get("port").unwrap_or(&Value::Null), None),
+-                py_str_opt(record.get("pid")),
+-                py_str_opt(record.get("version")),
++                server_url(record.port, None),
++                record.pid,
++                shown(record.version.as_deref()),
+                 super::claim::format_duration(up)
+             );
+         }
+@@ -690,18 +658,18 @@ fn serve_status(home: &Path, as_json: bool, port: u16) {
+     for info in &strays {
+         println!(
+             "Also running, without a record: pid {} on port {} (dashboard {}); `atm service stop` stops it.",
+-            py_str_opt(info.get("pid")),
+-            py_str_opt(info.get("port")),
+-            py_str_opt(info.get("version"))
++            info.pid,
++            shown(info.port),
++            shown(info.version.as_deref())
+         );
+     }
+     for info in &older {
+         println!(
+             "Also running: an older atm's server, still on ~/.agentic-task-manager: pid {} on port {} (dashboard {}). \
+              It shows only the projects that atm listed; upgrade it, or stop it with its own `atm service stop`.",
+-            py_str_opt(info.get("pid")),
+-            py_str_opt(info.get("port")),
+-            py_str_opt(info.get("version"))
++            info.pid,
++            shown(info.port),
++            shown(info.version.as_deref())
+         );
+     }
+ }
+@@ -749,18 +717,16 @@ pub fn service(args: &ServiceArgs, ctx: Context, cwd: &Path) -> Result<()> {
+             return Ok(());
+         }
+         let restarted = refresh_server(&home)?;
+-        let url = restarted
+-            .as_ref()
+-            .map(|r| server_url(r.get("port").unwrap_or(&Value::Null), None));
++        let url = restarted.as_ref().map(|r| server_url(r.port, None));
+         if ctx.json {
+-            let version = restarted.as_ref().and_then(|r| r.get("version"));
++            let version = restarted.as_ref().and_then(|r| r.version.clone());
+             print_json(
+                 &json!({ "restarted": restarted.is_some(), "version": version, "url": url }),
+             );
+         } else if let (Some(record), Some(url)) = (&restarted, &url) {
+             println!(
+                 "Dashboard server restarted with dashboard {}: {url}",
+-                py_str_opt(record.get("version"))
++                shown(record.version.as_deref())
+             );
+         }
+         return Ok(());
+diff --git a/crates/atm-cli/src/commands/maintenance/tests.rs b/crates/atm-cli/src/commands/maintenance/tests.rs
+index 011aa288..65289645 100644
+--- a/crates/atm-cli/src/commands/maintenance/tests.rs
++++ b/crates/atm-cli/src/commands/maintenance/tests.rs
+@@ -10,10 +10,20 @@ use serde_json::{Map, Value, json};
+ use super::super::test_project::{DRY, JSON, TEXT, folder, printed};
+ use super::*;
+ 
+-/// `value` as a record or whoami answer
+-fn record(value: Value) -> Map<String, Value> {
++/// `value` as a record (as the server writes one)
++fn record(value: Value) -> ServerRecord {
++    serde_json::from_value(value).expect("a record")
++}
++
++/// `value` as a whoami answer
++fn identity(value: &Value) -> ServerIdentity {
++    ServerIdentity::parse(&value.to_string()).expect("an atm server's answer")
++}
++
++/// `value` as an object
++fn object(value: Value) -> Map<String, Value> {
+     match value {
+-        Value::Object(record) => record,
++        Value::Object(fields) => fields,
+         other => panic!("not an object: {other}"),
+     }
+ }
+@@ -115,28 +125,25 @@ fn task_references_are_ids_keys_and_uuids() {
+ #[test]
+ fn the_dashboards_address_is_the_projects_page_or_the_overview() {
+     assert_eq!(
+-        server_url(&json!(7777), Some("abcd")),
++        server_url(7777, Some("abcd")),
+         "http://localhost:7777/projects/abcd"
+     );
+-    assert_eq!(server_url(&json!(7778), None), "http://localhost:7778/");
++    assert_eq!(server_url(7778, None), "http://localhost:7778/");
+ }
+ 
+-/// The server's record in the state folder: none when it is missing, isn't JSON, or isn't an object; its port and pid
+-/// read as numbers, 0 and none when they aren't
++/// The server's record in the state folder: none when it is missing or isn't one (not JSON, not an object, no pid
++/// and port that are numbers; `ServerRecord`'s own tests have the rest)
+ #[test]
+ fn the_record_is_read_from_the_state_folder() {
+     let dir = TestDir::new();
+     assert_eq!(read_record(dir.path()), None);
+-    for unreadable in ["not json", "[1, 2]", "7"] {
++    for unreadable in ["not json", "[1, 2]", "7", r#"{"pid": "42", "port": -1}"#] {
+         dir.with_file(SERVER_RECORD, unreadable);
+         assert_eq!(read_record(dir.path()), None, "{unreadable}");
+     }
+     dir.with_file(SERVER_RECORD, r#"{"pid": 42, "port": 7777}"#);
+     let read = read_record(dir.path()).expect("a record");
+-    assert_eq!((pid_of(&read), port_of(&read)), (Some(42), 7777));
+-    let odd = record(json!({"pid": "42", "port": -1}));
+-    assert_eq!((pid_of(&odd), port_of(&odd)), (None, 0));
+-    assert_eq!(pid_of(&record(json!({"pid": u64::MAX}))), None);
++    assert_eq!((read.pid, read.port), (42, 7777));
+ }
+ 
+ /// T-501: a server answering on the record's port is the recorded one only with its pid and this state folder's ID
+@@ -145,20 +152,31 @@ fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {
+     let dir = TestDir::new();
+     let mine = json!(home_id(dir.path()));
+     let recorded = record(json!({"pid": 42, "port": 7777}));
+-    let answers = |info: Value| answers_for(&record(info), &recorded, dir.path());
++    let answers = |mut info: Value| {
++        info["atm"] = json!(true);
++        answers_for(&identity(&info), &recorded, dir.path())
++    };
+     assert!(answers(json!({"pid": 42, "home": mine})));
+     assert!(!answers(json!({"pid": 43, "home": mine})));
+     assert!(!answers(json!({"pid": 42, "home": "another"})));
+     assert!(!answers(json!({"pid": 42})));
+ }
+ 
++/// What a field of a server's says where atm shows it, `None` when it says nothing
++#[test]
++fn a_servers_field_is_shown_or_none() {
++    assert_eq!(shown(Some(7777)), "7777");
++    assert_eq!(shown(Some("0.60.0")), "0.60.0");
++    assert_eq!(shown(None::<u16>), "None");
++}
++
+ /// ATM-673, audit C14: a process is the recorded server only if it started within half a minute of the record's time
+ /// (to the second, fractions ignored); a record without a readable time names no process
+ #[test]
+ fn a_process_is_the_recorded_server_only_if_it_started_when_the_record_says() {
+     let at = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
+     let started = |offset: i64| atm_common::Instant::from_unix_seconds(at.unix_seconds() + offset);
+-    let recorded = record(json!({"started_at": "2026-05-01T08:00:00.123Z"}));
++    let recorded = record(json!({"pid": 1, "port": 1, "started_at": "2026-05-01T08:00:00.123Z"}));
+     let slack = i64::try_from(RECORD_SLACK.as_secs()).unwrap();
+     for (offset, same) in [
+         (0, true),
+@@ -174,9 +192,9 @@ fn a_process_is_the_recorded_server_only_if_it_started_when_the_record_says() {
+         );
+     }
+     for unreadable in [
+-        json!({}),
+-        json!({"started_at": "soon"}),
+-        json!({"started_at": 7}),
++        json!({"pid": 1, "port": 1}),
++        json!({"pid": 1, "port": 1, "started_at": "soon"}),
++        json!({"pid": 1, "port": 1, "started_at": 7}),
+     ] {
+         assert!(
+             !started_as_recorded(started(0), &record(unreadable.clone())),
+@@ -191,20 +209,13 @@ fn unrecorded_servers_are_this_folders_but_the_recorded_one() {
+     let dir = TestDir::new();
+     let mine = json!(home_id(dir.path()));
+     let servers = [
+-        record(json!({"pid": 1, "home": mine})),
+-        record(json!({"pid": 2, "home": mine})),
+-        record(json!({"pid": 3, "home": "another"})),
++        identity(&json!({"atm": true, "pid": 1, "home": mine})),
++        identity(&json!({"atm": true, "pid": 2, "home": mine})),
++        identity(&json!({"atm": true, "pid": 3, "home": "another"})),
+     ];
+-    let pids =
+-        |found: Vec<Map<String, Value>>| found.iter().map(|s| s["pid"].clone()).collect::<Vec<_>>();
+-    assert_eq!(
+-        pids(unrecorded_servers(dir.path(), &servers, Some(&json!(1)))),
+-        [json!(2)]
+-    );
+-    assert_eq!(
+-        pids(unrecorded_servers(dir.path(), &servers, None)),
+-        [json!(1), json!(2)]
+-    );
++    let pids = |found: Vec<ServerIdentity>| found.iter().map(|s| s.pid).collect::<Vec<_>>();
++    assert_eq!(pids(unrecorded_servers(dir.path(), &servers, Some(1))), [2]);
++    assert_eq!(pids(unrecorded_servers(dir.path(), &servers, None)), [1, 2]);
+     // A state folder of its own is no older atm's successor (T-501): no older atm's servers are its to report
+     assert_eq!(older_atms_servers(dir.path(), &servers), Vec::new());
+ }
+@@ -216,10 +227,8 @@ fn a_server_is_outdated_only_when_this_atm_has_a_newer_dashboard() {
+     let (version, build) = page_tags(PAGE);
+     let own = std::env::current_exe().unwrap().shown();
+     let of = |version: &str, build: &str, root: Option<&str>| {
+-        let mut r = record(json!({"version": version, "build": build}));
+-        if let Some(root) = root {
+-            r.insert("plugin_root".into(), json!(root));
+-        }
++        let mut r = record(json!({"pid": 1, "port": 1, "version": version, "build": build}));
++        r.plugin_root = root.map(String::from);
+         outdated(&r)
+     };
+     assert!(of("0.0.1", &build, None), "an older version");
+@@ -265,7 +274,7 @@ fn refreshing_a_server_not_running_or_not_outdated_does_nothing() {
+ fn a_service_report_is_its_lines_or_its_json() {
+     let said = ServiceReport {
+         lines: vec!["one".into(), "two".into()],
+-        json: record(json!({"url": "http://localhost:7777/"})),
++        json: object(json!({"url": "http://localhost:7777/"})),
+     };
+     said.print(false);
+     assert_eq!(printed(), "one\ntwo\n");
+diff --git a/crates/atm-common/src/dashboard.rs b/crates/atm-common/src/dashboard.rs
+index 92a70bb0..3316b3ed 100644
+--- a/crates/atm-common/src/dashboard.rs
++++ b/crates/atm-common/src/dashboard.rs
+@@ -5,9 +5,7 @@
+ 
+ use std::path::Path;
+ 
+-use serde_json::{Map, Value};
+-
+-use crate::py::truthy;
++use crate::ServerIdentity;
+ use crate::sha256::{base64, sha256, sha256_hex};
+ 
+ /// The dashboard (`dashboard/dist/tasks-dashboard.html`, built from `dashboard/` before atm, never committed: T-477),
+@@ -75,10 +73,9 @@ pub fn parse_version(text: &str) -> Vec<u64> {
+ /// from anyone else), and each address tried costs the whole timeout on a port nothing listens on where connecting
+ /// to it isn't refused at once (Windows tries again for about two seconds: ATM-482).
+ #[must_use]
+-pub fn whoami(port: u64, timeout: std::time::Duration) -> Option<Map<String, Value>> {
++pub fn whoami(port: u16, timeout: std::time::Duration) -> Option<ServerIdentity> {
+     use std::io::{Read, Write};
+     use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+-    let port = u16::try_from(port).ok()?;
+     let mut stream =
+         TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), timeout).ok()?;
+     stream.set_read_timeout(Some(timeout)).ok()?;
+@@ -95,9 +92,7 @@ pub fn whoami(port: u64, timeout: std::time::Duration) -> Option<Map<String, Val
+     if head.split(' ').nth(1).is_none_or(|code| code != "200") {
+         return None;
+     }
+-    let info: Value = serde_json::from_str(body).ok()?;
+-    let info = info.as_object()?;
+-    info.get("atm").is_some_and(truthy).then(|| info.clone())
++    ServerIdentity::parse(body)
+ }
+ 
+ /// Where `needle` starts in `haystack` at or after `from`, ASCII case ignored.
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index dd431869..87964d62 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -34,6 +34,7 @@ pub mod rules;
+ #[cfg(test)]
+ mod scratch;
+ pub mod secrets;
++pub mod server_record;
+ pub mod sha1;
+ pub mod sha256;
+ pub mod skills;
+@@ -67,6 +68,7 @@ pub use project_config::ProjectConfig;
+ pub use project_entry::ProjectEntry;
+ pub use project_record::ProjectRecord;
+ pub use release::{Release, ReleaseField, ReleaseState};
++pub use server_record::{ServerIdentity, ServerRecord};
+ pub use sprint::{Sprint, SprintField, SprintReport, SprintState};
+ pub use stamp::{FileStamp, FolderStamp, Revision};
+ pub use task::Task;
+diff --git a/crates/atm-common/src/server_record.rs b/crates/atm-common/src/server_record.rs
+new file mode 100644
+index 00000000..185cc42d
+--- /dev/null
++++ b/crates/atm-common/src/server_record.rs
+@@ -0,0 +1,146 @@
++//! What the dashboard server says of itself (docs/multi-project-api.md): the record it writes in the user's state
++//! folder once it listens ([`ServerRecord`], `server.json`), and its answer to whoami ([`ServerIdentity`]). `atm
++//! service` finds, checks, refreshes and stops the server by them.
++//!
++//! Both are read leniently, as another atm's server may have written them: a field of the wrong type reads as absent
++//! (never as a refusal of the whole), and only what identifies a server (its process, where it listens) is required.
++
++use serde::{Deserialize, Deserializer, Serialize};
++use serde_json::Value;
++
++use crate::Instant;
++
++/// The running server's record: written by the server, read by `atm service`.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct ServerRecord {
++    /// The server's process.
++    pub pid: u32,
++    /// The port it listens on, on localhost.
++    pub port: u16,
++    /// The version of the dashboard it serves (atm's).
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub version: Option<String>,
++    /// The build of that dashboard: it changes when the dashboard is rebuilt.
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub build: Option<String>,
++    /// The program serving, as atm shows a path: another install's server isn't this one's to restart.
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub plugin_root: Option<String>,
++    /// The ID of the state folder it serves ([`crate::dashboard::home_id`]).
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub home: Option<String>,
++    /// When it started: written as atm writes a time; one written elsewhere with a fraction of a second is read to the
++    /// second.
++    #[serde(
++        default,
++        deserialize_with = "lenient_time",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub started_at: Option<Instant>,
++}
++
++impl ServerRecord {
++    /// The record `text` is; none for a text that isn't one (not JSON, not an object, no pid or port that is one).
++    #[must_use]
++    pub fn parse(text: &str) -> Option<Self> {
++        Self::of_value(serde_json::from_str(text).ok()?)
++    }
++
++    /// The record a stored value is; none for one that isn't (serde would read a struct from an array too).
++    #[must_use]
++    pub fn of_value(value: Value) -> Option<Self> {
++        value
++            .is_object()
++            .then(|| serde_json::from_value(value).ok())
++            .flatten()
++    }
++}
++
++/// An atm server's answer to whoami: `atm: true` and what it is. Older servers answer with less; a per-project server
++/// (atm 0.10–0.14) names its task folder instead of a state folder.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct ServerIdentity {
++    /// Its process.
++    pub pid: u32,
++    /// The port it listens on.
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub port: Option<u16>,
++    /// The version of the dashboard it serves.
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub version: Option<String>,
++    /// The build of that dashboard.
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub build: Option<String>,
++    /// The ID of the state folder it serves.
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub home: Option<String>,
++    /// The task folder a per-project server (atm 0.10–0.14) serves, as it showed it.
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub folder: Option<String>,
++}
++
++impl ServerIdentity {
++    /// The identity whoami's `body` gives: none unless it is an object whose `atm` is true (as the Python atm read
++    /// truth), with a pid.
++    #[must_use]
++    pub fn parse(body: &str) -> Option<Self> {
++        let value: Value = serde_json::from_str(body).ok()?;
++        if !value.get("atm").is_some_and(crate::py::truthy) {
++            return None;
++        }
++        serde_json::from_value(value).ok()
++    }
++}
++
++/// A field read as what it should be, or absent when it is anything else.
++fn lenient<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(
++    deserializer: D,
++) -> Result<Option<T>, D::Error> {
++    let value = Value::deserialize(deserializer)?;
++    Ok(serde_json::from_value(value).ok())
++}
++
++/// A time as RFC 3339 has it (a fraction of a second dropped), or absent when it isn't one.
++fn lenient_time<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Instant>, D::Error> {
++    let value = Value::deserialize(deserializer)?;
++    Ok(value.as_str().and_then(Instant::parse_rfc3339))
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-common/src/server_record/tests.rs b/crates/atm-common/src/server_record/tests.rs
+new file mode 100644
+index 00000000..5ba81519
+--- /dev/null
++++ b/crates/atm-common/src/server_record/tests.rs
+@@ -0,0 +1,129 @@
++//! The server's record and its whoami answer: read leniently (a field of the wrong type absent, only the process and
++//! the port required), written back as the server writes them.
++
++use serde_json::json;
++
++use super::{ServerIdentity, ServerRecord};
++use crate::Instant;
++
++fn at(text: &str) -> Instant {
++    Instant::parse(text).unwrap()
++}
++
++/// A record the server wrote is read whole and written back the same
++#[test]
++fn a_record_is_read_and_written_as_the_server_writes_it() {
++    let text = r#"{"pid":42,"port":8765,"version":"0.60.0","build":"b1","plugin_root":"/opt/atm/bin/atm","home":"abcd","started_at":"2026-05-01T08:00:00Z"}"#;
++    let record = ServerRecord::parse(text).expect("a record");
++    assert_eq!(
++        record,
++        ServerRecord {
++            pid: 42,
++            port: 8765,
++            version: Some("0.60.0".into()),
++            build: Some("b1".into()),
++            plugin_root: Some("/opt/atm/bin/atm".into()),
++            home: Some("abcd".into()),
++            started_at: Some(at("2026-05-01T08:00:00Z")),
++        }
++    );
++    assert_eq!(serde_json::to_string(&record).unwrap(), text);
++}
++
++/// Not JSON, not an object, or without a pid or port that is one: no record
++#[test]
++fn a_text_without_a_process_and_a_port_is_no_record() {
++    for unreadable in [
++        "not json",
++        "[1, 2]",
++        "7",
++        r#"{"port": 7777}"#,
++        r#"{"pid": 42}"#,
++        r#"{"pid": "42", "port": 7777}"#,
++        r#"{"pid": 42, "port": -1}"#,
++        r#"{"pid": 42, "port": 70000}"#,
++        r#"{"pid": 18446744073709551615, "port": 7777}"#,
++    ] {
++        assert_eq!(ServerRecord::parse(unreadable), None, "{unreadable}");
++    }
++}
++
++/// The other fields are what they say, or absent when they aren't what they should be; a start time written with a
++/// fraction of a second is read to the second, and one that isn't a time is absent
++#[test]
++fn a_records_other_fields_are_read_leniently() {
++    let bare = ServerRecord::parse(r#"{"pid": 42, "port": 7777}"#).expect("a record");
++    assert_eq!(
++        (
++            bare.version,
++            bare.build,
++            bare.plugin_root,
++            bare.home,
++            bare.started_at
++        ),
++        (None, None, None, None, None)
++    );
++    assert_eq!(
++        serde_json::to_value(ServerRecord::parse(r#"{"pid": 42, "port": 7777}"#).unwrap()).unwrap(),
++        json!({"pid": 42, "port": 7777}),
++        "nothing absent written"
++    );
++    let odd = ServerRecord::parse(
++        r#"{"pid": 42, "port": 7777, "version": 7, "build": null, "home": [], "started_at": "soon"}"#,
++    )
++    .expect("a record");
++    assert_eq!(
++        (odd.version, odd.build, odd.home, odd.started_at),
++        (None, None, None, None)
++    );
++    for (written, read) in [
++        ("2026-05-01T08:00:00.123Z", "2026-05-01T08:00:00Z"),
++        ("2026-05-01T10:00:00+02:00", "2026-05-01T08:00:00Z"),
++    ] {
++        let record =
++            ServerRecord::parse(&json!({"pid": 1, "port": 1, "started_at": written}).to_string())
++                .unwrap();
++        assert_eq!(record.started_at, Some(at(read)), "{written}");
++    }
++    let numbered = ServerRecord::parse(r#"{"pid": 1, "port": 1, "started_at": 7}"#).unwrap();
++    assert_eq!(numbered.started_at, None);
++}
++
++/// whoami's answer is an atm server's only with `atm` true and a pid; the rest is read leniently, a per-project
++/// server's task folder too
++#[test]
++fn a_whoami_answer_is_an_atm_servers_identity() {
++    let identity =
++        ServerIdentity::parse(r#"{"atm": true, "pid": 42, "port": 8765, "version": "0.60.0", "build": "b1", "home": "abcd"}"#)
++            .expect("an identity");
++    assert_eq!(
++        identity,
++        ServerIdentity {
++            pid: 42,
++            port: Some(8765),
++            version: Some("0.60.0".into()),
++            build: Some("b1".into()),
++            home: Some("abcd".into()),
++            folder: None,
++        }
++    );
++    let old =
++        ServerIdentity::parse(r#"{"atm": 1, "pid": 7, "folder": "/work/a/.agentic-task-manager"}"#)
++            .expect("an old server's");
++    assert_eq!(
++        (old.folder.as_deref(), old.home, old.port),
++        (Some("/work/a/.agentic-task-manager"), None, None)
++    );
++    for not_atm in [
++        r#"{"pid": 42}"#,
++        r#"{"atm": false, "pid": 42}"#,
++        r#"{"atm": true}"#,
++        r#"{"atm": true, "pid": "42"}"#,
++        "[]",
++        "nothing",
++    ] {
++        assert_eq!(ServerIdentity::parse(not_atm), None, "{not_atm}");
++    }
++    let odd = ServerIdentity::parse(r#"{"atm": true, "pid": 1, "port": "x", "home": 3}"#).unwrap();
++    assert_eq!((odd.port, odd.home), (None, None));
++}
+diff --git a/crates/atm-db/src/jsongit/migrate.rs b/crates/atm-db/src/jsongit/migrate.rs
+index cfbc8ddd..adeabcdd 100644
+--- a/crates/atm-db/src/jsongit/migrate.rs
++++ b/crates/atm-db/src/jsongit/migrate.rs
+@@ -13,7 +13,7 @@ use atm_common::PathText;
+ use atm_common::archive::archive_hint;
+ use atm_common::home::write_text_atomic;
+ use atm_common::py::{to_json, truthy};
+-use atm_common::{Error, Instant, Kind, Result, Vocabulary};
++use atm_common::{Error, Instant, Kind, Result, ServerRecord, Vocabulary};
+ use serde_json::{Map, Value, json};
+ 
+ use super::claims::{CLAIMS_SNAPSHOT, read_store, write_claims_snapshot};
+@@ -148,12 +148,12 @@ fn written_by_atm(root: &Path, path: &Path) -> bool {
+ }
+ 
+ /// Ask the atm server on this port who it is (on localhost); none if nothing, or not an atm server, answers.
+-fn whoami(port: u64) -> Option<Map<String, Value>> {
++fn whoami(port: u16) -> Option<atm_common::ServerIdentity> {
+     atm_common::dashboard::whoami(port, std::time::Duration::from_secs(1))
+ }
+ 
+ /// Stop process `pid` (SIGTERM); whether the signal was sent.
+-fn terminate(pid: u64) -> bool {
++fn terminate(pid: u32) -> bool {
+     let Ok(pid) = usize::try_from(pid) else {
+         return false;
+     };
+@@ -185,17 +185,16 @@ fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
+     } else {
+         None
+     };
+-    if let Some(record) = record.as_ref().and_then(Value::as_object) {
+-        let info = record.get("port").and_then(Value::as_u64).and_then(whoami);
+-        let pid = record.get("pid").and_then(Value::as_u64);
+-        if let (Some(info), Some(pid)) = (info, pid) {
+-            let folder = task_dir.shown();
+-            if info.get("folder").and_then(Value::as_str) == Some(folder.as_str())
+-                && info.get("pid").and_then(Value::as_u64) == Some(pid)
+-                && terminate(pid)
+-            {
+-                stopped = Some(pid);
+-            }
++    let record = record.and_then(ServerRecord::of_value);
++    if let Some(record) = record
++        && let Some(info) = whoami(record.port)
++    {
++        let folder = task_dir.shown();
++        if info.folder.as_deref() == Some(folder.as_str())
++            && info.pid == record.pid
++            && terminate(record.pid)
++        {
++            stopped = Some(record.pid);
+         }
+     }
+     let mut had_files = false;
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 574f9a9b..1f6f2a2c 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -93,9 +93,10 @@ flowchart TB
+     AppServer["the app's window commands on Tauri's mock runtime and MemoryRuntime, the skills' folders the state's; the server's facts, requests and record unit-tested, its port and loop integration-only (ATM-926)"]:::done
+     Seams["the CLI's process-bound commands: main.rs's line, its command table, its reports and the claims and reminder around a command in a WorkingFolder; completion in a WorkingFolder, its shell a Shell; the service's decisions on a TestDir state folder; the hook's call a HookCall; processes, the service's start and stop, the claim watcher's loop integration-only (ATM-927)"]:::done
+     ProjectParts["a project made of its parts (ProjectParts: store, version control, review store), opened from a key=value ProjectConfig (atm-common) by its scheme, each part by its crate's factory (StoreKind, VcsKind, ReviewStoreKind); run in a narrow ProjectRuntime trait, which AtmRuntime implements; the CLI's WorkingFolder on an AtmRuntime (ATM-929)"]:::done
+-    OpenProjects["the runtime's workspaces keep their open projects, opened once; the actor given per command (ATM-930)"]:::todo
++    OpenProjects["kept open projects (ATM-930): skipped, opening a project is cheap since ATM-929"]:::kept
+     TypedTime["time typed: atm-common's Instant (UTC, to the second, written as atm writes a time), Clock::now an Instant, spans Durations, in every crate (ATM-933)"]:::done
+-    TypedRecords["the server's record a ServerRecord (ATM-931); a task of typed fields, JSON only in serde (ATM-932); the project's settings a ProjectInfo (ATM-934)"]:::todo
++    ServerRecordNode["the dashboard server's record a ServerRecord, its whoami answer a ServerIdentity (atm-common), read leniently with serde; atm service reads no field by key (ATM-931)"]:::done
++    TypedRecords["a task of typed fields, JSON only in serde (ATM-932); the stored records of typed fields (ATM-935); the project's settings a ProjectInfo (ATM-934)"]:::todo
+     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
+   end
+ 
+@@ -185,7 +186,9 @@ flowchart TB
+   (`atm.open("p1")`); `MemoryProject` and `MemoryScheme` are private to atm-lib.
+ - **ATM-933 done (in review):** time typed: atm-common's `Instant`, the clock's, in every crate; spans `Duration`s;
+   a time given on the command line parsed at the CLI's edge; files written unchanged.
+-  **Next:** ATM-930; ATM-931, ATM-932, ATM-934 (typed records); then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
++- **ATM-930 skipped** with the user: opening a project is cheap since ATM-929; no kept projects.
++- **ATM-931 done (in review):** the server's record a `ServerRecord`, whoami's answer a `ServerIdentity`.
++  **Next:** ATM-932, ATM-935, ATM-934 (typed records); then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
+   and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index ae11fd78..fd71cc52 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -560,6 +560,30 @@ the atm that opened it.
+   `Result` it never fails with, its callers' `?` left for ATM-925.
+ - Behavior: see "Behavior changes made on the way".
+ 
++## ATM-930: skipped
++
++Decided with the user: since ATM-929 opening a project builds nothing costly (no git process; its task file read only
++when asked; a config file read and the folder checks), so keeping shared opened projects in the runtime would buy
++little for a redesign of atm-db's `Store` (snapshots read again on a stamp change, `change(&self)` under its own
++lock). Who acts stays on the per-command `Project`.
++
++## ATM-931: the dashboard server's record typed
++
++From CR-290 (ATM-927's review).
++- atm-common's `server_record`: `ServerRecord` (the record the server writes in the state folder: `pid: u32`,
++  `port: u16`, its dashboard's `version` and `build`, the `plugin_root` serving, the state folder's `home` ID,
++  `started_at: Instant`) and `ServerIdentity` (a whoami answer: `pid`, `port`, `version`, `build`, `home`, and the
++  task `folder` an atm 0.10–0.14 per-project server names). Read with serde, leniently: only the process and the
++  port (the record) or the process (whoami, with `atm` true) are required, any other field of the wrong type is
++  absent; a start time written with a fraction of a second or an offset is read to the second.
++- The server writes both from its facts (`ServerFacts::write_record`, `identity`); `whoami` gives a
++  `ServerIdentity`; `atm service` (`maintenance.rs`) reads no field by key: `read_record`, `live_server`,
++  `start_server`, `refresh_server` give a `ServerRecord`, the port scans `ServerIdentity`s, `started_as_recorded`
++  compares a process's start `Instant` with the record's, give or take `RECORD_SLACK`; the old per-project record the
++  migration cleans up is a `ServerRecord` too.
++- Behavior: a record whose pid or port isn't a number is no record now (it was a record of pid none, port 0, which
++  nothing could reach); a record's time with an offset is read (it was refused). Files and output unchanged.
++
+ ## ATM-933: time typed
+ 
+ From CR-283 (ATM-920's review): "i64 -> Instant, and used as such everywhere".

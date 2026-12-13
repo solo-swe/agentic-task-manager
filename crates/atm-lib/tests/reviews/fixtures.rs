@@ -1,11 +1,12 @@
 //! What the review tests share: a scratch folder, git, and projects of a few tasks.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use atm_lib::Project;
 use atm_lib::reviews::{NewReview, NewRound, Patch, ReviewRef, ReviewStore, RoundKind, Status};
+use atm_lib::{AtmConfig, AtmRuntime, Project};
 
 pub const LATER: &str = "2999-01-01T00:00:00Z";
 
@@ -33,7 +34,10 @@ pub fn dir() -> Dir {
 pub fn git(args: &[&str], cwd: &Path) {
     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
     all.extend_from_slice(args);
-    assert!(atm_db::git::git(&all, cwd).is_some(), "git {args:?}");
+    assert!(
+        atm_db::git::Git::system().ask(&all, cwd).is_some(),
+        "git {args:?}"
+    );
 }
 
 /// A project in git with tasks T-1 and T-2 (in progress, `blocker`), as `actor`.
@@ -51,11 +55,21 @@ pub fn project(root: &Path, actor: &str) -> Project {
         tasks.to_string(),
     )
     .unwrap();
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
+    reopen(root, actor)
 }
 
+/// The project in `root`, opened by an atm of its own (its workspaces in memory, its state folder in `root`'s git
+/// folder, in an empty environment), as `actor`.
 pub fn reopen(root: &Path, actor: &str) -> Project {
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
+    let state = root.join(".git").join("atm-state");
+    AtmRuntime::new(
+        AtmConfig::new(state),
+        Arc::new(atm_db::MemoryWorkspaceStore::new()),
+    )
+    .with_environment(Arc::new(atm_common::FakeEnvironment::default()))
+    .open_project(&atm_common::ProjectAddress::of_folder(root), false)
+    .unwrap()
+    .with_actor(Some(actor.into()))
 }
 
 pub fn round() -> NewRound {
@@ -72,8 +86,23 @@ pub fn round() -> NewRound {
     }
 }
 
+/// `id` as a task's ID.
+pub fn tid(id: &str) -> atm_common::TaskId {
+    atm_common::TaskId::parse(id).unwrap()
+}
+
 pub fn task(project: &Project, id: &str) -> Value {
-    Value::Object(project.store().get_task(id).unwrap().unwrap().clone())
+    json!(project.store().get_task(&tid(id)).unwrap().unwrap())
+}
+
+/// The page of one view of `review`, as it is served
+pub fn review_page(
+    project: &Project,
+    review: &ReviewRef,
+    round: Option<u32>,
+    against: Option<u32>,
+) -> atm_common::Result<Value> {
+    atm_lib::review_pages::review_page(project, review, round, against).map(|page| json!(page))
 }
 
 /// A project of `tasks`, its claims `claims` (by task ID), as `actor`.
@@ -97,13 +126,12 @@ pub fn lapse(project: &mut Project, id: &str) {
     project
         .store_mut()
         .change(&mut |work| {
-            if let Some(claim) = work
-                .claims_store
-                .get_mut("claims")
-                .and_then(|claims| claims.get_mut(id))
-            {
-                claim["lease_expires_at"] = LAPSED.into();
+            // The store as its file has it, its lease's end moved: no command of atm's moves it back
+            let mut stored = json!(work.coordination);
+            if stored["claims"].get(id).is_some() {
+                stored["claims"][id]["lease_expires_at"] = LAPSED.into();
             }
+            work.coordination = serde_json::from_value(stored).expect("a coordination record");
             Ok(())
         })
         .unwrap();
@@ -112,14 +140,18 @@ pub fn lapse(project: &mut Project, id: &str) {
 
 /// Task `id`'s number moved to `to` at a merge (ADR-009): its old key kept as an alias, as the merge driver leaves it.
 pub fn renumber(project: &mut Project, id: &str, to: u64) {
-    let key = project.task_key(project.store().get_task(id).unwrap().unwrap());
+    let id = tid(id);
+    let key = project.task_key(project.store().get_task(&id).unwrap().unwrap());
     project
         .store_mut()
         .change(&mut |work| {
             for task in work.tasks() {
-                if task.get("id").and_then(Value::as_str) == Some(id) {
-                    task["number"] = to.into();
-                    task["aliases"] = json!([key]);
+                if task.id() == Some(&id) {
+                    // Written as the merge driver writes the file, not through a command
+                    let mut stored = json!(task);
+                    stored["number"] = to.into();
+                    stored["aliases"] = json!([key]);
+                    *task = serde_json::from_value(stored).expect("a task");
                 }
             }
             Ok(())
@@ -132,8 +164,8 @@ pub fn drop_task(project: &mut Project, id: &str) {
     project
         .store_mut()
         .change(&mut |work| {
-            work.tasks()
-                .retain(|t| t.get("id").and_then(Value::as_str) != Some(id));
+            let id = tid(id);
+            work.tasks().retain(|t| t.id() != Some(&id));
             Ok(())
         })
         .unwrap();
@@ -152,7 +184,10 @@ pub fn waiting(
         NewReview {
             title: "The change".into(),
             summary: String::new(),
-            tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
+            tasks: tasks
+                .iter()
+                .map(|t| atm_lib::reviews::task_handle(t).unwrap())
+                .collect(),
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
             status: Status::Waiting,
@@ -178,7 +213,10 @@ pub fn open_review(project: &mut Project, tasks: &[&str]) -> atm_lib::reviews::R
         NewReview {
             title: "Both".into(),
             summary: String::new(),
-            tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
+            tasks: tasks
+                .iter()
+                .map(|t| atm_lib::reviews::task_handle(t).unwrap())
+                .collect(),
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
             status: Status::Waiting,
@@ -205,7 +243,7 @@ pub fn live(dir: &Path) -> (Project, ReviewRef) {
         NewReview {
             title: "Live".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("Hakan".into()),
             reviewers: Vec::new(),
             status: Status::Live,
@@ -233,5 +271,5 @@ pub fn keyed(root: &Path, actor: &str) -> Project {
         tasks.to_string(),
     )
     .unwrap();
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
+    reopen(root, actor)
 }

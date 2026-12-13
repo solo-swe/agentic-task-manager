@@ -1,0 +1,3902 @@
+diff --git a/crates/atm-cli/src/commands/component.rs b/crates/atm-cli/src/commands/component.rs
+index 5452a0db..7394091e 100644
+--- a/crates/atm-cli/src/commands/component.rs
++++ b/crates/atm-cli/src/commands/component.rs
+@@ -2,7 +2,8 @@
+ 
+ use atm_common::{FieldChange, Result};
+ use atm_lib::components::{
+-    ComponentEdit, ComponentMove, add_component, edit_component, list_components, rename_component,
++    ComponentDetails, ComponentEdit, ComponentMove, add_component, edit_component, list_components,
++    rename_component,
+ };
+ use clap::Subcommand;
+ use serde_json::json;
+@@ -112,7 +113,7 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder)
+                 println!("No components yet: atm component add <id> --path GLOB.");
+             } else {
+                 for listed in &listed {
+-                    let c = &listed.component;
++                    let c = listed.component.component();
+                     let mut details = Vec::new();
+                     if let Some(label) = c.label().filter(|l| !l.is_empty()) {
+                         details.push(format!("“{label}”"));
+@@ -167,9 +168,11 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder)
+                 assign,
+             )?;
+             if ctx.json {
+-                print_json(
+-                    &json!({"component": component, "from_label": moved.from_label, "by_files": moved.by_files}),
+-                );
++                print_json(&json!({
++                    "component": ComponentDetails::of(component),
++                    "from_label": moved.from_label,
++                    "by_files": moved.by_files,
++                }));
+                 return Ok(());
+             }
+             let text = moved_text(from_label.as_deref(), &moved, assign);
+@@ -214,7 +217,7 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder)
+             )?;
+             if ctx.json {
+                 print_json(&json!({
+-                    "component": edited.component,
++                    "component": ComponentDetails::of(edited.component),
+                     "changed": edited.changed,
+                     "from_label": edited.moved.from_label,
+                     "by_files": edited.moved.by_files,
+diff --git a/crates/atm-cli/src/commands/release.rs b/crates/atm-cli/src/commands/release.rs
+index 7c1d8c16..5b63e62d 100644
+--- a/crates/atm-cli/src/commands/release.rs
++++ b/crates/atm-cli/src/commands/release.rs
+@@ -6,8 +6,8 @@ use std::fmt::Write;
+ use atm_common::py::repr_str;
+ use atm_common::{Error, FieldChange, Instant, Kind, Release, ReleaseState, Result};
+ use atm_lib::releases::{
+-    Mark, ReleaseEdit, ReleaseNotes, ReleaseOverview, add_release, archive_release, edit_release,
+-    list_releases, mark_release, release_notes, rename_release,
++    Mark, ReleaseDetails, ReleaseEdit, ReleaseNotes, ReleaseOverview, add_release, archive_release,
++    edit_release, list_releases, mark_release, release_notes, rename_release,
+ };
+ use clap::Subcommand;
+ use serde_json::json;
+@@ -115,14 +115,15 @@ fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
+     use crate::output::{Cell, DIM, Table, kind_style};
+     let mut sorted: Vec<&ReleaseOverview> = releases.iter().collect();
+     sorted.sort_by(|a, b| {
+-        let planned = |r: &ReleaseOverview| r.release.state() != ReleaseState::Released;
++        let planned = |r: &ReleaseOverview| r.release.release().state() != ReleaseState::Released;
+         planned(a).cmp(&planned(b)).then_with(|| {
+-            version_key(a.release.id().as_str()).cmp(&version_key(b.release.id().as_str()))
++            version_key(a.release.release().id().as_str())
++                .cmp(&version_key(b.release.release().id().as_str()))
+         })
+     });
+     let mut table = Table::new().right(4);
+     for listed in sorted {
+-        let r = &listed.release;
++        let r = listed.release.release();
+         let shipped = r.state() == ReleaseState::Released;
+         let mut state = r.state().name().to_string();
+         if let Some(at) = r.released_at() {
+@@ -194,7 +195,7 @@ fn version_key(id: &str) -> (Vec<u64>, String) {
+ fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
+     // A field the task lacks shows as the Python atm printed it
+     let shown = |text: &Option<String>| text.clone().unwrap_or_else(|| "None".into());
+-    let mut lines = vec![format!("# {}", titled(&notes.release))];
++    let mut lines = vec![format!("# {}", titled(notes.release.release()))];
+     let groups = &notes.draft.groups;
+     if groups.is_empty() {
+         lines.extend([String::new(), "Nothing done in it yet.".into()]);
+@@ -280,7 +281,10 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             let edit = release_edit(name, target.as_deref())?;
+             let added = add_release(folder.project()?, &release_id, &edit, &pr, released_at)?;
+             if ctx.json {
+-                print_json(&json!({"release": added.release, "tasks": added.tasks}));
++                print_json(&json!({
++                    "release": ReleaseDetails::of(added.release),
++                    "tasks": added.tasks,
++                }));
+                 return Ok(());
+             }
+             let mut line = format!(
+@@ -360,11 +364,12 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+                 (None, None) => return Ok(()),
+             };
+             if ctx.json {
++                let details = ReleaseDetails::of(release);
+                 match &marked {
+                     Some(m) => print_json(
+-                        &json!({"release": release, "open": m.open, "unmerged": m.unmerged}),
++                        &json!({"release": details, "open": m.open, "unmerged": m.unmerged}),
+                     ),
+-                    None => print_json(&release),
++                    None => print_json(&details),
+                 }
+                 return Ok(());
+             }
+@@ -433,7 +438,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             }
+             let release = archive_release(folder.project()?, &release_id)?;
+             if ctx.json {
+-                print_json(&release);
++                print_json(&ReleaseDetails::of(release));
+             } else {
+                 println!("Archived the release “{}”.", release.id());
+             }
+diff --git a/crates/atm-cli/src/commands/sprint.rs b/crates/atm-cli/src/commands/sprint.rs
+index 83064941..1af4c842 100644
+--- a/crates/atm-cli/src/commands/sprint.rs
++++ b/crates/atm-cli/src/commands/sprint.rs
+@@ -5,9 +5,9 @@ use std::fmt::Write;
+ 
+ use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintState};
+ use atm_lib::sprints::{
+-    SprintClosure, SprintDeletion, SprintEdit, SprintOverview, add_sprint, backlog_tasks,
+-    close_sprint, delete_sprint, edit_sprint, list_sprints, move_tasks, rename_sprint,
+-    start_sprint,
++    SprintClosure, SprintDeletion, SprintDetails, SprintEdit, SprintOverview, add_sprint,
++    backlog_tasks, close_sprint, delete_sprint, edit_sprint, list_sprints, move_tasks,
++    rename_sprint, start_sprint,
+ };
+ use clap::Subcommand;
+ use serde_json::{Value, json};
+@@ -163,7 +163,7 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
+     use crate::output::{Cell, DIM, Table, kind_style};
+     let mut table = Table::new().right(4);
+     for listed in sprints {
+-        let s = &listed.sprint;
++        let s = listed.sprint.sprint();
+         let state_kind = match s.state() {
+             SprintState::Active => Some(Kind::Active),
+             SprintState::Closed => Some(Kind::Skipped),
+@@ -217,8 +217,8 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
+     for (n, line) in table.lines().into_iter().enumerate() {
+         lines.push(line);
+         if let Some(listed) = sprints.get(n)
+-            && listed.sprint.state() != SprintState::Closed
+-            && let Some(goal) = listed.sprint.goal().filter(|g| !g.is_empty())
++            && listed.sprint.sprint().state() != SprintState::Closed
++            && let Some(goal) = listed.sprint.sprint().goal().filter(|g| !g.is_empty())
+         {
+             lines.extend(crate::output::wrap(
+                 &format!("  {goal}"),
+@@ -231,7 +231,10 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
+ 
+ fn show_close(result: &SprintClosure, ctx: Context) {
+     if ctx.json {
+-        print_json(&json!({"sprint": result.sprint, "created": result.created}));
++        print_json(&json!({
++            "sprint": SprintDetails::of(result.sprint.clone()),
++            "created": result.created.clone().map(SprintDetails::of),
++        }));
+         return;
+     }
+     let (done, carried, added) = (
+@@ -355,7 +358,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             let project = folder.project_as(agent.as_deref())?;
+             let sprint = add_sprint(project, name.as_deref(), &edit, after.as_deref())?;
+             if ctx.json {
+-                print_json(&sprint);
++                print_json(&SprintDetails::of(sprint));
+             } else {
+                 println!("Added the sprint “{}” (planned).", sprint.id());
+             }
+@@ -374,7 +377,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             let project = folder.project_as(agent.as_deref())?;
+             let (sprint, changed) = edit_sprint(project, &name, &edit)?;
+             if ctx.json {
+-                print_json(&sprint);
++                print_json(&SprintDetails::of(sprint));
+             } else if changed.is_empty() {
+                 println!("{}: nothing changed", sprint.id());
+             } else {
+@@ -418,7 +421,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             }
+             let sprint = start_sprint(folder.project_as(agent.as_deref())?, &name)?;
+             if ctx.json {
+-                print_json(&sprint);
++                print_json(&SprintDetails::of(sprint));
+             } else {
+                 println!("The sprint “{}” is now active.", sprint.id());
+             }
+diff --git a/crates/atm-common/src/component.rs b/crates/atm-common/src/component.rs
+index ee8786f9..8438f135 100644
+--- a/crates/atm-common/src/component.rs
++++ b/crates/atm-common/src/component.rs
+@@ -1,10 +1,10 @@
+ //! A component of the project (`meta.components`, docs/sprints-and-releases-design.md §2, SR-2.7): a part of it, with
+ //! the globs of its files. A [`Component`] is one the project's vocabulary checked, so its ID is a short ID, its paths
+ //! globs, its review mode one atm knows and its label a text; read leniently ([`crate::json_record`]), it is written
+-//! back as the task file had it ([`Component::serialize_entry`]), and served with its paths said (its `Serialize`).
+-//! Which files a glob matches is [`crate::components`]'s rule.
++//! back as the task file had it (its `Serialize`). What atm serves of it, its paths said, is atm-lib's view. Which
++//! files a glob matches is [`crate::components`]'s rule.
+ 
+-use serde::{Deserialize, Serialize, Serializer};
++use serde::{Deserialize, Serialize};
+ 
+ use crate::ids::ComponentId;
+ use crate::json_record::{Layout, json_record, lenient, lenient_elements, set_field};
+@@ -36,28 +36,16 @@ pub struct Component {
+ }
+ 
+ // Read from an object whose `id` is a component's ID; the vocabulary checks what else it refused
+-json_record!(Component);
+-
+-/// The component as atm serves and prints it: as the task file has it, with its paths said.
+-impl Serialize for Component {
+-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        self.layout.write_saying(
+-            Self::serialize(self, serde_json::value::Serializer),
+-            ("paths", &self.paths),
+-            serializer,
+-        )
+-    }
+-}
++json_record!(Component, Serialize);
+ 
+ impl Component {
+-    /// Writes the entry as the task file keeps it (`meta.components`).
+-    ///
+-    /// # Errors
+-    /// The serializer's.
+-    pub(crate) fn serialize_entry<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        self.layout.write(
++    /// Whether its entry in the task file lists its paths (as read, or as the file had them when they couldn't be
++    /// read): one that doesn't has none, and what atm serves of it says so.
++    #[must_use]
++    pub fn stores_paths(&self) -> bool {
++        self.layout.writes(
+             Self::serialize(self, serde_json::value::Serializer),
+-            serializer,
++            "paths",
+         )
+     }
+ 
+diff --git a/crates/atm-common/src/component/tests.rs b/crates/atm-common/src/component/tests.rs
+index eb6d315d..aa6054c7 100644
+--- a/crates/atm-common/src/component/tests.rs
++++ b/crates/atm-common/src/component/tests.rs
+@@ -17,21 +17,31 @@ fn component(stored: Value) -> Component {
+ 
+ /// The component as the task file keeps it.
+ fn entry(component: &Component) -> String {
+-    serde_json::to_string(
+-        &component
+-            .serialize_entry(serde_json::value::Serializer)
+-            .unwrap(),
+-    )
+-    .unwrap()
++    serde_json::to_string(component).unwrap()
+ }
+ 
+ #[test]
+-fn a_component_without_paths_has_none_and_says_so_when_served() {
++fn a_component_without_paths_has_none_and_its_entry_lists_none() {
+     let plain = component(json!({"id": "cli"}));
+     assert_eq!(plain.paths().count(), 0);
+     assert!(!plain.holds("crates/atm-cli/src/main.rs"));
+-    assert_eq!(json!(plain), json!({"id": "cli", "paths": []}));
+     assert_eq!(entry(&plain), r#"{"id":"cli"}"#);
++    assert!(!plain.stores_paths());
++}
++
++#[test]
++fn a_component_stores_its_paths_when_its_file_lists_them_or_it_was_given_some() {
++    for stored in [
++        json!({"id": "cli", "paths": []}),
++        json!({"id": "cli", "paths": ["a/**"]}),
++        json!({"id": "cli", "paths": 5}),
++    ] {
++        assert!(component(stored.clone()).stores_paths(), "{stored}");
++    }
++    let mut given = component(json!({"id": "cli"}));
++    given.add_path("a/**");
++    assert!(given.stores_paths());
++    assert!(Component::new(id("ui"), None, &[]).stores_paths());
+ }
+ 
+ #[test]
+@@ -135,7 +145,7 @@ fn a_field_set_or_removed_says_whether_that_changed_the_component() {
+         assert!(set(&mut ui, Some("batch".into())));
+         assert_eq!(json!(ui)[name], "batch");
+         assert!(set(&mut ui, None));
+-        assert_eq!(json!(ui), json!({"id": "ui", "paths": []}));
++        assert_eq!(json!(ui), json!({"id": "ui"}));
+     }
+ }
+ 
+diff --git a/crates/atm-common/src/json_record.rs b/crates/atm-common/src/json_record.rs
+index bc3ca4c0..0440a049 100644
+--- a/crates/atm-common/src/json_record.rs
++++ b/crates/atm-common/src/json_record.rs
+@@ -250,24 +250,11 @@ impl Layout {
+             .serialize(serializer)
+     }
+ 
+-    /// Writes the record's object ([`Layout::to_map`]) with the field `name` as `value` after the others when the
+-    /// object has no such field: what atm serves of a record says what its file may leave to a default (a sprint's
+-    /// state).
+-    ///
+-    /// # Errors
+-    /// The serializer's, or when `written` fails.
+-    pub(crate) fn write_saying<S: Serializer>(
+-        &self,
+-        written: serde_json::Result<Value>,
+-        (name, value): (&str, impl Serialize),
+-        serializer: S,
+-    ) -> Result<S::Ok, S::Error> {
+-        let mut fields = self.to_map(written).map_err(S::Error::custom)?;
+-        if !fields.contains_key(name) {
+-            let said = serde_json::to_value(value).map_err(S::Error::custom)?;
+-            fields.insert(name.to_string(), said);
+-        }
+-        fields.serialize(serializer)
++    /// Whether the record's object ([`Layout::to_map`]) has the field `name`: what atm serves of a record says what
++    /// its file may leave to a default (a sprint's state) when it doesn't.
++    pub(crate) fn writes(&self, written: serde_json::Result<Value>, name: &str) -> bool {
++        self.to_map(written)
++            .is_ok_and(|fields| fields.contains_key(name))
+     }
+ 
+     /// Whether the record's object has no field ([`Layout::to_map`]).
+@@ -395,7 +382,7 @@ pub struct MalformedField {
+ }
+ 
+ impl MalformedField {
+-    fn new(name: &'static str, held: &Value) -> Self {
++    pub(crate) fn new(name: &'static str, held: &Value) -> Self {
+         Self {
+             name,
+             held: held.clone(),
+@@ -493,8 +480,8 @@ fn not_an_object() -> serde_json::Error {
+ }
+ 
+ /// The reading of a record whose derived traits are `#[serde(remote = "Self")]`, through its `layout` ([`Layout`]),
+-/// and `layout()`, what its checks read of what it refused. With `Serialize`, it is also written as its file has it (a
+-/// record served otherwise writes its own, its file's object through the derived writing and [`Layout::write`]).
++/// and `layout()`, what its checks read of what it refused. With `Serialize`, it is also written as its file has it:
++/// its only serialized form (what atm serves of a record with fields added is a view of its own, in atm-lib).
+ macro_rules! json_record {
+     ($record:ty) => {
+         impl<'de> serde::Deserialize<'de> for $record {
+diff --git a/crates/atm-common/src/json_record/tests.rs b/crates/atm-common/src/json_record/tests.rs
+index 03eca770..55b8dc7c 100644
+--- a/crates/atm-common/src/json_record/tests.rs
++++ b/crates/atm-common/src/json_record/tests.rs
+@@ -278,23 +278,21 @@ fn a_malformed_text_is_given_as_text() {
+ }
+ 
+ #[test]
+-fn a_record_served_says_a_field_its_file_left_out() {
+-    let say = |note: &Note| {
+-        let mut out = serde_json::Serializer::new(Vec::new());
++fn a_record_writes_a_field_its_file_had_or_it_was_given() {
++    let writes = |note: &Note, name: &str| {
+         note.layout
+-            .write_saying(
+-                Note::serialize(note, serde_json::value::Serializer),
+-                ("text", "said"),
+-                &mut out,
+-            )
+-            .unwrap();
+-        String::from_utf8(out.into_inner()).unwrap()
++            .writes(Note::serialize(note, serde_json::value::Serializer), name)
+     };
+-    assert_eq!(say(&read(r#"{"id":"n1"}"#)), r#"{"id":"n1","text":"said"}"#);
+-    assert_eq!(
+-        say(&read(r#"{"text":"own","id":"n1"}"#)),
+-        r#"{"text":"own","id":"n1"}"#
+-    );
++    // left out, and left to its default
++    assert!(!writes(&read(r#"{"id":"n1"}"#), "text"));
++    assert!(!writes(&read(r#"{"id":"n1"}"#), "tags"));
++    // read, kept as the file had it, or given since
++    assert!(writes(&read(r#"{"text":"own","id":"n1"}"#), "text"));
++    assert!(writes(&read(r#"{"id":"n1","text":5}"#), "text"));
++    assert!(writes(&read(r#"{"id":"n1","text":null}"#), "text"));
++    let mut given = read(r#"{"id":"n1"}"#);
++    given.text = Some("new".into());
++    assert!(writes(&given, "text"));
+ }
+ 
+ #[derive(Debug, Deserialize)]
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index cad3430b..2f7644a9 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -82,7 +82,7 @@ pub use server_record::{ServerIdentity, ServerRecord};
+ pub use sprint::{Sprint, SprintReport, SprintState};
+ pub use stamp::{FileStamp, FolderStamp, Revision};
+ pub use task::Task;
+-pub use vocabulary::{Kind, Vocabulary};
++pub use vocabulary::{Kind, MalformedSetting, SettingsPlace, Vocabulary};
+ pub use workspace_ids::{Order, ProjectId, WorkspaceId};
+ pub use workspace_record::{WorkspaceListing, WorkspaceLook, WorkspaceRecord};
+ 
+diff --git a/crates/atm-common/src/project_info.rs b/crates/atm-common/src/project_info.rs
+index 97b75fc2..66bdeb08 100644
+--- a/crates/atm-common/src/project_info.rs
++++ b/crates/atm-common/src/project_info.rs
+@@ -5,7 +5,7 @@
+ //! its place. What a setting may be is the vocabulary's to check ([`crate::Vocabulary::of_info`]); the record reads
+ //! and changes them ([`crate::ProjectRecord`]).
+ 
+-use serde::{Deserialize, Serialize, Serializer};
++use serde::{Deserialize, Serialize};
+ 
+ use crate::ids::{ProjectKey, ProjectUid};
+ use crate::json_record::{
+@@ -181,25 +181,23 @@ pub struct ProjectInfo {
+         skip_serializing_if = "Option::is_none"
+     )]
+     pub(crate) default_priority: Option<String>,
+-    /// Each in its place, none for an entry that isn't a sprint (no name, or one a sprint can't have).
++    /// Each in its place, none for an entry that isn't a sprint (no name, or one a sprint can't have): the list is
++    /// written back as the file had it while it reads the same.
+     #[serde(
+         default,
+         deserialize_with = "lenient_each",
+-        serialize_with = "entries",
+         skip_serializing_if = "Option::is_none"
+     )]
+     pub(crate) sprints: Option<Vec<Option<Sprint>>>,
+     #[serde(
+         default,
+         deserialize_with = "lenient_each",
+-        serialize_with = "entries",
+         skip_serializing_if = "Option::is_none"
+     )]
+     pub(crate) releases: Option<Vec<Option<Release>>>,
+     #[serde(
+         default,
+         deserialize_with = "lenient_each",
+-        serialize_with = "entries",
+         skip_serializing_if = "Option::is_none"
+     )]
+     pub(crate) components: Option<Vec<Option<Component>>>,
+@@ -223,46 +221,6 @@ pub struct ProjectInfo {
+ 
+ json_record!(ProjectInfo, Serialize);
+ 
+-/// An entry of `meta.sprints`, `meta.releases` or `meta.components`, written as the task file keeps it (its
+-/// `Serialize` is how atm serves it).
+-struct Entry<'a, T>(&'a T);
+-
+-impl Serialize for Entry<'_, Sprint> {
+-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        self.0.serialize_entry(serializer)
+-    }
+-}
+-
+-impl Serialize for Entry<'_, Release> {
+-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        self.0.serialize_entry(serializer)
+-    }
+-}
+-
+-impl Serialize for Entry<'_, Component> {
+-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        self.0.serialize_entry(serializer)
+-    }
+-}
+-
+-/// A list of entries, each as the task file keeps it.
+-#[allow(
+-    clippy::ref_option,
+-    reason = "serde's `serialize_with` hands the field as it is"
+-)]
+-fn entries<S: Serializer, T>(
+-    list: &Option<Vec<Option<T>>>,
+-    serializer: S,
+-) -> Result<S::Ok, S::Error>
+-where
+-    for<'a> Entry<'a, T>: Serialize,
+-{
+-    match list {
+-        Some(items) => serializer.collect_seq(items.iter().map(|item| item.as_ref().map(Entry))),
+-        None => serializer.serialize_none(),
+-    }
+-}
+-
+ /// `slot`, the setting `name`, is `value` now, in its place (after the others for one the settings didn't have).
+ pub(crate) fn put<T>(slot: &mut Option<T>, layout: &mut Layout, name: &str, value: T) {
+     layout.forget(name);
+diff --git a/crates/atm-common/src/project_record.rs b/crates/atm-common/src/project_record.rs
+index 20ca6976..c4d18003 100644
+--- a/crates/atm-common/src/project_record.rs
++++ b/crates/atm-common/src/project_record.rs
+@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
+ use serde_json::{Map, Value};
+ 
+ use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT, ProjectKey};
+-use crate::json_record::Layout;
++use crate::json_record::{Layout, MalformedField};
+ use crate::{ProjectInfo, Task};
+ 
+ mod lists;
+@@ -173,6 +173,17 @@ impl ProjectRecord {
+         &mut self.tasks.tasks
+     }
+ 
++    /// What the task list holds that is no task (not an object), each with its place in the list (from 1), as an
++    /// element of `tasks` atm can't read: kept where it is, read by no rule.
++    #[must_use]
++    pub fn malformed_task_entries(&self) -> Vec<(usize, MalformedField)> {
++        self.tasks
++            .strays
++            .iter()
++            .map(|(at, stray)| (at + 1, MalformedField::new(TASKS, stray)))
++            .collect()
++    }
++
+     /// The working task with this ID.
+     #[must_use]
+     pub fn task(&self, id: &str) -> Option<&Task> {
+diff --git a/crates/atm-common/src/project_record/tests.rs b/crates/atm-common/src/project_record/tests.rs
+index fdda5237..bbad8bfa 100644
+--- a/crates/atm-common/src/project_record/tests.rs
++++ b/crates/atm-common/src/project_record/tests.rs
+@@ -10,6 +10,27 @@ fn record(value: Value) -> ProjectRecord {
+     serde_json::from_value(value).unwrap()
+ }
+ 
++#[test]
++fn what_the_task_list_holds_that_is_no_task_is_named_with_its_place() {
++    let named = |value: Value| -> Vec<(usize, &'static str, String)> {
++        record(value)
++            .malformed_task_entries()
++            .into_iter()
++            .map(|(at, field)| (at, field.name(), field.held()))
++            .collect()
++    };
++    assert_eq!(
++        named(json!({"tasks": [5, {"id": "T-1"}, "x", null]})),
++        [
++            (1, "tasks", "5".to_owned()),
++            (3, "tasks", "'x'".to_owned()),
++            (4, "tasks", "None".to_owned()),
++        ]
++    );
++    assert_eq!(named(json!({"tasks": [{"id": "T-1"}]})), []);
++    assert_eq!(named(json!({})), []);
++}
++
+ #[test]
+ fn a_record_is_an_object_whose_tasks_are_a_list() {
+     for (value, is_one) in [
+diff --git a/crates/atm-common/src/release.rs b/crates/atm-common/src/release.rs
+index 600d2b9d..253308fa 100644
+--- a/crates/atm-common/src/release.rs
++++ b/crates/atm-common/src/release.rs
+@@ -1,9 +1,9 @@
+ //! A release of the project (`meta.releases`, docs/sprints-and-releases-design.md §3.3): what sprints and tasks
+ //! deliver to. A [`Release`] is one the project's vocabulary checked, so its ID is a short ID, its state one of the
+ //! three, its target a date and its name and release time texts; read leniently ([`crate::json_record`]), it is written
+-//! back as the task file had it ([`Release::serialize_entry`]), and served with its state said (its `Serialize`).
++//! back as the task file had it (its `Serialize`). What atm serves of it, its state said, is atm-lib's view.
+ 
+-use serde::{Deserialize, Serialize, Serializer};
++use serde::{Deserialize, Serialize};
+ 
+ use crate::Instant;
+ use crate::date::Date;
+@@ -126,28 +126,16 @@ pub struct Release {
+ }
+ 
+ // Read from an object whose `id` is a release's ID; the vocabulary checks what else it refused
+-json_record!(Release);
+-
+-/// The release as atm serves and prints it: as the task file has it, with its state said.
+-impl Serialize for Release {
+-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        self.layout.write_saying(
+-            Self::serialize(self, serde_json::value::Serializer),
+-            ("state", self.state()),
+-            serializer,
+-        )
+-    }
+-}
++json_record!(Release, Serialize);
+ 
+ impl Release {
+-    /// Writes the entry as the task file keeps it (`meta.releases`).
+-    ///
+-    /// # Errors
+-    /// The serializer's.
+-    pub(crate) fn serialize_entry<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        self.layout.write(
++    /// Whether its entry in the task file says its state (as read, or as the file had it when it couldn't be read):
++    /// one that doesn't is planned, and what atm serves of it says so.
++    #[must_use]
++    pub fn stores_state(&self) -> bool {
++        self.layout.writes(
+             Self::serialize(self, serde_json::value::Serializer),
+-            serializer,
++            "state",
+         )
+     }
+ 
+diff --git a/crates/atm-common/src/release/tests.rs b/crates/atm-common/src/release/tests.rs
+index 96d9e801..04651c5f 100644
+--- a/crates/atm-common/src/release/tests.rs
++++ b/crates/atm-common/src/release/tests.rs
+@@ -23,12 +23,7 @@ fn release(stored: Value) -> Release {
+ 
+ /// The release as the task file keeps it.
+ fn entry(release: &Release) -> String {
+-    serde_json::to_string(
+-        &release
+-            .serialize_entry(serde_json::value::Serializer)
+-            .unwrap(),
+-    )
+-    .unwrap()
++    serde_json::to_string(release).unwrap()
+ }
+ 
+ #[test]
+@@ -95,11 +90,26 @@ fn a_merge_releases_it_with_its_pull_request_then_when() {
+ }
+ 
+ #[test]
+-fn a_release_without_a_state_is_planned_and_says_so_when_served() {
++fn a_release_without_a_state_is_planned_and_its_entry_says_none() {
+     let plain = release(json!({"id": "1.0"}));
+     assert_eq!(plain.state(), ReleaseState::Planned);
+-    assert_eq!(json!(plain), json!({"id": "1.0", "state": "planned"}));
+     assert_eq!(entry(&plain), r#"{"id":"1.0"}"#);
++    assert!(!plain.stores_state());
++}
++
++#[test]
++fn a_release_stores_its_state_when_its_file_has_one_or_it_was_given_one() {
++    for stored in [
++        json!({"id": "1.0", "state": "released"}),
++        json!({"id": "1.0", "state": "gone"}),
++        json!({"id": "1.0", "state": null}),
++    ] {
++        assert!(release(stored.clone()).stores_state(), "{stored}");
++    }
++    let mut archived = release(json!({"id": "1.0"}));
++    archived.archive();
++    assert!(archived.stores_state());
++    assert!(Release::planned(id("2.0")).stores_state());
+ }
+ 
+ #[test]
+diff --git a/crates/atm-common/src/sprint.rs b/crates/atm-common/src/sprint.rs
+index eb0bb1ee..fb6ef424 100644
+--- a/crates/atm-common/src/sprint.rs
++++ b/crates/atm-common/src/sprint.rs
+@@ -1,10 +1,9 @@
+ //! A sprint of the project (`meta.sprints`, docs/sprints-and-releases-design.md): a named batch of the work agents do
+ //! next. A [`Sprint`] is one the project's vocabulary checked, so its name is a sprint's, its state one of the three,
+ //! its due date a date and its goal, release, start and end texts; read leniently ([`crate::json_record`]), it is
+-//! written back as the task file had it ([`Sprint::serialize_entry`]), and served with its state said (its
+-//! `Serialize`).
++//! written back as the task file had it (its `Serialize`). What atm serves of it, its state said, is atm-lib's view.
+ 
+-use serde::{Deserialize, Serialize, Serializer};
++use serde::{Deserialize, Serialize};
+ 
+ use crate::Instant;
+ use crate::date::Date;
+@@ -140,28 +139,16 @@ pub struct Sprint {
+ }
+ 
+ // Read from an object whose `id` is a sprint's name; the vocabulary checks what else it refused
+-json_record!(Sprint);
+-
+-/// The sprint as atm serves and prints it: as the task file has it, with its state said.
+-impl Serialize for Sprint {
+-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        self.layout.write_saying(
+-            Self::serialize(self, serde_json::value::Serializer),
+-            ("state", self.state()),
+-            serializer,
+-        )
+-    }
+-}
++json_record!(Sprint, Serialize);
+ 
+ impl Sprint {
+-    /// Writes the entry as the task file keeps it (`meta.sprints`).
+-    ///
+-    /// # Errors
+-    /// The serializer's.
+-    pub(crate) fn serialize_entry<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        self.layout.write(
++    /// Whether its entry in the task file says its state (as read, or as the file had it when it couldn't be read):
++    /// one that doesn't is planned, and what atm serves of it says so.
++    #[must_use]
++    pub fn stores_state(&self) -> bool {
++        self.layout.writes(
+             Self::serialize(self, serde_json::value::Serializer),
+-            serializer,
++            "state",
+         )
+     }
+ 
+diff --git a/crates/atm-common/src/sprint/tests.rs b/crates/atm-common/src/sprint/tests.rs
+index d4393201..b37da158 100644
+--- a/crates/atm-common/src/sprint/tests.rs
++++ b/crates/atm-common/src/sprint/tests.rs
+@@ -13,12 +13,7 @@ fn sprint(stored: Value) -> Sprint {
+ 
+ /// The sprint as the task file keeps it.
+ fn entry(sprint: &Sprint) -> String {
+-    serde_json::to_string(
+-        &sprint
+-            .serialize_entry(serde_json::value::Serializer)
+-            .unwrap(),
+-    )
+-    .unwrap()
++    serde_json::to_string(sprint).unwrap()
+ }
+ 
+ fn name(text: &str) -> SprintId {
+@@ -122,15 +117,30 @@ fn a_sprint_that_carried_nothing_names_no_sprint_to_rename() {
+     );
+     let mut open = sprint(json!({"id": "A"}));
+     open.rename_carried_to("B");
+-    assert_eq!(json!(open), json!({"id": "A", "state": "planned"}));
++    assert_eq!(entry(&open), r#"{"id":"A"}"#);
+ }
+ 
+ #[test]
+-fn a_sprint_without_a_state_is_planned_and_says_so_when_served() {
++fn a_sprint_without_a_state_is_planned_and_its_entry_says_none() {
+     let plain = sprint(json!({"id": "Alpha"}));
+     assert_eq!(plain.state(), SprintState::Planned);
+-    assert_eq!(json!(plain), json!({"id": "Alpha", "state": "planned"}));
+     assert_eq!(entry(&plain), r#"{"id":"Alpha"}"#);
++    assert!(!plain.stores_state());
++}
++
++#[test]
++fn a_sprint_stores_its_state_when_its_file_has_one_or_it_was_given_one() {
++    for stored in [
++        json!({"id": "A", "state": "closed"}),
++        json!({"id": "A", "state": 5}),
++        json!({"id": "A", "state": null}),
++    ] {
++        assert!(sprint(stored.clone()).stores_state(), "{stored}");
++    }
++    let mut started = sprint(json!({"id": "A"}));
++    started.start(at(AT));
++    assert!(started.stores_state());
++    assert!(Sprint::planned(name("B")).stores_state());
+ }
+ 
+ #[test]
+diff --git a/crates/atm-common/src/vocabulary.rs b/crates/atm-common/src/vocabulary.rs
+index 7e22a041..b2075430 100644
+--- a/crates/atm-common/src/vocabulary.rs
++++ b/crates/atm-common/src/vocabulary.rs
+@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
+ use serde_json::Value;
+ 
+ use crate::error::{Error, Result};
+-use crate::ids::valid_branch;
++use crate::ids::{ComponentId, ReleaseId, SprintId, valid_branch};
++use crate::json_record::MalformedField;
+ use crate::project_info::WorkflowType;
+ use crate::project_record::VocabList;
+ use crate::py::{capitalize, py_repr, py_repr_opt, repr_str, strip};
+@@ -244,6 +245,86 @@ pub fn reserved_sprint_name(name: &str) -> bool {
+         .any(|r| r.eq_ignore_ascii_case(name.trim()))
+ }
+ 
++/// Where in the settings a field the vocabulary can't use is ([`MalformedSetting`]).
++#[derive(Debug, Clone, PartialEq)]
++pub enum SettingsPlace {
++    /// The settings themselves (`meta`).
++    Settings,
++    /// `meta.workflow`.
++    Workflow,
++    /// An entry of a vocabulary's list: its place in the list (from 1), and its ID when it has one atm reads.
++    Term {
++        /// The list.
++        list: VocabList,
++        /// Its place, from 1.
++        at: usize,
++        /// Its ID.
++        id: Option<String>,
++    },
++    /// A sprint of `meta.sprints`.
++    Sprint(SprintId),
++    /// A release of `meta.releases`.
++    Release(ReleaseId),
++    /// A component of `meta.components`.
++    Component(ComponentId),
++}
++
++/// A field of the settings that the vocabulary can't use because atm can't read it (of the wrong type, or a list's
++/// entry that isn't one): [`Vocabulary::of_info`] refuses settings that hold one, and
++/// [`Vocabulary::of_info_lenient`] lists it and reads on without it. `field` is as the record names it among its
++/// malformed fields (a list's element, or the field whole), or the field as stored when it holds `null`.
++#[derive(Debug, Clone, PartialEq)]
++pub struct MalformedSetting {
++    /// The record that has it.
++    pub place: SettingsPlace,
++    /// The field, and what it holds.
++    pub field: MalformedField,
++}
++
++/// How the settings are read: strictly (atm's own read), a field the vocabulary can't use refused with the message
++/// naming it; or leniently (`atm db doctor`'s), such a field listed and read as absent, an entry that isn't one left
++/// out, so that what the rest means is checked.
++enum Reading {
++    Strict,
++    Lenient(Vec<MalformedSetting>),
++}
++
++impl Reading {
++    /// `fields` of `place` can't be read: refused with `refusal` when strict; listed when lenient, and the check goes
++    /// on without them.
++    fn unreadable(
++        &mut self,
++        place: &SettingsPlace,
++        fields: Vec<MalformedField>,
++        refusal: impl FnOnce() -> Error,
++    ) -> Result<()> {
++        match self {
++            Self::Strict => Err(refusal()),
++            Self::Lenient(found) => {
++                found.extend(fields.into_iter().map(|field| MalformedSetting {
++                    place: place.clone(),
++                    field,
++                }));
++                Ok(())
++            }
++        }
++    }
++}
++
++/// The fields `name` among a record's malformed fields (`malformed`): each element of a list the record left out, or
++/// the field whole; the field as stored (`held`) when it holds `null`, which a record doesn't name.
++fn named(malformed: Vec<MalformedField>, name: &'static str, held: &Value) -> Vec<MalformedField> {
++    let named: Vec<MalformedField> = malformed
++        .into_iter()
++        .filter(|field| field.name() == name)
++        .collect();
++    if named.is_empty() {
++        vec![MalformedField::new(name, held)]
++    } else {
++        named
++    }
++}
++
+ /// The record's field `name` when the file has it but not as text.
+ fn not_text<'r>(layout: &'r crate::json_record::Layout, name: &str) -> Option<&'r Value> {
+     layout.refused(name).filter(|value| !value.is_string())
+@@ -258,31 +339,84 @@ fn refused<'i>(info: &'i ProjectInfo, key: &str) -> Option<&'i Value> {
+     info.layout().refused(key)
+ }
+ 
++/// The settings' own malformed fields named `key` ([`named`]), `held` the setting as stored.
++fn setting_fields(info: &ProjectInfo, key: &'static str, held: &Value) -> Vec<MalformedField> {
++    named(info.malformed_fields(), key, held)
++}
++
++/// The list `key` of the settings as stored, when an entry of it is none (isn't what it should be): the list is kept
++/// as the file has it, so its malformed elements are named whole.
++fn stored_list<'i>(info: &'i ProjectInfo, key: &str) -> &'i Value {
++    refused(info, key).unwrap_or(&Value::Null)
++}
++
++/// The malformed elements of the settings' list `key`, at its first entry that is none: all of them the first time
++/// (`named` says whether they were), none after.
++fn list_elements(info: &ProjectInfo, key: &'static str, named: &mut bool) -> Vec<MalformedField> {
++    if std::mem::replace(named, true) {
++        Vec::new()
++    } else {
++        setting_fields(info, key, stored_list(info, key))
++    }
++}
++
+ /// The project's own `list` as terms, each with its kind when `need_kind`, or None when `meta` doesn't have it (the
+-/// defaults then). Checked entry by entry, as Python does, so the first problem is the one reported.
+-fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<Entries>> {
++/// defaults then). Checked entry by entry, as Python does, so the first problem is the one reported. Read leniently,
++/// an entry atm can't read is left out, and none when none is left.
++fn terms(
++    info: &ProjectInfo,
++    list: VocabList,
++    need_kind: bool,
++    reading: &mut Reading,
++) -> Result<Option<Entries>> {
+     let key = list.meta_key();
+     let not_a_list = || fail(format!("meta.{key} must be a non-empty list"));
+     let Some(items) = list.of(info) else {
+-        return match refused(info, key) {
+-            Some(_) => Err(not_a_list()),
+-            None => Ok(None),
+-        };
++        if let Some(held) = refused(info, key) {
++            reading.unreadable(
++                &SettingsPlace::Settings,
++                setting_fields(info, key, held),
++                not_a_list,
++            )?;
++        }
++        return Ok(None);
+     };
+     if items.is_empty() {
+         return Err(not_a_list());
+     }
++    let no_id = || {
++        fail(format!(
++            "meta.{key}: every entry needs an \"id\" (a non-empty string)"
++        ))
++    };
++    let mut elements_named = false;
+     let mut seen: Vec<&str> = Vec::new();
+     let mut found = Vec::new();
+-    for item in items {
+-        let (item, id) = item
+-            .as_ref()
+-            .and_then(|entry| entry.id().filter(|id| !id.is_empty()).map(|id| (entry, id)))
+-            .ok_or_else(|| {
+-                fail(format!(
+-                    "meta.{key}: every entry needs an \"id\" (a non-empty string)"
+-                ))
+-            })?;
++    for (at, item) in items.iter().enumerate() {
++        let Some(item) = item else {
++            let fields = list_elements(info, key, &mut elements_named);
++            reading.unreadable(&SettingsPlace::Settings, fields, no_id)?;
++            continue;
++        };
++        let place = |id: Option<&str>| SettingsPlace::Term {
++            list,
++            at: at + 1,
++            id: id.map(String::from),
++        };
++        let Some(id) = item.id().filter(|id| !id.is_empty()) else {
++            // An ID atm can't read (`null` is none)
++            match item.layout().refused("id").filter(|held| !held.is_null()) {
++                Some(held) => {
++                    reading.unreadable(
++                        &place(None),
++                        named(item.malformed_fields(), "id", held),
++                        no_id,
++                    )?;
++                    continue;
++                }
++                None => return Err(no_id()),
++            }
++        };
+         if seen.contains(&id) {
+             return Err(fail(format!("meta.{key}: \"{id}\" is listed twice")));
+         }
+@@ -300,18 +434,32 @@ fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<
+             .label()
+             .filter(|l| !l.is_empty())
+             .map_or_else(|| capitalize(&id.replace('_', " ")), String::from);
+-        let kind = if need_kind {
+-            let parsed = item.kind().ok_or_else(|| {
+-                let kinds: Vec<&str> = Kind::ALL.iter().map(|k| k.as_str()).collect();
+-                fail(format!(
+-                    "meta.{key}: \"{id}\" has the kind {}; use one of {}",
+-                    py_repr_opt(item.layout().refused("kind")),
+-                    kinds.join(", ")
+-                ))
+-            })?;
+-            Some(parsed)
+-        } else {
+-            None
++        let kind = match (need_kind, item.kind()) {
++            (false, _) => None,
++            (true, Some(kind)) => Some(kind),
++            (true, None) => {
++                let held = item.layout().refused("kind");
++                let no_kind = || {
++                    let kinds: Vec<&str> = Kind::ALL.iter().map(|k| k.as_str()).collect();
++                    fail(format!(
++                        "meta.{key}: \"{id}\" has the kind {}; use one of {}",
++                        py_repr_opt(held),
++                        kinds.join(", ")
++                    ))
++                };
++                // A kind atm can't read (`null` is none)
++                match held.filter(|held| !held.is_null()) {
++                    Some(held) => {
++                        reading.unreadable(
++                            &place(Some(id)),
++                            named(item.malformed_fields(), "kind", held),
++                            no_kind,
++                        )?;
++                        continue;
++                    }
++                    None => return Err(no_kind()),
++                }
++            }
+         };
+         found.push((
+             Term {
+@@ -321,11 +469,15 @@ fn terms(info: &ProjectInfo, list: VocabList, need_kind: bool) -> Result<Option<
+             kind,
+         ));
+     }
++    if found.is_empty() {
++        // Read leniently, every entry was one atm can't read
++        return Ok(None);
++    }
+     Ok(Some(found))
+ }
+ 
+-fn statuses(info: &ProjectInfo) -> Result<Vec<Status>> {
+-    let Some(found) = terms(info, VocabList::Status, true)? else {
++fn statuses(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Status>> {
++    let Some(found) = terms(info, VocabList::Status, true, reading)? else {
+         return Ok(DEFAULTS.statuses.clone());
+     };
+     Ok(found
+@@ -338,8 +490,13 @@ fn statuses(info: &ProjectInfo) -> Result<Vec<Status>> {
+         .collect())
+ }
+ 
+-fn plain_terms(info: &ProjectInfo, list: VocabList, defaults: &[Term]) -> Result<Vec<Term>> {
+-    Ok(terms(info, list, false)?.map_or_else(
++fn plain_terms(
++    info: &ProjectInfo,
++    list: VocabList,
++    defaults: &[Term],
++    reading: &mut Reading,
++) -> Result<Vec<Term>> {
++    Ok(terms(info, list, false, reading)?.map_or_else(
+         || defaults.to_vec(),
+         |found| found.into_iter().map(|(t, _)| t).collect(),
+     ))
+@@ -351,6 +508,11 @@ fn plain_terms(info: &ProjectInfo, list: VocabList, defaults: &[Term]) -> Result
+ /// # Errors
+ /// When the workflow's type isn't one atm knows or one of its settings isn't what it must be.
+ pub(crate) fn check_workflow(info: &ProjectInfo) -> Result<()> {
++    workflow_checked(info, &mut Reading::Strict)
++}
++
++/// [`check_workflow`], read as `reading` says: leniently, a workflow whose type atm can't read is none.
++fn workflow_checked(info: &ProjectInfo, reading: &mut Reading) -> Result<()> {
+     let type_error = || {
+         fail(format!(
+             "meta.workflow.type must be one of {}",
+@@ -359,41 +521,61 @@ pub(crate) fn check_workflow(info: &ProjectInfo) -> Result<()> {
+     };
+     let Some(workflow) = info.workflow.as_ref() else {
+         // Set, but not an object: no workflow atm can follow (`null` is none)
+-        return match refused(info, "workflow") {
+-            Some(set) if !set.is_null() => Err(type_error()),
+-            _ => Ok(()),
+-        };
++        if let Some(set) = refused(info, "workflow").filter(|set| !set.is_null()) {
++            reading.unreadable(
++                &SettingsPlace::Settings,
++                setting_fields(info, "workflow", set),
++                type_error,
++            )?;
++        }
++        return Ok(());
+     };
++    let layout = workflow.layout();
+     if workflow.kind().is_none() {
+-        return Err(type_error());
++        // A type atm can't read (`null` is none)
++        return match layout.refused("type").filter(|held| !held.is_null()) {
++            Some(held) => reading.unreadable(
++                &SettingsPlace::Workflow,
++                named(workflow.malformed_fields(), "type", held),
++                type_error,
++            ),
++            None => Err(type_error()),
++        };
+     }
+-    let refused = |key: &str| workflow.layout().refused(key).is_some();
+-    let base_ok = !refused("base") && workflow.base().is_none_or(valid_branch);
+-    let rounds_ok = !refused("max_rounds") && workflow.max_rounds().is_none_or(|n| n > 0);
+-    let template_ok =
+-        !refused("commit_template") && workflow.commit_template().is_none_or(|t| !t.is_empty());
++    // Each setting atm can read, and what it must be
+     let checks = [
+         (
+             "base",
+-            base_ok,
++            workflow.base().is_none_or(valid_branch),
+             "a branch name (letters, digits, `.`, `_`, `/`, `-`; not starting with `-`)",
+         ),
+-        ("verify", !refused("verify"), "true or false"),
+-        ("max_rounds", rounds_ok, "a positive whole number"),
++        ("verify", true, "true or false"),
++        (
++            "max_rounds",
++            workflow.max_rounds().is_none_or(|n| n > 0),
++            "a positive whole number",
++        ),
+         (
+             "commit_template",
+-            template_ok,
++            workflow.commit_template().is_none_or(|t| !t.is_empty()),
+             "a message template like \"feat({id}): {name}\"",
+         ),
+         (
+             "trailers",
+-            !refused("trailers"),
++            true,
+             "\"forbid\" or {\"require\": [\"Co-Authored-By: ...\"]}",
+         ),
+     ];
+     for (key, valid, expected) in checks {
+-        if !valid {
+-            return Err(fail(format!("meta.workflow.{key} must be {expected}")));
++        let refusal = || fail(format!("meta.workflow.{key} must be {expected}"));
++        if let Some(held) = layout.refused(key) {
++            reading.unreadable(
++                &SettingsPlace::Workflow,
++                named(workflow.malformed_fields(), key, held),
++                refusal,
++            )?;
++        } else if !valid {
++            return Err(refusal());
+         }
+     }
+     Ok(())
+@@ -413,19 +595,29 @@ fn no_sprint(stored: Option<&Value>, at: usize) -> Error {
+     }
+ }
+ 
+-fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
++/// The sprints, read as `reading` says: leniently, a sprint's field atm can't read is none (a state, planned).
++fn check_sprints(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Sprint>> {
+     let Some(sprints) = info.sprints.as_ref() else {
+-        return match refused(info, "sprints") {
+-            Some(_) => Err(fail("meta.sprints must be a list of sprints")),
+-            None => Ok(Vec::new()),
+-        };
++        if let Some(held) = refused(info, "sprints") {
++            reading.unreadable(
++                &SettingsPlace::Settings,
++                setting_fields(info, "sprints", held),
++                || fail("meta.sprints must be a list of sprints"),
++            )?;
++        }
++        return Ok(Vec::new());
+     };
++    let mut elements_named = false;
+     let mut seen: Vec<String> = Vec::new();
+     let mut active: Vec<&str> = Vec::new();
+     let mut checked = Vec::new();
+     for (at, sprint) in sprints.iter().enumerate() {
+         let Some(sprint) = sprint else {
+-            return Err(no_sprint(refused(info, "sprints"), at));
++            let fields = list_elements(info, "sprints", &mut elements_named);
++            reading.unreadable(&SettingsPlace::Settings, fields, || {
++                no_sprint(refused(info, "sprints"), at)
++            })?;
++            continue;
+         };
+         let name = sprint.id().as_str();
+         let folded = name.to_lowercase();
+@@ -436,31 +628,39 @@ fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
+             )));
+         }
+         seen.push(folded);
++        let place = SettingsPlace::Sprint(sprint.id().clone());
++        let fields = |key: &'static str, held: &Value| named(sprint.malformed_fields(), key, held);
+         let layout = sprint.layout();
+         if let Some(state) = layout.refused("state") {
+-            return Err(fail(format!(
+-                "meta.sprints: {} has the state {}; use one of {}",
+-                repr_str(name),
+-                py_repr(state),
+-                SPRINT_STATES.join(", ")
+-            )));
++            reading.unreadable(&place, fields("state", state), || {
++                fail(format!(
++                    "meta.sprints: {} has the state {}; use one of {}",
++                    repr_str(name),
++                    py_repr(state),
++                    SPRINT_STATES.join(", ")
++                ))
++            })?;
+         }
+         if sprint.state() == SprintState::Active {
+             active.push(name);
+         }
+         if let Some(due) = layout.refused("due") {
+-            return Err(fail(format!(
+-                "meta.sprints: {} has the due date {}; use YYYY-MM-DD",
+-                repr_str(name),
+-                py_repr(due)
+-            )));
++            reading.unreadable(&place, fields("due", due), || {
++                fail(format!(
++                    "meta.sprints: {} has the due date {}; use YYYY-MM-DD",
++                    repr_str(name),
++                    py_repr(due)
++                ))
++            })?;
+         }
+         for key in ["goal", "release", "start", "end"] {
+-            if not_text(layout, key).is_some() {
+-                return Err(fail(format!(
+-                    "meta.sprints: {}'s {key} must be a string",
+-                    repr_str(name)
+-                )));
++            if let Some(held) = not_text(layout, key) {
++                reading.unreadable(&place, fields(key, held), || {
++                    fail(format!(
++                        "meta.sprints: {}'s {key} must be a string",
++                        repr_str(name)
++                    ))
++                })?;
+             }
+         }
+         checked.push(sprint.clone());
+@@ -474,20 +674,30 @@ fn check_sprints(info: &ProjectInfo) -> Result<Vec<Sprint>> {
+     Ok(checked)
+ }
+ 
+-fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
++/// The releases, read as `reading` says: leniently, a release's field atm can't read is none (a state, planned).
++fn check_releases(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Release>> {
+     let Some(releases) = info.releases.as_ref() else {
+-        return match refused(info, "releases") {
+-            Some(_) => Err(fail("meta.releases must be a list of releases")),
+-            None => Ok(Vec::new()),
+-        };
++        if let Some(held) = refused(info, "releases") {
++            reading.unreadable(
++                &SettingsPlace::Settings,
++                setting_fields(info, "releases", held),
++                || fail("meta.releases must be a list of releases"),
++            )?;
++        }
++        return Ok(Vec::new());
+     };
++    let mut elements_named = false;
+     let mut seen: Vec<&str> = Vec::new();
+     let mut checked = Vec::new();
+     for release in releases {
+         // An entry that isn't an object with an ID is no release
+-        let release = release.as_ref().ok_or_else(|| {
+-            fail("meta.releases: every release needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
+-        })?;
++        let Some(release) = release else {
++            let fields = list_elements(info, "releases", &mut elements_named);
++            reading.unreadable(&SettingsPlace::Settings, fields, || {
++                fail("meta.releases: every release needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
++            })?;
++            continue;
++        };
+         let id = release.id().as_str();
+         if seen.contains(&id) {
+             return Err(fail(format!(
+@@ -496,28 +706,36 @@ fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
+             )));
+         }
+         seen.push(id);
++        let place = SettingsPlace::Release(release.id().clone());
++        let fields = |key: &'static str, held: &Value| named(release.malformed_fields(), key, held);
+         let layout = release.layout();
+         if let Some(state) = layout.refused("state") {
+-            return Err(fail(format!(
+-                "meta.releases: {} has the state {}; use one of {}",
+-                repr_str(id),
+-                py_repr(state),
+-                RELEASE_STATES.join(", ")
+-            )));
++            reading.unreadable(&place, fields("state", state), || {
++                fail(format!(
++                    "meta.releases: {} has the state {}; use one of {}",
++                    repr_str(id),
++                    py_repr(state),
++                    RELEASE_STATES.join(", ")
++                ))
++            })?;
+         }
+         if let Some(target) = layout.refused("target") {
+-            return Err(fail(format!(
+-                "meta.releases: {} has the target {}; use YYYY-MM-DD",
+-                repr_str(id),
+-                py_repr(target)
+-            )));
++            reading.unreadable(&place, fields("target", target), || {
++                fail(format!(
++                    "meta.releases: {} has the target {}; use YYYY-MM-DD",
++                    repr_str(id),
++                    py_repr(target)
++                ))
++            })?;
+         }
+         for key in ["name", "released_at"] {
+-            if not_text(layout, key).is_some() {
+-                return Err(fail(format!(
+-                    "meta.releases: {}'s {key} must be a string",
+-                    repr_str(id)
+-                )));
++            if let Some(held) = not_text(layout, key) {
++                reading.unreadable(&place, fields(key, held), || {
++                    fail(format!(
++                        "meta.releases: {}'s {key} must be a string",
++                        repr_str(id)
++                    ))
++                })?;
+             }
+         }
+         checked.push(release.clone());
+@@ -525,20 +743,30 @@ fn check_releases(info: &ProjectInfo) -> Result<Vec<Release>> {
+     Ok(checked)
+ }
+ 
+-fn check_components(info: &ProjectInfo) -> Result<Vec<Component>> {
++/// The components, read as `reading` says: leniently, a component's field atm can't read is none.
++fn check_components(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Component>> {
+     let Some(components) = info.components.as_ref() else {
+-        return match refused(info, "components") {
+-            Some(_) => Err(fail("meta.components must be a list of components")),
+-            None => Ok(Vec::new()),
+-        };
++        if let Some(held) = refused(info, "components") {
++            reading.unreadable(
++                &SettingsPlace::Settings,
++                setting_fields(info, "components", held),
++                || fail("meta.components must be a list of components"),
++            )?;
++        }
++        return Ok(Vec::new());
+     };
++    let mut elements_named = false;
+     let mut seen: Vec<&str> = Vec::new();
+     let mut checked = Vec::new();
+     for component in components {
+         // An entry that isn't an object with an ID is no component
+-        let component = component.as_ref().ok_or_else(|| {
+-            fail("meta.components: every component needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
+-        })?;
++        let Some(component) = component else {
++            let fields = list_elements(info, "components", &mut elements_named);
++            reading.unreadable(&SettingsPlace::Settings, fields, || {
++                fail("meta.components: every component needs an \"id\" of letters, digits, \".\", \"-\" and \"_\" (at most 64)")
++            })?;
++            continue;
++        };
+         let name = component.id().as_str();
+         if seen.contains(&name) {
+             return Err(fail(format!(
+@@ -547,55 +775,76 @@ fn check_components(info: &ProjectInfo) -> Result<Vec<Component>> {
+             )));
+         }
+         seen.push(name);
++        let place = SettingsPlace::Component(component.id().clone());
++        let fields =
++            |key: &'static str, held: &Value| named(component.malformed_fields(), key, held);
+         let layout = component.layout();
+-        if layout.refused("paths").is_some() || component.paths().any(str::is_empty) {
+-            return Err(fail(format!(
++        let paths_error = || {
++            fail(format!(
+                 "meta.components: {}'s paths must be a list of globs (strings)",
+                 repr_str(name)
+-            )));
++            ))
++        };
++        if let Some(held) = layout.refused("paths") {
++            reading.unreadable(&place, fields("paths", held), paths_error)?;
++        } else if component.paths().any(str::is_empty) {
++            return Err(paths_error());
+         }
+-        let review = layout.refused("review").map(py_repr).or_else(|| {
+-            component
+-                .review()
+-                .filter(|review| !REVIEW_MODES.contains(review))
+-                .map(repr_str)
+-        });
+-        if let Some(review) = review {
+-            return Err(fail(format!(
++        let review_error = |review: String| {
++            fail(format!(
+                 "meta.components: {} has the review {review}; use one of {}",
+                 repr_str(name),
+                 REVIEW_MODES.join(", ")
+-            )));
++            ))
++        };
++        if let Some(held) = layout.refused("review") {
++            reading.unreadable(&place, fields("review", held), || {
++                review_error(py_repr(held))
++            })?;
++        } else if let Some(review) = component
++            .review()
++            .filter(|review| !REVIEW_MODES.contains(review))
++        {
++            return Err(review_error(repr_str(review)));
+         }
+-        if not_text(layout, "label").is_some() {
+-            return Err(fail(format!(
+-                "meta.components: {}'s label must be a string",
+-                repr_str(name)
+-            )));
++        if let Some(held) = not_text(layout, "label") {
++            reading.unreadable(&place, fields("label", held), || {
++                fail(format!(
++                    "meta.components: {}'s label must be a string",
++                    repr_str(name)
++                ))
++            })?;
+         }
+         checked.push(component.clone());
+     }
+     Ok(checked)
+ }
+ 
+-/// One of the settings that name a choice (`sprint_names`, `review`): `given`, `default` without one.
++/// One of the settings that name a choice (`sprint_names`, `review`): `given`, `default` without one (or, read
++/// leniently, with one atm can't read).
+ fn check_setting(
+     info: &ProjectInfo,
+-    (key, given): (&str, Option<&String>),
+-    choices: &[&str],
+-    default: &str,
++    (key, given): (&'static str, Option<&String>),
++    (choices, default): (&[&str], &str),
++    reading: &mut Reading,
+ ) -> Result<String> {
+-    let chosen = match given {
+-        Some(chosen) => Some(chosen.as_str()),
+-        None if refused(info, key).is_some() => None,
+-        None => Some(default),
++    let not_a_choice = || fail(format!("meta.{key} must be one of {}", choices.join(", ")));
++    let chosen = match (given, refused(info, key)) {
++        (Some(chosen), _) => chosen.as_str(),
++        (None, Some(held)) => {
++            reading.unreadable(
++                &SettingsPlace::Settings,
++                setting_fields(info, key, held),
++                not_a_choice,
++            )?;
++            default
++        }
++        (None, None) => default,
+     };
+-    match chosen {
+-        Some(s) if choices.contains(&s) => Ok(s.to_string()),
+-        _ => Err(fail(format!(
+-            "meta.{key} must be one of {}",
+-            choices.join(", ")
+-        ))),
++    if choices.contains(&chosen) {
++        Ok(chosen.to_string())
++    } else {
++        Err(not_a_choice())
+     }
+ }
+ 
+@@ -608,7 +857,7 @@ impl Default for Vocabulary {
+ 
+ impl Vocabulary {
+     /// The vocabularies of a task file's document as JSON (`meta`, or none when it isn't an object), for what reads
+-    /// the file as it is: the migrations, the merge driver, `atm db doctor`.
++    /// the file as it is: the migrations and the merge driver.
+     ///
+     /// # Errors
+     /// When `meta` defines something that can't work; the message names it.
+@@ -671,7 +920,27 @@ impl Vocabulary {
+     /// # Errors
+     /// When the settings define something that can't work; the message names it.
+     pub fn of_info(info: &ProjectInfo) -> Result<Vocabulary> {
+-        let statuses = statuses(info)?;
++        Vocabulary::read(info, &mut Reading::Strict)
++    }
++
++    /// The vocabularies the settings `info` define as `atm db doctor` checks them, and the fields it read as absent:
++    /// a field the vocabulary can't use because atm can't read it (of the wrong type, or a list's entry that isn't
++    /// one) is listed and read as absent (an entry left out), where [`Vocabulary::of_info`] refuses it; what the rest
++    /// means is checked as `of_info` checks it, and refused with its message (a list empty, an ID listed twice, a
++    /// status kind missing, a choice that isn't one, …). The fields listed are those found before such a refusal.
++    pub fn of_info_lenient(info: &ProjectInfo) -> (Result<Vocabulary>, Vec<MalformedSetting>) {
++        let mut reading = Reading::Lenient(Vec::new());
++        let vocabulary = Vocabulary::read(info, &mut reading);
++        let found = match reading {
++            Reading::Lenient(found) => found,
++            Reading::Strict => Vec::new(),
++        };
++        (vocabulary, found)
++    }
++
++    /// The vocabularies the settings `info` define, read as `reading` says.
++    fn read(info: &ProjectInfo, reading: &mut Reading) -> Result<Vocabulary> {
++        let statuses = statuses(info, reading)?;
+         for kind in [Kind::Todo, Kind::Active, Kind::Done] {
+             if !statuses.iter().any(|s| s.kind == kind) {
+                 return Err(fail(format!(
+@@ -680,7 +949,7 @@ impl Vocabulary {
+                 )));
+             }
+         }
+-        let priorities = plain_terms(info, VocabList::Priority, &DEFAULTS.priorities)?;
++        let priorities = plain_terms(info, VocabList::Priority, &DEFAULTS.priorities, reading)?;
+         let ids: Vec<&str> = priorities.iter().map(|p| p.id.as_str()).collect();
+         // Without a default: P2 if the project has it, else the middle priority (as the dashboard does)
+         let fallback = if ids.contains(&DEFAULTS.default_priority.as_str()) {
+@@ -688,44 +957,46 @@ impl Vocabulary {
+         } else {
+             ids[(ids.len() - 1) / 2].to_string()
+         };
++        let not_a_priority = |shown: String| {
++            fail(format!(
++                "meta.default_priority {shown} is not one of meta.priorities"
++            ))
++        };
+         let default_priority = match (&info.default_priority, refused(info, "default_priority")) {
+             (Some(p), _) if ids.contains(&p.as_str()) => p.clone(),
+-            (Some(p), _) => {
+-                return Err(fail(format!(
+-                    "meta.default_priority {} is not one of meta.priorities",
+-                    repr_str(p)
+-                )));
+-            }
++            (Some(p), _) => return Err(not_a_priority(repr_str(p))),
+             (None, Some(other)) => {
+-                return Err(fail(format!(
+-                    "meta.default_priority {} is not one of meta.priorities",
+-                    py_repr(other)
+-                )));
++                reading.unreadable(
++                    &SettingsPlace::Settings,
++                    setting_fields(info, "default_priority", other),
++                    || not_a_priority(py_repr(other)),
++                )?;
++                fallback
+             }
+             (None, None) => fallback,
+         };
+         // meta.phases, from before sprints, isn't read: atm migrate turns it into sprints (SR-8.1, SR-8.3)
+-        check_workflow(info)?;
++        workflow_checked(info, reading)?;
+         Ok(Vocabulary {
+             statuses,
+-            types: plain_terms(info, VocabList::Type, &DEFAULTS.types)?,
++            types: plain_terms(info, VocabList::Type, &DEFAULTS.types, reading)?,
+             priorities,
+             default_priority,
+-            sprints: check_sprints(info)?,
+-            releases: check_releases(info)?,
++            sprints: check_sprints(info, reading)?,
++            releases: check_releases(info, reading)?,
+             sprint_names: check_setting(
+                 info,
+                 ("sprint_names", info.sprint_names.as_ref()),
+-                &SPRINT_NAMING,
+-                "people",
++                (&SPRINT_NAMING, "people"),
++                reading,
+             )?,
+             review: check_setting(
+                 info,
+                 ("review", info.review.as_ref()),
+-                &REVIEW_MODES,
+-                "none",
++                (&REVIEW_MODES, "none"),
++                reading,
+             )?,
+-            components: check_components(info)?,
++            components: check_components(info, reading)?,
+         })
+     }
+ 
+diff --git a/crates/atm-common/src/vocabulary/tests.rs b/crates/atm-common/src/vocabulary/tests.rs
+index f4eb7b98..b67a6391 100644
+--- a/crates/atm-common/src/vocabulary/tests.rs
++++ b/crates/atm-common/src/vocabulary/tests.rs
+@@ -464,3 +464,83 @@ fn the_status_of_a_kind_is_the_first_or_the_one_chosen() {
+     .unwrap();
+     assert_eq!(own.status_for(Kind::Review, None).unwrap(), "");
+ }
++
++/// Each field the lenient read listed, by its record, its name and what it holds
++fn listed(found: &[MalformedSetting]) -> Vec<(SettingsPlace, &'static str, String)> {
++    found
++        .iter()
++        .map(|setting| {
++            (
++                setting.place.clone(),
++                setting.field.name(),
++                setting.field.held(),
++            )
++        })
++        .collect()
++}
++
++/// What the strict read refuses for a field it can't read, the lenient read lists and reads on without it, an
++/// entry left out
++#[test]
++fn a_lenient_read_lists_what_the_strict_one_refuses_and_reads_on() {
++    let meta = json!({
++        "statuses": [
++            {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "done", "kind": "done"},
++            {"id": "x", "kind": "later"}
++        ],
++        "types": [5, {"id": "feature"}],
++        "sprints": [{"id": "S1", "goal": 5, "state": "active"}],
++        "review": 5
++    });
++    assert_eq!(
++        error(meta.clone()),
++        "meta.statuses: \"x\" has the kind 'later'; use one of todo, active, review, blocked, done, skipped"
++    );
++    let (vocab, found) = Vocabulary::of_info_lenient(&info(meta));
++    let vocab = vocab.unwrap();
++    let sprint = SettingsPlace::Sprint(SprintId::parse("S1").unwrap());
++    assert_eq!(
++        listed(&found),
++        [
++            (
++                SettingsPlace::Term {
++                    list: VocabList::Status,
++                    at: 4,
++                    id: Some("x".into())
++                },
++                "kind",
++                "'later'".into()
++            ),
++            (SettingsPlace::Settings, "types", "5".into()),
++            (sprint, "goal", "5".into()),
++            (SettingsPlace::Settings, "review", "5".into()),
++        ]
++    );
++    assert_eq!(vocab.statuses.len(), 3);
++    assert_eq!(
++        vocab
++            .types
++            .iter()
++            .map(|t| t.id.as_str())
++            .collect::<Vec<_>>(),
++        ["feature"]
++    );
++    assert_eq!(vocab.review, "none");
++    assert_eq!(vocab.sprints.len(), 1);
++    // What the settings mean is refused as the strict read refuses it, with what was listed before
++    let (vocab, found) = Vocabulary::of_info_lenient(&info(json!({
++        "types": 5, "sprints": [{"id": "A", "state": "active"}, {"id": "B", "state": "active"}], "review": 5
++    })));
++    assert_eq!(
++        vocab.unwrap_err().to_string(),
++        "meta.sprints: only one sprint can be active, but A and B are"
++    );
++    assert_eq!(
++        listed(&found),
++        [(SettingsPlace::Settings, "types", "5".into())]
++    );
++    // Settings atm can read list nothing
++    let (vocab, found) = Vocabulary::of_info_lenient(&info(json!({"review": "async"})));
++    assert_eq!(vocab.unwrap().review, "async");
++    assert_eq!(found, []);
++}
+diff --git a/crates/atm-lib/src/check.rs b/crates/atm-lib/src/check.rs
+index 300774b4..e59d5586 100644
+--- a/crates/atm-lib/src/check.rs
++++ b/crates/atm-lib/src/check.rs
+@@ -1,7 +1,8 @@
+ //! `atm doctor` (the Python atm's `lib/edit.py` `check_data` and `check_project`): what is wrong with the task data
+-//! as stored, as errors (exit code 1) and warnings. A task's own checks are [`task`]'s, its resolution's
+-//! [`resolution`]'s, the releases' [`releases`]', and the fields atm couldn't read in its records [`malformed`]'s;
+-//! this module checks the document as a whole.
++//! as stored, as errors (exit code 1) and warnings. The records are read typed, once: the fields atm couldn't read in
++//! them are [`malformed`]'s to name, the only place a field of the wrong type is named (CR-298); the other checks are
++//! of what the values mean. A task's own checks are [`task`]'s, its resolution's [`resolution`]'s, the releases'
++//! [`releases`]'; this module checks the record as a whole.
+ 
+ mod malformed;
+ mod releases;
+@@ -12,10 +13,10 @@ use std::collections::HashSet;
+ use std::path::Path;
+ 
+ use atm_common::archive::open_in_closed_sprints;
+-use atm_common::py::{py_str, repr_str};
++use atm_common::ids::ProjectKey;
++use atm_common::py::repr_str;
+ use atm_common::rules::ForeignDependency;
+-use atm_common::{ForeignReference, Result, Task, Vocabulary};
+-use serde_json::{Value, json};
++use atm_common::{ForeignReference, MalformedField, ProjectRecord, Result, Task, Vocabulary};
+ 
+ use crate::edit::find_cycle;
+ use crate::project::Project;
+@@ -31,60 +32,44 @@ pub struct DoctorReport {
+     pub count: Option<usize>,
+ }
+ 
+-fn is_list_of_strings(value: &Value) -> bool {
+-    value
+-        .as_array()
+-        .is_some_and(|items| items.iter().all(Value::is_string))
+-}
+-
+-/// Problems in a task document: (errors, warnings). `archived` are the archive's tasks: dependencies on them are
+-/// fine, and an ID in both files is an error. A dependency on another project's task (ADR-007 §7) is looked up by
+-/// `foreign`, and warned about when it can't be found. With `files`, also a warning for each file a finished task lists
+-/// that doesn't exist under `root` (often just history: files get renamed and deleted later).
+-///
+-/// # Panics
+-/// Never: the default vocabularies always work.
++/// Problems in a project's record, read typed: (errors, warnings). `archived` are the archive's tasks: dependencies
++/// on them are fine, and an ID in both files is an error. A dependency on another project's task (ADR-007 §7) is
++/// looked up by `foreign`, and warned about when it can't be found. With `files`, also a warning for each file a
++/// finished task lists that doesn't exist under `root` (often just history: files get renamed and deleted later). A
++/// field atm can't read is named once, by the typed report ([`malformed`]); the other checks are of what the values
++/// mean.
+ #[must_use]
+ pub fn check_data(
+-    document: &Value,
++    record: &ProjectRecord,
+     root: Option<&Path>,
+     files: bool,
+     archived: &[Task],
+     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
+ ) -> (Vec<String>, Vec<String>) {
+     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+-    let vocab = Vocabulary::of_stored(document).unwrap_or_else(|e| {
++    let (vocab, unusable) = Vocabulary::of_info_lenient(record.info());
++    malformed::check_unusable_settings(&unusable, &mut errors);
++    let vocab = vocab.unwrap_or_else(|e| {
+         errors.push(e.to_string());
+-        Vocabulary::of_stored(&json!({})).expect("the defaults work")
++        Vocabulary::default()
+     });
+-    malformed::check_settings(document.get("meta"), &mut warnings);
+-    malformed::check_plans(&vocab, &mut warnings);
+-    let tasks: Vec<Value> = document["tasks"].as_array().cloned().unwrap_or_default();
+-    let ids: Vec<Value> = tasks
+-        .iter()
+-        .filter(|t| t.is_object())
+-        .map(|t| t.get("id").cloned().unwrap_or(Value::Null))
+-        .collect();
+-    let mut repeated: Vec<&Value> = ids
+-        .iter()
+-        .filter(|i| ids.iter().filter(|j| j == i).count() > 1)
+-        .collect();
+-    repeated.sort_by_key(|i| py_str(i));
+-    repeated.dedup();
+-    for id in repeated {
+-        let count = ids.iter().filter(|j| *j == id).count();
+-        errors.push(format!("{}: the ID is used by {count} tasks", py_str(id)));
++    malformed::check_settings(record.info(), &vocab, &unusable, &mut warnings);
++    malformed::check_task_list(record, &mut warnings);
++    let tasks = record.tasks();
++    let mut ids: Vec<&str> = tasks.iter().filter_map(Task::id).collect();
++    ids.sort_unstable();
++    for (at, id) in ids.iter().enumerate() {
++        let count = ids.iter().filter(|other| *other == id).count();
++        if count > 1 && (at == 0 || ids[at - 1] != *id) {
++            errors.push(format!("{id}: the ID is used by {count} tasks"));
++        }
+     }
+     let archived_ids: HashSet<String> = archived
+         .iter()
+         .filter_map(Task::id)
+         .map(String::from)
+         .collect();
+-    let live_ids: HashSet<String> = ids
+-        .iter()
+-        .filter_map(Value::as_str)
+-        .map(String::from)
+-        .collect();
++    let live_ids: HashSet<String> = ids.iter().map(|id| (*id).to_string()).collect();
+     let mut both: Vec<&String> = live_ids.intersection(&archived_ids).collect();
+     both.sort();
+     for id in both {
+@@ -93,21 +78,27 @@ pub fn check_data(
+         ));
+     }
+     let known: HashSet<String> = live_ids.union(&archived_ids).cloned().collect();
+-    for (i, task) in tasks.iter().enumerate() {
+-        let Some(task) = task.as_object().filter(|t| {
+-            t.get("id")
+-                .and_then(Value::as_str)
+-                .is_some_and(|id| !id.is_empty())
+-        }) else {
+-            errors.push(format!(
+-                "task #{}: needs an \"id\" (a non-empty string)",
+-                i + 1
+-            ));
++    // A task's place in the list, what isn't a task counted
++    let strays: Vec<usize> = record
++        .malformed_task_entries()
++        .into_iter()
++        .map(|(at, _)| at)
++        .collect();
++    let places = (1..).filter(|place| !strays.contains(place));
++    for (task, place) in tasks.iter().zip(places) {
++        let malformed = task.malformed_fields();
++        let Some(id) = task.id().filter(|id| !id.is_empty()) else {
++            let record = format!("task #{place}");
++            // An ID atm can't read is the typed report's
++            if !malformed.iter().any(|field| field.name() == "id") {
++                errors.push(format!("{record}: needs an \"id\" (a non-empty string)"));
++            }
++            malformed::check_task(&record, task, &task::REQUIRED, &mut errors, &mut warnings);
+             continue;
+         };
+         task::check_task(
+             &vocab,
+-            task,
++            (id, task, &malformed),
+             &known,
+             foreign,
+             root,
+@@ -115,18 +106,13 @@ pub fn check_data(
+             &mut errors,
+             &mut warnings,
+         );
+-        malformed::check_task(&py_str(&task["id"]), task, &mut warnings);
++        malformed::check_task(id, task, &task::REQUIRED, &mut errors, &mut warnings);
+     }
+     malformed::check_archive(archived, &mut warnings);
+-    let well_formed: Vec<Value> = tasks
+-        .iter()
+-        .filter(|t| t.get("id").is_some_and(Value::is_string) && t.is_object())
+-        .cloned()
+-        .collect();
+-    let well_formed: atm_common::ProjectRecord =
+-        serde_json::from_value(json!({"tasks": well_formed})).unwrap_or_default();
+-    for t in open_in_closed_sprints(&vocab, &well_formed) {
+-        let id = t.id.as_deref().unwrap_or("None");
++    for t in open_in_closed_sprints(&vocab, record) {
++        let Some(id) = t.id.as_deref() else {
++            continue;
++        };
+         warnings.push(format!(
+             "{id}: {} in the closed sprint {}, where the loop won't take it: atm sprint move {id} --to backlog (or \
+              --to active)",
+@@ -135,13 +121,8 @@ pub fn check_data(
+         ));
+     }
+     releases::check_sprint_releases(&vocab, &mut errors);
+-    releases::check_merged_releases(&vocab, &tasks, &mut warnings);
+-    let graph: Vec<Task> = tasks
+-        .iter()
+-        .filter(|t| t.get("dependencies").is_none_or(Value::is_array))
+-        .filter_map(|t| serde_json::from_value(t.clone()).ok())
+-        .collect();
+-    let refs: Vec<&Task> = graph.iter().collect();
++    releases::check_merged_releases(&vocab, tasks, &mut warnings);
++    let refs: Vec<&Task> = tasks.iter().collect();
+     if let Some(cycle) = find_cycle(&refs) {
+         errors.push(format!("dependency cycle: {}", cycle.join(" -> ")));
+     }
+@@ -176,7 +157,11 @@ pub fn shared_key_warning(project: &Project, key: Option<&str>) -> Option<String
+ /// When there is no task data at all.
+ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
+     let raw = project.store().raw()?;
+-    let Some(document) = raw.document else {
++    // Read typed once: an object with a `tasks` list is a record
++    let Some((document, record)) = raw.document.and_then(|document| {
++        let record = serde_json::from_value::<ProjectRecord>(document.clone()).ok()?;
++        Some((document, record))
++    }) else {
+         return Ok(DoctorReport {
+             errors: vec![
+                 "tasks.json is not a task file (expected an object with a 'tasks' list)".into(),
+@@ -187,17 +172,21 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
+     };
+     let runtime = project.runtime();
+     let (found, mut warnings) = check_data(
+-        &document,
++        &record,
+         project.store().working_copy(),
+         files,
+         &raw.archive,
+         &|other| crate::foreign::status(runtime, other),
+     );
+-    // The key as stored, whatever it is: the doctor names a key that isn't one too
+-    warnings.extend(shared_key_warning(
+-        project,
+-        document["meta"]["key"].as_str(),
+-    ));
++    // The key as stored, whatever text it is: the doctor names a key that isn't one too
++    let malformed = record.info().malformed_fields();
++    let key = record.key().map(ProjectKey::as_str).or_else(|| {
++        malformed
++            .iter()
++            .find(|field| field.name() == "key")
++            .and_then(MalformedField::held_text)
++    });
++    warnings.extend(shared_key_warning(project, key));
+     // The configuration's keys this atm doesn't know: the project's, and the user's own (ADR-013 §5)
+     if let Some(root) = project.root() {
+         let file = atm_db::open::config_path(root);
+@@ -227,7 +216,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
+     Ok(DoctorReport {
+         errors,
+         warnings,
+-        count: document["tasks"].as_array().map(Vec::len),
++        count: Some(record.tasks().len() + record.malformed_task_entries().len()),
+     })
+ }
+ 
+diff --git a/crates/atm-lib/src/check/malformed.rs b/crates/atm-lib/src/check/malformed.rs
+index c1072f65..e29766b0 100644
+--- a/crates/atm-lib/src/check/malformed.rs
++++ b/crates/atm-lib/src/check/malformed.rs
+@@ -1,100 +1,127 @@
+ //! The fields atm couldn't read in the records it keeps (ATM-936): a field of the wrong type, read as absent and kept
+-//! as the file has it, or a list's element left out. Each is a warning naming its record, the field and what it holds;
+-//! atm works on without it. A field one of doctor's checks names already (a task's, read from the raw document, or a
+-//! setting the vocabulary checks) isn't named twice.
++//! as the file has it, or a list's element left out. This is the one place `atm db doctor` names one (CR-298): each
++//! names its record, the field and what it holds. A warning where atm works on without it; an error where it can't: a
++//! setting the vocabulary can't use (atm refuses the project, [`atm_common::Vocabulary::of_info`]) and a task's
++//! required field.
+ 
+ use atm_common::inbox::Inbox;
+ use atm_common::py::repr_str;
+-use atm_common::{CoordinationRecord, MalformedField, ProjectInfo, Task, Vocabulary};
+-use serde::Deserialize;
+-use serde_json::{Map, Value};
++use atm_common::{
++    CoordinationRecord, MalformedField, MalformedSetting, ProjectInfo, ProjectRecord,
++    SettingsPlace, Task, Vocabulary,
++};
+ 
+ use crate::project::Project;
+ 
+-/// A task's fields the raw checks name when they aren't what they should be (`task`, `resolution`).
+-const TASK_FIELDS_CHECKED: [&str; 16] = [
+-    "id",
+-    "name",
+-    "type",
+-    "status",
+-    "priority",
+-    "dependencies",
+-    "files",
+-    "labels",
+-    "requirements",
+-    "use_cases",
+-    "sprint",
+-    "release",
+-    "sprint_history",
+-    "resolution",
+-    "duplicate_of",
+-    "related",
+-];
++/// What doctor says of `field`, one of `record`'s.
++fn said(record: &str, field: &MalformedField) -> String {
++    format!(
++        "{record}: {} holds {}, which atm can't read and leaves as it is",
++        repr_str(field.name()),
++        field.held()
++    )
++}
+ 
+-/// The settings the vocabulary's check names when they aren't what they should be.
+-const SETTINGS_CHECKED: [&str; 10] = [
+-    "statuses",
+-    "types",
+-    "priorities",
+-    "default_priority",
+-    "workflow",
+-    "sprints",
+-    "releases",
+-    "components",
+-    "sprint_names",
+-    "review",
+-];
++/// What doctor says of each of `fields`, named as `record`'s, into `into`.
++fn report<'f>(
++    record: &str,
++    fields: impl IntoIterator<Item = &'f MalformedField>,
++    into: &mut Vec<String>,
++) {
++    into.extend(fields.into_iter().map(|field| said(record, field)));
++}
+ 
+-/// A warning for each of `fields`, named as `record`'s, but those in `checked`.
+-fn report(record: &str, fields: &[MalformedField], checked: &[&str], warnings: &mut Vec<String>) {
+-    for field in fields.iter().filter(|f| !checked.contains(&f.name())) {
+-        warnings.push(format!(
+-            "{record}: {} holds {}, which atm can't read and leaves as it is",
+-            repr_str(field.name()),
+-            field.held()
+-        ));
++/// How doctor names a record of the settings.
++fn settings_record(place: &SettingsPlace) -> String {
++    match place {
++        SettingsPlace::Settings => "meta".into(),
++        SettingsPlace::Workflow => "meta.workflow".into(),
++        SettingsPlace::Term {
++            list, id: Some(id), ..
++        } => format!("the entry {} of meta.{}", repr_str(id), list.meta_key()),
++        SettingsPlace::Term { list, at, id: None } => {
++            format!("entry #{at} of meta.{}", list.meta_key())
++        }
++        SettingsPlace::Sprint(id) => format!("the sprint {}", repr_str(id.as_str())),
++        SettingsPlace::Release(id) => format!("the release {}", repr_str(id.as_str())),
++        SettingsPlace::Component(id) => format!("the component {}", repr_str(id.as_str())),
+     }
+ }
+ 
+-/// The settings (`meta`, as the task file has it) but those the vocabulary checks.
+-pub(super) fn check_settings(meta: Option<&Value>, warnings: &mut Vec<String>) {
+-    let Some(info) = meta
+-        .filter(|meta| meta.is_object())
+-        .and_then(|meta| <ProjectInfo as Deserialize>::deserialize(meta).ok())
+-    else {
+-        return;
+-    };
+-    report(
+-        "meta",
+-        &info.malformed_fields(),
+-        &SETTINGS_CHECKED,
+-        warnings,
+-    );
++/// The settings' fields the vocabulary can't use (`unusable`, from its lenient read): errors, as atm refuses the
++/// project for each.
++pub(super) fn check_unusable_settings(unusable: &[MalformedSetting], errors: &mut Vec<String>) {
++    for setting in unusable {
++        errors.push(said(&settings_record(&setting.place), &setting.field));
++    }
+ }
+ 
+-/// The sprints, releases and components the vocabulary read. A sprint's release is checked against the releases
+-/// ([`super::releases`]).
+-pub(super) fn check_plans(vocab: &Vocabulary, warnings: &mut Vec<String>) {
++/// The other fields atm can't read in the settings (`info`) and in the sprints, releases and components the
++/// vocabulary (`vocab`) read: warnings. Those the vocabulary can't use (`unusable`) are its errors.
++pub(super) fn check_settings(
++    info: &ProjectInfo,
++    vocab: &Vocabulary,
++    unusable: &[MalformedSetting],
++    warnings: &mut Vec<String>,
++) {
++    let mut report_of = |place: &SettingsPlace, fields: Vec<MalformedField>| {
++        let record = settings_record(place);
++        for field in fields {
++            let named = unusable
++                .iter()
++                .any(|setting| setting.place == *place && setting.field == field);
++            if !named {
++                warnings.push(said(&record, &field));
++            }
++        }
++    };
++    report_of(&SettingsPlace::Settings, info.malformed_fields());
+     for sprint in &vocab.sprints {
+-        let record = format!("the sprint {}", repr_str(sprint.id().as_str()));
+-        report(&record, &sprint.malformed_fields(), &["release"], warnings);
++        report_of(
++            &SettingsPlace::Sprint(sprint.id().clone()),
++            sprint.malformed_fields(),
++        );
+     }
+     for release in &vocab.releases {
+-        let record = format!("the release {}", repr_str(release.id().as_str()));
+-        report(&record, &release.malformed_fields(), &[], warnings);
++        report_of(
++            &SettingsPlace::Release(release.id().clone()),
++            release.malformed_fields(),
++        );
+     }
+     for component in &vocab.components {
+-        let record = format!("the component {}", repr_str(component.id().as_str()));
+-        report(&record, &component.malformed_fields(), &[], warnings);
++        report_of(
++            &SettingsPlace::Component(component.id().clone()),
++            component.malformed_fields(),
++        );
+     }
+ }
+ 
+-/// A working task (`task`, its ID `task_id`) but the fields its raw checks name. Any object reads as a task.
+-pub(super) fn check_task(task_id: &str, task: &Map<String, Value>, warnings: &mut Vec<String>) {
+-    let fields = serde_json::from_value::<Task>(Value::Object(task.clone()))
+-        .map(|typed| typed.malformed_fields())
+-        .unwrap_or_default();
+-    report(task_id, &fields, &TASK_FIELDS_CHECKED, warnings);
++/// What the task list holds that is no task: warnings (each is kept where it is).
++pub(super) fn check_task_list(record: &ProjectRecord, warnings: &mut Vec<String>) {
++    let entries = record.malformed_task_entries();
++    report(
++        "the task file",
++        entries.iter().map(|(_, field)| field),
++        warnings,
++    );
++}
++
++/// A working task's fields, named as `record`'s: an error for one of its `required` fields, a warning for the rest.
++pub(super) fn check_task(
++    record: &str,
++    task: &Task,
++    required: &[&str],
++    errors: &mut Vec<String>,
++    warnings: &mut Vec<String>,
++) {
++    for field in task.malformed_fields() {
++        let into = if required.contains(&field.name()) {
++            &mut *errors
++        } else {
++            &mut *warnings
++        };
++        into.push(said(record, &field));
++    }
+ }
+ 
+ /// The archived tasks, whole: no other check reads them.
+@@ -104,18 +131,18 @@ pub(super) fn check_archive(archived: &[Task], warnings: &mut Vec<String>) {
+             Some(id) => format!("{id} in the archive"),
+             None => format!("task #{} in the archive", at + 1),
+         };
+-        report(&record, &task.malformed_fields(), &[], warnings);
++        report(&record, &task.malformed_fields(), warnings);
+     }
+ }
+ 
+ /// The inbox, its items and their replies.
+ pub(super) fn check_inbox(inbox: &Inbox, warnings: &mut Vec<String>) {
+-    report("the inbox", &inbox.malformed_fields(), &[], warnings);
++    report("the inbox", &inbox.malformed_fields(), warnings);
+     for item in inbox.items() {
+         let record = format!("the inbox's {}", item.id());
+-        report(&record, &item.malformed_fields(), &[], warnings);
++        report(&record, &item.malformed_fields(), warnings);
+         for (at, field) in item.malformed_reply_fields() {
+-            report(&format!("{record}, reply {at}"), &[field], &[], warnings);
++            report(&format!("{record}, reply {at}"), [&field], warnings);
+         }
+     }
+ }
+@@ -131,8 +158,7 @@ pub(super) fn check_coordination(record: &CoordinationRecord, warnings: &mut Vec
+         };
+         report(
+             &format!("the coordination record's {entry} {task}"),
+-            &[field],
+-            &[],
++            [&field],
+             warnings,
+         );
+     }
+@@ -147,7 +173,7 @@ pub(super) fn check_workspace_entries(project: &Project, warnings: &mut Vec<Stri
+         for entry in &workspace.entries {
+             if entry.address().ok().map(crate::foreign::same_place) == Some(here.clone()) {
+                 let record = format!("the workspace {}'s entry of this project", workspace.id);
+-                report(&record, &entry.malformed_fields(), &[], warnings);
++                report(&record, &entry.malformed_fields(), warnings);
+             }
+         }
+     }
+diff --git a/crates/atm-lib/src/check/malformed/tests.rs b/crates/atm-lib/src/check/malformed/tests.rs
+index 18b1acbc..76de31f0 100644
+--- a/crates/atm-lib/src/check/malformed/tests.rs
++++ b/crates/atm-lib/src/check/malformed/tests.rs
+@@ -1,15 +1,16 @@
+-//! The fields atm couldn't read, named by record: the settings, sprints, releases and components, a working task (but
+-//! what the raw checks name), the archive, the inbox, the coordination record and this project's workspace entries.
++//! The fields atm couldn't read, named by record: the settings (an error for one the vocabulary can't use), sprints,
++//! releases and components, the task list, a working task (an error for a required field), the archive, the inbox, the
++//! coordination record and this project's workspace entries.
+ 
+ use atm_common::inbox::Inbox;
+ use atm_common::test_dir::TestDir;
+-use atm_common::{CoordinationRecord, ProjectAddress, TASK_DIR, Task};
++use atm_common::{CoordinationRecord, ProjectAddress, ProjectInfo, TASK_DIR, Task, Vocabulary};
+ use serde_json::{Value, json};
+ 
+-use super::super::test_support::{task_object, vocabulary};
++use super::super::test_support::{record, typed_task};
+ use super::{
+-    check_archive, check_coordination, check_inbox, check_plans, check_settings, check_task,
+-    check_workspace_entries,
++    check_archive, check_coordination, check_inbox, check_settings, check_task, check_task_list,
++    check_unusable_settings, check_workspace_entries,
+ };
+ use crate::runtime::MemoryRuntime;
+ 
+@@ -24,56 +25,153 @@ fn warnings_of(check: impl FnOnce(&mut Vec<String>)) -> Vec<String> {
+     warnings
+ }
+ 
++/// What doctor says of the settings `meta`: (errors, warnings), the vocabulary read leniently (the defaults when
++/// what it means is refused)
++fn settings_said(meta: &Value) -> (Vec<String>, Vec<String>) {
++    let info: ProjectInfo = serde_json::from_value(meta.clone()).unwrap();
++    let (vocab, unusable) = Vocabulary::of_info_lenient(&info);
++    let (mut errors, mut warnings) = (Vec::new(), Vec::new());
++    check_unusable_settings(&unusable, &mut errors);
++    check_settings(&info, &vocab.unwrap_or_default(), &unusable, &mut warnings);
++    (errors, warnings)
++}
++
+ #[test]
+-fn the_settings_name_their_malformed_fields_but_those_the_vocabulary_checks() {
++fn the_settings_name_each_malformed_field_once() {
+     let meta = json!({
+         "project": "p", "next_id": "x", "custom": 1, "key": "x y", "review": 5, "description": null
+     });
+     assert_eq!(
+-        warnings_of(|w| check_settings(Some(&meta), w)),
+-        [said("meta", "next_id", "'x'"), said("meta", "key", "'x y'")]
++        settings_said(&meta),
++        (
++            vec![said("meta", "review", "5")],
++            vec![said("meta", "next_id", "'x'"), said("meta", "key", "'x y'")]
++        )
+     );
++    assert_eq!(settings_said(&json!({})), (Vec::new(), Vec::new()));
+ }
+ 
++/// Each entry, list or setting the vocabulary can't use is an error, named as the typed report names it
+ #[test]
+-fn settings_that_are_none_or_no_object_name_nothing() {
+-    for meta in [None, Some(&json!([1])), Some(&json!("meta"))] {
+-        assert!(
+-            warnings_of(|w| check_settings(meta, w)).is_empty(),
+-            "{meta:?}"
+-        );
++fn what_the_vocabulary_cant_use_is_an_error_named_by_its_record() {
++    let cases = [
++        (
++            json!({"types": 5, "priorities": [5, {"id": "P1"}, "x"]}),
++            vec![
++                said("meta", "priorities", "5"),
++                said("meta", "priorities", "'x'"),
++                said("meta", "types", "5"),
++            ],
++        ),
++        (
++            json!({"statuses": [
++                {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "done", "kind": "done"},
++                {"id": 5, "kind": "todo"}, {"id": "x", "kind": "later"}
++            ]}),
++            vec![
++                said("entry #4 of meta.statuses", "id", "5"),
++                said("the entry 'x' of meta.statuses", "kind", "'later'"),
++            ],
++        ),
++        (
++            json!({"default_priority": 1, "sprint_names": null, "workflow": {"type": "direct", "base": 5, "max_rounds": -1}}),
++            vec![
++                said("meta", "default_priority", "1"),
++                said("meta.workflow", "base", "5"),
++                said("meta.workflow", "max_rounds", "-1"),
++                said("meta", "sprint_names", "None"),
++            ],
++        ),
++        (
++            json!({"workflow": {"type": "sideways", "base": 5}}),
++            vec![said("meta.workflow", "type", "'sideways'")],
++        ),
++        (
++            json!({"workflow": [1]}),
++            vec![said("meta", "workflow", "[1]")],
++        ),
++        (
++            json!({
++                "sprints": [{"id": "S1", "state": "finished", "due": "soon", "goal": 5, "start": "soon"}, {"goal": "g"}],
++                "releases": [{"id": "1.0", "state": 5, "target": "soon", "name": 1}],
++                "components": [{"id": "api", "paths": ["a/**", 5], "review": 5, "label": 1}]
++            }),
++            vec![
++                said("the sprint 'S1'", "state", "'finished'"),
++                said("the sprint 'S1'", "due", "'soon'"),
++                said("the sprint 'S1'", "goal", "5"),
++                said("meta", "sprints", "{'goal': 'g'}"),
++                said("the release '1.0'", "state", "5"),
++                said("the release '1.0'", "target", "'soon'"),
++                said("the release '1.0'", "name", "1"),
++                said("the component 'api'", "paths", "5"),
++                said("the component 'api'", "review", "5"),
++                said("the component 'api'", "label", "1"),
++            ],
++        ),
++    ];
++    for (meta, errors) in cases {
++        let (found, warnings) = settings_said(&meta);
++        assert_eq!(found, errors, "{meta}");
++        // A sprint's start that is a text but no time, the vocabulary can do without
++        let expected: Vec<String> = meta["sprints"]
++            .as_array()
++            .map(|_| vec![said("the sprint 'S1'", "start", "'soon'")])
++            .unwrap_or_default();
++        assert_eq!(warnings, expected, "{meta}");
+     }
+ }
+ 
+ #[test]
+-fn sprints_and_releases_name_their_malformed_fields_but_a_sprints_release() {
+-    let vocab = vocabulary(&json!({
++fn sprints_releases_and_components_name_their_malformed_fields() {
++    let meta = json!({
+         "releases": [{"id": "1.0", "pr": {"number": "x"}, "released_at": "soon"}],
+         "sprints": [{"id": "S1", "start": "soon", "release": "x y", "report": 5, "custom": 1}],
+         "components": [{"id": "api", "custom": 1}]
+-    }));
++    });
++    assert_eq!(
++        settings_said(&meta),
++        (
++            Vec::new(),
++            vec![
++                said("the sprint 'S1'", "start", "'soon'"),
++                said("the sprint 'S1'", "release", "'x y'"),
++                said("the sprint 'S1'", "report", "5"),
++                said("the release '1.0'", "pr", "{'number': 'x'}"),
++                said("the release '1.0'", "released_at", "'soon'"),
++            ]
++        )
++    );
++}
++
++#[test]
++fn what_the_task_list_holds_that_is_no_task_is_named() {
++    let tasks = record(&json!({}), &json!([{"id": "T-1"}, 5, "x", null]));
+     assert_eq!(
+-        warnings_of(|w| check_plans(&vocab, w)),
++        warnings_of(|w| check_task_list(&tasks, w)),
+         [
+-            said("the sprint 'S1'", "start", "'soon'"),
+-            said("the sprint 'S1'", "report", "5"),
+-            said("the release '1.0'", "pr", "{'number': 'x'}"),
+-            said("the release '1.0'", "released_at", "'soon'"),
++            said("the task file", "tasks", "5"),
++            said("the task file", "tasks", "'x'"),
++            said("the task file", "tasks", "None"),
+         ]
+     );
+ }
+ 
+ #[test]
+-fn a_task_names_its_malformed_fields_but_those_the_raw_checks_name() {
+-    let task = task_object(
++fn a_task_names_its_malformed_fields_its_required_ones_as_errors() {
++    let task = typed_task(
+         "T-1",
+         &json!({"created_at": 5, "status": 5, "custom": 1, "pr": {"url": "u"}, "labels": "a", "number": "7"}),
+     );
++    let (mut errors, mut warnings) = (Vec::new(), Vec::new());
++    check_task("T-1", &task, &["status"], &mut errors, &mut warnings);
++    assert_eq!(errors, [said("T-1", "status", "5")]);
+     assert_eq!(
+-        warnings_of(|w| check_task("T-1", &task, w)),
++        warnings,
+         [
+             said("T-1", "created_at", "5"),
+             said("T-1", "pr", "{'url': 'u'}"),
++            said("T-1", "labels", "'a'"),
+             said("T-1", "number", "'7'"),
+         ]
+     );
+diff --git a/crates/atm-lib/src/check/releases.rs b/crates/atm-lib/src/check/releases.rs
+index d8058b83..a983eb66 100644
+--- a/crates/atm-lib/src/check/releases.rs
++++ b/crates/atm-lib/src/check/releases.rs
+@@ -3,30 +3,18 @@
+ 
+ use atm_common::py::repr_str;
+ use atm_common::{Kind, ReleaseState, Task, Vocabulary};
+-use serde_json::Value;
+ 
+-/// A sprint naming a release that isn't one of `meta.releases` is an error: a release ID the project doesn't have, or
+-/// a text that is no release ID (the sprint reads it as none, and keeps it). One that isn't a text is the vocabulary's
+-/// to name.
++/// A sprint naming a release that isn't one of `meta.releases` is an error. One atm can't read as a release ID is the
++/// typed report's to name ([`super::malformed`]).
+ pub(super) fn check_sprint_releases(vocab: &Vocabulary, errors: &mut Vec<String>) {
+     for sprint in &vocab.sprints {
+-        let named = match sprint.release() {
+-            Some(release) => vocab
+-                .find_release(release.as_str())
+-                .is_none()
+-                .then(|| release.as_str().to_string()),
+-            None => sprint
+-                .malformed_fields()
+-                .iter()
+-                .find(|field| field.name() == "release")
+-                .and_then(|field| field.held_text().map(String::from))
+-                .filter(|text| !text.is_empty()),
+-        };
+-        if let Some(release) = named {
++        if let Some(release) = sprint.release()
++            && vocab.find_release(release.as_str()).is_none()
++        {
+             errors.push(format!(
+                 "the sprint {}: the release {} is not one of meta.releases",
+                 repr_str(sprint.id().as_str()),
+-                repr_str(&release)
++                repr_str(release.as_str())
+             ));
+         }
+     }
+@@ -36,7 +24,7 @@ pub(super) fn check_sprint_releases(vocab: &Vocabulary, errors: &mut Vec<String>
+ /// counted. The warning names the `atm vcs pushed` that releases it: the PR of its last merge.
+ pub(super) fn check_merged_releases(
+     vocab: &Vocabulary,
+-    tasks: &[Value],
++    tasks: &[Task],
+     warnings: &mut Vec<String>,
+ ) {
+     for release in &vocab.releases {
+@@ -44,19 +32,18 @@ pub(super) fn check_merged_releases(
+         if release.state() != ReleaseState::Planned {
+             continue;
+         }
+-        let mine: Vec<Task> = tasks
++        let mine: Vec<&Task> = tasks
+             .iter()
+-            .filter_map(|t| serde_json::from_value::<Task>(t.clone()).ok())
+             .filter(|t| vocab.effective_release(t) == Some(id))
+             .filter(|t| t.kind(vocab) != Some(Kind::Skipped))
+             .collect();
+-        if mine.is_empty() || !mine.iter().all(Task::is_merged) {
++        if mine.is_empty() || !mine.iter().all(|t| t.is_merged()) {
+             continue;
+         }
+         let pr = mine
+             .iter()
+             .max_by_key(|t| t.merged_at())
+-            .and_then(Task::pull_request_number)
++            .and_then(|t| t.pull_request_number())
+             .map(|number| number.to_string());
+         warnings.push(format!(
+             "the release {}: all its tasks are merged, but it is still planned: atm vcs pushed --pr {} releases it",
+diff --git a/crates/atm-lib/src/check/releases/tests.rs b/crates/atm-lib/src/check/releases/tests.rs
+index bc384242..86dfb2e3 100644
+--- a/crates/atm-lib/src/check/releases/tests.rs
++++ b/crates/atm-lib/src/check/releases/tests.rs
+@@ -3,7 +3,7 @@
+ 
+ use serde_json::{Value, json};
+ 
+-use super::super::test_support::{task, vocabulary};
++use super::super::test_support::{record, task, vocabulary};
+ use super::{check_merged_releases, check_sprint_releases};
+ 
+ fn sprint_errors(meta: &Value) -> Vec<String> {
+@@ -14,7 +14,11 @@ fn sprint_errors(meta: &Value) -> Vec<String> {
+ 
+ fn merge_warnings(meta: &Value, tasks: &Value) -> Vec<String> {
+     let mut warnings = Vec::new();
+-    check_merged_releases(&vocabulary(meta), tasks.as_array().unwrap(), &mut warnings);
++    check_merged_releases(
++        &vocabulary(meta),
++        record(&json!({}), tasks).tasks(),
++        &mut warnings,
++    );
+     warnings
+ }
+ 
+@@ -34,20 +38,14 @@ fn a_sprints_release_must_be_the_projects() {
+     );
+ }
+ 
+-/// A release that is no release ID reads as none, and is kept: named as it is kept
++/// A release that is no release ID reads as none, and is kept: the typed report names it
+ #[test]
+-fn a_sprints_release_that_is_no_release_id_isnt_the_projects_either() {
++fn a_sprints_release_that_is_no_release_id_is_left_to_the_typed_report() {
+     let meta = json!({
+         "releases": [{"id": "1.0"}],
+         "sprints": [{"id": "S1", "release": "x y"}, {"id": "S2", "release": "-1"}]
+     });
+-    assert_eq!(
+-        sprint_errors(&meta),
+-        [
+-            "the sprint 'S1': the release 'x y' is not one of meta.releases",
+-            "the sprint 'S2': the release '-1' is not one of meta.releases",
+-        ]
+-    );
++    assert_eq!(sprint_errors(&meta), Vec::<String>::new());
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/check/resolution.rs b/crates/atm-lib/src/check/resolution.rs
+index dd7fd51a..79e0209a 100644
+--- a/crates/atm-lib/src/check/resolution.rs
++++ b/crates/atm-lib/src/check/resolution.rs
+@@ -2,52 +2,39 @@
+ 
+ use std::collections::HashSet;
+ 
+-use atm_common::py::{py_repr, py_str};
+-use atm_common::{Kind, Vocabulary};
+-use serde_json::Value;
+-
+-use super::is_list_of_strings;
++use atm_common::py::repr_str;
++use atm_common::{Kind, Task, Vocabulary};
+ 
+ /// The resolutions a finished task can have.
+ const RESOLUTIONS: [&str; 4] = ["done", "wont_do", "duplicate", "obsolete"];
+ 
+-/// A task's resolution, `duplicate_of` and `related`: a resolution only on a done or skipped task, one of
+-/// [`RESOLUTIONS`]; `duplicate_of` only with the duplicate resolution, naming another task that exists (`known`, in
+-/// either file); `related` a list of other tasks that exist.
++/// A task's resolution, `duplicate_of` and `related` (`task_id` its ID): a resolution only on a done or skipped task,
++/// one of [`RESOLUTIONS`]; `duplicate_of` only with the duplicate resolution, naming another task that exists
++/// (`known`, in either file); `related` other tasks that exist. A field atm can't read is the typed report's.
+ pub(super) fn check_resolution(
+     vocab: &Vocabulary,
+-    task: &serde_json::Map<String, Value>,
++    task_id: &str,
++    task: &Task,
+     known: &HashSet<String>,
+     errors: &mut Vec<String>,
+ ) {
+-    let task_id = py_str(&task["id"]);
+-    let resolution = task.get("resolution");
++    let resolution = task.resolution();
+     if let Some(resolution) = resolution {
+-        if !resolution
+-            .as_str()
+-            .is_some_and(|r| RESOLUTIONS.contains(&r))
+-        {
++        if !RESOLUTIONS.contains(&resolution) {
+             errors.push(format!(
+                 "{task_id}: the resolution {} is not one of {}",
+-                py_repr(resolution),
++                repr_str(resolution),
+                 RESOLUTIONS.join(", ")
+             ));
+-        } else if !matches!(
+-            vocab.kind_of(task.get("status")),
+-            Some(Kind::Done | Kind::Skipped)
+-        ) {
++        } else if !matches!(task.kind(vocab), Some(Kind::Done | Kind::Skipped)) {
+             errors.push(format!(
+-                "{task_id}: has a resolution ({}) but isn't done or skipped",
+-                py_str(resolution)
++                "{task_id}: has a resolution ({resolution}) but isn't done or skipped"
+             ));
+         }
+     }
+-    let is_other = |v: &Value| {
+-        v.as_str()
+-            .is_some_and(|o| o != task_id && known.contains(o))
+-    };
+-    if let Some(other) = task.get("duplicate_of") {
+-        if resolution.is_none_or(|r| r != "duplicate") {
++    let is_other = |other: &str| other != task_id && known.contains(other);
++    if let Some(other) = task.duplicate_of() {
++        if resolution != Some("duplicate") {
+             errors.push(format!(
+                 "{task_id}: duplicate_of needs the resolution duplicate"
+             ));
+@@ -55,24 +42,15 @@ pub(super) fn check_resolution(
+         if !is_other(other) {
+             errors.push(format!(
+                 "{task_id}: duplicate_of {} isn't another task",
+-                py_repr(other)
++                repr_str(other)
+             ));
+         }
+     }
+-    match task.get("related") {
+-        None => {}
+-        Some(related) if !is_list_of_strings(related) => {
+-            errors.push(format!("{task_id}: 'related' must be a list of task IDs"));
+-        }
+-        Some(related) => {
+-            for other in related.as_array().into_iter().flatten() {
+-                if !is_other(other) {
+-                    errors.push(format!(
+-                        "{task_id}: related to {}, which isn't another task",
+-                        py_str(other)
+-                    ));
+-                }
+-            }
++    for other in task.related() {
++        if !is_other(other) {
++            errors.push(format!(
++                "{task_id}: related to {other}, which isn't another task"
++            ));
+         }
+     }
+ }
+diff --git a/crates/atm-lib/src/check/resolution/tests.rs b/crates/atm-lib/src/check/resolution/tests.rs
+index 904c2710..33c58dae 100644
+--- a/crates/atm-lib/src/check/resolution/tests.rs
++++ b/crates/atm-lib/src/check/resolution/tests.rs
+@@ -4,7 +4,7 @@ use std::collections::HashSet;
+ 
+ use serde_json::{Value, json};
+ 
+-use super::super::test_support::{task_object, vocabulary};
++use super::super::test_support::{typed_task, vocabulary};
+ use super::check_resolution;
+ 
+ /// The errors for task `id` with `fields`, the project's tasks being T-0 to T-4
+@@ -13,7 +13,8 @@ fn errors(id: &str, fields: &Value) -> Vec<String> {
+     let mut errors = Vec::new();
+     check_resolution(
+         &vocabulary(&json!({})),
+-        &task_object(id, fields),
++        id,
++        &typed_task(id, fields),
+         &known,
+         &mut errors,
+     );
+@@ -42,10 +43,14 @@ fn a_resolution_is_one_of_four_on_a_done_or_skipped_task() {
+         errors("T-1", &json!({"status": "done", "resolution": "fixed"})),
+         ["T-1: the resolution 'fixed' is not one of done, wont_do, duplicate, obsolete"]
+     );
+-    assert_eq!(
+-        errors("T-1", &json!({"status": "done", "resolution": 1})),
+-        ["T-1: the resolution 1 is not one of done, wont_do, duplicate, obsolete"]
+-    );
++    // One atm can't read, or an empty one, is none (the typed report names the first)
++    for none in [json!(1), json!("")] {
++        assert_eq!(
++            errors("T-1", &json!({"status": "todo", "resolution": none})),
++            Vec::<String>::new(),
++            "{none}"
++        );
++    }
+     for open in ["todo", "in_progress", "in_review", "blocked"] {
+         assert_eq!(
+             errors("T-1", &json!({"status": open, "resolution": "obsolete"})),
+@@ -71,10 +76,8 @@ fn a_duplicate_names_another_task_with_the_duplicate_resolution() {
+         errors("T-1", &skipped_as(json!("T-9"))),
+         ["T-1: duplicate_of 'T-9' isn't another task"]
+     );
+-    assert_eq!(
+-        errors("T-1", &skipped_as(json!(3))),
+-        ["T-1: duplicate_of 3 isn't another task"]
+-    );
++    // One atm can't read is none (the typed report names it)
++    assert_eq!(errors("T-1", &skipped_as(json!(3))), Vec::<String>::new());
+     assert_eq!(
+         errors("T-1", &json!({"duplicate_of": "T-0"})),
+         ["T-1: duplicate_of needs the resolution duplicate"]
+@@ -94,11 +97,13 @@ fn related_tasks_are_a_list_of_other_tasks() {
+             "T-2: related to T-9, which isn't another task",
+         ]
+     );
+-    for bad in [json!("T-1"), json!([1])] {
+-        assert_eq!(
+-            errors("T-3", &json!({"related": bad})),
+-            ["T-3: 'related' must be a list of task IDs"],
+-            "{bad}"
+-        );
+-    }
++    // What atm can't read of them is the typed report's; the rest is checked
++    assert_eq!(
++        errors("T-3", &json!({"related": "T-1"})),
++        Vec::<String>::new()
++    );
++    assert_eq!(
++        errors("T-3", &json!({"related": ["T-9", 1]})),
++        ["T-3: related to T-9, which isn't another task"]
++    );
+ }
+diff --git a/crates/atm-lib/src/check/task.rs b/crates/atm-lib/src/check/task.rs
+index 66b30210..c8907b9a 100644
+--- a/crates/atm-lib/src/check/task.rs
++++ b/crates/atm-lib/src/check/task.rs
+@@ -1,30 +1,32 @@
+-//! The checks of one task: its ID and required fields, the project's vocabularies, its lists, sprint and release, its
+-//! dependencies and labels, and (asked for) the files a finished task lists.
++//! The checks of one task, read typed: its ID and required fields, the project's vocabularies, its sprint and
++//! release, its dependencies and labels, and (asked for) the files a finished task lists. What they say is about what
++//! the task means; a field atm can't read is the typed report's ([`super::malformed`]).
+ 
+ use std::collections::HashSet;
+ use std::path::Path;
+ 
+ use atm_common::components::suggest_components;
+ use atm_common::ids::valid_task_id;
+-use atm_common::py::{py_repr, py_str, repr_str};
++use atm_common::py::repr_str;
+ use atm_common::rules::ForeignDependency;
+-use atm_common::{ForeignReference, Kind, Vocabulary, valid_label};
+-use serde_json::Value;
++use atm_common::{ForeignReference, Kind, MalformedField, Task, Vocabulary, valid_label};
+ 
+-use super::is_list_of_strings;
+ use super::resolution::check_resolution;
+ 
+-/// The checks of `task` (well formed: an object with a string ID), `known` the IDs of the project's tasks in both
+-/// files, `foreign` how another project's task it depends on is found. With `files` and a `root`, a finished task's
+-/// files missing under it are warned about.
+-#[allow(clippy::too_many_lines)] // reason: one check after another, as the Python atm has them
++/// The fields a task needs: one it lacks is an error, and so is one atm can't read. Its ID first, which the document's
++/// check asks for.
++pub(super) const REQUIRED: [&str; 4] = ["id", "name", "type", "status"];
++
++/// The checks of `task` (its ID `task_id`, its fields atm can't read `malformed`), `known` the IDs of the project's
++/// tasks in both files, `foreign` how another project's task it depends on is found. With `files` and a `root`, a
++/// finished task's files missing under it are warned about.
+ #[expect(
+     clippy::too_many_arguments,
+     reason = "what the task is checked against, then where its problems go"
+ )]
+ pub(super) fn check_task(
+     vocab: &Vocabulary,
+-    task: &serde_json::Map<String, Value>,
++    (task_id, task, malformed): (&str, &Task, &[MalformedField]),
+     known: &HashSet<String>,
+     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
+     root: Option<&Path>,
+@@ -32,27 +34,28 @@ pub(super) fn check_task(
+     errors: &mut Vec<String>,
+     warnings: &mut Vec<String>,
+ ) {
+-    let task_id = py_str(&task["id"]);
+-    if !valid_task_id(&task_id) {
++    if !valid_task_id(task_id) {
+         errors.push(format!(
+             "{}: an ID is letters, digits, '.', '_' and '-', at most 64, not starting with '-'",
+-            repr_str(&task_id)
++            repr_str(task_id)
+         ));
+     }
+-    for key in ["name", "type", "status"] {
+-        if !task.get(key).is_some_and(Value::is_string) {
++    let given = [task.name(), task.task_type(), task.status()];
++    for (key, value) in REQUIRED.into_iter().skip(1).zip(given) {
++        // One atm can't read is named by the typed report
++        if value.is_none() && !malformed.iter().any(|field| field.name() == key) {
+             errors.push(format!("{task_id}: needs a {} (a string)", repr_str(key)));
+         }
+     }
+-    if let Some(status) = task.get("status").filter(|s| s.is_string())
+-        && vocab.kind_of(Some(status)).is_none()
++    if let Some(status) = task.status()
++        && vocab.kind_of_name(status).is_none()
+     {
+         errors.push(format!(
+             "{task_id}: the status {} is not one of the project's statuses",
+-            py_repr(status)
++            repr_str(status)
+         ));
+     }
+-    if let Some(type_) = task.get("type").and_then(Value::as_str)
++    if let Some(type_) = task.task_type()
+         && !vocab.types.iter().any(|t| t.id == type_)
+     {
+         warnings.push(format!(
+@@ -60,70 +63,37 @@ pub(super) fn check_task(
+             repr_str(type_)
+         ));
+     }
+-    if let Some(priority) = task.get("priority")
+-        && !vocab.priorities.iter().any(|p| priority == p.id.as_str())
++    if let Some(priority) = task.priority()
++        && !vocab.priorities.iter().any(|p| p.id == priority)
+     {
+         warnings.push(format!(
+             "{task_id}: the priority {} is not one of the project's priorities",
+-            py_repr(priority)
++            repr_str(priority)
+         ));
+     }
+-    for key in [
+-        "dependencies",
+-        "files",
+-        "labels",
+-        "requirements",
+-        "use_cases",
+-    ] {
+-        if task.get(key).is_some_and(|v| !is_list_of_strings(v)) {
+-            errors.push(format!(
+-                "{task_id}: {} must be a list of strings",
+-                repr_str(key)
+-            ));
+-        }
+-    }
+-    if let Some(sprint) = task.get("sprint")
+-        && sprint
+-            .as_str()
+-            .and_then(|name| vocab.find_sprint(name))
+-            .is_none()
++    if let Some(sprint) = task.sprint()
++        && vocab.find_sprint(sprint.as_str()).is_none()
+     {
+         errors.push(format!(
+             "{task_id}: the sprint {} is not one of meta.sprints",
+-            py_repr(sprint)
++            repr_str(sprint.as_str())
+         ));
+     }
+-    if let Some(release) = task.get("release")
+-        && release
+-            .as_str()
+-            .and_then(|id| vocab.find_release(id))
+-            .is_none()
++    if let Some(release) = task.release()
++        && vocab.find_release(release.as_str()).is_none()
+     {
+         errors.push(format!(
+             "{task_id}: the release {} is not one of meta.releases",
+-            py_repr(release)
++            repr_str(release.as_str())
+         ));
+     }
+-    if let Some(history) = task.get("sprint_history") {
+-        let ok = history.as_array().is_some_and(|entries| {
+-            entries
+-                .iter()
+-                .all(|e| e.get("sprint").is_some_and(Value::is_string) && e.is_object())
+-        });
+-        if !ok {
+-            errors.push(format!(
+-                "{task_id}: \"sprint_history\" must be a list of {{\"sprint\", \"from\", \"to\"}}"
+-            ));
+-        }
++    // Each stay in a sprint names its sprint
++    if task.sprint_history().any(|stay| stay.sprint().is_none()) {
++        errors.push(format!(
++            "{task_id}: \"sprint_history\" must be a list of {{\"sprint\", \"from\", \"to\"}}"
++        ));
+     }
+-    let list = |key: &str| -> Vec<Value> {
+-        task.get(key)
+-            .and_then(Value::as_array)
+-            .cloned()
+-            .unwrap_or_default()
+-    };
+-    let stored_files = list("files");
+-    let task_files: Vec<&str> = stored_files.iter().filter_map(Value::as_str).collect();
++    let task_files: Vec<&str> = task.files().collect();
+     if !vocab.components.is_empty()
+         && !task_files.is_empty()
+         && suggest_components(vocab, &task_files).is_empty()
+@@ -132,11 +102,8 @@ pub(super) fn check_task(
+             "{task_id}: its files match no component (meta.components' paths)"
+         ));
+     }
+-    check_resolution(vocab, task, known, errors);
+-    for dep in list("dependencies") {
+-        let Some(dep) = dep.as_str() else {
+-            continue;
+-        };
++    check_resolution(vocab, task_id, task, known, errors);
++    for dep in task.dependencies() {
+         if let Some(other) = ForeignReference::parse(dep) {
+             // Another project's task (ADR-007 §7): found among the registered projects, or reported
+             if foreign(&other).is_none() {
+@@ -149,10 +116,8 @@ pub(super) fn check_task(
+             errors.push(format!("{task_id}: depends on {dep}, which doesn't exist"));
+         }
+     }
+-    for label in list("labels") {
+-        if let Some(label) = label.as_str()
+-            && !valid_label(label)
+-        {
++    for label in task.labels() {
++        if !valid_label(label) {
+             errors.push(format!(
+                 "{task_id}: the label {} isn't lowercase letters, digits, - and _",
+                 repr_str(label)
+@@ -161,13 +126,11 @@ pub(super) fn check_task(
+     }
+     // Tasks list the files they will create, so only a finished task's missing files are worth a word
+     if files
+-        && vocab.kind_of(task.get("status")) == Some(Kind::Done)
++        && task.kind(vocab) == Some(Kind::Done)
+         && let Some(root) = root
+     {
+-        for f in list("files") {
+-            if let Some(f) = f.as_str()
+-                && !root.join(f).exists()
+-            {
++        for f in task_files {
++            if !root.join(f).exists() {
+                 warnings.push(format!("{task_id}: the file {f} doesn't exist"));
+             }
+         }
+diff --git a/crates/atm-lib/src/check/task/tests.rs b/crates/atm-lib/src/check/task/tests.rs
+index dd1eaa70..b9aa0cdb 100644
+--- a/crates/atm-lib/src/check/task/tests.rs
++++ b/crates/atm-lib/src/check/task/tests.rs
+@@ -7,7 +7,7 @@ use atm_common::ForeignReference;
+ use atm_common::rules::ForeignDependency;
+ use serde_json::{Value, json};
+ 
+-use super::super::test_support::{task_object, vocabulary};
++use super::super::test_support::{typed_task, vocabulary};
+ use super::check_task;
+ 
+ /// Another project's task the lookups find: `found`'s, in progress there
+@@ -24,9 +24,10 @@ fn checked(meta: &Value, id: &str, fields: &Value, known: &[&str]) -> (Vec<Strin
+             status: Some("in_progress".into()),
+         })
+     };
++    let task = typed_task(id, fields);
+     check_task(
+         &vocabulary(meta),
+-        &task_object(id, fields),
++        (id, &task, &task.malformed_fields()),
+         &known,
+         &foreign,
+         None,
+@@ -66,16 +67,21 @@ fn an_id_is_checked_for_its_characters() {
+     }
+ }
+ 
++/// One atm can't read is the typed report's to name
+ #[test]
+-fn its_name_type_and_status_must_be_strings() {
++fn it_needs_a_name_type_and_status() {
+     assert_eq!(
+-        errors(&json!({"name": 3, "type": null, "status": ["todo"]})),
++        errors(&json!({"name": null, "type": null, "status": null})),
+         [
+             "T-1: needs a 'name' (a string)",
+             "T-1: needs a 'type' (a string)",
+             "T-1: needs a 'status' (a string)",
+         ]
+     );
++    assert_eq!(
++        errors(&json!({"name": 3, "type": [], "status": ["todo"]})),
++        Vec::<String>::new()
++    );
+ }
+ 
+ #[test]
+@@ -111,24 +117,35 @@ fn an_unknown_status_is_an_error_and_an_unknown_type_or_priority_a_warning() {
+     );
+ }
+ 
++/// What atm can't read of them is the typed report's to name; what it can is checked
+ #[test]
+-fn the_list_fields_must_be_lists_of_strings() {
++fn values_of_the_wrong_type_are_left_to_the_typed_report() {
+     for key in [
+         "dependencies",
+         "files",
+         "labels",
+         "requirements",
+         "use_cases",
++        "related",
++        "sprint",
++        "release",
++        "priority",
++        "resolution",
++        "duplicate_of",
++        "sprint_history",
+     ] {
+-        for bad in [json!("a"), json!([1]), json!({"a": 1})] {
++        for bad in [json!([1]), json!({"a": 1}), json!(5)] {
+             assert_eq!(
+-                errors(&json!({key: bad})),
+-                [format!("T-1: '{key}' must be a list of strings")],
++                checked(&json!({}), "T-1", &json!({key: bad}), &["T-1"]),
++                (Vec::new(), Vec::new()),
+                 "{key}: {bad}"
+             );
+         }
+-        assert_eq!(errors(&json!({key: []})), Vec::<String>::new(), "{key}");
+     }
++    assert_eq!(
++        errors(&json!({"labels": ["ok", 5, "Bad"]})),
++        ["T-1: the label 'Bad' isn't lowercase letters, digits, - and _"]
++    );
+ }
+ 
+ #[test]
+@@ -148,7 +165,8 @@ fn a_sprint_a_release_or_a_sprint_history_must_be_the_projects() {
+             "T-1: the release '2.0' is not one of meta.releases",
+         ]
+     );
+-    for history in [json!([{"from": "x"}]), json!("S1"), json!([{"sprint": 1}])] {
++    // An entry naming no sprint, or none atm can read (an entry's own fields aren't named one by one)
++    for history in [json!([{"from": "x"}]), json!([{"sprint": 1}])] {
+         assert_eq!(
+             errors(&json!({"sprint_history": history})),
+             ["T-1: \"sprint_history\" must be a list of {\"sprint\", \"from\", \"to\"}"],
+diff --git a/crates/atm-lib/src/check/test_support.rs b/crates/atm-lib/src/check/test_support.rs
+index a7e8c8c5..d60ce4de 100644
+--- a/crates/atm-lib/src/check/test_support.rs
++++ b/crates/atm-lib/src/check/test_support.rs
+@@ -1,7 +1,8 @@
+-//! What the checks' tests share: a well-formed task to vary, and the project's vocabularies from a `meta`.
++//! What the checks' tests share: a well-formed task to vary, a record of tasks, and the project's vocabularies from a
++//! `meta`.
+ 
+-use atm_common::Vocabulary;
+-use serde_json::{Map, Value, json};
++use atm_common::{ProjectRecord, Task, Vocabulary};
++use serde_json::{Value, json};
+ 
+ /// A well-formed task, with `fields` over it
+ pub(super) fn task(id: &str, fields: &Value) -> Value {
+@@ -12,15 +13,17 @@ pub(super) fn task(id: &str, fields: &Value) -> Value {
+     out
+ }
+ 
+-/// [`task`] as the object the checks take
+-pub(super) fn task_object(id: &str, fields: &Value) -> Map<String, Value> {
+-    match task(id, fields) {
+-        Value::Object(stored) => stored,
+-        other => panic!("not an object: {other}"),
+-    }
++/// [`task`] read typed, as the checks take it
++pub(super) fn typed_task(id: &str, fields: &Value) -> Task {
++    serde_json::from_value(task(id, fields)).unwrap()
++}
++
++/// The record of a task file with this `meta` and these tasks
++pub(super) fn record(meta: &Value, tasks: &Value) -> ProjectRecord {
++    serde_json::from_value(json!({"meta": meta, "tasks": tasks})).unwrap()
+ }
+ 
+ /// The vocabularies of a project with this `meta`
+ pub(super) fn vocabulary(meta: &Value) -> Vocabulary {
+-    Vocabulary::of_stored(&json!({"meta": meta, "tasks": []})).unwrap()
++    Vocabulary::of_record(&record(meta, &json!([]))).unwrap()
+ }
+diff --git a/crates/atm-lib/src/check/tests.rs b/crates/atm-lib/src/check/tests.rs
+index 6c53c685..1ca4c8cc 100644
+--- a/crates/atm-lib/src/check/tests.rs
++++ b/crates/atm-lib/src/check/tests.rs
+@@ -5,18 +5,12 @@ use atm_common::ForeignReference;
+ use atm_common::rules::ForeignDependency;
+ use serde_json::{Map, Value, json};
+ 
+-use super::test_support::task;
++use super::test_support::{record, task};
+ use super::{DoctorReport, check_data, check_project};
+ 
+-/// The errors and warnings for a document with these tasks (and `meta`), nothing archived
++/// The errors and warnings for a record with these tasks (and `meta`), nothing archived
+ fn checked(meta: &Value, tasks: &Value) -> (Vec<String>, Vec<String>) {
+-    check_data(
+-        &json!({"meta": meta, "tasks": tasks}),
+-        None,
+-        false,
+-        &[],
+-        &no_other,
+-    )
++    check_data(&record(meta, tasks), None, false, &[], &no_other)
+ }
+ 
+ /// No other project's task is found (a task's checks of one are `task`'s tests)
+@@ -26,13 +20,19 @@ fn no_other(_: &ForeignReference) -> Option<ForeignDependency> {
+ 
+ #[test]
+ fn a_good_file_has_nothing_to_say() {
+-    let document = json!({"tasks": [
++    let tasks = json!([
+         task("T-1", &json!({"status": "done"})),
+         task("T-2", &json!({"dependencies": ["T-1", "T-0"]}))
+-    ]});
++    ]);
+     let archived = [serde_json::from_value::<atm_common::Task>(json!({"id": "T-0"})).unwrap()];
+     assert_eq!(
+-        check_data(&document, None, false, &archived, &no_other),
++        check_data(
++            &record(&json!({}), &tasks),
++            None,
++            false,
++            &archived,
++            &no_other
++        ),
+         (Vec::new(), Vec::new())
+     );
+     assert_eq!(checked(&json!({}), &json!([])), (Vec::new(), Vec::new()));
+@@ -40,13 +40,13 @@ fn a_good_file_has_nothing_to_say() {
+ 
+ #[test]
+ fn errors_and_warnings_are_named_in_order_across_the_tasks() {
+-    let document = json!({"tasks": [
++    let tasks = json!([
+         {"id": "T-1", "name": "a", "type": "odd", "status": "nope", "priority": "P9", "labels": ["Bad"]},
+         {"id": "T-1", "name": "b", "type": "feature", "status": "todo", "dependencies": ["T-2"]},
+         {"id": "T-2", "name": "c", "type": "feature", "status": "todo", "dependencies": ["T-1"], "resolution": "done"},
+         {"name": "no id"}
+-    ]});
+-    let (errors, warnings) = check_data(&document, None, false, &[], &no_other);
++    ]);
++    let (errors, warnings) = checked(&json!({}), &tasks);
+     assert_eq!(
+         errors,
+         [
+@@ -82,20 +82,23 @@ fn an_unusable_vocabulary_is_an_error_and_the_defaults_check_the_rest() {
+     );
+ }
+ 
++/// An ID atm can't read is an error named once, as a field atm can't read; what isn't a task is kept, a warning
+ #[test]
+-fn a_task_without_a_non_empty_string_id_is_named_by_its_place() {
+-    let (errors, _) = checked(
++fn a_task_without_a_non_empty_text_id_is_named_by_its_place() {
++    let (errors, warnings) = checked(
+         &json!({}),
+-        &json!([task("T-1", &json!({})), {"id": ""}, {"id": 3}, "not a task"]),
++        &json!([task("T-1", &json!({})), {"id": ""}, "not a task", {"id": 3, "name": 4}, {}]),
+     );
+     assert_eq!(
+         errors,
+         [
+-            "task #2: needs an \"id\" (a non-empty string)",
+-            "task #3: needs an \"id\" (a non-empty string)",
+-            "task #4: needs an \"id\" (a non-empty string)",
++            "task #2: needs an \"id\" (a non-empty string)".to_owned(),
++            unread("task #4", "id", "3"),
++            unread("task #4", "name", "4"),
++            "task #5: needs an \"id\" (a non-empty string)".to_owned(),
+         ]
+     );
++    assert_eq!(warnings, [unread("the task file", "tasks", "'not a task'")]);
+ }
+ 
+ #[test]
+@@ -115,8 +118,8 @@ fn a_repeated_id_is_named_once_with_its_count() {
+ #[test]
+ fn an_id_in_both_the_task_file_and_the_archive_is_an_error() {
+     let archived = [serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap()];
+-    let document = json!({"tasks": [task("T-1", &json!({}))]});
+-    let (errors, _) = check_data(&document, None, false, &archived, &no_other);
++    let tasks = record(&json!({}), &json!([task("T-1", &json!({}))]));
++    let (errors, _) = check_data(&tasks, None, false, &archived, &no_other);
+     assert_eq!(
+         errors,
+         ["T-1: in both tasks.json and the archive (atm db archive keeps the tasks.json copy)"]
+@@ -167,7 +170,7 @@ fn unread(record: &str, field: &str, held: &str) -> String {
+     format!("{record}: '{field}' holds {held}, which atm can't read and leaves as it is")
+ }
+ 
+-/// Each is named once: by the raw checks where they name it (an error), else as a field atm can't read (a warning)
++/// Each is named once, as a field atm can't read: a warning, as atm works on without it
+ #[test]
+ fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
+     let meta = json!({
+@@ -175,28 +178,64 @@ fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
+         "releases": [{"id": "1.0", "released_at": "soon"}],
+         "sprints": [{"id": "S1", "release": "x y", "start": "soon"}]
+     });
+-    let document =
+-        json!({"meta": meta, "tasks": [task("T-1", &json!({"created_at": 5, "labels": "a"}))]});
++    let tasks = json!([task(
++        "T-1",
++        &json!({"created_at": 5, "labels": "a", "sprint": 5})
++    )]);
+     let archived =
+         [serde_json::from_value::<atm_common::Task>(json!({"id": "T-0", "status": 5})).unwrap()];
+     assert_eq!(
+-        check_data(&document, None, false, &archived, &no_other),
++        check_data(&record(&meta, &tasks), None, false, &archived, &no_other),
+         (
+-            vec![
+-                "T-1: 'labels' must be a list of strings".to_owned(),
+-                "the sprint 'S1': the release 'x y' is not one of meta.releases".to_owned(),
+-            ],
++            Vec::new(),
+             vec![
+                 unread("meta", "next_id", "'x'"),
++                unread("the sprint 'S1'", "release", "'x y'"),
+                 unread("the sprint 'S1'", "start", "'soon'"),
+                 unread("the release '1.0'", "released_at", "'soon'"),
+                 unread("T-1", "created_at", "5"),
++                unread("T-1", "labels", "'a'"),
++                unread("T-1", "sprint", "5"),
+                 unread("T-0 in the archive", "status", "5"),
+             ]
+         )
+     );
+ }
+ 
++/// A task's required field, and a setting the vocabulary can't use (atm refuses the project), are errors, each named
++/// once: what the rest of the settings means is still checked
++#[test]
++fn the_fields_atm_cant_do_without_are_errors() {
++    let meta = json!({"statuses": [
++        {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "done", "kind": 5}
++    ]});
++    let tasks = json!([task("T-1", &json!({"status": 5}))]);
++    assert_eq!(
++        checked(&meta, &tasks),
++        (
++            vec![
++                unread("the entry 'done' of meta.statuses", "kind", "5"),
++                "meta.statuses needs at least one status of the kind 'done'".to_owned(),
++                unread("T-1", "status", "5"),
++            ],
++            Vec::new()
++        )
++    );
++    // Without a refusal of what they mean, the rest is read: a sprint's field atm can't read is an error when the
++    // vocabulary can't use it, a warning when it can
++    let meta = json!({"sprints": [{"id": "S1", "goal": 5, "start": "soon"}], "review": 5});
++    assert_eq!(
++        checked(&meta, &json!([])),
++        (
++            vec![
++                unread("the sprint 'S1'", "goal", "5"),
++                unread("meta", "review", "5"),
++            ],
++            vec![unread("the sprint 'S1'", "start", "'soon'")]
++        )
++    );
++}
++
+ #[test]
+ fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
+     let inbox = atm_common::inbox::Inbox::read(json!({"version": 1, "next": 2, "items": [
+@@ -247,7 +286,7 @@ fn an_inbox_atm_cant_read_is_an_error() {
+ 
+ #[test]
+ fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
+-    let (errors, _) = checked(
++    let (errors, warnings) = checked(
+         &json!({}),
+         &json!([
+             task("T-1", &json!({"dependencies": ["T-2"]})),
+@@ -256,13 +295,8 @@ fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
+             task("T-4", &json!({"dependencies": "T-1"}))
+         ]),
+     );
+-    assert_eq!(
+-        errors,
+-        [
+-            "T-4: 'dependencies' must be a list of strings",
+-            "dependency cycle: T-1 -> T-2 -> T-3 -> T-1",
+-        ]
+-    );
++    assert_eq!(errors, ["dependency cycle: T-1 -> T-2 -> T-3 -> T-1"]);
++    assert_eq!(warnings, [unread("T-4", "dependencies", "'T-1'")]);
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/components.rs b/crates/atm-lib/src/components.rs
+index eae5b2a1..45b17fa9 100644
+--- a/crates/atm-lib/src/components.rs
++++ b/crates/atm-lib/src/components.rs
+@@ -45,11 +45,37 @@ fn component_place(vocab: &Vocabulary, id: &str) -> Result<usize> {
+         })
+ }
+ 
++/// A component as atm serves and prints it: its entry as the task file has it, then its paths when the file leaves
++/// them out (it has none).
++#[derive(Debug, Clone, PartialEq, Serialize)]
++pub struct ComponentDetails {
++    #[serde(flatten)]
++    component: Component,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    paths: Option<Vec<String>>,
++}
++
++impl ComponentDetails {
++    /// What atm serves of `component`.
++    #[must_use]
++    pub fn of(component: Component) -> Self {
++        let paths =
++            (!component.stores_paths()).then(|| component.paths().map(String::from).collect());
++        Self { component, paths }
++    }
++
++    /// The component served.
++    #[must_use]
++    pub fn component(&self) -> &Component {
++        &self.component
++    }
++}
++
+ /// A component as `atm component list` gives it: the component, and how many tasks have it, archived ones too.
+ #[derive(Debug, Clone, PartialEq, Serialize)]
+ pub struct ListedComponent {
+     #[serde(flatten)]
+-    pub component: Component,
++    pub component: ComponentDetails,
+     pub tasks: usize,
+ }
+ 
+@@ -66,7 +92,7 @@ pub fn list_components(project: &Project) -> Result<Vec<ListedComponent>> {
+         .components
+         .iter()
+         .map(|c| ListedComponent {
+-            component: c.clone(),
++            component: ComponentDetails::of(c.clone()),
+             tasks: tasks
+                 .iter()
+                 .filter(|t| t.components().any(|own| c.id() == own))
+diff --git a/crates/atm-lib/src/components/tests.rs b/crates/atm-lib/src/components/tests.rs
+index 0b2c1724..6ea6f381 100644
+--- a/crates/atm-lib/src/components/tests.rs
++++ b/crates/atm-lib/src/components/tests.rs
+@@ -4,16 +4,39 @@
+ use serde_json::json;
+ 
+ use super::test_support::{document, project};
+-use super::{ComponentMove, add_component, list_components};
++use super::{ComponentDetails, ComponentMove, add_component, list_components};
+ 
+ fn no_paths() -> Vec<String> {
+     Vec::new()
+ }
+ 
++/// A component is served as its entry, its paths said after its fields only where the entry has none
++#[test]
++fn a_component_is_served_as_its_entry_with_its_paths_said_once() {
++    let served = |entry: &str| {
++        let component = serde_json::from_str(entry).unwrap();
++        serde_json::to_string(&ComponentDetails::of(component)).unwrap()
++    };
++    for (entry, text) in [
++        (
++            r#"{"id":"ui","label":"UI"}"#,
++            r#"{"id":"ui","label":"UI","paths":[]}"#,
++        ),
++        (
++            r#"{"paths":["a/**"],"id":"ui"}"#,
++            r#"{"paths":["a/**"],"id":"ui"}"#,
++        ),
++        (r#"{"id":"ui","paths":5}"#, r#"{"id":"ui","paths":5}"#),
++    ] {
++        assert_eq!(served(entry), text, "{entry}");
++    }
++}
++
+ #[test]
+ fn the_components_are_listed_in_order_with_their_tasks_in_both_files() {
+-    let meta =
+-        json!({"components": [{"id": "ui", "paths": ["ui/**"]}, {"id": "cli", "paths": []}]});
++    let meta = json!({"components": [
++        {"id": "ui", "paths": ["ui/**"]}, {"id": "cli", "paths": []}, {"id": "docs"}
++    ]});
+     let p = project(
+         &json!([{"id": "T-1", "components": ["ui"]}, {"id": "T-2", "components": ["ui", "cli"]}, {"id": "T-3"}]),
+         &json!([{"id": "T-0", "components": ["ui"]}]),
+@@ -22,15 +45,16 @@ fn the_components_are_listed_in_order_with_their_tasks_in_both_files() {
+     let listed = list_components(&p).unwrap();
+     let counts: Vec<(&str, usize)> = listed
+         .iter()
+-        .map(|c| (c.component.id().as_str(), c.tasks))
++        .map(|c| (c.component.component().id().as_str(), c.tasks))
+         .collect();
+-    assert_eq!(counts, [("ui", 3), ("cli", 1)]);
+-    // Served as the component with its count beside its fields
++    assert_eq!(counts, [("ui", 3), ("cli", 1), ("docs", 0)]);
++    // Served as the component with its count beside its fields, its paths said where its entry has none
+     assert_eq!(
+         serde_json::to_value(&listed).unwrap(),
+         json!([
+             {"id": "ui", "paths": ["ui/**"], "tasks": 3},
+             {"id": "cli", "paths": [], "tasks": 1},
++            {"id": "docs", "paths": [], "tasks": 0},
+         ])
+     );
+     let none = list_components(&project(&json!([]), &json!([]), &json!({}))).unwrap();
+diff --git a/crates/atm-lib/src/releases.rs b/crates/atm-lib/src/releases.rs
+index 09902ddc..b2907a56 100644
+--- a/crates/atm-lib/src/releases.rs
++++ b/crates/atm-lib/src/releases.rs
+@@ -44,12 +44,37 @@ impl StageCounts {
+     }
+ }
+ 
++/// A release as atm serves and prints it: its entry as the task file has it, then its state when the file leaves it to
++/// the default (planned).
++#[derive(Debug, Clone, PartialEq, Serialize)]
++pub struct ReleaseDetails {
++    #[serde(flatten)]
++    release: Release,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    state: Option<ReleaseState>,
++}
++
++impl ReleaseDetails {
++    /// What atm serves of `release`.
++    #[must_use]
++    pub fn of(release: Release) -> Self {
++        let state = (!release.stores_state()).then(|| release.state());
++        Self { release, state }
++    }
++
++    /// The release served.
++    #[must_use]
++    pub fn release(&self) -> &Release {
++        &self.release
++    }
++}
++
+ /// A release as `atm release list` gives it: the release and its tasks (by effective release, both files), counted
+ /// by kind and, the done ones, by stage. `tasks` counts those whose status has a kind, as `by_kind` does.
+ #[derive(Debug, Clone, PartialEq, Serialize)]
+ pub struct ReleaseOverview {
+     #[serde(flatten)]
+-    pub release: Release,
++    pub release: ReleaseDetails,
+     pub tasks: usize,
+     pub by_kind: KindCounts,
+     pub by_stage: StageCounts,
+@@ -102,7 +127,7 @@ fn release_overview(
+                 }
+             }
+             ReleaseOverview {
+-                release: r.clone(),
++                release: ReleaseDetails::of(r.clone()),
+                 tasks: by_kind.total(),
+                 by_kind,
+                 by_stage,
+@@ -531,7 +556,7 @@ pub struct NoteDraft {
+ /// What `atm release notes` gives: the release and the draft of its notes.
+ #[derive(Debug, Clone, PartialEq, Serialize)]
+ pub struct ReleaseNotes {
+-    pub release: Release,
++    pub release: ReleaseDetails,
+     #[serde(flatten)]
+     pub draft: NoteDraft,
+ }
+@@ -547,7 +572,7 @@ pub fn release_notes(project: &Project, id: &str) -> Result<ReleaseNotes> {
+     let mut tasks = store.list_tasks()?;
+     tasks.extend(store.list_archived()?);
+     Ok(ReleaseNotes {
+-        release: release.clone(),
++        release: ReleaseDetails::of(release.clone()),
+         draft: notes_of(vocab, &own_tasks(vocab, &tasks, id)),
+     })
+ }
+@@ -619,7 +644,7 @@ fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> NoteDraft {
+ #[derive(Debug, Clone, PartialEq, Serialize)]
+ pub struct ReleaseView {
+     #[serde(flatten)]
+-    pub release: Release,
++    pub release: ReleaseDetails,
+     pub sprints: Vec<String>,
+     pub total: usize,
+     pub done: usize,
+@@ -652,7 +677,7 @@ pub fn release_views(project: &Project) -> Result<Vec<ReleaseView>> {
+                 .filter_map(|t| crate::query::task_stage(vocab, t))
+                 .collect();
+             ReleaseView {
+-                release: r.clone(),
++                release: ReleaseDetails::of(r.clone()),
+                 sprints: vocab
+                     .sprints
+                     .iter()
+diff --git a/crates/atm-lib/src/releases/tests.rs b/crates/atm-lib/src/releases/tests.rs
+index 8496360a..43bc1203 100644
+--- a/crates/atm-lib/src/releases/tests.rs
++++ b/crates/atm-lib/src/releases/tests.rs
+@@ -176,6 +176,31 @@ fn the_release_list_counts_each_tasks_effective_release_by_kind_and_stage() {
+     assert_eq!(list_releases(&none, true).unwrap(), (Vec::new(), false));
+ }
+ 
++/// A release is served as its entry, its state said after its fields only where the entry has none
++#[test]
++fn a_release_is_served_as_its_entry_with_its_state_said_once() {
++    let served = |entry: &str| {
++        let release = serde_json::from_str(entry).unwrap();
++        serde_json::to_string(&ReleaseDetails::of(release)).unwrap()
++    };
++    for (entry, text) in [
++        (
++            r#"{"id":"1.0","name":"One"}"#,
++            r#"{"id":"1.0","name":"One","state":"planned"}"#,
++        ),
++        (
++            r#"{"state":"archived","id":"1.0"}"#,
++            r#"{"state":"archived","id":"1.0"}"#,
++        ),
++        (
++            r#"{"id":"1.0","state":"gone"}"#,
++            r#"{"id":"1.0","state":"gone"}"#,
++        ),
++    ] {
++        assert_eq!(served(entry), text, "{entry}");
++    }
++}
++
+ #[test]
+ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
+     let mut p = project(
+@@ -189,7 +214,7 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
+     let (release, changed) = edit_release(&mut p, "1.0", &named("One")).unwrap();
+     assert_eq!(changed.len(), 0);
+     assert_eq!(
+-        json!(release),
++        json!(ReleaseDetails::of(release)),
+         json!({"id": "1.0", "name": "One", "state": "planned"}),
+         "served with its state said"
+     );
+@@ -209,8 +234,8 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
+     let (release, changed) = edit_release(&mut p, "1.0", &edit).unwrap();
+     assert_eq!(changed, ["name", "target"]);
+     assert_eq!(
+-        json!(release),
+-        json!({"id": "1.0", "state": "planned", "target": "2026-12-01"})
++        json!(ReleaseDetails::of(release)),
++        json!({"id": "1.0", "target": "2026-12-01", "state": "planned"})
+     );
+     let mut empty = project(json!([]), json!({}));
+     assert_eq!(
+@@ -343,7 +368,7 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
+         }),
+     );
+     let notes = release_notes(&p, "1.0").unwrap();
+-    assert_eq!(notes.release.id(), "1.0");
++    assert_eq!(notes.release.release().id(), "1.0");
+     let groups: Vec<(Option<&str>, Vec<Option<&str>>)> = notes
+         .draft
+         .groups
+@@ -377,7 +402,11 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
+     assert_eq!(groups[2].label.as_deref(), Some("odd"));
+     // Served as the release, its groups and its open tasks; a task without a key has none
+     let served = serde_json::to_value(&notes).unwrap();
+-    assert_eq!(served["release"]["id"], json!("1.0"));
++    assert_eq!(
++        served["release"],
++        json!({"id": "1.0", "state": "planned"}),
++        "its state said where its entry has none"
++    );
+     assert_eq!(
+         served["groups"][1],
+         json!({"type": "bugfix", "label": groups[1].label, "tasks": [{"id": "T-1", "name": "Fix", "outcome": "last"}]})
+@@ -505,8 +534,8 @@ fn each_release_with_its_sprints_counts_by_stage_and_notes() {
+         .iter()
+         .map(|r| {
+             (
+-                r.release.id().as_str(),
+-                r.release.state(),
++                r.release.release().id().as_str(),
++                r.release.release().state(),
+                 r.sprints.clone(),
+                 r.total,
+                 r.done,
+@@ -552,6 +581,19 @@ fn each_release_with_its_sprints_counts_by_stage_and_notes() {
+     // Served as the release's stored fields, then its figures and notes
+     let served = serde_json::to_value(&views[0]).unwrap();
+     assert_eq!(served["name"], json!("First"));
++    let keys: Vec<&str> = served
++        .as_object()
++        .unwrap()
++        .keys()
++        .map(String::as_str)
++        .collect();
++    assert_eq!(
++        keys,
++        [
++            "id", "name", "state", "sprints", "total", "done", "in_pr", "merged", "notes"
++        ],
++        "its state said after its entry's fields, where the entry has none"
++    );
+     assert_eq!(
+         (served["total"].clone(), served["merged"].clone()),
+         (json!(4), json!(1))
+diff --git a/crates/atm-lib/src/sprints.rs b/crates/atm-lib/src/sprints.rs
+index 0bf78b3d..9c0c4ef7 100644
+--- a/crates/atm-lib/src/sprints.rs
++++ b/crates/atm-lib/src/sprints.rs
+@@ -21,7 +21,8 @@ use crate::project::Project;
+ mod views;
+ pub(crate) use views::planned_vocabulary;
+ pub use views::{
+-    SprintDeadline, SprintProgress, SprintView, SprintViews, TaskSprint, sprint_views, task_sprints,
++    SprintDeadline, SprintDetails, SprintProgress, SprintView, SprintViews, TaskSprint,
++    sprint_views, task_sprints,
+ };
+ 
+ /// A refusal of what was asked (exit code 2).
+@@ -64,7 +65,7 @@ fn new_name(vocab: &Vocabulary, taken: &[String], now: Instant, seed: Option<&st
+ #[derive(Debug, Clone, PartialEq, Serialize)]
+ pub struct SprintOverview {
+     #[serde(flatten)]
+-    pub sprint: Sprint,
++    pub sprint: SprintDetails,
+     pub tasks: usize,
+     pub by_kind: KindCounts,
+     pub review_pending: usize,
+@@ -86,7 +87,7 @@ fn sprint_overview(
+                 .collect();
+             let by_kind: KindCounts = own.iter().filter_map(|task| task.kind(vocab)).collect();
+             SprintOverview {
+-                sprint: s.clone(),
++                sprint: SprintDetails::of(s.clone()),
+                 tasks: by_kind.total(),
+                 by_kind,
+                 review_pending: own
+diff --git a/crates/atm-lib/src/sprints/tests.rs b/crates/atm-lib/src/sprints/tests.rs
+index 733707bf..1d7ba730 100644
+--- a/crates/atm-lib/src/sprints/tests.rs
++++ b/crates/atm-lib/src/sprints/tests.rs
+@@ -142,7 +142,7 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
+     let (sprint, changed) = edit_sprint(&mut p, "a", &edit).unwrap();
+     assert_eq!(changed, ["goal", "due"]);
+     assert_eq!(
+-        json!(sprint),
++        json!(SprintDetails::of(sprint)),
+         json!({"id": "A", "goal": "new", "state": "planned"}),
+         "served with its state said"
+     );
+diff --git a/crates/atm-lib/src/sprints/views.rs b/crates/atm-lib/src/sprints/views.rs
+index 2de7e6d7..d922984c 100644
+--- a/crates/atm-lib/src/sprints/views.rs
++++ b/crates/atm-lib/src/sprints/views.rs
+@@ -106,13 +106,38 @@ impl SprintDeadline {
+     }
+ }
+ 
++/// A sprint as atm serves and prints it: its entry as the task file has it, then its state when the file leaves it to
++/// the default (planned).
++#[derive(Debug, Clone, PartialEq, Serialize)]
++pub struct SprintDetails {
++    #[serde(flatten)]
++    sprint: Sprint,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    state: Option<SprintState>,
++}
++
++impl SprintDetails {
++    /// What atm serves of `sprint`.
++    #[must_use]
++    pub fn of(sprint: Sprint) -> Self {
++        let state = (!sprint.stores_state()).then(|| sprint.state());
++        Self { sprint, state }
++    }
++
++    /// The sprint served.
++    #[must_use]
++    pub fn sprint(&self) -> &Sprint {
++        &self.sprint
++    }
++}
++
+ /// A sprint as the dashboard shows it: its stored fields, its progress, how many of its tasks were pulled in after it
+ /// started (`added`), were in another sprint before (`carried`) or wait for the end-of-sprint review
+ /// (`review_pending`), and its deadline.
+ #[derive(Debug, Clone, PartialEq, Serialize)]
+ pub struct SprintView {
+     #[serde(flatten)]
+-    pub sprint: Sprint,
++    pub sprint: SprintDetails,
+     #[serde(flatten)]
+     pub progress: SprintProgress,
+     pub added: usize,
+@@ -131,7 +156,7 @@ fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: Instan
+     let kinds: Vec<Option<Kind>> = own.iter().map(|t| t.kind(vocab)).collect();
+     let count = |f: &dyn Fn(&Task) -> bool| own.iter().filter(|t| f(t)).count();
+     SprintView {
+-        sprint: sprint.clone(),
++        sprint: SprintDetails::of(sprint.clone()),
+         progress: SprintProgress::of(&kinds),
+         added: count(&|t| added_mid_sprint(t, sprint)),
+         carried: count(&|t| carried_through(t, id) > 0),
+diff --git a/crates/atm-lib/src/sprints/views/tests.rs b/crates/atm-lib/src/sprints/views/tests.rs
+index 4e1a4299..37d22385 100644
+--- a/crates/atm-lib/src/sprints/views/tests.rs
++++ b/crates/atm-lib/src/sprints/views/tests.rs
+@@ -4,7 +4,7 @@ use atm_common::{Instant, SprintState, Task};
+ use atm_db::MemoryStore;
+ use serde_json::{Value, json};
+ 
+-use super::{SprintViews, sprint_views};
++use super::{SprintDetails, SprintViews, sprint_views};
+ use crate::project::Project;
+ use crate::runtime::MemoryRuntime;
+ 
+@@ -16,6 +16,29 @@ fn the_tests_now_is_the_one_written() {
+     assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
+ }
+ 
++/// A sprint is served as its entry, its state said after its fields only where the entry has none
++#[test]
++fn a_sprint_is_served_as_its_entry_with_its_state_said_once() {
++    let served = |entry: &str| {
++        let sprint = serde_json::from_str(entry).unwrap();
++        serde_json::to_string(&SprintDetails::of(sprint)).unwrap()
++    };
++    for (entry, text) in [
++        (
++            r#"{"id":"A","goal":"g"}"#,
++            r#"{"id":"A","goal":"g","state":"planned"}"#,
++        ),
++        (
++            r#"{"state":"closed","id":"A"}"#,
++            r#"{"state":"closed","id":"A"}"#,
++        ),
++        // one the file has but atm can't read is served as the file has it
++        (r#"{"id":"A","state":5}"#, r#"{"id":"A","state":5}"#),
++    ] {
++        assert_eq!(served(entry), text, "{entry}");
++    }
++}
++
+ /// `at`'s local day, as `YYYY-MM-DD`
+ fn local_day(at: Instant) -> String {
+     let (year, month, day, _, _) = at.local_civil();
+@@ -111,7 +134,7 @@ fn each_sprint_in_order_with_its_figures_by_one_rule() {
+         .iter()
+         .map(|s| {
+             (
+-                s.sprint.id().as_str(),
++                s.sprint.sprint().id().as_str(),
+                 s.progress.done,
+                 s.progress.total,
+                 s.progress.percent,
+@@ -175,8 +198,8 @@ fn an_unmigrated_projects_phases_are_the_sprints_the_migration_would_make() {
+         .iter()
+         .map(|s| {
+             (
+-                s.sprint.id().as_str(),
+-                s.sprint.state(),
++                s.sprint.sprint().id().as_str(),
++                s.sprint.sprint().state(),
+                 s.progress.done,
+                 s.progress.total,
+             )
+diff --git a/crates/atm-lib/src/stats.rs b/crates/atm-lib/src/stats.rs
+index 77ad836c..8260783c 100644
+--- a/crates/atm-lib/src/stats.rs
++++ b/crates/atm-lib/src/stats.rs
+@@ -215,10 +215,10 @@ pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
+         .count();
+     let open_releases: Vec<ReleaseProgress> = crate::releases::release_views(project)?
+         .into_iter()
+-        .filter(|r| r.release.state() == atm_common::ReleaseState::Planned)
++        .filter(|r| r.release.release().state() == atm_common::ReleaseState::Planned)
+         .map(|r| ReleaseProgress {
+-            id: r.release.id().to_string(),
+-            name: r.release.name().map(String::from),
++            id: r.release.release().id().to_string(),
++            name: r.release.release().name().map(String::from),
+             done: r.done,
+             total: r.total,
+         })
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 2c0f0bf2..59505be2 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -60,7 +60,7 @@ flowchart TB
+     Skills["Skill (atm-common); SkillFolder, AgentHarness, SkillScope (agents): where skills go, who reads them"]:::done
+     Agents["FolderSkills, PlacedSkill, SkillState, HarnessPresence; WrittenSkill, SkillCopy, SkillAction, RefusedFolder (agents)"]:::done
+     AgentsRecord["SkillRecord, RecordedSkill (agents/record): what install wrote, each entry kept whole for an atm newer or older than this one"]:::done
+-    Check["check: reads the stored JSON on purpose (it checks what may be malformed); DoctorReport typed"]:::kept
++    Check["check: reads the task file's record typed, once (ProjectRecord); its checks are of what the values mean, a wrongly typed field the typed report's (CR-298); DoctorReport typed"]:::kept
+     ListEdits["a task's list edits on Task (edit_list, add_to, remove_from; py_list in atm-common): atm task edit and components' moving hold no JSON"]:::done
+     NewTask["atm task add's given fields (NewTaskFields): raw input, read as the Python atm did; typing it changes what is accepted, to decide on real cases"]:::kept
+     SprintPlanned["sprint views of an unmigrated project: the phases migration runs on the stored format, on purpose"]:::kept
+@@ -98,8 +98,8 @@ flowchart TB
+     ServerRecordNode["a dashboard server one ServerIdentity (atm-common): whoami's answer, the server's facts, and its ServerRecord (the identity plus plugin_root and started_at), read leniently with serde; atm service reads no field by key (ATM-931)"]:::done
+     StoredRecords["atm-common's JSON records of typed fields (json_record), read and written with serde through one lenient reading and a Layout that writes a file back as it was, no serde_json::Value taken or given; ReleaseId, ComponentId, SprintId, Date; sprints, releases and components changed by typed setters from an edit of FieldChanges (ATM-935, CR-294)"]:::done
+     TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records, kept typed in the coordination records and what is served; a status change's input one StatusCommand of each command's typed arguments, a new task's one NewTask read by serde (ATM-932, CR-295)"]:::done
+-    TypedSettings["the project's settings a ProjectInfo (atm-common): its meta's typed fields read and written by serde only through its Layout, ProjectUid, ProjectKey, the vocabularies' TermEntry, Workflow (WorkflowType, TrailerRule), the sprints, releases and components, its archive settings, logo and counters; the REST snapshot serves it as before, doctor and the merge driver still read the raw JSON (ATM-934)"]:::done
+-    MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries; a sprint's release that is no release ID reported again (ATM-936)"]:::done
++    TypedSettings["the project's settings a ProjectInfo (atm-common): its meta's typed fields read and written by serde only through its Layout, ProjectUid, ProjectKey, the vocabularies' TermEntry, Workflow (WorkflowType, TrailerRule), the sprints, releases and components (each written as its file has it, served through atm-lib's SprintDetails, ReleaseDetails and ComponentDetails, CR-297), its archive settings, logo and counters; the REST snapshot serves it as before, the merge driver still reads the raw JSON (ATM-934)"]:::done
++    MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries (ATM-936); the one route for a wrongly typed field (CR-298): a warning, an error for a task's required field or a setting the vocabulary can't use (MalformedSetting, SettingsPlace, from Vocabulary::of_info_lenient, which reads on without it), the task list's strays (ProjectRecord::malformed_task_entries)"]:::done
+     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
+   end
+ 
+@@ -202,17 +202,20 @@ flowchart TB
+   `Layout`: its times `Instant`s, its sprint a `SprintId`, its release a `ReleaseId`, its PR a `PullRequestRef`,
+   its notes `Note`s (their text a `NoteText`, at most `MAX_NOTE`), its questions and answers `Question`s and `Answer`s,
+   its attempts, blocks, review rounds and sprint history `HistoryEntry`s, its code reviews `CodeReviewLink`s; a task
+-  file is written back byte for byte, and `atm db doctor` still reads the raw JSON to name a wrongly typed field.
++  file is written back byte for byte (`atm db doctor` reads it typed since CR-298).
+ - **ATM-934 done (in review):** the project's settings (`meta`) are a `ProjectInfo`, typed fields read and written by
+   serde only through its `Layout`: `ProjectUid`, `ProjectKey`, the vocabularies' `TermEntry`s, `Workflow`, the sprints,
+   releases and components, the archive settings, logo and counters; `ProjectRecord::from_value`/`to_value` gone; the
+-  REST snapshot serves the same JSON. Raw JSON kept for `--meta-file`, the memory store's seam, doctor and the merge
+-  driver.
++  REST snapshot serves the same JSON. Raw JSON kept for `--meta-file`, the memory store's seam and the merge driver
++  (doctor reads it typed since CR-298).
+ - **ATM-936 done (in review):** every `json_record` gives its `malformed_fields()`: the fields its declaration names
+   (serde's `FIELDS`, read by a `FieldNameProbe`) that its file has but it couldn't read, never one atm doesn't know.
+   `atm db doctor` warns of each with its record (the settings, sprints, releases, tasks, the archive, the inbox and its
+-  replies, the coordination record's entries, this project's workspace entries), but where a raw check names it
+-  already; an inbox atm can't read is an error, and a sprint's release that is no release ID is reported again.
++  replies, the coordination record's entries, this project's workspace entries); an inbox atm can't read is an error.
++  CR-298: that report is the one place a wrongly typed field is named. Doctor reads the task file's record typed,
++  once; its other checks are of what the values mean. A task's required field (`id`, `name`, `type`, `status`) and a
++  setting the vocabulary can't use (`Vocabulary::of_info_lenient` lists it as a `MalformedSetting` and reads on,
++  where `of_info` refuses the project) are errors; the rest are warnings.
+   **Next:** ATM-925, the typed-strings audit; then ATM-918's final steps: the unit coverage of the front ends, the
+   report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index b39c80db..654ccd40 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -781,6 +781,23 @@ outside serde.
+   that is a bare text is no entry to rename (it was refused by the vocabulary's check anyway). A
+   `--max-rounds` below zero is refused before anything is read (the same message). Task numbers in IDs past `i64`
+   aren't counted for the next ID.
++- CR-297 (the review): a sprint, release and component have one serialized form, the file's: each is
++  `json_record!(T, Serialize)` like the other records, and `ProjectInfo`'s `sprints`, `releases` and `components`
++  (still read leniently, an entry that isn't one still `None` in its place, so the list is written back as the file
++  had it) serialize with the plain derive (`Entry`, `entries`, the three `serialize_entry`s and `Layout::write_saying`
++  gone). What atm serves of one is a view in atm-lib, the record flattened and its derived field after it:
++  `sprints::SprintDetails` (`state`), `releases::ReleaseDetails` (`state`), `components::ComponentDetails`
++  (`paths`), each built by `of(record)`, the record read back with `sprint()`, `release()`, `component()`. The field is
++  said only where the entry doesn't write it, which the record tells: `Sprint::stores_state`, `Release::stores_state`,
++  `Component::stores_paths` (`Layout::writes`: the file's object has the field, read, kept as stored or given since),
++  so it is never written twice. API, old → new: `SprintOverview.sprint`, `SprintView.sprint` are `SprintDetails`;
++  `ReleaseOverview.release`, `ReleaseView.release`, `ReleaseNotes.release` are `ReleaseDetails`;
++  `ListedComponent.component` is `ComponentDetails`; the CLI prints `SprintDetails::of(..)` etc. for `atm sprint
++  add/edit/start/close --json`, `atm release add/edit/archive --json` and `atm component add/edit --json`, where it
++  printed the record. `serde_json::to_value(&sprint)` is now the file's entry (no `state` said); a test of what is
++  served goes through the view. The served JSON is unchanged (the REST snapshot, `atm sprint list`, `atm release list`,
++  `atm release notes`, `atm component list` and the commands above); `malformed_fields()` is unchanged, as the
++  records' declared fields are the file's.
+ 
+ ## ATM-936: doctor names the records' malformed fields
+ 
+@@ -833,6 +850,61 @@ those this atm doesn't know, and `atm db doctor` names each.
+   Nothing else changed; files are read as before. The CLI suite's `edit.json` "check: errors and warnings" now
+   expects `warning: T-2: 'phase' holds 'zero', which atm can't read and leaves as it is` (its task's legacy phase
+   isn't a number).
++- CR-298 (the review: are the raw checks still needed?): one route. The typed report (`check/malformed.rs`) is the
++  only place a wrongly typed field is named; `TASK_FIELDS_CHECKED` and `SETTINGS_CHECKED` are gone. Doctor reads the
++  task file's record typed, once (`check_data` takes a `&ProjectRecord`; `check_project` reads it from the stored
++  document), and its other checks are of what the values mean, on the typed values: a status (error), type or
++  priority (warnings) that isn't the project's; a task's `name`, `type` or `status` missing (`needs a 'name' (a
++  string)`) and its ID missing or empty (`task #N: needs an "id" (a non-empty string)`); an ID's characters; a sprint
++  or release that isn't the project's; a sprint-history entry naming no sprint (the old message: an entry's own fields
++  aren't named one by one); a label's characters; a dependency, related task or duplicate that names no task; a
++  resolution that isn't one, one on an open task, `duplicate_of` without the duplicate resolution; the files matching
++  no component; a sprint's release that isn't the project's; the repeated IDs, the archive's, the closed sprints, the
++  merged releases and the cycles as before. Removed as type checks: `'<list>' must be a list of strings`, `'related'
++  must be a list of task IDs`, `needs a 'name' (a string)` for a value of the wrong type, `task #N: needs an "id"` for
++  an ID that isn't a text or an entry that isn't a task, a non-text sprint, release, priority, resolution or
++  `duplicate_of` checked as a value, a sprint's release that is no release ID (ATM-936's error, a warning of the typed
++  report now).
++  - Severity: a field atm can't read is a warning, as atm works on without it, but an error where it can't: a task's
++    required field (`check::task::REQUIRED`: `id`, `name`, `type`, `status`) and a setting the vocabulary can't use.
++  - The vocabulary: atm's own read is unchanged (`Vocabulary::of_info` refuses as before, with the same messages and
++    in the same order). Doctor reads it with `Vocabulary::of_info_lenient(&ProjectInfo) -> (Result<Vocabulary>,
++    Vec<MalformedSetting>)`: each field the strict read refuses because atm can't read it (of the wrong type, a list's
++    entry that isn't one, `null` where a value must be) is listed as a `MalformedSetting { place: SettingsPlace, field:
++    MalformedField }` and read as absent (an entry left out, a list or setting the default, a workflow whose type
++    can't be read none), and what the rest means is checked and refused as `of_info` does (a list empty, an ID listed
++    twice or not one atm takes, a status kind missing, `meta.sprints: only one sprint can be active`, a choice or a
++    default priority that isn't one, a workflow's base, rounds or template, a component's empty path or unknown review
++    mode). Both reads are one code path (`Reading::Strict`/`Lenient` in `vocabulary.rs`), so they can't drift.
++    `SettingsPlace` is `Settings`, `Workflow`, `Term { list, at, id }`, `Sprint`, `Release`, `Component`; the field is
++    the record's own malformed field (a list's element, or the field whole), so doctor names it once: as an error
++    (`meta: 'review' holds 5, …`, `the entry 'x' of meta.statuses: 'kind' holds 'later', …`, `entry #4 of
++    meta.statuses: 'id' holds 5, …`, `meta.workflow: 'base' holds 5, …`, `the sprint 'S1': 'state' holds 'finished',
++    …`), and the typed report's warning for the same field is left out. A status list that is empty or lacks a kind
++    stays the vocabulary's message. What the lenient read lists after a meaning refusal isn't reached (a later
++    setting's field is then a warning): the same first-refusal rule as before.
++  - The task list: what it holds that isn't a task is a warning, `the task file: 'tasks' holds 5, …`
++    (`ProjectRecord::malformed_task_entries() -> Vec<(usize, MalformedField)>`, the place from 1, which keeps the
++    `task #N` numbering).
++  - API, old → new: `check_data(&Value, ..)` → `check_data(&ProjectRecord, ..)`; `task::check_task(vocab, &Map, ..)`
++    → `(vocab, (id, &Task, &[MalformedField]), ..)`; `resolution::check_resolution(vocab, &Map, ..)` → `(vocab, id,
++    &Task, ..)`; `releases::check_merged_releases(vocab, &[Value], ..)` → `(vocab, &[Task], ..)`;
++    `malformed::check_settings(Option<&Value>, ..)` and `check_plans(vocab, ..)` → `check_settings(&ProjectInfo,
++    vocab, &[MalformedSetting], ..)` and `check_unusable_settings(&[MalformedSetting], errors)`;
++    `malformed::check_task(id, &Map, warnings)` → `(record, &Task, required, errors, warnings)`; new
++    `check_task_list(&ProjectRecord, ..)`. atm-common, new: `Vocabulary::of_info_lenient`, `MalformedSetting`,
++    `SettingsPlace`, `ProjectRecord::malformed_task_entries`; `MalformedField::new` is crate-visible. Nothing went.
++  - `Value` left in doctor: `StoredData.document` (atm-db's `raw()`), read into the record once; `reviews::check`
++    still takes it (its code-review links and stranded tasks; the reviews' doctor, out of this review's scope). The
++    shared-key warning takes the key typed, or the text a malformed `meta.key` holds; the count is the record's
++    tasks and strays. `Vocabulary::of_stored` and `kind_of` stay for the migrations and the merge driver.
++  - Behavior (for the changelog): wrongly typed fields are named in the typed report's words (`T-1: 'labels' holds
++    'a', which atm can't read and leaves as it is`); those that were errors (a task's list, sprint or release, a
++    non-text `related`, a non-object entry of the task list) are warnings now, as atm reads on without them; a
++    vocabulary field of the wrong type is an error in the typed words (`the sprint 'Themes': 'state' holds 'finished',
++    …` for `meta.sprints: 'Themes' has the state 'finished'; use one of …`), and doctor reads on to check the rest. An
++    empty resolution or `duplicate_of` is none (it was `the resolution '' is not one of …`). The CLI suite's
++    `sprints.json` "an unknown sprint state is an error" and "a due date must be YYYY-MM-DD" expect the typed words.
+ 
+ ## ATM-933: time typed
+ 
+diff --git a/tests/scripts/scenarios/sprints.json b/tests/scripts/scenarios/sprints.json
+index 2aa588b4..80b15520 100644
+--- a/tests/scripts/scenarios/sprints.json
++++ b/tests/scripts/scenarios/sprints.json
+@@ -65,7 +65,10 @@
+       }
+     },
+     "args": ["doctor"],
+-    "expect": { "exit": 1, "stdoutIncludes": ["'Themes' has the state 'finished'; use one of planned, active, closed"] }
++    "expect": {
++      "exit": 1,
++      "stdout": "error: the sprint 'Themes': 'state' holds 'finished', which atm can't read and leaves as it is\n"
++    }
+   },
+   {
+     "name": "a due date must be YYYY-MM-DD",
+@@ -78,7 +81,10 @@
+       }
+     },
+     "args": ["doctor"],
+-    "expect": { "exit": 1, "stdoutIncludes": ["'Themes' has the due date 'next week'; use YYYY-MM-DD"] }
++    "expect": {
++      "exit": 1,
++      "stdout": "error: the sprint 'Themes': 'due' holds 'next week', which atm can't read and leaves as it is\n"
++    }
+   },
+   {
+     "name": "meta.sprint_names is people or time",

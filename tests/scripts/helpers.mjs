@@ -33,7 +33,8 @@ process.env.GIT_CONFIG_KEY_0 = 'core.autocrlf';
 process.env.GIT_CONFIG_VALUE_0 = 'false';
 
 export function baseEnv() {
-  const env = { ...process.env, ATM_HOME: TEST_HOME };
+  // A config file that isn't there (ADR-013 §5), so this machine's own never changes what atm does in a test
+  const env = { ...process.env, ATM_HOME: TEST_HOME, ATM_CONFIG: path.join(TEST_HOME, 'no-config') };
   delete env.ATM_STATE_DIR;
   // Every agent harness's markers (ATM-660, atm-lib's `harness_identity`): the suite may run inside one
   for (const marker of [

@@ -6,14 +6,13 @@
 
 use std::collections::BTreeMap;
 
-use atm_common::edits::is_agent;
-use atm_common::{Error, Kind, Result};
+use atm_common::task::{NoteKind, NoteText};
+use atm_common::{Error, Kind, Result, TaskId};
 use atm_review::rules::{ReviewEvent, review_next};
-use serde_json::Value;
 
 use crate::project::Project;
 use crate::reviews::{self, Actor, Opening, Review, ReviewRef, ReviewStore, Status, Verdict};
-use crate::state::{Command, Options};
+use crate::state::{Command, StatusCommand};
 
 /// What a review event asks for, as the commands ask it (ATM-633). The review's own events, and with them what they
 /// do to its tasks.
@@ -37,20 +36,19 @@ pub enum Event<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Outcome {
     pub review: Option<Status>,
-    pub tasks: Vec<(String, Command)>,
+    pub tasks: Vec<(TaskId, Command)>,
     /// Every task the review names, by ID, as it meant each (ATM-630): what a round puts back in review.
-    pub named: Vec<String>,
+    pub named: Vec<TaskId>,
     /// The author's own tasks whose claim lapsed (ATM-632, the design's hole 1): started again before a round puts
     /// them back in review, so the round is never kept beside a task left in to do.
-    pub take_back: Vec<String>,
+    pub take_back: Vec<TaskId>,
 }
 
 /// Whether each task's `moves`, in order, are allowed by the task table, tried on a copy (ATM-670, ATM-712): the
 /// first refusal, worded by `refused` with the task's key; nothing is written.
 fn check_moves(
     project: &Project,
-    moves: &[(String, Vec<Command>)],
-    options: &Options,
+    moves: &[(TaskId, Vec<StatusCommand>)],
     refused: &dyn Fn(&str, &Error) -> Error,
 ) -> Result<()> {
     if moves.is_empty() {
@@ -58,22 +56,24 @@ fn check_moves(
     }
     let vocab = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
-    let stamp = atm_common::time::now_iso();
+    let stamp = project.now();
+    let runtime = project.runtime();
     for (id, commands) in moves {
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
         };
         let mut copy = task.clone();
-        for &command in commands {
+        for change in commands {
             crate::state::change_status(
                 &mut copy,
-                command,
-                options,
+                change,
+                None,
                 vocab,
                 &tasks,
                 project.actor(),
-                &stamp,
+                stamp,
                 &|id| crate::query::archived_task(project.store(), id),
+                &|other| crate::foreign::status(runtime, other),
             )
             .map_err(|e| refused(&project.task_key(task), &e))?;
         }
@@ -84,29 +84,28 @@ fn check_moves(
 /// Whether `task`, in to do, is `agent`'s own work its lapse sent back (§3.3): its latest note is the lapse's ("lease
 /// expired (agent)"), which [`lapse`] writes; a lapse clears `started_by` with the rest of the attempt, so that alone
 /// can't tell (ATM-712). A task `agent` started and still names is its own too.
-pub(crate) fn lapsed_for(task: &atm_common::Task, agent: &str) -> bool {
-    let last = task
-        .get("notes")
-        .and_then(Value::as_array)
-        .and_then(|notes| notes.last());
+pub(crate) fn lapsed_for(task: &atm_common::Task, agent: &Actor) -> bool {
     let lapse = format!("lease expired ({agent})");
-    last.is_some_and(|n| {
-        n.get("kind").and_then(Value::as_str) == Some("failure")
-            && n.get("text").and_then(Value::as_str) == Some(lapse.as_str())
-    }) || task.get("started_by").and_then(Value::as_str) == Some(agent)
+    task.notes()
+        .last()
+        .is_some_and(|n| n.kind() == Some(NoteKind::Failure) && n.text() == Some(lapse.as_str()))
+        || task.started_by() == Some(agent)
 }
 
 /// The moves that put a task in review from where it is: in progress, into review; the author's own task whose claim
 /// lapsed (`take_back`), started again first (from to do; one still in progress, its claim run out but not dropped
 /// yet, goes straight in).
-fn into_review(project: &Project, id: &str, take_back: bool) -> Result<Vec<Command>> {
+fn into_review(project: &Project, id: &TaskId, take_back: bool) -> Result<Vec<StatusCommand>> {
     let active = reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Active);
     Ok(if take_back && !active {
-        vec![Command::Start, Command::Review]
+        vec![StatusCommand::Start, REVIEW]
     } else {
-        vec![Command::Review]
+        vec![REVIEW]
     })
 }
+
+/// Into review, as a review's moves are tried (their note is the review's, written when they are made).
+const REVIEW: StatusCommand = StatusCommand::Review { note: None };
 
 /// What opening a review in `status` with the tasks `ids` does to them (§4.2's create, and tasks added to a review):
 /// an agent's review waiting on its reviewers has every task checked first (ATM-631's openings), and each one's move
@@ -116,8 +115,8 @@ fn into_review(project: &Project, id: &str, take_back: bool) -> Result<Vec<Comma
 /// # Errors
 /// A task the openings refuse (claimed by another agent, never started by the author, blocked, finished, in another
 /// open review), or one the task table won't put in review.
-pub fn check_open(project: &Project, status: Status, ids: &[String]) -> Result<Vec<String>> {
-    if status != Status::Waiting || !is_agent(project.actor()) {
+pub fn check_open(project: &Project, status: Status, ids: &[TaskId]) -> Result<Vec<TaskId>> {
+    if status != Status::Waiting || !project.by_agent() {
         return Ok(Vec::new());
     }
     let planned = reviews::openings(project, ids)?;
@@ -129,11 +128,11 @@ pub fn check_open(project: &Project, status: Status, ids: &[String]) -> Result<V
                 take_back.push(id.clone());
                 moves.push((id.clone(), into_review(project, id, true)?));
             }
-            Opening::Review => moves.push((id.clone(), vec![Command::Review])),
+            Opening::Review => moves.push((id.clone(), vec![REVIEW])),
             Opening::Link => {}
         }
     }
-    check_moves(project, &moves, &Options::default(), &|key, e| {
+    check_moves(project, &moves, &|key, e| {
         Error::failed(format!(
             "{key} can't go in review, so the review isn't opened: {e}"
         ))
@@ -150,13 +149,13 @@ pub fn check_open(project: &Project, status: Status, ids: &[String]) -> Result<V
 pub fn check_set_tasks(
     project: &Project,
     review: &Review,
-    added: &[String],
+    added: &[TaskId],
     by: &Actor,
-) -> Result<Vec<String>> {
+) -> Result<Vec<TaskId>> {
     review_next(review, &ReviewEvent::SetTasks, by)?;
     let store = reviews::store(project)?;
-    let named = reviews::named(project, &store, &review.header).unwrap_or_default();
-    let fresh: Vec<String> = added
+    let named = reviews::named(project, &*store, &review.header).unwrap_or_default();
+    let fresh: Vec<TaskId> = added
         .iter()
         .filter(|id| !named.contains(id))
         .cloned()
@@ -164,20 +163,37 @@ pub fn check_set_tasks(
     check_open(project, review.header.status, &fresh)
 }
 
-/// What a decision's note and reason say of the review: the round it was made on, and its open comments.
-#[must_use]
-pub fn decision_options(review: &Review) -> Options {
+/// The decision `command` (approve, request-changes or reject) a review makes for its tasks, its note or reason saying
+/// of the review the round it was made on, and its open comments.
+///
+/// # Errors
+/// A command that isn't a review's decision.
+pub fn review_decision(review: &Review, command: Command) -> Result<StatusCommand> {
     let round = review.rounds.last().map_or(1, |r| r.number);
     let open = review.open_comments().count();
-    Options {
-        note: Some(format!("in {} (round {round})", review.header.reference)),
-        reason: Some(format!(
-            "{} round {round}: {open} open comment{}",
-            review.header.reference,
-            if open == 1 { "" } else { "s" }
-        )),
-        ..Options::default()
-    }
+    let note = NoteText::try_from(format!("in {} (round {round})", review.header.reference))?;
+    let reason = format!(
+        "{} round {round}: {open} open comment{}",
+        review.header.reference,
+        if open == 1 { "" } else { "s" }
+    );
+    let reason = NoteText::try_from(reason)?;
+    StatusCommand::decision(command, Some(note), Some(reason))
+}
+
+/// The rejection closing a review gives its tasks in review: `<review> closed`, and why when it says.
+///
+/// # Errors
+/// A reason too long for a note.
+pub fn closing_rejection(review: &Review, why: Option<&str>) -> Result<StatusCommand> {
+    let reference = &review.header.reference;
+    let reason = match why {
+        Some(why) => format!("{reference} closed: {why}"),
+        None => format!("{reference} closed"),
+    };
+    Ok(StatusCommand::Reject {
+        reason: NoteText::try_from(reason)?,
+    })
 }
 
 /// What `event` by `by` does to `review` and its tasks (§5.4's `check`): the review table's answer, then every task it
@@ -213,7 +229,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             Event::Submit { .. } => ("decision", "recorded"),
         };
         let store = reviews::store(project)?;
-        reviews::named(project, &store, &review.header).map_err(|e| {
+        reviews::named(project, &*store, &review.header).map_err(|e| {
             Error::failed(format!(
                 "{reference}'s {what} can't reach its tasks, so it isn't {kept}: {e}"
             ))
@@ -239,10 +255,10 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             let Some(task) = project.store().get_task(id)? else {
                 continue;
             };
-            let own = is_agent(Some(&by.0)) && lapsed_for(task, &by.0);
+            let own = by.is_agent() && lapsed_for(task, by);
             match reviews::kind_of(project, id)? {
-                Some((kind, state)) if reviews::asked_into_review(kind, state.as_deref()) => {
-                    moves.push((id.clone(), vec![Command::Review]));
+                Some((kind, state)) if reviews::asked_into_review(kind, state) => {
+                    moves.push((id.clone(), vec![REVIEW]));
                 }
                 Some((Kind::Todo, _)) if own => {
                     take_back.push(id.clone());
@@ -251,7 +267,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
                 _ => {}
             }
         }
-        check_moves(project, &moves, &Options::default(), &|key, e| {
+        check_moves(project, &moves, &|key, e| {
             Error::failed(format!(
                 "{reference}'s round can't reach {key}, so it isn't added: {e}"
             ))
@@ -259,15 +275,12 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
     }
     let mut tasks = Vec::new();
     if let Some(command) = command {
-        let options = match event {
-            Event::Close { .. } => Options {
-                reason: Some(format!("{reference} closed")),
-                ..Options::default()
-            },
-            _ => decision_options(review),
+        let change = match event {
+            Event::Close { .. } => closing_rejection(review, None)?,
+            _ => review_decision(review, command)?,
         };
         // Every task the decision changes checked before the review records it (ATM-670): all or none
-        reviews::check_decision(project, &ids, command, &options)?;
+        reviews::check_decision(project, &ids, &change)?;
         for id in &ids {
             if reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Review) {
                 tasks.push((id.clone(), command));
@@ -282,44 +295,59 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
     })
 }
 
-/// Whether a live review's approval can reach task `id` (§3.5): into review, then approved, both tried before either
+#[cfg(test)]
+mod tests;
+
+/// A live review's approval of a task in progress (§3.5): into review, then approved, each with `note`.
+#[must_use]
+pub fn live_approval(note: &NoteText) -> [StatusCommand; 2] {
+    [
+        StatusCommand::Review {
+            note: Some(note.clone()),
+        },
+        StatusCommand::Approve {
+            note: Some(note.clone()),
+        },
+    ]
+}
+
+/// Whether a live review's approval (`moves`, [`live_approval`]) can reach task `id` (§3.5): both tried before either
 /// is written, so the task is never left in review without the approval (ATM-712). Writes nothing.
 ///
 /// # Errors
 /// The task table refuses one of the two moves.
-pub fn check_live_approval(project: &Project, id: &str, options: &Options) -> Result<()> {
-    check_moves(
-        project,
-        &[(id.to_string(), vec![Command::Review, Command::Approve])],
-        options,
-        &|key, e| Error::failed(format!("the live review's approval can't reach {key}: {e}")),
-    )
+pub fn check_live_approval(project: &Project, id: &TaskId, moves: &[StatusCommand]) -> Result<()> {
+    check_moves(project, &[(id.clone(), moves.to_vec())], &|key, e| {
+        Error::failed(format!("the live review's approval can't reach {key}: {e}"))
+    })
 }
 
-/// What a lapse does to a task in progress (§3.3): back to to do, with a failure note naming the agent whose claim
-/// ran out, its commit kept. An event, never refused; `drop_expired_claims` applies it as it drops the claim.
+/// What a lapse at `now` does to a task in progress (§3.3): back to to do, with a failure note naming the agent whose
+/// claim ran out, its commit kept. An event, never refused; `drop_expired_claims` applies it as it drops the claim.
 pub fn lapse(
-    task: &mut serde_json::Map<String, Value>,
+    task: &mut atm_common::Task,
     vocab: &atm_common::Vocabulary,
-    claim: &Value,
+    claim: &atm_common::Claim,
+    now: atm_common::Instant,
 ) {
-    let stamp = atm_common::time::now_iso();
     // Its work ended when it was last touched (ATM-721), else at the latest when its lease ran out: never now, which
     // would count the time nobody worked on it
     let last = task
-        .get("updated_at")
-        .or_else(|| claim.get("lease_expires_at"))
-        .and_then(Value::as_str)
-        .unwrap_or(&stamp)
-        .to_string();
-    atm_common::edits::end_attempt(task, &last, Some("lapsed"));
-    atm_common::edits::back_to_todo(task, vocab, None, &stamp, true);
+        .updated_at()
+        .or_else(|| claim.lease_expires_at())
+        .unwrap_or(now);
+    task.end_attempt(last, Some(atm_common::Outcome::Lapsed));
+    task.back_to_todo(vocab, None, now, true);
     let text = format!(
         "lease expired ({})",
-        atm_common::py::py_str_opt(claim.get("agent"))
+        claim
+            .agent()
+            .map_or_else(|| "None".to_string(), ToString::to_string)
     );
-    // A note built by atm, short by construction
-    let _ = atm_common::edits::add_note(task, "failure", &text, None, &stamp, false);
+    // A note built by atm, short by construction: an agent's name past a note's length goes without one
+    if let Ok(text) = NoteText::try_from(text) {
+        task.add_note(NoteKind::Failure, &text, None, now);
+    }
 }
 
 /// The actions the review page offers (§5.2): each one's [`check`] for `by`, `Ok` when it may, else the refusal whose

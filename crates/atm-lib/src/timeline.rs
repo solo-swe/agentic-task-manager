@@ -11,13 +11,17 @@
 //!
 //! Read only. The routes cache the answer by the files' versions (their `ETag`s), as they do the stats.
 
-use atm_common::inbox::state_of;
-use atm_common::time::{format_iso, parse_iso};
+use std::time::Duration;
+
+use atm_common::inbox::{InboxItem, item_key};
 use atm_common::vocabulary::Kind;
-use atm_common::{Error, Result, Task};
-use serde_json::{Value, json};
+use atm_common::{
+    Date, Error, Instant, ItemId, ProjectId, ProjectKey, Release, Result, Sprint, SprintState, Task,
+};
+use serde::Serialize;
 
 use crate::project::Project;
+use crate::workspaces::Workspace;
 
 /// How task events are summed: per UTC day, or per week from Monday.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,24 +52,24 @@ impl Bucket {
         }
     }
 
-    /// The start of the bucket `at` falls in, in seconds since 1970 (UTC).
+    /// The start of the bucket `at` falls in (UTC).
     #[must_use]
-    pub fn start_of(self, at: i64) -> i64 {
+    pub fn start_of(self, at: Instant) -> Instant {
         const DAY: i64 = 86_400;
-        let day = at.div_euclid(DAY);
-        match self {
+        let day = at.unix_seconds().div_euclid(DAY);
+        Instant::from_unix_seconds(match self {
             Self::Day => day * DAY,
             // 1970-01-01 was a Thursday: Monday is 3 days before it
             Self::Week => (day - (day + 3).rem_euclid(7)) * DAY,
-        }
+        })
     }
 }
 
-/// The window of a timeline, in seconds since 1970: from `from` to `to`, both included.
+/// The window of a timeline: from `from` to `to`, both included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
-    pub from: i64,
-    pub to: i64,
+    pub from: Instant,
+    pub to: Instant,
 }
 
 impl Window {
@@ -73,7 +77,7 @@ impl Window {
     ///
     /// # Errors
     /// `Invalid`.
-    pub fn new(from: i64, to: i64) -> Result<Self> {
+    pub fn new(from: Instant, to: Instant) -> Result<Self> {
         if from > to {
             return Err(Error::Invalid(
                 "a timeline's window starts before it ends".into(),
@@ -82,12 +86,12 @@ impl Window {
         Ok(Self { from, to })
     }
 
-    fn holds(self, at: i64) -> bool {
+    fn holds(self, at: Instant) -> bool {
         (self.from..=self.to).contains(&at)
     }
 
     /// Whether a span from `start` to `end` (none: still going) overlaps it
-    fn overlaps(self, start: i64, end: Option<i64>) -> bool {
+    fn overlaps(self, start: Instant, end: Option<Instant>) -> bool {
         start <= self.to && end.is_none_or(|e| e >= self.from)
     }
 }
@@ -99,9 +103,9 @@ pub struct ReviewDates {
     pub reference: String,
     pub title: String,
     pub status: String,
-    pub created: String,
-    pub updated: String,
-    pub rounds: Vec<String>,
+    pub created: Instant,
+    pub updated: Instant,
+    pub rounds: Vec<Instant>,
 }
 
 /// What a timeline is made from, read from a project ([`timeline`]) or given (the tests).
@@ -109,30 +113,162 @@ pub struct ReviewDates {
 pub struct Sources<'a> {
     /// The working tasks, and the archive's: `(task, archived)`.
     pub tasks: Vec<(&'a Task, bool)>,
-    /// The project's sprints and releases (`meta`'s lists).
-    pub sprints: Vec<Value>,
-    pub releases: Vec<Value>,
+    /// The project's sprints and releases, in its order.
+    pub sprints: Vec<Sprint>,
+    pub releases: Vec<Release>,
     pub reviews: Vec<ReviewDates>,
     /// The inbox's items, the archive's too.
-    pub inbox: Vec<Value>,
+    pub inbox: Vec<InboxItem>,
+    /// The project's key, which its inbox's items are named with (`ATM-IN-3`, ATM-831).
+    pub project_key: Option<ProjectKey>,
 }
 
-fn at(value: Option<&Value>) -> Option<i64> {
-    value.and_then(Value::as_str).and_then(parse_iso)
+/// A day (a sprint's due or a release's target) as its start, UTC; none for one the calendar doesn't have
+fn day(date: Option<&Date>) -> Option<Instant> {
+    Instant::parse(&format!("{}T00:00:00Z", date?))
 }
 
-/// A date (`YYYY-MM-DD`, a sprint's due or a release's target) as the start of its day
-fn day(value: Option<&Value>) -> Option<i64> {
-    let text = value.and_then(Value::as_str)?;
-    if text.len() == 10 {
-        parse_iso(&format!("{text}T00:00:00Z"))
-    } else {
-        parse_iso(text)
+/// A sprint, from its start to its end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SprintSpan {
+    pub id: String,
+    /// Its name: its ID.
+    pub name: String,
+    pub state: &'static str,
+    pub start: Instant,
+    pub end: Instant,
+    pub due: Option<String>,
+    pub release: Option<String>,
+}
+
+/// A release made, or planned (its target).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReleaseMark {
+    pub id: String,
+    /// Its name, else its ID.
+    pub name: String,
+    pub state: &'static str,
+    pub at: Instant,
+    /// Whether `at` is its target rather than when it was made.
+    pub planned: bool,
+}
+
+/// What happened to a task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskEventKind {
+    Started,
+    Done,
+}
+
+impl TaskEventKind {
+    /// Its name, as served.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Started => "started",
+            Self::Done => "done",
+        }
     }
 }
 
-fn text(value: &Value, key: &str) -> Value {
-    value.get(key).cloned().unwrap_or(Value::Null)
+/// A task started or done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskEvent {
+    pub at: Instant,
+    pub kind: TaskEventKind,
+    pub key: String,
+    pub name: String,
+}
+
+/// The tasks started and done in a bucket starting at `start`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskCount {
+    pub start: Instant,
+    pub started: u64,
+    pub done: u64,
+}
+
+/// The tasks' events: each one, or with a bucket their counts per bucket (served as a list either way).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum TaskEvents {
+    Each(Vec<TaskEvent>),
+    Counted(Vec<TaskCount>),
+}
+
+impl Default for TaskEvents {
+    fn default() -> Self {
+        Self::Each(Vec::new())
+    }
+}
+
+/// A review, open from `opened` until `decided` (none: not decided yet), with its rounds in the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReviewSpan {
+    pub reference: String,
+    pub title: String,
+    pub status: String,
+    pub opened: Instant,
+    pub decided: Option<Instant>,
+    pub rounds: Vec<Instant>,
+}
+
+/// An inbox item added, injected or discarded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InboxEvent {
+    pub at: Instant,
+    /// `added`, or the state it was decided into.
+    pub kind: &'static str,
+    pub id: ItemId,
+    /// Its name (`ATM-IN-3`, ATM-831).
+    pub key: String,
+}
+
+/// A project's timeline in a window (ATM-815): its sprints and releases, its tasks' events, its reviews and its inbox's
+/// events. The default is an empty one at the start of 1970.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Timeline {
+    pub from: Instant,
+    pub to: Instant,
+    pub bucket: Option<&'static str>,
+    pub sprints: Vec<SprintSpan>,
+    pub releases: Vec<ReleaseMark>,
+    pub tasks: TaskEvents,
+    pub reviews: Vec<ReviewSpan>,
+    pub inbox: Vec<InboxEvent>,
+}
+
+impl Default for Timeline {
+    fn default() -> Self {
+        Self {
+            from: Instant::EPOCH,
+            to: Instant::EPOCH,
+            bucket: None,
+            sprints: Vec::new(),
+            releases: Vec::new(),
+            tasks: TaskEvents::default(),
+            reviews: Vec::new(),
+            inbox: Vec::new(),
+        }
+    }
+}
+
+/// A project on all projects' timeline: its sprints and releases only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProjectPlan {
+    pub id: ProjectId,
+    pub name: String,
+    pub sprints: Vec<SprintSpan>,
+    pub releases: Vec<ReleaseMark>,
+}
+
+/// All projects' timeline in a window (ATM-816).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProjectsTimeline {
+    pub from: Instant,
+    pub to: Instant,
+    pub projects: Vec<ProjectPlan>,
 }
 
 /// The timeline of `sources` in `window`, task events summed per `bucket` when given, as of `now` (a sprint still
@@ -144,31 +280,36 @@ pub fn events_in(
     key_of: &dyn Fn(&Task) -> String,
     window: Window,
     bucket: Option<Bucket>,
-    now: i64,
-) -> Value {
-    json!({
-        "from": format_iso(window.from), "to": format_iso(window.to),
-        "bucket": bucket.map(Bucket::as_str),
-        "sprints": sprints_in(&sources.sprints, window, now),
-        "releases": releases_in(&sources.releases, window),
-        "tasks": tasks_in(&sources.tasks, kind_of, key_of, window, bucket),
-        "reviews": reviews_in(&sources.reviews, window, now),
-        "inbox": inbox_in(&sources.inbox, window),
-    })
+    now: Instant,
+) -> Timeline {
+    Timeline {
+        from: window.from,
+        to: window.to,
+        bucket: bucket.map(Bucket::as_str),
+        sprints: sprints_in(&sources.sprints, window, now),
+        releases: releases_in(&sources.releases, window),
+        tasks: tasks_in(&sources.tasks, kind_of, key_of, window, bucket),
+        reviews: reviews_in(&sources.reviews, window, now),
+        inbox: inbox_in(&sources.inbox, sources.project_key.as_ref(), window),
+    }
 }
 
-/// A day's length in seconds, less one: a due date's last second
-const DAY_END: i64 = 86_399;
+/// A day's length, less a second: from a day's start to its last second
+const DAY_END: Duration = Duration::from_secs(86_399);
 
 /// When a sprint ran, as a span: its `start` to its `end` (to `now` while it runs, to its due date's end or its start
 /// once closed without one). Without a start (a planned sprint, or one from before sprints kept theirs), from where the
 /// sprint before it ended (not before now for a planned one) to its due date's end; none without a due date either
-fn sprint_span(sprint: &Value, before: Option<i64>, now: i64) -> Option<(i64, i64)> {
-    let start = at(sprint.get("start"));
-    let end = at(sprint.get("end"));
-    let due_end = day(sprint.get("due")).map(|d| d + DAY_END);
-    let active = sprint.get("state").and_then(Value::as_str) == Some("active");
-    let planned = sprint.get("state").and_then(Value::as_str) == Some("planned");
+fn sprint_span(
+    sprint: &Sprint,
+    before: Option<Instant>,
+    now: Instant,
+) -> Option<(Instant, Instant)> {
+    let start = sprint.started_at();
+    let end = sprint.ended_at();
+    let due_end = day(sprint.due()).map(|d| d + DAY_END);
+    let active = sprint.state() == SprintState::Active;
+    let planned = sprint.state() == SprintState::Planned;
     if let Some(start) = start {
         let end = if active {
             now.max(start)
@@ -191,7 +332,7 @@ fn sprint_span(sprint: &Value, before: Option<i64>, now: i64) -> Option<(i64, i6
 }
 
 /// The sprints overlapping `window`, each from its start to its end (`sprint_span`)
-fn sprints_in(sprints: &[Value], window: Window, now: i64) -> Vec<Value> {
+fn sprints_in(sprints: &[Sprint], window: Window, now: Instant) -> Vec<SprintSpan> {
     let mut before = None;
     let mut shown = Vec::new();
     for s in sprints {
@@ -200,30 +341,35 @@ fn sprints_in(sprints: &[Value], window: Window, now: i64) -> Vec<Value> {
         };
         before = Some(end);
         if window.overlaps(start, Some(end)) {
-            shown.push(json!({
-                "id": text(s, "id"), "name": s.get("name").cloned().unwrap_or_else(|| text(s, "id")),
-                "state": text(s, "state"), "start": format_iso(start), "end": format_iso(end),
-                "due": text(s, "due"), "release": text(s, "release"),
-            }));
+            shown.push(SprintSpan {
+                id: s.id().to_string(),
+                name: s.id().to_string(),
+                state: s.state().name(),
+                start,
+                end,
+                due: s.due().map(ToString::to_string),
+                release: s.release().map(ToString::to_string),
+            });
         }
     }
     shown
 }
 
 /// The releases made in `window`, or planned in it (their target)
-fn releases_in(releases: &[Value], window: Window) -> Vec<Value> {
+fn releases_in(releases: &[Release], window: Window) -> Vec<ReleaseMark> {
     releases
         .iter()
         .filter_map(|r| {
-            let (when, planned) = match at(r.get("released_at")) {
+            let (when, planned) = match r.released_at() {
                 Some(shipped) => (shipped, false),
-                None => (day(r.get("target"))?, true),
+                None => (day(r.target())?, true),
             };
-            window.holds(when).then(|| {
-                json!({
-                    "id": text(r, "id"), "name": r.get("name").cloned().unwrap_or_else(|| text(r, "id")),
-                    "state": text(r, "state"), "at": format_iso(when), "planned": planned,
-                })
+            window.holds(when).then(|| ReleaseMark {
+                id: r.id().to_string(),
+                name: r.name().unwrap_or(r.id().as_str()).to_string(),
+                state: r.state().name(),
+                at: when,
+                planned,
             })
         })
         .collect()
@@ -237,103 +383,108 @@ fn tasks_in(
     key_of: &dyn Fn(&Task) -> String,
     window: Window,
     bucket: Option<Bucket>,
-) -> Value {
-    let mut task_events: Vec<(i64, &str, &Task)> = Vec::new();
+) -> TaskEvents {
+    let mut task_events: Vec<(Instant, TaskEventKind, &Task)> = Vec::new();
     for (task, archived) in tasks {
-        if let Some(started) = at(task.get("started_at")).filter(|t| window.holds(*t)) {
-            task_events.push((started, "started", task));
+        let written = |time: Option<Instant>| time.filter(|t| window.holds(*t));
+        if let Some(started) = written(task.started_at()) {
+            task_events.push((started, TaskEventKind::Started, task));
         }
         // Done: its status's kind, or archived and not skipped
         let kind = kind_of(task);
         let done = kind == Some(Kind::Done) || (*archived && kind != Some(Kind::Skipped));
-        if done && let Some(finished) = at(task.get("completed_at")).filter(|t| window.holds(*t)) {
-            task_events.push((finished, "done", task));
+        if done && let Some(finished) = written(task.completed_at()) {
+            task_events.push((finished, TaskEventKind::Done, task));
         }
     }
     task_events.sort_by_key(|(when, ..)| *when);
-    match bucket {
-        None => Value::Array(
+    let Some(bucket) = bucket else {
+        return TaskEvents::Each(
             task_events
                 .iter()
-                .map(|(when, kind, task)| {
-                    json!({
-                        "at": format_iso(*when), "kind": kind, "key": key_of(task),
-                        "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
-                    })
+                .map(|(at, kind, task)| TaskEvent {
+                    at: *at,
+                    kind: *kind,
+                    key: key_of(task),
+                    name: task.name().unwrap_or_default().to_string(),
                 })
                 .collect(),
-        ),
-        Some(bucket) => {
-            let mut counts: Vec<(i64, u64, u64)> = Vec::new();
-            for (when, kind, _) in &task_events {
-                let start = bucket.start_of(*when);
-                let started = u64::from(*kind == "started");
-                let done = 1 - started;
-                match counts.last_mut() {
-                    Some(last) if last.0 == start => {
-                        last.1 += started;
-                        last.2 += done;
-                    }
-                    _ => counts.push((start, started, done)),
-                }
+        );
+    };
+    let mut counts: Vec<TaskCount> = Vec::new();
+    for (when, kind, _) in &task_events {
+        let start = bucket.start_of(*when);
+        let started = u64::from(*kind == TaskEventKind::Started);
+        let done = 1 - started;
+        match counts.last_mut() {
+            Some(last) if last.start == start => {
+                last.started += started;
+                last.done += done;
             }
-            Value::Array(
-                counts
-                    .into_iter()
-                    .map(|(start, started, done)| {
-                        json!({"start": format_iso(start), "started": started, "done": done})
-                    })
-                    .collect(),
-            )
+            _ => counts.push(TaskCount {
+                start,
+                started,
+                done,
+            }),
         }
     }
+    TaskEvents::Counted(counts)
 }
 
 /// The reviews open at any time in `window` (one not decided yet runs to `now`), with their rounds in it and their
 /// decision (approved or closed)
-fn reviews_in(reviews: &[ReviewDates], window: Window, now: i64) -> Vec<Value> {
+fn reviews_in(reviews: &[ReviewDates], window: Window, now: Instant) -> Vec<ReviewSpan> {
     reviews
         .iter()
         .filter_map(|r| {
-            let opened = parse_iso(&r.created)?;
-            let decided = matches!(r.status.as_str(), "approved" | "closed")
-                .then(|| parse_iso(&r.updated))
-                .flatten();
-            window.overlaps(opened, decided.or(Some(now.max(opened)))).then(|| {
-                json!({
-                    "reference": r.reference, "title": r.title, "status": r.status,
-                    "opened": format_iso(opened), "decided": decided.map(format_iso),
-                    "rounds": r.rounds.iter().filter_map(|t| parse_iso(t)).filter(|t| window.holds(*t))
-                        .map(format_iso).collect::<Vec<_>>(),
+            let opened = r.created;
+            let decided = matches!(r.status.as_str(), "approved" | "closed").then_some(r.updated);
+            window
+                .overlaps(opened, decided.or(Some(now.max(opened))))
+                .then(|| ReviewSpan {
+                    reference: r.reference.clone(),
+                    title: r.title.clone(),
+                    status: r.status.clone(),
+                    opened,
+                    decided,
+                    rounds: r
+                        .rounds
+                        .iter()
+                        .copied()
+                        .filter(|t| window.holds(*t))
+                        .collect(),
                 })
-            })
         })
         .collect()
 }
 
 /// The inbox's items added, injected and discarded in `window`, oldest first
-fn inbox_in(items: &[Value], window: Window) -> Vec<Value> {
-    let mut inbox: Vec<(i64, Value)> = Vec::new();
-    // Each event with the item's ID and, given out with one, its name (`ATM-IN-3`, ATM-831)
-    let event = |when: i64, kind: &str, item: &Value| {
-        let mut event = json!({"at": format_iso(when), "kind": kind, "id": text(item, "id")});
-        if let Some(key) = item.get("key").filter(|k| k.is_string()) {
-            event["key"] = key.clone();
-        }
-        (when, event)
+fn inbox_in(
+    items: &[InboxItem],
+    project_key: Option<&ProjectKey>,
+    window: Window,
+) -> Vec<InboxEvent> {
+    let mut inbox: Vec<InboxEvent> = Vec::new();
+    // Each event with the item's ID and its name (`ATM-IN-3`, ATM-831)
+    let event = |at: Instant, kind: &'static str, item: &InboxItem| InboxEvent {
+        at,
+        kind,
+        id: ItemId::numbered(item.number()),
+        key: item_key(project_key, item.number()),
     };
+    let within = |time: Option<Instant>| time.filter(|t| window.holds(*t));
     for item in items {
-        if let Some(added) = at(item.get("created_at")).filter(|t| window.holds(*t)) {
+        if let Some(added) = within(item.created_at()) {
             inbox.push(event(added, "added", item));
         }
-        if let Some(decided) = at(item.get("decided_at")).filter(|t| window.holds(*t))
-            && let Some(state) = state_of(item).filter(|s| s.decided())
+        if let Some(decided) = within(item.decided_at())
+            && item.state().decided()
         {
-            inbox.push(event(decided, state.as_str(), item));
+            inbox.push(event(decided, item.state().as_str(), item));
         }
     }
-    inbox.sort_by_key(|(when, _)| *when);
-    inbox.into_iter().map(|(_, e)| e).collect()
+    inbox.sort_by_key(|e| e.at);
+    inbox
 }
 
 /// The timeline of `project` in `window` (ATM-815), task events summed per `bucket` when given, as of `now`.
@@ -344,25 +495,16 @@ pub fn timeline(
     project: &Project,
     window: Window,
     bucket: Option<Bucket>,
-    now: i64,
-) -> Result<Value> {
+    now: Instant,
+) -> Result<Timeline> {
     let store = project.store();
     let vocabulary = store.vocabulary()?;
     let working = store.list_tasks()?;
     let archive = store.list_archived()?;
-    let mut inbox: Vec<Value> = Vec::new();
+    let mut inbox: Vec<InboxItem> = Vec::new();
     let key = crate::inbox::key_of(project)?;
     for archived in [false, true] {
-        inbox.extend(
-            store
-                .inbox(archived)?
-                .get("items")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|i| crate::inbox::keyed(key.as_deref(), i)),
-        );
+        inbox.extend(store.inbox(archived)?.items().iter().cloned());
     }
     let reviews = crate::reviews::store(project)
         .and_then(|s| s.reviews())
@@ -372,9 +514,9 @@ pub fn timeline(
                     reference: r.header.reference.to_string(),
                     title: r.header.title.clone(),
                     status: r.header.status.name().to_string(),
-                    created: r.header.created.clone(),
-                    updated: r.header.updated.clone(),
-                    rounds: r.rounds.iter().map(|round| round.at.clone()).collect(),
+                    created: r.header.created,
+                    updated: r.header.updated,
+                    rounds: r.rounds.iter().map(|round| round.at).collect(),
                 })
                 .collect()
         })
@@ -385,22 +527,15 @@ pub fn timeline(
             .map(|t| (*t, false))
             .chain(archive.iter().map(|t| (*t, true)))
             .collect(),
-        sprints: vocabulary
-            .sprints
-            .iter()
-            .map(|s| Value::Object(s.clone()))
-            .collect(),
-        releases: vocabulary
-            .releases
-            .iter()
-            .map(|r| Value::Object(r.clone()))
-            .collect(),
+        sprints: vocabulary.sprints.clone(),
+        releases: vocabulary.releases.clone(),
         reviews,
         inbox,
+        project_key: key,
     };
     Ok(events_in(
         &sources,
-        &|task| vocabulary.kind_of(task.get("status")),
+        &|task| task.kind(vocabulary),
         &|task| project.task_key(task),
         window,
         bucket,
@@ -409,16 +544,15 @@ pub fn timeline(
 }
 
 /// How long a window is when its start isn't given: 30 days back from its end
-const DEFAULT_DAYS: i64 = 30;
-const DAY: i64 = 86_400;
+const DEFAULT_SPAN: Duration = Duration::from_hours(30 * 24);
 
 /// A time a query names: a date (`2026-11-30`), its day's start (`end`: its last second), or a time (ISO 8601)
-fn time_of(text: &str, end: bool) -> Result<i64> {
+fn time_of(text: &str, end: bool) -> Result<Instant> {
     let text = text.trim();
     let parsed = if text.len() == 10 {
-        parse_iso(&format!("{text}T00:00:00Z")).map(|t| if end { t + DAY - 1 } else { t })
+        Instant::parse(&format!("{text}T00:00:00Z")).map(|t| if end { t + DAY_END } else { t })
     } else {
-        parse_iso(text)
+        Instant::parse(text)
     };
     parsed.ok_or_else(|| {
         Error::Invalid(format!(
@@ -433,73 +567,83 @@ fn time_of(text: &str, end: bool) -> Result<i64> {
 ///
 /// # Errors
 /// `Invalid` for a date or time that isn't one, or a window that ends before it starts.
-pub fn window_of(from: Option<&str>, to: Option<&str>, now: i64) -> Result<Window> {
+pub fn window_of(from: Option<&str>, to: Option<&str>, now: Instant) -> Result<Window> {
     fn given(v: Option<&str>) -> Option<&str> {
         v.map(str::trim).filter(|v| !v.is_empty())
     }
     let to = given(to).map_or(Ok(now), |t| time_of(t, true))?;
-    let from = given(from).map_or(Ok(to - DEFAULT_DAYS * DAY), |f| time_of(f, false))?;
+    let from = given(from).map_or(Ok(to - DEFAULT_SPAN), |f| time_of(f, false))?;
     Window::new(from, to)
 }
 
 /// All projects' timeline (ATM-816, docs/timeline-design.md §3): each project's sprints and releases only (no tasks,
 /// reviews or inbox there), from each one's timeline, `(id, name, timeline)`, in the order given.
-#[must_use]
-pub fn across(window: Window, projects: Vec<(String, String, Value)>) -> Value {
-    json!({
-        "from": format_iso(window.from), "to": format_iso(window.to),
-        "projects": projects.into_iter().map(|(id, name, timeline)| json!({
-            "id": id, "name": name,
-            "sprints": timeline.get("sprints").cloned().unwrap_or_else(|| json!([])),
-            "releases": timeline.get("releases").cloned().unwrap_or_else(|| json!([])),
-        })).collect::<Vec<_>>(),
-    })
+fn across(window: Window, projects: Vec<(ProjectId, String, Timeline)>) -> ProjectsTimeline {
+    ProjectsTimeline {
+        from: window.from,
+        to: window.to,
+        projects: projects
+            .into_iter()
+            .map(|(id, name, timeline)| ProjectPlan {
+                id,
+                name,
+                sprints: timeline.sprints,
+                releases: timeline.releases,
+            })
+            .collect(),
+    }
 }
 
-/// `v`'s `key`, as text (none: empty)
-fn word(v: &Value, key: &str) -> String {
-    v.get(key).and_then(Value::as_str).unwrap_or("").to_owned()
+/// All projects' timeline of `workspace` in `window` (the app's command and the route alike): each project it lists
+/// with its sprints and releases, in its order; a missing project, or one that can't be opened or read, is left out.
+#[must_use]
+pub fn of_workspace(workspace: &Workspace, window: Window, now: Instant) -> ProjectsTimeline {
+    let projects = workspace
+        .listing()
+        .projects()
+        .into_iter()
+        .filter(|listed| !listed.missing)
+        .filter_map(|listed| {
+            let id = listed.id.clone()?;
+            let project = workspace.member(&id).ok()?.project().ok()?;
+            let shown = timeline(&project, window, None, now).ok()?;
+            Some((id, listed.shown_name().to_owned(), shown))
+        })
+        .collect();
+    across(window, projects)
 }
 
 /// A sprint's lines: planned (with its due date), or started, and closed when it was
-fn sprint_lines(sprint: &Value) -> Vec<(String, String)> {
-    let name = word(sprint, "name");
-    if word(sprint, "state") == "planned" {
+fn sprint_lines(sprint: &SprintSpan) -> Vec<(Instant, String)> {
+    let name = &sprint.name;
+    if sprint.state == SprintState::Planned.name() {
         return vec![(
-            word(sprint, "start"),
-            format!("sprint planned: {name} (due {})", word(sprint, "due")),
+            sprint.start,
+            format!(
+                "sprint planned: {name} (due {})",
+                sprint.due.as_deref().unwrap_or_default()
+            ),
         )];
     }
-    let mut lines = vec![(word(sprint, "start"), format!("sprint started: {name}"))];
-    if word(sprint, "state") == "closed" {
-        lines.push((word(sprint, "end"), format!("sprint closed: {name}")));
+    let mut lines = vec![(sprint.start, format!("sprint started: {name}"))];
+    if sprint.state == SprintState::Closed.name() {
+        lines.push((sprint.end, format!("sprint closed: {name}")));
     }
     lines
 }
 
 /// A review's lines: opened, each round, and its decision when it has one
-fn review_lines(review: &Value) -> Vec<(String, String)> {
-    let (reference, title) = (word(review, "reference"), word(review, "title"));
+fn review_lines(review: &ReviewSpan) -> Vec<(Instant, String)> {
+    let reference = &review.reference;
     let mut lines = vec![(
-        word(review, "opened"),
-        format!("review opened: {reference} {title}"),
+        review.opened,
+        format!("review opened: {reference} {}", review.title),
     )];
-    for round in review
-        .get("rounds")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        lines.push((
-            round.as_str().unwrap_or("").to_owned(),
-            format!("review round: {reference}"),
-        ));
+    for round in &review.rounds {
+        lines.push((*round, format!("review round: {reference}")));
     }
-    if let Some(decided) = review.get("decided").and_then(Value::as_str) {
-        lines.push((
-            decided.to_owned(),
-            format!("review {}: {reference}", word(review, "status")),
-        ));
+    if let Some(decided) = review.decided {
+        lines.push((decided, format!("review {}: {reference}", review.status)));
     }
     lines
 }
@@ -507,82 +651,55 @@ fn review_lines(review: &Value) -> Vec<(String, String)> {
 /// A timeline as a plain list, oldest first, newest last (`atm project timeline`, docs/timeline-design.md §4): each
 /// event's time and what it was, in words.
 #[must_use]
-pub fn lines(timeline: &Value) -> Vec<(String, String)> {
-    let list = |key: &str| {
-        timeline
-            .get(key)
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
-    let mut lines: Vec<(String, String)> = Vec::new();
-    for sprint in list("sprints") {
-        lines.extend(sprint_lines(&sprint));
+pub fn lines(timeline: &Timeline) -> Vec<(Instant, String)> {
+    let mut lines: Vec<(Instant, String)> = Vec::new();
+    for sprint in &timeline.sprints {
+        lines.extend(sprint_lines(sprint));
     }
-    for release in list("releases") {
-        let planned = release
-            .get("planned")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let what = if planned {
+    for release in &timeline.releases {
+        let what = if release.planned {
             "release planned"
         } else {
             "released"
         };
-        lines.push((
-            word(&release, "at"),
-            format!("{what}: {}", word(&release, "name")),
-        ));
+        lines.push((release.at, format!("{what}: {}", release.name)));
     }
-    for task in list("tasks") {
-        if task.get("start").is_some() {
-            let count = |k: &str| task.get(k).and_then(Value::as_u64).unwrap_or(0);
-            let per = timeline
-                .get("bucket")
-                .and_then(Value::as_str)
-                .unwrap_or("day");
-            lines.push((
-                word(&task, "start"),
-                format!(
-                    "tasks this {per}: {} started, {} done",
-                    count("started"),
-                    count("done")
-                ),
-            ));
-        } else {
-            lines.push((
-                word(&task, "at"),
-                format!(
-                    "task {}: {} {}",
-                    word(&task, "kind"),
-                    word(&task, "key"),
-                    word(&task, "name")
-                ),
-            ));
+    match &timeline.tasks {
+        TaskEvents::Each(events) => {
+            for event in events {
+                lines.push((
+                    event.at,
+                    format!("task {}: {} {}", event.kind.as_str(), event.key, event.name),
+                ));
+            }
+        }
+        TaskEvents::Counted(counts) => {
+            let per = timeline.bucket.unwrap_or("day");
+            for count in counts {
+                lines.push((
+                    count.start,
+                    format!(
+                        "tasks this {per}: {} started, {} done",
+                        count.started, count.done
+                    ),
+                ));
+            }
         }
     }
-    for review in list("reviews") {
-        lines.extend(review_lines(&review));
+    for review in &timeline.reviews {
+        lines.extend(review_lines(review));
     }
-    for item in list("inbox") {
+    for item in &timeline.inbox {
         // By its name (ATM-831), else its ID
-        let name = Some(word(&item, "key"))
+        let name = Some(item.key.as_str())
             .filter(|k| !k.is_empty())
-            .unwrap_or_else(|| word(&item, "id"));
-        lines.push((
-            word(&item, "at"),
-            format!("inbox {}: {name}", word(&item, "kind")),
-        ));
+            .unwrap_or(item.id.as_str());
+        lines.push((item.at, format!("inbox {}: {name}", item.kind)));
     }
     // The window's own events only: a sprint or a review that began before it is drawn across it, but its start isn't
-    // one of the window's events (the times are all `format_iso`'s, so they compare as text). Oldest first, in the
-    // order above when at the same time
-    let edge = |key: &str| timeline.get(key).and_then(Value::as_str);
-    lines.retain(|(at, _)| {
-        edge("from").is_none_or(|from| at.as_str() >= from)
-            && edge("to").is_none_or(|to| at.as_str() <= to)
-    });
-    lines.sort_by(|a, b| a.0.cmp(&b.0));
+    // one of the window's events. Oldest first, in the order above when at the same time
+    lines.retain(|(at, _)| (timeline.from..=timeline.to).contains(at));
+    lines.sort_by_key(|(at, _)| *at);
     lines
 }
 

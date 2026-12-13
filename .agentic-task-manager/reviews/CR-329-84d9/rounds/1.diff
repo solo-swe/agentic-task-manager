@@ -1,0 +1,197 @@
+diff --git a/crates/atm-lib/src/timeline/tests.rs b/crates/atm-lib/src/timeline/tests.rs
+index cd81d10e..9ad350ca 100644
+--- a/crates/atm-lib/src/timeline/tests.rs
++++ b/crates/atm-lib/src/timeline/tests.rs
+@@ -174,7 +174,8 @@ fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now()
+         sprints: sprints(json!([
+             {"id": "S1", "state": "closed", "start": "2026-10-01T09:00:00Z", "end": "2026-10-20T09:00:00Z"},
+             {"id": "S2", "state": "closed", "start": "2026-10-25T09:00:00Z", "end": "2026-11-05T09:00:00Z"},
+-            {"id": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "due": "2026-11-24"},
++            // A `name` beside its ID isn't the model's (ATM-960): kept in the file, never shown
++            {"id": "S3", "name": "Third", "state": "active", "start": "2026-11-10T09:00:00Z", "due": "2026-11-24"},
+             {"id": "S4", "state": "planned", "due": "2026-11-28", "release": "1.0"},
+             // Undated: it has no span
+             {"id": "S5", "state": "planned"},
+@@ -202,7 +203,7 @@ fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now()
+             "id": "S3", "name": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "end": NOW,
+             "due": "2026-11-24", "release": null,
+         }),
+-        "a sprint's name is its id"
++        "a sprint's name is its id, the only name a sprint has"
+     );
+     assert_eq!(timeline["sprints"][2]["release"], "1.0");
+     assert_eq!(
+diff --git a/dashboard/tests/e2e/timeline.spec.ts b/dashboard/tests/e2e/timeline.spec.ts
+index 29309df4..6ce22fa5 100644
+--- a/dashboard/tests/e2e/timeline.spec.ts
++++ b/dashboard/tests/e2e/timeline.spec.ts
+@@ -9,16 +9,11 @@ const DATA: TasksData = {
+   meta: {
+     project: 'Time',
+     sprints: [
+-      {
+-        id: 'S1',
+-        name: 'First',
+-        state: 'closed',
+-        start: '2026-11-02T09:00:00Z',
+-        end: '2026-11-09T09:00:00Z',
+-      },
+-      { id: 'S2', name: 'Second', state: 'active', start: '2026-11-10T09:00:00Z', due: '2026-11-21' },
++      // A sprint's ID is its name
++      { id: 'First', state: 'closed', start: '2026-11-02T09:00:00Z', end: '2026-11-09T09:00:00Z' },
++      { id: 'Second', state: 'active', start: '2026-11-10T09:00:00Z', due: '2026-11-21' },
+       // Planned: no start, a due date; drawn from now to it
+-      { id: 'S3', name: 'Third', state: 'planned', due: '2026-11-24' },
++      { id: 'Third', state: 'planned', due: '2026-11-24' },
+     ],
+     // Two releases an hour apart: a month wide, one name has room, not both (CR-222)
+     releases: [
+@@ -32,7 +27,7 @@ const DATA: TasksData = {
+       name: 'Set up',
+       type: 'infra',
+       status: 'done',
+-      sprint: 'S1',
++      sprint: 'First',
+       created_at: '2026-11-02T09:00:00Z',
+       started_at: '2026-11-03T10:00:00Z',
+       completed_at: '2026-11-04T10:00:00Z',
+@@ -42,7 +37,7 @@ const DATA: TasksData = {
+       name: 'Going',
+       type: 'feature',
+       status: 'in_progress',
+-      sprint: 'S2',
++      sprint: 'Second',
+       created_at: '2026-11-10T09:00:00Z',
+       started_at: '2026-11-12T10:00:00Z',
+     },
+@@ -70,10 +65,10 @@ test.describe('the Timeline (ATM-817)', () => {
+     await page.locator('#tab-timeline').click();
+     await expect(page).toHaveURL(/\/projects\/fixture\/timeline(\?|$)/);
+     const timeline = page.locator('#panel-timeline #timeline');
+-    await expect(timeline.locator('[data-sprint="S1"]')).toHaveText('First');
++    await expect(timeline.locator('[data-sprint="First"]')).toHaveText('First');
+     // The last month, with now near its right end
+     await expect(timeline.locator('[data-range="month"]')).toHaveAttribute('aria-pressed', 'true');
+-    await expect(timeline.locator('[data-sprint="S2"]')).toHaveAttribute('title', /^Sprint Second: .+ – now$/);
++    await expect(timeline.locator('[data-sprint="Second"]')).toHaveAttribute('title', /^Sprint Second: .+ – now$/);
+     await expect(timeline.locator('[data-release="1.0"]')).toHaveAttribute('title', /^Release 1\.0: made /);
+     await expect(timeline.locator('.tl-task')).toHaveCount(3);
+     await expect(timeline.locator('[data-key="T-1"][data-kind="done"]')).toHaveAttribute('title', /^T-1 Set up: done /);
+@@ -82,10 +77,10 @@ test.describe('the Timeline (ATM-817)', () => {
+     // Each sprint a box from its start to its end (CR-222); the planned one from now to its due date, dashed
+     const box = async (id: string) => (await timeline.locator(`[data-sprint="${id}"]`).boundingBox())!;
+     const now = (await timeline.locator('.tl-now').first().boundingBox())!;
+-    expect((await box('S1')).width).toBeGreaterThan(100);
+-    expect(Math.abs((await box('S2')).x + (await box('S2')).width - now.x)).toBeLessThan(4);
+-    expect(Math.abs((await box('S3')).x - now.x)).toBeLessThan(4);
+-    expect((await box('S3')).width).toBeGreaterThan(40);
++    expect((await box('First')).width).toBeGreaterThan(100);
++    expect(Math.abs((await box('Second')).x + (await box('Second')).width - now.x)).toBeLessThan(4);
++    expect(Math.abs((await box('Third')).x - now.x)).toBeLessThan(4);
++    expect((await box('Third')).width).toBeGreaterThan(40);
+     // Close releases: one name between them, not two drawn over each other
+     await expect(timeline.locator('.tl-release-name')).toHaveCount(1);
+     await expect(timeline.locator('[data-release="1.0.1"]')).toHaveAttribute('title', /^Release 1\.0\.1: made /);
+@@ -97,7 +92,7 @@ test.describe('the Timeline (ATM-817)', () => {
+     await page.goto(NOVEMBER);
+     const timeline = page.locator('#timeline');
+     await expect(timeline.locator('#timeline-range')).toHaveText('Nov 1, 2026 – Nov 30, 2026');
+-    await expect(timeline.locator('[data-sprint="S1"]')).toBeVisible();
++    await expect(timeline.locator('[data-sprint="First"]')).toBeVisible();
+     await timeline.locator('[data-range="year"]').click();
+     await expect(page).toHaveURL(/\/timeline\?range=year$/);
+     // A year: the tasks summed per week
+@@ -112,7 +107,7 @@ test.describe('the Timeline (ATM-817)', () => {
+     await openDashboard(page, tasksServer, DATA, { tab: 'progress' });
+     await page.goto(NOVEMBER);
+     const lanes = page.locator('#timeline .tl-lanes');
+-    await expect(page.locator('#timeline [data-sprint="S1"]')).toBeVisible();
++    await expect(page.locator('#timeline [data-sprint="First"]')).toBeVisible();
+     await lanes.focus();
+     await page.keyboard.press('ArrowLeft');
+     // A fifth of the 30 days back
+@@ -160,7 +155,7 @@ test.describe('the Timeline (ATM-817)', () => {
+   }) => {
+     await openDashboard(page, tasksServer, DATA, { tab: 'progress' });
+     await page.goto(NOVEMBER);
+-    await expect(page.locator('#timeline [data-sprint="S1"]')).toBeVisible();
++    await expect(page.locator('#timeline [data-sprint="First"]')).toBeVisible();
+     const track = (await page.locator('#timeline .tl-track[data-lane="tasks"]').boundingBox())!;
+     const lanes = (await page.locator('#timeline .tl-lanes').boundingBox())!;
+     // November 11, noon (10.5 of its 30 days across)
+@@ -187,7 +182,7 @@ test.describe('the Overview’s timeline strip (ATM-819)', () => {
+     await openDashboard(page, tasksServer, DATA, { tab: 'project' });
+     const strip = page.locator('#project #tl-recent');
+     await expect(strip).toHaveAttribute('aria-busy', 'false');
+-    // S1 ended on the 9th, S2 runs to now; the release on the 9th; T-2 started on the 12th
++    // First ended on the 9th, Second runs to now; the release on the 9th; T-2 started on the 12th
+     await expect(strip.locator('[data-sprint]')).toHaveCount(2);
+     await expect(strip.locator('[data-release="1.0"]')).toHaveCount(1);
+     await expect(strip.locator('.tl-recent-count')).not.toHaveCount(0);
+@@ -200,7 +195,7 @@ test.describe('the Overview’s timeline strip (ATM-819)', () => {
+     await expect(page).toHaveURL(/\/projects\/fixture\/timeline\?from=2026-11-06T12:00Z&to=2026-11-20T12:00Z$/);
+     const timeline = page.locator('#panel-timeline #timeline');
+     await expect(timeline.locator('#timeline-range')).toHaveText('Nov 6, 2026 – Nov 20, 2026');
+-    await expect(timeline.locator('[data-sprint="S2"]')).toBeVisible();
++    await expect(timeline.locator('[data-sprint="Second"]')).toBeVisible();
+     // Back returns to the Overview
+     await page.goBack();
+     await expect(page.locator('#project #overview-timeline')).toBeVisible();
+@@ -213,10 +208,10 @@ const LIFEBOOK: TasksData = {
+   meta: {
+     project: 'Lifebook',
+     key: 'LFB',
+-    sprints: [{ id: 'L1', name: 'Pages', state: 'active', start: '2026-11-14T09:00:00Z', due: '2026-11-28' }],
++    sprints: [{ id: 'Pages', state: 'active', start: '2026-11-14T09:00:00Z', due: '2026-11-28' }],
+   },
+   tasks: [
+-    { id: 'LFB-1', name: 'Draw', type: 'feature', status: 'todo', sprint: 'L1', created_at: '2026-11-15T09:00:00Z' },
++    { id: 'LFB-1', name: 'Draw', type: 'feature', status: 'todo', sprint: 'Pages', created_at: '2026-11-15T09:00:00Z' },
+   ],
+ };
+ const ALL_NOVEMBER = '/timeline?from=2026-11-01&to=2026-11-30';
+@@ -234,10 +229,10 @@ test.describe('All projects’ Timeline (ATM-818)', () => {
+     await page.goto('/projects');
+     const strip = page.locator('#all-recent-chart');
+     await expect(strip).toHaveAttribute('aria-busy', 'false');
+-    // Each project's sprint on its own row: the fixture's S2 runs to now, Lifebook's L1 too
++    // Each project's sprint on its own row: the fixture's Second runs to now, Lifebook's Pages too
+     const sprints = strip.locator('[data-sprint]');
+     await expect(sprints).not.toHaveCount(0);
+-    await expect(strip.locator('[data-sprint="L1"]')).toHaveAttribute('title', /^LFB · Sprint Pages: /);
++    await expect(strip.locator('[data-sprint="Pages"]')).toHaveAttribute('title', /^LFB · Sprint Pages: /);
+     // Each row named; the rows, the days and the axis inside the card, after the names (Hakan, CR-230)
+     await expect(strip.locator('[data-row-label]')).toHaveText(['Time', 'LFB']);
+     const fits = await page.locator('#all-recent').evaluate((card) => {
+@@ -265,8 +260,11 @@ test.describe('All projects’ Timeline (ATM-818)', () => {
+     const lanes = timeline.locator('.tl-track[data-lane="project"]');
+     await expect(lanes).toHaveCount(2);
+     await expect(timeline.locator('.tl-project-name')).toHaveText(['Time', 'LFB']);
+-    await expect(lanes.nth(0).locator('[data-sprint="S1"]')).toHaveText('First');
+-    await expect(lanes.nth(1).locator('[data-sprint="L1"]')).toHaveAttribute('title', /^LFB · Sprint Pages: .+ – now$/);
++    await expect(lanes.nth(0).locator('[data-sprint="First"]')).toHaveText('First');
++    await expect(lanes.nth(1).locator('[data-sprint="Pages"]')).toHaveAttribute(
++      'title',
++      /^LFB · Sprint Pages: .+ – now$/,
++    );
+     await expect(lanes.nth(0).locator('[data-release="1.0"]')).toBeVisible();
+     // No tasks, reviews or inbox here
+     await expect(timeline.locator('.tl-task, .tl-review, .tl-inbox')).toHaveCount(0);
+@@ -283,7 +281,7 @@ test.describe('All projects’ Timeline (ATM-818)', () => {
+     await page.goto(ALL_NOVEMBER);
+     await page.locator('#timeline .tl-project-name[data-project="lfb"]').click();
+     await expect(page).toHaveURL(/\/projects\/lfb\/timeline\?from=2026-11-01&to=2026-11-30$/);
+-    await expect(page.locator('#panel-timeline #timeline [data-sprint="L1"]')).toHaveText('Pages');
++    await expect(page.locator('#panel-timeline #timeline [data-sprint="Pages"]')).toHaveText('Pages');
+     await expect(page.locator('#panel-timeline #timeline-range')).toHaveText('Nov 1, 2026 – Nov 30, 2026');
+   });
+ 
+@@ -300,7 +298,7 @@ test.describe('All projects’ Timeline (ATM-818)', () => {
+     await page.keyboard.press('Escape');
+     await expect(page).toHaveURL(/[?&]hide=lfb/);
+     await expect(timeline.locator('.tl-track[data-lane="project"]')).toHaveCount(1);
+-    await expect(timeline.locator('[data-sprint="L1"]')).toHaveCount(0);
++    await expect(timeline.locator('[data-sprint="Pages"]')).toHaveCount(0);
+     await expect(timeline.locator('#timeline-burndown')).toHaveAttribute(
+       'aria-label',
+       'Open tasks in the projects shown: 1 now',

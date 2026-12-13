@@ -1,5 +1,15 @@
 import type { Page } from '@playwright/test';
-import { expect, follow, loadFixture, openDashboard, sparkline, test } from './helpers';
+import {
+  EVERYTHING,
+  expect,
+  follow,
+  leaveSettings,
+  loadFixture,
+  openCustomization,
+  openDashboard,
+  sparkline,
+  test,
+} from './helpers';
 
 // The top bar: compact Progress and Activity pills between the title and the controls; a click opens the details.
 // Numbers from fixtures/agents.md: 6 of 8 tasks done, completions between 08:00 and 11:00 UTC.
@@ -470,6 +480,51 @@ test.describe('Activity widget', () => {
     await page.locator('#reload-btn').click();
     await expect(activityPill(page)).toHaveCount(0);
     await expect(progressPill(page)).toHaveAccessibleName('Progress 0%, 0 of 8 tasks done');
+  });
+});
+
+// As the user's customization has them (ATM-906, §5.3): hidden, basic (plain information with its tooltip, a new
+// user's) or advanced (the buttons above)
+test.describe('the pills as customized', () => {
+  test('basic: the ring and the sparkline, each named, its tooltip saying what it is; a click opens nothing', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.customize({ ...EVERYTHING, pills: 'basic' });
+    await page.reload();
+    for (const [pill, panel, title] of [
+      [progressPill(page), '#progress-panel', 'Progress: 6 of 8 tasks done'],
+      [activityPill(page), '#activity-panel', 'Tasks completed per hour, all time: 6'],
+    ] as const) {
+      await expect(pill).toHaveAttribute('role', 'img');
+      await expect(pill).toHaveAttribute('title', new RegExp(`^${title}`));
+      await expect(pill).not.toHaveAttribute('title', /click/);
+      await expect(pill.locator('svg')).toBeVisible();
+      await pill.click();
+      await expect(page.locator(panel)).toHaveCount(0);
+    }
+    await expect(progressPill(page)).toHaveAccessibleName('Progress 75%, 6 of 8 tasks done');
+    await expect(page.locator('header.topbar .widget button')).toHaveCount(0);
+  });
+
+  test('hidden: neither is drawn; Advanced in Settings ▸ Header and tabs brings the buttons back', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.customize({ ...EVERYTHING, pills: 'hidden' });
+    await page.reload();
+    await expect(page.locator('header.topbar')).toBeVisible();
+    await expect(progressPill(page)).toHaveCount(0);
+    await expect(activityPill(page)).toHaveCount(0);
+    await openCustomization(page);
+    // The card is the radio's label
+    await page.locator('label:has(> #customize-pills-advanced)').click();
+    await expect(page.locator('#customize-pills-advanced')).toBeChecked();
+    await leaveSettings(page);
+    await expect(progressPill(page)).toHaveRole('button');
+    await progressPill(page).click();
+    await expect(page.locator('#progress-panel')).toBeVisible();
+    expect(tasksServer.customizationChanges.at(-1)!.body).toMatchObject({ pills: 'advanced' });
   });
 });
 

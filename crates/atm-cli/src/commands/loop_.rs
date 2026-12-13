@@ -1,21 +1,16 @@
-//! `atm loop`: the work loop, the next task to work on (the Python atm's `cli/commands/loop.py`).
+//! `atm loop`: the work loop, the next task to work on.
 
-use std::path::Path;
-
-use atm_common::py::{py_str, py_str_opt, truthy};
-use atm_common::{Error, Result};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
+use atm_common::{Error, Result, SprintId, TaskId, TypeId};
 use atm_lib::changes::next_task_for;
 use atm_lib::loop_rules::Selection;
 use clap::{Args, Subcommand};
-use serde_json::json;
+use serde::Serialize;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// `atm loop next`'s options.
 #[derive(Debug, Args)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags, as the Python atm has them
+#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
 pub struct NextArgs {
     /// This sprint's tasks (repeatable; default: the active one)
     #[arg(long)]
@@ -53,17 +48,17 @@ pub enum LoopCommand {
     Next(NextArgs),
 }
 
-/// Run a loop command in `cwd`; its exit code (3 when no task is available).
+/// Run a loop command in `folder`; its exit code (3 when no task is available).
 ///
 /// # Errors
 /// Two selections at once, and what atm-lib refuses.
-pub fn run(command: LoopCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub fn run(command: LoopCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     match command {
-        LoopCommand::Next(args) => next(args, ctx, cwd),
+        LoopCommand::Next(args) => next(args, ctx, folder),
     }
 }
 
-fn next(args: NextArgs, ctx: Context, cwd: &Path) -> Result<u8> {
+fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     let given: Vec<&str> = [
         ("--sprint", !args.sprint.is_empty()),
         (
@@ -84,77 +79,82 @@ fn next(args: NextArgs, ctx: Context, cwd: &Path) -> Result<u8> {
         )));
     }
     if ctx.dry_run {
-        println!(
+        say!(
+            folder,
             "[dry-run] would {} the next task",
             if args.claim { "claim" } else { "show" }
         );
         return Ok(0);
     }
+    let references: Vec<String> = args
+        .tasks
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|i| !i.is_empty())
+        .map(String::from)
+        .collect();
     let mut sel = Selection {
         sprints: args.sprint,
-        tasks: args
-            .tasks
-            .as_deref()
-            .unwrap_or_default()
-            .split(',')
-            .map(str::trim)
-            .filter(|i| !i.is_empty())
-            .map(String::from)
-            .collect(),
+        tasks: Vec::new(),
         all: args.all,
         backlog: args.backlog,
-        task_type: args.type_,
+        task_type: args.type_.as_deref().map(TypeId::parse).transpose()?,
     };
-    let actor = agent_identity(args.agent.as_deref(), cwd);
-    let mut project = Project::open(cwd)?.with_actor(Some(actor));
+    let project = folder.project_as(args.agent.as_deref())?;
     // Keys, earlier prefixes, aliases or UUIDs (ADR-007 §5)
-    sel.tasks = project.resolve_tasks(&sel.tasks)?;
+    sel.tasks = project.resolve_tasks(&references)?;
     let result = next_task_for(
-        &mut project,
+        project,
         &sel,
         args.with_user,
         args.claim,
         args.status.as_deref(),
     )?;
-    for claim in &result.expired {
-        eprintln!(
-            "atm: lease of {} by {} expired; it is available again",
-            py_str_opt(claim.get("task")),
-            py_str_opt(claim.get("agent"))
-        );
-    }
+    super::task::state::report_expired(project, &result.expired);
     if ctx.json {
         // Whether the agent's reviews are watched (ATM-642): the loop starts its watch first when not
         let watch = project
             .actor()
-            .and_then(|me| atm_lib::review_listen::watch_state(&project, me).ok());
-        print_json(
-            &json!({"task": result.task, "claim": result.claim, "reason": result.reason, "watch": watch}),
-        );
+            .and_then(|me| atm_lib::review_listen::watch_state(project, me).ok());
+        print_json(&LoopPick {
+            task: &result.task,
+            claim: &result.claim,
+            reason: &result.reason,
+            watch: &watch,
+        });
     } else if let Some(task) = &result.task {
         let verb = if result.claim.is_some() {
             "Claimed"
         } else {
             "Next"
         };
-        let where_ = task
-            .get("sprint")
-            .filter(|s| truthy(s))
-            .map_or_else(|| "backlog".to_string(), py_str);
-        super::say(
-            cwd,
-            &format!(
-                "{verb}: {} {} ({where_}, {})",
-                py_str_opt(task.get("id")),
-                task.get("name").map_or_else(String::new, py_str),
-                py_str_opt(task.get("type"))
-            ),
-        );
+        let where_ = task.sprint().map_or("backlog", SprintId::as_str);
+        folder.say(&format!(
+            "{verb}: {} {} ({where_}, {})",
+            task.id().map_or("None", TaskId::as_str),
+            task.name().unwrap_or_default(),
+            task.task_type().map_or("None", TypeId::as_str)
+        ));
     } else {
-        println!(
+        say!(
+            folder,
             "No task available: {}.",
             result.reason.as_deref().unwrap_or("None")
         );
     }
     Ok(if result.task.is_some() { 0 } else { 3 })
 }
+
+/// `atm loop next --json`: the task picked (none: why), its claim, and the reviews' watch.
+#[derive(Serialize)]
+struct LoopPick<'a, T, C, R, W> {
+    task: &'a T,
+    claim: &'a C,
+    reason: &'a R,
+    watch: &'a W,
+}
+
+#[cfg(test)]
+mod tests;

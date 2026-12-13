@@ -11,6 +11,8 @@ pub mod check;
 pub mod claims;
 pub mod code;
 pub mod components;
+pub mod config;
+pub mod customization;
 pub mod delete;
 /// A project's files for the document viewer: the atm-docs component (docs/code-review-design.md §3.1).
 pub use atm_docs as documents;
@@ -31,8 +33,11 @@ pub mod review_listen;
 pub mod review_pages;
 pub mod review_requests;
 pub mod reviews;
+pub mod runtime;
+pub mod schemes;
 pub mod settings;
 pub mod shown;
+pub mod snapshot;
 pub mod sprints;
 pub mod state;
 pub mod stats;
@@ -48,5 +53,29 @@ pub mod worktrees;
 
 /// Being told of changes (a workspace's, a project's): the store's subscriptions, how it hears of them its own.
 pub use atm_db::subscription::{OnChange, Subscription};
-pub use project::Project;
+pub use config::AtmConfig;
+pub use project::{Project, ProjectRuntime};
+pub use runtime::AtmRuntime;
 pub use workspaces::{Workspace, Workspaces};
+
+/// A project's task data in memory: a front end's unit tests list it in a [`runtime::MemoryRuntime`]
+/// (`MemoryRuntime::of(tasks)`) and run their commands on the project it opens (`open("p1")`).
+#[cfg(feature = "memory")]
+pub use atm_db::MemoryStore;
+
+/// Workspaces in memory: a front end's unit tests build an [`AtmRuntime`] of them, listing memory projects.
+#[cfg(feature = "memory")]
+pub use atm_db::MemoryWorkspaceStore;
+
+/// A project's reviews in memory: given to a front end's test project with
+/// [`runtime::MemoryRuntime::with_reviews`].
+#[cfg(feature = "memory")]
+pub use atm_review::memory::MemoryStore as ReviewMemoryStore;
+
+/// A project's version control, mocked: given to a front end's test project with
+/// [`runtime::MemoryRuntime::with_vcs`], for what reads a repository (documents, review rounds): a
+/// [`FakeRepository`]'s files and commits, or a mock's answers.
+#[cfg(feature = "memory")]
+pub use atm_vcs::fake::{FakeRepository, WorkingCopyFile};
+#[cfg(feature = "memory")]
+pub use atm_vcs::{MockVersionControl, Vcs};

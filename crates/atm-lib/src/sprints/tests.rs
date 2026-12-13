@@ -1,13 +1,47 @@
+use atm_common::ReleaseId;
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m,
-        other => panic!("not a task: {other}"),
-    }
+    serde_json::from_value(v).expect("a task")
+}
+
+/// A sprint's fields, none changed.
+fn kept() -> SprintEdit {
+    SprintEdit::default()
+}
+
+fn date(text: &str) -> Date {
+    Date::parse(text).unwrap()
+}
+
+/// A sprint's name, as the CLI's edge parses it.
+fn named(name: &str) -> SprintId {
+    SprintId::parse(name).unwrap()
+}
+
+/// Every word an option can take.
+const EVERY_WORD: &[SprintDestination] = &[
+    SprintDestination::Backlog,
+    SprintDestination::New,
+    SprintDestination::Active,
+    SprintDestination::Next,
+];
+
+/// Where an option sends tasks, as the CLI's edge parses it, every word taken.
+fn to(text: &str) -> SprintDestination {
+    SprintDestination::parse(text, EVERY_WORD).unwrap()
+}
+
+fn tid(id: &str) -> TaskId {
+    TaskId::parse(id).unwrap()
+}
+
+fn tids(ids: &[&str]) -> Vec<TaskId> {
+    ids.iter().map(|id| tid(id)).collect()
 }
 
 fn list(tasks: Value) -> Vec<Task> {
@@ -22,14 +56,19 @@ fn project(tasks: Value, meta: Value) -> Project {
 }
 
 fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
-    Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), &task(meta)).unwrap(),
-    ))
-    .with_actor(Some("alice".into()))
+    let store = MemoryStore::new(
+        list(tasks),
+        list(archive),
+        &serde_json::from_value(meta).expect("settings"),
+    )
+    .unwrap();
+    MemoryRuntime::of(store)
+        .open("p1")
+        .with_actor(Some("alice".into()))
 }
 
 fn document(p: &Project) -> Value {
-    p.store().document().unwrap().clone()
+    serde_json::to_value(p.store().record().unwrap()).unwrap()
 }
 
 fn sprint_ids(p: &Project) -> Vec<String> {
@@ -55,8 +94,8 @@ fn refused<T: std::fmt::Debug>(
 #[test]
 fn a_new_sprint_without_a_name_gets_one_no_sprint_has() {
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}]}));
-    let added = add_sprint(&mut p, Some("  "), None, None, None, None).unwrap();
-    let name = added["id"].as_str().unwrap();
+    let added = add_sprint(&mut p, None, &kept(), None).unwrap();
+    let name = added.id().as_str();
     assert!(!name.is_empty() && name != "A", "{name}");
 }
 
@@ -64,46 +103,62 @@ fn a_new_sprint_without_a_name_gets_one_no_sprint_has() {
 fn a_new_sprints_name_is_unique_and_at_most_the_limit() {
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}]}));
     assert_eq!(
-        refused(&mut p, |p| add_sprint(p, Some("a"), None, None, None, None)),
+        refused(&mut p, |p| add_sprint(p, Some(&named("a")), &kept(), None)),
         "there is already a sprint 'A'"
     );
-    let long = "x".repeat(MAX_SPRINT_NAME + 1);
     assert_eq!(
         refused(&mut p, |p| add_sprint(
             p,
-            Some(&long),
-            None,
-            None,
-            None,
+            Some(&named("next")),
+            &kept(),
             None
         )),
-        "a sprint name is at most 48 characters"
+        "'next' is a word atm takes for itself (backlog, new, active, next): name the sprint otherwise"
     );
     add_sprint(
         &mut p,
-        Some(&"x".repeat(MAX_SPRINT_NAME)),
-        None,
-        None,
-        None,
+        Some(&named(&"x".repeat(MAX_SPRINT_NAME))),
+        &kept(),
         None,
     )
     .unwrap();
 }
 
+/// The name a person gives a sprint, as the CLI's edge reads it
+#[test]
+fn a_sprint_name_given_is_trimmed_and_checked() {
+    assert_eq!(sprint_name(" One ").unwrap(), "One");
+    for (text, message) in [
+        ("  ", "a sprint needs a name".to_string()),
+        (
+            &"x".repeat(MAX_SPRINT_NAME + 1)[..],
+            "a sprint name is at most 48 characters".to_string(),
+        ),
+        (
+            "s1;x",
+            "'s1;x' is not a sprint name: ';' not allowed (letters, digits, spaces and ._-&,:()/+#)".to_string(),
+        ),
+        (
+            "BACKLOG",
+            "'BACKLOG' is a word atm takes for itself (backlog, new, active, next): name the sprint otherwise".to_string(),
+        ),
+    ] {
+        assert_eq!(sprint_name(text).unwrap_err().to_string(), message);
+    }
+}
+
 #[test]
 fn a_new_sprint_goes_after_the_one_named_else_last() {
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}, {"id": "B"}]}));
-    add_sprint(&mut p, Some("C"), None, None, None, None).unwrap();
-    add_sprint(&mut p, Some("A2"), None, None, None, Some("a")).unwrap();
+    add_sprint(&mut p, Some(&named("C")), &kept(), None).unwrap();
+    add_sprint(&mut p, Some(&named("A2")), &kept(), Some(&named("a"))).unwrap();
     assert_eq!(sprint_ids(&p), ["A", "A2", "B", "C"]);
     assert_eq!(
         refused(&mut p, |p| add_sprint(
             p,
-            Some("D"),
-            None,
-            None,
-            None,
-            Some("Z")
+            Some(&named("D")),
+            &kept(),
+            Some(&named("Z"))
         )),
         "no sprint 'Z' to add it after"
     );
@@ -112,19 +167,29 @@ fn a_new_sprint_goes_after_the_one_named_else_last() {
 #[test]
 fn a_sprints_release_must_be_one_the_project_has() {
     let mut p = project(json!([]), json!({"releases": [{"id": "1.0"}]}));
+    let delivering = |id: &str| SprintEdit {
+        release: FieldChange::Set(ReleaseId::parse(id).unwrap()),
+        ..kept()
+    };
     assert_eq!(
         refused(&mut p, |p| add_sprint(
             p,
-            Some("A"),
-            None,
-            Some("2.0"),
-            None,
+            Some(&named("A")),
+            &delivering("2.0"),
             None
         )),
         "no release '2.0'; the releases: 1.0"
     );
-    let added = add_sprint(&mut p, Some("A"), None, Some("1.0"), None, None).unwrap();
-    assert_eq!(added["release"], json!("1.0"));
+    assert_eq!(
+        refused(&mut p, |p| edit_sprint(p, &named("A"), &delivering("2.0"))),
+        "no sprint 'A'; the sprints: none yet: atm sprint add"
+    );
+    let added = add_sprint(&mut p, Some(&named("A")), &delivering("1.0"), None).unwrap();
+    assert_eq!(added.release().map(ReleaseId::as_str), Some("1.0"));
+    assert_eq!(
+        refused(&mut p, |p| edit_sprint(p, &named("A"), &delivering("2.0"))),
+        "no release '2.0'; the releases: 1.0"
+    );
 }
 
 #[test]
@@ -133,21 +198,33 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
         json!([]),
         json!({"sprints": [{"id": "A", "goal": "g", "due": "2026-01-01"}]}),
     );
-    let (sprint, changed) = edit_sprint(&mut p, "a", Some("new"), None, Some("")).unwrap();
+    let edit = SprintEdit {
+        goal: FieldChange::Set("new".into()),
+        due: FieldChange::Remove,
+        ..kept()
+    };
+    let (sprint, changed) = edit_sprint(&mut p, &named("a"), &edit).unwrap();
     assert_eq!(changed, ["goal", "due"]);
-    assert_eq!(sprint, json!({"id": "A", "goal": "new"}));
-    assert_eq!(document(&p)["meta"]["sprints"][0], sprint);
-    let (_, changed) = edit_sprint(&mut p, "A", Some("new"), None, Some("")).unwrap();
-    assert!(changed.is_empty(), "the same values change nothing");
     assert_eq!(
-        refused(&mut p, |p| edit_sprint(
-            p,
-            "A",
-            None,
-            None,
-            Some("2026-1-1")
-        )),
-        "--due '2026-1-1': use a date, YYYY-MM-DD"
+        json!(SprintDetails::of(sprint)),
+        json!({"id": "A", "goal": "new", "state": "planned"}),
+        "served with its state said"
+    );
+    assert_eq!(
+        document(&p)["meta"]["sprints"][0],
+        json!({"id": "A", "goal": "new"}),
+        "stored as the file had it, but for what changed"
+    );
+    let (_, changed) = edit_sprint(&mut p, &named("A"), &edit).unwrap();
+    assert!(changed.is_empty(), "the same values change nothing");
+    let due = SprintEdit {
+        due: FieldChange::Set(date("2026-02-01")),
+        ..kept()
+    };
+    let (sprint, changed) = edit_sprint(&mut p, &named("A"), &due).unwrap();
+    assert_eq!(
+        (changed, sprint.due().map(Date::as_str)),
+        (vec!["due".to_string()], Some("2026-02-01"))
     );
 }
 
@@ -155,18 +232,29 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
 fn an_unknown_sprint_is_refused_with_the_sprints_named() {
     let mut empty = project(json!([]), json!({}));
     assert_eq!(
-        refused(&mut empty, |p| edit_sprint(p, "X", None, None, None)),
+        refused(&mut empty, |p| edit_sprint(p, &named("X"), &kept())),
         "no sprint 'X'; the sprints: none yet: atm sprint add"
     );
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}, {"id": "B"}]}));
+    let x = named("X");
     for message in [
-        refused(&mut p, |p| start_sprint(p, "X")),
-        refused(&mut p, |p| close_sprint(p, "X", None, None, false)),
-        refused(&mut p, |p| delete_sprint(p, "X", None, false)),
-        refused(&mut p, |p| rename_sprint(p, "X", "Y")),
+        refused(&mut p, |p| start_sprint(p, &x)),
+        refused(&mut p, |p| close_sprint(p, &x, None, None, false)),
+        refused(&mut p, |p| delete_sprint(p, &x, None, false)),
+        refused(&mut p, |p| rename_sprint(p, &x, &named("Y"))),
     ] {
         assert_eq!(message, "no sprint 'X'; the sprints: A, B");
     }
+    // A destination: one of the words, else a sprint the project has
+    assert_eq!(
+        sprint_destination(&p, "next", EVERY_WORD).unwrap(),
+        SprintDestination::Next
+    );
+    assert_eq!(
+        sprint_destination(&p, "B", EVERY_WORD).unwrap(),
+        SprintDestination::Sprint(named("B"))
+    );
+    assert!(sprint_destination(&p, "a;b", EVERY_WORD).is_err());
 }
 
 #[test]
@@ -183,12 +271,12 @@ fn renaming_a_sprint_renames_it_everywhere_it_is_named() {
             {"id": "Old"}, {"id": "B"}
         ]}),
     );
-    let renamed = rename_sprint(&mut p, "old", " Renamed ").unwrap();
+    let renamed = rename_sprint(&mut p, &named("old"), &named("Renamed")).unwrap();
     assert_eq!(
         renamed,
-        Renamed {
-            from: "Old".into(),
-            to: "Renamed".into(),
+        SprintRename {
+            from: named("Old"),
+            to: named("Renamed"),
             tasks: 2,
             archived: 1,
             reports: 1
@@ -207,8 +295,10 @@ fn renaming_a_sprint_renames_it_everywhere_it_is_named() {
     );
     assert_eq!(doc["meta"]["sprints"][0]["report"]["to"], json!("Renamed"));
     assert_eq!(
-        p.store().list_archived().unwrap()[0]["sprint"],
-        json!("Renamed")
+        p.store().list_archived().unwrap()[0]
+            .sprint()
+            .map(SprintId::as_str),
+        Some("Renamed")
     );
 }
 
@@ -218,44 +308,33 @@ fn a_rename_needs_a_new_free_name_that_fits() {
         json!([{"id": "T-1", "status": "todo", "sprint_history": [{"sprint": "Gone"}]}]),
         json!({"sprints": [{"id": "A"}, {"id": "B"}]}),
     );
+    // A name no sprint may have is the edge's to refuse (a_sprint_name_given_is_trimmed_and_checked); a word atm takes
+    // is refused here too
     for (new, message) in [
-        ("  ", "a sprint needs a name".to_string()),
-        (
-            &"x".repeat(MAX_SPRINT_NAME + 1)[..],
-            "a sprint name is at most 48 characters".to_string(),
-        ),
-        ("A", "the sprint is already called 'A'".to_string()),
+        ("A", "the sprint is already called 'A'"),
         (
             "b",
-            "there is already a sprint 'B' (or tasks' history names one)".to_string(),
+            "there is already a sprint 'B' (or tasks' history names one)",
         ),
         (
             "gone",
-            "there is already a sprint 'Gone' (or tasks' history names one)".to_string(),
-        ),
-        // Shell-safe, and none of the words atm takes for itself (ATM-665)
-        (
-            "s1;x",
-            "'s1;x' is not a sprint name: ';' not allowed (letters, digits, spaces and ._-&,:()/+#)".to_string(),
-        ),
-        (
-            "a $(rm) `b`",
-            "'a $(rm) `b`' is not a sprint name: '$', '`' not allowed (letters, digits, spaces and ._-&,:()/+#)"
-                .to_string(),
-        ),
-        (
-            "BACKLOG",
-            "'BACKLOG' is a word atm takes for itself (backlog, new, active, next): name the sprint otherwise".to_string(),
+            "there is already a sprint 'Gone' (or tasks' history names one)",
         ),
         (
             "next",
-            "'next' is a word atm takes for itself (backlog, new, active, next): name the sprint otherwise".to_string(),
+            "'next' is a word atm takes for itself (backlog, new, active, next): name the sprint otherwise",
         ),
     ] {
-        assert_eq!(refused(&mut p, |p| rename_sprint(p, "A", new)), message);
+        assert_eq!(
+            refused(&mut p, |p| rename_sprint(p, &named("A"), &named(new))),
+            message
+        );
     }
     // its own name in another case is its own; what names have is fine
-    assert_eq!(rename_sprint(&mut p, "A", "a").unwrap().to, "a");
+    assert_eq!(
+        rename_sprint(&mut p, &named("A"), &named("a")).unwrap().to,
+        "a"
+    );
     for fine in [
         "Task&review state machine",
         "Code reviews: records and CLI",
@@ -263,8 +342,13 @@ fn a_rename_needs_a_new_free_name_that_fits() {
         "Nov 20-3:05pm",
         "Café (v2) / #3+",
     ] {
-        assert_eq!(rename_sprint(&mut p, "B", fine).unwrap().to, fine);
-        rename_sprint(&mut p, fine, "B").unwrap();
+        assert_eq!(
+            rename_sprint(&mut p, &named("B"), &sprint_name(fine).unwrap())
+                .unwrap()
+                .to,
+            fine
+        );
+        rename_sprint(&mut p, &named(fine), &named("B")).unwrap();
     }
 }
 
@@ -275,20 +359,21 @@ fn only_a_planned_sprint_starts_and_one_at_a_time() {
         json!({"sprints": [{"id": "Done", "state": "closed"}, {"id": "Now", "state": "active"}, {"id": "Next"}]}),
     );
     assert_eq!(
-        refused(&mut p, |p| start_sprint(p, "Done")),
+        refused(&mut p, |p| start_sprint(p, &named("Done"))),
         "the sprint 'Done' is closed; closed sprints aren't started again"
     );
     assert_eq!(
-        refused(&mut p, |p| start_sprint(p, "Now")),
+        refused(&mut p, |p| start_sprint(p, &named("Now"))),
         "the sprint 'Now' is already active"
     );
     assert_eq!(
-        refused(&mut p, |p| start_sprint(p, "Next")),
+        refused(&mut p, |p| start_sprint(p, &named("Next"))),
         "the sprint 'Now' is active; close it first (one active sprint at a time)"
     );
-    close_sprint(&mut p, "Now", None, None, false).unwrap();
-    let started = start_sprint(&mut p, "Next").unwrap();
-    assert!(started["start"].as_str().is_some_and(|s| !s.is_empty()));
+    close_sprint(&mut p, &named("Now"), None, None, false).unwrap();
+    let started = start_sprint(&mut p, &named("Next")).unwrap();
+    // Started now, by the project's clock
+    assert_eq!(started.started_at(), Some(p.now()));
 }
 
 #[test]
@@ -303,15 +388,15 @@ fn a_sprint_with_work_in_progress_is_neither_closed_nor_deleted() {
     assert_eq!(
         refused(&mut p, |p| close_sprint(
             p,
-            "S",
-            Some("backlog"),
+            &named("S"),
+            Some(&to("backlog")),
             None,
             false
         )),
         "T-1, T-2 are in progress: finish or release them before closing the sprint"
     );
     assert_eq!(
-        refused(&mut p, |p| delete_sprint(p, "S", None, true)),
+        refused(&mut p, |p| delete_sprint(p, &named("S"), None, true)),
         "T-1, T-2 are in progress: finish or release them before deleting the sprint"
     );
 }
@@ -323,10 +408,10 @@ fn batch_tasks_wait_for_the_end_of_sprint_review_before_the_close() {
         json!({"sprints": [{"id": "S", "state": "active"}]}),
     );
     assert_eq!(
-        refused(&mut p, |p| close_sprint(p, "S", None, None, false)),
+        refused(&mut p, |p| close_sprint(p, &named("S"), None, None, false)),
         "T-1 waits for the end-of-sprint review: review it with the user (/atm-close-sprint), then close with --reviewed"
     );
-    close_sprint(&mut p, "S", None, None, true).unwrap();
+    close_sprint(&mut p, &named("S"), None, None, true).unwrap();
     let doc = document(&p);
     assert_eq!(doc["tasks"][0]["sprint_review"], json!("reviewed"));
     assert_eq!(doc["tasks"][0]["updated_by"], json!("alice"));
@@ -339,7 +424,7 @@ fn a_closed_sprint_isnt_closed_again() {
         json!({"sprints": [{"id": "S", "state": "closed"}]}),
     );
     assert_eq!(
-        refused(&mut p, |p| close_sprint(p, "S", None, None, false)),
+        refused(&mut p, |p| close_sprint(p, &named("S"), None, None, false)),
         "the sprint 'S' is already closed"
     );
 }
@@ -355,33 +440,63 @@ fn closing_carries_to_the_backlog_or_an_open_sprint_but_not_to_itself_or_a_close
         {"id": "T-3", "status": "skipped", "sprint": "S"}
     ]);
     let mut p = project(tasks.clone(), meta.clone());
+    let s = named("S");
     assert_eq!(
-        refused(&mut p, |p| close_sprint(p, "S", None, None, false)),
+        refused(&mut p, |p| close_sprint(p, &s, None, None, false)),
         "T-1, T-2 aren't finished: say where they go with --carry-to <sprint>, new or backlog"
     );
     assert_eq!(
-        refused(&mut p, |p| close_sprint(p, "S", Some("s"), None, false)),
+        refused(&mut p, |p| close_sprint(p, &s, Some(&to("s")), None, false)),
         "the tasks can't be carried to the sprint that is closing ('S')"
     );
     assert_eq!(
-        refused(&mut p, |p| close_sprint(p, "S", Some("Old"), None, false)),
+        refused(&mut p, |p| close_sprint(
+            p,
+            &s,
+            Some(&to("Old")),
+            None,
+            false
+        )),
         "the sprint 'Old' is closed; a task can only go into a planned or active sprint"
     );
     assert_eq!(
         refused(&mut p, |p| close_sprint(
             p,
-            "S",
-            Some("Next"),
-            Some("N"),
+            &s,
+            Some(&to("Next")),
+            Some(&named("N")),
             false
         )),
         "--name names a new sprint: use it with --carry-to new"
     );
-    let closed = close_sprint(&mut p, "S", Some("next"), None, false).unwrap();
-    assert_eq!(closed.target.as_deref(), Some("Next"));
+    // `active` isn't a word --carry-to takes: a sprint's name there, and no open sprint has it
     assert_eq!(
-        closed.sprint["report"],
-        json!({"done": [], "carried": ["T-1", "T-2"], "added": [], "to": "Next"})
+        refused(&mut p, |p| close_sprint(
+            p,
+            &s,
+            Some(&SprintDestination::parse("active", CARRY_TO_WORDS).unwrap()),
+            None,
+            false
+        )),
+        "no sprint 'active'; the open sprints: S, Next"
+    );
+    // `next` names the sprint Next there
+    let next = SprintDestination::parse("next", CARRY_TO_WORDS).unwrap();
+    let closed = close_sprint(&mut p, &s, Some(&next), None, false).unwrap();
+    assert_eq!(closed.target, Some(named("Next")));
+    assert_eq!(
+        closed.report,
+        SprintReport::new(
+            Vec::new(),
+            vec!["T-1".into(), "T-2".into()],
+            Vec::new(),
+            Some("Next".into())
+        )
+    );
+    assert_eq!(
+        json!(closed.sprint)["report"],
+        json!({"done": [], "carried": ["T-1", "T-2"], "added": [], "to": "Next"}),
+        "stored on the sprint"
     );
     let doc = document(&p);
     assert_eq!(
@@ -394,9 +509,9 @@ fn closing_carries_to_the_backlog_or_an_open_sprint_but_not_to_itself_or_a_close
     );
     assert_eq!(doc["tasks"][2]["sprint"], json!("S"), "finished work stays");
     let mut p = project(tasks, meta);
-    let closed = close_sprint(&mut p, "S", Some("backlog"), None, false).unwrap();
+    let closed = close_sprint(&mut p, &s, Some(&to("backlog")), None, false).unwrap();
     assert_eq!(closed.target, None);
-    assert_eq!(closed.sprint["report"]["to"], json!("backlog"));
+    assert_eq!(closed.sprint.carried_to(), Some("backlog"));
     assert!(document(&p)["tasks"][0].get("sprint").is_none());
 }
 
@@ -412,14 +527,23 @@ fn a_finished_sprints_report_counts_the_archive_and_the_tasks_added_mid_sprint()
         json!([{"id": "T-0", "status": "done", "sprint": "S"}]),
         json!({"sprints": [{"id": "S", "state": "active", "start": "2026-01-01T00:00:00Z"}]}),
     );
-    let closed = close_sprint(&mut p, "S", Some("backlog"), None, false).unwrap();
+    let closed = close_sprint(&mut p, &named("S"), Some(&to("backlog")), None, false).unwrap();
     // nothing carried: no "to"
     assert_eq!(
-        closed.sprint["report"],
+        closed.report,
+        SprintReport::new(
+            vec!["T-1".into(), "T-2".into(), "T-0".into()],
+            Vec::new(),
+            vec!["T-1".into()],
+            None
+        )
+    );
+    assert_eq!(
+        json!(closed.sprint)["report"],
         json!({"done": ["T-1", "T-2", "T-0"], "carried": [], "added": ["T-1"]})
     );
-    assert_eq!(closed.sprint["state"], json!("closed"));
-    assert!(closed.sprint["end"].is_string());
+    assert_eq!(closed.sprint.state(), SprintState::Closed);
+    assert!(closed.sprint.ended_at().is_some());
     assert!(closed.was_active);
 }
 
@@ -431,16 +555,20 @@ fn a_closed_sprint_with_tasks_stays_and_an_open_one_needs_force() {
         json!({"sprints": [{"id": "A"}, {"id": "B"}, {"id": "C", "state": "closed"}, {"id": "E", "state": "closed"}]}),
     );
     assert_eq!(
-        refused(&mut p, |p| delete_sprint(p, "C", None, true)),
+        refused(&mut p, |p| delete_sprint(p, &named("C"), None, true)),
         "the sprint 'C' is closed and had tasks (T-1): its record and report stay; only an empty sprint can be deleted"
     );
     assert_eq!(
-        refused(&mut p, |p| delete_sprint(p, "A", None, false)),
+        refused(&mut p, |p| delete_sprint(p, &named("A"), None, false)),
         "tasks finished in the sprint 'A' or moved on from it (T-2): delete it with --force to drop that record (its tasks go to --move-to, the backlog by default)"
     );
-    let gone = delete_sprint(&mut p, "E", None, false).unwrap();
-    assert_eq!(gone.state, "closed", "an empty closed sprint goes");
-    delete_sprint(&mut p, "A", None, true).unwrap();
+    let gone = delete_sprint(&mut p, &named("E"), None, false).unwrap();
+    assert_eq!(
+        gone.state,
+        SprintState::Closed,
+        "an empty closed sprint goes"
+    );
+    delete_sprint(&mut p, &named("A"), None, true).unwrap();
     assert_eq!(sprint_ids(&p), ["B", "C"]);
 }
 
@@ -453,27 +581,33 @@ fn a_deleted_sprints_unfinished_tasks_move_where_asked() {
         {"id": "T-3", "status": "todo", "sprint": "T"}
     ]);
     let mut p = project(tasks.clone(), meta.clone());
+    let s = named("S");
     assert_eq!(
-        refused(&mut p, |p| delete_sprint(p, "S", Some("S"), false)),
+        refused(&mut p, |p| delete_sprint(p, &s, Some(&to("S")), false)),
         "the tasks can't move to the sprint being deleted ('S')"
     );
     assert_eq!(
-        refused(&mut p, |p| delete_sprint(p, "S", Some("Old"), false)),
+        refused(&mut p, |p| delete_sprint(p, &s, Some(&to("Old")), false)),
         "the sprint 'Old' is closed; a task can only go into a planned or active sprint"
     );
-    let deleted = delete_sprint(&mut p, "S", Some("t"), false).unwrap();
+    // `new`, `active` and `next` aren't words --move-to takes: sprints' names there, and no open sprint has one
+    for word in ["new", "active", "next"] {
+        let to = SprintDestination::parse(word, MOVE_TO_WORDS).unwrap();
+        assert_eq!(
+            refused(&mut p, |p| delete_sprint(p, &s, Some(&to), false)),
+            format!("no sprint '{word}'; the open sprints: S, T")
+        );
+    }
+    let deleted = delete_sprint(&mut p, &s, Some(&to("t")), false).unwrap();
     assert_eq!(
         (deleted.moved.clone(), deleted.target.clone()),
-        (
-            vec!["T-1".to_string(), "T-2".to_string()],
-            Some("T".to_string())
-        )
+        (vec![Some(tid("T-1")), Some(tid("T-2"))], Some(named("T")))
     );
     let doc = document(&p);
     assert_eq!(doc["tasks"][0]["sprint"], json!("T"));
     assert_eq!(doc["tasks"][0]["updated_by"], json!("alice"));
     let mut p = project(tasks, meta);
-    let deleted = delete_sprint(&mut p, "S", None, false).unwrap();
+    let deleted = delete_sprint(&mut p, &s, None, false).unwrap();
     assert_eq!(deleted.target, None);
     assert!(document(&p)["tasks"][1].get("sprint").is_none());
 }
@@ -501,15 +635,108 @@ fn moving_is_all_or_nothing_and_names_what_it_cant_move() {
             "T-2 is done: finished work stays in the sprint it was done in",
         ),
     ] {
-        let ids: Vec<String> = ids.into_iter().map(String::from).collect();
-        assert_eq!(refused(&mut p, |p| move_tasks(p, &ids, "A")), message);
+        let ids = tids(&ids);
+        assert_eq!(refused(&mut p, |p| move_tasks(p, &ids, &to("A"))), message);
     }
     assert_eq!(
-        refused(&mut p, |p| move_tasks(p, &["T-1".into()], "active")),
+        refused(&mut p, |p| move_tasks(p, &tids(&["T-1"]), &to("active"))),
         "no sprint is active (atm sprint start <name>)"
     );
-    let moved = move_tasks(&mut p, &["T-3".into(), "T-4".into()], "A").unwrap();
+    // `new` isn't a word --to takes: a sprint's name there, and no open sprint has it
+    assert_eq!(
+        refused(&mut p, |p| move_tasks(
+            p,
+            &tids(&["T-1"]),
+            &SprintDestination::parse("new", MOVE_WORDS).unwrap()
+        )),
+        "no sprint 'new'; the open sprints: A"
+    );
+    let moved = move_tasks(&mut p, &tids(&["T-3", "T-4"]), &to("A")).unwrap();
     assert_eq!(moved.len(), 2, "blocked and in-review tasks move");
+}
+
+#[test]
+fn a_destination_is_one_of_the_words_else_a_sprints_name_and_is_shown_as_given() {
+    for (text, destination) in [
+        ("backlog", SprintDestination::Backlog),
+        ("new", SprintDestination::New),
+        ("active", SprintDestination::Active),
+        ("next", SprintDestination::Next),
+        ("Next", SprintDestination::Sprint(named("Next"))),
+        ("S1", SprintDestination::Sprint(named("S1"))),
+    ] {
+        assert_eq!(to(text), destination, "{text}");
+        assert_eq!(destination.to_string(), text);
+    }
+    for not_a_name in ["", "a;b"] {
+        assert!(
+            SprintDestination::parse(not_a_name, EVERY_WORD).is_err(),
+            "{not_a_name:?}"
+        );
+    }
+}
+
+#[test]
+fn a_word_an_option_doesnt_take_names_a_sprint_there() {
+    for (words, text, destination) in [
+        (CARRY_TO_WORDS, "new", SprintDestination::New),
+        (
+            CARRY_TO_WORDS,
+            "active",
+            SprintDestination::Sprint(named("active")),
+        ),
+        (
+            CARRY_TO_WORDS,
+            "next",
+            SprintDestination::Sprint(named("next")),
+        ),
+        (MOVE_TO_WORDS, "backlog", SprintDestination::Backlog),
+        (
+            MOVE_TO_WORDS,
+            "new",
+            SprintDestination::Sprint(named("new")),
+        ),
+        (MOVE_WORDS, "next", SprintDestination::Next),
+        (MOVE_WORDS, "new", SprintDestination::Sprint(named("new"))),
+    ] {
+        assert_eq!(
+            SprintDestination::parse(text, words).unwrap(),
+            destination,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn the_library_refuses_a_word_an_option_doesnt_take() {
+    let mut p = project(
+        json!([{"id": "T-1", "status": "todo", "sprint": "A"}]),
+        json!({"sprints": [{"id": "A", "state": "active"}, {"id": "B"}]}),
+    );
+    assert_eq!(
+        close_sprint(
+            &mut p,
+            &named("A"),
+            Some(&SprintDestination::Next),
+            None,
+            false
+        )
+        .unwrap_err()
+        .to_string(),
+        "--carry-to doesn't take next"
+    );
+    assert_eq!(
+        delete_sprint(&mut p, &named("B"), Some(&SprintDestination::Active), true)
+            .unwrap_err()
+            .to_string(),
+        "--move-to doesn't take active"
+    );
+    assert_eq!(
+        move_tasks(&mut p, &[tid("T-1")], &SprintDestination::New)
+            .unwrap_err()
+            .to_string(),
+        "--to doesn't take new"
+    );
 }
 
 #[test]
@@ -518,8 +745,11 @@ fn a_move_to_where_the_task_is_changes_nothing_on_it() {
         json!([{"id": "T-1", "status": "todo", "sprint": "A", "updated_at": "U"}]),
         json!({"sprints": [{"id": "A"}]}),
     );
-    let moved = move_tasks(&mut p, &["T-1".into()], "A").unwrap();
-    assert_eq!(moved, [json!({"id": "T-1", "from": "A", "to": "A"})]);
+    let moved = move_tasks(&mut p, &tids(&["T-1"]), &to("A")).unwrap();
+    assert_eq!(
+        serde_json::to_value(&moved).unwrap(),
+        json!([{"id": "T-1", "from": "A", "to": "A"}])
+    );
     assert_eq!(document(&p)["tasks"][0]["updated_at"], json!("U"));
 }
 
@@ -537,14 +767,17 @@ fn next_is_the_first_planned_sprint_after_the_tasks_own() {
             {"id": "P1"}, {"id": "P2"}
         ]}),
     );
-    let ids: Vec<String> = ["T-1", "T-2", "T-3", "T-4"].map(String::from).to_vec();
-    let moved = move_tasks(&mut p, &ids, "next").unwrap();
-    let to: Vec<&Value> = moved.iter().map(|m| &m["to"]).collect();
+    let ids = tids(&["T-1", "T-2", "T-3", "T-4"]);
+    let moved = move_tasks(&mut p, &ids, &to("next")).unwrap();
+    let went: Vec<Option<&str>> = moved
+        .iter()
+        .map(|m| m.to.as_ref().map(SprintId::as_str))
+        .collect();
     // from the backlog, a closed sprint or the active one: the first planned after it; from P1: P2
-    assert_eq!(to, [&json!("P1"), &json!("P1"), &json!("P1"), &json!("P2")]);
+    assert_eq!(went, [Some("P1"), Some("P1"), Some("P1"), Some("P2")]);
     let mut none = project(json!([{"id": "T-1", "status": "todo"}]), json!({}));
     assert_eq!(
-        refused(&mut none, |p| move_tasks(p, &["T-1".into()], "next")),
+        refused(&mut none, |p| move_tasks(p, &tids(&["T-1"]), &to("next"))),
         "T-1: no planned sprint after the active one; add one with atm sprint add [\"<name>\"]"
     );
 }
@@ -568,13 +801,15 @@ fn the_sprint_list_counts_tasks_by_kind_with_the_archive_and_hides_closed_sprint
     let listed = list_sprints(&p, false).unwrap();
     assert_eq!(listed.sprints.len(), 1);
     let a = &listed.sprints[0];
+    assert_eq!((a.tasks, a.review_pending), (3, 1));
     assert_eq!(
-        (
-            a["tasks"].clone(),
-            a["by_kind"].clone(),
-            a["review_pending"].clone()
-        ),
-        (json!(3), json!({"todo": 1, "done": 2}), json!(1))
+        a.by_kind,
+        [Kind::Todo, Kind::Done, Kind::Done].into_iter().collect()
+    );
+    // Served as the sprint with its counts beside its fields
+    assert_eq!(
+        serde_json::to_value(a).unwrap(),
+        json!({"id": "A", "state": "active", "tasks": 3, "by_kind": {"todo": 1, "done": 2}, "review_pending": 1})
     );
     // the backlog: unfinished tasks in tasks.json in no sprint
     assert_eq!(listed.backlog, 1);
@@ -601,7 +836,7 @@ fn the_backlog_lists_its_finished_tasks_only_when_asked() {
             .unwrap()
             .0
             .iter()
-            .map(|t| t["id"].clone())
+            .map(|t| json!(t.id()))
             .collect()
     };
     assert_eq!(ids(false), [json!("T-1")]);
@@ -611,28 +846,24 @@ fn the_backlog_lists_its_finished_tasks_only_when_asked() {
 #[test]
 fn a_sprint_is_added_started_and_listed_with_its_counts() {
     let mut p = project(json!([{"id": "T-1", "status": "todo"}]), json!({}));
-    let added = add_sprint(
-        &mut p,
-        Some(" One "),
-        Some("goal"),
-        None,
-        Some("2026-06-01"),
-        None,
-    )
-    .unwrap();
+    let edit = SprintEdit {
+        goal: FieldChange::Set("goal".into()),
+        due: FieldChange::Set(date("2026-06-01")),
+        ..kept()
+    };
+    let added = add_sprint(&mut p, Some(&named("One")), &edit, None).unwrap();
     assert_eq!(
-        added,
+        json!(added),
         json!({"id": "One", "state": "planned", "goal": "goal", "due": "2026-06-01"})
     );
-    assert!(add_sprint(&mut p, Some("one"), None, None, None, None).is_err());
-    assert!(add_sprint(&mut p, Some("Two"), None, None, Some("June"), None).is_err());
-    move_tasks(&mut p, &["T-1".into()], "One").unwrap();
-    let started = start_sprint(&mut p, "one").unwrap();
-    assert_eq!(started["state"], json!("active"));
-    assert!(start_sprint(&mut p, "One").is_err());
+    assert!(add_sprint(&mut p, Some(&named("one")), &kept(), None).is_err());
+    move_tasks(&mut p, &tids(&["T-1"]), &to("One")).unwrap();
+    let started = start_sprint(&mut p, &named("one")).unwrap();
+    assert_eq!(started.state(), SprintState::Active);
+    assert!(start_sprint(&mut p, &named("One")).is_err());
     let listed = list_sprints(&p, false).unwrap();
-    assert_eq!(listed.sprints[0]["tasks"], json!(1));
-    assert_eq!(listed.sprints[0]["by_kind"], json!({"todo": 1}));
+    assert_eq!(listed.sprints[0].tasks, 1);
+    assert_eq!(listed.sprints[0].by_kind.of(Kind::Todo), 1);
     assert_eq!(listed.backlog, 0);
 }
 
@@ -645,16 +876,27 @@ fn closing_carries_the_unfinished_tasks_and_records_the_report() {
         ]),
         json!({"sprints": [{"id": "S", "state": "active"}]}),
     );
-    let err = close_sprint(&mut p, "S", None, None, false).unwrap_err();
+    let err = close_sprint(&mut p, &named("S"), None, None, false).unwrap_err();
     assert!(err.to_string().starts_with("T-2 isn't finished"), "{err}");
-    let closed = close_sprint(&mut p, "S", Some("new"), Some("Later"), false).unwrap();
+    let closed = close_sprint(
+        &mut p,
+        &named("S"),
+        Some(&to("new")),
+        Some(&named("Later")),
+        false,
+    )
+    .unwrap();
     assert_eq!(
-        closed.sprint["report"],
+        json!(closed.sprint)["report"],
         json!({"done": ["T-1"], "carried": ["T-2"], "added": [], "to": "Later"})
     );
+    assert_eq!(closed.report.to.as_deref(), Some("Later"));
     assert!(closed.was_active);
-    assert_eq!(closed.created.unwrap()["id"], json!("Later"));
-    let doc = p.store().document().unwrap();
+    assert_eq!(
+        closed.created.as_ref().map(|s| s.id().as_str()),
+        Some("Later")
+    );
+    let doc = serde_json::to_value(p.store().record().unwrap()).unwrap();
     assert_eq!(doc["tasks"][1]["sprint"], json!("Later"));
     assert_eq!(doc["meta"]["sprints"][1]["id"], json!("Later"));
 }
@@ -665,12 +907,15 @@ fn a_sprint_with_a_history_is_deleted_only_with_force() {
         json!([{"id": "T-1", "status": "done", "sprint": "S"}]),
         json!({"sprints": [{"id": "S"}, {"id": "Empty"}]}),
     );
-    assert!(delete_sprint(&mut p, "S", None, false).is_err());
-    let gone = delete_sprint(&mut p, "Empty", None, false).unwrap();
+    assert!(delete_sprint(&mut p, &named("S"), None, false).is_err());
+    let gone = delete_sprint(&mut p, &named("Empty"), None, false).unwrap();
     assert_eq!(gone.moved.len(), 0);
-    let forced = delete_sprint(&mut p, "S", None, true).unwrap();
-    assert_eq!(forced.moved, ["T-1"]);
-    assert_eq!(p.store().document().unwrap()["meta"]["sprints"], json!([]));
+    let forced = delete_sprint(&mut p, &named("S"), None, true).unwrap();
+    assert_eq!(forced.moved, [Some(tid("T-1"))]);
+    assert_eq!(
+        serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"]["sprints"],
+        json!([])
+    );
 }
 
 #[test]
@@ -682,18 +927,30 @@ fn moving_refuses_claimed_and_finished_tasks_and_knows_next_and_active() {
         ]),
         json!({"sprints": [{"id": "A", "state": "active"}, {"id": "B"}]}),
     );
-    assert!(move_tasks(&mut p, &["T-2".into()], "A").is_err());
-    let moved = move_tasks(&mut p, &["T-1".into()], "next").unwrap();
-    assert_eq!(moved, [json!({"id": "T-1", "from": null, "to": "B"})]);
-    let err = move_tasks(&mut p, &["T-1".into()], "next").unwrap_err();
+    assert!(move_tasks(&mut p, &tids(&["T-2"]), &to("A")).is_err());
+    let moved = move_tasks(&mut p, &tids(&["T-1"]), &to("next")).unwrap();
+    assert_eq!(
+        moved,
+        [TaskMove {
+            id: Some(tid("T-1")),
+            from: None,
+            to: Some(named("B"))
+        }]
+    );
+    let err = move_tasks(&mut p, &tids(&["T-1"]), &to("next")).unwrap_err();
     assert!(
         err.to_string()
             .starts_with("T-1: no planned sprint after B"),
         "{err}"
     );
-    let moved = move_tasks(&mut p, &["T-1".into()], "active").unwrap();
-    assert_eq!(moved[0]["to"], json!("A"));
+    let moved = move_tasks(&mut p, &tids(&["T-1"]), &to("active")).unwrap();
+    assert_eq!(moved[0].to, Some(named("A")));
     // T-2, in progress in no sprint, is the backlog's
     let (backlog, _) = backlog_tasks(&p, false).unwrap();
-    assert_eq!(backlog[0]["id"], json!("T-2"));
+    assert_eq!(backlog[0].id(), Some(&tid("T-2")));
+    let moved = move_tasks(&mut p, &tids(&["T-1"]), &to("backlog")).unwrap();
+    assert_eq!(
+        (moved[0].from.clone(), moved[0].to.clone()),
+        (Some(named("A")), None)
+    );
 }

@@ -1,61 +1,63 @@
 //! What the agent hasn't read (ATM-708): the inbox, and the line every command says while there is some.
 
+use std::time::Duration;
+
+use atm_common::Instant;
+use atm_common::review_watch::{WatchCursor, WatchReader};
+use atm_db::{WatchKey, WatchStore};
+
 use super::{
-    FileStore, HashMap, HashSet, Path, PathBuf, Project, Result, Status, Value, cursor_file,
-    is_agent, look, read_cursor, reviews, save_cursor, starting_point,
+    Actor, HashMap, HashSet, Path, Project, Result, ReviewEvent, ReviewStore, Status, look,
+    reviews, save_cursor, starting_point, watch_key, watches,
 };
 
-/// What the agent has read (ATM-708): beside the watch's cursor, the same kind of cursor, moved by
-/// [`inbox`] and by a watch with `--once` (which ends to be read), never by a watch that runs on, whose lines go to a
-/// file the agent may not read. What is past the watch's cursor but not this one was told and not read.
-pub(super) fn inbox_file(root: Option<&Path>, me: &str) -> PathBuf {
-    cursor_file(root, me).with_extension("inbox")
-}
+// What the agent has read (ATM-708) is the inbox's cursor (`WatchReader::Inbox`), beside the watch's: moved by
+// [`inbox`] and by a watch with `--once` (which ends to be read), never by a watch that runs on, whose lines go to a
+// file the agent may not read. What is past the watch's cursor but not this one was told and not read.
 
-/// How far before a cursor was written its look reads the reviews changed: a file's time and a review's own (to the
-/// second) may disagree a little; what was seen already isn't told again.
-pub(super) const CHANGED_SLACK_SECS: i64 = 5;
+/// How far before a cursor was written its look reads the reviews changed: the time it was written and a review's own
+/// (to the second) may disagree a little; what was seen already isn't told again.
+pub(super) const CHANGED_SLACK: Duration = Duration::from_secs(5);
 
-/// When `file` was last written, less [`CHANGED_SLACK_SECS`], as a review's `updated` is written.
-pub(super) fn written_at(file: &Path) -> Option<String> {
-    let secs = std::fs::metadata(file)
-        .and_then(|m| m.modified())
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs();
-    Some(atm_common::time::format_iso(
-        i64::try_from(secs).unwrap_or(i64::MAX) - CHANGED_SLACK_SECS,
-    ))
+/// When `cursor` was written, as its store says, less [`CHANGED_SLACK`].
+pub(super) fn written_at(cursor: &WatchCursor) -> Option<Instant> {
+    cursor.written.map(|written| written - CHANGED_SLACK)
 }
 
 /// A cursor, and the time the reviews changed after it are to be read from.
-type Start = (HashSet<String>, HashMap<String, Status>, Option<String>);
+type Start = (HashSet<String>, HashMap<String, Status>, Option<Instant>);
 
 /// Where the inbox starts: its own cursor; the first time, the watch's (what was told before the inbox existed counts
-/// as read, once), else from now. With the time it was written: only the reviews changed since can hold what is unread.
-pub(super) fn inbox_start(store: &FileStore, root: Option<&Path>, me: &str) -> Result<Start> {
-    let file = inbox_file(root, me);
-    if let Some(cursor) = read_cursor(&file) {
-        return Ok((
-            cursor.seen.into_iter().collect(),
-            cursor.statuses,
-            written_at(&file),
-        ));
+/// as read, once), else from `now`. With the time it was written: only the reviews changed since can hold what is
+/// unread.
+pub(super) fn inbox_start(
+    store: &dyn ReviewStore,
+    watches: &dyn WatchStore,
+    key: &WatchKey,
+    now: Instant,
+) -> Result<Start> {
+    if let Some(cursor) = watches.cursor(key, WatchReader::Inbox) {
+        let since = written_at(&cursor);
+        return Ok((cursor.seen.into_iter().collect(), cursor.statuses, since));
     }
     // Kept at once: what a watch tells after this is unread until the inbox is read
-    let watch_file = cursor_file(root, me);
-    let (mut seen, mut statuses, since) = if let Some(cursor) = read_cursor(&watch_file) {
-        (
-            cursor.seen.into_iter().collect(),
-            cursor.statuses,
-            written_at(&watch_file),
-        )
+    let (mut seen, mut statuses, since) = if let Some(watched) =
+        watches.cursor(key, WatchReader::Watch)
+    {
+        let since = written_at(&watched);
+        (watched.seen.into_iter().collect(), watched.statuses, since)
     } else {
-        let (seen, statuses) = starting_point(store, &file, None)?;
-        (seen, statuses, written_at(&file))
+        let (seen, statuses) = starting_point(store, watches, key, WatchReader::Inbox, None, now)?;
+        (seen, statuses, Some(now - CHANGED_SLACK))
     };
-    save_cursor(&file, &mut seen, &mut statuses);
+    save_cursor(
+        watches,
+        key,
+        WatchReader::Inbox,
+        &mut seen,
+        &mut statuses,
+        now,
+    );
     Ok((seen, statuses, since))
 }
 
@@ -65,57 +67,55 @@ pub(super) fn inbox_start(store: &FileStore, root: Option<&Path>, me: &str) -> R
 ///
 /// # Errors
 /// The reviews can't be read.
-pub fn inbox(project: &Project, me: &str, read: bool) -> Result<Vec<Value>> {
+pub fn inbox(project: &Project, me: &Actor, read: bool) -> Result<Vec<ReviewEvent>> {
     let root = project.root().map(Path::to_path_buf);
+    let key = watch_key(project, me);
     let store = reviews::store(project)?;
-    let (mut seen, mut statuses, since) = inbox_start(&store, root.as_deref(), me)?;
+    let now = project.now();
+    let (mut seen, mut statuses, since) = inbox_start(&*store, watches(project), &key, now)?;
     // Only the reviews changed since it was last read: cheap on every command while nothing changed
     let news = look(
         project,
         root.as_deref(),
         me,
-        &store,
-        Some(since.as_deref().unwrap_or("")),
+        &*store,
+        since,
         &mut seen,
         &mut statuses,
     )?;
     // Nothing unread: a look only moves past what is passed over for good, so it is kept too, and the next command
     // reads only what changes after this
     if read || news.is_empty() {
-        save_cursor(&inbox_file(root.as_deref(), me), &mut seen, &mut statuses);
+        save_cursor(
+            watches(project),
+            &key,
+            WatchReader::Inbox,
+            &mut seen,
+            &mut statuses,
+            now,
+        );
     }
     Ok(news)
-}
-
-/// What one event says in a line: `CR-34 approved`, `CR-35 comment by Hakan`.
-pub(super) fn event_line(event: &Value) -> String {
-    let review = event["review"].as_str().unwrap_or("a review");
-    if let Some(decision) = event["decision"].as_str() {
-        return format!("{review} {}", decision.replace('_', " "));
-    }
-    let kind = event["kind"].as_str().unwrap_or("comment");
-    let author = event["author"].as_str().unwrap_or("someone");
-    format!("{review} {kind} by {author}")
 }
 
 /// What every command an agent runs says on stderr while it has unread events about its work (ATM-708): how many, and
 /// which, until it reads them. It doesn't depend on the agent remembering to read a watch's output. None for a person,
 /// with nothing unread, or when the reviews can't be read (never in the command's way).
 #[must_use]
-pub fn unread_line(project: &Project, me: &str) -> Option<String> {
-    if !is_agent(Some(me)) {
+pub fn unread_line(project: &Project, me: &Actor) -> Option<String> {
+    if !me.is_agent() {
         return None;
     }
     unread_summary(&inbox(project, me, false).ok()?)
 }
 
 /// The unread line for `unread` events: the first three, and how many more; none without any.
-pub(super) fn unread_summary(unread: &[Value]) -> Option<String> {
+pub(super) fn unread_summary(unread: &[ReviewEvent]) -> Option<String> {
     if unread.is_empty() {
         return None;
     }
     let n = unread.len();
-    let mut listed: Vec<String> = unread.iter().take(3).map(event_line).collect();
+    let mut listed: Vec<String> = unread.iter().take(3).map(ReviewEvent::headline).collect();
     if n > 3 {
         listed.push(format!("{} more", n - 3));
     }

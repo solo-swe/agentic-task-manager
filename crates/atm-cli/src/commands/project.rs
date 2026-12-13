@@ -1,19 +1,15 @@
-//! `atm project`: the project (status here; config, workflow and logo in `project/settings.rs`), as the Python atm's
-//! `cli/commands/project.py` has them. The lists of projects are `atm workspace`'s (ADR-003 §3).
+//! `atm project`: the project (status here; config, workflow and logo in `project/settings.rs`). The lists of projects are `atm workspace`'s (ADR-003 §3).
 
 use std::fmt::Write;
-use std::path::Path;
 
-use atm_common::Result;
-use atm_common::py::{py_str, py_str_opt, truthy};
-use atm_lib::Project;
+use atm_common::{BlockedOn, ProjectKey, ProjectReference, Result, TaskId};
 use atm_lib::query::Filters;
 use atm_lib::stats::{StatsQuery, project_stats};
-use atm_lib::status::{StatusReport, status_report};
+use atm_lib::status::{OtherCopy, ProjectStatus, StatusReport, status_report};
 use clap::Subcommand;
-use serde_json::Value;
+use serde::Serialize;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// The project commands.
 #[derive(Debug, Subcommand)]
@@ -97,14 +93,20 @@ pub enum KeyCommand {
 }
 
 /// `atm project stats`: the project's stats, progress and forecast, as the dashboard gets them (ATM-722)
-fn stats(tasks: Vec<String>, from: Option<i64>, to: Option<i64>, cwd: &Path) -> Result<()> {
+fn stats(
+    tasks: Vec<String>,
+    from: Option<i64>,
+    to: Option<i64>,
+    folder: &mut WorkingFolder,
+) -> Result<()> {
     let query = StatsQuery {
         tasks: (!tasks.is_empty()).then(|| tasks.into_iter().collect()),
         from,
         to,
     };
-    let now = atm_common::time::now() * 1000;
-    print_json(&project_stats(&Project::open_tolerant(cwd)?, &query, now)?);
+    let project = folder.tolerant_project()?;
+    let now = project.now();
+    print_json(&project_stats(project, &query, now)?);
     Ok(())
 }
 
@@ -115,126 +117,123 @@ fn timeline(
     to: Option<&str>,
     bucket: Option<&str>,
     ctx: Context,
-    cwd: &Path,
+    folder: &mut WorkingFolder,
 ) -> Result<()> {
     use atm_lib::timeline::{Bucket, lines, timeline, window_of};
-    let now = atm_common::time::now();
+    let project = folder.project()?;
+    let now = project.now();
     let window = window_of(from, to, now)?;
     let bucket = bucket
         .filter(|b| !b.trim().is_empty())
         .map(Bucket::parse)
         .transpose()?;
-    let shown = timeline(&Project::open(cwd)?, window, bucket, now)?;
+    let shown = timeline(project, window, bucket, now)?;
     if ctx.json {
         print_json(&shown);
         return Ok(());
     }
-    let (start, end) = (
-        shown["from"].as_str().unwrap_or(""),
-        shown["to"].as_str().unwrap_or(""),
-    );
+    let (start, end) = (shown.from, shown.to);
     let listed = lines(&shown);
     if listed.is_empty() {
-        println!("Nothing happened from {start} to {end}, and nothing is planned then.");
+        say!(
+            project,
+            "Nothing happened from {start} to {end}, and nothing is planned then."
+        );
         return Ok(());
     }
-    println!("From {start} to {end}:");
+    say!(project, "From {start} to {end}:");
     for (at, what) in listed {
-        println!("  {at}  {what}");
+        say!(project, "  {at}  {what}");
     }
     Ok(())
 }
 
-fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
+fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         KeyCommand::Show => {
-            let project = Project::open(cwd)?;
-            let document = project.store().document()?;
-            let key = atm_common::keys::project_key(document).map(String::from);
-            let history = document["meta"]
-                .get("key_history")
-                .cloned()
-                .unwrap_or_else(|| serde_json::json!([]));
+            let project = folder.project()?;
+            let record = project.store().record()?;
+            let key = record.key();
+            let history: Vec<&str> = record.key_history().collect();
             if ctx.json {
-                print_json(&serde_json::json!({
-                    "key": key,
-                    "history": history,
-                    "format": atm_common::ids::file_format(document),
-                }));
+                print_json(&KeyShown {
+                    key,
+                    history: &history,
+                    format: record.format(),
+                });
             } else {
                 match key {
-                    Some(k) => println!("key: {k}"),
-                    None => println!("key: none yet (set one with atm project key set <KEY>)"),
+                    Some(k) => say!(project, "key: {k}"),
+                    None => say!(
+                        project,
+                        "key: none yet (set one with atm project key set <KEY>)"
+                    ),
                 }
-                let earlier: Vec<String> = history
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(py_str)
-                    .collect();
-                if !earlier.is_empty() {
-                    println!("earlier, still finding tasks: {}", earlier.join(", "));
+                if !history.is_empty() {
+                    say!(
+                        project,
+                        "earlier, still finding tasks: {}",
+                        history.join(", ")
+                    );
                 }
             }
             Ok(())
         }
         KeyCommand::Set { key } => {
             if ctx.dry_run {
-                println!("[dry-run] would set the project's key to {key}");
+                say!(folder, "[dry-run] would set the project's key to {key}");
                 return Ok(());
             }
-            let mut project = Project::open(cwd)?;
-            let root = project
-                .store()
-                .working_copy()
-                .map_or_else(|| cwd.to_path_buf(), Path::to_path_buf);
+            let key = ProjectKey::parse(key.trim())?;
+            let project = folder.project()?;
             // A project of IDs (T-527) gets task keys now, with this key: the first migration (ADR-007 §6)
-            let legacy = !atm_common::keys::keys_format(project.store().document()?);
-            let current =
-                atm_common::keys::project_key(project.store().document()?).map(String::from);
-            let set = if legacy && current.as_deref() == Some(key.trim()) {
+            let legacy = !atm_common::keys::keys_format(project.store().record()?);
+            let current = project.store().record()?.key().cloned();
+            let set = if legacy && current.as_ref() == Some(&key) {
                 atm_lib::settings::KeySet {
                     from: None,
-                    to: key.trim().to_string(),
+                    to: key,
                     history: Vec::new(),
                 }
             } else {
-                atm_lib::settings::set_project_key(&mut project, &key)?
+                atm_lib::settings::set_project_key(project, &key)?
             };
+            let others = atm_lib::check::key_users(project, set.to.as_str());
             let migrated = if legacy {
-                super::db::maintenance(cwd)?.migrate_to_keys()?
+                super::db::maintenance(project)?.migrate_to_keys()?
             } else {
                 None
             };
-            let others = atm_lib::workspaces::Workspaces::open().key_users(&set.to, &root);
             if ctx.json {
-                print_json(&serde_json::json!({
-                    "from": set.from,
-                    "to": set.to,
-                    "history": set.history,
-                    "migrated": migrated.as_ref().map(|(json, _)| json.clone()),
-                    "also_used_by": others
+                print_json(&KeyChange {
+                    from: set.from.as_ref(),
+                    to: &set.to,
+                    history: &set.history,
+                    migrated: migrated.as_ref(),
+                    also_used_by: others
                         .iter()
-                        .map(|(w, p)| serde_json::json!({"workspace": w, "project": p}))
-                        .collect::<Vec<_>>(),
-                }));
+                        .map(|(workspace, project)| KeyUser { workspace, project })
+                        .collect(),
+                });
             } else {
-                if let Some((_, lines)) = &migrated {
-                    for line in lines {
-                        println!("{line}");
+                if let Some(migration) = &migrated {
+                    for line in &migration.lines {
+                        say!(project, "{line}");
                     }
                 } else {
                     match &set.from {
-                        Some(from) => println!(
+                        Some(from) => say!(
+                            project,
                             "The project's key is {} now (was {from}; {from}-<number> still finds each task).",
                             set.to
                         ),
-                        None => println!("The project's key is {} now.", set.to),
+                        None => say!(project, "The project's key is {} now.", set.to),
                     }
                 }
-                for (workspace, project) in &others {
-                    eprintln!(
-                        "warning: {project} (workspace {workspace}) uses the key {} too: its keys and this project's \
+                for (workspace, other) in &others {
+                    esay!(
+                        project,
+                        "warning: {other} (workspace {workspace}) uses the key {} too: its keys and this project's \
                          would read the same across the workspace; give one another key",
                         set.to
                     );
@@ -263,8 +262,8 @@ pub enum VocabCommand {
     },
 }
 
-fn vocab(command: VocabCommand, ctx: Context, cwd: &Path) -> Result<()> {
-    use atm_lib::settings::{VocabList, rename_term};
+fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    use atm_lib::settings::{TermId, VocabList, rename_term};
     let VocabCommand::Rename {
         list,
         id,
@@ -277,7 +276,8 @@ fn vocab(command: VocabCommand, ctx: Context, cwd: &Path) -> Result<()> {
         _ => VocabList::Priority,
     };
     if ctx.dry_run {
-        println!(
+        say!(
+            folder,
             "[dry-run] would rename the {list} {id}{}{}",
             new.as_deref()
                 .map(|n| format!(" to {n}"))
@@ -289,22 +289,37 @@ fn vocab(command: VocabCommand, ctx: Context, cwd: &Path) -> Result<()> {
         );
         return Ok(());
     }
-    let renamed = rename_term(
-        &mut Project::open(cwd)?,
-        which,
-        &id,
-        new.as_deref(),
-        label.as_deref(),
-    )?;
+    let new = new.as_deref().map(str::trim);
+    if new == Some("") {
+        return Err(atm_common::Error::Invalid("the new ID is empty".into()));
+    }
+    let project = folder.project()?;
+    let new = new.map(|n| TermId::parse(which, n)).transpose()?;
+    // An entry to find: one that can't be an ID of the list is none of it, said with those there are
+    let from = TermId::parse(which, &id).or_else(|_| {
+        let vocab = project.store().vocabulary()?;
+        let ids: Vec<String> = match which {
+            VocabList::Status => vocab.statuses.iter().map(|s| s.id.to_string()).collect(),
+            VocabList::Type => vocab.types.iter().map(|t| t.id.to_string()).collect(),
+            VocabList::Priority => vocab.priorities.iter().map(|p| p.id.to_string()).collect(),
+        };
+        Err(atm_common::Error::Invalid(format!(
+            "no {} {id}; the {}: {}",
+            which.task_field(),
+            which.meta_key(),
+            ids.join(", ")
+        )))
+    })?;
+    let renamed = rename_term(project, &from, new.as_ref(), label.as_deref())?;
     if ctx.json {
-        print_json(&serde_json::json!({
-            "list": list,
-            "from": renamed.from,
-            "to": renamed.to,
-            "label": renamed.label,
-            "tasks": renamed.tasks,
-            "archived": renamed.archived,
-        }));
+        print_json(&TermRename {
+            list: &list,
+            from: &renamed.from,
+            to: &renamed.to,
+            label: &renamed.label,
+            tasks: renamed.tasks,
+            archived: renamed.archived,
+        });
         return Ok(());
     }
     let n = renamed.tasks + renamed.archived;
@@ -314,29 +329,29 @@ fn vocab(command: VocabCommand, ctx: Context, cwd: &Path) -> Result<()> {
         String::new()
     };
     let what = if renamed.from == renamed.to {
-        format!(
-            "Relabelled the {list} {} “{}”",
-            renamed.from,
-            py_str(&renamed.label)
-        )
+        format!("Relabeled the {list} {} “{}”", renamed.from, renamed.label)
     } else {
         format!(
             "Renamed the {list} {} to {} (“{}”)",
-            renamed.from,
-            renamed.to,
-            py_str(&renamed.label)
+            renamed.from, renamed.to, renamed.label
         )
     };
-    println!(
-        "{what}: {n} task{}{archived} use it.",
-        if n == 1 { "" } else { "s" }
-    );
+    let (tasks, use_) = if n == 1 {
+        ("task", "uses")
+    } else {
+        ("tasks", "use")
+    };
+    say!(project, "{what}: {n} {tasks}{archived} {use_} it.");
     Ok(())
 }
 
 /// The status's inbox lines, for the person (ATM-760, ATM-810): the open items and the questions waiting on you here,
 /// then each other project whose inbox asks about what this one left there; none when there is nothing
-fn inbox_lines(open: usize, questions: usize, asked_elsewhere: &[(String, usize)]) -> Vec<String> {
+fn inbox_lines(
+    open: usize,
+    questions: usize,
+    asked_elsewhere: &[(ProjectReference, usize)],
+) -> Vec<String> {
     let mut lines = Vec::new();
     if open > 0 || questions > 0 {
         let waiting = match questions {
@@ -355,11 +370,11 @@ fn inbox_lines(open: usize, questions: usize, asked_elsewhere: &[(String, usize)
     lines
 }
 
-/// Run a project command in `cwd`.
+/// Run a project command in `folder`.
 ///
 /// # Errors
 /// An unknown sprint or release in the scope; task data that can't be read.
-pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         ProjectCommand::Status {
             sprint,
@@ -375,93 +390,132 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 component,
                 ..Filters::default()
             };
-            let project = Project::open(cwd)?;
-            let mut status = status_report(&project, &filters)?;
+            let project = folder.project()?;
+            let status = status_report(project, &filters)?;
             // Another registered project with this project's key (ADR-007 §8)
-            let shared = atm_lib::check::shared_key_warning(&project, project.store().document()?);
-            if let (Some(warning), Some(report)) = (&shared, status.report.as_object_mut()) {
-                report.insert("key_warning".into(), serde_json::json!(warning));
-            }
+            let shared = atm_lib::check::shared_key_warning(
+                project,
+                project.store().record()?.key().map(ProjectKey::as_str),
+            );
             // When the work may be done, by the agents' pace (ATM-722): atm's forecast, the dashboard's too
-            let now = atm_common::time::now() * 1000;
-            let forecast =
-                project_stats(&project, &StatsQuery::default(), now)?["forecast"].clone();
+            let now = project.now();
+            let forecast = project_stats(project, &StatsQuery::default(), now)?.forecast;
             // The inbox's open items (ATM-760, docs/inbox-design.md §5): a line for the person; never the loop's
-            let inbox_open = atm_lib::inbox::open_count(&project)?;
+            let inbox_open = atm_lib::inbox::open_count(project)?;
             // Questions waiting on the requester (ATM-810, docs/inbox-replies-design.md §4): this project's own, and
             // other registered projects' about what this one left there
-            let questions = atm_lib::inbox::questions_waiting(&project)?;
-            let asked_elsewhere = atm_lib::inbox::asked_elsewhere(&project).unwrap_or_default();
-            if let Some(report) = status.report.as_object_mut() {
-                report.insert("forecast".into(), forecast.clone());
-                report.insert("inbox_open".into(), serde_json::json!(inbox_open));
-                report.insert("inbox_questions".into(), serde_json::json!(questions));
-                report.insert(
-                    "inbox_asked_elsewhere".into(),
-                    serde_json::json!(
-                        asked_elsewhere
-                            .iter()
-                            .map(|(project, questions)| serde_json::json!({"project": project, "questions": questions}))
-                            .collect::<Vec<_>>()
-                    ),
-                );
-            }
+            let questions = atm_lib::inbox::questions_waiting(project)?;
+            let asked_elsewhere = atm_lib::inbox::asked_elsewhere(project).unwrap_or_default();
             if ctx.json {
-                print_json(&status.report);
-            } else {
-                let labels = super::Labeler::open(cwd);
-                let sprints =
-                    atm_common::vocabulary::Vocabulary::of_document(project.store().document()?)
-                        .map(|v| {
-                            v.sprints
-                                .iter()
-                                .map(|s| (py_str_opt(s.get("id")), py_str_opt(s.get("state"))))
-                                .collect()
+                let output = StatusOutput {
+                    report: &status.report,
+                    key_warning: shared.as_deref(),
+                    forecast: &forecast,
+                    inbox_open,
+                    inbox_questions: questions,
+                    inbox_asked_elsewhere: asked_elsewhere
+                        .iter()
+                        .map(|(project, questions)| QuestionsElsewhere {
+                            project: project.as_str(),
+                            questions: *questions,
                         })
-                        .unwrap_or_default();
-                let with = StatusText {
-                    labels: &labels,
-                    sprints,
-                    all,
+                        .collect(),
                 };
-                for line in status_lines(&status, &with) {
-                    crate::output::emit(&line);
-                }
-                if let Some(line) = forecast_line(&forecast) {
-                    crate::output::emit(&labels.text(&line));
-                }
-                for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
-                    crate::output::emit(&line);
-                }
-                if let Some(warning) = shared {
-                    crate::output::emit(&format!(
-                        "{} {}",
-                        crate::output::warning_prefix(),
-                        labels.text(&warning)
-                    ));
-                }
+                print_json(&output);
+                return Ok(());
+            }
+            // The lines for people name tasks by their keys in the project as it is now (ATM-991)
+            let labels: &atm_lib::Project = project;
+            let sprints = atm_common::vocabulary::Vocabulary::of_record(project.store().record()?)
+                .map(|v| {
+                    v.sprints
+                        .iter()
+                        .map(|s| (s.id().to_string(), s.state().name().to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let with = StatusText {
+                labels,
+                sprints,
+                all,
+            };
+            for line in status_lines(&status, &with) {
+                say!(labels, "{line}");
+            }
+            if let Some(line) = forecast_line(&forecast.forecast) {
+                say!(labels, "{line}");
+            }
+            for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
+                say!(labels, "{line}");
+            }
+            if let Some(warning) = shared {
+                say!(labels, "{} {warning}", crate::output::warning_prefix());
             }
             Ok(())
         }
-        ProjectCommand::Config => settings::config(ctx, cwd),
-        ProjectCommand::Workflow(args) => settings::workflow(args, ctx, cwd),
+        ProjectCommand::Config => settings::config(ctx, folder),
+        ProjectCommand::Workflow(args) => settings::workflow(args, ctx, folder),
         ProjectCommand::Logo { action, path } => {
-            settings::logo(action.as_deref(), path.as_deref(), ctx, cwd)
+            settings::logo(action.as_deref(), path.as_deref(), ctx, folder)
         }
         ProjectCommand::Summary => {
-            print_json(&atm_lib::summary::project_summary(&Project::open(cwd)?)?);
+            let summary = atm_lib::summary::project_summary(folder.project()?)?;
+            print_json(&summary);
             Ok(())
         }
-        ProjectCommand::Stats { tasks, from, to } => stats(tasks, from, to, cwd),
-        ProjectCommand::Timeline { from, to, bucket } => {
-            timeline(from.as_deref(), to.as_deref(), bucket.as_deref(), ctx, cwd)
-        }
-        ProjectCommand::Vocab(command) => vocab(command, ctx, cwd),
-        ProjectCommand::Key(command) => key(command, ctx, cwd),
+        ProjectCommand::Stats { tasks, from, to } => stats(tasks, from, to, folder),
+        ProjectCommand::Timeline { from, to, bucket } => timeline(
+            from.as_deref(),
+            to.as_deref(),
+            bucket.as_deref(),
+            ctx,
+            folder,
+        ),
+        ProjectCommand::Vocab(command) => vocab(command, ctx, folder),
+        ProjectCommand::Key(command) => key(command, ctx, folder),
     }
 }
 
 mod settings;
+/// `atm project key show --json`: the key, the earlier ones that still find tasks, the task file's format.
+#[derive(Serialize)]
+struct KeyShown<'a, K, F> {
+    key: K,
+    history: &'a [&'a str],
+    format: F,
+}
+
+/// `atm project key set --json`: the key before and now, the earlier ones, the keys migration it ran, and the
+/// projects that use the key too.
+#[derive(Serialize)]
+struct KeyChange<'a> {
+    from: Option<&'a atm_common::ProjectKey>,
+    to: &'a atm_common::ProjectKey,
+    history: &'a [String],
+    migrated: Option<&'a atm_lib::maintenance::KeysMigration>,
+    also_used_by: Vec<KeyUser<'a>>,
+}
+
+/// A project of another workspace's that uses the key too.
+#[derive(Serialize)]
+struct KeyUser<'a> {
+    workspace: &'a atm_common::WorkspaceId,
+    project: &'a str,
+}
+
+/// `atm project vocab rename --json`: the entry renamed in its list, and how many tasks follow it.
+#[derive(Serialize)]
+struct TermRename<'a, N> {
+    list: &'a str,
+    from: &'a atm_lib::settings::TermId,
+    to: &'a atm_lib::settings::TermId,
+    label: &'a str,
+    tasks: usize,
+    archived: N,
+}
+
+#[cfg(test)]
+mod tests;
 
 /// Minutes in words: `45 m`, `2 h 10 m`, `3 h`.
 fn minutes_text(minutes: f64) -> String {
@@ -477,72 +531,75 @@ fn minutes_text(minutes: f64) -> String {
 
 /// `atm project status`'s forecast line (ATM-722): when the sprint the loop works on next may be done, at the agents'
 /// pace; none without a pace or anything left to estimate.
-fn forecast_line(forecast: &Value) -> Option<String> {
-    let pace = forecast.get("pace").filter(|p| !p.is_null())?;
-    let next = forecast
-        .get("sprints")?
-        .as_array()?
-        .iter()
-        .find(|r| r.get("estimate").is_some())?;
-    let minutes = |key: &str| next["estimate"]["minutes"][key].as_f64().unwrap_or(0.0);
+fn forecast_line(forecast: &atm_lib::stats::Forecast) -> Option<String> {
+    let pace = forecast.pace?;
+    let (next, ([likely, low, high], _)) =
+        forecast.rows.iter().find_map(|r| Some((r, r.estimate?)))?;
     let name = next
-        .get("sprint")
-        .and_then(Value::as_str)
+        .sprint
+        .as_ref()
         .map_or_else(|| "the backlog".to_string(), |s| format!("the sprint {s}"));
     Some(format!(
         "Forecast: {name} done in about {} of agent work ({} to {}), at {} a task (the last {}).",
-        minutes_text(minutes("likely")),
-        minutes_text(minutes("low")),
-        minutes_text(minutes("high")),
-        minutes_text(pace["likely"].as_f64().unwrap_or(0.0)),
-        pace["based_on"].as_u64().unwrap_or(0)
+        minutes_text(likely),
+        minutes_text(low),
+        minutes_text(high),
+        minutes_text(pace.likely),
+        pace.based_on
     ))
 }
 
-fn text(value: &Value) -> String {
-    py_str(value)
-}
-
-/// `key value, key value` of an object's counts.
-fn pairs(counts: &Value) -> String {
-    counts
-        .as_object()
-        .map(|m| {
-            m.iter()
-                .map(|(k, v)| format!("{k} {}", text(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default()
-}
-
-fn list(value: &Value) -> Vec<Value> {
-    value.as_array().cloned().unwrap_or_default()
+/// Text as the report has always printed it: none is `None`.
+fn or_none(text: Option<&str>) -> &str {
+    text.unwrap_or("None")
 }
 
 /// ` [in another worktree, <branch>]` for an item waiting in another worktree.
-fn elsewhere(item: &Value) -> String {
-    match item.get("branch") {
+fn elsewhere(copy: Option<&OtherCopy>) -> String {
+    match copy {
         None => String::new(),
-        Some(branch) => format!(
+        Some(copy) => format!(
             " [in another worktree, {}]",
-            if truthy(branch) {
-                text(branch)
-            } else {
-                "detached".into()
-            }
+            copy.branch
+                .as_ref()
+                .map_or("detached", atm_common::BranchName::as_str)
         ),
     }
 }
 
-/// A section of the report as text: its title, its key in the report, and what follows each item's ID and name.
-type Section = (&'static str, &'static str, fn(&Value) -> String);
+/// `what <text>` when there is text, else nothing.
+fn worded(what: &str, text: Option<&str>) -> String {
+    text.filter(|t| !t.is_empty())
+        .map(|t| format!("{what} {t}"))
+        .unwrap_or_default()
+}
+
+/// What `atm project status --json` prints: the report, and what the CLI adds to it.
+#[derive(Serialize)]
+struct StatusOutput<'a> {
+    #[serde(flatten)]
+    report: &'a ProjectStatus,
+    /// Another registered project with this project's key (ADR-007 §8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key_warning: Option<&'a str>,
+    forecast: &'a atm_lib::stats::StatsForecast,
+    inbox_open: usize,
+    inbox_questions: usize,
+    inbox_asked_elsewhere: Vec<QuestionsElsewhere<'a>>,
+}
+
+/// Another registered project's questions about what this one left there (ATM-810).
+#[derive(Serialize)]
+struct QuestionsElsewhere<'a> {
+    project: &'a str,
+    questions: usize,
+}
 
 /// What the report's text needs besides the report: the task labels, and the project's sprints in order with their
 /// states (for `--all`'s breakdown by sprint).
 pub struct StatusText<'a> {
-    /// Task UUIDs as labels.
-    pub labels: &'a super::Labeler,
+    /// The project whose labels the task UUIDs are shown by.
+    pub labels: &'a atm_lib::Project,
     /// The project's sprints, in order: their names and states.
     pub sprints: Vec<(String, String)>,
     /// `--all`: the counts by sprint, type and label too.
@@ -555,31 +612,33 @@ pub struct StatusText<'a> {
 pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
     use crate::output::{DIM, HEADING, paint, warning_prefix};
     let r = &status.report;
-    let label = |v: &Value| with.labels.text(&text(v));
+    let label = |text: Option<&str>| with.labels.labeled(or_none(text));
     let mut lines = Vec::new();
-    let sprint = &r["sprint"];
-    if sprint.is_object() {
-        let mut details = vec![text(&sprint["id"]), "active".into()];
-        for key in ["release", "due"] {
-            if let Some(v) = sprint.get(key).filter(|v| truthy(v)) {
-                details.push(format!("{key} {}", text(v)));
+    if let Some(sprint) = &r.sprint {
+        let mut details = vec![
+            or_none(sprint.id.as_ref().map(atm_common::SprintId::as_str)).to_string(),
+            "active".into(),
+        ];
+        let release = sprint.release.as_ref().map(ToString::to_string);
+        for (key, value) in [("release", &release), ("due", &sprint.due)] {
+            if let Some(value) = value {
+                details.push(format!("{key} {value}"));
             }
         }
-        details.push(format!(
-            "{} of {} done",
-            text(&sprint["done"]),
-            text(&sprint["tasks"])
-        ));
+        details.push(format!("{} of {} done", sprint.done, sprint.tasks));
         lines.push(paint(HEADING, &details.join(" · ")));
-        if let Some(goal) = sprint.get("goal").filter(|g| truthy(g)) {
+        if let Some(goal) = &sprint.goal {
             lines.extend(crate::output::wrap(
-                &format!("  {}", text(goal)),
+                &format!("  {goal}"),
                 crate::output::width(),
             ));
         }
-        let pending = list(&sprint["review_pending"]);
-        if !pending.is_empty() {
-            let ids: Vec<String> = pending.iter().map(label).collect();
+        if !sprint.review_pending.is_empty() {
+            let ids: Vec<String> = sprint
+                .review_pending
+                .iter()
+                .map(|id| label(id.as_ref().map(TaskId::as_str)))
+                .collect();
             lines.push(format!(
                 "  waiting for the sprint review: {} (/atm-close-sprint)",
                 ids.join(", ")
@@ -588,15 +647,18 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
     } else if status.has_sprints {
         lines.push("sprint: none active (plan one with /atm-plan-sprint)".into());
     }
-    let stranded = r
-        .get("open_in_closed_sprints")
-        .map(list)
-        .unwrap_or_default();
+    let stranded = &r.open_in_closed_sprints;
     if !stranded.is_empty() {
         let n = stranded.len();
         let each: Vec<String> = stranded
             .iter()
-            .map(|t| format!("{} ({})", label(&t["id"]), text(&t["sprint"])))
+            .map(|t| {
+                format!(
+                    "{} ({})",
+                    label(t.id.as_ref().map(TaskId::as_str)),
+                    t.sprint
+                )
+            })
             .collect();
         lines.push(format!(
             "{} {n} open task{} in closed sprints, which the loop won't take: {} (atm sprint move <id> --to backlog or --to active)",
@@ -606,15 +668,17 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
         ));
     }
     lines.extend(task_sections(r, &label));
-    let next = &r["next"];
     lines.extend(crate::output::section(
         "Next",
-        vec![if next.is_object() {
-            format!("  {}  {}", label(&next["id"]), text(&next["name"]))
-                .trim_end()
-                .to_string()
-        } else {
-            format!("  none: {}", text(&r["next_reason"]))
+        vec![match &r.next {
+            Some(next) => format!(
+                "  {}  {}",
+                label(next.id.as_ref().map(TaskId::as_str)),
+                next.name
+            )
+            .trim_end()
+            .to_string(),
+            None => format!("  none: {}", or_none(r.next_reason.as_deref())),
         }],
         None,
     ));
@@ -622,7 +686,7 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
     lines.extend(totals(r, &label));
     if with.all {
         lines.extend(breakdowns(r, status.has_sprints, &with.sprints));
-    } else if r["by_type"].as_object().is_some_and(|m| !m.is_empty()) {
+    } else if !r.by_type.0.is_empty() {
         lines.push(paint(
             DIM,
             "`atm project status --all` adds the counts by sprint, type and label",
@@ -636,46 +700,78 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
 }
 
 /// What is worked on and what waits: a section each, a line per task, the name cut on a terminal.
-fn task_sections(r: &Value, label: &dyn Fn(&Value) -> String) -> Vec<String> {
+fn task_sections(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<String> {
     use crate::output::{Cell, DIM, Table};
-    let sections: [Section; 4] = [
-        ("In progress", "in_progress", |i| text(&i["by"])),
-        ("In review", "in_review", |i| {
-            let since = if truthy(&i["since"]) {
-                format!("since {}", text(&i["since"]))
-            } else {
-                String::new()
-            };
-            (since + &elsewhere(i)).trim().to_string()
-        }),
-        ("Blocked", "blocked", |i| {
-            let on = if truthy(&i["waiting_on"]) {
-                format!("on {}", text(&i["waiting_on"]))
-            } else {
-                String::new()
-            };
-            (on + &elsewhere(i)).trim().to_string()
-        }),
-        ("Waiting on dependencies", "waiting_on_dependencies", |i| {
-            format!(
-                "on {}",
-                list(&i["on"])
-                    .iter()
-                    .map(text)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        }),
+    // Each section: its title, and each task's ID, name and what follows them
+    type Row<'r> = (Option<&'r str>, &'r str, String);
+    let sections: [(&str, Vec<Row>); 4] = [
+        (
+            "In progress",
+            r.in_progress
+                .iter()
+                .map(|i| {
+                    (
+                        i.id.as_ref().map(TaskId::as_str),
+                        i.name.as_str(),
+                        i.by.as_ref()
+                            .map_or_else(|| "None".to_owned(), ToString::to_string),
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "In review",
+            r.in_review
+                .iter()
+                .map(|i| {
+                    let since = i.since.map(|at| at.to_string());
+                    let since =
+                        worded("since", since.as_deref()) + &elsewhere(i.elsewhere.as_ref());
+                    (
+                        i.id.as_ref().map(TaskId::as_str),
+                        i.name.as_str(),
+                        since.trim().to_string(),
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "Blocked",
+            r.blocked
+                .iter()
+                .map(|i| {
+                    let on = worded("on", i.waiting_on.map(BlockedOn::name))
+                        + &elsewhere(i.elsewhere.as_ref());
+                    (
+                        i.id.as_ref().map(TaskId::as_str),
+                        i.name.as_str(),
+                        on.trim().to_string(),
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "Waiting on dependencies",
+            r.waiting_on_dependencies
+                .iter()
+                .map(|i| {
+                    (
+                        i.id.as_ref().map(TaskId::as_str),
+                        i.name.as_str(),
+                        format!("on {}", super::joined(&i.on, ", ")),
+                    )
+                })
+                .collect(),
+        ),
     ];
     let mut lines = Vec::new();
-    for (title, key, extra) in sections {
-        let items = list(&r[key]);
+    for (title, items) in sections {
         let mut table = Table::new().indent(2).cut(1);
-        for i in &items {
+        for (id, name, extra) in &items {
             table.row(vec![
-                Cell::new(label(&i["id"])),
-                Cell::new(text(&i["name"])),
-                Cell::styled(label(&Value::String(extra(i))), DIM),
+                Cell::new(label(*id)),
+                Cell::new(name.to_string()),
+                Cell::styled(label(Some(extra)), DIM),
             ]);
         }
         lines.extend(crate::output::section(
@@ -688,61 +784,59 @@ fn task_sections(r: &Value, label: &dyn Fn(&Value) -> String) -> Vec<String> {
 }
 
 /// The project in short: its tasks by status, the file's size, the archive, and the archive's hint.
-fn totals(r: &Value, label: &dyn Fn(&Value) -> String) -> Vec<String> {
+fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<String> {
     use crate::output::{DIM, paint};
-    let n = r["tasks"].as_u64().unwrap_or(0);
+    let n = r.tasks;
+    let by_status: Vec<String> = r
+        .by_status
+        .0
+        .iter()
+        .map(|(status, count)| format!("{status} {count}"))
+        .collect();
     let mut lines = vec![format!(
         "{n} task{}: {}",
         if n == 1 { "" } else { "s" },
-        pairs(&r["by_status"]).replace(", ", " · ")
+        by_status.join(" · ")
     )];
-    let largest: Vec<String> = list(&r["largest_tasks"])
+    let largest: Vec<String> = r
+        .largest_tasks
         .iter()
         .map(|i| {
-            let kb = i["bytes"].as_u64().unwrap_or(0) / 1024;
-            format!("{} {} KB", label(&i["id"]), if kb == 0 { 1 } else { kb })
+            let kb = i.bytes / 1024;
+            format!(
+                "{} {} KB",
+                label(i.id.as_ref().map(TaskId::as_str)),
+                if kb == 0 { 1 } else { kb }
+            )
         })
         .collect();
-    let file_kb = r["file_bytes"].as_u64().unwrap_or(0) / 1024;
-    let mut file = format!("file: {file_kb} KB");
+    let mut file = format!("file: {} KB", r.file_bytes / 1024);
     if !largest.is_empty() {
         let _ = write!(file, " (largest {})", largest.join(", "));
     }
-    if truthy(&r["archived"]) {
+    if r.archived > 0 {
         let _ = write!(
             file,
             " · archive: {} tasks, {} KB",
-            text(&r["archived"]),
-            r["archive_bytes"].as_u64().unwrap_or(0) / 1024
+            r.archived,
+            r.archive_bytes / 1024
         );
     }
     lines.push(paint(DIM, &file));
-    if let Some(hint) = r
-        .get("suggest")
-        .and_then(|s| s.get("archive"))
-        .filter(|h| truthy(h))
-    {
-        lines.push(text(&hint["text"]));
+    if let Some(suggest) = &r.suggest {
+        lines.push(suggest.archive.text.clone());
     }
     lines
 }
 
 /// `--all`: the counts by sprint (in the project's order, the open ones marked), by type and by label (largest
 /// first).
-fn breakdowns(r: &Value, has_sprints: bool, sprints: &[(String, String)]) -> Vec<String> {
+fn breakdowns(r: &ProjectStatus, has_sprints: bool, sprints: &[(String, String)]) -> Vec<String> {
     use crate::output::{Cell, DIM, Table};
-    let counts = |key: &str| -> Vec<(String, u64)> {
-        r[key]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(k, v)| (k.clone(), v.as_u64().unwrap_or(0)))
-            .collect()
-    };
     let mut lines = Vec::new();
     if has_sprints {
-        let by_sprint = counts("by_sprint");
-        let mut ordered: Vec<(String, u64, String)> = sprints
+        let by_sprint = &r.by_sprint.0;
+        let mut ordered: Vec<(String, usize, String)> = sprints
             .iter()
             .filter_map(|(name, state)| {
                 by_sprint.iter().find(|(s, _)| s == name).map(|(_, n)| {
@@ -768,8 +862,8 @@ fn breakdowns(r: &Value, has_sprints: bool, sprints: &[(String, String)]) -> Vec
         }
         lines.extend(crate::output::section("By sprint", table.lines(), None));
     }
-    for (title, key) in [("By type", "by_type"), ("By label", "by_label")] {
-        let mut each = counts(key);
+    for (title, tally) in [("By type", &r.by_type), ("By label", &r.by_label)] {
+        let mut each = tally.0.clone();
         each.sort_by_key(|a| std::cmp::Reverse(a.1));
         let mut table = Table::new().indent(2).right(1);
         for (name, n) in each {

@@ -3,12 +3,12 @@
 //! own repository's rules; each with its title, size, time and whether git tracks it. At most [`LIST_MAX`], the first
 //! by path; a query matches titles and paths before that cut, so every document can be found.
 
-use atm_common::time::format_iso;
-use atm_common::{Error, Result};
-use atm_vcs::GitVcs;
-use serde_json::{Value, json};
+use atm_common::document::{DocumentKind, DocumentList, DocumentSummary, ListedSubmodule};
+use atm_common::{DocumentPath, Error, FileStamp, ObjectId, ProjectPath, Result};
+use atm_vcs::Vcs;
+use serde_json::json;
 
-use crate::{document_kind, document_path};
+use crate::document_kind;
 
 /// The most documents a listing gives (Hakan, CR-137); past that, how many more.
 pub const LIST_MAX: usize = 500;
@@ -23,40 +23,45 @@ const SUBMODULE_DEPTH: usize = 8;
 
 /// A document found: its path from the project's root, the repository it is in and its path there, whether that
 /// repository tracks it, and its `(size, nanosecond mtime)`.
-struct Found {
-    path: String,
-    vcs: GitVcs,
-    inside: String,
+struct DocumentRecord {
+    path: DocumentPath,
+    vcs: Vcs,
+    inside: ProjectPath,
     tracked: bool,
-    stamp: (u64, u128),
+    stamp: FileStamp,
 }
 
 /// What a walk of the project's repositories found: its documents (by path), its submodules (nested ones too), and
 /// each repository's `HEAD`, the project's first.
 struct Walk {
-    documents: Vec<Found>,
-    submodules: Vec<Value>,
-    heads: Vec<String>,
+    documents: Vec<DocumentRecord>,
+    submodules: Vec<ListedSubmodule>,
+    /// None for a repository with no commit yet
+    heads: Vec<Option<ObjectId>>,
 }
 
-/// The documents of the repository `vcs` (shown under `prefix`, the submodule's folder from the project's root), and
-/// its submodules', down to [`SUBMODULE_DEPTH`].
-fn walk(vcs: &GitVcs, prefix: &str, depth: usize, into: &mut Walk) {
+/// The documents of the repository `vcs` (shown under `folder`, the submodule's folder from the project's root; none for
+/// the project's own), and its submodules', down to [`SUBMODULE_DEPTH`].
+fn walk(vcs: &Vcs, folder: Option<&ProjectPath>, depth: usize, into: &mut Walk) {
     let Some(listing) = vcs.listed_files() else {
         return;
     };
-    into.heads.push(vcs.head().unwrap_or_default());
+    into.heads.push(vcs.head());
+    let prefix = folder.map(|f| format!("{f}/")).unwrap_or_default();
     for file in listing.files {
         let path = format!("{prefix}{}", file.path);
         // Markdown only (§2), and nothing the viewer refuses: git's and atm's folders, environment and key files
-        if document_kind(&path).0 != "markdown" || document_path(&path).is_err() {
+        if document_kind(&path).0 != DocumentKind::Markdown {
             continue;
         }
+        let Ok(path) = DocumentPath::parse(&path) else {
+            continue;
+        };
         // A regular file reached through no symbolic link, as the viewer reads it
         let Some(stamp) = vcs.file_stamp(&file.path) else {
             continue;
         };
-        into.documents.push(Found {
+        into.documents.push(DocumentRecord {
             path,
             vcs: vcs.clone(),
             inside: file.path,
@@ -65,31 +70,32 @@ fn walk(vcs: &GitVcs, prefix: &str, depth: usize, into: &mut Walk) {
         });
     }
     for sub in listing.submodules {
-        let path = format!("{prefix}{}", sub.path);
-        into.submodules
-            .push(json!({"path": path, "checked_out": sub.checked_out}));
+        let shown = folder.map_or_else(|| sub.path.clone(), |f| f.join(&sub.path));
+        into.submodules.push(ListedSubmodule {
+            path: shown.clone(),
+            checked_out: sub.checked_out,
+        });
         if sub.checked_out
             && depth < SUBMODULE_DEPTH
-            && let Some(inner) = vcs.submodule_at(&sub.path)
+            && let Some(inner) = vcs.submodule_at(sub.path.as_str())
         {
-            walk(&inner, &format!("{path}/"), depth + 1, into);
+            walk(&inner, Some(&shown), depth + 1, into);
         }
     }
 }
 
 /// The project's documents and submodules, by path; none without git.
-fn found(vcs: Option<&GitVcs>) -> Option<Walk> {
+fn found(vcs: Option<&Vcs>) -> Option<Walk> {
     let vcs = vcs.filter(|v| v.in_repository())?;
     let mut into = Walk {
         documents: Vec::new(),
         submodules: Vec::new(),
         heads: Vec::new(),
     };
-    walk(vcs, "", 0, &mut into);
+    walk(vcs, None, 0, &mut into);
     into.documents.sort_by(|a, b| a.path.cmp(&b.path));
     into.documents.dedup_by(|a, b| a.path == b.path);
-    into.submodules
-        .sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    into.submodules.sort_by(|a, b| a.path.cmp(&b.path));
     Some(into)
 }
 
@@ -187,7 +193,7 @@ fn matches(words: &[String], title: &str, path: &str) -> bool {
 ///
 /// # Errors
 /// `Invalid` for a query of more than 200 characters.
-pub fn list_documents(vcs: Option<&GitVcs>, query: &str) -> Result<Value> {
+pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<DocumentList> {
     let query = query.trim();
     if query.chars().count() > QUERY_MAX {
         return Err(Error::Invalid(format!(
@@ -195,18 +201,18 @@ pub fn list_documents(vcs: Option<&GitVcs>, query: &str) -> Result<Value> {
         )));
     }
     let Some(walk) = found(vcs) else {
-        return Ok(json!({"git": false, "documents": [], "submodules": [], "more": 0}));
+        return Ok(DocumentList::without_git());
     };
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let title = |f: &Found| {
+    let title = |f: &DocumentRecord| {
         let start = f
             .vcs
             .read_file_start(&f.inside, TITLE_BYTES)
             .unwrap_or_default();
-        document_title(&start, &f.path)
+        document_title(&start, f.path.as_str())
     };
     // Without a query only the documents listed are read for their titles; with one, every document is
-    let mut shown: Vec<(Found, String)> = Vec::new();
+    let mut shown: Vec<(DocumentRecord, String)> = Vec::new();
     let mut total = 0;
     for document in walk.documents {
         if words.is_empty() {
@@ -218,48 +224,53 @@ pub fn list_documents(vcs: Option<&GitVcs>, query: &str) -> Result<Value> {
             continue;
         }
         let t = title(&document);
-        if matches(&words, &t, &document.path) {
+        if matches(&words, &t, document.path.as_str()) {
             total += 1;
             if shown.len() < LIST_MAX {
                 shown.push((document, t));
             }
         }
     }
-    let documents: Vec<Value> = shown
-        .iter()
-        .map(|(f, title)| {
-            json!({
-                "path": f.path,
-                "title": title,
-                "bytes": f.stamp.0,
-                "modified_at": format_iso(i64::try_from(f.stamp.1 / 1_000_000_000).unwrap_or(i64::MAX)),
-                "tracked": f.tracked,
-            })
+    let documents: Vec<DocumentSummary> = shown
+        .into_iter()
+        .map(|(f, title)| DocumentSummary {
+            path: f.path,
+            title,
+            bytes: f.stamp.size,
+            modified_at: f.stamp.modified_at(),
+            tracked: f.tracked,
         })
         .collect();
-    Ok(json!({
-        "git": true,
-        "more": total - documents.len(),
-        "documents": documents,
-        "submodules": walk.submodules,
-    }))
+    Ok(DocumentList {
+        git: true,
+        more: total - documents.len(),
+        documents,
+        submodules: walk.submodules,
+    })
 }
 
 /// What a listing is made from, cheap to read, for its `ETag` (§3): each repository's `HEAD`, and every document's
 /// path, size and time, the submodules' and the untracked ones too. The same text while none of them changes; none
 /// without git.
 #[must_use]
-pub fn documents_stamp(vcs: Option<&GitVcs>) -> Option<String> {
+pub fn documents_stamp(vcs: Option<&Vcs>) -> Option<String> {
     let walk = found(vcs)?;
-    let mut lines = vec![walk.heads.join(" ")];
-    lines.extend(
-        walk.documents
-            .iter()
-            .map(|f| format!("{}\t{}\t{}\t{}", f.path, f.stamp.0, f.stamp.1, f.tracked)),
-    );
-    lines.extend(walk.submodules.iter().map(Value::to_string));
+    let heads: Vec<&str> = walk
+        .heads
+        .iter()
+        .map(|head| head.as_ref().map_or("", ObjectId::as_str))
+        .collect();
+    let mut lines = vec![heads.join(" ")];
+    lines.extend(walk.documents.iter().map(|f| {
+        let FileStamp { size, modified } = f.stamp;
+        format!("{}\t{size}\t{modified}\t{}", f.path, f.tracked)
+    }));
+    lines.extend(walk.submodules.iter().map(|s| json!(s).to_string()));
     Some(lines.join("\n"))
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod integration_tests;

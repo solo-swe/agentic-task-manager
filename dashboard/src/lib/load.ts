@@ -62,7 +62,7 @@ export interface LoadedTasks {
 }
 
 /** What atm serves beside the tasks, for parseTasksFile */
-export interface Served {
+export interface TaskFileExtras {
   vocab?: Vocabulary;
   sprints?: SprintModel;
   releases?: Release[];
@@ -73,7 +73,7 @@ export function parseTasksFile(
   bytes = 0,
   problems: string[] = [],
   archiveHint: ArchiveHint | null = null,
-  served: Served = {},
+  served: TaskFileExtras = {},
 ): LoadedTasks {
   const tasks = data.tasks ?? [];
   return {

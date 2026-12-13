@@ -1,7 +1,7 @@
 // The release machinery's scripts (packaging/, T-452): the Homebrew formula and cask from a release's checksums, the
 // update manifest and the skills export. The workflows that run them (.github/workflows/release.yml, homebrew.yml)
 // run on a tag; these check what can be checked without one. The tag itself is a plain `git tag`, which release.yml
-// checks (ATM-705; dashboard/tests/unit/ci-workflow.test.ts).
+// checks (ATM-705; dashboard/tests/checks/ci-workflow.test.ts).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';

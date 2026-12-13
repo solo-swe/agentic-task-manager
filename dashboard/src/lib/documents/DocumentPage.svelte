@@ -28,7 +28,7 @@
     lines,
     parts,
     marked,
-    localImage,
+    imageUrl,
     onopen,
     onplaced,
     onunfold,
@@ -58,7 +58,8 @@
     parts?: readonly PagePart[] | null;
     /** Whether the margin's row for lines `from`–`to` is marked */
     marked?: (from: number, to: number) => boolean;
-    localImage?: (url: string) => string | null;
+    /** A project file's address, from its path: what the document's relative images load from (ATM-898) */
+    imageUrl?: (path: string) => string | null;
     onopen?: (ref: DocumentRef) => void;
     /** Where the lines were drawn, in the page's coordinates, and the margin's rows, each time they move */
     onplaced?: (placed: { drawn: DrawnLine[]; rows: GutterRow[] }) => void;
@@ -236,7 +237,7 @@
           <CompMd
             {text}
             {path}
-            {localImage}
+            {imageUrl}
             {onopen}
             only={folded ? [part.from, part.to] : undefined}
             onlines={(drawnLines, from) => measure(part, drawnLines, from)}

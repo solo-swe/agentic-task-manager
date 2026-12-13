@@ -1,9 +1,10 @@
 <script lang="ts">
-  // The project selector next to the title (docs/multi-project-dashboard-proposal.md 3.4): Projects Overview, then each
-  // registered project with its progress and a dot when something needs you. A filter field with a listbox (the
+  // The project selector next to the title (docs/multi-project-dashboard-proposal.md 3.4): the app's Projects rows as
+  // a menu (ATM-904, docs/ui-simplification-design.md §4): the workspace's projects in its order, each with its
+  // progress and a dot when something needs you, then All Projects when it has more than one. A filter field with a listbox (the
   // WAI-ARIA combobox pattern): typing filters, the arrows, Home and End move, Enter opens. It opens in Bits UI's
   // popover (T-431): focus moves to the field, Escape or a click outside closes it, and focus goes back to the button.
-  // Last, Configure Workspaces…: the Workspaces screen (ATM-845).
+  // The Workspaces screen is the ⋯ menu's (ATM-964).
   import { Popover } from 'bits-ui';
   import { needsYou } from '../projects';
   import { dashboard } from '../state.svelte';
@@ -27,11 +28,10 @@
     badge ? dashboard.projects.filter((p) => p.id !== current && !p.missing).reduce((n, p) => n + needsYou(p), 0) : 0,
   );
   const shown = $derived(dashboard.projects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase())));
-  /** The options in order: Projects Overview (unless filtered out), then the projects that match and are there */
-  const options = $derived([
-    ...('projects overview'.includes(query.trim().toLowerCase()) ? [OVERVIEW] : []),
-    ...shown.filter((p) => !p.missing).map((p) => p.id),
-  ]);
+  /** All Projects is a row only with more than one project (CR-279), and listed while the filter fits its name */
+  const withAll = $derived(dashboard.projects.length > 1 && 'all projects'.includes(query.trim().toLowerCase()));
+  /** The options in order: the projects that match and are there, then All Projects */
+  const options = $derived([...shown.filter((p) => !p.missing).map((p) => p.id), ...(withAll ? [OVERVIEW] : [])]);
   const optionId = (id: string) => (id === OVERVIEW ? 'project-option-overview' : `project-option-${id}`);
 
   /** Opening: the whole list again, the current page's entry active */
@@ -46,11 +46,6 @@
   function choose(id: string) {
     open = false;
     if (id !== current) dashboard.openProject(id === OVERVIEW ? null : id);
-  }
-
-  function configure() {
-    open = false;
-    dashboard.openWorkspaces();
   }
 
   function onKey(e: KeyboardEvent) {
@@ -132,23 +127,6 @@
     onkeydown={onKey}
   />
   <ul class="project-options" id="project-options" role="listbox" aria-label="Projects">
-    {#if options.includes(OVERVIEW)}
-      <li
-        class="project-option"
-        id={optionId(OVERVIEW)}
-        role="option"
-        aria-selected={current === OVERVIEW}
-        class:active={active === OVERVIEW}
-        data-id="overview"
-        onclick={() => choose(OVERVIEW)}
-        onkeydown={() => {}}
-        onmouseenter={() => (active = OVERVIEW)}
-      >
-        <!-- Where each project shows its logo (T-348) -->
-        <span class="project-option-icon"><Icon name="layout-grid" size={16} /></span>
-        <span class="project-option-name">Projects Overview</span>
-      </li>
-    {/if}
     {#each shown as project (project.id)}
       {@const percent = project.summary?.percent ?? 0}
       <li
@@ -179,14 +157,26 @@
         {/if}
       </li>
     {/each}
+    {#if options.includes(OVERVIEW)}
+      <!-- All Projects, set apart under the projects, as the app's row is -->
+      <li
+        class="project-option all"
+        id={optionId(OVERVIEW)}
+        role="option"
+        aria-selected={current === OVERVIEW}
+        class:active={active === OVERVIEW}
+        data-id="overview"
+        onclick={() => choose(OVERVIEW)}
+        onkeydown={() => {}}
+        onmouseenter={() => (active = OVERVIEW)}
+      >
+        <!-- Where each project shows its logo (T-348) -->
+        <span class="project-option-icon"><Icon name="layout-grid" size={16} /></span>
+        <span class="project-option-name">All Projects</span>
+      </li>
+    {/if}
     {#if !options.length && !shown.length}
       <li class="project-option-empty">No project matches</li>
     {/if}
   </ul>
-  <!-- The Workspaces screen, on the workspace shown (ATM-845, docs/workspaces-sidebar-design.md §5.4): muted, after a
-       line, so it's there without competing with the projects -->
-  <div class="project-menu-separator" role="separator"></div>
-  <button class="project-configure" id="project-configure-workspaces" onclick={configure}
-    ><Icon name="settings" size={14} /> Configure Workspaces…</button
-  >
 {/snippet}

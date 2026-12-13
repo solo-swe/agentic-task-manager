@@ -1,15 +1,16 @@
-//! Shell completion (T-451; the Python atm's `cli/main.py` completers): `clap_complete`'s dynamic completion, with
+//! Shell completion (T-451): `clap_complete`'s dynamic completion, with
 //! atm's own values (task IDs with their names, sprints, releases, components, statuses, types, priorities, the targets
 //! of `task state`, docs topics, harnesses), read through atm-lib in the folder the shell is in. Completion never fails
 //! loudly: outside a project, or with a task file atm can't read, it completes nothing. `atm completion <shell>`
 //! prints the line that turns it on.
 
 use atm_common::Vocabulary;
-use atm_common::py::py_str;
-use atm_lib::Project;
 use atm_lib::query::{Filters, task_views};
 use clap_complete::engine::{ArgValueCandidates, CompletionCandidate};
-use serde_json::Value;
+
+use super::WorkingFolder;
+
+mod shell;
 
 /// The targets of `atm task state`, with what each runs.
 const STATE_TARGETS: [(&str, &str); 6] = [
@@ -24,126 +25,122 @@ const STATE_TARGETS: [(&str, &str); 6] = [
     ("skipped", "skip"),
 ];
 
-/// What a value completes to: (value, its help).
-type Values = fn() -> Vec<(String, String)>;
+/// What an argument completes to in a folder: (value, its help) each.
+type Values = fn(&mut WorkingFolder) -> Vec<(String, String)>;
 
-fn here() -> Option<atm_lib::Project> {
-    Project::open(&std::env::current_dir().ok()?).ok()
-}
-
-fn with_vocabulary(pick: fn(&Vocabulary) -> Vec<(String, String)>) -> Vec<(String, String)> {
-    here()
+fn with_vocabulary(
+    folder: &mut WorkingFolder,
+    pick: fn(&Vocabulary) -> Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    folder
+        .project()
+        .ok()
         .and_then(|p| p.store().vocabulary().ok().map(pick))
         .unwrap_or_default()
 }
 
-fn text(value: Option<&Value>) -> String {
-    value
-        .filter(|v| atm_common::py::truthy(v))
-        .map(py_str)
-        .unwrap_or_default()
-}
-
-fn task_ids() -> Vec<(String, String)> {
-    let Some(project) = here() else {
-        return Vec::new();
-    };
-    task_views(&project, &Filters::default())
+fn task_ids(folder: &mut WorkingFolder) -> Vec<(String, String)> {
+    // None where there is no project
+    let views = folder
+        .project()
+        .and_then(|p| task_views(p, &Filters::default()));
+    views
         .unwrap_or_default()
         .iter()
         .filter_map(|v| {
-            let id = v["task"].get("id")?.as_str()?.to_string();
-            Some((id, text(v["task"].get("name"))))
+            let name = v.task.name().unwrap_or_default().to_string();
+            Some((v.id()?.to_string(), name))
         })
         .collect()
 }
 
-fn sprints() -> Vec<(String, String)> {
-    with_vocabulary(|v| {
+fn sprints(folder: &mut WorkingFolder) -> Vec<(String, String)> {
+    with_vocabulary(folder, |v| {
         v.sprints
             .iter()
-            .filter(|s| s.get("state").and_then(Value::as_str) != Some("closed"))
+            .filter(|s| s.state() != atm_common::SprintState::Closed)
             .map(|s| {
-                let help = text(s.get("goal"));
-                let help = if help.is_empty() {
-                    text(s.get("state"))
-                } else {
-                    help
-                };
-                (text(s.get("id")), help)
+                let help = s
+                    .goal()
+                    .filter(|goal| !goal.is_empty())
+                    .unwrap_or(s.state().name());
+                (s.id().to_string(), help.to_string())
             })
             .collect()
     })
 }
 
-fn releases() -> Vec<(String, String)> {
-    with_vocabulary(|v| {
+fn releases(folder: &mut WorkingFolder) -> Vec<(String, String)> {
+    with_vocabulary(folder, |v| {
         v.releases
             .iter()
             .map(|r| {
-                let help = text(r.get("name"));
-                let help = if help.is_empty() {
-                    text(r.get("state"))
-                } else {
-                    help
-                };
-                (text(r.get("id")), help)
+                let help = r
+                    .name()
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(r.state().name());
+                (r.id().to_string(), help.to_string())
             })
             .collect()
     })
 }
 
-fn components() -> Vec<(String, String)> {
-    with_vocabulary(|v| {
+fn components(folder: &mut WorkingFolder) -> Vec<(String, String)> {
+    with_vocabulary(folder, |v| {
         v.components
             .iter()
-            .map(|c| (text(c.get("id")), text(c.get("label"))))
+            .map(|c| {
+                (
+                    c.id().to_string(),
+                    c.label().unwrap_or_default().to_string(),
+                )
+            })
             .collect()
     })
 }
 
-fn statuses() -> Vec<(String, String)> {
-    with_vocabulary(|v| {
+fn statuses(folder: &mut WorkingFolder) -> Vec<(String, String)> {
+    with_vocabulary(folder, |v| {
         v.statuses
             .iter()
-            .map(|s| (s.id.clone(), text(Some(&s.label))))
+            .map(|s| (s.id.to_string(), s.label.clone()))
             .collect()
     })
 }
 
-fn types() -> Vec<(String, String)> {
-    with_vocabulary(|v| {
+fn types(folder: &mut WorkingFolder) -> Vec<(String, String)> {
+    with_vocabulary(folder, |v| {
         v.types
             .iter()
-            .map(|t| (t.id.clone(), text(Some(&t.label))))
+            .map(|t| (t.id.to_string(), t.label.clone()))
             .collect()
     })
 }
 
-fn priorities() -> Vec<(String, String)> {
-    with_vocabulary(|v| {
+fn priorities(folder: &mut WorkingFolder) -> Vec<(String, String)> {
+    with_vocabulary(folder, |v| {
         v.priorities
             .iter()
-            .map(|p| (p.id.clone(), text(Some(&p.label))))
+            .map(|p| (p.id.to_string(), p.label.clone()))
             .collect()
     })
 }
 
-fn state_targets() -> Vec<(String, String)> {
+fn state_targets(_: &mut WorkingFolder) -> Vec<(String, String)> {
     STATE_TARGETS
         .iter()
         .map(|(v, h)| ((*v).to_string(), (*h).to_string()))
         .collect()
 }
 
-fn topics() -> Vec<(String, String)> {
+fn topics(_: &mut WorkingFolder) -> Vec<(String, String)> {
     super::meta::AGENT_DOCS
         .iter()
         .map(|(name, summary, _)| ((*name).to_string(), (*summary).to_string()))
         .collect()
 }
 
-fn harnesses() -> Vec<(String, String)> {
+fn harnesses(_: &mut WorkingFolder) -> Vec<(String, String)> {
     atm_lib::agents::harness_ids()
         .into_iter()
         .map(|(id, label)| (id.to_string(), label.to_string()))
@@ -179,9 +176,9 @@ fn values_for(path: &str, arg: &str) -> Option<Values> {
     })
 }
 
-/// `values` as completion candidates, nothing on any error (completion must never break the shell).
-fn candidates(values: Values) -> Vec<CompletionCandidate> {
-    std::panic::catch_unwind(values)
+/// `values` in `folder`, as completion candidates, each with its help when it has some; nothing when they fail.
+fn candidates_in(values: Values, folder: &mut WorkingFolder) -> Vec<CompletionCandidate> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| values(folder)))
         .unwrap_or_default()
         .into_iter()
         .map(|(value, help)| {
@@ -195,10 +192,14 @@ fn candidates(values: Values) -> Vec<CompletionCandidate> {
         .collect()
 }
 
-/// The command at `path` and its subcommands, with atm's completers on their arguments, and no `help` subcommand in
-/// any group (`atm help` is atm's own).
+/// The command at `path` and its subcommands, with no `help` subcommand in any group (`atm help` is atm's own) and, given
+/// a runtime, atm's completers on their arguments, completing in it.
 #[must_use]
-pub fn settle(command: clap::Command, path: &str) -> clap::Command {
+pub fn settle(
+    command: clap::Command,
+    path: &str,
+    runtime: Option<&atm_common::Result<atm_lib::AtmRuntime>>,
+) -> clap::Command {
     let ids: Vec<String> = command
         .get_arguments()
         .map(|a| a.get_id().to_string())
@@ -213,9 +214,12 @@ pub fn settle(command: clap::Command, path: &str) -> clap::Command {
         command = command.mut_arg(id, |a| a.index(at + 1));
     }
     for id in ids {
-        if let Some(values) = values_for(path, &id) {
+        if let (Some(values), Some(runtime)) = (values_for(path, &id), runtime) {
+            let runtime = runtime.clone();
             command = command.mut_arg(id, |a| {
-                a.add(ArgValueCandidates::new(move || candidates(values)))
+                a.add(ArgValueCandidates::new(move || {
+                    shell::candidates(values, runtime.clone())
+                }))
             });
         }
     }
@@ -229,35 +233,34 @@ pub fn settle(command: clap::Command, path: &str) -> clap::Command {
         } else {
             format!("{path} {name}")
         };
-        command = command.mut_subcommand(name, |s| settle(s, &sub_path));
+        command = command.mut_subcommand(name, |s| settle(s, &sub_path, runtime));
     }
     command
 }
 
-/// `atm completion <shell>`: the line to add to the shell's startup file.
-#[must_use]
-pub fn activation(shell: &str) -> &'static str {
-    match shell {
-        "zsh" => "source <(COMPLETE=zsh atm)",
-        "fish" => "COMPLETE=fish atm | source",
-        "powershell" => {
-            "$env:COMPLETE = \"powershell\"; atm | Out-String | Invoke-Expression; Remove-Item Env:\\COMPLETE"
+/// A shell atm completes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Shell {
+    Bash,
+    Zsh,
+    Fish,
+    Powershell,
+}
+
+impl Shell {
+    /// `atm completion <shell>`: the line to add to its startup file.
+    #[must_use]
+    pub fn activation(self) -> &'static str {
+        match self {
+            Self::Bash => "source <(COMPLETE=bash atm)",
+            Self::Zsh => "source <(COMPLETE=zsh atm)",
+            Self::Fish => "COMPLETE=fish atm | source",
+            Self::Powershell => {
+                "$env:COMPLETE = \"powershell\"; atm | Out-String | Invoke-Expression; Remove-Item Env:\\COMPLETE"
+            }
         }
-        _ => "source <(COMPLETE=bash atm)",
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn values_are_found_by_command_and_argument() {
-        assert!(values_for("task state", "next_state").is_some());
-        assert!(values_for("db unarchive", "ids").is_none());
-        assert!(values_for("task details", "task_ids").is_some());
-        assert!(values_for("release add", "name").is_none());
-        assert_eq!(state_targets()[0], ("in_progress".into(), "start".into()));
-        assert_eq!(activation("fish"), "COMPLETE=fish atm | source");
-    }
-}
+mod tests;

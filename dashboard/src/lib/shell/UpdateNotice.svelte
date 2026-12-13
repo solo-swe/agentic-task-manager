@@ -7,7 +7,7 @@
   //
   // One line at the window's bottom, in the theme's colors (ATM-891): the message, an Update pill, What's new and ×.
   // While it updates, the step, a thin bar and an error stay on the same line. At phone width it wraps, two lines at
-  // most.
+  // most. Check for Updates always answers on the same line (ATM-908): the update, or up to date, or why it couldn't.
   import { dashboard } from '../state.svelte';
   import { pluginInfo } from '../plugin-info';
   import { dashboardVersion } from '../release-notes';
@@ -39,6 +39,7 @@
   const app = $derived(dashboard.appUpdate);
   const busy = $derived(dashboard.installingUpdate);
   const installed = $derived(dashboard.updateStep === 'installed');
+  const answer = $derived(dashboard.updateAnswer);
 </script>
 
 {#snippet whatsNew(version: string | null, notes: string | null)}
@@ -100,6 +101,19 @@
       title="Not now"
       disabled={busy}
       onclick={() => dashboard.dismissAppUpdate()}><Icon name="x" size={14} /></button
+    >
+  </div>
+{:else if answer}
+  <div class="update-notice update-answer" id="update-answer" role="status">
+    {#if answer.status === 'unknown'}
+      <span class="update-message app-update-error">Couldn’t check for updates: {answer.error}</span>
+    {:else if answer.status === 'up_to_date'}
+      <span class="update-message">atm {answer.current_version} is up to date</span>
+    {:else}
+      <span class="update-message">This build of atm {answer.current_version} doesn’t update itself</span>
+    {/if}
+    <button class="update-dismiss" aria-label="Close" title="Close" onclick={() => dashboard.dismissUpdateAnswer()}
+      ><Icon name="x" size={14} /></button
     >
   </div>
 {:else if dashboard.newVersionReady}

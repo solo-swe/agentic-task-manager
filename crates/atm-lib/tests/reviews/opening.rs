@@ -181,7 +181,7 @@ fn a_draft_review_leaves_its_tasks_as_they_are_whatever_their_state() {
     let draft = NewReview {
         title: "Draft".into(),
         summary: String::new(),
-        tasks: vec!["T-1".into()],
+        tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
         author: Some("claude:1".into()),
         reviewers: Vec::new(),
         status: Status::Draft,
@@ -200,7 +200,7 @@ fn tasks_named_later_are_linked_and_removed_ones_unlinked_with_a_note() {
         NewReview {
             title: "Draft".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("claude:1".into()),
             reviewers: Vec::new(),
             status: Status::Draft,
@@ -213,11 +213,14 @@ fn tasks_named_later_are_linked_and_removed_ones_unlinked_with_a_note() {
     let header2 = atm_lib::reviews::set_tasks(
         &mut project,
         &header.reference,
-        &["T-2".into()],
-        &["T-1".into()],
+        &[atm_common::TaskHandle::parse("T-2").unwrap()],
+        &[atm_common::TaskHandle::parse("T-1").unwrap()],
     )
     .unwrap();
-    assert_eq!(header2.tasks, ["T-2"]);
+    assert_eq!(
+        header2.tasks,
+        ["T-2"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+    );
     assert!(task(&project, "T-1").get("code_reviews").is_none());
     assert!(
         task(&project, "T-1")["notes"]

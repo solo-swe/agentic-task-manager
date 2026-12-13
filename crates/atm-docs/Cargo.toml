@@ -19,6 +19,9 @@ serde_json.workspace = true
 [dev-dependencies]
 # The tests' throwaway repositories, through the one git helper (I24)
 atm-fs.workspace = true
+# The viewer's rules on a mock repository (ATM-918)
+atm-vcs = { workspace = true, features = ["mock"] }
+mockall.workspace = true
 
 [lints]
 workspace = true

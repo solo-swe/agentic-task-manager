@@ -3,13 +3,73 @@
 //! not in `tests/`: the commands' handler macros and the app's context are this crate's.)
 
 use super::commands::{
-    AppError, Fresh, ReviewFilters, TaskFilters, claims_of, document_of, documents_of, file_of,
-    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of, projects_of,
-    review_of, reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
+    AppError, ReloadAnswer, ReviewFilters, TaskFilters, document_of, documents_of, file_of,
+    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of, review_of,
+    reviews_of, search_in, stats_of, workspaces_of,
 };
 use super::*;
+use crate::navigation::{PLATFORM_FRAMES, PLATFORM_PAGE};
+use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+
+/// A reload's answer with no tag known: always its body
+fn body_of(answer: Result<ReloadAnswer, AppError>) -> Result<Value, AppError> {
+    answer.map(|a| a.body.expect("a body with no tag known").0)
+}
+
+/// The projects route's answer
+fn projects_of(workspaces: &atm_lib::Workspaces, w: &WorkspaceId) -> Result<Value, AppError> {
+    body_of(fresh_projects(workspaces, w, None))
+}
+
+/// The tasks route's answer
+fn tasks_of(
+    workspaces: &atm_lib::Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    filters: TaskFilters,
+) -> Result<Value, AppError> {
+    body_of(fresh_tasks(workspaces, w, p, filters, None))
+}
+
+/// The claims route's answer
+fn claims_of(
+    workspaces: &atm_lib::Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<Value, AppError> {
+    body_of(fresh_claims(workspaces, w, p, None))
+}
+
+/// The worktrees route's answer
+fn worktrees_of(
+    workspaces: &atm_lib::Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<Value, AppError> {
+    body_of(fresh_worktrees(workspaces, w, p, None))
+}
+
+/// `id` as a workspace's ID, which a test gives as a valid one
+fn workspace_named(id: &str) -> WorkspaceId {
+    WorkspaceId::parse(id).expect("a workspace ID")
+}
+
+/// `id` as a project's ID, which a test gives as a valid one
+fn project_named(id: &str) -> ProjectId {
+    ProjectId::parse(id).expect("a project ID")
+}
+
+/// `path` as a document's path, which a test gives as a valid one
+fn document_at(path: &str) -> DocumentPath {
+    DocumentPath::parse(path).expect("a document's path")
+}
+
+/// The `work` workspace of [`a_state_with_a_project`], and its project
+fn work_and_app() -> (WorkspaceId, ProjectId) {
+    (workspace_named("work"), project_named("abcd1234"))
+}
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("atm-app-{name}-{}", std::process::id()));
@@ -21,17 +81,17 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn an_empty_state_folder_has_only_default_with_no_projects() {
     let home = scratch("empty");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
     assert_eq!(
         workspaces_of(&workspaces),
         json!({"workspaces": [{"id": "default", "projects": 0}], "recent": "default"})
     );
     assert_eq!(
-        projects_of(&workspaces, "default"),
+        projects_of(&workspaces, &WorkspaceId::default_workspace()),
         Ok(json!({"projects": []}))
     );
     assert_eq!(
-        projects_of(&workspaces, "nope"),
+        projects_of(&workspaces, &workspace_named("nope")),
         Err(AppError::NotFound("unknown workspace".into()))
     );
 }
@@ -44,6 +104,32 @@ const PIXEL: [u8; 67] = [
     0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
     0x42, 0x60, 0x82,
 ];
+
+/// The app's state on the state folder `home`, the agents' skills read and installed in a home folder inside it, so a
+/// test never touches the user's.
+fn state_in(home: &Path) -> AppState {
+    AppState::new(workspaces_in(home))
+}
+
+/// The workspaces of the state folder `home` on the environment the app's state runs on (`state_in`), so what a
+/// test expects is read as the app reads it: the same home folder, and no `USER` (who "you" are, where git has no
+/// name for the user, as on CI)
+fn workspaces_in(home: &Path) -> atm_lib::Workspaces {
+    let user_home = home.join("user-home");
+    let environment = atm_common::environment::FakeEnvironment::of(&[(
+        "HOME",
+        user_home.to_str().expect("a test folder's path is text"),
+    )]);
+    atm_lib::Workspaces::of(
+        atm_lib::AtmRuntime::of(atm_lib::AtmConfig::new(home.to_path_buf()))
+            .with_environment(std::sync::Arc::new(environment)),
+    )
+}
+
+/// The workspaces of the state folder `home`, kept in its files, in the real runtime, as the CLI keeps them
+pub(crate) fn in_real_runtime(home: &Path) -> atm_lib::Workspaces {
+    atm_lib::AtmRuntime::of(atm_lib::AtmConfig::new(home.to_path_buf())).workspaces()
+}
 
 /// A state folder whose `default` and `work` workspaces list one project (a git repository with a task, a
 /// document, an image and a logo).
@@ -97,14 +183,26 @@ fn a_state_with_a_project(name: &str) -> PathBuf {
 /// The project's commit in a state from [`a_state_with_a_project`], by its full object ID: a page names a revision
 /// so (ATM-671)
 fn head_of(home: &Path) -> String {
-    atm_lib::code::head_commit(&home.join("project")).expect("the project's commit")
+    let done = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(home.join("project"))
+        .output()
+        .expect("git");
+    assert!(done.status.success(), "git rev-parse HEAD");
+    String::from_utf8_lossy(&done.stdout).trim().to_string()
 }
 
 /// What the REST API answers for `path?query`: its status, and its body (as JSON, without `generated_at`, when
-/// it is JSON).
+/// it is JSON). On the app's environment (`workspaces_in`), so who "you" are is the same on both sides, whatever the
+/// machine's `USER`.
 fn rest(home: &Path, path: &str, query: &str) -> (u16, Value, Vec<u8>) {
-    let projects = atm_api::routes::Projects::new(home);
-    let response = atm_api::routes::serve(&projects, path, query, &axum::http::HeaderMap::new());
+    let projects = atm_api::routes::Projects::of(workspaces_in(home));
+    let response = atm_api::routes::serve(
+        &projects,
+        path,
+        atm_api::routes::QueryString(query),
+        &axum::http::HeaderMap::new(),
+    );
     let status = response.status().as_u16();
     let bytes =
         tauri::async_runtime::block_on(axum::body::to_bytes(response.into_body(), usize::MAX))
@@ -122,26 +220,27 @@ fn rest(home: &Path, path: &str, query: &str) -> (u16, Value, Vec<u8>) {
 #[test]
 fn a_reload_with_nothing_new_carries_no_body() {
     let home = a_state_with_a_project("fresh");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
+    let (work, app) = work_and_app();
     let todo = || TaskFilters {
         status: vec!["todo".into()],
         ..TaskFilters::default()
     };
-    let reads = |known: Option<&str>| -> Vec<Fresh> {
+    let reads = |known: Option<&str>| -> Vec<ReloadAnswer> {
         vec![
-            fresh_projects(&workspaces, "work", known).expect("the projects"),
-            fresh_tasks(&workspaces, "work", "abcd1234", todo(), known).expect("the tasks"),
-            fresh_claims(&workspaces, "work", "abcd1234", known).expect("the claims"),
-            fresh_worktrees(&workspaces, "work", "abcd1234", known).expect("the worktrees"),
+            fresh_projects(&workspaces, &work, known).expect("the projects"),
+            fresh_tasks(&workspaces, &work, &app, todo(), known).expect("the tasks"),
+            fresh_claims(&workspaces, &work, &app, known).expect("the claims"),
+            fresh_worktrees(&workspaces, &work, &app, known).expect("the worktrees"),
         ]
     };
     // None given: each answers what its plain read does
     let first = reads(None);
     let plain = [
-        projects_of(&workspaces, "work").expect("the projects"),
-        tasks_of(&workspaces, "work", "abcd1234", todo()).expect("the tasks"),
-        claims_of(&workspaces, "work", "abcd1234").expect("the claims"),
-        worktrees_of(&workspaces, "work", "abcd1234").expect("the worktrees"),
+        projects_of(&workspaces, &work).expect("the projects"),
+        tasks_of(&workspaces, &work, &app, todo()).expect("the tasks"),
+        claims_of(&workspaces, &work, &app).expect("the claims"),
+        worktrees_of(&workspaces, &work, &app).expect("the worktrees"),
     ];
     for (answer, plain) in first.iter().zip(&plain) {
         assert_eq!(answer.body.as_ref().map(|b| &b.0), Some(plain));
@@ -164,14 +263,8 @@ fn a_reload_with_nothing_new_carries_no_body() {
             .all(|a| a.body.is_some())
     );
     // Other filters are another answer: another tag
-    let all = fresh_tasks(
-        &workspaces,
-        "work",
-        "abcd1234",
-        TaskFilters::default(),
-        None,
-    )
-    .expect("all the tasks");
+    let all =
+        fresh_tasks(&workspaces, &work, &app, TaskFilters::default(), None).expect("all the tasks");
     assert_ne!(all.tag, first[1].tag);
     // A task added: the tasks and the project list (its summary) change, with their tags
     let file = home.join("project/.agentic-task-manager/tasks.json");
@@ -181,8 +274,8 @@ fn a_reload_with_nothing_new_carries_no_body() {
         "id": "T-2", "name": "Another", "status": "todo",
         "created_at": "2026-11-08T11:00:00Z", "updated_at": "2026-11-08T11:00:00Z"}));
     std::fs::write(&file, data.to_string()).expect("tasks.json");
-    let tasks = fresh_tasks(&workspaces, "work", "abcd1234", todo(), Some(&first[1].tag))
-        .expect("the tasks");
+    let tasks =
+        fresh_tasks(&workspaces, &work, &app, todo(), Some(&first[1].tag)).expect("the tasks");
     assert_ne!(tasks.tag, first[1].tag);
     assert_eq!(
         tasks.body.expect("the new tasks").0["tasks"]
@@ -190,14 +283,20 @@ fn a_reload_with_nothing_new_carries_no_body() {
             .map(Vec::len),
         Some(2)
     );
-    let projects = fresh_projects(&workspaces, "work", Some(&first[0].tag)).expect("the projects");
+    let projects = fresh_projects(&workspaces, &work, Some(&first[0].tag)).expect("the projects");
     assert!(
         projects.body.is_some(),
         "the list changed with the task data"
     );
     // An error is the read's, whatever was known
     assert!(matches!(
-        fresh_tasks(&workspaces, "work", "ffff0000", todo(), Some(&first[1].tag)),
+        fresh_tasks(
+            &workspaces,
+            &work,
+            &project_named("ffff0000"),
+            todo(),
+            Some(&first[1].tag)
+        ),
         Err(AppError::NotFound(_))
     ));
     std::fs::remove_dir_all(&home).expect("clean up");
@@ -208,24 +307,25 @@ fn a_reload_with_nothing_new_carries_no_body() {
 #[test]
 fn the_documents_listing_answers_what_its_rest_route_does() {
     let home = a_state_with_a_project("listing");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
+    let (work, app) = work_and_app();
     let p = "/api/v2/workspaces/work/projects/abcd1234/documents";
     for query in ["", "q=read", "q=nothing"] {
         let q = query.strip_prefix("q=").unwrap_or_default();
-        let listed = documents_of(&workspaces, "work", "abcd1234", q).expect("the documents");
+        let listed = documents_of(&workspaces, &work, &app, q).expect("the documents");
         let (status, body, _) = rest(&home, p, query);
         assert_eq!((status, body), (200, listed), "{query}");
     }
-    let all = documents_of(&workspaces, "work", "abcd1234", "").expect("the documents");
+    let all = documents_of(&workspaces, &work, &app, "").expect("the documents");
     assert_eq!(all["documents"][0]["path"], json!("README.md"), "{all}");
     let long = "x".repeat(201);
     assert!(matches!(
-        documents_of(&workspaces, "work", "abcd1234", &long),
+        documents_of(&workspaces, &work, &app, &long),
         Err(AppError::Invalid(_))
     ));
     assert_eq!(rest(&home, p, &format!("q={long}")).0, 400);
     assert!(matches!(
-        documents_of(&workspaces, "work", "ffff0000", ""),
+        documents_of(&workspaces, &work, &project_named("ffff0000"), ""),
         Err(AppError::NotFound(_))
     ));
     std::fs::remove_dir_all(&home).expect("clean up");
@@ -235,7 +335,8 @@ fn the_documents_listing_answers_what_its_rest_route_does() {
 #[test]
 fn each_command_answers_what_its_rest_route_does() {
     let home = a_state_with_a_project("agree");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
+    let (work, app) = work_and_app();
     let v2 = "/api/v2/workspaces/work";
     let p = "/api/v2/workspaces/work/projects/abcd1234";
     let ok = |(status, body, _): (u16, Value, Vec<u8>)| {
@@ -247,45 +348,49 @@ fn each_command_answers_what_its_rest_route_does() {
         ok(rest(&home, "/api/v2/workspaces", "")),
         workspaces_of(&workspaces)
     );
-    let listed = projects_of(&workspaces, "work").expect("the projects");
+    let listed = projects_of(&workspaces, &work).expect("the projects");
     assert_eq!(listed["projects"][0]["missing"], json!(false), "{listed}");
     assert_eq!(ok(rest(&home, &format!("{v2}/projects"), "")), listed);
     // A workspace's members (ATM-844): the same answer, and neither opens it
     let recent = workspaces.recent();
-    let members = members_of(&workspaces, "work").expect("the members");
+    let members = members_of(&workspaces, &work).expect("the members");
     assert_eq!(members["members"][0]["id"], json!("abcd1234"), "{members}");
     assert_eq!(ok(rest(&home, &format!("{v2}/members"), "")), members);
-    workspaces.opened("default").expect("recent.json");
-    let _ = members_of(&workspaces, "work");
+    workspaces
+        .opened(&WorkspaceId::default_workspace())
+        .expect("recent.json");
+    let _ = members_of(&workspaces, &work);
     let _ = rest(&home, &format!("{v2}/members"), "");
     assert_eq!(workspaces.recent(), "default", "was {recent}");
-    let found = search_in(&workspaces, "work", "needle").expect("the search");
+    let found = search_in(&workspaces, &work, "needle").expect("the search");
     assert_eq!(found, json!({"abcd1234": ["T-1"]}));
     assert_eq!(ok(rest(&home, &format!("{v2}/search"), "q=needle")), found);
     let filters = TaskFilters {
         status: vec!["todo".into()],
         ..TaskFilters::default()
     };
-    let tasks = tasks_of(&workspaces, "work", "abcd1234", filters).expect("the tasks");
+    let tasks = tasks_of(&workspaces, &work, &app, filters).expect("the tasks");
     assert_eq!(ok(rest(&home, &format!("{p}/tasks"), "status=todo")), tasks);
     assert_eq!(
         ok(rest(&home, &format!("{p}/claims"), "")),
-        claims_of(&workspaces, "work", "abcd1234").expect("the claims")
+        claims_of(&workspaces, &work, &app).expect("the claims")
     );
     assert_eq!(
         ok(rest(&home, &format!("{p}/worktrees"), "")),
-        worktrees_of(&workspaces, "work", "abcd1234").expect("the worktrees")
+        worktrees_of(&workspaces, &work, &app).expect("the worktrees")
     );
     assert_eq!(
         ok(rest(&home, &format!("{p}/documents"), "path=README.md")),
-        document_of(&workspaces, "work", "abcd1234", "README.md", None).expect("the document")
+        document_of(&workspaces, &work, &app, &document_at("README.md"), None)
+            .expect("the document")
     );
     let listed =
-        reviews_of(&workspaces, "work", "abcd1234", ReviewFilters::default()).expect("the reviews");
+        reviews_of(&workspaces, &work, &app, ReviewFilters::default()).expect("the reviews");
     assert_eq!(listed["reviews"], json!([]), "{listed}");
     assert_eq!(ok(rest(&home, &format!("{p}/reviews"), "")), listed);
+    let pixel = document_at("pixel.png");
     let (status, _, bytes) = rest(&home, &format!("{p}/files"), "path=pixel.png");
-    let image = file_of(&workspaces, "work", "abcd1234", "pixel.png", None).expect("the image");
+    let image = file_of(&workspaces, &work, &app, &pixel, None).expect("the image");
     assert_eq!((status, bytes), (200, image.data));
     // At a revision too (a review's image file's side, ATM-689), named by its full object ID (ATM-671)
     let head = head_of(&home);
@@ -294,25 +399,36 @@ fn each_command_answers_what_its_rest_route_does() {
         &format!("{p}/files"),
         &format!("path=pixel.png&at={head}"),
     );
-    let then = file_of(&workspaces, "work", "abcd1234", "pixel.png", Some(&head)).expect("at HEAD");
+    let revision = ObjectId::parse(&head).expect("the commit's ID");
+    let then = file_of(&workspaces, &work, &app, &pixel, Some(&revision)).expect("at HEAD");
     assert_eq!((status, bytes), (200, then.data));
-    // A name that moves is refused by both, the same way
+    // A name that moves is refused by the route as the command refuses it (its own test, below)
     let (status, _, _) = rest(&home, &format!("{p}/files"), "path=pixel.png&at=HEAD");
     assert_eq!(status, 400);
-    assert!(matches!(
-        file_of(&workspaces, "work", "abcd1234", "pixel.png", Some("HEAD")),
-        Err(AppError::Invalid(_))
-    ));
     let (status, _, bytes) = rest(&home, &format!("{p}/logo"), "");
-    let logo = logo_of(&workspaces, "work", "abcd1234")
+    let logo = logo_of(&workspaces, &work, &app)
         .expect("the logo")
         .expect("a logo");
     assert_eq!((status, bytes), (200, logo.data));
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
 
-    // Refusals agree too
+/// ADR-003 §5: each read the app's commands make refuses what its REST route refuses
+#[test]
+fn each_command_refuses_what_its_rest_route_refuses() {
+    let home = a_state_with_a_project("refuse");
+    let workspaces = workspaces_in(&home);
+    let (work, app) = work_and_app();
+    let v2 = "/api/v2/workspaces/work";
+    let p = "/api/v2/workspaces/work/projects/abcd1234";
     assert_eq!(rest(&home, "/api/v2/workspaces/nope/projects", "").0, 404);
     assert_eq!(
-        tasks_of(&workspaces, "work", "ffff0000", TaskFilters::default()),
+        tasks_of(
+            &workspaces,
+            &work,
+            &project_named("ffff0000"),
+            TaskFilters::default()
+        ),
         Err(AppError::NotFound("unknown project".into()))
     );
     assert_eq!(
@@ -320,15 +436,15 @@ fn each_command_answers_what_its_rest_route_does() {
         404
     );
     assert!(matches!(
-        review_of(&workspaces, "work", "abcd1234", "CR-9", None, None),
+        review_of(&workspaces, &work, &app, "CR-9", None, None),
         Err(AppError::NotFound(_))
     ));
     assert_eq!(rest(&home, &format!("{p}/reviews/CR-9"), "").0, 404);
     assert!(matches!(
         reviews_of(
             &workspaces,
-            "work",
-            "abcd1234",
+            &work,
+            &app,
             ReviewFilters {
                 status: vec!["merged".into()],
                 ..ReviewFilters::default()
@@ -347,6 +463,9 @@ fn expected_answers(
     workspaces: &atm_lib::Workspaces,
     head: &str,
 ) -> Vec<(&'static str, Value, Value)> {
+    let (work, app) = work_and_app();
+    let (readme, pixel) = (document_at("README.md"), document_at("pixel.png"));
+    let revision = ObjectId::parse(head).expect("the commit's ID");
     let at = json!({"workspace": "work", "project": "abcd1234"});
     let with = |extra: Value| {
         let mut args = at.clone();
@@ -362,20 +481,20 @@ fn expected_answers(
         (
             "workspace_members",
             json!({"workspace": "work"}),
-            members_of(workspaces, "work").expect("the members"),
+            members_of(workspaces, &work).expect("the members"),
         ),
         (
             "search",
             json!({"workspace": "work", "q": "needle"}),
-            search_in(workspaces, "work", "needle").expect("search"),
+            search_in(workspaces, &work, "needle").expect("search"),
         ),
         (
             "project_tasks",
             with(json!({"filters": {"status": ["todo"]}})),
             fresh(fresh_tasks(
                 workspaces,
-                "work",
-                "abcd1234",
+                &work,
+                &app,
                 TaskFilters {
                     status: vec!["todo".into()],
                     ..TaskFilters::default()
@@ -388,8 +507,8 @@ fn expected_answers(
             with(json!({"tasks": ["T-1"], "from": null, "to": null})),
             stats_of(
                 workspaces,
-                "work",
-                "abcd1234",
+                &work,
+                &app,
                 Some(vec!["T-1".into()]),
                 None,
                 None,
@@ -399,62 +518,58 @@ fn expected_answers(
         (
             "claims",
             at.clone(),
-            fresh(fresh_claims(workspaces, "work", "abcd1234", None)),
+            fresh(fresh_claims(workspaces, &work, &app, None)),
         ),
         (
             "worktrees",
             at.clone(),
-            fresh(fresh_worktrees(workspaces, "work", "abcd1234", None)),
+            fresh(fresh_worktrees(workspaces, &work, &app, None)),
         ),
         (
             "document",
             with(json!({"path": "README.md"})),
-            document_of(workspaces, "work", "abcd1234", "README.md", None).expect("document"),
+            document_of(workspaces, &work, &app, &readme, None).expect("document"),
         ),
         (
             "project_documents",
             with(json!({"q": "read"})),
-            documents_of(workspaces, "work", "abcd1234", "read").expect("documents"),
+            documents_of(workspaces, &work, &app, "read").expect("documents"),
         ),
         (
             "project_reviews",
             with(json!({"filters": {}})),
-            reviews_of(workspaces, "work", "abcd1234", ReviewFilters::default()).expect("reviews"),
+            reviews_of(workspaces, &work, &app, ReviewFilters::default()).expect("reviews"),
         ),
         (
             "file",
             with(json!({"path": "pixel.png"})),
-            serde_json::to_value(
-                file_of(workspaces, "work", "abcd1234", "pixel.png", None).expect("file"),
-            )
-            .expect("json"),
+            serde_json::to_value(file_of(workspaces, &work, &app, &pixel, None).expect("file"))
+                .expect("json"),
         ),
         (
             "file",
             with(json!({"path": "pixel.png", "at": head})),
             serde_json::to_value(
-                file_of(workspaces, "work", "abcd1234", "pixel.png", Some(head))
-                    .expect("file at HEAD"),
+                file_of(workspaces, &work, &app, &pixel, Some(&revision)).expect("file at HEAD"),
             )
             .expect("json"),
         ),
         (
             "logo",
             at.clone(),
-            serde_json::to_value(logo_of(workspaces, "work", "abcd1234").expect("logo"))
-                .expect("json"),
+            serde_json::to_value(logo_of(workspaces, &work, &app).expect("logo")).expect("json"),
         ),
         ("unsubscribe", json!({"id": 99}), json!(false)),
         (
             "list_projects",
             json!({"workspace": "work"}),
-            fresh(fresh_projects(workspaces, "work", None)),
+            fresh(fresh_projects(workspaces, &work, None)),
         ),
     ]
 }
 
 /// A reload's answer as JSON
-fn fresh(answer: Result<Fresh, AppError>) -> Value {
+fn fresh(answer: Result<ReloadAnswer, AppError>) -> Value {
     serde_json::to_value(answer.expect("a reload's answer")).expect("json")
 }
 
@@ -472,10 +587,6 @@ const ELSEWHERE: [&str; 5] = [
 /// capability alone lets a call from the `CompMD` frames through; the app's guard refuses it by its `Origin`, and still
 /// answers the app's page
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
     let home = scratch("frames");
     let from = |origin: &str| {
@@ -488,7 +599,7 @@ fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
     };
     let serving_compmd = |builder: tauri::Builder<tauri::test::MockRuntime>| {
         builder
-            .manage(AppState::new(atm_lib::Workspaces::at(&home)))
+            .manage(state_in(&home))
             .register_uri_scheme_protocol("compmd", |_context, _request| {
                 tauri::http::Response::new(Vec::new())
             })
@@ -502,7 +613,7 @@ fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
         .build()
         .expect("a window");
     assert!(
-        tauri::test::get_ipc_response(&window, from("compmd://localhost")).is_ok(),
+        tauri::test::get_ipc_response(&window, from(PLATFORM_FRAMES)).is_ok(),
         "Tauri counts compmd: as local: without the guard a frame calls the app"
     );
     // With it, as the app runs: refused, and the page still answered
@@ -513,27 +624,121 @@ fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
     let window = tauri::WebviewWindowBuilder::new(&guarded, "main", tauri::WebviewUrl::default())
         .build()
         .expect("a window");
-    let refused = tauri::test::get_ipc_response(&window, from("compmd://localhost"))
+    let refused = tauri::test::get_ipc_response(&window, from(PLATFORM_FRAMES))
         .expect_err("a call from CompMD's frames");
     assert!(
         refused.to_string().contains("only the app's page"),
         "{refused}"
     );
-    assert!(tauri::test::get_ipc_response(&window, from("tauri://localhost")).is_ok());
+    assert!(tauri::test::get_ipc_response(&window, from(PLATFORM_PAGE)).is_ok());
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 
 /// Through the app's own context, so its capability is what lets the window call them
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_main_windows_capability_lets_it_call_the_commands() {
     let home = a_state_with_a_project("ipc");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
+    let (_app, window) = app_with_the_reads(&home);
+    let request = ipc_request;
+    // Each command reaches its atm-lib call: it answers what the plain function does. `work` is opened first, as
+    // list_projects (last) opens it
+    workspaces
+        .opened(&workspace_named("work"))
+        .expect("recent.json");
+    for (command, args, expected) in expected_answers(&workspaces, &head_of(&home)) {
+        let answer = tauri::test::get_ipc_response(&window, request(command, &args, PLATFORM_PAGE))
+            .expect(command);
+        assert_eq!(
+            answer.deserialize::<Value>().expect("json"),
+            expected,
+            "{command}"
+        );
+        // A page from anywhere else gets nothing (docs/guides/tauri.md)
+        for elsewhere in ELSEWHERE {
+            let refused =
+                tauri::test::get_ipc_response(&window, request(command, &args, elsewhere));
+            assert!(
+                refused.is_err(),
+                "{command} answered a page from {elsewhere}"
+            );
+        }
+    }
+    // Connecting agents (T-458): the status reads the harnesses atm knows; connecting reaches atm-lib's install,
+    // which refuses a harness it doesn't know before writing anything (so this test writes nowhere), and a page
+    // from anywhere else can't ask for it
+    let status =
+        tauri::test::get_ipc_response(&window, request("agents_status", &json!({}), PLATFORM_PAGE))
+            .expect("agents_status")
+            .deserialize::<Value>()
+            .expect("json");
+    assert_eq!(status[0]["harness"], json!("claude"), "{status}");
+    let unknown = tauri::test::get_ipc_response(
+        &window,
+        request("connect_agents", &json!({"harness": "nope"}), PLATFORM_PAGE),
+    )
+    .expect_err("an unknown harness");
+    assert_eq!(unknown["kind"], json!("invalid"), "{unknown}");
+    let remote = tauri::test::get_ipc_response(
+        &window,
+        request(
+            "connect_agents",
+            &json!({"harness": "claude"}),
+            "https://example.com",
+        ),
+    );
+    assert!(remote.is_err(), "connect_agents answered a remote page");
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// A command's refusal reaches the page as atm's kind, with its message: no such workspace; a path or a revision
+/// the command parses, as the route refuses it (a name that moves, ATM-671; a path atm never serves). A workspace or
+/// project that can't be an ID is refused as an argument, by Tauri
+#[test]
+fn a_commands_refusal_reaches_the_page_as_atms_kind() {
+    let home = a_state_with_a_project("ipc-refused");
+    let (_app, window) = app_with_the_reads(&home);
+    let refused = |command: &str, args: Value| {
+        tauri::test::get_ipc_response(&window, ipc_request(command, &args, PLATFORM_PAGE))
+            .expect_err("refused")
+    };
+    assert_eq!(
+        refused("claims", json!({"workspace": "nope", "project": "x"})),
+        json!({"kind": "not_found", "message": "unknown workspace"})
+    );
+    let at = |extra: Value| {
+        let mut args = json!({"workspace": "work", "project": "abcd1234"});
+        args.as_object_mut()
+            .expect("an object")
+            .extend(extra.as_object().expect("an object").clone());
+        args
+    };
+    let head = refused("file", at(json!({"path": "pixel.png", "at": "HEAD"})));
+    assert_eq!(head["kind"], json!("invalid"), "{head}");
+    let secret = refused("file", at(json!({"path": ".env"})));
+    assert_eq!(secret["kind"], json!("refused"), "{secret}");
+    for (workspace, project) in [("../x", "abcd1234"), ("work", "a/b")] {
+        let bad = refused(
+            "file",
+            json!({"workspace": workspace, "project": project, "path": "pixel.png"}),
+        );
+        assert!(
+            bad.as_str().is_some_and(|m| m.contains("invalid args")),
+            "{bad}"
+        );
+    }
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// A mock app on the state folder `home`, in the app's own context, with the read commands, and its `main` window
+fn app_with_the_reads(
+    home: &Path,
+) -> (
+    tauri::App<tauri::test::MockRuntime>,
+    tauri::WebviewWindow<tauri::test::MockRuntime>,
+) {
     let app = tauri::test::mock_builder()
-        .manage(AppState::new(atm_lib::Workspaces::at(&home)))
+        .manage(state_in(home))
         .invoke_handler(tauri::generate_handler![
             version,
             shell,
@@ -560,74 +765,7 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
     let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
         .build()
         .expect("a window");
-    let request = ipc_request;
-    // Each command reaches its atm-lib call: it answers what the plain function does. `work` is opened first, as
-    // list_projects (last) opens it
-    workspaces.opened("work").expect("recent.json");
-    for (command, args, expected) in expected_answers(&workspaces, &head_of(&home)) {
-        let answer =
-            tauri::test::get_ipc_response(&window, request(command, &args, "tauri://localhost"))
-                .expect(command);
-        assert_eq!(
-            answer.deserialize::<Value>().expect("json"),
-            expected,
-            "{command}"
-        );
-        // A page from anywhere else gets nothing (docs/guides/tauri.md)
-        for elsewhere in ELSEWHERE {
-            let refused =
-                tauri::test::get_ipc_response(&window, request(command, &args, elsewhere));
-            assert!(
-                refused.is_err(),
-                "{command} answered a page from {elsewhere}"
-            );
-        }
-    }
-    // An error is atm's kind, with its message
-    let missing = tauri::test::get_ipc_response(
-        &window,
-        request(
-            "claims",
-            &json!({"workspace": "nope", "project": "x"}),
-            "tauri://localhost",
-        ),
-    )
-    .expect_err("no such workspace");
-    assert_eq!(
-        missing,
-        json!({"kind": "not_found", "message": "unknown workspace"})
-    );
-    // Connecting agents (T-458): the status reads the harnesses atm knows; connecting reaches atm-lib's install,
-    // which refuses a harness it doesn't know before writing anything (so this test writes nowhere), and a page
-    // from anywhere else can't ask for it
-    let status = tauri::test::get_ipc_response(
-        &window,
-        request("agents_status", &json!({}), "tauri://localhost"),
-    )
-    .expect("agents_status")
-    .deserialize::<Value>()
-    .expect("json");
-    assert_eq!(status[0]["harness"], json!("claude"), "{status}");
-    let unknown = tauri::test::get_ipc_response(
-        &window,
-        request(
-            "connect_agents",
-            &json!({"harness": "nope"}),
-            "tauri://localhost",
-        ),
-    )
-    .expect_err("an unknown harness");
-    assert_eq!(unknown["kind"], json!("invalid"), "{unknown}");
-    let remote = tauri::test::get_ipc_response(
-        &window,
-        request(
-            "connect_agents",
-            &json!({"harness": "claude"}),
-            "https://example.com",
-        ),
-    );
-    assert!(remote.is_err(), "connect_agents answered a remote page");
-    std::fs::remove_dir_all(&home).expect("clean up");
+    (app, window)
 }
 
 /// A call of `command` with `args` from a page at `url`.
@@ -646,14 +784,10 @@ fn ipc_request(command: &str, args: &Value, url: &str) -> tauri::webview::Invoke
 /// The review commands (ATM-572) reach atm-lib's review requests, which refuse a body that isn't the request and
 /// a review that isn't there before changing anything; a page from anywhere else can't call them
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("review-ipc");
     let app = tauri::test::mock_builder()
-        .manage(AppState::new(atm_lib::Workspaces::at(&home)))
+        .manage(state_in(&home))
         .invoke_handler(tauri::generate_handler![
             create_review,
             close_review,
@@ -700,9 +834,8 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
         ("set_review_tasks", on(json!({"tasks": []}))),
     ];
     for (command, args) in &calls {
-        let missing =
-            tauri::test::get_ipc_response(&window, request(command, args, "tauri://localhost"))
-                .expect_err(command);
+        let missing = tauri::test::get_ipc_response(&window, request(command, args, PLATFORM_PAGE))
+            .expect_err(command);
         assert_eq!(missing["kind"], json!("not_found"), "{command}: {missing}");
         for elsewhere in ELSEWHERE {
             assert!(
@@ -716,7 +849,7 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
         request(
             "add_review_comment",
             &on(json!({"comment": {"body": "x", "author": "claude:x"}})),
-            "tauri://localhost",
+            PLATFORM_PAGE,
         ),
     )
     .expect_err("not a comment");
@@ -727,14 +860,10 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
 /// I25, T-511: a window the app opens (`window-<n>`) may call the commands as the main window does; a window by any
 /// other label may call none
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn a_window_the_app_opens_has_the_main_windows_capability_and_no_other() {
     let home = scratch("windows");
     let app = tauri::test::mock_builder()
-        .manage(AppState::new(atm_lib::Workspaces::at(&home)))
+        .manage(state_in(&home))
         .invoke_handler(tauri::generate_handler![
             version,
             shell,
@@ -759,7 +888,7 @@ fn a_window_the_app_opens_has_the_main_windows_capability_and_no_other() {
             cmd: command.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "tauri://localhost".parse().expect("a URL"),
+            url: PLATFORM_PAGE.parse().expect("a URL"),
             body: tauri::ipc::InvokeBody::Json(args.clone()),
             headers: tauri::http::HeaderMap::default(),
             invoke_key: tauri::test::INVOKE_KEY.to_string(),
@@ -780,14 +909,10 @@ fn a_window_the_app_opens_has_the_main_windows_capability_and_no_other() {
 /// mail link with a typed error; the opener plugin's own commands are refused, as the page has no permission of
 /// the plugin's. (Only refusals are asked for here: an accepted URL would open the browser.)
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_window_opens_links_only_through_open_url() {
     let home = scratch("open-url");
     let app = with_plugins(tauri::test::mock_builder())
-        .manage(AppState::new(atm_lib::Workspaces::at(&home)))
+        .manage(state_in(&home))
         .invoke_handler(tauri::generate_handler![open_url])
         .build(context())
         .expect("the mock app");
@@ -809,19 +934,17 @@ fn the_window_opens_links_only_through_open_url() {
         "javascript:alert(1)",
     ] {
         let refused =
-            tauri::test::get_ipc_response(&window, request("open_url", url, "tauri://localhost"))
+            tauri::test::get_ipc_response(&window, request("open_url", url, PLATFORM_PAGE))
                 .expect_err(url);
         assert_eq!(refused["kind"], json!("refused"), "{url}: {refused}");
     }
-    let invalid = tauri::test::get_ipc_response(
-        &window,
-        request("open_url", "/projects/abc", "tauri://localhost"),
-    )
-    .expect_err("a path");
+    let invalid =
+        tauri::test::get_ipc_response(&window, request("open_url", "/projects/abc", PLATFORM_PAGE))
+            .expect_err("a path");
     assert_eq!(invalid["kind"], json!("invalid"), "{invalid}");
     // The plugins' own commands: no permission, from the window or anywhere else; the dialog's (ATM-844) and the file
     // system's it brings too, which the page reaches only through `choose_folder`
-    for from in std::iter::once("tauri://localhost").chain(ELSEWHERE) {
+    for from in std::iter::once(PLATFORM_PAGE).chain(ELSEWHERE) {
         for command in [
             "plugin:opener|open_url",
             "plugin:opener|open_path",
@@ -850,7 +973,7 @@ fn mock_app(
     Vec<tauri::WebviewWindow<tauri::test::MockRuntime>>,
 ) {
     let app = tauri::test::mock_builder()
-        .manage(AppState::new(atm_lib::Workspaces::at(home)))
+        .manage(state_in(home))
         .invoke_handler(handler)
         .build(context())
         .expect("the mock app");
@@ -871,7 +994,7 @@ fn call(
     command: &str,
     args: &Value,
 ) -> Result<Value, Value> {
-    tauri::test::get_ipc_response(window, ipc_request(command, args, "tauri://localhost"))
+    tauri::test::get_ipc_response(window, ipc_request(command, args, PLATFORM_PAGE))
         .map(|answer| answer.deserialize::<Value>().expect("json"))
 }
 
@@ -879,10 +1002,6 @@ fn call(
 /// change the review, the review's and the comment's IDs for those on a comment (a reply's with the comment it
 /// answers)
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn each_review_command_answers_what_the_page_reads() {
     let home = a_state_with_a_project("review-flow");
     let (_app, windows) = mock_app(
@@ -987,10 +1106,6 @@ fn each_review_command_answers_what_the_page_reads() {
 /// ATM-612: the user's drafts on a review, as atm-lib answers: listed (none here, so the test writes nothing to the
 /// state folder, which it doesn't pick), and each change refused as atm-lib refuses it, before it keeps anything
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_draft_commands_answer_as_atm_lib_does() {
     let home = a_state_with_a_project("review-drafts");
     let (_app, windows) = mock_app(
@@ -1053,10 +1168,6 @@ fn the_draft_commands_answer_as_atm_lib_does() {
 /// T-518: a window's page saves its tabs (checked: none of the dashboard's pages is refused) and asks, once, for
 /// those it comes back with
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
     let home = scratch("tabs");
     let (app, windows) = mock_app(
@@ -1111,12 +1222,8 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
 }
 
 /// ATM-842: the pinned tabs are the workspace's, the app's windows' alike: one window sets them, every window reads
-/// them; a workspace that isn't one is refused, an address that isn't a page dropped
+/// them; a workspace that can't be an ID is refused as an argument, an address that isn't a page dropped
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_pinned_tabs_are_set_by_one_window_and_read_by_every_one() {
     let home = scratch("pins");
     let (_app, windows) = mock_app(
@@ -1144,17 +1251,18 @@ fn the_pinned_tabs_are_set_by_one_window_and_read_by_every_one() {
         &json!({"workspace": "../x", "addresses": []}),
     )
     .expect_err("not a workspace");
-    assert_eq!(refused["kind"], json!("invalid"), "{refused}");
+    assert!(
+        refused
+            .as_str()
+            .is_some_and(|m| m.contains("invalid args `workspace`")),
+        "{refused}"
+    );
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 
 /// T-520: the app reads what needs the user from the workspace itself (the page names only the workspace), and
 /// keeps what it saw for the next notification; an unknown workspace is its error
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
     let home = a_state_with_a_project("needs-you");
     let (app, windows) = mock_app(&home, tauri::generate_handler![needs_you], &["main"]);
@@ -1179,13 +1287,14 @@ fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
         );
     }
     // It saw the project with nothing waiting: one task more is news
-    let more = [badge::Waiting {
-        id: "abcd1234".into(),
+    let (work, project) = work_and_app();
+    let more = [badge::ProjectNeed {
+        id: project,
         name: "App".into(),
         count: 1,
     }];
     assert_eq!(
-        app.state::<AppState>().needs_you().update("work", &more),
+        app.state::<AppState>().needs_you().update(&work, &more),
         ["App: 1 thing needs you"]
     );
     std::fs::remove_dir_all(&home).expect("clean up");
@@ -1196,20 +1305,21 @@ fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
 #[test]
 fn the_go_menus_places_are_the_workspaces_and_the_shown_ones_projects() {
     let home = a_state_with_a_project("places");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
+    let (work, app) = work_and_app();
     let ids = vec![
-        ("default".to_owned(), "default".to_owned()),
-        ("work".to_owned(), "work".to_owned()),
+        (WorkspaceId::default_workspace(), "default".to_owned()),
+        (work.clone(), "work".to_owned()),
     ];
     assert_eq!(
-        menu::places_of(&workspaces, Some("work")),
+        menu::places_of(&workspaces, Some(&work)),
         menu::Places {
             workspaces: ids.clone(),
-            projects: vec![("abcd1234".into(), "App".into())],
+            projects: vec![(app, "App".into())],
         }
     );
     assert_eq!(
-        menu::places_of(&workspaces, Some("nope")),
+        menu::places_of(&workspaces, Some(&workspace_named("nope"))),
         menu::Places {
             workspaces: ids,
             projects: vec![],
@@ -1221,13 +1331,9 @@ fn the_go_menus_places_are_the_workspaces_and_the_shown_ones_projects() {
 /// T-512, T-513: each window's page reports its own menu state, and gets its own menus with it checked and its
 /// workspace's projects in Go; a window not in front doesn't remake the menu bar
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn each_windows_menu_shows_what_its_page_reports() {
     let home = a_state_with_a_project("menus");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
     let (_app, windows) = mock_app(
         &home,
         tauri::generate_handler![menu, menu_state],
@@ -1245,14 +1351,14 @@ fn each_windows_menu_shows_what_its_page_reports() {
     );
     let shown = menu::MenuState {
         view: Some("list".into()),
-        workspace: Some("work".into()),
+        workspace: Some(workspace_named("work")),
         ..menu::MenuState::default()
     };
     let expected = |shown: &menu::MenuState| {
         serde_json::to_value(menu::definition(
             menu::Platform::current(),
             shown,
-            &menu::places_of(&workspaces, shown.workspace.as_deref()),
+            &menu::places_of(&workspaces, shown.workspace.as_ref()),
         ))
         .expect("json")
     };
@@ -1266,10 +1372,6 @@ fn each_windows_menu_shows_what_its_page_reports() {
 
 /// T-513: the page's window buttons and title reach its own window; the title as the window can show it
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_window_commands_act_on_the_calling_window() {
     let home = scratch("window-commands");
     let (_app, windows) = mock_app(
@@ -1277,6 +1379,7 @@ fn the_window_commands_act_on_the_calling_window() {
         tauri::generate_handler![
             set_title,
             minimize,
+            print_window,
             toggle_maximize,
             start_dragging,
             close_window
@@ -1289,6 +1392,7 @@ fn the_window_commands_act_on_the_calling_window() {
     for (command, args) in [
         ("set_title", json!({"title": "App\n(2)"})),
         ("minimize", json!({})),
+        ("print_window", json!({})),
         ("toggle_maximize", json!({})),
         ("start_dragging", json!({})),
         ("close_window", json!({})),
@@ -1305,10 +1409,6 @@ fn the_window_commands_act_on_the_calling_window() {
 /// ATM-761: the inbox's commands, as its REST routes: the items, an item added as the user, its text changed, a
 /// person's decision; a body that isn't the request refused; a page from anywhere else can't call them
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("inbox-flow");
     let (_app, windows) = mock_app(
@@ -1411,10 +1511,6 @@ fn the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page() {
 /// ATM-811: a reply, as its REST route: a question and its answer as the user, in the item's thread; a body naming
 /// another project or a kind there isn't refused; a page from anywhere else can't call it
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("inbox-replies");
     let (_app, windows) = mock_app(
@@ -1492,10 +1588,6 @@ fn the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page()
 /// ATM-814: *Asked of you*, as its REST route: read only; no other project registered, nothing asked; an unknown
 /// project its error; a page from anywhere else can't call it
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_asked_command_reads_what_other_projects_ask_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("inbox-asked");
     let (_app, windows) = mock_app(&home, tauri::generate_handler![inbox_asked], &["main"]);
@@ -1523,10 +1615,6 @@ fn the_asked_command_reads_what_other_projects_ask_and_only_from_the_apps_page()
 /// (each project's sprints and releases); a window or bucket that isn't one refused; a page from anywhere else can't
 /// call them
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_timeline_commands_answer_what_their_routes_do_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("timeline");
     let (_app, windows) = mock_app(
@@ -1624,10 +1712,6 @@ fn workspace_files(home: &Path) -> std::collections::BTreeMap<String, Value> {
 /// ATM-840: each workspace command writes what `atm workspace`'s command writes: the same atm-lib call, made here on a
 /// twin of the state folder, leaves the same files after every step
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_workspace_commands_write_what_atm_workspace_writes() {
     let home = a_state_with_a_project("ws-flow");
     let twin = scratch("ws-twin");
@@ -1639,7 +1723,7 @@ fn the_workspace_commands_write_what_atm_workspace_writes() {
         )
         .expect("a workspace");
     }
-    let cli = atm_lib::Workspaces::at(&twin);
+    let cli = in_real_runtime(&twin);
     let (_app, windows) = mock_app(
         &home,
         tauri::generate_handler![
@@ -1647,6 +1731,7 @@ fn the_workspace_commands_write_what_atm_workspace_writes() {
             edit_workspace,
             delete_workspace,
             add_workspace_project,
+            move_workspace_project,
             remove_workspace_project,
             prune_workspace
         ],
@@ -1674,10 +1759,7 @@ fn the_workspace_commands_write_what_atm_workspace_writes() {
             "step {i}, {command}: {answer}"
         );
     }
-    assert_eq!(
-        workspaces_of(&atm_lib::Workspaces::at(&home)),
-        workspaces_of(&cli)
-    );
+    assert_eq!(workspaces_of(&workspaces_in(&home)), workspaces_of(&cli));
     std::fs::remove_dir_all(&home).expect("clean up");
     std::fs::remove_dir_all(&twin).expect("clean up");
 }
@@ -1693,8 +1775,9 @@ fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path
             "create_workspace",
             json!({"workspace": "home", "look": {"name": "Home", "icon": "house", "color": "green"}}),
             Box::new(|| {
-                assert!(cli.create("home").expect("made"));
-                cli.edit("home", Some("Home"), Some("house"), Some("green"))
+                let home = workspace_named("home");
+                assert!(cli.create(&home).expect("made"));
+                cli.edit(&home, Some("Home"), Some("house"), Some("green"))
                     .expect("its look");
             }),
         ),
@@ -1702,33 +1785,40 @@ fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path
             "edit_workspace",
             json!({"workspace": "home", "edit": {"color": "", "order": {"before": "default"}}}),
             Box::new(|| {
-                cli.edit("home", None, None, Some(""))
+                let home = workspace_named("home");
+                cli.edit(&home, None, None, Some(""))
                     .expect("its color cleared");
-                cli.move_before("home", Some("default")).expect("moved");
+                cli.move_before(&home, Some(&WorkspaceId::default_workspace()))
+                    .expect("moved");
             }),
         ),
         (
             "edit_workspace",
             json!({"workspace": "home", "edit": {"order": {"before": null}}}),
             Box::new(|| {
-                cli.move_before("home", None).expect("moved to the end");
+                cli.move_before(&workspace_named("home"), None)
+                    .expect("moved to the end");
             }),
         ),
         (
             "add_workspace_project",
             json!({"workspace": "home", "from": {"kind": "known", "workspace": "work", "project": "abcd1234"}}),
             Box::new(|| {
-                cli.add_known_project("home", "work", "abcd1234")
-                    .expect("added");
+                cli.add_known_project(
+                    &workspace_named("home"),
+                    &workspace_named("work"),
+                    &project_named("abcd1234"),
+                )
+                .expect("added");
             }),
         ),
         (
             "remove_workspace_project",
             json!({"workspace": "home", "project": "abcd1234"}),
             Box::new(|| {
-                let home = cli.get("home").expect("home");
-                let entry = home.find("abcd1234").expect("listed");
-                home.remove_project("abcd1234", &atm_lib::workspaces::folder(&entry))
+                let home = cli.get(&workspace_named("home")).expect("home");
+                let entry = home.find(&project_named("abcd1234")).expect("listed");
+                home.remove_project("abcd1234", &entry.folder())
                     .expect("removed");
             }),
         ),
@@ -1736,28 +1826,43 @@ fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path
             "add_workspace_project",
             json!({"workspace": "home", "from": {"kind": "folder", "path": project.to_string_lossy()}}),
             Box::new(move || {
-                cli.add_folder("home", project).expect("added");
+                cli.add_folder(&workspace_named("home"), project)
+                    .expect("added");
             }),
         ),
         (
             "add_workspace_project",
             json!({"workspace": "home", "from": {"kind": "folder", "path": gone.to_string_lossy()}}),
             Box::new(move || {
-                cli.add_folder("home", gone).expect("added");
+                cli.add_folder(&workspace_named("home"), gone)
+                    .expect("added");
+            }),
+        ),
+        (
+            "move_workspace_project",
+            json!({"workspace": "home", "project": "gone0000", "before": "abcd1234"}),
+            Box::new(|| {
+                cli.get(&workspace_named("home"))
+                    .expect("home")
+                    .move_project(&project_named("gone0000"), Some(&project_named("abcd1234")))
+                    .expect("moved");
             }),
         ),
         (
             "prune_workspace",
             json!({"workspace": "home"}),
             Box::new(|| {
-                cli.get("home").expect("home").prune().expect("pruned");
+                cli.get(&workspace_named("home"))
+                    .expect("home")
+                    .prune()
+                    .expect("pruned");
             }),
         ),
         (
             "delete_workspace",
             json!({"workspace": "home"}),
             Box::new(|| {
-                cli.delete("home").expect("deleted");
+                cli.delete(&workspace_named("home")).expect("deleted");
             }),
         ),
     ]
@@ -1795,10 +1900,6 @@ fn folder_source(path: &Path) -> Value {
 /// look that isn't one (no workspace left behind), nothing to change, a file or a relative path for a folder, a
 /// symlinked task folder (I6), a project not in the workspace, a source that is neither kind
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_workspace_commands_refuse_and_write_nothing() {
     let home = a_state_with_a_project("ws-refused");
     let (_app, window) = workspace_app(&home);
@@ -1958,10 +2059,6 @@ fn workspace_refusals(home: &Path, file: &Path) -> Vec<(&'static str, Value, &'s
 /// ATM-840: what the workspace commands answer: a workspace made with its look, edited and moved; a folder with no
 /// project says so, writing nothing, until it is set up there; a page from anywhere else can't call them
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_workspace_commands_answer_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("ws-answers");
     let (_app, window) = workspace_app(&home);
@@ -2038,7 +2135,93 @@ fn the_workspace_commands_answer_and_only_from_the_apps_page() {
             );
         }
     }
-    assert!(atm_lib::Workspaces::at(&home).get("home").is_some());
-    assert!(atm_lib::Workspaces::at(&home).get("x").is_none());
+    assert!(workspaces_in(&home).get(&workspace_named("home")).is_some());
+    assert!(workspaces_in(&home).get(&workspace_named("x")).is_none());
     std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+#[test]
+fn the_typescript_types_are_written_to_generated() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.generated/app/bindings.ts");
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the generated folder");
+    commands()
+        .export(
+            specta_typescript::Typescript::default().header(
+                "// Generated by the atm app's tests (app/src-tauri/src/lib.rs): never edit by hand",
+            ),
+            &path,
+        )
+        .expect("the bindings");
+    let text = std::fs::read_to_string(&path).expect("the bindings file");
+    assert!(
+        text.contains("listWorkspaces")
+            && text.contains("subscribeProject")
+            && text.contains("TaskFilters")
+            && text.contains("AppError")
+            && text.contains("openUrl")
+    );
+}
+
+/// ADR-006, T-524: the app serves what its page loads of the dashboard's `CompMD` build on `atm:` (`compmd.js` and
+/// its `WebAssembly`), at the paths `atm serve` gives them and with its headers; no frame document and no pack's
+/// module, which `CompMD`'s plugin serves from the bundle. Read from the built dashboard on disk
+#[test]
+fn the_pages_compmd_files_come_from_atms_scheme_as_atm_serve_sends_them() {
+    use tauri::http::Method;
+    let compmd = std::fs::read_dir(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dashboard/dist/assets/compmd"),
+    )
+    .expect("the built dashboard's CompMD folder")
+    .filter_map(Result::ok)
+    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+    .next()
+    .expect("CompMD's version folder");
+    // The headers CompMD needs from a host (H1, H2): the table `atm serve` is checked against too
+    // (tests/scripts/serve.test.mjs), so the two hosts never drift apart
+    let table: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/scripts/compmd-host-headers.json"
+    ))
+    .expect("the host headers table");
+    let files = table["files"].as_object().expect("files");
+    let mut served = 0;
+    for (file, headers) in files {
+        let path = format!("/assets/compmd/{compmd}/{file}");
+        let response = assets::respond(ATM_ASSETS, &Method::GET, &path);
+        served += 1;
+        assert_eq!(response.status(), 200, "{path}");
+        for (name, value) in headers.as_object().expect("headers") {
+            let sent = response
+                .headers()
+                .get(name.as_str())
+                .and_then(|v| v.to_str().ok());
+            assert_eq!(sent, value.as_str(), "{file}: {name}");
+        }
+    }
+    assert!(served >= 3, "compmd.js and its two WebAssembly files");
+    // Those alone: the packs' modules are in CompMD's bundle, which its plugin serves
+    let embedded: Vec<&str> = ATM_ASSETS.iter().map(|(path, _)| *path).collect();
+    assert_eq!(
+        embedded,
+        [
+            format!("assets/compmd/{compmd}/compmd.js"),
+            format!("assets/compmd/{compmd}/compmd_host_wasm_bg.wasm"),
+            format!("assets/compmd/{compmd}/compmd_wasm_bg.wasm")
+        ]
+    );
+}
+
+/// ATM-559: the build script fills Tauri's asset cache with its own `tauri-codegen`, so that must be the one
+/// `generate_context!` (tauri-macros) uses: one version in the lockfile. Two would name the cache's files apart,
+/// and the macro would write the page itself again, as two compiles at once can embed it half-written. Read from the
+/// lockfile on disk
+#[test]
+fn the_build_script_fills_the_cache_with_the_macros_tauri_codegen() {
+    let lock =
+        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"))
+            .expect("the lockfile");
+    let versions = lock.matches("name = \"tauri-codegen\"\n").count();
+    assert_eq!(
+        versions, 1,
+        "tauri-codegen in Cargo.lock {versions} times: pin the workspace's to tauri-macros' version"
+    );
 }

@@ -11,11 +11,27 @@ publish.workspace = true
 atm-common.workspace = true
 atm-lib.workspace = true
 axum.workspace = true
-compmd-host.workspace = true
+# `client`: the registry proxy (`registry::Proxy`) for the packs a document imports that atm doesn't bundle (ATM-897),
+# as CompMD's Tauri plugin has it in the app
+compmd-host = { workspace = true, features = ["client"] }
 tokio.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 # The session token the review write routes ask for (ATM-572): random, from the system's source (v4)
 uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+# A folder of a test's own (ATM-922)
+atm-common = { workspace = true, features = ["test-dir"] }
+# The routes' unit tests run on a runtime of memory parts (ADR-013 §5): workspaces and projects in memory, version
+# control mocked
+atm-lib = { workspace = true, features = ["memory"] }
+# CompMD's registry on the machine, for the proxy route's tests
+compmd-host = { workspace = true, features = ["client", "local-registry"] }
+
+# The SIGTERM that stops the server in its integration test (ATM-954)
+[target.'cfg(unix)'.dev-dependencies]
+signal-hook.workspace = true
 
 [lints]
 workspace = true

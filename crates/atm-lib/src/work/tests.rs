@@ -1,36 +1,47 @@
-use atm_common::Vocabulary;
-use atm_common::time::parse_iso;
-use serde_json::{Map, Value, json};
+use atm_common::{Instant, Vocabulary};
+use serde_json::{Value, json};
 
-use super::work_of;
+use super::{Span, Work, work_of};
 
-/// Minutes from 08:00 on 2026-05-01, as atm writes a time
-fn at(minutes: i64) -> String {
-    atm_common::time::format_iso(parse_iso("2026-05-01T08:00:00Z").unwrap() + minutes * 60)
+/// 08:00 on 2026-05-01, from which the tables count minutes
+fn base() -> Instant {
+    Instant::parse("2026-05-01T08:00:00Z").unwrap()
 }
 
-fn task(v: &Value) -> Map<String, Value> {
-    v.as_object().unwrap().clone()
+/// Minutes from 08:00 on 2026-05-01
+fn at(minutes: i64) -> Instant {
+    Instant::from_unix_seconds(base().unix_seconds() + minutes * 60)
+}
+
+fn task(v: &Value) -> atm_common::Task {
+    serde_json::from_value::<atm_common::Task>(v.clone()).unwrap()
 }
 
 /// A stretch of work: from, to (minutes from 08:00) and who
 type Piece = (i64, i64, Option<String>);
 /// A task's work as the table writes it: (minutes, live, its pieces), or none
-type Seen = Option<(i64, bool, Vec<Piece>)>;
+type TableWork = Option<(i64, bool, Vec<Piece>)>;
 /// A case of the table: its name, the task, the time now (minutes from 08:00) and its work
-type Case = (&'static str, Value, i64, Seen);
+type Case = (&'static str, Value, i64, TableWork);
 
 /// The task's work as (minutes, live, [(from, to, by)] in minutes from 08:00)
-fn work(t: &Value, now: i64) -> Seen {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
-    let base = parse_iso("2026-05-01T08:00:00Z").unwrap();
-    let w = work_of(&vocab, &task(t), base + now * 60)?;
+fn work(t: &Value, now: i64) -> TableWork {
+    let vocab = Vocabulary::default();
+    let w = work_of(&vocab, &task(t), at(now))?;
+    let minutes_from_base = |at: Instant| at.seconds_since(base()) / 60;
     let spans = w
         .spans
         .iter()
-        .map(|s| ((s.from - base) / 60, (s.to - base) / 60, s.by.clone()))
+        .map(|s| {
+            (
+                minutes_from_base(s.from),
+                minutes_from_base(s.to),
+                s.by.as_ref().map(ToString::to_string),
+            )
+        })
         .collect();
-    Some((w.seconds() / 60, w.live, spans))
+    let minutes = i64::try_from(w.duration().as_secs() / 60).unwrap();
+    Some((minutes, w.live, spans))
 }
 
 #[test]
@@ -129,6 +140,12 @@ fn the_current_attempt_ends_where_it_stands_and_a_time_that_cant_be_is_no_work()
             None,
         ),
         (
+            "to do with a start left from an older atm: none",
+            json!({"status": "todo", "started_at": at(0)}),
+            50,
+            None,
+        ),
+        (
             "finished before it started (a time that can't be): none",
             json!({"status": "done", "started_at": at(30), "completed_at": at(10)}),
             50,
@@ -148,13 +165,26 @@ fn the_current_attempt_ends_where_it_stands_and_a_time_that_cant_be_is_no_work()
 
 #[test]
 fn as_the_views_give_it() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     let t = task(
         &json!({"status": "done", "started_at": at(0), "started_by": "claude:a", "completed_at": at(90)}),
     );
-    let w = work_of(&vocab, &t, 0).unwrap();
+    let w = work_of(&vocab, &t, Instant::EPOCH).unwrap();
     assert_eq!(
-        w.to_json(),
+        json!(w),
         json!({"minutes": 90.0, "live": false, "spans": [{"from": at(0), "to": at(90), "by": "claude:a"}]})
+    );
+    // A span nobody is named for has no `by`; minutes are fractional
+    let anonymous = Work {
+        spans: vec![Span {
+            from: Instant::EPOCH,
+            to: Instant::from_unix_seconds(90),
+            by: None,
+        }],
+        live: true,
+    };
+    assert_eq!(
+        json!(anonymous),
+        json!({"minutes": 1.5, "live": true, "spans": [{"from": "1970-01-01T00:00:00Z", "to": "1970-01-01T00:01:30Z"}]})
     );
 }

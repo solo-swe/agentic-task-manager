@@ -11,7 +11,6 @@ export type MenuAction =
         | 'check_for_updates'
         | 'settings'
         | 'connect_agents'
-        | 'new_tab'
         | 'new_window'
         | 'close_tab'
         // ATM-889: the tab closed last, opened again (⇧⌘T)
@@ -53,6 +52,8 @@ export interface MenuState {
   filters: boolean;
   archived: boolean;
   workspace: string | null;
+  /** The Features' Workspaces switch (ATM-964): off, the bar has no Workspaces menu */
+  workspaces: boolean;
 }
 
 /** One of the system's own items, which the page carries out where it draws the menus */

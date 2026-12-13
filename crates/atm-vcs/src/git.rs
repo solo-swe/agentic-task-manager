@@ -1,70 +1,135 @@
-//! Running git: the one place this crate starts it.
+//! Running git in the working copy, through atm-fs's [`atm_fs::git::Git`], the one place atm starts it (I24).
 
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
 
-use atm_common::py::strip;
 use atm_common::{Error, Result};
+pub(crate) use atm_fs::git::GitAnswer;
 
-/// Run git in `cwd`; none when it can't be started.
-pub(super) fn run(args: &[&str], cwd: &Path) -> Option<Output> {
-    run_fed(args, cwd, None)
-}
+use crate::GitVcs;
 
-/// Run git in `cwd`, with `input` on its stdin when given (paths for `--stdin`, never as arguments); none when it
-/// can't be started or fed. The one place this crate starts git (I24).
-pub(super) fn run_fed(args: &[&str], cwd: &Path, input: Option<&[u8]>) -> Option<Output> {
-    use std::io::Write as _;
-    let mut command = Command::new("git");
-    command.args(args).current_dir(cwd);
-    let Some(input) = input else {
-        return command.stdin(Stdio::null()).output().ok();
-    };
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdin = child.stdin.take()?;
-    stdin.write_all(input).ok()?;
-    drop(stdin);
-    child.wait_with_output().ok()
-}
+impl GitVcs {
+    /// Run git in the working copy; none when it can't be started.
+    pub(crate) fn run(&self, args: &[&str]) -> Option<GitAnswer> {
+        self.run_fed(args, None)
+    }
 
-/// A question for git: its output, stripped, or none when it fails.
-pub(super) fn ask(args: &[&str], cwd: &Path) -> Option<String> {
-    let output = run(args, cwd)?;
-    output
-        .status
-        .success()
-        .then(|| strip(&String::from_utf8_lossy(&output.stdout)).to_string())
-}
+    /// Run git in the working copy with `input` on its stdin when given; none when it can't be started or fed.
+    pub(crate) fn run_fed(&self, args: &[&str], input: Option<&[u8]>) -> Option<GitAnswer> {
+        self.git.run(args, &self.root, &[], input)
+    }
 
-/// A step that must work: git's output (stripped, unless `keep` is true), or an error with git's own message.
-pub(super) fn step(args: &[&str], cwd: &Path, keep: bool) -> Result<String> {
-    let output = run(args, cwd).ok_or_else(|| Error::failed("git isn't available"))?;
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        let message = if strip(&stderr).is_empty() {
+    /// A question for git: its output, trimmed, or none when it fails.
+    pub(crate) fn ask(&self, args: &[&str]) -> Option<String> {
+        let answer = self.run(args)?;
+        answer
+            .success()
+            .then(|| String::from_utf8_lossy(&answer.stdout).trim().to_string())
+    }
+
+    /// The object git answers with when asked (`ask`): none when it fails, or answers with no object's full ID.
+    pub(crate) fn ask_object(&self, args: &[&str]) -> Option<atm_common::ObjectId> {
+        self.ask(args)
+            .and_then(|answer| atm_common::ObjectId::parse(&answer).ok())
+    }
+
+    /// A step that must work: git's output (trimmed, unless `keep` is true), or an error with git's own message.
+    pub(crate) fn step(&self, args: &[&str], keep: bool) -> Result<String> {
+        let answer = self
+            .run(args)
+            .ok_or_else(|| Error::failed("git isn't available"))?;
+        let stdout = String::from_utf8_lossy(&answer.stdout).into_owned();
+        if !answer.success() {
+            let stderr = String::from_utf8_lossy(&answer.stderr).into_owned();
+            let message = if stderr.trim().is_empty() {
+                stdout
+            } else {
+                stderr
+            };
+            let command = args
+                .iter()
+                .find(|a| !a.starts_with('-'))
+                .copied()
+                .unwrap_or_default();
+            return Err(Error::failed(format!(
+                "git {command} failed: {}",
+                message.trim()
+            )));
+        }
+        Ok(if keep {
             stdout
         } else {
-            stderr
-        };
-        let command = args
-            .iter()
-            .find(|a| !a.starts_with('-'))
-            .copied()
-            .unwrap_or_default();
-        return Err(Error::failed(format!(
-            "git {command} failed: {}",
-            strip(&message)
-        )));
+            stdout.trim().to_string()
+        })
     }
-    Ok(if keep {
-        stdout
-    } else {
-        strip(&stdout).to_string()
-    })
+
+    /// Run git with `env` set and `stdin` fed; its output (untrimmed), or git's message as the error.
+    pub(crate) fn git_with(
+        &self,
+        args: &[&str],
+        env: &[(&str, &Path)],
+        stdin: Option<&[u8]>,
+    ) -> Result<String> {
+        let answer = self
+            .git
+            .run(args, &self.root, env, stdin)
+            .ok_or_else(|| Error::failed(format!("git isn't available: git {}", args.join(" "))))?;
+        if !answer.success() {
+            let command = args
+                .iter()
+                .find(|a| !a.starts_with('-') && **a != "core.quotepath=off");
+            return Err(Error::failed(format!(
+                "git {} failed: {}",
+                command.copied().unwrap_or_default(),
+                String::from_utf8_lossy(&answer.stderr).trim()
+            )));
+        }
+        Ok(String::from_utf8_lossy(&answer.stdout).into_owned())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support;
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::git::test_support::vcs;
+    use atm_fs::git::scripted::ScriptedGit;
+
+    /// A step's error is git's message: what it printed on stderr, else on stdout (some commands report there), named
+    /// by its command; and none when git can't be started
+    #[test]
+    fn a_failed_steps_error_is_gits_message_from_stderr_else_stdout() {
+        let git = Arc::new(
+            ScriptedGit::new()
+                .fails(&["--no-pager", "merge", "b"], 1, "conflict\n")
+                .answers_with(
+                    &["apply", "p"],
+                    super::GitAnswer {
+                        code: Some(1),
+                        stdout: b"patch failed\n".to_vec(),
+                        stderr: b"  \n".to_vec(),
+                    },
+                )
+                .answers(&["log"], " kept \n"),
+        );
+        let vcs = vcs(&git);
+        assert_eq!(
+            vcs.step(&["--no-pager", "merge", "b"], false)
+                .unwrap_err()
+                .to_string(),
+            "git merge failed: conflict"
+        );
+        assert_eq!(
+            vcs.step(&["apply", "p"], false).unwrap_err().to_string(),
+            "git apply failed: patch failed"
+        );
+        assert_eq!(vcs.step(&["log"], true).unwrap(), " kept \n");
+        assert_eq!(vcs.step(&["log"], false).unwrap(), "kept");
+        assert_eq!(
+            vcs.step(&["status"], false).unwrap_err().to_string(),
+            "git isn't available"
+        );
+    }
 }

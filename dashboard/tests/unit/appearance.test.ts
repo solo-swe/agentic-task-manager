@@ -2,15 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   applyAppearance,
   DEFAULT_DOC_STYLE,
-  DEFAULT_LAYOUT,
   DOC_SIZES,
   DOC_STYLES,
   isModePref,
   knownDocSize,
   knownDocStyle,
-  knownLayout,
   knownTheme,
-  LAYOUTS,
   layoutIn,
   resolveMode,
   THEMES,
@@ -56,26 +53,43 @@ describe('appearance', () => {
     for (const bad of ['gigantic', '', null, 2]) expect(knownDocSize(bad)).toBe('medium');
   });
 
-  it('applies theme, mode, text size and layout as attributes on the root element', () => {
-    const root = document.createElement('html');
+  /** A fake root element: the dataset and the style properties applyAppearance writes */
+  function fakeRoot() {
+    const properties = new Map<string, string>();
+    const style = {
+      setProperty: (name: string, value: string) => properties.set(name, value),
+      removeProperty: (name: string) => properties.delete(name),
+    };
+    return { root: { dataset: {}, style } as unknown as HTMLElement, properties };
+  }
+
+  it('applies theme, mode, text size, layout and board as attributes on the root element', () => {
+    const { root } = fakeRoot();
     applyAppearance(root, 'default', 'light');
-    expect(root.dataset).toMatchObject({ theme: 'default', mode: 'light', docSize: 'medium', layout: 'project' });
-    applyAppearance(root, 'default', 'dark', 'large', 'tab');
-    expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large', layout: 'tab' });
+    expect(root.dataset).toMatchObject({
+      theme: 'default',
+      mode: 'light',
+      docSize: 'medium',
+      layout: 'project',
+      board: 'cards',
+    });
+    applyAppearance(root, 'default', 'dark', 'large', 'tab', 'sticky-notes');
+    expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large', layout: 'tab', board: 'sticky-notes' });
   });
 
-  it('layouts (ATM-803): Project-focused first and the default, then Tab-focused, each with its line', () => {
-    expect(LAYOUTS.map((l) => l.id)).toEqual(['project', 'tab']);
-    expect(DEFAULT_LAYOUT).toBe('project');
-    for (const layout of LAYOUTS) expect(layout.note).not.toBe('');
-    expect(knownLayout('tab')).toBe('tab');
-    for (const bad of ['sidebar', '', null, 1]) expect(knownLayout(bad)).toBe('project');
+  it('a person’s own colors (ATM-964): the mode’s set on the root, the other mode’s not; none left once cleared', () => {
+    const { root, properties } = fakeRoot();
+    const overrides = { dark: { bg: '#112233', accent: '#445566' }, light: { bg: '#eeeeee' } };
+    applyAppearance(root, 'default', 'dark', 'medium', 'project', 'cards', overrides);
+    expect(Object.fromEntries(properties)).toEqual({ '--bg': '#112233', '--accent': '#445566' });
+    applyAppearance(root, 'default', 'light', 'medium', 'project', 'cards', overrides);
+    expect(Object.fromEntries(properties)).toEqual({ '--bg': '#eeeeee' });
+    applyAppearance(root, 'default', 'light');
+    expect(properties.size).toBe(0);
   });
 
-  it('the layout shown: the choice in the app, project-focused on the web whatever was chosen', () => {
-    expect(layoutIn('tab', true)).toBe('tab');
-    expect(layoutIn('project', true)).toBe('project');
-    expect(layoutIn('tab', false)).toBe('project');
-    expect(layoutIn('project', false)).toBe('project');
+  it('the layout (ATM-961): the app’s sidebar in the app, the web app’s page in the browser, no choice', () => {
+    expect(layoutIn(true)).toBe('tab');
+    expect(layoutIn(false)).toBe('project');
   });
 });

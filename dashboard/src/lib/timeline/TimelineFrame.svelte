@@ -33,7 +33,7 @@
   import type { TimeWindow } from '../time-window';
 
   /** What a read of the answer gives: nothing new, or the answer */
-  type Read = { unchanged: true } | { unchanged: false; data: T; validators: Validators };
+  type ReadResult = { unchanged: true } | { unchanged: false; data: T; validators: Validators };
 
   let {
     scope,
@@ -52,7 +52,7 @@
     /** Whether atm sums the tasks per day or week once the window is wide */
     bucketed: boolean;
     /** atm's answer for a window (ISO times, whole seconds), conditionally on `since` */
-    read: (from: string, to: string, bucket: Bucket | null, since?: Validators) => Promise<Read>;
+    read: (from: string, to: string, bucket: Bucket | null, since?: Validators) => Promise<ReadResult>;
     /** Whether nothing of the answer is in the window shown */
     isEmpty: (data: T, view: TimelineView<T>) => boolean;
     /** The lanes: each a label and a track, given the view, the strip to put a lane's events on, and its gridlines */

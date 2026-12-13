@@ -1,0 +1,268 @@
+// The Settings page's sections and what its search finds (ATM-964, docs/settings-page-design.md §3): each section's
+// name and the names of its rows, so typing a row's name finds the section that has it.
+import { OVERVIEW_TABS, SETTINGS_SECTIONS, type SettingsSection } from './address';
+import { ALL_TAB_FEATURE, PROJECT_TAB_FEATURE, type Feature } from './customization';
+import { tabEntry, VIEWS } from './tabs';
+import type { IconName } from './ui/Icon.svelte';
+
+export const SECTION_LABELS: Record<SettingsSection, string> = {
+  look: 'Look',
+  documents: 'Documents',
+  tabs: 'Header and tabs',
+  features: 'Features',
+  general: 'General',
+  about: 'About',
+};
+
+/** The rows of each section, by name, as the search reads them */
+const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
+  look: [
+    'Mode',
+    'Light',
+    'Dark',
+    'System',
+    'Board',
+    'Theme',
+    'Colors',
+    'Task cards',
+    'Chips',
+    'Kind',
+    'Priority',
+    'Labels',
+    'Components',
+  ],
+  documents: ['Document style', 'Text size', 'Font'],
+  // Every tab, by the name its tab bar gives it: Tabs is where each is shown or hidden; then the header's pills
+  tabs: [
+    'Views',
+    'A project',
+    'All Projects',
+    'Show all',
+    'Reset',
+    ...VIEWS.map((view) => tabEntry('project', view).label),
+    ...OVERVIEW_TABS.map((tab) => tabEntry('all', tab).label),
+    'Pills',
+    'Activity',
+  ],
+  features: [
+    'Sprints',
+    'Releases',
+    'Components',
+    'Code reviews',
+    'Live reviews',
+    'Inbox',
+    'Timeline',
+    'Timeline strip',
+    'Analysis',
+    'Progress',
+    'Forecasts',
+    'Activity',
+    'Projects',
+    'Workspaces',
+    'Remote projects',
+  ],
+  general: ['Updates', 'Auto-refresh', 'Notifications', 'The count on the app’s icon', 'What needs you'],
+  about: ['Version', 'License', 'Source', 'Author', 'Rendering', 'CompMD'],
+};
+
+/** The sections `query` finds, in their order: those whose name or a row's has it (case ignored); all for none */
+export function sectionsMatching(query: string): SettingsSection[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...SETTINGS_SECTIONS];
+  return SETTINGS_SECTIONS.filter((section) =>
+    [SECTION_LABELS[section], ...SECTION_ROWS[section]].some((name) => name.toLowerCase().includes(q)),
+  );
+}
+
+/** A switch in Features: its feature, its name, what it brings, and whether it is still to come (shown grayed,
+ * *soon*). Its icon is its tab's (`featureIcon`); `icon` only for a feature that has no tab */
+export interface FeatureRow {
+  feature: Feature;
+  label: string;
+  detail: string;
+  icon?: IconName;
+  soon?: boolean;
+}
+
+/** Something still to come in a group that has no switch yet: its name, what it will bring, its icon */
+export interface ComingFeature {
+  label: string;
+  detail: string;
+  icon: IconName;
+}
+
+/** A group of Features (§3.4): its name, its icon, what it brings, its own switch (none for Tasks, whose Kanban is
+ * always on), its switches and those still to come */
+export interface FeatureGroup {
+  id: string;
+  title: string;
+  icon: IconName;
+  note: string;
+  switch: Feature | null;
+  rows: readonly FeatureRow[];
+  /** Its choices that aren't features: a switch of the customization's own, under the group's switch */
+  options?: readonly FeatureOption[];
+  coming?: readonly ComingFeature[];
+}
+
+/** A choice in Features that isn't a feature, kept in the customization as a field of its own (the timeline strip) */
+export interface FeatureOption {
+  option: 'timeline_strip';
+  label: string;
+  detail: string;
+  icon: IconName;
+}
+
+/** The Features section's groups, in their order. Sprints, Releases and Forecasts are listed as coming: switching them
+ * doesn't take them out of the pages yet (a task of its own) */
+export const FEATURE_GROUPS: readonly FeatureGroup[] = [
+  {
+    id: 'tasks',
+    title: 'Tasks',
+    icon: 'list-todo',
+    note: 'More about each task than its board shows. Its views (Task List, Omniboard, Dependencies…) are in Tabs.',
+    switch: null,
+    rows: [
+      {
+        feature: 'sprints',
+        label: 'Sprints',
+        detail: 'Plan work in sprints: a sprint filter, a sprint chip on cards, sprint markers in Progress.',
+        icon: 'refresh-cw',
+        soon: true,
+      },
+      {
+        feature: 'releases',
+        label: 'Releases',
+        detail: 'Gather sprints into releases, with a view of each release and a chip on its tasks.',
+        icon: 'git-branch',
+        soon: true,
+      },
+      {
+        feature: 'components',
+        label: 'Components',
+        detail: 'Which part of the project a task touches, as a chip on its card: Look’s task cards show or hide it.',
+        icon: 'layout-grid',
+      },
+    ],
+  },
+  {
+    id: 'reviews',
+    title: 'Code reviews',
+    icon: 'file-diff',
+    note: 'The Review lane and the review links on tasks are always there; the Code Reviews tab is in Tabs.',
+    switch: null,
+    rows: [
+      {
+        feature: 'live_reviews',
+        label: 'Live reviews',
+        detail:
+          'Review an agent’s work while it is being made, before it is committed, and steer it early: Code Reviews gets the button that starts one.',
+        icon: 'radio',
+      },
+    ],
+    coming: [
+      {
+        label: 'Review metrics',
+        detail: 'How long reviews take and how many rounds they need, to see where work waits.',
+        icon: 'trending-up',
+      },
+      {
+        label: 'Agent reviews',
+        detail: 'An agent reviews the work first, so what reaches you has had a first look.',
+        icon: 'bot',
+      },
+    ],
+  },
+  {
+    id: 'inbox',
+    title: 'Inbox',
+    icon: 'inbox',
+    note: 'Jot down ideas for later, a line each; an agent sorts them into tasks with you. The sidebar counts the questions waiting there, and Tabs can show its tab.',
+    switch: 'inbox',
+    rows: [],
+  },
+  {
+    id: 'timeline',
+    title: 'Timeline',
+    icon: 'calendar',
+    note: 'The work on one time axis: a project’s sprints, releases, tasks started and done, reviews and inbox in its Timeline tab, and every project’s in All Projects’ (Tabs shows them).',
+    switch: 'timeline',
+    rows: [],
+    options: [
+      {
+        option: 'timeline_strip',
+        label: 'Timeline strip on Overview',
+        detail:
+          'The last two weeks on All Projects’ Overview: each project’s sprints, releases, and the tasks started and done each day.',
+        icon: 'move-horizontal',
+      },
+    ],
+  },
+  {
+    id: 'analysis',
+    title: 'Analysis',
+    icon: 'trending-up',
+    note: 'How the work is going, in a tab and in the header’s pills.',
+    switch: 'analysis',
+    rows: [
+      {
+        feature: 'progress',
+        label: 'Progress',
+        detail:
+          'Each sprint’s progress, a burndown chart and the work left: the header’s Progress pill, and the Progress tab, shown in Tabs.',
+      },
+      {
+        feature: 'forecasts',
+        label: 'Forecasts',
+        detail: 'When a sprint will likely be done, as lines in Progress and on its pill.',
+        icon: 'history',
+        soon: true,
+      },
+      {
+        feature: 'activity',
+        label: 'Activity',
+        detail:
+          'Tasks completed over time, as the header’s Activity pill; open it for agents at work and time per task.',
+        icon: 'user',
+      },
+    ],
+  },
+  {
+    id: 'projects',
+    title: 'Projects',
+    icon: 'folder',
+    note: 'Where your projects are and how they are grouped. Every project atm knows is in a workspace, whether or not this is on.',
+    switch: null,
+    rows: [
+      {
+        feature: 'workspaces',
+        label: 'Workspaces',
+        detail:
+          'Group projects into workspaces, each with its own projects and tabs, and switch between them: Workspaces… in the ⋯ menu, and in the app its Workspaces menu and the workspaces at the foot of its sidebar.',
+        icon: 'layers',
+      },
+    ],
+    coming: [
+      {
+        label: 'Remote projects',
+        detail: 'Projects on another machine or server, shown beside your own.',
+        icon: 'globe',
+      },
+    ],
+  },
+];
+
+/** A Features row's icon: the icon of the tab it shows (a project's, else All Projects'), the same as in the tab bars;
+ * its own for a feature that has no tab */
+export function featureIcon(row: FeatureRow): IconName {
+  if (row.icon) return row.icon;
+  const tab = (Object.keys(PROJECT_TAB_FEATURE) as (keyof typeof PROJECT_TAB_FEATURE)[]).find(
+    (t) => PROJECT_TAB_FEATURE[t] === row.feature,
+  );
+  if (tab) return tabEntry('project', tab).icon;
+  const all = (Object.keys(ALL_TAB_FEATURE) as (keyof typeof ALL_TAB_FEATURE)[]).find(
+    (t) => ALL_TAB_FEATURE[t] === row.feature,
+  );
+  if (all) return tabEntry('all', all).icon;
+  throw new Error(`Feature ${row.feature} has no tab: give its row an icon`);
+}

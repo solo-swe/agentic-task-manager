@@ -1,4 +1,4 @@
-//! atm's errors (docs/layered-architecture.md §4.2, §5), as the Python atm's `common/errors.py` has them: by what went
+//! atm's errors (docs/layered-architecture.md §4.2, §5): by what went
 //! wrong, each with the message for the person or agent who asked and the CLI's exit code ([`exit`]).
 
 /// The CLI's exit codes, the one table (ATM-664): agents act on them (`atm docs commands`). Each error kind maps to

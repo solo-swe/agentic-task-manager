@@ -1,17 +1,20 @@
 use atm_common::Task;
+use atm_common::inbox::Inbox;
 use serde_json::{Value, json};
 
 use super::*;
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m,
-        other => panic!("not a task: {other}"),
-    }
+    serde_json::from_value::<Task>(v).expect("a task is an object")
 }
 
-fn t(iso: &str) -> i64 {
-    parse_iso(iso).unwrap()
+fn t(iso: &str) -> Instant {
+    Instant::parse(iso).unwrap()
+}
+
+/// `seconds` after 1970: a time near the start, where a test's arithmetic is plain
+fn s(seconds: i64) -> Instant {
+    Instant::from_unix_seconds(seconds)
 }
 
 /// November 2026, the whole month
@@ -23,7 +26,7 @@ const NOW: &str = "2026-11-20T12:00:00Z";
 
 /// The status's kind as a project with the default statuses has it
 fn kind(task: &Task) -> Option<Kind> {
-    match task.get("status").and_then(Value::as_str) {
+    match task.status().map(atm_common::StatusId::as_str) {
         Some("done") => Some(Kind::Done),
         Some("skipped") => Some(Kind::Skipped),
         Some("in_progress") => Some(Kind::Active),
@@ -33,24 +36,22 @@ fn kind(task: &Task) -> Option<Kind> {
 }
 
 fn key(task: &Task) -> String {
-    task.get("id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string()
+    task.id().map(ToString::to_string).unwrap_or_default()
 }
 
+/// The timeline as served
 fn events(sources: &Sources, window: Window, bucket: Option<Bucket>) -> Value {
-    events_in(sources, &kind, &key, window, bucket, t(NOW))
+    json!(events_in(sources, &kind, &key, window, bucket, t(NOW)))
 }
 
 #[test]
 fn a_window_starts_before_it_ends_and_holds_both_its_edges() {
-    assert!(Window::new(5, 4).is_err());
-    let w = Window::new(5, 9).unwrap();
+    assert!(Window::new(s(5), s(4)).is_err());
+    let w = Window::new(s(5), s(9)).unwrap();
     for (at, held) in [(4, false), (5, true), (9, true), (10, false)] {
-        assert_eq!(w.holds(at), held, "{at}");
+        assert_eq!(w.holds(s(at)), held, "{at}");
     }
-    assert!(Window::new(5, 5).is_ok(), "an instant is a window");
+    assert!(Window::new(s(5), s(5)).is_ok(), "an instant is a window");
 }
 
 #[test]
@@ -58,17 +59,17 @@ fn buckets_start_at_midnight_utc_and_on_monday() {
     // 2026-11-25 is a Wednesday
     let wednesday = t("2026-11-25T15:30:00Z");
     assert_eq!(
-        format_iso(Bucket::Day.start_of(wednesday)),
+        Bucket::Day.start_of(wednesday).to_string(),
         "2026-11-25T00:00:00Z"
     );
     assert_eq!(
-        format_iso(Bucket::Week.start_of(wednesday)),
+        Bucket::Week.start_of(wednesday).to_string(),
         "2026-11-23T00:00:00Z"
     );
     // A Monday and a Sunday: the same week
     for day in ["2026-11-23T00:00:00Z", "2026-11-29T23:59:59Z"] {
         assert_eq!(
-            format_iso(Bucket::Week.start_of(t(day))),
+            Bucket::Week.start_of(t(day)).to_string(),
             "2026-11-23T00:00:00Z",
             "{day}"
         );
@@ -170,16 +171,16 @@ fn spans(timeline: &Value) -> Vec<(String, String, String)> {
 #[test]
 fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now() {
     let sources = Sources {
-        sprints: vec![
-            json!({"id": "S1", "name": "Before", "state": "closed",
-                "start": "2026-10-01T09:00:00Z", "end": "2026-10-20T09:00:00Z"}),
-            json!({"id": "S2", "name": "Across", "state": "closed",
-                "start": "2026-10-25T09:00:00Z", "end": "2026-11-05T09:00:00Z"}),
-            json!({"id": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "due": "2026-11-24"}),
-            json!({"id": "S4", "name": "Planned", "state": "planned", "due": "2026-11-28", "release": "1.0"}),
-            json!({"id": "S5", "name": "Undated", "state": "planned"}),
-            json!({"id": "S6", "name": "Later", "state": "planned", "due": "2026-12-15"}),
-        ],
+        sprints: sprints(json!([
+            {"id": "S1", "state": "closed", "start": "2026-10-01T09:00:00Z", "end": "2026-10-20T09:00:00Z"},
+            {"id": "S2", "state": "closed", "start": "2026-10-25T09:00:00Z", "end": "2026-11-05T09:00:00Z"},
+            // A `name` beside its ID isn't the model's (ATM-960): kept in the file, never shown
+            {"id": "S3", "name": "Third", "state": "active", "start": "2026-11-10T09:00:00Z", "due": "2026-11-24"},
+            {"id": "S4", "state": "planned", "due": "2026-11-28", "release": "1.0"},
+            // Undated: it has no span
+            {"id": "S5", "state": "planned"},
+            {"id": "S6", "due": "2026-12-15"},
+        ])),
         ..Sources::default()
     };
     let timeline = events(&sources, november(), None);
@@ -197,26 +198,52 @@ fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now()
         ]
     );
     assert_eq!(
-        timeline["sprints"][1]["name"], "S3",
-        "named by its id without a name"
+        timeline["sprints"][1],
+        json!({
+            "id": "S3", "name": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "end": NOW,
+            "due": "2026-11-24", "release": null,
+        }),
+        "a sprint's name is its id, the only name a sprint has"
     );
     assert_eq!(timeline["sprints"][2]["release"], "1.0");
+    assert_eq!(
+        timeline["sprints"][3]["state"], "planned",
+        "its state said, when the file leaves it out"
+    );
+}
+
+/// The sprints a project with these in its settings has
+fn sprints(stored: Value) -> Vec<atm_common::Sprint> {
+    let mut meta = json!({"releases": [{"id": "1.0"}]});
+    meta["sprints"] = stored;
+    atm_common::Vocabulary::of_info(&serde_json::from_value(meta).unwrap())
+        .expect("sprints the vocabulary takes")
+        .sprints
+}
+
+/// The releases a project with these in its settings has
+fn releases(stored: Value) -> Vec<atm_common::Release> {
+    let mut meta = json!({});
+    meta["releases"] = stored;
+    atm_common::Vocabulary::of_info(&serde_json::from_value(meta).unwrap())
+        .expect("releases the vocabulary takes")
+        .releases
 }
 
 #[test]
 fn a_sprint_without_a_start_runs_from_the_one_before_it_to_its_due_date() {
     let sources = Sources {
-        sprints: vec![
+        sprints: sprints(json!([
             // From before sprints kept their times: its due day alone
-            json!({"id": "Old", "state": "closed", "due": "2026-11-02"}),
-            json!({"id": "Older", "state": "closed", "due": "2026-11-06"}),
+            {"id": "Old", "state": "closed", "due": "2026-11-02"},
+            {"id": "Older", "state": "closed", "due": "2026-11-06"},
             // Closed without an end: to its due date's end
-            json!({"id": "Kept", "state": "closed", "start": "2026-11-07T09:00:00Z", "due": "2026-11-09"}),
+            {"id": "Kept", "state": "closed", "start": "2026-11-07T09:00:00Z", "due": "2026-11-09"},
             // Planned after a closed one, its due date long past now: its due day alone
-            json!({"id": "Overdue", "state": "planned", "due": "2026-11-03"}),
+            {"id": "Overdue", "state": "planned", "due": "2026-11-03"},
             // Planned after it, from now
-            json!({"id": "Next", "state": "planned", "due": "2026-11-27"}),
-        ],
+            {"id": "Next", "state": "planned", "due": "2026-11-27"},
+        ])),
         ..Sources::default()
     };
     let timeline = events(&sources, november(), None);
@@ -236,21 +263,22 @@ fn a_sprint_without_a_start_runs_from_the_one_before_it_to_its_due_date() {
 #[test]
 fn releases_made_or_planned_in_the_window() {
     let sources = Sources {
-        releases: vec![
-            json!({"id": "0.44.0", "state": "released", "released_at": "2026-11-24T09:00:00Z"}),
-            json!({"id": "0.45.0", "state": "planned", "target": "2026-11-30"}),
-            json!({"id": "0.43.0", "state": "released", "released_at": "2026-10-23T09:00:00Z"}),
-            json!({"id": "1.0", "state": "planned"}),
-        ],
+        releases: releases(json!([
+            {"id": "0.44.0", "name": "Autumn", "state": "released", "released_at": "2026-11-24T09:00:00Z"},
+            {"id": "0.45.0", "target": "2026-11-30"},
+            {"id": "0.43.0", "state": "released", "released_at": "2026-10-23T09:00:00Z"},
+            {"id": "1.0", "state": "planned"},
+        ])),
         ..Sources::default()
     };
     let timeline = events(&sources, november(), None);
     assert_eq!(
         timeline["releases"],
         json!([
-            {"id": "0.44.0", "name": "0.44.0", "state": "released", "at": "2026-11-24T09:00:00Z", "planned": false},
+            {"id": "0.44.0", "name": "Autumn", "state": "released", "at": "2026-11-24T09:00:00Z", "planned": false},
             {"id": "0.45.0", "name": "0.45.0", "state": "planned", "at": "2026-11-30T00:00:00Z", "planned": true},
-        ])
+        ]),
+        "named by its id without a name, its state said when the file leaves it out"
     );
 }
 
@@ -261,9 +289,9 @@ fn reviews_open_in_the_window_with_their_rounds_in_it_and_a_decision_when_decide
             reference: reference.into(),
             title: format!("{reference} title"),
             status: status.into(),
-            created: created.into(),
-            updated: updated.into(),
-            rounds: rounds.iter().map(|r| (*r).to_string()).collect(),
+            created: t(created),
+            updated: t(updated),
+            rounds: rounds.iter().map(|r| t(r)).collect(),
         }
     };
     let sources = Sources {
@@ -323,32 +351,52 @@ fn reviews_open_in_the_window_with_their_rounds_in_it_and_a_decision_when_decide
 
 #[test]
 fn inbox_items_added_and_decided_in_the_window_the_archives_too() {
-    let sources = Sources {
-        inbox: vec![
-            json!({"id": "IN-1", "state": "created", "created_at": "2026-11-03T09:00:00Z"}),
-            json!({"id": "IN-2", "state": "injected", "created_at": "2026-10-30T09:00:00Z", "decided_at": "2026-11-04T09:00:00Z"}),
-            json!({"id": "IN-3", "state": "discarded", "created_at": "2026-11-05T09:00:00Z", "decided_at": "2026-11-05T10:00:00Z"}),
-            json!({"id": "IN-4", "state": "created", "created_at": "2026-12-02T09:00:00Z"}),
-            // Restored: once decided, open again, its decision gone
-            json!({"id": "IN-5", "state": "created", "created_at": "2026-10-01T09:00:00Z"}),
-        ],
+    let items = json!([
+        {"id": "IN-1", "state": "created", "created_at": "2026-11-03T09:00:00Z"},
+        {"id": "IN-2", "state": "injected", "created_at": "2026-10-30T09:00:00Z", "decided_at": "2026-11-04T09:00:00Z"},
+        {"id": "IN-3", "state": "discarded", "created_at": "2026-11-05T09:00:00Z", "decided_at": "2026-11-05T10:00:00Z"},
+        {"id": "IN-4", "state": "created", "created_at": "2026-12-02T09:00:00Z"},
+        // Restored: once decided, open again, its decision gone
+        {"id": "IN-5", "state": "created", "created_at": "2026-10-01T09:00:00Z"},
+    ]);
+    let mut sources = Sources {
+        inbox: inbox_of(items).items().to_vec(),
         ..Sources::default()
     };
     let timeline = events(&sources, november(), None);
     assert_eq!(
         timeline["inbox"],
         json!([
-            {"at": "2026-11-03T09:00:00Z", "kind": "added", "id": "IN-1"},
-            {"at": "2026-11-04T09:00:00Z", "kind": "injected", "id": "IN-2"},
-            {"at": "2026-11-05T09:00:00Z", "kind": "added", "id": "IN-3"},
-            {"at": "2026-11-05T10:00:00Z", "kind": "discarded", "id": "IN-3"},
+            {"at": "2026-11-03T09:00:00Z", "kind": "added", "id": "IN-1", "key": "IN-1"},
+            {"at": "2026-11-04T09:00:00Z", "kind": "injected", "id": "IN-2", "key": "IN-2"},
+            {"at": "2026-11-05T09:00:00Z", "kind": "added", "id": "IN-3", "key": "IN-3"},
+            {"at": "2026-11-05T10:00:00Z", "kind": "discarded", "id": "IN-3", "key": "IN-3"},
         ])
     );
+    // In a project with a key, each is named with it (ATM-831)
+    sources.project_key = Some(atm_common::ProjectKey::parse("ATM").unwrap());
+    let named = events(&sources, november(), None);
+    assert_eq!(
+        (&named["inbox"][0]["id"], &named["inbox"][0]["key"]),
+        (&json!("IN-1"), &json!("ATM-IN-1"))
+    );
+}
+
+/// The inbox of these items
+fn inbox_of(items: Value) -> Inbox {
+    let mut stored = serde_json::Map::new();
+    stored.insert("items".into(), items);
+    Inbox::read(Value::Object(stored)).expect("an inbox")
 }
 
 #[test]
 fn an_empty_project_has_an_empty_timeline_with_its_window() {
     let timeline = events(&Sources::default(), november(), Some(Bucket::Day));
+    // In this order
+    assert_eq!(
+        timeline.to_string(),
+        r#"{"from":"2026-11-01T00:00:00Z","to":"2026-11-30T23:59:59Z","bucket":"day","sprints":[],"releases":[],"tasks":[],"reviews":[],"inbox":[]}"#
+    );
     assert_eq!(
         timeline,
         json!({
@@ -368,14 +416,35 @@ fn a_project_s_timeline_reads_its_store_the_archive_included() {
     )
     .unwrap()
     .with_inbox(
-        json!({"version": 1, "next": 2, "items": [{"id": "IN-1", "state": "created", "created_at": "2026-11-04T09:00:00Z"}]}),
-        atm_common::inbox::empty_inbox(),
+        inbox_of(json!([{"id": "IN-1", "state": "created", "created_at": "2026-11-04T09:00:00Z"}])),
+        Inbox::empty(),
     );
-    let project = Project::new(Box::new(store));
+    let project = crate::runtime::MemoryRuntime::of(store).open("p1");
     let timeline = timeline(&project, november(), None, t(NOW)).unwrap();
-    assert_eq!(timeline["tasks"].as_array().unwrap().len(), 3);
-    assert_eq!(timeline["inbox"][0]["id"], "IN-1");
-    assert_eq!(timeline["reviews"], json!([]), "no folder: no reviews");
+    assert!(matches!(&timeline.tasks, TaskEvents::Each(events) if events.len() == 3));
+    assert_eq!(timeline.inbox[0].id, "IN-1");
+    assert_eq!(
+        timeline.reviews,
+        [],
+        "its review store holds none: no reviews"
+    );
+}
+
+/// The project's reviews, from its review store, with their rounds' times
+#[test]
+fn a_project_s_timeline_has_the_reviews_of_its_store() {
+    use crate::reviews::test_support::{AGENT, in_progress, new_review, project_at, tasks};
+    let runtime = crate::runtime::MemoryRuntime::default().at_iso("2026-11-05T09:00:00Z");
+    let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
+    crate::reviews::create(
+        &mut p,
+        new_review(&["T-1"], crate::reviews::Status::Waiting, Some(AGENT)),
+    )
+    .unwrap();
+    let timeline = timeline(&p, november(), None, t(NOW)).unwrap();
+    let reviews = json!(timeline.reviews);
+    assert_eq!(reviews[0]["reference"], "CR-1");
+    assert_eq!(reviews[0]["rounds"], json!(["2026-11-05T09:00:00Z"]));
 }
 
 // ATM-816: what the routes, the app's commands and `atm project timeline` take and give
@@ -384,12 +453,12 @@ fn a_project_s_timeline_reads_its_store_the_archive_included() {
 fn a_requests_window_dates_or_times_the_last_30_days_by_default() {
     let now = t(NOW);
     let window = |from: Option<&str>, to: Option<&str>| window_of(from, to, now);
-    let day = 86_400;
+    let days = |n: u64| std::time::Duration::from_secs(n * 86_400);
     // Nothing given: the 30 days up to now; blank is nothing
     assert_eq!(
         window(None, None).unwrap(),
         Window {
-            from: now - 30 * day,
+            from: now - days(30),
             to: now
         }
     );
@@ -415,11 +484,14 @@ fn a_requests_window_dates_or_times_the_last_30_days_by_default() {
     );
     assert_eq!(
         window(None, Some("2026-11-30")).unwrap().from,
-        t("2026-11-30T23:59:59Z") - 30 * day
+        t("2026-11-30T23:59:59Z") - days(30)
     );
     // One day: both its edges
     let one = window(Some("2026-11-05"), Some("2026-11-05")).unwrap();
-    assert_eq!(one.to - one.from, day - 1);
+    assert_eq!(
+        one.to.duration_since(one.from),
+        Some(std::time::Duration::from_secs(86_399))
+    );
     for (from, to) in [
         (Some("yesterday"), None),
         (None, Some("2026-13-40")),
@@ -434,43 +506,148 @@ fn a_requests_window_dates_or_times_the_last_30_days_by_default() {
 
 #[test]
 fn all_projects_have_their_sprints_and_releases_only_each_named() {
-    let one = json!({"sprints": [{"id": "S1"}], "releases": [{"id": "1.0"}], "tasks": [{"key": "A-1"}],
-        "reviews": [{"reference": "CR-1"}], "inbox": [{"id": "IN-1"}]});
-    let all = across(
+    let one = Timeline {
+        sprints: vec![span(
+            "S1",
+            "active",
+            "2026-11-02T09:00:00Z",
+            "2026-11-20T12:00:00Z",
+        )],
+        releases: vec![mark("1.0", "2026-11-28T00:00:00Z", true)],
+        tasks: TaskEvents::Each(vec![task_event(
+            "2026-11-03T10:00:00Z",
+            TaskEventKind::Started,
+        )]),
+        reviews: vec![review_span(None, &[])],
+        inbox: vec![inbox_event("2026-11-06T08:00:00Z", "IN-1", "")],
+        ..Timeline::default()
+    };
+    let all = json!(across(
         november(),
         vec![
-            ("a".into(), "ATM".into(), one),
-            ("b".into(), "LFB".into(), json!({})),
+            (
+                atm_common::ProjectId::parse("a").unwrap(),
+                "ATM".into(),
+                one.clone(),
+            ),
+            (
+                atm_common::ProjectId::parse("b").unwrap(),
+                "LFB".into(),
+                Timeline::default(),
+            ),
         ],
-    );
+    ));
     assert_eq!(all["from"], "2026-11-01T00:00:00Z");
     assert_eq!(
         all["projects"],
         json!([
-            {"id": "a", "name": "ATM", "sprints": [{"id": "S1"}], "releases": [{"id": "1.0"}]},
+            {"id": "a", "name": "ATM", "sprints": one.sprints, "releases": one.releases},
             {"id": "b", "name": "LFB", "sprints": [], "releases": []},
         ])
     );
-    assert_eq!(across(november(), Vec::new())["projects"], json!([]));
+    assert_eq!(across(november(), Vec::new()).projects, []);
+}
+
+fn span(name: &str, state: &'static str, start: &str, end: &str) -> SprintSpan {
+    SprintSpan {
+        id: name.into(),
+        name: name.into(),
+        state,
+        start: t(start),
+        end: t(end),
+        due: None,
+        release: None,
+    }
+}
+
+fn mark(name: &str, at: &str, planned: bool) -> ReleaseMark {
+    ReleaseMark {
+        id: name.into(),
+        name: name.into(),
+        state: if planned { "planned" } else { "released" },
+        at: t(at),
+        planned,
+    }
+}
+
+fn task_event(at: &str, kind: TaskEventKind) -> TaskEvent {
+    TaskEvent {
+        at: t(at),
+        kind,
+        key: "A-1".into(),
+        name: "Do it".into(),
+    }
+}
+
+/// CR-7, opened on November 4th
+fn review_span(decided: Option<&str>, rounds: &[&str]) -> ReviewSpan {
+    ReviewSpan {
+        reference: "CR-7".into(),
+        title: "Look".into(),
+        status: if decided.is_some() {
+            "approved"
+        } else {
+            "waiting"
+        }
+        .into(),
+        opened: t("2026-11-04T11:00:00Z"),
+        decided: decided.map(t),
+        rounds: rounds.iter().map(|r| t(r)).collect(),
+    }
+}
+
+fn inbox_event(at: &str, id: &str, key: &str) -> InboxEvent {
+    InboxEvent {
+        at: t(at),
+        kind: "added",
+        id: atm_common::ItemId::parse(id).unwrap(),
+        key: key.into(),
+    }
 }
 
 #[test]
 fn the_plain_list_has_each_event_in_words_oldest_first() {
-    let timeline = json!({
-        "bucket": null,
-        "sprints": [
-            {"name": "One", "state": "closed", "start": "2026-11-02T09:00:00Z", "end": "2026-11-09T09:00:00Z"},
-            {"name": "Two", "state": "active", "start": "2026-11-10T09:00:00Z", "end": "2026-11-20T12:00:00Z"},
-            {"name": "Three", "state": "planned", "start": "2026-11-25T00:00:00Z", "due": "2026-11-25"},
+    let mut planned = span(
+        "Three",
+        "planned",
+        "2026-11-25T00:00:00Z",
+        "2026-11-25T23:59:59Z",
+    );
+    planned.due = Some("2026-11-25".into());
+    let timeline = Timeline {
+        from: november().from,
+        to: november().to,
+        bucket: None,
+        sprints: vec![
+            span(
+                "One",
+                "closed",
+                "2026-11-02T09:00:00Z",
+                "2026-11-09T09:00:00Z",
+            ),
+            span(
+                "Two",
+                "active",
+                "2026-11-10T09:00:00Z",
+                "2026-11-20T12:00:00Z",
+            ),
+            planned,
         ],
-        "releases": [{"name": "0.45.0", "at": "2026-11-09T10:00:00Z", "planned": false},
-                     {"name": "0.46.0", "at": "2026-11-28T00:00:00Z", "planned": true}],
-        "tasks": [{"at": "2026-11-03T10:00:00Z", "kind": "started", "key": "A-1", "name": "Do it"},
-                  {"at": "2026-11-04T10:00:00Z", "kind": "done", "key": "A-1", "name": "Do it"}],
-        "reviews": [{"reference": "CR-7", "title": "Look", "status": "approved", "opened": "2026-11-04T11:00:00Z",
-                     "decided": "2026-11-05T11:00:00Z", "rounds": ["2026-11-04T11:00:00Z"]}],
-        "inbox": [{"at": "2026-11-06T08:00:00Z", "kind": "added", "id": "IN-3"}],
-    });
+        releases: vec![
+            mark("0.45.0", "2026-11-09T10:00:00Z", false),
+            mark("0.46.0", "2026-11-28T00:00:00Z", true),
+        ],
+        tasks: TaskEvents::Each(vec![
+            task_event("2026-11-03T10:00:00Z", TaskEventKind::Started),
+            task_event("2026-11-04T10:00:00Z", TaskEventKind::Done),
+        ]),
+        reviews: vec![review_span(
+            Some("2026-11-05T11:00:00Z"),
+            &["2026-11-04T11:00:00Z"],
+        )],
+        // Without a key, by its ID
+        inbox: vec![inbox_event("2026-11-06T08:00:00Z", "IN-3", "")],
+    };
     let listed: Vec<String> = lines(&timeline)
         .into_iter()
         .map(|(at, what)| format!("{at} {what}"))
@@ -492,28 +669,54 @@ fn the_plain_list_has_each_event_in_words_oldest_first() {
             "2026-11-28T00:00:00Z release planned: 0.46.0",
         ]
     );
-    // Bucketed tasks: a line per bucket
-    let weekly = json!({"bucket": "week", "tasks": [{"start": "2026-11-02T00:00:00Z", "started": 3, "done": 2}]});
+}
+
+#[test]
+fn the_plain_list_has_a_line_per_bucket_and_only_the_windows_own_events() {
+    // Bucketed tasks: a line per bucket; an inbox item by its name
+    let weekly = Timeline {
+        from: november().from,
+        to: november().to,
+        bucket: Some("week"),
+        tasks: TaskEvents::Counted(vec![TaskCount {
+            start: t("2026-11-02T00:00:00Z"),
+            started: 3,
+            done: 2,
+        }]),
+        inbox: vec![inbox_event("2026-11-06T08:00:00Z", "IN-3", "ATM-IN-3")],
+        ..Timeline::default()
+    };
     assert_eq!(
         lines(&weekly),
-        [(
-            "2026-11-02T00:00:00Z".to_owned(),
-            "tasks this week: 3 started, 2 done".to_owned()
-        )]
+        [
+            (
+                t("2026-11-02T00:00:00Z"),
+                "tasks this week: 3 started, 2 done".to_owned()
+            ),
+            (
+                t("2026-11-06T08:00:00Z"),
+                "inbox added: ATM-IN-3".to_owned()
+            )
+        ]
     );
-    assert_eq!(lines(&json!({})), Vec::<(String, String)>::new());
+    assert_eq!(lines(&Timeline::default()), Vec::<(Instant, String)>::new());
     // Only the window's own events: a review opened before it, still open across it, lists its round in it only
-    let across_it = json!({
-        "from": "2026-11-10T00:00:00Z", "to": "2026-11-20T23:59:59Z",
-        "reviews": [{"reference": "CR-1", "title": "Long", "status": "waiting", "opened": "2026-10-01T00:00:00Z",
-                     "decided": null, "rounds": ["2026-11-12T00:00:00Z"]}],
-        "sprints": [{"name": "Long", "state": "closed", "start": "2026-10-20T00:00:00Z", "end": "2026-11-25T00:00:00Z"}],
-    });
+    let mut long = review_span(None, &["2026-11-12T00:00:00Z"]);
+    long.opened = t("2026-10-01T00:00:00Z");
+    let across_it = Timeline {
+        from: t("2026-11-10T00:00:00Z"),
+        to: t("2026-11-20T23:59:59Z"),
+        reviews: vec![long],
+        sprints: vec![span(
+            "Long",
+            "closed",
+            "2026-10-20T00:00:00Z",
+            "2026-11-25T00:00:00Z",
+        )],
+        ..Timeline::default()
+    };
     assert_eq!(
         lines(&across_it),
-        [(
-            "2026-11-12T00:00:00Z".to_owned(),
-            "review round: CR-1".to_owned()
-        )]
+        [(t("2026-11-12T00:00:00Z"), "review round: CR-7".to_owned())]
     );
 }

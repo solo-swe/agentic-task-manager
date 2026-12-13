@@ -1,0 +1,32 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "20315705b245de3630edbdbb3dc88de3ec30e365",
+    "head": "37dde089e3cd9e6a5b0b30bbc600ce8080ab5a80"
+  },
+  "files": [
+    {
+      "path": "crates/atm-common/src/pathtext.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-vcs/src/commit.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-vcs/src/commit/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-vcs/src/paths.rs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-13T04:22:44Z"
+}

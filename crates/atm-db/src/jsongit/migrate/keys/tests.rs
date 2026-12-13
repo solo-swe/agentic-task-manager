@@ -1,6 +1,6 @@
 use super::*;
 use atm_common::ids::valid_task_uuid;
-use atm_common::keys::{Via, resolve};
+use atm_common::keys::{MatchKind, resolve};
 use serde_json::json;
 
 fn legacy() -> (Value, Value, Map<String, Value>) {
@@ -130,18 +130,19 @@ fn every_old_id_still_finds_its_task() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t.as_object().unwrap().clone())
+        .map(|t| serde_json::from_value::<atm_common::Task>(t.clone()).unwrap())
         .collect();
+    let record: atm_common::ProjectRecord = serde_json::from_value(document).unwrap();
     for (old, number, via) in [
-        ("T-012", 12, Via::EarlierPrefix),
-        ("T-12", 12, Via::EarlierPrefix),
-        ("ATM-12", 12, Via::Key),
-        ("T-P1-03", 14, Via::Alias),
-        ("T-001", 1, Via::EarlierPrefix),
+        ("T-012", 12, MatchKind::EarlierPrefix),
+        ("T-12", 12, MatchKind::EarlierPrefix),
+        ("ATM-12", 12, MatchKind::Key),
+        ("T-P1-03", 14, MatchKind::Alias),
+        ("T-001", 1, MatchKind::EarlierPrefix),
     ] {
-        let found = resolve(&document, &archived, old).unwrap();
+        let found = resolve(&record, &archived, old).unwrap();
         assert_eq!(
-            (found.task["number"].as_u64(), found.via),
+            (found.task.number(), found.via),
             (Some(number), via),
             "{old}"
         );
@@ -203,4 +204,16 @@ fn ids_without_a_dash_prefix_keep_their_old_ids_as_aliases() {
         None,
         "an empty archive stays as it was"
     );
+}
+
+/// A hand-edited file: an ID twice gets a UUID each, and a file or an archive without settings is given some
+#[test]
+fn a_repeated_id_and_files_without_settings_migrate() {
+    let mut document = json!({"tasks": [{"id": "T-1"}, {"id": "T-1"}]});
+    let mut archive = json!({"tasks": [{"id": "T-2"}]});
+    let report = to_keys_format(&mut document, &mut archive, &mut Map::new()).unwrap();
+    assert_eq!(report.tasks, 3);
+    assert_ne!(document["tasks"][0]["id"], document["tasks"][1]["id"]);
+    assert_eq!(document["meta"]["format"], json!(2));
+    assert_eq!(archive["meta"], json!({"format": 2}));
 }

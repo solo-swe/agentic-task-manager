@@ -1,69 +1,60 @@
 //! What is the agent's work: the tasks it held and their files, so a comment or a decision is told to the agent it is about.
 
 use super::{
-    Chain, Comment, FileStore, HashMap, Kind, Path, PathBuf, Project, Review, ReviewHeader, Status,
-    Value, reviews,
+    Actor, Chain, Comment, Kind, Project, Review, ReviewHeader, ReviewStore, Status, reviews,
+    watches,
 };
+use atm_common::TaskHandle;
 
 /// What the agent works on, as atm's records have it now.
 pub(super) struct Work {
     /// The task it holds now, its key.
-    pub(super) held: Option<String>,
+    pub(super) held: Option<TaskHandle>,
     /// Each task it has held (started or finished), its key and the files it touched (declared, its commit's).
-    pub(super) tasks: Vec<(String, Vec<String>)>,
+    pub(super) tasks: Vec<(TaskHandle, Vec<String>)>,
     /// Every other task's declared files, by key: a batch review's file another task names is that task's.
-    pub(super) others: Vec<(String, Vec<String>)>,
+    pub(super) others: Vec<(TaskHandle, Vec<String>)>,
     /// The working copy's uncommitted files.
     pub(super) uncommitted: Vec<String>,
 }
 
 pub(super) fn declared_files(task: &atm_common::Task) -> Vec<String> {
-    task.get("files")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(String::from)
+    // Compared with git's paths, and with a review's: text, as those are
+    task.files()
+        .iter()
+        .map(|f| f.as_str().to_string())
         .collect()
 }
 
-/// The files each commit changed, as git said once (ATM-708): a commit never changes, and asking git again for every
-/// task on every look made a look take seconds. In atm's state folder, a file per project.
-pub(super) fn commit_files_file(root: Option<&Path>) -> PathBuf {
-    let key = root.map(|r| r.display().to_string()).unwrap_or_default();
-    atm_common::home::keyed_state_file("watches", &key, ".commits.json")
-}
-
-pub(super) fn work_of(project: &Project, me: &str) -> Work {
+/// What `me` works on in `project`. The files each commit changed are kept as git said once (ATM-708), by the
+/// runtime's watch store: a commit never changes, and asking git again for every task on every look made a look take
+/// seconds.
+pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
     let mut work = Work {
         held: None,
         tasks: Vec::new(),
         others: Vec::new(),
         uncommitted: Vec::new(),
     };
-    let Ok(vocab) = project.store().vocabulary() else {
-        return work;
-    };
+    let vocab = project.store().vocabulary().ok();
     let vcs = reviews::vcs(project).ok();
-    let known_file = commit_files_file(project.root());
-    let mut known: HashMap<String, Vec<String>> = std::fs::read_to_string(&known_file)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
+    let mut known = watches(project).commit_files(project.root());
     let mut learned = false;
     for task in project.store().list_tasks().unwrap_or_default() {
-        let by = |field: &str| task.get(field).and_then(Value::as_str) == Some(me);
+        let started = task.started_by() == Some(me);
         // As a review names it: its key, never with the `~` people read (ATM-594)
-        let key = project.task_key(task);
-        if !(by("started_by") || by("completed_by")) {
+        let Some(key) = reviews::handle_of(project, task) else {
+            continue;
+        };
+        if !(started || task.completed_by() == Some(me)) {
             work.others.push((key, declared_files(task)));
             continue;
         }
-        if vocab.kind_of(task.get("status")) == Some(Kind::Active) && by("started_by") {
+        if started && vocab.is_some_and(|v| task.kind(v) == Some(Kind::Active)) {
             work.held = Some(key.clone());
         }
         let mut files = declared_files(task);
-        let commit = task.get("commit").and_then(Value::as_str);
+        let commit = task.commit().map(atm_common::CommitSha::as_str);
         if let Some(changed) = commit.and_then(|c| known.get(c)) {
             files.extend(changed.iter().cloned());
         } else if let (Some(vcs), Some(commit)) = (&vcs, commit)
@@ -84,9 +75,8 @@ pub(super) fn work_of(project: &Project, me: &str) -> Work {
         }
         work.tasks.push((key, files));
     }
-    if learned && let (Some(dir), Ok(text)) = (known_file.parent(), serde_json::to_string(&known)) {
-        let _ = std::fs::create_dir_all(dir);
-        let _ = atm_common::home::write_private_atomic(&known_file, &text);
+    if learned {
+        watches(project).keep_commit_files(project.root(), &known);
     }
     if let Some(vcs) = &vcs
         && let Ok(diff) = vcs.diff_working(&atm_vcs::Rev::head(), &[atm_common::TASK_DIR])
@@ -104,22 +94,22 @@ pub(super) fn touches(files: &[String], path: &str) -> bool {
 }
 
 /// Whether a comment is about the agent's work.
-pub(super) enum Mine {
+pub(super) enum Ownership {
     /// Not the agent's.
     No,
     /// The agent's, about this task, or (none) about no task of its.
-    About(Option<String>),
+    About(Option<TaskHandle>),
 }
 
 /// Whether a comment in `chain` of `review` is about the agent's `work`, and the task it is about (§3.9's table).
 pub(super) fn about_my_work(
     work: &Work,
-    me: &str,
+    me: &Actor,
     review: &Review,
     chain: &Chain,
     comment: &Comment,
-) -> Mine {
-    use Mine::{About, No};
+) -> Ownership {
+    use Ownership::{About, No};
     let path = chain.anchor.path.as_deref();
     let task_of_path = |path: Option<&str>| {
         path.and_then(|p| {
@@ -129,7 +119,7 @@ pub(super) fn about_my_work(
                 .map(|(key, _)| key.clone())
         })
     };
-    let mine: Vec<&String> = work
+    let mine: Vec<&TaskHandle> = work
         .tasks
         .iter()
         .map(|(key, _)| key)
@@ -164,13 +154,16 @@ pub(super) fn about_my_work(
     if !anothers && path.is_some_and(|p| work.uncommitted.iter().any(|u| u == p)) {
         return About(work.held.clone());
     }
-    if let Some(task) = mine.iter().find(|key| comment.body.contains(key.as_str())) {
+    if let Some(task) = mine
+        .iter()
+        .find(|key| comment.body.contains(&key.to_string()))
+    {
         return About(Some((*task).clone()));
     }
     let wrote_in = chain
         .comments
         .iter()
-        .any(|c| c.all().any(|x| x.author.0 == me));
+        .any(|c| c.all().any(|x| x.author == *me));
     if wrote_in { About(None) } else { No }
 }
 
@@ -178,7 +171,7 @@ pub(super) fn about_my_work(
 /// the key it had (an alias now), an older one `~KEY` or an earlier prefix's; each resolved as every command resolves
 /// one, so the agent's work is found whatever key its review was written with; an old key another task holds now as
 /// the review in `store` meant it ([`reviews::key_now`]). One the project doesn't have stays.
-pub(super) fn keyed_now(project: &Project, store: &FileStore, header: &mut ReviewHeader) {
+pub(super) fn keyed_now(project: &Project, store: &dyn ReviewStore, header: &mut ReviewHeader) {
     header.tasks = header
         .tasks
         .iter()
@@ -188,17 +181,17 @@ pub(super) fn keyed_now(project: &Project, store: &FileStore, header: &mut Revie
 
 /// Whether a decided review is of the agent's work, and the task it decides: its own review, or one naming a task it
 /// has held (ATM-600).
-pub(super) fn decision_about_my_work(work: &Work, me: &str, review: &ReviewHeader) -> Mine {
+pub(super) fn decision_about_my_work(work: &Work, me: &Actor, review: &ReviewHeader) -> Ownership {
     let task = work
         .tasks
         .iter()
         .map(|(key, _)| key)
         .find(|key| review.tasks.contains(key))
         .cloned();
-    let own = review.author.as_ref().is_some_and(|a| a.0 == me);
+    let own = review.author.as_ref().is_some_and(|a| *a == *me);
     if task.is_some() || own {
-        Mine::About(task)
+        Ownership::About(task)
     } else {
-        Mine::No
+        Ownership::No
     }
 }

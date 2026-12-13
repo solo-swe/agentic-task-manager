@@ -1,0 +1,1284 @@
+diff --git a/crates/atm-cli/src/commands.rs b/crates/atm-cli/src/commands.rs
+index 72938e10..76dd1769 100644
+--- a/crates/atm-cli/src/commands.rs
++++ b/crates/atm-cli/src/commands.rs
+@@ -18,7 +18,7 @@ pub mod review;
+ pub mod sprint;
+ pub mod task;
+ #[cfg(test)]
+-mod test_project;
++pub(crate) mod test_project;
+ pub mod vcs;
+ pub mod workspace;
+ 
+diff --git a/crates/atm-cli/src/commands/claim.rs b/crates/atm-cli/src/commands/claim.rs
+index bc016744..6c8b8e9c 100644
+--- a/crates/atm-cli/src/commands/claim.rs
++++ b/crates/atm-cli/src/commands/claim.rs
+@@ -2,12 +2,12 @@
+ //! plugin's hook), and hold (T-437), whose watcher is this binary started detached (`atm _claim-watch`).
+ 
+ use std::io::{IsTerminal, Read};
+-use std::path::Path;
++use std::path::{Path, PathBuf};
+ use std::process::Stdio;
+ 
+ use atm_common::py::{py_str, truthy};
+ use atm_common::time::{format_iso, parse_iso, real_now};
+-use atm_common::{Error, Result};
++use atm_common::{Actor, Error, Result};
+ use atm_lib::Project;
+ use atm_lib::actor::{agent_identity, session_identity};
+ use atm_lib::claims::{expire_claims, renew_due_claims, renew_lease};
+@@ -145,48 +145,66 @@ fn list(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+     Ok(())
+ }
+ 
+-/// The JSON a Claude Code hook gets on stdin (`{session_id, cwd, …}`), or an empty object.
+-fn hook_input() -> serde_json::Map<String, Value> {
+-    let mut stdin = std::io::stdin();
+-    if stdin.is_terminal() {
+-        return serde_json::Map::new();
+-    }
+-    let mut text = String::new();
+-    if stdin.read_to_string(&mut text).is_err() {
+-        return serde_json::Map::new();
++/// The tool call a harness's hook follows, as its JSON on stdin tells it (`{session_id, cwd, …}`): the folder the call
++/// ran in and the harness's session, each when it names one. Anything else on stdin (nothing, a terminal, text that
++/// isn't a JSON object) tells neither.
++#[derive(Debug, Default, PartialEq, Eq)]
++struct HookCall {
++    folder: Option<PathBuf>,
++    session: Option<String>,
++}
++
++impl HookCall {
++    /// The call this hook's stdin tells of
++    fn on_stdin() -> Self {
++        let mut stdin = std::io::stdin();
++        let mut text = String::new();
++        if stdin.is_terminal() || stdin.read_to_string(&mut text).is_err() {
++            return Self::default();
++        }
++        Self::read(&text)
+     }
+-    let text = if text.trim().is_empty() { "{}" } else { &text };
+-    match serde_json::from_str(text) {
+-        Ok(Value::Object(map)) => map,
+-        _ => serde_json::Map::new(),
++
++    /// The call `text` tells of
++    fn read(text: &str) -> Self {
++        let Ok(Value::Object(payload)) = serde_json::from_str::<Value>(text) else {
++            return Self::default();
++        };
++        Self {
++            folder: payload
++                .get("cwd")
++                .and_then(Value::as_str)
++                .filter(|cwd| !cwd.is_empty())
++                .map(PathBuf::from),
++            session: payload.get("session_id").filter(|s| truthy(s)).map(py_str),
++        }
+     }
+ }
+ 
+ /// `heartbeat --auto`, for a harness's hook after every tool call (CLI-6.2; the plugin's, before 0.33.0): renew this agent's live claims once
+ /// their last renewal is ten minutes old. It never prints and never fails, so a tool call is never disturbed.
+ fn auto_heartbeat(agent: Option<&str>, cwd: &Path) {
+-    let payload = hook_input();
+-    let folder = payload
+-        .get("cwd")
+-        .and_then(Value::as_str)
+-        .map(Path::new)
+-        .filter(|p| p.is_dir())
+-        .unwrap_or(cwd);
+-    let session = payload.get("session_id").filter(|s| truthy(s)).map(py_str);
++    let call = HookCall::on_stdin();
++    let folder = call.folder.as_deref().filter(|p| p.is_dir()).unwrap_or(cwd);
+     let env_agent = std::env::var("ATM_AGENT").is_ok_and(|a| !a.is_empty());
+-    let actor = match session {
++    let actor = match call.session {
+         // The same identity atm commands get in that folder: a subagent in a linked worktree renews its own claims
+         Some(session) if agent.is_none_or(str::is_empty) && !env_agent => {
+             session_identity(&session, folder)
+         }
+         _ => agent_identity(agent, cwd),
+     };
+-    // A folder without a task file has no claims to renew: it is left alone, as every error here is
+-    if let Ok(project) = Project::open(folder)
++    renew_due_claims_of(&actor, &mut WorkingFolder::new(folder));
++}
++
++/// Renew `actor`'s claims due for it in `folder`'s project, which joins the default workspace if it hasn't. A folder
++/// without a task file has no claims to renew: it is left alone, as every error here is.
++fn renew_due_claims_of(actor: &Actor, folder: &mut WorkingFolder) {
++    if let Ok(project) = folder.project_as(Some(&actor.to_string()))
+         && project.store().list_tasks().is_ok()
+     {
+         project.join_default_workspace_if_needed();
+-        let _ = renew_due_claims(&mut project.with_actor(Some(actor)));
++        let _ = renew_due_claims(project);
+     }
+ }
+ 
+diff --git a/crates/atm-cli/src/commands/claim/tests.rs b/crates/atm-cli/src/commands/claim/tests.rs
+index 6a38c26d..241ffb3a 100644
+--- a/crates/atm-cli/src/commands/claim/tests.rs
++++ b/crates/atm-cli/src/commands/claim/tests.rs
+@@ -1,13 +1,16 @@
+-//! `atm claim` on a project in memory: the live claims and the time left on each, a lease renewed or refused, and
+-//! what `hold` checks before it starts a watcher (the watcher, a process of its own, is the CLI suite's).
++//! `atm claim` on a project in memory: the live claims and the time left on each, a lease renewed or refused, what a
++//! hook's call tells and the claims its heartbeat renews, and what `hold` checks before it starts a watcher (the
++//! watcher, a process of its own, and the hook's stdin are the CLI suite's).
++
++use std::path::PathBuf;
+ 
+ use atm_common::{Error, Result};
+ use serde_json::{Value, json};
+ 
+ use super::super::test_project::{
+-    AGENT, DRY, JSON, TEXT, claim, command, folder_with_records, nowhere, printed,
++    AGENT, DRY, JSON, NOW, TEXT, claim, command, folder_with_records, nowhere, printed,
+ };
+-use super::{ClaimCommand, format_duration, run, watch_goes_on};
++use super::{ClaimCommand, HookCall, format_duration, renew_due_claims_of, run, watch_goes_on};
+ use crate::commands::{Context, WorkingFolder};
+ 
+ fn claims(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
+@@ -127,6 +130,58 @@ fn durations_read_as_the_python_atm_writes_them() {
+     assert_eq!(format_duration(7800), "2h 10m");
+ }
+ 
++/// What a hook's stdin tells: the folder and the session when it names them; nothing from anything that isn't a JSON
++/// object, or from empty or false values
++#[test]
++fn a_hooks_call_is_read_from_its_json() {
++    let call = |folder: Option<&str>, session: Option<&str>| HookCall {
++        folder: folder.map(PathBuf::from),
++        session: session.map(String::from),
++    };
++    for (text, read) in [
++        (
++            r#"{"session_id": "abc123", "cwd": "/work/wt", "tool_name": "Bash"}"#,
++            call(Some("/work/wt"), Some("abc123")),
++        ),
++        (r#"{"cwd": "/work"}"#, call(Some("/work"), None)),
++        (r#"{"session_id": 42}"#, call(None, Some("42"))),
++        (r#"{"session_id": "", "cwd": ""}"#, call(None, None)),
++        (r#"{"session_id": null, "cwd": 7}"#, call(None, None)),
++        ("", call(None, None)),
++        ("   ", call(None, None)),
++        ("not json", call(None, None)),
++        ("[1]", call(None, None)),
++    ] {
++        assert_eq!(HookCall::read(text), read, "{text}");
++    }
++}
++
++/// CLI-6.2: the hook renews its agent's own claims due for it, and nobody else's; where there is no project, nothing
++/// happens and nothing is said
++#[test]
++fn the_hook_renews_only_its_agents_due_claims() {
++    let renewed = |f: &mut WorkingFolder, task: &str| {
++        f.project()
++            .unwrap()
++            .store()
++            .read_coordination()
++            .claim(task)
++            .and_then(|c| c.renewed_at().map(str::to_owned))
++    };
++    let mut f = three();
++    renew_due_claims_of(&AGENT.into(), &mut f);
++    assert_eq!(renewed(&mut f, "T-1").as_deref(), Some(NOW));
++    assert_eq!(renewed(&mut f, "T-2"), None, "another agent's");
++    let mut f = three();
++    renew_due_claims_of(&"codex:b".into(), &mut f);
++    assert_eq!(
++        (renewed(&mut f, "T-1"), renewed(&mut f, "T-2").as_deref()),
++        (None, Some(NOW))
++    );
++    renew_due_claims_of(&AGENT.into(), &mut nowhere());
++    assert_eq!(printed(), "");
++}
++
+ /// ATM-823: a refused renewal ends the watch; one that failed for another reason (the store busy, git slow) is
+ /// tried again, so a claim doesn't lapse during a long command over a moment's trouble
+ #[test]
+diff --git a/crates/atm-cli/src/commands/completion.rs b/crates/atm-cli/src/commands/completion.rs
+index 5c1dfe41..1a713e8d 100644
+--- a/crates/atm-cli/src/commands/completion.rs
++++ b/crates/atm-cli/src/commands/completion.rs
+@@ -5,10 +5,11 @@
+ //! prints the line that turns it on.
+ 
+ use atm_common::Vocabulary;
+-use atm_lib::Project;
+ use atm_lib::query::{Filters, task_views};
+ use clap_complete::engine::{ArgValueCandidates, CompletionCandidate};
+ 
++use super::WorkingFolder;
++
+ /// The targets of `atm task state`, with what each runs.
+ const STATE_TARGETS: [(&str, &str); 6] = [
+     ("in_progress", "start"),
+@@ -22,24 +23,25 @@ const STATE_TARGETS: [(&str, &str); 6] = [
+     ("skipped", "skip"),
+ ];
+ 
+-/// What a value completes to: (value, its help).
+-type Values = fn() -> Vec<(String, String)>;
+-
+-fn here() -> Option<atm_lib::Project> {
+-    Project::open(&std::env::current_dir().ok()?).ok()
+-}
++/// What an argument completes to in a folder: (value, its help) each.
++type Values = fn(&mut WorkingFolder) -> Vec<(String, String)>;
+ 
+-fn with_vocabulary(pick: fn(&Vocabulary) -> Vec<(String, String)>) -> Vec<(String, String)> {
+-    here()
++fn with_vocabulary(
++    folder: &mut WorkingFolder,
++    pick: fn(&Vocabulary) -> Vec<(String, String)>,
++) -> Vec<(String, String)> {
++    folder
++        .project()
++        .ok()
+         .and_then(|p| p.store().vocabulary().ok().map(pick))
+         .unwrap_or_default()
+ }
+ 
+-fn task_ids() -> Vec<(String, String)> {
+-    let Some(project) = here() else {
++fn task_ids(folder: &mut WorkingFolder) -> Vec<(String, String)> {
++    let Ok(project) = folder.project() else {
+         return Vec::new();
+     };
+-    task_views(&project, &Filters::default())
++    task_views(project, &Filters::default())
+         .unwrap_or_default()
+         .iter()
+         .filter_map(|v| {
+@@ -49,8 +51,8 @@ fn task_ids() -> Vec<(String, String)> {
+         .collect()
+ }
+ 
+-fn sprints() -> Vec<(String, String)> {
+-    with_vocabulary(|v| {
++fn sprints(folder: &mut WorkingFolder) -> Vec<(String, String)> {
++    with_vocabulary(folder, |v| {
+         v.sprints
+             .iter()
+             .filter(|s| s.state() != atm_common::SprintState::Closed)
+@@ -65,8 +67,8 @@ fn sprints() -> Vec<(String, String)> {
+     })
+ }
+ 
+-fn releases() -> Vec<(String, String)> {
+-    with_vocabulary(|v| {
++fn releases(folder: &mut WorkingFolder) -> Vec<(String, String)> {
++    with_vocabulary(folder, |v| {
+         v.releases
+             .iter()
+             .map(|r| {
+@@ -80,8 +82,8 @@ fn releases() -> Vec<(String, String)> {
+     })
+ }
+ 
+-fn components() -> Vec<(String, String)> {
+-    with_vocabulary(|v| {
++fn components(folder: &mut WorkingFolder) -> Vec<(String, String)> {
++    with_vocabulary(folder, |v| {
+         v.components
+             .iter()
+             .map(|c| {
+@@ -94,8 +96,8 @@ fn components() -> Vec<(String, String)> {
+     })
+ }
+ 
+-fn statuses() -> Vec<(String, String)> {
+-    with_vocabulary(|v| {
++fn statuses(folder: &mut WorkingFolder) -> Vec<(String, String)> {
++    with_vocabulary(folder, |v| {
+         v.statuses
+             .iter()
+             .map(|s| (s.id.clone(), s.label.clone()))
+@@ -103,8 +105,8 @@ fn statuses() -> Vec<(String, String)> {
+     })
+ }
+ 
+-fn types() -> Vec<(String, String)> {
+-    with_vocabulary(|v| {
++fn types(folder: &mut WorkingFolder) -> Vec<(String, String)> {
++    with_vocabulary(folder, |v| {
+         v.types
+             .iter()
+             .map(|t| (t.id.clone(), t.label.clone()))
+@@ -112,8 +114,8 @@ fn types() -> Vec<(String, String)> {
+     })
+ }
+ 
+-fn priorities() -> Vec<(String, String)> {
+-    with_vocabulary(|v| {
++fn priorities(folder: &mut WorkingFolder) -> Vec<(String, String)> {
++    with_vocabulary(folder, |v| {
+         v.priorities
+             .iter()
+             .map(|p| (p.id.clone(), p.label.clone()))
+@@ -121,21 +123,21 @@ fn priorities() -> Vec<(String, String)> {
+     })
+ }
+ 
+-fn state_targets() -> Vec<(String, String)> {
++fn state_targets(_: &mut WorkingFolder) -> Vec<(String, String)> {
+     STATE_TARGETS
+         .iter()
+         .map(|(v, h)| ((*v).to_string(), (*h).to_string()))
+         .collect()
+ }
+ 
+-fn topics() -> Vec<(String, String)> {
++fn topics(_: &mut WorkingFolder) -> Vec<(String, String)> {
+     super::meta::AGENT_DOCS
+         .iter()
+         .map(|(name, summary, _)| ((*name).to_string(), (*summary).to_string()))
+         .collect()
+ }
+ 
+-fn harnesses() -> Vec<(String, String)> {
++fn harnesses(_: &mut WorkingFolder) -> Vec<(String, String)> {
+     atm_lib::agents::harness_ids()
+         .into_iter()
+         .map(|(id, label)| (id.to_string(), label.to_string()))
+@@ -171,9 +173,18 @@ fn values_for(path: &str, arg: &str) -> Option<Values> {
+     })
+ }
+ 
+-/// `values` as completion candidates, nothing on any error (completion must never break the shell).
++/// `values` in the folder the shell is in, as completion candidates; nothing on any error (completion must never break
++/// the shell).
+ fn candidates(values: Values) -> Vec<CompletionCandidate> {
+-    std::panic::catch_unwind(values)
++    std::env::current_dir()
++        .ok()
++        .map(|cwd| candidates_in(values, &mut WorkingFolder::new(&cwd)))
++        .unwrap_or_default()
++}
++
++/// `values` in `folder`, as completion candidates, each with its help when it has some; nothing when they fail.
++fn candidates_in(values: Values, folder: &mut WorkingFolder) -> Vec<CompletionCandidate> {
++    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| values(folder)))
+         .unwrap_or_default()
+         .into_iter()
+         .map(|(value, help)| {
+@@ -226,30 +237,29 @@ pub fn settle(command: clap::Command, path: &str) -> clap::Command {
+     command
+ }
+ 
+-/// `atm completion <shell>`: the line to add to the shell's startup file.
+-#[must_use]
+-pub fn activation(shell: &str) -> &'static str {
+-    match shell {
+-        "zsh" => "source <(COMPLETE=zsh atm)",
+-        "fish" => "COMPLETE=fish atm | source",
+-        "powershell" => {
+-            "$env:COMPLETE = \"powershell\"; atm | Out-String | Invoke-Expression; Remove-Item Env:\\COMPLETE"
++/// A shell atm completes in.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
++pub enum Shell {
++    Bash,
++    Zsh,
++    Fish,
++    Powershell,
++}
++
++impl Shell {
++    /// `atm completion <shell>`: the line to add to its startup file.
++    #[must_use]
++    pub fn activation(self) -> &'static str {
++        match self {
++            Self::Bash => "source <(COMPLETE=bash atm)",
++            Self::Zsh => "source <(COMPLETE=zsh atm)",
++            Self::Fish => "COMPLETE=fish atm | source",
++            Self::Powershell => {
++                "$env:COMPLETE = \"powershell\"; atm | Out-String | Invoke-Expression; Remove-Item Env:\\COMPLETE"
++            }
+         }
+-        _ => "source <(COMPLETE=bash atm)",
+     }
+ }
+ 
+ #[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    #[test]
+-    fn values_are_found_by_command_and_argument() {
+-        assert!(values_for("task state", "next_state").is_some());
+-        assert!(values_for("db unarchive", "ids").is_none());
+-        assert!(values_for("task details", "task_ids").is_some());
+-        assert!(values_for("release add", "name").is_none());
+-        assert_eq!(state_targets()[0], ("in_progress".into(), "start".into()));
+-        assert_eq!(activation("fish"), "COMPLETE=fish atm | source");
+-    }
+-}
++mod tests;
+diff --git a/crates/atm-cli/src/commands/completion/tests.rs b/crates/atm-cli/src/commands/completion/tests.rs
+new file mode 100644
+index 00000000..d2f1b68a
+--- /dev/null
++++ b/crates/atm-cli/src/commands/completion/tests.rs
+@@ -0,0 +1,169 @@
++//! Completion (ATM-927): which arguments atm completes, and what each completes to in a folder, its project in memory;
++//! nothing where there is no project. The shell asking (`COMPLETE=<shell> atm …`) is clap_complete's, and the CLI
++//! suite's.
++
++use serde_json::json;
++
++use super::*;
++use crate::commands::test_project::{folder, nowhere};
++
++/// A project with two tasks, a sprint of each state, a release with a name and one without, a component with a label
++fn planned() -> WorkingFolder<'static> {
++    folder(
++        json!([{"id": "T-1", "name": "one", "status": "todo"},
++               {"id": "T-2", "name": "two", "status": "done"}]),
++        json!([]),
++        json!({
++            "sprints": [
++                {"id": "S1", "state": "active", "goal": "ship it"},
++                {"id": "S2", "state": "planned"},
++                {"id": "S0", "state": "closed"},
++            ],
++            "releases": [{"id": "1.0", "name": "First", "state": "planned"}, {"id": "0.9", "state": "archived"}],
++            "components": [{"id": "ui", "label": "Dashboard", "paths": ["dashboard/**"]}],
++        }),
++    )
++}
++
++fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
++    list.iter()
++        .map(|(v, h)| ((*v).to_owned(), (*h).to_owned()))
++        .collect()
++}
++
++#[test]
++fn values_are_found_by_command_and_argument() {
++    // (the command, its argument, what completes it)
++    let completer = |path: &str, arg: &str| values_for(path, arg).map(|f| f as usize);
++    for (path, arg, values) in [
++        ("task state", "next_state", Some(state_targets as Values)),
++        ("db unarchive", "ids", None),
++        ("task details", "task_ids", Some(task_ids as Values)),
++        ("task add", "sprint", Some(sprints as Values)),
++        ("sprint close", "carry_to", Some(sprints as Values)),
++        ("release notes", "release_id", Some(releases as Values)),
++        ("task add", "release", Some(releases as Values)),
++        ("component edit", "component_id", Some(components as Values)),
++        ("task list", "status", Some(statuses as Values)),
++        ("task add", "type_", Some(types as Values)),
++        ("task add", "priority", Some(priorities as Values)),
++        ("docs", "topic", Some(topics as Values)),
++        ("agents install", "harness", Some(harnesses as Values)),
++        ("release add", "name", None),
++    ] {
++        assert_eq!(
++            completer(path, arg),
++            values.map(|f| f as usize),
++            "{path} {arg}"
++        );
++    }
++}
++
++/// Each completes to the project's own values, with their help: the tasks by ID and name, the sprints not closed (by
++/// their goal, else their state), the releases (by name, else state), the components (by label)
++#[test]
++fn each_completes_to_the_projects_values() {
++    let mut here = planned();
++    assert_eq!(
++        task_ids(&mut here),
++        pairs(&[("T-1", "one"), ("T-2", "two")])
++    );
++    assert_eq!(
++        sprints(&mut here),
++        pairs(&[("S1", "ship it"), ("S2", "planned")])
++    );
++    assert_eq!(
++        releases(&mut here),
++        pairs(&[("1.0", "First"), ("0.9", "archived")])
++    );
++    assert_eq!(components(&mut here), pairs(&[("ui", "Dashboard")]));
++    for (values, first) in [
++        (statuses as Values, "todo"),
++        (types as Values, "feature"),
++        (priorities as Values, "P0"),
++    ] {
++        let listed = values(&mut here);
++        assert!(listed.iter().any(|(id, _)| id == first), "{listed:?}");
++    }
++    assert_eq!(
++        state_targets(&mut here)[0],
++        ("in_progress".into(), "start".into())
++    );
++    assert_eq!(state_targets(&mut here).len(), 6);
++    assert!(topics(&mut here).iter().any(|(t, _)| t == "rules"));
++    assert!(harnesses(&mut here).iter().any(|(h, _)| h == "claude"));
++}
++
++/// Where there is no project, the project's values complete to nothing, and the others as anywhere
++#[test]
++fn nothing_of_a_project_completes_where_there_is_none() {
++    for values in [
++        task_ids as Values,
++        sprints,
++        releases,
++        components,
++        statuses,
++        types,
++        priorities,
++    ] {
++        assert_eq!(values(&mut nowhere()), Vec::new());
++    }
++    assert_eq!(state_targets(&mut nowhere()).len(), 6);
++}
++
++/// Candidates carry their help when they have one; a completer that fails completes to nothing
++#[test]
++fn candidates_carry_their_help_and_a_failure_is_nothing() {
++    let shown = candidates_in(components, &mut planned());
++    assert_eq!(shown.len(), 1);
++    assert_eq!(shown[0].get_value(), "ui");
++    assert_eq!(
++        shown[0].get_help().map(ToString::to_string).as_deref(),
++        Some("Dashboard")
++    );
++    let unhelped = candidates_in(|_| pairs(&[("x", "")]), &mut nowhere());
++    assert_eq!(unhelped[0].get_help(), None);
++    let failing = candidates_in(|_| panic!("a broken task file"), &mut nowhere());
++    assert_eq!(failing.len(), 0);
++}
++
++/// `settle` puts the completers on the arguments of the whole tree, keeps each positional where it was, and drops the
++/// `help` subcommands
++#[test]
++fn the_tree_is_settled_with_its_completers() {
++    let tree = crate::cli_command();
++    let state = tree
++        .find_subcommand("task")
++        .and_then(|t| t.find_subcommand("state"))
++        .expect("task state");
++    let positionals: Vec<&str> = state
++        .get_positionals()
++        .map(|a| a.get_id().as_str())
++        .collect();
++    assert_eq!(positionals[..2], ["task_id", "next_state"]);
++    assert!(
++        tree.find_subcommand("task")
++            .and_then(|t| t.find_subcommand("help"))
++            .is_none()
++    );
++}
++
++#[test]
++fn each_shell_has_its_line() {
++    for (shell, line) in [
++        (Shell::Bash, "source <(COMPLETE=bash atm)"),
++        (Shell::Zsh, "source <(COMPLETE=zsh atm)"),
++        (Shell::Fish, "COMPLETE=fish atm | source"),
++        (
++            Shell::Powershell,
++            "$env:COMPLETE = \"powershell\"; atm | Out-String | Invoke-Expression; Remove-Item Env:\\COMPLETE",
++        ),
++    ] {
++        assert_eq!(shell.activation(), line);
++    }
++    // Named as the command line names them
++    assert_eq!(
++        <Shell as clap::ValueEnum>::from_str("powershell", false),
++        Ok(Shell::Powershell)
++    );
++}
+diff --git a/crates/atm-cli/src/commands/maintenance.rs b/crates/atm-cli/src/commands/maintenance.rs
+index 060fd98e..d6a4b230 100644
+--- a/crates/atm-cli/src/commands/maintenance.rs
++++ b/crates/atm-cli/src/commands/maintenance.rs
+@@ -410,9 +410,9 @@ fn wait_gone(server: ProcessIdentity, wait: Duration, kill: bool) -> bool {
+ /// it listens, a few seconds at most after its start on a busy machine.
+ const RECORD_SLACK: i64 = 30;
+ 
+-/// Whether `server` is the process `record` names: the record's server, started when it says (ATM-673, audit C14: its
+-/// pid alone may be a later process's)
+-fn started_as_recorded(server: ProcessIdentity, record: &Map<String, Value>) -> bool {
++/// Whether a process that started at `started` (seconds since 1970) is the one `record` names: the record's server,
++/// started when it says (ATM-673, audit C14: its pid alone may be a later process's)
++fn started_as_recorded(started: u64, record: &Map<String, Value>) -> bool {
+     // To the second: a record written elsewhere may carry fractions of one (`…:05.123Z`)
+     let at = record
+         .get("started_at")
+@@ -422,7 +422,7 @@ fn started_as_recorded(server: ProcessIdentity, record: &Map<String, Value>) ->
+     let Some(at) = at else {
+         return false;
+     };
+-    let started = i64::try_from(server.started()).unwrap_or(i64::MAX);
++    let started = i64::try_from(started).unwrap_or(i64::MAX);
+     (at - RECORD_SLACK..=at + RECORD_SLACK).contains(&started)
+ }
+ 
+@@ -440,7 +440,7 @@ fn stop_server(home: &Path, pid: u32, record: Option<&Map<String, Value>>) -> Re
+         return Ok(());
+     };
+     let known = match record {
+-        Some(record) => started_as_recorded(server, record),
++        Some(record) => started_as_recorded(server.started(), record),
+         None => is_atm_server(pid),
+     };
+     if !known {
+diff --git a/crates/atm-cli/src/commands/maintenance/tests.rs b/crates/atm-cli/src/commands/maintenance/tests.rs
+index e9a1a134..07d43c8a 100644
+--- a/crates/atm-cli/src/commands/maintenance/tests.rs
++++ b/crates/atm-cli/src/commands/maintenance/tests.rs
+@@ -1,10 +1,33 @@
+ //! `atm doctor` on a project in memory: its verdict, its exit code, and its warnings as printed (those saying the same
+-//! of several tasks grouped); what a task reference is. `atm service` runs a server process: the CLI suite's.
++//! of several tasks grouped); what a task reference is. `atm service`'s decisions (ATM-927), on a state folder of the
++//! test's own: the record read, whether a server answering is the recorded one, whether a process is the one a record
++//! names, which servers aren't recorded, whether a server is outdated, the address shown, what a refusal or a dry run
++//! says. Starting, asking, signaling and stopping a server process is the CLI suite's.
+ 
+-use serde_json::{Value, json};
++use atm_common::test_dir::TestDir;
++use serde_json::{Map, Value, json};
+ 
+-use super::super::test_project::{JSON, TEXT, folder, printed};
+-use super::{doctor, is_task_reference, warning_lines};
++use super::super::test_project::{DRY, JSON, TEXT, folder, printed};
++use super::*;
++
++/// `value` as a record or whoami answer
++fn record(value: Value) -> Map<String, Value> {
++    match value {
++        Value::Object(record) => record,
++        other => panic!("not an object: {other}"),
++    }
++}
++
++fn args(action: &str) -> ServiceArgs {
++    ServiceArgs {
++        action: action.into(),
++        open: false,
++        all: false,
++        port: 7777,
++        dir: None,
++        refresh: false,
++    }
++}
+ 
+ #[test]
+ fn doctor_says_the_task_data_is_fine_with_its_count_and_its_warnings() {
+@@ -88,3 +111,197 @@ fn task_references_are_ids_keys_and_uuids() {
+         assert!(!is_task_reference(no), "{no}");
+     }
+ }
++
++#[test]
++fn the_dashboards_address_is_the_projects_page_or_the_overview() {
++    assert_eq!(
++        server_url(&json!(7777), Some("abcd")),
++        "http://localhost:7777/projects/abcd"
++    );
++    assert_eq!(server_url(&json!(7778), None), "http://localhost:7778/");
++}
++
++/// The server's record in the state folder: none when it is missing, isn't JSON, or isn't an object; its port and pid
++/// read as numbers, 0 and none when they aren't
++#[test]
++fn the_record_is_read_from_the_state_folder() {
++    let dir = TestDir::new();
++    assert_eq!(read_record(dir.path()), None);
++    for unreadable in ["not json", "[1, 2]", "7"] {
++        dir.with_file(SERVER_RECORD, unreadable);
++        assert_eq!(read_record(dir.path()), None, "{unreadable}");
++    }
++    dir.with_file(SERVER_RECORD, r#"{"pid": 42, "port": 7777}"#);
++    let read = read_record(dir.path()).expect("a record");
++    assert_eq!((pid_of(&read), port_of(&read)), (Some(42), 7777));
++    let odd = record(json!({"pid": "42", "port": -1}));
++    assert_eq!((pid_of(&odd), port_of(&odd)), (None, 0));
++    assert_eq!(pid_of(&record(json!({"pid": u64::MAX}))), None);
++}
++
++/// T-501: a server answering on the record's port is the recorded one only with its pid and this state folder's ID
++#[test]
++fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {
++    let dir = TestDir::new();
++    let mine = json!(home_id(dir.path()));
++    let recorded = record(json!({"pid": 42, "port": 7777}));
++    let answers = |info: Value| answers_for(&record(info), &recorded, dir.path());
++    assert!(answers(json!({"pid": 42, "home": mine})));
++    assert!(!answers(json!({"pid": 43, "home": mine})));
++    assert!(!answers(json!({"pid": 42, "home": "another"})));
++    assert!(!answers(json!({"pid": 42})));
++}
++
++/// ATM-673, audit C14: a process is the recorded server only if it started within half a minute of the record's time
++/// (to the second, fractions ignored); a record without a readable time names no process
++#[test]
++fn a_process_is_the_recorded_server_only_if_it_started_when_the_record_says() {
++    let at = parse_iso("2026-05-01T08:00:00Z").unwrap();
++    let started = |offset: i64| u64::try_from(at + offset).unwrap();
++    let recorded = record(json!({"started_at": "2026-05-01T08:00:00.123Z"}));
++    for (offset, same) in [
++        (0, true),
++        (-RECORD_SLACK, true),
++        (RECORD_SLACK, true),
++        (-RECORD_SLACK - 1, false),
++        (RECORD_SLACK + 1, false),
++    ] {
++        assert_eq!(
++            started_as_recorded(started(offset), &recorded),
++            same,
++            "{offset}"
++        );
++    }
++    for unreadable in [
++        json!({}),
++        json!({"started_at": "soon"}),
++        json!({"started_at": 7}),
++    ] {
++        assert!(
++            !started_as_recorded(started(0), &record(unreadable.clone())),
++            "{unreadable}"
++        );
++    }
++}
++
++/// The servers of this state folder the record doesn't name; another folder's are none of its business
++#[test]
++fn unrecorded_servers_are_this_folders_but_the_recorded_one() {
++    let dir = TestDir::new();
++    let mine = json!(home_id(dir.path()));
++    let servers = [
++        record(json!({"pid": 1, "home": mine})),
++        record(json!({"pid": 2, "home": mine})),
++        record(json!({"pid": 3, "home": "another"})),
++    ];
++    let pids =
++        |found: Vec<Map<String, Value>>| found.iter().map(|s| s["pid"].clone()).collect::<Vec<_>>();
++    assert_eq!(
++        pids(unrecorded_servers(dir.path(), &servers, Some(&json!(1)))),
++        [json!(2)]
++    );
++    assert_eq!(
++        pids(unrecorded_servers(dir.path(), &servers, None)),
++        [json!(1), json!(2)]
++    );
++    // A state folder of its own is no older atm's successor (T-501): no older atm's servers are its to report
++    assert_eq!(older_atms_servers(dir.path(), &servers), Vec::new());
++}
++
++/// A server is outdated when its dashboard is older than this atm's, or the same version of another build of this
++/// install; a newer one, or another install of the same version, is left alone
++#[test]
++fn a_server_is_outdated_only_when_this_atm_has_a_newer_dashboard() {
++    let (version, build) = page_tags(PAGE);
++    let own = std::env::current_exe().unwrap().shown();
++    let of = |version: &str, build: &str, root: Option<&str>| {
++        let mut r = record(json!({"version": version, "build": build}));
++        if let Some(root) = root {
++            r.insert("plugin_root".into(), json!(root));
++        }
++        outdated(&r)
++    };
++    assert!(of("0.0.1", &build, None), "an older version");
++    assert!(!of("999.0.0", "x", None), "a newer version");
++    assert!(!of(&version, &build, Some(&own)), "this very dashboard");
++    let rebuilt = !build.is_empty();
++    assert_eq!(
++        of(&version, "another build", None),
++        rebuilt,
++        "no install named"
++    );
++    assert_eq!(
++        of(&version, "another build", Some(&own)),
++        rebuilt,
++        "another build of this install"
++    );
++    assert!(
++        !of(&version, "another build", Some("/elsewhere/atm")),
++        "another install"
++    );
++    assert!(
++        of("0.0.1", "", Some("/elsewhere/atm")),
++        "an older version, whichever install"
++    );
++}
++
++/// Refreshing never starts a server: none recorded, or one that isn't outdated, is nothing to do, its record kept
++#[test]
++fn refreshing_a_server_not_running_or_not_outdated_does_nothing() {
++    let dir = TestDir::new();
++    assert_eq!(refresh_server(dir.path()).unwrap(), None);
++    dir.with_file(
++        SERVER_RECORD,
++        r#"{"pid": 1, "port": 7777, "version": "999.0.0"}"#,
++    );
++    assert_eq!(refresh_server(dir.path()).unwrap(), None);
++    assert!(read_record(dir.path()).is_some(), "kept");
++    assert!(!dir.path().join(SERVER_LOCK).exists(), "no lock taken");
++}
++
++/// What a service command did, for people or as one JSON object
++#[test]
++fn a_service_report_is_its_lines_or_its_json() {
++    let said = ServiceReport {
++        lines: vec!["one".into(), "two".into()],
++        json: record(json!({"url": "http://localhost:7777/"})),
++    };
++    said.print(false);
++    assert_eq!(printed(), "one\ntwo\n");
++    said.print(true);
++    assert_eq!(
++        serde_json::from_str::<Value>(&printed()).unwrap(),
++        json!({"url": "http://localhost:7777/"})
++    );
++}
++
++/// A `--dir` that isn't a folder is refused; a dry run says what it would do and touches no server
++#[test]
++fn a_service_command_refuses_a_bad_folder_and_a_dry_run_does_nothing() {
++    let dir = TestDir::new();
++    let mut elsewhere = args("start");
++    elsewhere.dir = Some("missing".into());
++    let refused = service(&elsewhere, TEXT, dir.path());
++    assert!(
++        matches!(&refused, Err(Error::Invalid(m)) if m == "--dir missing: not a directory"),
++        "{refused:?}"
++    );
++    for (action, refresh, line) in [
++        (
++            "start",
++            false,
++            "[dry-run] would start the dashboard server\n",
++        ),
++        ("stop", false, "[dry-run] would stop the dashboard server\n"),
++        (
++            "start",
++            true,
++            "[dry-run] would refresh the dashboard server if outdated\n",
++        ),
++    ] {
++        let mut asked = args(action);
++        asked.refresh = refresh;
++        service(&asked, DRY, dir.path()).unwrap();
++        assert_eq!(printed(), line, "{action} {refresh}");
++    }
++}
+diff --git a/crates/atm-cli/src/main.rs b/crates/atm-cli/src/main.rs
+index dd8a2216..77d5dbfa 100644
+--- a/crates/atm-cli/src/main.rs
++++ b/crates/atm-cli/src/main.rs
+@@ -175,8 +175,8 @@ enum Command {
+     /// Print the line that turns on shell completion (add it to your shell's startup file).
+     Completion {
+         /// bash, zsh, fish or powershell
+-        #[arg(value_parser = ["bash", "zsh", "fish", "powershell"])]
+-        shell: String,
++        #[arg(value_enum)]
++        shell: commands::completion::Shell,
+     },
+     /// Install atm's skills where your agent harnesses read them (Claude Code, Codex, Copilot, Cursor, OpenCode,
+     /// Gemini CLI, Antigravity)
+@@ -243,12 +243,11 @@ impl Command {
+ /// Every atm command an agent runs renews that agent's live claims, so they last while it works, in any harness, with
+ /// no hook (T-439, docs/porting-to-rust.md §4). As `claim heartbeat --auto`: only claims whose last renewal is ten
+ /// minutes old, so most commands only read. Not for a command run as someone else (`--agent`), and never in the way of
+-/// the command itself.
+-fn renew_own_claims(cwd: &Path) {
+-    if let Ok(project) = atm_lib::Project::open(cwd) {
+-        let actor = atm_lib::actor::agent_identity(None, cwd);
+-        // No project here, or one atm can't read: the command says so itself
+-        let _ = atm_lib::claims::renew_due_claims(&mut project.with_actor(Some(actor)));
++/// the command itself: in a folder of its own, so the command opens its project afresh.
++fn renew_own_claims(folder: &mut commands::WorkingFolder) {
++    // No project here, or one atm can't read: the command says so itself
++    if let Ok(project) = folder.project_as(None) {
++        let _ = atm_lib::claims::renew_due_claims(project);
+     }
+ }
+ 
+@@ -256,7 +255,7 @@ fn renew_own_claims(cwd: &Path) {
+ fn report(message: &str, code: u8, as_json: bool) {
+     if as_json {
+         // Exactly, as print_json prints
+-        ::std::eprintln!("{}", to_json(&json!({"error": message, "code": code})));
++        output::err(&(to_json(&json!({"error": message, "code": code})) + "\n"));
+     } else {
+         eprintln!("atm: {message}");
+     }
+@@ -374,7 +373,7 @@ fn run(args: &[OsString]) -> u8 {
+         return error.code();
+     }
+     if cli.command.renews_claims() && !other {
+-        renew_own_claims(&cwd);
++        renew_own_claims(&mut commands::WorkingFolder::new(&cwd));
+     }
+     let reminds = cli.command.reminds_to_watch() && !other;
+     let code = match dispatch(cli.command, ctx, &cwd) {
+@@ -385,7 +384,7 @@ fn run(args: &[OsString]) -> u8 {
+         }
+     };
+     if reminds {
+-        remind_to_watch(&cwd);
++        remind_to_watch(&mut commands::WorkingFolder::new(&cwd));
+     }
+     code
+ }
+@@ -393,15 +392,15 @@ fn run(args: &[OsString]) -> u8 {
+ /// An agent that runs a command with a review of its work open and no watch of its reviews running is told so, once
+ /// in a while, on stderr (ATM-642, `review_listen::reminder`): comments, pokes and decisions would go unseen. After
+ /// the command, so its own output comes first; never with `--agent` (run as someone else), never in its way.
+-fn remind_to_watch(cwd: &Path) {
+-    if let Ok(project) = atm_lib::Project::open(cwd) {
+-        let me = atm_lib::actor::agent_identity(None, cwd);
+-        if let Some(line) = atm_lib::review_listen::reminder(&project, &me) {
++fn remind_to_watch(folder: &mut commands::WorkingFolder) {
++    let me = folder.actor(None);
++    if let Ok(project) = folder.project() {
++        if let Some(line) = atm_lib::review_listen::reminder(project, &me) {
+             eprintln!("atm: {line}");
+         }
+         // What it was told and hasn't read, on every command until it reads it (ATM-708): a watch's lines that went
+         // to a file it never opened are still in front of it
+-        if let Some(line) = atm_lib::review_listen::unread_line(&project, &me) {
++        if let Some(line) = atm_lib::review_listen::unread_line(project, &me) {
+             eprintln!("atm: {line}");
+         }
+     }
+@@ -474,7 +473,7 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
+             Ok(0)
+         }
+         Command::Completion { shell } => {
+-            println!("{}", commands::completion::activation(&shell));
++            println!("{}", shell.activation());
+             Ok(0)
+         }
+         Command::Docs { topic } => commands::meta::docs(topic.as_deref(), ctx).map(|()| 0),
+diff --git a/crates/atm-cli/src/tests.rs b/crates/atm-cli/src/tests.rs
+index 01ea5a2d..461ef0e0 100644
+--- a/crates/atm-cli/src/tests.rs
++++ b/crates/atm-cli/src/tests.rs
+@@ -1,12 +1,26 @@
+ //! The command line read before clap and by it: `--dir` before the command, `--json` anywhere, global options
+-//! anywhere.
++//! anywhere, `--agent` and whether it is a filter; what each command does around itself (the command table), how a
++//! parse error and an error are reported, and the claims renewed and the reminder given around a command, in a folder
++//! in memory (ATM-927). The process itself (its arguments, current folder, exit code and stack) is the CLI suite's.
++
++use serde_json::json;
+ 
+ use super::*;
++use crate::commands::test_project::{
++    AGENT, NOW, claim, folder, folder_with_records, nowhere, printed, printed_err, project,
++};
+ 
+ fn args(list: &[&str]) -> Vec<OsString> {
+     list.iter().map(OsString::from).collect()
+ }
+ 
++/// The command these words name, as atm parses them
++fn command(line: &[&str]) -> Command {
++    Cli::try_parse_from(std::iter::once("atm").chain(line.iter().copied()))
++        .unwrap_or_else(|e| panic!("{line:?}: {e}"))
++        .command
++}
++
+ #[test]
+ fn dir_is_read_only_before_the_command() {
+     let line = args(&["--dir", "x", "task", "details"]);
+@@ -19,12 +33,15 @@ fn dir_is_read_only_before_the_command() {
+     assert_eq!(leading_dir(&line), (Some(OsString::new()), &[][..]));
+     let line = args(&["service", "--dir", "x"]);
+     assert_eq!(leading_dir(&line).0, None);
++    assert_eq!(leading_dir(&[]), (None, &[][..]));
+ }
+ 
+ #[test]
+ fn json_is_wanted_anywhere_before_a_double_dash() {
+     assert!(wants_json(&args(&["task", "details", "T-1", "-j"])));
++    assert!(wants_json(&args(&["--json", "version"])));
+     assert!(!wants_json(&args(&["x", "--", "--json"])));
++    assert!(!wants_json(&args(&["task", "list"])));
+ }
+ 
+ #[test]
+@@ -34,3 +51,184 @@ fn global_options_go_anywhere_on_the_line() {
+     let cli = Cli::try_parse_from(["atm", "-j", "version"]).unwrap();
+     assert!(cli.json);
+ }
++
++/// `--agent NAME` or `--agent=NAME` before any `--`, empty when it has no name; run as someone else when there is one
++#[test]
++fn agent_is_read_before_a_double_dash() {
++    for (line, agent) in [
++        (
++            vec!["task", "state", "T-1", "done", "--agent", "claude:b"],
++            Some("claude:b"),
++        ),
++        (
++            vec!["task", "state", "T-1", "done", "--agent=claude:c"],
++            Some("claude:c"),
++        ),
++        (vec!["task", "state", "--agent"], Some("")),
++        (vec!["task", "note", "T-1", "--", "--agent", "x"], None),
++        (vec!["version"], None),
++    ] {
++        let line = args(&line);
++        assert_eq!(agent_arg(&line).as_deref(), agent, "{line:?}");
++        assert_eq!(as_someone_else(&line), agent.is_some(), "{line:?}");
++    }
++}
++
++/// What each command does around itself: whether its `--agent` is a filter, whether it brings an outdated server
++/// along, renews its caller's claims, and reminds an agent to watch its reviews. One row per kind of command
++#[test]
++fn each_command_does_what_it_should_around_itself() {
++    // (the line, its --agent a filter, refreshes the server, renews claims, reminds to watch)
++    for (line, filter, refreshes, renews, reminds) in [
++        (vec!["task", "list", "--agent", "x"], true, true, true, true),
++        (vec!["task", "details", "T-1"], false, true, true, true),
++        (vec!["loop", "next"], false, true, true, true),
++        (
++            vec!["claim", "heartbeat", "--auto"],
++            false,
++            true,
++            false,
++            false,
++        ),
++        (vec!["review", "watch"], false, true, true, false),
++        (vec!["doctor"], false, true, true, true),
++        (
++            vec!["db", "merge-driver", "a", "b", "c"],
++            false,
++            false,
++            false,
++            false,
++        ),
++        (vec!["service", "status"], false, false, false, false),
++        (vec!["_serve", "/state", "7781"], false, false, false, false),
++        (vec!["completion", "zsh"], false, false, false, false),
++        (vec!["docs"], false, false, false, false),
++        (vec!["version"], false, false, false, false),
++        (vec!["help"], false, false, false, false),
++        (vec!["_lock-test"], false, false, false, false),
++        (
++            vec![
++                "_claim-watch",
++                "T-1",
++                "--shell",
++                "1",
++                "--started",
++                "1",
++                "--until",
++                "1",
++                "--every",
++                "1",
++                "--agent",
++                "claude:a",
++            ],
++            false,
++            false,
++            false,
++            false,
++        ),
++    ] {
++        let parsed = command(&line);
++        assert_eq!(
++            (
++                parsed.agent_is_a_filter(),
++                parsed.refreshes_server(),
++                parsed.renews_claims(),
++                parsed.reminds_to_watch()
++            ),
++            (filter, refreshes, renews, reminds),
++            "{line:?}"
++        );
++    }
++}
++
++/// An error as atm reports it: `atm: <message>` for people, `{"error", "code"}` exactly with `--json`
++#[test]
++fn an_error_is_reported_as_text_or_json() {
++    report("no task T-9", 3, false);
++    assert_eq!(printed_err(), "atm: no task T-9\n");
++    report("no task T-9", 3, true);
++    let line = printed_err();
++    assert_eq!(
++        serde_json::from_str::<serde_json::Value>(&line).unwrap(),
++        json!({"error": "no task T-9", "code": 3})
++    );
++    assert!(line.ends_with("}\n"));
++    assert_eq!(printed(), "");
++}
++
++/// A line clap refuses: exit code 2, clap's words, as text (with its tip) or as one JSON line; help asked for, or a
++/// group given without its command: the help on stdout, exit code 0
++#[test]
++fn a_parse_error_is_reported_with_its_exit_code() {
++    let refused = |line: &[&str]| {
++        Cli::try_parse_from(std::iter::once("atm").chain(line.iter().copied()))
++            .expect_err("refused")
++    };
++    let unknown = refused(&["nope"]);
++    assert_eq!(parse_error(&unknown, false), 2);
++    let text = printed_err();
++    assert!(
++        text.starts_with("atm: unrecognized subcommand 'nope'"),
++        "{text}"
++    );
++    assert!(text.contains("Usage:"), "{text}");
++    assert_eq!(parse_error(&unknown, true), 2);
++    let as_json: serde_json::Value = serde_json::from_str(&printed_err()).unwrap();
++    assert_eq!(as_json["code"], json!(2));
++    let message = as_json["error"].as_str().unwrap();
++    assert!(
++        message.starts_with("unrecognized subcommand 'nope'"),
++        "{message}"
++    );
++    assert!(
++        !message.contains('\n') && !message.contains("Usage:"),
++        "{message}"
++    );
++    // A group alone: its help, on stdout
++    assert_eq!(parse_error(&refused(&["task"]), true), 0);
++    assert!(printed().contains("Usage:"));
++    assert_eq!(printed_err(), "");
++}
++
++/// T-439: a command renews its caller's own live claims due for renewal (ten minutes since the last), not another
++/// agent's, not one whose lease ran out; with no project there, nothing happens and nothing is said
++#[test]
++fn a_command_renews_its_callers_due_claims() {
++    let later = "2026-01-02T04:00:00Z";
++    let mut folder = folder_with_records(
++        json!([{"id": "T-1", "name": "a", "status": "in_progress"},
++               {"id": "T-2", "name": "b", "status": "in_progress"},
++               {"id": "T-3", "name": "c", "status": "in_progress"}]),
++        json!({"claims": {
++            "T-1": claim("T-1", AGENT, later),
++            "T-2": claim("T-2", "claude:other", later),
++            "T-3": claim("T-3", AGENT, "2026-01-02T01:00:00Z"),
++        }}),
++    );
++    renew_own_claims(&mut folder);
++    let claims = folder.project().unwrap().store().read_coordination();
++    let renewed = |task: &str| {
++        claims
++            .claim(task)
++            .and_then(|c| c.renewed_at().map(str::to_owned))
++    };
++    assert_eq!(renewed("T-1").as_deref(), Some(NOW));
++    assert_eq!(renewed("T-2"), None, "another agent's");
++    assert_eq!(renewed("T-3"), None, "its lease ran out");
++    renew_own_claims(&mut nowhere());
++    assert_eq!(printed_err(), "");
++}
++
++/// ATM-642: a person is never reminded, nor anyone where there is no project; an agent with nothing open and nothing
++/// unread is told nothing
++#[test]
++fn only_an_agent_with_something_to_watch_is_reminded() {
++    let mut as_person = commands::WorkingFolder::with(
++        Path::new("/no/project/here"),
++        project(json!([])).with_actor(Some("Hakan".into())),
++    );
++    remind_to_watch(&mut as_person);
++    remind_to_watch(&mut nowhere());
++    remind_to_watch(&mut folder(json!([]), json!([]), json!({})));
++    assert_eq!(printed_err(), "");
++}
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index a4af5d3d..57f56512 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -91,7 +91,7 @@ flowchart TB
+     OneTestDir["one TestDir (atm-common, test-dir feature): every crate's tests on it, the six copies gone (ATM-922)"]:::done
+     FollowUps["other projects' task lookups through the runtime: its ForeignProjectCache (one per state folder's files), the rules given the lookup of a ForeignReference, no process-wide hook (ATM-928)"]:::done
+     AppServer["the app's window commands on Tauri's mock runtime and MemoryRuntime, the skills' folders the state's; the server's facts, requests and record unit-tested, its port and loop integration-only (ATM-926)"]:::done
+-    Seams["a seam or integration: the CLI's process-bound commands (ATM-927)"]:::todo
++    Seams["the CLI's process-bound commands: main.rs's line, its command table, its reports and the claims and reminder around a command in a WorkingFolder; completion in a WorkingFolder, its shell a Shell; the service's decisions on a TestDir state folder; the hook's call a HookCall; processes, the service's start and stop, the claim watcher's loop integration-only (ATM-927)"]:::done
+     ProjectParts["a project made of its parts from a key=value ProjectConfig by its scheme, a narrow ProjectRuntime trait (ATM-929); the runtime's workspaces keep their open projects (ATM-930)"]:::todo
+     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
+   end
+@@ -163,8 +163,14 @@ flowchart TB
+ - **From CR-282 (ATM-919's review):** the `given_` names gone; ATM-929 makes every project of its parts, opened by its
+   scheme from its key=value `ProjectConfig` with a narrow `ProjectRuntime` trait, no folder in `Project`; ATM-930
+   keeps the opened projects in the runtime's workspaces.
+-  **Next:** ATM-927 (the CLI's process-bound commands, as decided), ATM-929, ATM-930; then ATM-925, the typed-strings
+-  audit; then ATM-918's unit coverage of the front ends, the report and the code review.
++- **ATM-927 done (in review):** the CLI's process-bound parts unit-tested where they decide something: `main.rs`'s
++  command line, its command table, its error reports and the claims renewed and reminder given around a command (in
++  a `WorkingFolder`); completion's values in a `WorkingFolder`, its shell a `Shell`; the service's decisions on a
++  `TestDir` state folder (a process's start time given, not looked up); the hook's call a `HookCall`, its renewal in a
++  `WorkingFolder`. The processes themselves, the service's start and stop and the claim watcher's loop stay the CLI
++  suite's; `atm db init` and the watcher open a project by its folder, ATM-929's to change.
++  **Next:** ATM-929, ATM-930; then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends,
++  the report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
+   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 49122134..63d2d454 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
+ | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924, ATM-926 and ATM-928 in review (see their sections below); ATM-927, ATM-929 and ATM-930 to do; ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
++| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 and ATM-926 to ATM-928 in review (see their sections below); ATM-929 and ATM-930 to do; ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
+ 
+ ## What exists now (atm-common)
+@@ -467,6 +467,41 @@ Decided with the user, case by case:
+ - Left: the app's other commands (`reads`, `reviews`, `workspaces`, `inbox`, `timeline`) have no unit tests, only the
+   integration tests' agreement with the REST routes: ATM-918's front-end coverage step.
+ 
++## ATM-927: the CLI's process-bound commands
++
++As decided with the user: what decides something is unit-tested, what only runs a process is the CLI suite's.
++- `main.rs` (`src/tests.rs`): `--dir` before the command, `--json` and the global options anywhere, `--agent` and
++  whether it runs as someone else; the command table, one row per kind of command (whether its `--agent` is a filter,
++  whether it refreshes the server, renews claims, reminds to watch); an error reported as text or as one JSON line
++  (now through `output::err`, so it is read in a test); a parse error's code and words (2 with clap's words, 0 and the
++  help on stdout for a group alone). The claims renewed (`renew_own_claims`) and the reminder (`remind_to_watch`)
++  around a command run in a `WorkingFolder`: its caller's due claims renewed, no one else's, none past its lease;
++  nothing said where there is no project or to a person.
++- Completion (`commands/completion/tests.rs`): its values run in a `WorkingFolder` (`Values` takes it; `candidates`
++  opens the shell's folder), so each is checked on a memory project: the tasks, the sprints not closed, the releases,
++  the components, the vocabulary, and nothing of a project where there is none; candidates carry their help; a
++  completer that panics completes nothing; the tree keeps its positionals in place and has no `help` subcommands.
++  `atm completion`'s shell is a `Shell` (a `clap::ValueEnum`), its line `Shell::activation`.
++- `atm service` (`commands/maintenance/tests.rs`), on a `TestDir` state folder: the record read (missing, not JSON,
++  not an object; its pid and port), whether a server answering is the recorded one (pid and state folder), whether a
++  process is the one a record names (`started_as_recorded` now takes the process's start time, not the process: the
++  half minute either side, fractions, no readable time), the unrecorded servers, whether a server is outdated
++  (version, build, install), a refresh that has nothing to do taking no lock, the report as text and JSON, a `--dir`
++  that isn't a folder and each dry run. Starting, asking (whoami), signaling and stopping a server, the server lock's
++  wait and `process.rs` stay the CLI suite's and `maintenance/integration_tests.rs` (`process/integration_tests.rs`).
++- `claim heartbeat --auto` (`commands/claim/tests.rs`): the hook's stdin read as a `HookCall` (its folder and
++  session, nothing from text that isn't a JSON object or from empty values); the renewal in a `WorkingFolder`
++  (`renew_due_claims_of`): the hook's agent's due claims, nobody else's. The stdin itself and the identities from the
++  environment stay the CLI suite's.
++- Integration-only: the claim watcher's loop (`claim::watch`: real time, another process's life), `hold`'s watcher
++  start, `atm db init`'s setup (it writes a new project's files and git config; its refusals and dry run were
++  unit-tested already). The watcher and `init` open a project by its folder (`Project::open`): ATM-929's to change.
++- Typed strings: the shell is a `Shell`; the hook's folder a `PathBuf`. Left for ATM-925: the server record's fields
++  (a JSON map read by key, its pid, port, version and build), the session ID, `ServiceArgs::action` (text matched
++  against `start` and `stop`).
++- Behavior: none. An error's JSON line is the same; `atm completion` refuses the same shells, with clap's value-enum
++  message.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

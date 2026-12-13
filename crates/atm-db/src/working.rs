@@ -1,104 +1,115 @@
-//! A store's working copy for one change (docs/layered-architecture.md §3.3; the Python atm's `db/working.py`):
+//! A store's working copy for one change (docs/layered-architecture.md §3.3):
 //! what atm-lib reads and changes inside a store's `change`, and what the store then writes. Until the code that
-//! still takes the whole task document has moved, the copy is the whole document.
+//! still takes the whole project record has moved, the copy is the whole record.
 
-use atm_common::{Error, Result};
-use serde_json::{Map, Value, json};
+use atm_common::inbox::Inbox;
+use atm_common::{
+    BranchName, CoordinationRecord, Error, ProjectRecord, Result, Task, WorktreePath,
+};
+use serde_json::Value;
 
 /// Where a change runs: its working copy and the branch checked out there.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Here {
+pub struct WorkLocation {
     /// The working copy's folder, for a store that has them.
-    pub worktree: Option<String>,
+    pub worktree: Option<WorktreePath>,
     /// The branch checked out there (a detached `HEAD`'s short SHA), outside git none.
-    pub branch: Option<String>,
+    pub branch: Option<BranchName>,
+}
+
+/// One of a clone's working copies (a git worktree, for the JSON-in-git store), served as `{path, branch, main}`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct WorkingCopy {
+    /// Its folder.
+    pub path: String,
+    /// The branch checked out there (a detached `HEAD`'s short SHA); none when git's `HEAD` can't be read.
+    pub branch: Option<BranchName>,
+    /// Whether it is the clone's main working copy, whose task file is the project's.
+    pub main: bool,
 }
 
 /// The data one change works on, to read and change in place.
-pub struct Working {
-    /// The task document (`{meta, tasks}`).
-    pub document: Value,
-    /// The claims store: `claims`, `completed`, `waiting`, `resolved`, `hints`.
-    pub claims_store: Map<String, Value>,
-    here: Here,
+pub struct ChangeData {
+    /// The project's record: its settings and its working tasks.
+    pub record: ProjectRecord,
+    /// The coordination record the clone's working copies share, to read and change in place.
+    pub coordination: CoordinationRecord,
+    here: WorkLocation,
     size: u64,
     load_archive: Box<dyn Fn() -> Result<Value>>,
-    archive: Option<Value>,
-    before_archive: Option<Value>,
-    before_store: Map<String, Value>,
+    archive: Option<ProjectRecord>,
+    before_archive: Option<ProjectRecord>,
+    coordination_before: CoordinationRecord,
     archive_first: bool,
     deferred: Option<Error>,
     /// The inbox and its archive (docs/inbox-design.md, ATM-759), each read on first use
-    inbox: Lazy,
-    inbox_archive: Lazy,
+    inbox: InboxCopy,
+    inbox_archive: InboxCopy,
     inbox_archive_first: bool,
 }
 
-/// A document a change reads only if it asks for it, and the store writes only if it changed.
-struct Lazy {
-    load: Box<dyn Fn() -> Result<Value>>,
-    value: Option<Value>,
-    before: Option<Value>,
+/// A change's copy of an inbox: read only if the change asks for it, and written by the store only if it changed.
+struct InboxCopy {
+    load: Box<dyn Fn() -> Result<Inbox>>,
+    inbox: Option<Inbox>,
+    before: Option<Inbox>,
 }
 
-impl Lazy {
-    fn new(load: Box<dyn Fn() -> Result<Value>>) -> Self {
+impl InboxCopy {
+    fn new(load: Box<dyn Fn() -> Result<Inbox>>) -> Self {
         Self {
             load,
-            value: None,
+            inbox: None,
             before: None,
         }
     }
 
-    fn get(&mut self) -> Result<&mut Value> {
-        if self.value.is_none() {
-            let value = (self.load)()?;
-            self.before = Some(value.clone());
-            self.value = Some(value);
+    fn get(&mut self) -> Result<&mut Inbox> {
+        if self.inbox.is_none() {
+            let inbox = (self.load)()?;
+            self.before = Some(inbox.clone());
+            self.inbox = Some(inbox);
         }
-        Ok(self
-            .value
-            .as_mut()
-            .expect("the document was read just above"))
+        Ok(self.inbox.as_mut().expect("the inbox was read just above"))
     }
 
-    fn changed(&self) -> Option<&Value> {
-        self.value
+    fn changed(&self) -> Option<&Inbox> {
+        self.inbox
             .as_ref()
             .filter(|v| Some(*v) != self.before.as_ref())
     }
 }
 
 /// An empty inbox, for a store that has none (the memory store, until it is given one)
-fn no_inbox() -> Box<dyn Fn() -> Result<Value>> {
-    Box::new(|| Ok(atm_common::inbox::empty_inbox()))
+fn no_inbox() -> Box<dyn Fn() -> Result<Inbox>> {
+    Box::new(|| Ok(Inbox::empty()))
 }
 
-impl Working {
-    /// The working copy of a change: the document and claims store as read, where it runs, the task data's size,
-    /// and how to read the archive document (only when the change asks for it).
+impl ChangeData {
+    /// The working copy of a change: the record and coordination record as read, where it runs, the task data's size,
+    /// and how to read the archive's record (only when the change asks for it).
     #[must_use]
     pub fn new(
-        document: Value,
-        claims_store: Map<String, Value>,
-        here: Here,
+        record: ProjectRecord,
+        coordination: CoordinationRecord,
+        here: WorkLocation,
         size: u64,
         archive: Box<dyn Fn() -> Result<Value>>,
     ) -> Self {
-        let before_store = claims_store.clone();
+        let coordination_before = coordination.clone();
         Self {
-            document,
-            claims_store,
+            record,
+            coordination,
             here,
             size,
             load_archive: archive,
             archive: None,
             before_archive: None,
-            before_store,
+            coordination_before,
             archive_first: false,
             deferred: None,
-            inbox: Lazy::new(no_inbox()),
-            inbox_archive: Lazy::new(no_inbox()),
+            inbox: InboxCopy::new(no_inbox()),
+            inbox_archive: InboxCopy::new(no_inbox()),
             inbox_archive_first: false,
         }
     }
@@ -107,19 +118,19 @@ impl Working {
     #[must_use]
     pub fn with_inbox(
         mut self,
-        inbox: Box<dyn Fn() -> Result<Value>>,
-        archive: Box<dyn Fn() -> Result<Value>>,
+        inbox: Box<dyn Fn() -> Result<Inbox>>,
+        archive: Box<dyn Fn() -> Result<Inbox>>,
     ) -> Self {
-        self.inbox = Lazy::new(inbox);
-        self.inbox_archive = Lazy::new(archive);
+        self.inbox = InboxCopy::new(inbox);
+        self.inbox_archive = InboxCopy::new(archive);
         self
     }
 
-    /// The inbox document (`{version, next, items}`), to read and change in place; read on first use.
+    /// The inbox, to read and change in place; read on first use.
     ///
     /// # Errors
     /// When the inbox exists but can't be read.
-    pub fn inbox(&mut self) -> Result<&mut Value> {
+    pub fn inbox(&mut self) -> Result<&mut Inbox> {
         self.inbox.get()
     }
 
@@ -127,7 +138,7 @@ impl Working {
     ///
     /// # Errors
     /// When it exists but can't be read.
-    pub fn inbox_archive(&mut self) -> Result<&mut Value> {
+    pub fn inbox_archive(&mut self) -> Result<&mut Inbox> {
         self.inbox_archive.get()
     }
 
@@ -145,32 +156,24 @@ impl Working {
 
     /// The inbox, when it was asked for and changed: the store writes it then, and only then.
     #[must_use]
-    pub fn changed_inbox(&self) -> Option<&Value> {
+    pub fn changed_inbox(&self) -> Option<&Inbox> {
         self.inbox.changed()
     }
 
     /// The inbox's archive, the same way.
     #[must_use]
-    pub fn changed_inbox_archive(&self) -> Option<&Value> {
+    pub fn changed_inbox_archive(&self) -> Option<&Inbox> {
         self.inbox_archive.changed()
     }
 
     /// The working tasks, to read and change in place.
-    ///
-    /// # Panics
-    /// Never: `tasks` is made a list first when it isn't one.
-    pub fn tasks(&mut self) -> &mut Vec<Value> {
-        if !self.document["tasks"].is_array() {
-            self.document["tasks"] = json!([]);
-        }
-        self.document["tasks"]
-            .as_array_mut()
-            .expect("the tasks were made a list just above")
+    pub fn tasks(&mut self) -> &mut Vec<Task> {
+        self.record.tasks_mut()
     }
 
     /// Where the change runs.
     #[must_use]
-    pub fn here(&self) -> &Here {
+    pub fn here(&self) -> &WorkLocation {
         &self.here
     }
 
@@ -180,15 +183,20 @@ impl Working {
         self.size
     }
 
-    /// The archive document (`{meta, tasks}`), to read and change in place; read on first use.
+    /// The archive (its settings and the archived tasks), to read and change in place; read on first use.
     ///
     /// # Errors
     /// When the archive exists but can't be read.
-    pub fn archive(&mut self) -> Result<&mut Value> {
+    pub fn archive(&mut self) -> Result<&mut ProjectRecord> {
         let archive = if let Some(archive) = self.archive.take() {
             archive
         } else {
-            let archive = (self.load_archive)()?;
+            let archive: ProjectRecord =
+                serde_json::from_value((self.load_archive)()?).map_err(|_| {
+                    Error::failed(
+                        "the archive is not valid (expected an object with a 'tasks' list)",
+                    )
+                })?;
             self.before_archive = Some(archive.clone());
             archive
         };
@@ -209,16 +217,16 @@ impl Working {
 
     /// The archive, when it was asked for and changed: the store writes it then, and only then.
     #[must_use]
-    pub fn changed_archive(&self) -> Option<&Value> {
+    pub fn changed_archive(&self) -> Option<&ProjectRecord> {
         self.archive
             .as_ref()
             .filter(|a| Some(*a) != self.before_archive.as_ref())
     }
 
-    /// Whether the claims store changed (keys in another order are no change).
+    /// Whether the coordination record changed (keys in another order are no change).
     #[must_use]
-    pub fn store_changed(&self) -> bool {
-        self.claims_store != self.before_store
+    pub fn coordination_changed(&self) -> bool {
+        self.coordination != self.coordination_before
     }
 
     /// Report `error` once the change is written (a lease that expired is written as expired, then reported).
@@ -236,13 +244,13 @@ impl Working {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
-    fn working() -> Working {
-        let store = json!({"claims": {}, "hints": {}});
-        Working::new(
-            json!({"meta": {}, "tasks": [{"id": "T-1"}]}),
-            store.as_object().unwrap().clone(),
-            Here {
+    fn working() -> ChangeData {
+        ChangeData::new(
+            serde_json::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]})).unwrap(),
+            CoordinationRecord::default(),
+            WorkLocation {
                 worktree: None,
                 branch: None,
             },
@@ -252,16 +260,18 @@ mod tests {
     }
 
     #[test]
-    fn what_changed_is_known_and_key_order_is_no_change() {
+    fn what_changed_in_the_coordination_is_known() {
         let mut w = working();
-        assert!(!w.store_changed());
-        w.claims_store = json!({"hints": {}, "claims": {}})
-            .as_object()
-            .unwrap()
-            .clone();
-        assert!(!w.store_changed(), "the same store in another order");
-        w.claims_store.insert("claims".into(), json!({"T-1": {}}));
-        assert!(w.store_changed());
+        assert!(!w.coordination_changed());
+        w.coordination.set_hint("archive", "2026-05-01");
+        assert!(w.coordination_changed());
+        w.coordination = CoordinationRecord::default();
+        assert!(!w.coordination_changed(), "changed back");
+        w.coordination.set_claim(
+            &atm_common::TaskId::parse("T-1").unwrap(),
+            &atm_common::Claim::default(),
+        );
+        assert!(w.coordination_changed());
     }
 
     #[test]
@@ -270,12 +280,24 @@ mod tests {
         assert!(w.changed_archive().is_none());
         w.archive().unwrap();
         assert!(w.changed_archive().is_none());
-        w.archive().unwrap()["tasks"]
-            .as_array_mut()
+        w.archive()
             .unwrap()
-            .push(json!({"id": "T-0"}));
+            .tasks_mut()
+            .push(serde_json::from_value::<Task>(json!({"id": "T-0"})).unwrap());
         w.moving_into_archive();
         assert!(w.changed_archive().is_some() && w.archive_first());
+        // An archive that isn't task data, or can't be read, is refused
+        let mut refused = working();
+        refused.load_archive = Box::new(|| Ok(json!([1])));
+        assert!(
+            refused
+                .archive()
+                .unwrap_err()
+                .to_string()
+                .contains("the archive is not valid")
+        );
+        refused.load_archive = Box::new(|| Err(Error::failed("unreadable")));
+        assert_eq!(refused.archive().unwrap_err(), Error::failed("unreadable"));
     }
 
     #[test]
@@ -285,7 +307,9 @@ mod tests {
         let mut w = working().with_inbox(
             Box::new(move || {
                 counted.set(counted.get() + 1);
-                Ok(json!({"version": 1, "next": 2, "items": [{"id": "IN-1", "state": "created"}]}))
+                Inbox::read(
+                    json!({"version": 1, "next": 2, "items": [{"id": "IN-1", "state": "created"}]}),
+                )
             }),
             Box::new(|| Err(Error::failed("unreadable"))),
         );
@@ -295,8 +319,8 @@ mod tests {
         w.inbox().unwrap();
         assert_eq!(reads.get(), 1, "read once");
         assert!(w.changed_inbox().is_none(), "read, not changed");
-        w.inbox().unwrap()["next"] = json!(3);
-        assert_eq!(w.changed_inbox().unwrap()["next"], 3);
+        w.inbox().unwrap().set_next_number(3);
+        assert_eq!(w.changed_inbox().unwrap().next_number(), 3);
         assert!(
             w.inbox_archive().is_err(),
             "an archive that can't be read is an error"
@@ -306,14 +330,15 @@ mod tests {
         assert!(w.inbox_archive_first());
         // Without one given, an empty inbox
         let mut plain = working();
-        assert_eq!(plain.inbox().unwrap()["items"], json!([]));
+        assert_eq!(plain.inbox().unwrap(), &Inbox::empty());
     }
 
     #[test]
     fn tasks_are_changed_in_place_and_errors_wait_for_the_write() {
         let mut w = working();
-        w.tasks().push(json!({"id": "T-2"}));
-        assert_eq!(w.document["tasks"].as_array().unwrap().len(), 2);
+        w.tasks()
+            .push(serde_json::from_value::<Task>(json!({"id": "T-2"})).unwrap());
+        assert_eq!(w.record.tasks().len(), 2);
         w.defer(Error::failed("later"));
         assert_eq!(w.take_deferred(), Some(Error::failed("later")));
         assert_eq!((w.size(), w.here().branch.clone()), (10, None));

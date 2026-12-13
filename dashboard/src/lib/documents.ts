@@ -176,7 +176,7 @@ export function formatLines(lines: [number, number]): string {
 }
 
 /** The document an address opens (?doc=<path>[:L<n>[-L<m>]][#<heading>]), if any; also a viewer link in rendered
- * text (`#doc=…`, safeTree's docLink) */
+ * text (`#doc=…`, projectTree's docLink) */
 export function docOf(address: string): DocumentRef | null {
   const value = (address.startsWith('#') ? new URLSearchParams(address.slice(1)) : addressParams(address)).get('doc');
   return value ? docRefOf(value) : null;

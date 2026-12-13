@@ -1,33 +1,64 @@
-//! A store in memory (the Python atm's `db/memory.py`): for atm-lib's tests, and other tools' that shouldn't need files.
+//! A store in memory: for atm-lib's tests, and other tools' that shouldn't need files.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use atm_common::{Result, Task, Vocabulary};
+use atm_common::inbox::Inbox;
+use atm_common::{
+    CoordinationRecord, ProjectInfo, ProjectRecord, Result, Revision, Task, Vocabulary,
+};
 use serde_json::{Map, Value, json};
 
 use crate::interface::Store;
+use crate::stamp::{CopyStamp, StoreStamp};
+
+mod shared;
+
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{Here, Working};
+use crate::working::{ChangeData, WorkLocation, WorkingCopy};
+pub use shared::SharedMemoryStore;
 
 /// Task data held in memory.
 #[derive(Debug, Clone)]
 pub struct MemoryStore {
-    document: Value,
+    record: ProjectRecord,
     archive: Vec<Task>,
-    claims_store: Map<String, Value>,
+    coordination: CoordinationRecord,
     vocabulary: Vocabulary,
     listeners: Listeners,
-    here: Here,
+    here: WorkLocation,
     /// The inbox and its archive (ATM-759)
-    inbox: Value,
-    inbox_archive: Value,
+    inbox: Inbox,
+    inbox_archive: Inbox,
+    /// Whether it holds task data: a project's store before `atm db init` holds none, until it is created
+    exists: bool,
+    /// The clone's other working copies (git worktrees): each one's folder, branch and task data
+    copies: Vec<LinkedCopy>,
+    /// How many times each part was written: its revision ([`Store::stamp`])
+    writes: PartWrites,
+}
+
+/// How many times each part of a memory store was written since it was made.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct PartWrites {
+    tasks: u64,
+    archive: u64,
+    claims: u64,
+    inbox: u64,
+}
+
+/// Another working copy of the clone a memory store plays the main one of.
+#[derive(Debug, Clone)]
+struct LinkedCopy {
+    folder: String,
+    branch: Option<atm_common::BranchName>,
+    store: MemoryStore,
 }
 
 /// Who is told of a memory store's changes: each live subscription's callback, by a number of its own. A clone of the
 /// store is another store, with none.
 #[derive(Default)]
-struct Listeners(Arc<Mutex<Vec<(u64, OnChange)>>>, Arc<AtomicU64>);
+pub(crate) struct Listeners(Arc<Mutex<Vec<(u64, OnChange)>>>, Arc<AtomicU64>);
 
 impl Clone for Listeners {
     fn clone(&self) -> Self {
@@ -41,19 +72,19 @@ impl std::fmt::Debug for Listeners {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// A memory store's subscription: dropping it takes its callback off the list.
-struct Listening {
+struct MemorySubscription {
     listeners: Weak<Mutex<Vec<(u64, OnChange)>>>,
     id: u64,
 }
 
-impl Drop for Listening {
+impl Drop for MemorySubscription {
     fn drop(&mut self) {
         if let Some(listeners) = self.listeners.upgrade() {
             lock(&listeners).retain(|(id, _)| *id != self.id);
@@ -62,17 +93,17 @@ impl Drop for Listening {
 }
 
 impl Listeners {
-    fn add(&self, on_change: OnChange) -> Subscription {
+    pub(crate) fn add(&self, on_change: OnChange) -> Subscription {
         let id = self.1.fetch_add(1, Ordering::Relaxed);
         lock(&self.0).push((id, on_change));
-        Subscription::new(Listening {
+        Subscription::new(MemorySubscription {
             listeners: Arc::downgrade(&self.0),
             id,
         })
     }
 
     /// Tell each one, on the writer's thread, without holding the list's lock.
-    fn tell(&self) {
+    pub(crate) fn tell(&self) {
         let callbacks: Vec<OnChange> = lock(&self.0).iter().map(|(_, c)| Arc::clone(c)).collect();
         for on_change in callbacks {
             on_change();
@@ -81,78 +112,103 @@ impl Listeners {
 }
 
 impl MemoryStore {
-    /// A store with these working and archived tasks, and the vocabularies of `meta`.
+    /// A store with these working and archived tasks, and the settings a task file's `meta` holding `meta` gives.
     ///
     /// # Errors
     /// When `meta`'s vocabularies can't work.
     pub fn new(tasks: Vec<Task>, archive: Vec<Task>, meta: &Map<String, Value>) -> Result<Self> {
-        let claims_store = ["claims", "completed", "waiting", "resolved", "hints"]
-            .into_iter()
-            .map(|k| (k.to_string(), Value::Object(Map::new())))
-            .collect();
+        let info: ProjectInfo = serde_json::from_value(Value::Object(meta.clone()))
+            .map_err(|e| atm_common::Error::failed(e.to_string()))?;
+        let coordination = CoordinationRecord::default();
         Ok(Self {
-            document: json!({"meta": meta, "tasks": Value::Array(tasks.into_iter().map(Value::Object).collect())}),
+            vocabulary: Vocabulary::of_info(&info)?,
+            record: ProjectRecord::of(info, tasks),
             archive,
-            claims_store,
-            vocabulary: Vocabulary::of_meta(meta)?,
+            coordination,
             listeners: Listeners::default(),
-            here: Here {
+            here: WorkLocation {
                 worktree: None,
                 branch: None,
             },
-            inbox: atm_common::inbox::empty_inbox(),
-            inbox_archive: atm_common::inbox::empty_inbox(),
+            inbox: Inbox::empty(),
+            inbox_archive: Inbox::empty(),
+            exists: true,
+            copies: Vec::new(),
+            writes: PartWrites::default(),
         })
+    }
+
+    /// A store holding no task data yet, as a project's before `atm db init`: its first data is what
+    /// [`Store::create`] writes.
+    ///
+    /// # Panics
+    /// Never: the default vocabularies always work.
+    #[must_use]
+    pub fn without_data() -> Self {
+        let mut store = Self::new(Vec::new(), Vec::new(), &Map::new()).expect("the defaults work");
+        store.exists = false;
+        store
     }
 
     /// The same store with this inbox and inbox archive (ATM-759).
     #[must_use]
-    pub fn with_inbox(mut self, inbox: Value, archive: Value) -> Self {
+    pub fn with_inbox(mut self, inbox: Inbox, archive: Inbox) -> Self {
         self.inbox = inbox;
         self.inbox_archive = archive;
         self
     }
 
     /// The same store, as the working copy in this folder, on this branch: so a test can play one worktree of a clone
-    /// whose claims store (`with_claims`) another worktree wrote (T-202). Without it, the store is in no working copy.
+    /// whose claims store (`with_claims`) another worktree wrote (T-202). Without it, the store is in no working copy;
+    /// a folder or a branch that isn't one is none.
     #[must_use]
     pub fn with_here(mut self, worktree: &str, branch: &str) -> Self {
-        self.here = Here {
-            worktree: Some(worktree.into()),
-            branch: Some(branch.into()),
+        self.here = WorkLocation {
+            worktree: atm_common::WorktreePath::parse(worktree).ok(),
+            branch: atm_common::BranchName::parse(branch).ok(),
         };
         self
     }
 
-    /// The same store with this claims store.
+    /// The same store as the main working copy of a clone (in `with_here`'s folder) that has another working copy in
+    /// `folder`, on `branch` (none: a detached head), holding `store`'s task data. Called again, it adds another.
     #[must_use]
-    pub fn with_claims(mut self, claims_store: Map<String, Value>) -> Self {
-        self.claims_store = claims_store;
+    pub fn with_copy(mut self, folder: &str, branch: Option<&str>, store: MemoryStore) -> Self {
+        self.copies.push(LinkedCopy {
+            folder: folder.into(),
+            branch: branch.and_then(|b| atm_common::BranchName::parse(b).ok()),
+            store,
+        });
         self
     }
 
-    /// The claims store as the last change left it.
+    /// The store of the working copy in `folder`: this one's, or another copy's.
+    fn copy_at(&self, folder: &str) -> Option<&Self> {
+        if self
+            .here
+            .worktree
+            .as_ref()
+            .is_some_and(|here| here.as_str() == folder)
+        {
+            return Some(self);
+        }
+        self.copies
+            .iter()
+            .find(|c| c.folder == folder)
+            .map(|c| &c.store)
+    }
+
+    /// The same store with the claims store a file holding `stored` would give.
     #[must_use]
-    pub fn claims_store(&self) -> &Map<String, Value> {
-        &self.claims_store
+    pub fn with_claims(mut self, stored: &Map<String, Value>) -> Self {
+        self.coordination =
+            serde_json::from_value(Value::Object(stored.clone())).unwrap_or_default();
+        self
     }
 
     fn tasks(&self) -> impl Iterator<Item = &Task> {
-        self.document["tasks"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_object)
+        self.record.tasks().iter()
     }
-}
-
-fn objects(list: &Value) -> Vec<Task> {
-    list.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object)
-        .cloned()
-        .collect()
 }
 
 impl Store for MemoryStore {
@@ -164,17 +220,39 @@ impl Store for MemoryStore {
         Ok(self.tasks().collect())
     }
 
-    fn get_task(&self, id: &str) -> Result<Option<&Task>> {
-        Ok(self
-            .tasks()
-            .find(|t| t.get("id").and_then(Value::as_str) == Some(id)))
+    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
+        Ok(self.tasks().find(|t| t.id() == Some(id)))
     }
 
     fn working_copy(&self) -> Option<&std::path::Path> {
-        None
+        self.here
+            .worktree
+            .as_ref()
+            .map(|here| std::path::Path::new(here.as_str()))
     }
 
-    fn get_archived_task(&self, id: &str) -> Result<Option<&Task>> {
+    fn exists(&self) -> bool {
+        self.exists
+    }
+
+    fn create(&mut self, document: &Value) -> Result<()> {
+        if self.exists {
+            return Err(atm_common::Error::failed(
+                "the project has task data already",
+            ));
+        }
+        let record: ProjectRecord = serde_json::from_value(document.clone()).map_err(|_| {
+            atm_common::Error::failed("not task data (an object with a 'tasks' list)")
+        })?;
+        self.vocabulary = Vocabulary::of_record(&record)?;
+        self.record = record;
+        self.exists = true;
+        self.writes.tasks += 1;
+        self.listeners.tell();
+        Ok(())
+    }
+
+    fn get_archived_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
         Ok(crate::jsongit::files::last_with_id(&self.archive, id))
     }
 
@@ -182,19 +260,54 @@ impl Store for MemoryStore {
         Ok(self.archive.iter().collect())
     }
 
-    fn document(&self) -> Result<&Value> {
-        Ok(&self.document)
+    fn record(&self) -> Result<&ProjectRecord> {
+        Ok(&self.record)
     }
 
-    fn read_claims(&self) -> Map<String, Value> {
-        self.claims_store.clone()
+    fn read_coordination(&self) -> CoordinationRecord {
+        self.coordination.clone()
+    }
+
+    fn working_copies(&self) -> Vec<WorkingCopy> {
+        if self.copies.is_empty() {
+            return Vec::new();
+        }
+        let main = WorkingCopy {
+            path: self
+                .here
+                .worktree
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+            branch: self.here.branch.clone(),
+            main: true,
+        };
+        std::iter::once(main)
+            .chain(self.copies.iter().map(|c| WorkingCopy {
+                path: c.folder.clone(),
+                branch: c.branch.clone(),
+                main: false,
+            }))
+            .collect()
+    }
+
+    fn copy_tasks(&self, folder: &str) -> Vec<Task> {
+        self.copy_at(folder)
+            .map(|s| s.tasks().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
+        self.copy_at(folder)
+            .map(|s| Box::new(s.clone()) as Box<dyn Store>)
+            .ok_or_else(|| atm_common::Error::failed(format!("no working copy in {folder}")))
     }
 
     fn sizes(&self) -> (u64, u64) {
         (0, 0)
     }
 
-    fn inbox(&self, archived: bool) -> Result<Value> {
+    fn inbox(&self, archived: bool) -> Result<Inbox> {
         Ok(if archived {
             self.inbox_archive.clone()
         } else {
@@ -202,12 +315,12 @@ impl Store for MemoryStore {
         })
     }
 
-    fn change(&mut self, change: &mut dyn FnMut(&mut Working) -> Result<()>) -> Result<()> {
+    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
         let archive = json!({"meta": {}, "tasks": self.archive});
         let (inbox, inbox_archive) = (self.inbox.clone(), self.inbox_archive.clone());
-        let mut work = Working::new(
-            self.document.clone(),
-            self.claims_store.clone(),
+        let mut work = ChangeData::new(
+            self.record.clone(),
+            self.coordination.clone(),
             self.here.clone(),
             0,
             Box::new(move || Ok(archive.clone())),
@@ -218,23 +331,56 @@ impl Store for MemoryStore {
         );
         change(&mut work)?;
         if let Some(archive) = work.changed_archive() {
-            self.archive = objects(&archive["tasks"]);
+            self.archive = archive.tasks().to_vec();
+            self.writes.archive += 1;
         }
         if let Some(inbox) = work.changed_inbox() {
             self.inbox = inbox.clone();
+            self.writes.inbox += 1;
         }
         if let Some(archive) = work.changed_inbox_archive() {
             self.inbox_archive = archive.clone();
+            self.writes.inbox += 1;
         }
-        self.vocabulary = Vocabulary::of_document(&work.document)?;
-        self.document = std::mem::take(&mut work.document);
-        self.claims_store = std::mem::take(&mut work.claims_store);
+        self.vocabulary = Vocabulary::of_record(&work.record)?;
+        if work.record != self.record {
+            self.record = std::mem::take(&mut work.record);
+            self.writes.tasks += 1;
+        }
+        if work.coordination != self.coordination {
+            self.coordination = std::mem::take(&mut work.coordination);
+            self.writes.claims += 1;
+        }
         self.listeners.tell();
         work.take_deferred().map_or(Ok(()), Err)
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         Ok(self.listeners.add(on_change))
+    }
+
+    /// Each part's revision is how many times it was written; a store without task data has none.
+    fn stamp(&self) -> StoreStamp {
+        if !self.exists {
+            return StoreStamp::default();
+        }
+        let copies = self
+            .working_copies()
+            .into_iter()
+            .map(|copy| {
+                let writes = self.copy_at(&copy.path).map(|s| s.writes.tasks);
+                CopyStamp(copy, writes.map(Revision::counted))
+            })
+            .collect();
+        StoreStamp {
+            tasks: Some(Revision::counted(self.writes.tasks)),
+            archive: Some(Revision::counted(self.writes.archive)),
+            claims: Some(Revision::counted(self.writes.claims)),
+            head: None,
+            copies,
+            inbox: Some(Revision::counted(self.writes.inbox)),
+            size: atm_common::json_text::to_json(&self.record).len() as u64,
+        }
     }
 }
 
@@ -243,41 +389,102 @@ mod tests {
     use super::*;
 
     fn task(v: Value) -> Task {
-        match v {
-            Value::Object(map) => map,
-            other => panic!("not a task: {other}"),
-        }
+        serde_json::from_value(v).expect("a task")
     }
 
+    /// A memory store has no files: no sizes (what every store promises is `interface::tests`)
     #[test]
-    fn a_memory_store_holds_what_it_was_given() {
-        let store = MemoryStore::new(
-            vec![task(json!({"id": "T-2"}))],
-            vec![task(json!({"id": "T-1"}))],
-            &Map::new(),
-        )
-        .unwrap();
-        assert_eq!(store.list_tasks().unwrap().len(), 1);
-        assert!(store.get_task("T-2").unwrap().is_some());
-        assert!(store.get_archived_task("T-1").unwrap().is_some());
-        assert_eq!(store.vocabulary().unwrap().default_priority, "P2");
-        assert_eq!(store.document().unwrap()["tasks"][0]["id"], "T-2");
+    fn a_memory_store_has_no_file_sizes() {
+        let store =
+            MemoryStore::new(vec![task(json!({"id": "T-2"}))], Vec::new(), &Map::new()).unwrap();
         assert_eq!(store.sizes(), (0, 0));
     }
 
+    /// Each part's revision moves with that part's writes only, so what depends on one part (the claims' `ETag`) isn't
+    /// moved by another's; a store without data has none, and its size is its working tasks'.
     #[test]
-    fn a_change_is_kept_in_memory() {
+    fn each_parts_revision_moves_with_its_own_writes_only() {
+        assert_eq!(MemoryStore::without_data().stamp(), StoreStamp::default());
         let mut store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+        let at = |n| Some(Revision::counted(n));
+        let first = store.stamp();
+        assert_eq!(
+            (
+                first.tasks.clone(),
+                first.archive.clone(),
+                first.claims.clone(),
+                first.inbox.clone()
+            ),
+            (at(0), at(0), at(0), at(0))
+        );
+        assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
+        let stored = atm_common::json_text::to_json(store.record().unwrap());
+        assert_eq!(first.size, stored.len() as u64);
+        store.change(&mut |_| Ok(())).unwrap();
+        assert_eq!(
+            store.stamp(),
+            first,
+            "a change that changes nothing moves nothing"
+        );
         store
             .change(&mut |work| {
-                work.tasks().push(json!({"id": "T-1"}));
-                work.claims_store
-                    .insert("claims".into(), json!({"T-1": {}}));
+                work.coordination.set_claim(
+                    &atm_common::TaskId::parse("T-1").unwrap(),
+                    &atm_common::Claim::default(),
+                );
                 Ok(())
             })
             .unwrap();
-        assert!(store.get_task("T-1").unwrap().is_some());
-        assert_eq!(store.read_claims()["claims"], json!({"T-1": {}}));
+        let claimed = store.stamp();
+        assert_eq!(
+            (claimed.tasks.clone(), claimed.claims.clone()),
+            (at(0), at(1))
+        );
+        store
+            .change(&mut |work| {
+                work.tasks().push(task(json!({"id": "T-1"})));
+                Ok(())
+            })
+            .unwrap();
+        let added = store.stamp();
+        assert_eq!((added.tasks, added.claims), (at(1), at(1)));
+        assert!(added.size > first.size);
+        let mut created = MemoryStore::without_data();
+        created.create(&json!({"tasks": []})).unwrap();
+        assert_eq!(
+            created.stamp().tasks,
+            at(1),
+            "its first data is its first write"
+        );
+    }
+
+    /// A clone's other working copies are stamped by their own task data, main first
+    #[test]
+    fn each_working_copy_is_stamped_by_its_own_task_writes() {
+        let empty = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+        let mut other = empty();
+        other
+            .change(&mut |work| {
+                work.tasks().push(task(json!({"id": "T-2"})));
+                Ok(())
+            })
+            .unwrap();
+        let main = empty()
+            .with_here("/repo", "main")
+            .with_copy("/wt/a", Some("agent-a"), other);
+        let copies: Vec<(String, Option<Revision>)> = main
+            .stamp()
+            .copies
+            .into_iter()
+            .map(|CopyStamp(copy, revision)| (copy.path, revision))
+            .collect();
+        assert_eq!(
+            copies,
+            [
+                ("/repo".to_string(), Some(Revision::counted(0))),
+                ("/wt/a".to_string(), Some(Revision::counted(1)))
+            ]
+        );
     }
 
     #[test]
@@ -295,7 +502,7 @@ mod tests {
         let mut none = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
         assert_eq!(
             here(&mut none),
-            Here {
+            WorkLocation {
                 worktree: None,
                 branch: None
             }
@@ -303,9 +510,9 @@ mod tests {
         let mut linked = none.with_here("/wt/agent-2", "agent-2");
         assert_eq!(
             here(&mut linked),
-            Here {
-                worktree: Some("/wt/agent-2".into()),
-                branch: Some("agent-2".into())
+            WorkLocation {
+                worktree: Some(atm_common::WorktreePath::parse("/wt/agent-2").unwrap()),
+                branch: Some(atm_common::BranchName::parse("agent-2").unwrap())
             }
         );
     }
@@ -314,7 +521,7 @@ mod tests {
     #[test]
     fn a_memory_store_tells_its_writes_to_its_subscriptions() {
         let mut store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
-        let (on_change, received) = crate::subscription::told();
+        let (on_change, received) = crate::test_support::told();
         let subscription = store.subscribe(on_change).unwrap();
         let mut clone = store.clone();
         clone.change(&mut |_| Ok(())).unwrap();
@@ -323,7 +530,7 @@ mod tests {
         assert!(received.try_recv().is_err(), "nothing written");
         store
             .change(&mut |work| {
-                work.tasks().push(json!({"id": "T-1"}));
+                work.tasks().push(task(json!({"id": "T-1"})));
                 Ok(())
             })
             .unwrap();
@@ -331,5 +538,80 @@ mod tests {
         drop(subscription);
         store.change(&mut |_| Ok(())).unwrap();
         assert!(received.try_recv().is_err(), "nothing once dropped");
+        // Shown with how many listen; a subscription that outlives its store is dropped all the same
+        let (on_change, _received) = crate::test_support::told();
+        let outliving = store.subscribe(on_change).unwrap();
+        assert!(format!("{store:?}").contains("Listeners(1)"), "{store:?}");
+        drop(store);
+        drop(outliving);
+    }
+
+    /// A store without data, as a project's before `atm db init`: its first data is what it is created with, once
+    #[test]
+    fn a_store_without_data_is_created_once_with_its_first_data() {
+        let mut store = MemoryStore::without_data();
+        assert!(!store.exists());
+        let (on_change, received) = crate::test_support::told();
+        let _subscription = store.subscribe(on_change).unwrap();
+        assert_eq!(
+            store.create(&json!([1])).unwrap_err().to_string(),
+            "not task data (an object with a 'tasks' list)"
+        );
+        let bad = json!({"meta": {"types": []}, "tasks": []});
+        assert!(store.create(&bad).is_err());
+        assert!(
+            !store.exists(),
+            "vocabularies that can't work: nothing created"
+        );
+        let first =
+            json!({"meta": {"project": "x", "default_priority": "P1"}, "tasks": [{"id": "T-1"}]});
+        store.create(&first).unwrap();
+        assert!(store.exists() && received.try_recv().is_ok());
+        assert_eq!(json!(store.record().unwrap()), first);
+        assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
+        assert_eq!(
+            store.create(&first).unwrap_err().to_string(),
+            "the project has task data already"
+        );
+        assert!(
+            MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
+                .unwrap()
+                .exists()
+        );
+    }
+
+    /// The main working copy of a clone with others: each listed, main first, with its tasks and as a store of its own
+    #[test]
+    fn a_main_working_copy_lists_the_others_with_their_tasks() {
+        let empty = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+        assert!(
+            empty().working_copies().is_empty(),
+            "a clone without others"
+        );
+        let other =
+            MemoryStore::new(vec![task(json!({"id": "T-2"}))], Vec::new(), &Map::new()).unwrap();
+        let main = MemoryStore::new(vec![task(json!({"id": "T-1"}))], Vec::new(), &Map::new())
+            .unwrap()
+            .with_here("/repo", "main")
+            .with_copy("/wt/a", Some("agent-a"), other)
+            .with_copy("/wt/b", None, empty());
+        assert_eq!(
+            json!(main.working_copies()),
+            json!([
+                {"path": "/repo", "branch": "main", "main": true},
+                {"path": "/wt/a", "branch": "agent-a", "main": false},
+                {"path": "/wt/b", "branch": null, "main": false},
+            ])
+        );
+        assert_eq!(main.copy_tasks("/repo"), [task(json!({"id": "T-1"}))]);
+        assert_eq!(main.copy_tasks("/wt/a"), [task(json!({"id": "T-2"}))]);
+        assert_eq!(main.copy_tasks("/elsewhere"), Vec::<Task>::new());
+        let a = main.copy_store("/wt/a").unwrap();
+        let t2 = atm_common::TaskId::parse("T-2").unwrap();
+        assert!(a.get_task(&t2).unwrap().is_some());
+        assert_eq!(
+            main.copy_store("/elsewhere").err().unwrap().to_string(),
+            "no working copy in /elsewhere"
+        );
     }
 }

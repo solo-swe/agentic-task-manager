@@ -7,118 +7,115 @@
 use std::collections::HashSet;
 
 use atm_common::ids::task_key;
-use atm_common::time::{now, now_iso};
-use atm_common::{Error, Kind, Result, Vocabulary};
-use atm_db::working::Working;
-use serde_json::{Value, json};
+use atm_common::{
+    Actor, Error, ForeignReference, Instant, Kind, ProjectRecord, Result, Task, TaskId,
+    TaskReference, Vocabulary,
+};
+use atm_db::working::ChangeData;
+use serde::Serialize;
 
 use crate::Project;
 
-/// One task deleted: `{id, key, name, archived}`.
-fn deleted_view(task: &Value, key: &str, archived: bool) -> Value {
-    json!({
-        "id": task.get("id").cloned().unwrap_or(Value::Null),
-        "key": key,
-        "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
-        "archived": archived,
-    })
+/// One task taken out of the task file or the archive: `{id, key, name, archived}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskRemoval {
+    pub id: Option<TaskId>,
+    /// How it is shown: its key, or its ID in a file from before task keys.
+    pub key: String,
+    /// Empty for a task without one.
+    pub name: String,
+    /// Whether it was taken out of the archive.
+    pub archived: bool,
 }
 
-/// What a task has that is worth keeping, in words, for the refusal: its commits, code reviews, pull request and
+impl TaskRemoval {
+    fn of(task: &Task, key: &str, archived: bool) -> Self {
+        Self {
+            id: task.id().cloned(),
+            key: key.to_string(),
+            name: task.name().unwrap_or_default().to_string(),
+            archived,
+        }
+    }
+}
+
+/// What `atm task delete` took out, in the order the tasks were named: `{deleted: […]}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeletionReport {
+    pub deleted: Vec<TaskRemoval>,
+}
+
+/// What a task has that is worth keeping, in words, for the refusal: its commit, code reviews, pull request and
 /// notes. None when it has none of them.
-fn history_of(task: &Value) -> Vec<&'static str> {
-    let has = |field: &str| {
-        task.get(field).is_some_and(|v| match v {
-            Value::Null => false,
-            Value::Array(a) => !a.is_empty(),
-            Value::Object(o) => !o.is_empty(),
-            Value::String(s) => !s.is_empty(),
-            _ => true,
-        })
-    };
+fn history_of(task: &Task) -> Vec<&'static str> {
     [
-        ("commit", "a commit"),
-        ("commits", "commits"),
-        ("code_reviews", "code reviews"),
-        ("pr", "a pull request"),
-        ("notes", "notes"),
+        (task.commit().is_some(), "a commit"),
+        (task.code_reviews().next().is_some(), "code reviews"),
+        (task.pull_request().is_some(), "a pull request"),
+        (task.notes().next().is_some(), "notes"),
     ]
     .into_iter()
-    .filter(|(field, _)| has(field))
+    .filter(|(has, _)| *has)
     .map(|(_, words)| words)
     .collect()
 }
 
-/// Whether `task` waits for `id`: its dependencies name it.
-fn waits_for(task: &Value, id: &str) -> bool {
-    task.get("dependencies")
-        .and_then(Value::as_array)
-        .is_some_and(|deps| deps.iter().any(|d| d.as_str() == Some(id)))
+/// Whether `task` waits for `reference`: its dependencies name it.
+fn waits_for(task: &Task, reference: &TaskReference) -> bool {
+    task.dependencies().any(|d| d == reference)
 }
 
-/// A task's key, from the document's `meta.key` and its number; its ID without them.
-fn key_of(document: &Value, task: &Value) -> String {
-    let prefix = document
-        .get("meta")
-        .and_then(|m| m.get("key"))
-        .and_then(Value::as_str);
-    match (prefix, task.get("number").and_then(Value::as_u64)) {
-        (Some(prefix), Some(n)) => task_key(prefix, n),
-        _ => task
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
+/// A task's key, from the record's `meta.key` and its number; its ID without them.
+fn key_of(record: &ProjectRecord, task: &Task) -> String {
+    match (record.key(), task.number()) {
+        (Some(prefix), Some(n)) => task_key(prefix.as_str(), n),
+        _ => task.id().map(ToString::to_string).unwrap_or_default(),
     }
 }
 
 /// Delete the tasks `ids` (their IDs as stored: the CLI resolves keys first), each from the working tasks or the
-/// archive: `{deleted: [{id, key, name, archived}]}`. Nothing is deleted when any is refused, and every reason is given.
+/// archive. Nothing is deleted when any is refused, and every reason is given.
 ///
 /// # Errors
 /// No such task; refused (`Error::Refused`): a task in progress or claimed, one another task waits for (named), or,
 /// without `force`, one with history worth keeping (said which); task data that can't be read or written.
-pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Result<Value> {
+pub fn delete_tasks(project: &mut Project, ids: &[TaskId], force: bool) -> Result<DeletionReport> {
     let mut seen = HashSet::new();
-    let ids: Vec<String> = ids
-        .iter()
-        .filter(|id| seen.insert(id.as_str()))
-        .cloned()
-        .collect();
+    let ids: Vec<TaskId> = ids.iter().filter(|id| seen.insert(*id)).cloned().collect();
     if ids.is_empty() {
         return Err(Error::Invalid("say which tasks to delete".into()));
     }
     let foreign = foreign_dependents(project, &ids)?;
-    let by = project.actor().unwrap_or("someone").to_string();
-    project.change(|work: &mut Working| {
+    let by = project.review_actor();
+    let now = project.now();
+    project.change(|work: &mut ChangeData| {
         let archive = work.archive()?.clone();
-        let live: Vec<Value> = work.tasks().clone();
-        let archived: Vec<Value> = archive["tasks"].as_array().cloned().unwrap_or_default();
-        let found = Found {
+        let live: Vec<Task> = work.tasks().clone();
+        let found = ProjectTasks {
             live: &live,
-            archived: &archived,
+            archived: archive.tasks(),
         };
-        let gone = refused_or_gone(work, &found, &ids, &foreign, force)?;
-        bury(work, &gone, &by)?;
-        Ok(json!({
-            "deleted": gone
+        let gone = refused_or_gone(work, &found, &ids, &foreign, force, now)?;
+        bury(work, &gone, &by, now)?;
+        Ok(DeletionReport {
+            deleted: gone
                 .iter()
-                .map(|(t, key, archived)| deleted_view(t, key, *archived))
-                .collect::<Vec<_>>(),
-        }))
+                .map(|(t, key, archived)| TaskRemoval::of(t, key, *archived))
+                .collect(),
+        })
     })
 }
 
 /// The project's working and archived tasks, as read for one deletion.
-struct Found<'a> {
-    live: &'a [Value],
-    archived: &'a [Value],
+struct ProjectTasks<'a> {
+    live: &'a [Task],
+    archived: &'a [Task],
 }
 
-impl Found<'_> {
+impl ProjectTasks<'_> {
     /// Task `id`, and whether it is archived.
-    fn get(&self, id: &str) -> Option<(Value, bool)> {
-        let is = |t: &&Value| t.get("id").and_then(Value::as_str) == Some(id);
+    fn get(&self, id: &TaskId) -> Option<(Task, bool)> {
+        let is = |t: &&Task| t.id() == Some(id);
         self.live
             .iter()
             .find(is)
@@ -129,22 +126,18 @@ impl Found<'_> {
 
 /// Each registered project's task waiting for one of `ids` (`<project id>:<UUID>`): `(id, its key)`. Read before the
 /// change, as it reads other projects.
-fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, String)>> {
-    let own_id = project
-        .store()
-        .document()?
-        .get("meta")
-        .and_then(|m| m.get("id"))
-        .and_then(Value::as_str)
-        .map(String::from);
+fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, String)>> {
+    let own_id = project.store().record()?.project_id().cloned();
     let Some(own_id) = own_id else {
         return Ok(Vec::new());
     };
     let mut found = Vec::new();
-    for other in crate::foreign::other_projects(project.root()) {
-        let Ok(document) = other.store().document() else {
-            continue;
-        };
+    let others = crate::foreign::other_projects(project);
+    // Each with its record, which the other projects are listed by
+    for (other, record) in others
+        .iter()
+        .filter_map(|o| Some((o, o.store().record().ok()?)))
+    {
         let tasks = other
             .store()
             .list_tasks()
@@ -152,10 +145,13 @@ fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, 
             .into_iter()
             .chain(other.store().list_archived().unwrap_or_default());
         for task in tasks {
-            let task = Value::Object(task.clone());
             for id in ids {
-                if waits_for(&task, &format!("{own_id}:{id}")) {
-                    found.push((id.clone(), key_of(document, &task)));
+                // Only a UUID is another project's task's reference
+                let Some(reference) = ForeignReference::of(&own_id, id) else {
+                    continue;
+                };
+                if waits_for(task, &TaskReference::Foreign(reference)) {
+                    found.push((id.clone(), key_of(record, task)));
                 }
             }
         }
@@ -166,50 +162,43 @@ fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, 
 /// The tasks to delete, each with its key and whether it is archived; or why none is: an unknown task, or every
 /// refusal (in progress, claimed, waited for here or in `foreign`, history without `force`).
 fn refused_or_gone(
-    work: &Working,
-    found: &Found,
-    ids: &[String],
-    foreign: &[(String, String)],
+    work: &ChangeData,
+    found: &ProjectTasks,
+    ids: &[TaskId],
+    foreign: &[(TaskId, String)],
     force: bool,
-) -> Result<Vec<(Value, String, bool)>> {
+    now: Instant,
+) -> Result<Vec<(Task, String, bool)>> {
     let unknown: Vec<&str> = ids
         .iter()
         .filter(|id| found.get(id).is_none())
-        .map(String::as_str)
+        .map(TaskId::as_str)
         .collect();
     if !unknown.is_empty() {
         return Err(Error::NotFound(format!("no task {}", unknown.join(", "))));
     }
-    let vocabulary = Vocabulary::of_document(&work.document)?;
-    let claims = work
-        .claims_store
-        .get("claims")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    let at = now();
+    let vocabulary = Vocabulary::of_record(&work.record)?;
     let mut refusals = Vec::new();
     let mut gone = Vec::new();
     for (id, (task, in_archive)) in ids.iter().filter_map(|id| Some((id, found.get(id)?))) {
-        let key = key_of(&work.document, &task);
-        if !in_archive && vocabulary.kind_of(task.get("status")) == Some(Kind::Active) {
+        let key = key_of(&work.record, &task);
+        if !in_archive && task.kind(&vocabulary) == Some(Kind::Active) {
             refusals.push(format!("{key} is in progress"));
         }
-        if let Some(agent) = claims
-            .get(id.as_str())
-            .and_then(|c| crate::leases::holder(c, at))
+        if let Some(claim) = work.coordination.claim(id)
+            && let Some(agent) = claim.holder(now)
         {
             refusals.push(format!("{key} is claimed by {agent}"));
         }
+        let reference = TaskReference::Task(id.clone());
         let dependents: Vec<String> = found
             .live
             .iter()
             .chain(found.archived)
             .filter(|t| {
-                let other = t.get("id").and_then(Value::as_str).unwrap_or_default();
-                !ids.iter().any(|i| i == other) && waits_for(t, id)
+                !t.id().is_some_and(|other| ids.contains(other)) && waits_for(t, &reference)
             })
-            .map(|t| key_of(&work.document, t))
+            .map(|t| key_of(&work.record, t))
             .chain(
                 foreign
                     .iter()
@@ -239,51 +228,29 @@ fn refused_or_gone(
     }
 }
 
-/// Remove the `gone` tasks from the working tasks and the archive, and leave their tombstones (`meta.deleted`), their
-/// numbers kept used (`meta.next_number` past the highest).
-fn bury(work: &mut Working, gone: &[(Value, String, bool)], by: &str) -> Result<()> {
-    let gone_ids: Vec<Value> = gone
-        .iter()
-        .map(|(t, _, _)| t.get("id").cloned().unwrap_or(Value::Null))
-        .collect();
-    let without = |t: &Value| !gone_ids.contains(&t.get("id").cloned().unwrap_or(Value::Null));
+/// Remove the `gone` tasks from the working tasks and the archive, and leave their tombstones (`meta.deleted`, at
+/// `now`), their numbers kept used (`meta.next_number` past the highest).
+fn bury(
+    work: &mut ChangeData,
+    gone: &[(Task, String, bool)],
+    by: &Actor,
+    now: Instant,
+) -> Result<()> {
+    let gone_ids: Vec<Option<&TaskId>> = gone.iter().map(|(t, _, _)| t.id()).collect();
+    let without = |t: &Task| !gone_ids.contains(&t.id());
     work.tasks().retain(without);
     if gone.iter().any(|(_, _, archived)| *archived) {
-        let archive = work.archive()?;
-        if let Some(list) = archive["tasks"].as_array_mut() {
-            list.retain(without);
-        }
+        work.archive()?.tasks_mut().retain(without);
     }
-    let mut meta = work.document["meta"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    let highest = gone
-        .iter()
-        .filter_map(|(t, _, _)| t.get("number").and_then(Value::as_u64))
-        .max();
-    if let Some(highest) = highest {
-        let next = meta.get("next_number").and_then(Value::as_u64).unwrap_or(0);
-        if next <= highest {
-            meta.insert("next_number".into(), json!(highest + 1));
-        }
+    let highest = gone.iter().filter_map(|(t, _, _)| t.number()).max();
+    if let Some(highest) = highest
+        && work.record.next_number().unwrap_or(0) <= highest
+    {
+        work.record.set_next_number(highest + 1);
     }
-    let stamp = now_iso();
-    let mut deleted = meta
-        .get("deleted")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    deleted.extend(gone.iter().map(|(task, key, _)| {
-        json!({
-            "id": task.get("id").cloned().unwrap_or(Value::Null),
-            "key": key,
-            "at": stamp,
-            "by": by,
-        })
-    }));
-    meta.insert("deleted".into(), Value::Array(deleted));
-    work.document["meta"] = Value::Object(meta);
+    for (task, key, _) in gone {
+        work.record.bury(task.id(), key, now, by);
+    }
     Ok(())
 }
 

@@ -1,293 +1,281 @@
-//! `atm project status`: the overview (the Python atm's `lib/query.py` `status_report`): the active sprint, the counts,
+//! `atm project status`: the overview: the active sprint, the counts,
 //! what is in progress, in review, blocked or waiting, the next task by the loop's rule, the files' sizes and hints.
 
-use atm_common::Shown;
 use atm_common::archive::{archive_hint, open_in_closed_sprints};
-use atm_common::py::{dumps, py_str, py_str_opt, truthy};
+use atm_common::coordination::WaitingEntry;
 use atm_common::rules::unfinished_dependencies;
-use atm_common::{Kind, Result, Task, Vocabulary};
-use serde_json::{Map, Value, json};
+use atm_common::{
+    Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary, WorktreePath,
+};
 
 use crate::loop_rules::{Selection, next_task};
 use crate::project::Project;
 use crate::query::{Filters, Scope};
+use crate::summary::NamedTask;
+
+mod view;
+pub use view::{
+    BlockedTask, DependentTask, OtherCopy, ProjectStatus, SprintStatus, Suggestion, Tally,
+    TaskInReview, TaskSize, WorkInProgress,
+};
 
 /// What `project status` reports: `report` is what `--json` prints; `has_sprints` says whether the project has any.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusReport {
-    /// The report.
-    pub report: Value,
+    /// The status as `--json` prints it; the text output is made from it.
+    pub report: ProjectStatus,
     /// Whether the project has sprints (the text then says so, and counts by sprint).
     pub has_sprints: bool,
 }
 
-use atm_common::task_id as id_of;
-
-fn name_of(task: &Task) -> Value {
-    task.get("name").cloned().unwrap_or_else(|| json!(""))
+fn name_of(task: &Task) -> String {
+    task.name().unwrap_or_default().to_string()
 }
 
-/// Counts of each value a task has for `key`, by `str(value)`, in the order they come.
-fn counts(tasks: &[&Task], key: impl Fn(&Task) -> Vec<String>) -> Map<String, Value> {
-    let mut found: Map<String, Value> = Map::new();
+fn id(task: &Task) -> Option<TaskId> {
+    task.id().cloned()
+}
+
+/// Counts of each value a task has for `key`, in the order they come.
+fn counts(tasks: &[&Task], key: impl Fn(&Task) -> Vec<String>) -> Tally {
+    let mut found = Tally::default();
     for t in tasks {
         for value in key(t) {
-            let n = found.get(&value).and_then(Value::as_u64).unwrap_or(0);
-            found.insert(value, json!(n + 1));
+            found.add(value);
         }
     }
     found
 }
 
-fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Value {
-    let Some(active) = vocab.active_sprint() else {
-        return Value::Null;
-    };
-    let id = active.get("id").and_then(Value::as_str);
+fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Option<SprintStatus> {
+    let active = vocab.active_sprint()?;
     let in_active: Vec<&&Task> = tasks
         .iter()
-        .filter(|t| vocab.sprint_id_of(t) == id)
+        .filter(|t| vocab.sprint_id_of(t) == Some(active.id()))
         .collect();
-    let mut sprint = Map::new();
-    for key in ["id", "goal", "due", "release", "start"] {
-        if let Some(value) = active.get(key).filter(|v| truthy(v)) {
-            sprint.insert(key.into(), value.clone());
-        }
-    }
-    let kind = |t: &Task| vocab.kind_of(t.get("status"));
-    sprint.insert(
-        "done".into(),
-        json!(
-            in_active
-                .iter()
-                .filter(|t| kind(t) == Some(Kind::Done))
-                .count()
-        ),
-    );
-    sprint.insert(
-        "tasks".into(),
-        json!(
-            in_active
-                .iter()
-                .filter(|t| kind(t) != Some(Kind::Skipped))
-                .count()
-        ),
-    );
-    // Batch tasks waiting for the end-of-sprint review: they wait on the user (SR-4.4)
-    let pending: Vec<Value> = in_active
-        .iter()
-        .filter(|t| t.get("sprint_review").and_then(Value::as_str) == Some("pending"))
-        .map(|t| t.get("id").cloned().unwrap_or(Value::Null))
-        .collect();
-    sprint.insert("review_pending".into(), Value::Array(pending));
-    Value::Object(sprint)
-}
-
-/// A list field's entries as Python iterates `field or []`: a list's elements, a text's characters.
-fn entries(field: Option<&Value>) -> Vec<String> {
-    match field.filter(|v| truthy(v)) {
-        Some(Value::Array(items)) => items.iter().map(py_str).collect(),
-        Some(Value::String(text)) => text.chars().map(String::from).collect(),
-        _ => Vec::new(),
-    }
+    let given = |value: Option<&str>| value.filter(|v| !v.is_empty()).map(String::from);
+    let kind = |t: &Task| t.kind(vocab);
+    Some(SprintStatus {
+        id: Some(active.id().clone()),
+        goal: given(active.goal()),
+        due: active.due().map(ToString::to_string),
+        release: active.release().cloned(),
+        start: active.started_at(),
+        done: in_active
+            .iter()
+            .filter(|t| kind(t) == Some(Kind::Done))
+            .count(),
+        tasks: in_active
+            .iter()
+            .filter(|t| kind(t) != Some(Kind::Skipped))
+            .count(),
+        review_pending: in_active
+            .iter()
+            .filter(|t| t.awaits_sprint_review())
+            .map(|t| id(t))
+            .collect(),
+    })
 }
 
 /// `atm project status`: the overview of the tasks in the scope (`Filters` with sprint, backlog, release, component).
 ///
 /// # Errors
 /// An unknown sprint or release in the scope (exit code 2); task data that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one block per part of the report, as the Python atm's status_report has them
+#[allow(clippy::too_many_lines)] // reason: one block per part of the report
 pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport> {
     let store = project.store();
     let vocab = store.vocabulary()?;
-    let document = store.document()?;
+    let record = store.record()?;
     let all = store.list_tasks()?;
-    let claims = store.read_claims();
+    let claims = store.read_coordination();
     let (file_bytes, archive_bytes) = store.sizes();
-    let archived = |id: &str| crate::query::archived_task(store, id);
+    let archived = |id: &TaskId| crate::query::archived_task(store, id);
+    let runtime = project.runtime();
+    let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
     let in_scope = Scope::new(vocab, scope)?;
     let tasks: Vec<&Task> = all
         .iter()
         .copied()
         .filter(|t| in_scope.keeps(vocab, t))
         .collect();
-    let kind = |t: &Task| vocab.kind_of(t.get("status"));
+    let kind = |t: &Task| t.kind(vocab);
+    // A field a task doesn't have counts under `None`
+    let or_none = |text: Option<&str>| vec![text.unwrap_or("None").to_string()];
 
-    let found = counts(&tasks, |t| vec![py_str_opt(t.get("status"))]);
-    let mut by_status = Map::new();
+    // The vocabulary's statuses first, in its order, then the others as they come
+    let found = counts(&tasks, |t| or_none(t.status().map(StatusId::as_str)));
+    let mut by_status = Tally::default();
     for s in &vocab.statuses {
-        if let Some(n) = found.get(&s.id) {
-            by_status.insert(s.id.clone(), n.clone());
+        if let Some(n) = found.get(s.id.as_str()) {
+            by_status.0.push((s.id.to_string(), n));
         }
     }
-    for (s, n) in &found {
-        if !by_status.contains_key(s) {
-            by_status.insert(s.clone(), n.clone());
+    for (s, n) in &found.0 {
+        if by_status.get(s).is_none() {
+            by_status.0.push((s.clone(), *n));
         }
     }
 
-    let claim_of = |t: &Task| {
-        claims
-            .get("claims")
-            .and_then(|c| id_of(t).and_then(|id| c.get(id)))
-    };
-    let in_progress: Vec<Value> = tasks
+    let in_progress: Vec<WorkInProgress> = tasks
         .iter()
         .filter(|t| kind(t) == Some(Kind::Active))
         .map(|t| {
-            let by = claim_of(t)
-                .and_then(|c| c.get("agent"))
-                .filter(|a| truthy(a))
-                .or_else(|| atm_common::started_by(t))
+            let claim = t.id().and_then(|id| claims.claim(id));
+            let by = claim
+                .as_ref()
+                .and_then(Claim::agent)
+                .filter(|a| **a != "")
                 .cloned()
-                .unwrap_or(Value::Null);
-            json!({"id": t.get("id"), "name": name_of(t), "by": by})
+                .or_else(|| t.worker().cloned());
+            WorkInProgress {
+                id: id(t),
+                name: name_of(t),
+                by,
+            }
         })
         .collect();
     let mut waiting = Vec::new();
     for t in tasks.iter().filter(|t| kind(t) == Some(Kind::Todo)) {
-        let on = unfinished_dependencies(vocab, &all, t, &archived)?;
+        let on = unfinished_dependencies(vocab, &all, t, &archived, &foreign)?;
         if !on.is_empty() {
-            let ids: Vec<String> = on.into_iter().map(|(d, _)| d).collect();
-            waiting.push(json!({"id": t.get("id"), "name": name_of(t), "on": ids}));
+            waiting.push(DependentTask {
+                id: id(t),
+                name: name_of(t),
+                on: on.into_iter().map(|(d, _)| d).collect(),
+            });
         }
     }
-    let mut blocked: Vec<Value> = tasks
+    let mut blocked: Vec<BlockedTask> = tasks
         .iter()
         .filter(|t| kind(t) == Some(Kind::Blocked))
-        .map(|t| {
-            json!({
-                "id": t.get("id"),
-                "name": name_of(t),
-                "waiting_on": t.get("waiting_on"),
-                "questions": t.get("questions").cloned().unwrap_or_else(|| json!([])),
-            })
+        .map(|t| BlockedTask {
+            id: id(t),
+            name: name_of(t),
+            elsewhere: None,
+            waiting_on: t.waiting_on(),
+            questions: t.questions().cloned().collect(),
         })
         .collect();
-    let mut in_review: Vec<Value> = tasks
+    let mut in_review: Vec<TaskInReview> = tasks
         .iter()
         .filter(|t| kind(t) == Some(Kind::Review))
-        .map(|t| json!({"id": t.get("id"), "name": name_of(t), "since": t.get("review_requested_at")}))
+        .map(|t| TaskInReview {
+            id: id(t),
+            name: name_of(t),
+            elsewhere: None,
+            since: t.review_requested_at(),
+        })
         .collect();
 
     // Blocked or in review in another worktree (T-204): this worktree's copy doesn't say so until the branches merge
-    let listed: Vec<Value> = blocked
+    let listed: Vec<Option<TaskId>> = blocked
         .iter()
-        .chain(&in_review)
-        .map(|i| i["id"].clone())
+        .map(|b| b.id.clone())
+        .chain(in_review.iter().map(|r| r.id.clone()))
         .collect();
     let here = store
         .working_copy()
-        .map_or(Value::Null, |p| Value::String(p.shown()));
-    for record in claims
-        .get("waiting")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flat_map(|w| w.values())
-    {
-        let Some(r) = record.as_object() else {
+        .and_then(|folder| WorktreePath::of(folder).ok());
+    for (_, r) in claims.waiting_entries() {
+        // An entry that isn't an object says nothing of a task
+        if r == WaitingEntry::default() {
             continue;
-        };
-        let task = r.get("task").cloned().unwrap_or(Value::Null);
-        if r.get("worktree").unwrap_or(&Value::Null) == &here || listed.contains(&task) {
+        }
+        let task = r.task().cloned();
+        if r.worktree() == here.as_ref() || listed.contains(&task) {
             continue;
         }
         let name = task
-            .as_str()
-            .and_then(|id| tasks.iter().rev().find(|t| id_of(t) == Some(id)))
-            .map_or_else(|| json!(""), |t| name_of(t));
-        let mut item = Map::new();
-        item.insert("id".into(), task);
-        item.insert("name".into(), name);
-        item.insert(
-            "branch".into(),
-            r.get("branch").cloned().unwrap_or(Value::Null),
-        );
-        if vocab.kind_of(r.get("status")) == Some(Kind::Review) {
-            item.insert("since".into(), r.get("at").cloned().unwrap_or(Value::Null));
-            in_review.push(Value::Object(item));
+            .as_ref()
+            .and_then(|id| tasks.iter().rev().find(|t| t.id() == Some(id)))
+            .map(|t| name_of(t))
+            .unwrap_or_default();
+        let elsewhere = Some(OtherCopy {
+            branch: r.branch().cloned(),
+        });
+        if r.status().and_then(|s| vocab.kind_of_status(s)) == Some(Kind::Review) {
+            in_review.push(TaskInReview {
+                id: task,
+                name,
+                elsewhere,
+                since: r.at(),
+            });
         } else {
-            item.insert(
-                "waiting_on".into(),
-                r.get("waiting_on").cloned().unwrap_or(Value::Null),
-            );
-            let questions = r
-                .get("questions")
-                .filter(|q| truthy(q))
-                .cloned()
-                .unwrap_or_else(|| json!([]));
-            item.insert("questions".into(), questions);
-            blocked.push(Value::Object(item));
+            blocked.push(BlockedTask {
+                id: task,
+                name,
+                elsewhere,
+                waiting_on: r.waiting_on(),
+                questions: r.questions().cloned().collect(),
+            });
         }
     }
 
     // Live claims only, as `atm loop next` reads them (ATM-667)
-    let live = crate::leases::live_claims(&claims, atm_common::time::now());
-    let (next, reason) = next_task(
+    let now = project.now();
+    let live = claims.live(now);
+    let found = next_task(
         vocab,
-        document,
+        record,
         &all,
         &live,
-        here.as_str(),
+        here.as_ref(),
         &Selection::default(),
         None,
         false,
         &archived,
-    )?;
+        &foreign,
+        now,
+    );
+    let (next, reason) = found?;
     // The largest first, by their size as one line of JSON, then by ID (both from the largest down)
-    let mut largest: Vec<(usize, String, Value)> = tasks
+    let mut largest: Vec<(usize, String, Option<TaskId>)> = tasks
         .iter()
         .map(|t| {
-            let size = dumps(&Value::Object((*t).clone())).chars().count();
-            (
-                size,
-                py_str_opt(t.get("id")),
-                t.get("id").cloned().unwrap_or(Value::Null),
-            )
+            let size = serde_json::to_string(t).map_or(0, |text| text.chars().count());
+            (size, t.id().map_or("", TaskId::as_str).to_string(), id(t))
         })
         .collect();
     largest.sort_by(|a, b| (b.0, &b.1).cmp(&(a.0, &a.1)));
-    let largest: Vec<Value> = largest
-        .into_iter()
-        .take(3)
-        .map(|(bytes, _, id)| json!({"id": id, "bytes": bytes}))
-        .collect();
 
     let sprint_of = |t: &Task| {
         vec![
             vocab
-                .sprint_of(t)
-                .and_then(|s| s.get("id"))
-                .filter(|v| truthy(v))
-                .map_or_else(|| "backlog".into(), py_str),
+                .sprint_id_of(t)
+                .map_or("backlog", SprintId::as_str)
+                .to_string(),
         ]
     };
-    let mut report = json!({
-        "sprint": active_sprint(vocab, &all),
-        "tasks": tasks.len(),
-        "by_status": by_status,
-        "by_sprint": counts(&tasks, sprint_of),
-        "by_type": counts(&tasks, |t| vec![py_str_opt(t.get("type"))]),
-        "by_label": counts(&tasks, |t| entries(t.get("labels"))),
-        "in_progress": in_progress,
-        "in_review": in_review,
-        "blocked": blocked,
-        "waiting_on_dependencies": waiting,
-        "next": next.map_or(Value::Null, |t| json!({"id": t.get("id"), "name": name_of(t)})),
-        "next_reason": reason,
-        "file_bytes": file_bytes,
-        "largest_tasks": largest,
-        "archived": store.list_archived()?.len(),
-        "archive_bytes": archive_bytes,
-    });
-    // Open tasks left in closed sprints (T-330), whatever the scope: the loop's default selection never takes them
-    let stranded = open_in_closed_sprints(vocab, document);
-    if !stranded.is_empty() {
-        report["open_in_closed_sprints"] = Value::Array(stranded);
-    }
-    if let Some(hint) = archive_hint(document, vocab, file_bytes) {
-        report["suggest"] = json!({"archive": hint});
-    }
+    let report = ProjectStatus {
+        sprint: active_sprint(vocab, &all),
+        tasks: tasks.len(),
+        by_status,
+        by_sprint: counts(&tasks, sprint_of),
+        by_type: counts(&tasks, |t| or_none(t.task_type().map(TypeId::as_str))),
+        by_label: counts(&tasks, |t| t.labels().map(ToString::to_string).collect()),
+        in_progress,
+        in_review,
+        blocked,
+        waiting_on_dependencies: waiting,
+        next: next.map(|t| NamedTask {
+            id: id(t),
+            name: name_of(t),
+            key: None,
+        }),
+        next_reason: reason,
+        file_bytes,
+        largest_tasks: largest
+            .into_iter()
+            .take(3)
+            .map(|(bytes, _, id)| TaskSize { id, bytes })
+            .collect(),
+        archived: store.list_archived()?.len(),
+        archive_bytes,
+        // Whatever the scope: the loop's default selection never takes them
+        open_in_closed_sprints: open_in_closed_sprints(vocab, record),
+        suggest: archive_hint(record, vocab, file_bytes, project.now())
+            .map(|archive| Suggestion { archive }),
+    };
     Ok(StatusReport {
         report,
         has_sprints: !vocab.sprints.is_empty(),

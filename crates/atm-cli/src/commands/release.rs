@@ -1,20 +1,31 @@
-//! `atm release`: releases (the Python atm's `cli/commands/release.py`): list, add, edit, rename, archive, notes, and
+//! `atm release`: releases: list, add, edit, rename, archive, notes, and
 //! how they print.
 
 use std::fmt::Write;
-use std::path::Path;
 
-use atm_common::Result;
-use atm_common::py::{py_str, truthy};
-use atm_lib::Project;
+use atm_common::quote::quoted;
+use atm_common::{Error, FieldChange, Instant, Kind, Release, ReleaseId, ReleaseState, Result};
 use atm_lib::releases::{
-    Mark, add_release, archive_release, edit_release, list_releases, mark_release, release_notes,
-    rename_release,
+    Mark, ReleaseDetails, ReleaseEdit, ReleaseNotes, ReleaseOverview, add_release, archive_release,
+    edit_release, list_releases, mark_release, release_notes, rename_release,
 };
 use clap::Subcommand;
-use serde_json::{Value, json};
+use serde::Serialize;
 
-use super::{Context, print_json};
+use atm_lib::Project;
+
+use super::{Context, WorkingFolder, date_change, date_option, joined, print_json};
+
+/// What `--name` and `--target` ask of a release (an empty one removes its field).
+///
+/// # Errors
+/// A target that isn't a date.
+fn release_edit(name: Option<String>, target: Option<&str>) -> Result<ReleaseEdit> {
+    Ok(ReleaseEdit {
+        name: FieldChange::of_text(name),
+        target: date_change("target", target)?,
+    })
+}
 
 /// The release commands.
 #[derive(Debug, Subcommand)]
@@ -81,13 +92,19 @@ pub enum ReleaseCommand {
     },
 }
 
-fn text(value: &Value, key: &str) -> Option<String> {
-    value.get(key).filter(|v| truthy(v)).map(py_str)
+/// `--released-at`'s time, or why it isn't one
+fn released_time(text: &str) -> Result<Instant> {
+    Instant::parse(text).ok_or_else(|| {
+        Error::Invalid(format!(
+            "--released-at needs a time like 2026-10-24T18:00:00Z, not {}",
+            quoted(text)
+        ))
+    })
 }
 
-fn titled(r: &Value) -> String {
-    let mut title = py_str(&r["id"]);
-    if let Some(name) = text(r, "name") {
+fn titled(r: &Release) -> String {
+    let mut title = r.id().to_string();
+    if let Some(name) = r.name().filter(|n| !n.is_empty()) {
         let _ = write!(title, " “{name}”");
     }
     title
@@ -96,59 +113,62 @@ fn titled(r: &Value) -> String {
 /// The releases as a table (docs/cli-output-design.md §4), by version, the planned ones last: ID, name, its state
 /// (with the day it was released, or its target), its PR, its tasks, the counts by kind (done first) and what of
 /// the done ones isn't merged yet.
-fn release_lines(releases: &[Value]) -> Vec<String> {
+fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
     use crate::output::{Cell, DIM, Table, kind_style};
-    let mut sorted: Vec<&Value> = releases.iter().collect();
+    let mut sorted: Vec<&ReleaseOverview> = releases.iter().collect();
     sorted.sort_by(|a, b| {
-        let planned = |r: &Value| r["state"].as_str() != Some("released");
-        planned(a)
-            .cmp(&planned(b))
-            .then_with(|| version_key(&py_str(&a["id"])).cmp(&version_key(&py_str(&b["id"]))))
+        let planned = |r: &ReleaseOverview| r.release.release().state() != ReleaseState::Released;
+        planned(a).cmp(&planned(b)).then_with(|| {
+            version_key(a.release.release().id().as_str())
+                .cmp(&version_key(b.release.release().id().as_str()))
+        })
     });
     let mut table = Table::new().right(4);
-    for r in sorted {
-        let shipped = r["state"].as_str() == Some("released");
-        let mut state = py_str(&r["state"]);
-        if let Some(at) = text(r, "released_at") {
-            state = format!("released {}", at.chars().take(10).collect::<String>());
-        } else if let Some(target) = text(r, "target") {
+    for listed in sorted {
+        let r = listed.release.release();
+        let shipped = r.state() == ReleaseState::Released;
+        let mut state = r.state().name().to_string();
+        if let Some(at) = r.released_at() {
+            state = format!("released {}", at.date());
+        } else if let Some(target) = r.target() {
             let _ = write!(state, " (target {target})");
         }
         let pr = r
-            .get("pr")
-            .filter(|p| p.is_object())
-            .and_then(|p| text(p, "number"))
-            .map_or_else(String::new, |n| format!("PR #{n}"));
-        let mut kinds: Vec<(String, String)> = r["by_kind"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(k, n)| (k.clone(), py_str(n)))
+            .pull_request()
+            .filter(|p| p.number() != 0)
+            .map_or_else(String::new, |p| format!("PR #{}", p.number()));
+        // Done first, then the kinds in their order
+        let mut kinds: Vec<(Kind, usize)> = listed.by_kind.present().collect();
+        kinds.sort_by_key(|(kind, _)| *kind != Kind::Done);
+        let mut each: Vec<String> = kinds
+            .iter()
+            .map(|(kind, n)| format!("{} {n}", kind.as_str()))
             .collect();
-        kinds.sort_by_key(|(kind, _)| kind != "done");
-        let mut each: Vec<String> = kinds.iter().map(|(k, n)| format!("{k} {n}")).collect();
-        for (stage, n) in r["by_stage"].as_object().into_iter().flatten() {
-            match stage.as_str() {
-                "done" => each.push(format!("{} not merged", py_str(n))),
-                "in_pr" => each.push(format!("{} in a PR", py_str(n))),
-                _ => {}
-            }
+        if listed.by_stage.done > 0 {
+            each.push(format!("{} not merged", listed.by_stage.done));
         }
-        let tasks = r["tasks"].as_u64().unwrap_or(0);
+        if listed.by_stage.in_pr > 0 {
+            each.push(format!("{} in a PR", listed.by_stage.in_pr));
+        }
+        let tasks = listed.tasks;
         table.row(vec![
             Cell::styled(
-                py_str(&r["id"]),
+                r.id().to_string(),
                 if shipped {
                     anstyle::Style::new()
                 } else {
                     crate::output::HEADING
                 },
             ),
-            Cell::new(text(r, "name").map_or_else(String::new, |n| format!("“{n}”"))),
+            Cell::new(
+                r.name()
+                    .filter(|n| !n.is_empty())
+                    .map_or_else(String::new, |n| format!("“{n}”")),
+            ),
             Cell::styled(
                 state,
                 if shipped {
-                    kind_style(Some(atm_common::Kind::Done))
+                    kind_style(Some(Kind::Done))
                 } else {
                     anstyle::Style::new()
                 },
@@ -174,54 +194,68 @@ fn version_key(id: &str) -> (Vec<u64>, String) {
 }
 
 /// The draft as Markdown: a heading per type, a line per task; what's not done yet at the end.
-fn describe_notes(notes: &Value) -> Vec<String> {
-    let mut lines = vec![format!("# {}", titled(&notes["release"]))];
-    let groups = notes["groups"].as_array().cloned().unwrap_or_default();
+/// The release `given` names, to find among the project's: one that can't be a release's ID is none of them, said with
+/// the releases there are.
+fn release_to_find(project: &Project, given: &str) -> Result<ReleaseId> {
+    ReleaseId::parse(given).or_else(|_| {
+        let vocab = project.store().vocabulary()?;
+        vocab.release_named(given).map(|r| r.id().clone())
+    })
+}
+
+fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
+    // A field the task lacks shows as `None`
+    fn shown<T: ToString>(text: Option<&T>) -> String {
+        text.map_or_else(|| "None".into(), ToString::to_string)
+    }
+    let mut lines = vec![format!("# {}", titled(notes.release.release()))];
+    let groups = &notes.draft.groups;
     if groups.is_empty() {
         lines.extend([String::new(), "Nothing done in it yet.".into()]);
     }
-    for group in &groups {
+    for group in groups {
         lines.extend([
             String::new(),
-            format!("## {}", py_str(&group["label"])),
+            format!("## {}", shown(group.label.as_ref())),
             String::new(),
         ]);
-        for t in group["tasks"].as_array().into_iter().flatten() {
-            let mut line = format!("- **{}** {}", py_str(&t["id"]), py_str(&t["name"]));
-            if let Some(outcome) = text(t, "outcome") {
+        for t in &group.tasks {
+            let mut line = format!("- **{}** {}", shown(t.id.as_ref()), shown(t.name.as_ref()));
+            if let Some(outcome) = t.outcome.as_deref().filter(|o| !o.is_empty()) {
                 let _ = write!(line, ": {outcome}");
             }
             lines.push(line);
         }
     }
-    let open = notes["open"].as_array().cloned().unwrap_or_default();
+    let open = &notes.draft.open;
     if !open.is_empty() {
         lines.extend([String::new(), "## Not done yet".into(), String::new()]);
         lines.extend(open.iter().map(|t| {
             format!(
                 "- {} {} ({})",
-                py_str(&t["id"]),
-                py_str(&t["name"]),
-                py_str(&t["status"])
+                shown(t.id.as_ref()),
+                shown(t.name.as_ref()),
+                shown(t.status.as_ref())
             )
         }));
     }
     lines
 }
 
-/// Run a release command in `cwd`.
+/// Run a release command in `folder`.
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's release_app has them
-pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
+#[allow(clippy::too_many_lines)] // reason: one arm per command
+pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         ReleaseCommand::List { all } => {
-            let (releases, any) = list_releases(&Project::open(cwd)?, all)?;
+            let (releases, any) = list_releases(folder.project()?, all)?;
             if ctx.json {
-                print_json(&Value::Array(releases));
+                print_json(&releases);
             } else if releases.is_empty() {
-                println!(
+                say!(
+                    folder,
                     "{}",
                     if any {
                         "No open releases (--all lists the archived ones)."
@@ -231,7 +265,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 );
             } else {
                 for line in release_lines(&releases) {
-                    crate::output::emit(&line);
+                    say!(folder, "{line}");
                 }
             }
         }
@@ -254,24 +288,23 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 if let Some(at) = released_at.as_deref().filter(|t| !t.is_empty()) {
                     parts.push(format!("--released-at {at}"));
                 }
-                println!("[dry-run] would add release {}", parts.join(" "));
+                say!(folder, "[dry-run] would add release {}", parts.join(" "));
                 return Ok(());
             }
-            let added = add_release(
-                &mut Project::open(cwd)?,
-                &release_id,
-                name.as_deref(),
-                target.as_deref(),
-                &pr,
-                released_at.as_deref(),
-            )?;
+            let released_at = released_at.as_deref().map(released_time).transpose()?;
+            let edit = release_edit(name, target.as_deref())?;
+            let id = ReleaseId::parse(&release_id)?;
+            let added = add_release(folder.project()?, &id, &edit, &pr, released_at)?;
             if ctx.json {
-                print_json(&json!({"release": added.release, "tasks": added.tasks}));
+                print_json(&ReleaseAddition {
+                    release: ReleaseDetails::of(added.release),
+                    tasks: &added.tasks,
+                });
                 return Ok(());
             }
             let mut line = format!(
                 "Added the release “{release_id}” ({})",
-                py_str(&added.release["state"])
+                added.release.state().name()
             );
             if !added.tasks.is_empty() {
                 let numbers: Vec<String> = pr.iter().map(|n| format!("#{n}")).collect();
@@ -284,7 +317,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
                     numbers.join(", ")
                 );
             }
-            println!("{line}.");
+            say!(folder, "{line}.");
         }
         ReleaseCommand::Edit {
             release_id,
@@ -294,14 +327,11 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
             planned,
             force,
         } => {
-            let mark = match (&released, planned) {
-                (Some(date), _) => Some(Mark::Released(
-                    Some(date.as_str()).filter(|d| !d.is_empty()),
-                )),
-                (None, true) => Some(Mark::Planned),
-                (None, false) => None,
-            };
-            if force && !matches!(mark, Some(Mark::Released(_))) {
+            // Released on the day given, else today
+            let released_on = released
+                .as_deref()
+                .map(|day| Some(day).filter(|d| !d.is_empty()));
+            if force && released_on.is_none() {
                 return Err(atm_common::Error::Invalid(
                     "--force goes with --released".into(),
                 ));
@@ -314,86 +344,104 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 if let Some(target) = &target {
                     parts.push(format!("--target {target}"));
                 }
-                match &mark {
-                    Some(Mark::Released(date)) => {
-                        parts.push(format!("--released {}", date.unwrap_or("(today)")));
-                    }
-                    Some(Mark::Planned) => parts.push("--planned".into()),
+                match released_on {
+                    Some(day) => parts.push(format!("--released {}", day.unwrap_or("(today)"))),
+                    None if planned => parts.push("--planned".into()),
                     None => {}
                 }
-                println!("[dry-run] would edit release {}", parts.join(" "));
+                say!(folder, "[dry-run] would edit release {}", parts.join(" "));
                 return Ok(());
             }
-            let mut project = Project::open(cwd)?;
-            let fields = name.is_some() || target.is_some() || mark.is_none();
-            let (mut release, changed) = if fields {
-                edit_release(
-                    &mut project,
-                    &release_id,
-                    name.as_deref(),
-                    target.as_deref(),
-                )?
-            } else {
-                (Value::Null, Vec::new())
-            };
-            let marked = match &mark {
-                Some(mark) => Some(mark_release(&mut project, &release_id, mark, force)?),
+            let mark = match released_on {
+                Some(day) => Some(Mark::Released(
+                    day.map(|day| date_option("released", day)).transpose()?,
+                )),
+                None if planned => Some(Mark::Planned),
                 None => None,
             };
-            if let Some(marked) = &marked {
-                release = marked.release.clone();
-            }
+            let fields = name.is_some() || target.is_some() || mark.is_none();
+            let edit = release_edit(name, target.as_deref())?;
+            let project = folder.project()?;
+            let release_id = release_to_find(project, &release_id)?;
+            // The release as the last change left it: without a mark, the fields are edited
+            let (release, changed, marked) = match &mark {
+                None => {
+                    let (release, changed) = edit_release(project, &release_id, &edit)?;
+                    (release, changed, None)
+                }
+                Some(mark) => {
+                    let changed = if fields {
+                        edit_release(project, &release_id, &edit)?.1
+                    } else {
+                        Vec::new()
+                    };
+                    let marked = mark_release(project, &release_id, mark, force)?;
+                    (marked.release.clone(), changed, Some(marked))
+                }
+            };
             if ctx.json {
+                let details = ReleaseDetails::of(release);
                 match &marked {
-                    Some(m) => print_json(
-                        &json!({"release": release, "open": m.open, "unmerged": m.unmerged}),
-                    ),
-                    None => print_json(&release),
+                    Some(m) => print_json(&ReleaseMark {
+                        release: details,
+                        open: &m.open,
+                        unmerged: &m.unmerged,
+                    }),
+                    None => print_json(&details),
                 }
                 return Ok(());
             }
-            let id = py_str(&release["id"]);
+            let id = release.id();
             if fields {
                 if changed.is_empty() && marked.is_none() {
-                    println!("{id}: nothing changed");
+                    say!(project, "{id}: nothing changed");
                 } else if !changed.is_empty() {
-                    println!("{id}: changed {}", changed.join(", "));
+                    say!(project, "{id}: changed {}", changed.join(", "));
                 }
             }
             if let Some(marked) = &marked {
                 if matches!(mark, Some(Mark::Planned)) {
-                    println!("{id}: planned");
+                    say!(project, "{id}: planned");
                 } else {
-                    let day = text(&release, "released_at")
-                        .map(|at| at.chars().take(10).collect::<String>())
-                        .unwrap_or_default();
-                    println!("{id}: released {day}");
+                    let day = release.released_at().map(Instant::date).unwrap_or_default();
+                    say!(project, "{id}: released {day}");
                     if !marked.unmerged.is_empty() {
-                        println!(
+                        say!(
+                            project,
                             "  done but not merged in a PR: {}",
-                            marked.unmerged.join(", ")
+                            joined(&marked.unmerged, ", ")
                         );
                     }
                     if !marked.open.is_empty() {
-                        println!("  still open (--force): {}", marked.open.join(", "));
+                        say!(
+                            project,
+                            "  still open (--force): {}",
+                            joined(&marked.open, ", ")
+                        );
                     }
                 }
             }
         }
         ReleaseCommand::Rename { release_id, new } => {
             if ctx.dry_run {
-                println!("[dry-run] would rename release {release_id} to {new}");
+                say!(
+                    folder,
+                    "[dry-run] would rename release {release_id} to {new}"
+                );
                 return Ok(());
             }
-            let renamed = rename_release(&mut Project::open(cwd)?, &release_id, &new)?;
+            let new = ReleaseId::parse(&new)?;
+            let project = folder.project()?;
+            let release_id = release_to_find(project, &release_id)?;
+            let renamed = rename_release(project, &release_id, &new)?;
             if ctx.json {
-                print_json(&json!({
-                    "from": renamed.from,
-                    "to": renamed.to,
-                    "tasks": renamed.tasks,
-                    "archived": renamed.archived,
-                    "sprints": renamed.sprints,
-                }));
+                print_json(&ReleaseRename {
+                    from: &renamed.from,
+                    to: &renamed.to,
+                    tasks: renamed.tasks,
+                    archived: renamed.archived,
+                    sprints: &renamed.sprints,
+                });
                 return Ok(());
             }
             let n = renamed.tasks + renamed.archived;
@@ -410,30 +458,62 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 let s = renamed.sprints;
                 let _ = write!(line, " and {s} sprint{}", if s == 1 { "" } else { "s" });
             }
-            println!("{line} follow it.");
+            say!(project, "{line} follow it.");
         }
         ReleaseCommand::Archive { release_id } => {
             if ctx.dry_run {
-                println!("[dry-run] would archive release {release_id}");
+                say!(folder, "[dry-run] would archive release {release_id}");
                 return Ok(());
             }
-            let release = archive_release(&mut Project::open(cwd)?, &release_id)?;
+            let project = folder.project()?;
+            let release_id = release_to_find(project, &release_id)?;
+            let release = archive_release(project, &release_id)?;
             if ctx.json {
-                print_json(&release);
+                print_json(&ReleaseDetails::of(release));
             } else {
-                println!("Archived the release “{}”.", py_str(&release["id"]));
+                say!(project, "Archived the release “{}”.", release.id());
             }
         }
         ReleaseCommand::Notes { release_id } => {
-            let notes = release_notes(&Project::open(cwd)?, &release_id)?;
+            let project = folder.project()?;
+            let release_id = release_to_find(project, &release_id)?;
+            let notes = release_notes(project, &release_id)?;
             if ctx.json {
                 print_json(&notes);
             } else {
                 for line in describe_notes(&notes) {
-                    println!("{line}");
+                    say!(project, "{line}");
                 }
             }
         }
     }
     Ok(())
 }
+
+/// `atm release add --json`: the release, and the tasks its pull requests put in it.
+#[derive(Serialize)]
+struct ReleaseAddition<'a, R, T> {
+    release: R,
+    tasks: &'a T,
+}
+
+/// `atm release edit --json` with a mark: the release, and the tasks still open and not merged in it.
+#[derive(Serialize)]
+struct ReleaseMark<'a, R, O, U> {
+    release: R,
+    open: &'a O,
+    unmerged: &'a U,
+}
+
+/// `atm release rename --json`: its ID before and now, and the tasks and sprints that follow it.
+#[derive(Serialize)]
+struct ReleaseRename<'a, I, N, S> {
+    from: &'a I,
+    to: &'a I,
+    tasks: N,
+    archived: N,
+    sprints: &'a S,
+}
+
+#[cfg(test)]
+mod tests;

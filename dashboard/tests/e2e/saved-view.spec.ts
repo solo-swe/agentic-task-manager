@@ -38,12 +38,13 @@ test.describe('the tab’s view', () => {
     await expect(page).toHaveURL(/\/kanban\?sprint=Phase%201&type=feature&q=user$/);
     await page.locator('#tab-graph').click();
 
-    // No page in the address: the project's Overview, not the page seen last (ATM-751); the rest of the view is back
+    // No page in the address: the project's first tab, the Kanban, not the page seen last (ATM-902); the rest of the
+    // view is back
     await page.goto('/');
     await expect(page.locator('.filter-chip')).toHaveText(['Sprint: Phase 1', 'Type: Feature']);
     await expect(page.locator('#task-search')).toHaveValue('user');
     await expect(matchCount(page)).toHaveText('1 of 12 tasks');
-    await expect(page.locator('#item-overview')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#tab-kanban')).toHaveAttribute('aria-selected', 'true');
     await expect(page).toHaveURL(/\/projects\/p1\?sprint=Phase%201&type=feature&q=user$/);
     await openView(page, 'kanban');
     await expect(page.locator('#kanban-show-skipped')).toBeChecked();

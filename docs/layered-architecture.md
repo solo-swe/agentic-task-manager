@@ -74,10 +74,46 @@ and the built `atm.py` enters as one or the other (§11.1). §11 says where the 
 follows.
 
 **In the Rust port (ADR-003 §4, T-491 and T-492)** there is no boot layer: the front ends (`atm-cli`, `atm-api`, the
-app) depend on atm-lib and atm-common only, which their `Cargo.toml` files enforce. atm-lib opens a project with
-`Project::open(folder)`, through the factories `atm_db::open` and `atm_vcs::open`, which read the project's
-`.agentic-task-manager/settings.json` (`store`, `vcs`); `project.store_maintenance()` has what only the JSON-in-git
-store has; `Workspaces` and `Workspace` are the lists of projects; `atm_lib::actor` works out who works.
+app) depend on atm-lib and atm-common only, which their `Cargo.toml` files enforce. A front end builds the atm it runs
+in, an `AtmRuntime`, and opens a project through it by its address (`open_project`: a folder's, or a test's `memory:`
+one), its scheme reading the project's `ProjectConfig` (key=value: `.agentic-task-manager/config`'s `store`, `vcs` and
+`reviews`, and where the project is; ADR-013 §5) and calling `Project::open(config, runtime, …)`, which builds its
+parts by the factories `atm_db::open_store`, `atm_vcs::open` and `atm_review::open::open` (ATM-929). The project runs
+in a narrow `ProjectRuntime` (its clock, environment, the stores of what atm keeps for its user, and the projects its
+workspaces list); `project.store_maintenance()` has what only the JSON-in-git store has; `Workspaces` and `Workspace`
+are the lists of projects; `atm_lib::actor` works out who works.
+
+**What atm keeps for its user is in stores, never at a path (ATM-959).** The workspaces, the customization, the
+drafts on reviews, the review watches' cursors, leases and reminders, and the dashboard server's record are each
+kept by a store of atm-db that names what it keeps (`WorkspaceStore`, `CustomizationStore`, `DraftStore`,
+`WatchStore`, `ServerRecordStore`), with a file backend (in the state folder) and a memory one. They are parts of the
+runtime: `AtmRuntime::new` opens their file backends in the configuration's state folder, a test's `MemoryRuntime`
+gives memory ones, and the code above atm-db reaches them through the runtime (`ProjectRuntime`'s accessors, or
+`AtmRuntime`'s for the server's record). Nothing above atm-db names a path in the state folder, and neither a
+`Project` nor its `ProjectRuntime` gives one. The configuration's state folder is taken only where there is no store
+to speak of: `runtime.rs`, opening the file backends and what atm has read of other projects; `agents.rs`, the skills'
+copies, which the harnesses link to; atm-api's server, saying which folder it serves (its ID); and atm-cli's
+service, which starts the server for the folder, with its lock and log beside it. `tests/checks/state-folder.test.ts`
+holds that list.
+
+**How the front ends are unit-tested (ATM-918).** Each front end takes what atm-lib opened, so its unit tests give it
+a project or the workspaces in memory instead, and check only its own work (what it asks, what it prints or answers,
+its exit codes). atm-lib's `memory` feature re-exports the in-memory task store (`MemoryStore`) and review store
+(`ReviewMemoryStore`); a front end turns it on in its dev-dependency only, so its own code still can't reach a store.
+- **CLI:** a command runs in a `WorkingFolder` (atm-cli's `commands.rs`): the folder it was run in, the atm it runs in
+  (an `AtmRuntime`, loaded when first needed), the project there, opened through it the first time the command asks
+  for it (a refusal or a dry run opens none), and who runs it (`--agent`, else whoever runs atm there). A unit test
+  gives it atm-lib's `MemoryRuntime` (an `AtmRuntime` of memory parts at a fixed time) seeded with the project's
+  `MemoryStore` (`MemoryRuntime::of(store)`, with a review store of its own) and the project opened in it
+  (`open("p1")`), what it keeps for its user in memory stores, and
+  reads what the command printed (`output::out` and `output::err` are captured in tests). What runs around a command rather than in it stays on
+  the process's folder: shell completion, the claims renewed and the watch reminder after each command, the claim
+  watcher, the service, `atm init` and git's merge driver.
+- **REST API:** its routes take atm-api's `Source` traits, which return atm-common's and atm-lib's types; a route's
+  test gives it a fake source.
+- **App:** its commands take `Workspaces`, built in tests on projects in memory.
+What goes through git, a real file watcher or other processes together is the integration suites': a crate's `tests/`,
+the CLI suite (`tests/scripts/`) and the e2e suite.
 
 **What implements the interfaces:**
 
@@ -86,7 +122,7 @@ flowchart TD
     DbI["db interface"]
     VcsI["vcs interface"]
     JsonGit["JSON-in-git store<br/><i>today's files</i>"]
-    Memory["In-memory store<br/><i>atm-lib's tests</i>"]
+    Memory["In-memory store<br/><i>atm-lib's and the front ends' unit tests</i>"]
     Cloud["Cloud store<br/><i>later</i>"]
     Git["git<br/><i>code only</i>"]
 
@@ -105,7 +141,7 @@ flowchart TD
 | **Generated TS types** | The types of the API's responses, generated from common's schema; the Dashboard imports them | Is edited by hand |
 | **REST API** | Maps HTTP requests to atm-lib calls and results to JSON; the HTTP concerns (Host check, ETags, sizes, caching) | Holds logic; touches storage |
 | **CLI** | Maps arguments to atm-lib calls and results to text or `--json`; exit codes | Holds logic; touches storage |
-| **atm-lib** | Every business action and query (§5); opens a project (`Project::open`, on the store and vcs factories) and the workspaces; works out the actor; reaches what only one store has through `project.store_maintenance()` | Knows how or where data is kept; prints; reads `argparse` objects |
+| **atm-lib** | Every business action and query (§5); opens a project (`Project::open`, on the store, vcs and review store factories) and the workspaces; works out the actor; reaches what only one store has through `project.store_maintenance()` | Knows how or where data is kept; prints; reads `argparse` objects |
 | **db** | One interface for data access (§3); its implementations know how and where data is kept, and keep concurrent writers apart | Business rules |
 | **vcs** | One interface to the code's version control (§2) | Business rules; storing tasks |
 | **host** | What atm asks of the machine, for db and vcs only (`host/git.py`): running git, whether a folder is in git, and the branch a working copy has checked out, read from its HEAD (a detached HEAD as its short SHA), the one meaning of "the branch" (T-385) | Business rules; is imported by anything but db and vcs |
@@ -116,8 +152,10 @@ flowchart TD
 - the Dashboard depends on the REST API, over HTTP only, and on the generated TS types;
 - the REST API, the CLI and other tools depend on atm-lib;
 - atm-lib depends on the db and vcs **interfaces**, never on an implementation; the implementation is chosen once,
-  when a project is opened, by the factories (`atm_db::open`, `atm_vcs::open`) that `Project::open` calls, from the
-  project's settings file;
+  when a project is opened, by the factories (`atm_db::open_store`, `atm_vcs::open`, `atm_review::open::open`) that
+  `Project::open` calls, from the project's configuration; and, like them, on atm-fs for the system's parts the
+  runtime is built of by default (its processes, `SystemProcesses`, ATM-954; the git who runs atm is asked of,
+  `Git::system()`, ATM-955), each a trait of atm-common's or atm-fs's;
 - the db and vcs implementations depend on their interfaces;
 - every Python layer may use common.
 
@@ -430,15 +468,25 @@ start_task(project, "T-360")
   uses only that surface, and freezes it: the names and each function's signature against
   `tests/lib/public-surface.json`, so a change fails until that list is updated.
 
-In the Rust port (ADR-003 §4, T-492) atm-lib opens projects itself, and the front ends need nothing else:
+In the Rust port (ADR-003 §4, T-492; ADR-013 §5, ATM-929) atm-lib opens projects itself, through the atm they run in,
+and the front ends need nothing else:
 
 ```rust
-use atm_lib::{Project, Workspaces};
+use atm_common::{ConfigValues, ProjectAddress, SystemEnvironment};
+use atm_lib::AtmRuntime;
 
-let project = Project::open(cwd)?.with_actor(Some(atm_lib::actor::agent_identity(None, cwd)));
+// atm as its configuration has it, loaded once where atm starts (the CLI's main, the app's start; ATM-987), and handed
+// to what needs it: a CLI command gets it in its WorkingFolder, as a Result (a configuration that can't be read is the
+// error of the commands that need the runtime), and unit tests hand it a MemoryRuntime instead
+let runtime = AtmRuntime::load_in(Arc::new(SystemEnvironment), &ConfigValues::default())?;
+let project = runtime
+    .open_project(&ProjectAddress::of_folder(cwd), false)? // the project at or above cwd, as its config says
+    .with_actor(Some(atm_lib::actor::agent_identity(None, cwd)));
 let maintenance = project.store_maintenance(); // the JSON-in-git store's own operations, or none
-let workspace = Workspaces::open().default_workspace(); // a list of projects: summaries, search
-let in_memory = Project::with_store(Box::new(store)); // atm-lib's own tests, on the in-memory store
+let workspace = runtime.workspaces().default_workspace(); // a list of projects: summaries, search
+// unit tests (the `memory` feature): always the test runtime, an atm of memory parts listing a project in memory, on
+// fakes (a scripted git, fake processes, a fixed clock, an empty environment); dashboard/tests/checks/test-runtime.test.ts
+let in_memory = MemoryRuntime::of(store).open("p1");
 ```
 
 ### 5.1 The functions
@@ -791,7 +839,8 @@ are unchanged (the atm-cli suite, at every step).
   (atm-lib's `StoreMaintenance`: `task_paths`, `set_up`, `migrate`, `hold_lock_for_test`; `merge_versions` beside
   it, as git runs it outside any project) is none for a store without such things; registering is
   `project.join_default_workspace()` (and the hook's `join_default_workspace_if_needed()`); the actor is
-  `atm_lib::actor`; the pid and signal helpers are the CLI's (`atm-cli/src/process.rs`); `hook_project` is gone. The
+  `atm_lib::actor`; the pid and signal helpers are the runtime's processes (atm-common's `Processes` and `ProcessIdentity`, the
+  system's in atm-fs's `processes/`, faked by `FakeProcesses`; ATM-954, the CLI's `process.rs` until then); `hook_project` is gone. The
   crate `atm-boot` was removed, and the front ends' `Cargo.toml` files name only atm-common, atm-lib (and the CLI
   atm-api, to enter the server), so the compiler refuses a front end that reaches atm-db or atm-vcs.
 
@@ -943,7 +992,7 @@ are unchanged (the atm-cli suite, at every step).
 - **Settled (T-386):** `dev-api.ts` watches `atm.py` and restarts the API server on a rebuild (once the writes have
   settled), lists a folder without a task file as missing (an entry in its private registry, as `atm service` lists a
   gone folder), and logs its `ATM_HOME`. `build/security-headers.ts` exports `devCsp`, the server's policy plus
-  `DEV_ADDITIONS` (Vite's own scripts and styles, its WebSocket); `tests/unit/security-headers.test.ts` reads
+  `DEV_ADDITIONS` (Vite's own scripts and styles, its WebSocket); `tests/checks/security-headers.test.ts` reads
   `page_csp` from `server.py` and holds the two to exactly that. `tests/scripts/dev-api.test.mjs` starts `vite dev`
   on a temporary project and a folder without one (on a copy of the plugin, `ATM_DEV_SCRIPTS`), reads `api/projects`
   and the v1 tasks through it, rebuilds, and stops it: no server, no home left. Left: a hard kill of Vite

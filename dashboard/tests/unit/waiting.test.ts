@@ -35,12 +35,19 @@ describe('waitLine', () => {
   it('says who a task in review or blocked waits on, as atm says it, for how long and how many questions', () => {
     const line = (kind: string, w: TaskWaiting) => waitLine(task('x', { derived: derived(kind, { waiting: w }) }), T0);
     for (const [kind, w, text] of [
-      ['review', waiting('reviewer', 130), 'Waiting for review · 2 h 10 m'],
+      // In its largest unit, rounded down (ATM-911)
+      ['review', waiting('reviewer', 130), 'Waiting for review · 2 h'],
+      ['review', waiting('reviewer', 59), 'Waiting for review · 59 m'],
+      ['review', waiting('reviewer', 60), 'Waiting for review · 1 h'],
+      ['review', waiting('user', 26 * 60 + 13), 'Waiting on you · 1 d'],
+      ['blocked', waiting('unknown', 23 * 60 + 59), 'Blocked · 23 h'],
+      ['blocked', waiting('unknown', 47 * 60), 'Blocked · 1 d'],
+      ['blocked', waiting('unknown', 30 * 24 * 60), 'Blocked · 30 d'],
       ['review', waiting('reviewer', 0.2), 'Waiting for review · just now'],
       // ATM-711's card: approved, or sent back, it is back with its agent, not waiting for the review
       ['review', waiting('agent', 10), 'Back with its agent · 10 m'],
       ['review', waiting('user', 5), 'Waiting on you · 5 m'],
-      ['blocked', waiting('user', 125, ['a', 'b']), 'Waiting on you · 2 h 5 m · 2 questions'],
+      ['blocked', waiting('user', 125, ['a', 'b']), 'Waiting on you · 2 h · 2 questions'],
       ['blocked', waiting('agent', undefined, ['x']), 'Waiting on an agent · 1 question'],
       ['blocked', waiting('unknown', 3), 'Blocked · 3 m'],
     ] as const)

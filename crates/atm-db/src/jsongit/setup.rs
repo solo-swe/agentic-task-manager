@@ -1,15 +1,13 @@
-//! Setting the task folder up in git (the Python atm's `db/jsongit/merge.py` `ensure_merge_driver` and
-//! `ensure_archive_merge`): the merge driver registered in the clone's config, and `.gitattributes` naming the task
+//! Setting the task folder up in git: the merge driver registered in the clone's config, and `.gitattributes` naming the task
 //! files it merges.
 
 use std::path::Path;
 
-use atm_common::Shown;
+use atm_common::PathText;
 
 use atm_common::{Error, Result};
 
 use super::paths::Paths;
-use crate::git::git;
 
 /// What `.gitattributes` gets: `atm` itself is defined in each clone's git config, which can't be committed.
 const GITATTRIBUTES_LINES: &str = "# 'atm' is defined in each clone's git config (merge.atm.driver), registered by the atm plugin on every run.\n\
@@ -25,10 +23,13 @@ const REVIEW_ATTRIBUTES_LINES: [&str; 2] = [
 /// The inbox and its archive (docs/inbox-design.md §8, ATM-759), merged item by item.
 const INBOX_ATTRIBUTES_LINES: [&str; 2] = ["inbox.json merge=atm", "inbox-archive.json merge=atm"];
 
-/// Whether `folder` is in a git repository: the one way atm asks.
+/// Whether the project at `paths` is in a git repository: the one way atm asks.
 #[must_use]
-pub fn in_git(folder: &Path) -> bool {
-    git(&["rev-parse", "--git-dir"], folder).is_some()
+pub fn in_git(paths: &Paths) -> bool {
+    paths
+        .git
+        .ask(&["rev-parse", "--git-dir"], &paths.root)
+        .is_some()
 }
 
 /// `path` relative to `root`, as git is given it (the path itself when it isn't under `root`), with `/` between its
@@ -45,23 +46,27 @@ pub fn rel(root: &Path, path: &Path) -> String {
     }
 }
 
-/// Whether git tracks `path` in the repository at `root`.
+/// Whether git tracks `path` in the project's repository.
 #[must_use]
-pub fn is_tracked(root: &Path, path: &Path) -> bool {
-    git(
-        &["ls-files", "--error-unmatch", "--", &rel(root, path)],
-        root,
-    )
-    .is_some()
+pub fn is_tracked(paths: &Paths, path: &Path) -> bool {
+    let root = &paths.root;
+    paths
+        .git
+        .ask(
+            &["ls-files", "--error-unmatch", "--", &rel(root, path)],
+            root,
+        )
+        .is_some()
 }
 
-/// Stage `paths` in the repository at `root` (when it is one).
-pub fn stage(root: &Path, paths: &[&Path]) {
-    let relative: Vec<String> = paths.iter().map(|p| rel(root, p)).collect();
+/// Stage `files` in the project's repository (when it is one).
+pub fn stage(paths: &Paths, files: &[&Path]) {
+    let root = &paths.root;
+    let relative: Vec<String> = files.iter().map(|p| rel(root, p)).collect();
     let mut args = vec!["add", "--"];
     args.extend(relative.iter().map(String::as_str));
     // Staging is a courtesy: the change is in the file either way
-    let _ = git(&args, root);
+    let _ = paths.git.ask(&args, root);
 }
 
 /// The command git runs to merge the task files: this atm, quoted for the shell, given the three versions and the
@@ -85,17 +90,17 @@ fn write(path: &Path, text: &str) -> Result<()> {
 /// # Errors
 /// When `.gitattributes` can't be written.
 pub fn ensure_merge_driver(paths: &Paths) -> Result<bool> {
-    let root = &paths.root;
-    if !in_git(root) {
+    if !in_git(paths) {
         return Ok(false);
     }
+    let (git, root) = (&paths.git, &paths.root);
     let driver = launcher_command();
     for (key, value) in [
         ("merge.atm.name", "atm: merge tasks.json task by task"),
         ("merge.atm.driver", driver.as_str()),
     ] {
-        if git(&["config", "--get", key], root).as_deref() != Some(value) {
-            let _ = git(&["config", key, value], root);
+        if git.ask(&["config", "--get", key], root).as_deref() != Some(value) {
+            let _ = git.ask(&["config", key, value], root);
         }
     }
     let attributes = paths.dir.join(".gitattributes");
@@ -114,14 +119,13 @@ pub fn ensure_merge_driver(paths: &Paths) -> Result<bool> {
         &attributes,
         &format!("{text}{separator}{GITATTRIBUTES_LINES}"),
     )?;
-    stage(root, &[&attributes]);
+    stage(paths, &[&attributes]);
     Ok(true)
 }
 
 /// In git: the driver set up, and `lines` in `.gitattributes`, those missing added (staged). Returns whether it changed.
 fn ensure_lines(paths: &Paths, lines: &[&str]) -> Result<bool> {
-    let root = &paths.root;
-    if !in_git(root) {
+    if !in_git(paths) {
         return Ok(false);
     }
     ensure_merge_driver(paths)?;
@@ -137,12 +141,11 @@ fn ensure_lines(paths: &Paths, lines: &[&str]) -> Result<bool> {
         return Ok(false);
     }
     let separator = if text.ends_with('\n') { "" } else { "\n" };
-    write(
-        &attributes,
-        &format!("{text}{separator}{}\n", missing.join("\n")),
-    )?;
-    stage(root, &[&attributes]);
-    Ok(true)
+    let text = format!("{text}{separator}{}\n", missing.join("\n"));
+    write(&attributes, &text).map(|()| {
+        stage(paths, &[&attributes]);
+        true
+    })
 }
 
 /// In git: the archive merges task by task too. Added when a project first archives, so projects that never do see no
@@ -174,24 +177,8 @@ pub fn ensure_inbox_merge(paths: &Paths) -> Result<bool> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    #[test]
-    fn the_launcher_is_quoted_for_the_shell() {
-        let command = launcher_command();
-        assert!(command.starts_with('\'') && command.ends_with("' db merge-driver %O %A %B %P"));
-        assert_eq!(rel(Path::new("/p"), Path::new("/p/a/b")), "a/b");
-        assert_eq!(rel(Path::new("/p"), Path::new("/q")), "/q");
-    }
-
-    #[test]
-    fn outside_git_there_is_nothing_to_set_up() {
-        let dir = crate::test_dir::TestDir::new();
-        let paths = super::super::paths::find_paths(dir.path()).unwrap();
-        if !in_git(dir.path()) {
-            assert!(!ensure_merge_driver(&paths).unwrap());
-            assert!(!ensure_archive_merge(&paths).unwrap());
-        }
-    }
-}
+/// A folder and git, for real
+#[cfg(test)]
+mod integration_tests;

@@ -1,84 +1,131 @@
-import { describe, expect, it } from 'vitest';
-import { menuTargetAt } from '../../src/lib/context-menus';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeLink } from './dom.fakes';
 import { followInPlace, newTabAddress, plainClick } from '../../src/lib/new-tab-clicks';
-import { inBackground, wantsNewTab } from '../../src/lib/tab-actions';
 
-function element(html: string, selector: string): Element {
-  const host = document.createElement('div');
-  host.innerHTML = html;
-  return host.querySelector(selector)!;
-}
+// Where a ⌘-click opens a new tab (lib/new-tab-clicks.ts, T-515, ATM-698, ATM-788). The link a click is on and its
+// address (compmd.ts), a document's reference in an address (documents.ts) and a task's address (routes.ts) are other
+// modules': faked, recording what they were asked. On a real page, those modules with it:
+// new-tab-clicks.integration.test.ts
+const fakes = vi.hoisted(() => ({
+  link: null as unknown,
+  href: null as string | null,
+  own: null as string | null,
+  asked: [] as unknown[][],
+}));
+vi.mock('../../src/lib/compmd', () => ({
+  linkAt: (target: unknown) => (fakes.asked.push(['linkAt', target]), fakes.link),
+  hrefOf: (link: unknown) => (fakes.asked.push(['hrefOf', link]), fakes.href),
+  dashboardAddress: (href: string, page: string) => (fakes.asked.push(['dashboardAddress', href, page]), fakes.own),
+}));
+vi.mock('../../src/lib/documents', () => ({
+  docOf: (href: string) => (href.startsWith('?doc=') ? { path: href.slice(5) } : null),
+  withDoc: (address: string, doc: { path: string }) => `${address} with doc ${doc.path}`,
+}));
+vi.mock('../../src/lib/routes', () => ({
+  withTask: (address: string, task: string) => `${address} with task ${task}`,
+}));
 
-describe('open in a new tab (T-515)', () => {
-  it('a task card or row opens its task, a document link its document; anything else nothing', () => {
-    const here = '/projects/abc/kanban';
-    expect(newTabAddress(element('<div class="kanban-card" data-id="T-1"><span>x</span></div>', 'span'), here)).toBe(
-      '/projects/abc/kanban?task=T-1',
-    );
-    expect(newTabAddress(element('<div class="task-card" data-id="T-2"></div>', 'div'), here)).toBe(
-      '/projects/abc/kanban?task=T-2',
-    );
-    const doc = newTabAddress(element('<a href="?doc=docs%2Fdesign.md">d</a>', 'a'), here);
-    expect(doc).toMatch(/^\/projects\/abc\/kanban\?doc=docs/);
-    expect(newTabAddress(element('<a href="https://example.com">x</a>', 'a'), here)).toBeNull();
-    expect(newTabAddress(element('<button>x</button>', 'button'), here)).toBeNull();
-    expect(newTabAddress(null, here)).toBeNull();
+/** An element the click landed on, inside a card with `id` (or none) */
+const inCard = (id: string | null) => ({
+  closest: (selector: string) => {
+    fakes.asked.push(['closest', selector]);
+    return id ? { dataset: { id } } : null;
+  },
+});
+const HERE = '/projects/abc/kanban';
+const PAGE = 'http://localhost:8765/projects/abc/kanban';
+
+beforeEach(() => {
+  fakes.link = null;
+  fakes.href = null;
+  fakes.own = null;
+  fakes.asked = [];
+});
+
+describe('newTabAddress', () => {
+  it('a document’s link: the document over this page', () => {
+    fakes.link = new FakeLink({ href: '?doc=a.md' });
+    fakes.href = '?doc=a.md';
+    expect(newTabAddress(inCard('T-1') as never, HERE, PAGE)).toBe(`${HERE} with doc a.md`);
   });
 
-  it('⌘-click, Ctrl-click and a middle click ask for a new tab; a plain click doesn’t', () => {
-    expect(wantsNewTab(new MouseEvent('click', { metaKey: true }))).toBe(true);
-    expect(wantsNewTab(new MouseEvent('click', { ctrlKey: true }))).toBe(true);
-    expect(wantsNewTab(new MouseEvent('auxclick', { button: 1 }))).toBe(true);
-    expect(wantsNewTab(new MouseEvent('click'))).toBe(false);
+  it('a link to one of the dashboard’s pages: its address, resolved from the page shown, never its card’s task', () => {
+    fakes.link = {};
+    fakes.href = 'reviews/CR-7';
+    fakes.own = '/projects/abc/reviews/CR-7';
+    expect(newTabAddress(inCard('T-1') as never, HERE, PAGE)).toBe('/projects/abc/reviews/CR-7');
+    expect(fakes.asked).toContainEqual([
+      'dashboardAddress',
+      'http://localhost:8765/projects/abc/reviews/CR-7',
+      'http://localhost:8765/projects/abc/kanban',
+    ]);
+    // On the app's own scheme: from its URL, whatever its origin
+    fakes.asked = [];
+    newTabAddress(inCard(null) as never, HERE, 'tauri://localhost/projects/abc/kanban');
+    expect(fakes.asked).toContainEqual([
+      'dashboardAddress',
+      'tauri://localhost/projects/abc/reviews/CR-7',
+      'tauri://localhost/projects/abc/kanban',
+    ]);
   });
 
-  // ATM-698: every card and row is a real link; a link to any of the dashboard's pages opens in a new tab
-  it('a link to one of the dashboard’s pages (a card’s, a review row’s, a reference) is its address; `#…` and other sites aren’t', () => {
-    const here = '/projects/abc/kanban';
-    expect(newTabAddress(element('<a href="/projects/abc/reviews/CR-7">r</a>', 'a'), here)).toBe(
-      '/projects/abc/reviews/CR-7',
-    );
-    expect(newTabAddress(element('<a href="/projects/abc/list?task=ATM-1"><b>x</b></a>', 'b'), here)).toBe(
-      '/projects/abc/list?task=ATM-1',
-    );
-    expect(newTabAddress(element('<a href="/api/projects">x</a>', 'a'), here)).toBeNull();
-    // A task's key in text is the text's to open (CompMD's link handler)
-    expect(newTabAddress(element('<a href="#task=ATM-1">x</a>', 'a'), here)).toBeNull();
+  it('a `#…` link is the text’s own, another site’s none of the dashboard’s: the card’s task, or nothing', () => {
+    fakes.link = {};
+    fakes.href = '#task=ATM-1';
+    expect(newTabAddress(inCard('T-1') as never, HERE, PAGE)).toBe(`${HERE} with task T-1`);
+    expect(fakes.asked.some(([name]) => name === 'dashboardAddress')).toBe(false);
+    fakes.href = 'https://example.com/';
+    expect(newTabAddress(inCard(null) as never, HERE, PAGE)).toBeNull();
   });
 
-  // ATM-788 (IN-6, IN-7): a card's CR link is the review's, for ⌘-click and the right-click menu alike; the rest of the
-  // card is its task's. In the browser and on the app's own scheme (tauri://localhost on macOS)
-  it('a card’s code review link opens its review, the rest of the card its task, in the browser and in the app', () => {
-    const card = `<div class="kanban-card" data-id="ATM-4"><a class="kanban-card-name card-link" href="/projects/abc/kanban?task=ATM-4">n</a>
-      <div class="card-review"><a class="review-link" href="/projects/abc/reviews/CR-7"><span class="review-link-ref">CR-7</span></a></div>
-      <span class="card-meta">m</span></div>`;
-    const here = '/projects/abc/kanban';
-    for (const page of ['http://localhost:8765/projects/abc/kanban', 'tauri://localhost/projects/abc/kanban']) {
-      expect(newTabAddress(element(card, '.review-link-ref'), here, page), page).toBe('/projects/abc/reviews/CR-7');
-      expect(newTabAddress(element(card, '.review-link'), here, page), page).toBe('/projects/abc/reviews/CR-7');
-      expect(newTabAddress(element(card, '.card-link'), here, page), page).toBe('/projects/abc/kanban?task=ATM-4');
-      expect(newTabAddress(element(card, '.card-meta'), here, page), page).toBe('/projects/abc/kanban?task=ATM-4');
-    }
-    // Right-click: the menu of a link to the review (Open, Open in New Tab, …), not the task's
-    expect(menuTargetAt(element(card, '.review-link-ref'), here)).toEqual({
-      kind: 'link',
-      address: '/projects/abc/reviews/CR-7',
-    });
+  it('no link: a task’s card or row opens its task; anything else, or nothing clicked, nothing', () => {
+    expect(newTabAddress(inCard('T-2') as never, HERE, PAGE)).toBe(`${HERE} with task T-2`);
+    expect(fakes.asked).toContainEqual(['closest', '.kanban-card[data-id], .task-card[data-id]']);
+    expect(newTabAddress(inCard(null) as never, HERE, PAGE)).toBeNull();
+    expect(newTabAddress(null, HERE, PAGE)).toBeNull();
   });
 
-  it('a plain click opens in place, any other is left alone; ⇧ keeps the new tab forward, else it is in the background', () => {
-    let opened = 0;
-    const open = () => opened++;
-    const plain = new MouseEvent('click', { button: 0, cancelable: true });
+  it('the page’s own URL by default', () => {
+    fakes.link = {};
+    fakes.href = '/projects/abc/list';
+    newTabAddress(null, HERE);
+    expect(fakes.asked.find(([name]) => name === 'dashboardAddress')?.[2]).toBe(new URL(HERE, location.href).href);
+  });
+});
+
+describe('a click in place', () => {
+  const click = (more: Partial<MouseEvent> = {}) => {
+    const e = {
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      ...more,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    };
+    return e as unknown as MouseEvent & { preventDefault: ReturnType<typeof vi.fn> };
+  };
+
+  it.each([
+    [{}, true],
+    [{ metaKey: true }, false],
+    [{ ctrlKey: true }, false],
+    [{ shiftKey: true }, false],
+    [{ altKey: true }, false],
+    [{ button: 1 }, false],
+  ])('%j is a plain click: %s', (more, plain) => {
+    expect(plainClick(click(more))).toBe(plain);
+  });
+
+  it('a plain one opens in place and goes no further; any other is left alone', () => {
+    const open = vi.fn();
+    const plain = click();
     followInPlace(plain, open);
-    expect([opened, plain.defaultPrevented]).toEqual([1, true]);
-    for (const other of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
-      const e = new MouseEvent('click', { button: 0, cancelable: true, ...other });
-      followInPlace(e, open);
-      expect([opened, e.defaultPrevented], JSON.stringify(other)).toEqual([1, false]);
-    }
-    expect(plainClick(new MouseEvent('click'))).toBe(true);
-    expect(inBackground(new MouseEvent('click', { metaKey: true }))).toBe(true);
-    expect(inBackground(new MouseEvent('click', { metaKey: true, shiftKey: true }))).toBe(false);
+    expect([open.mock.calls.length, plain.preventDefault.mock.calls.length]).toEqual([1, 1]);
+    const other = click({ metaKey: true });
+    followInPlace(other, open);
+    expect([open.mock.calls.length, other.preventDefault.mock.calls.length]).toEqual([1, 0]);
   });
 });

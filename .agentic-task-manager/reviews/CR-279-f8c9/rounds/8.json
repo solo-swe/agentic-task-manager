@@ -1,0 +1,15 @@
+{
+  "number": 8,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/ui-simplification-design.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04f0ee31",
+  "at": "2026-12-06T21:32:54Z"
+}

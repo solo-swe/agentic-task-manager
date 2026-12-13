@@ -7,6 +7,7 @@ import {
   kindStyle,
   PHASE_PALETTE,
   phaseColor,
+  tagColor,
   TYPE_COLORS,
   typeStyle,
 } from '../../src/lib/theme';
@@ -34,6 +35,13 @@ describe('theme', () => {
   it('cycles the phase palette', () => {
     expect(phaseColor(0)).toBe(PHASE_PALETTE[0]);
     expect(phaseColor(PHASE_PALETTE.length + 2)).toBe(PHASE_PALETTE[2]);
+  });
+
+  it('a label’s or component’s color is its ID’s: one of the palette, the same each time, others for others', () => {
+    expect(PHASE_PALETTE).toContain(tagColor('ux'));
+    expect(tagColor('ux')).toBe(tagColor('ux'));
+    const colors = new Set(['ux', 'api', 'web', 'later', 'spike', 'docs'].map(tagColor));
+    expect(colors.size).toBeGreaterThan(1);
   });
 
   it('has a graph fill for every type and a fallback', () => {

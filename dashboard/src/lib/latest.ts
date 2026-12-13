@@ -15,13 +15,13 @@ export interface Ticket {
   done(): void;
 }
 
-export interface Latest {
+export interface LatestGuard {
   ask(): Ticket;
   /** Whether an ask is still out */
   readonly busy: boolean;
 }
 
-export function latest(shown: () => string = () => ''): Latest {
+export function latest(shown: () => string = () => ''): LatestGuard {
   let asked = 0;
   let out = 0;
   return {

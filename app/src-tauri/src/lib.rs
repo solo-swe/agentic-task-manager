@@ -21,6 +21,7 @@ use session::{
     pinned_tabs, reload_window, restored_tabs, save_tabs, set_pinned_tabs, subscribe_pinned_tabs,
 };
 
+use commands::workspaces::folder_dialog::choose_folder;
 use commands::{
     AppState, agents_status, claims, connect_agents, document, file, list_projects,
     list_workspaces, logo, project_documents, project_stats, project_tasks, search,
@@ -37,15 +38,19 @@ use commands::{
     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
 };
 use commands::{
-    add_workspace_project, choose_folder, create_workspace, delete_workspace, edit_workspace,
-    prune_workspace, remove_workspace_project, set_up_workspace_project,
+    add_workspace_project, create_workspace, delete_workspace, edit_workspace,
+    move_workspace_project, prune_workspace, remove_workspace_project, set_up_workspace_project,
 };
+use commands::{customization, customize};
 use commands::{project_timeline, timeline};
-use external::open_url;
+use external::opener::open_url;
 use menu::{menu, menu_state, subscribe_menu};
-use updates::{check_update, install_update, restart_app};
+use updates::check::check_update;
+use updates::install::install_update;
+use updates::restart::restart_app;
+use windows::maximize::toggle_maximize;
 use windows::{
-    close_window, minimize, open_window, set_title, shell, start_dragging, toggle_maximize,
+    close_window, minimize, open_window, print_window, set_title, shell, start_dragging,
 };
 
 /// `mutex`, locked: a lock a panicking thread left poisoned is taken as it is, as the app's state is never left half
@@ -56,187 +61,219 @@ pub(crate) fn locked<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// A window's workspace as a page or the app's own file gives it (`menu_state`, a window's tabs): one that can't be a
+/// workspace's ID, or isn't text, reads as none, as a malformed value does.
+pub(crate) fn workspace_or_none<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<atm_common::WorkspaceId>, D::Error> {
+    use serde::Deserialize;
+    let given = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(given
+        .as_ref()
+        .and_then(serde_json::Value::as_str)
+        .and_then(|w| atm_common::WorkspaceId::parse(w).ok()))
+}
+
 // What the app serves on its own `atm:` scheme (`assets`), embedded by build.rs
 include!(concat!(env!("OUT_DIR"), "/atm_assets.rs"));
+
+/// The app's commands, on the runtime `$runtime`: the one list, which [`commands`] gives Tauri and the TypeScript types
+/// (each also in `build.rs`'s manifest and the main window's capability), and the IPC tests the mock runtime. A macro,
+/// as specta's list can't be generic over the runtime.
+macro_rules! app_commands {
+    ($runtime:ty) => {
+        tauri_specta::Builder::<$runtime>::new().commands(tauri_specta::collect_commands![
+            version,
+            list_workspaces,
+            list_projects,
+            workspace_members,
+            search,
+            project_tasks,
+            project_stats,
+            claims,
+            worktrees,
+            document,
+            file,
+            logo,
+            project_reviews,
+            project_review,
+            subscribe_workspace::<$runtime>,
+            subscribe_project::<$runtime>,
+            subscribe_working_copy::<$runtime>,
+            unsubscribe::<$runtime>,
+            agents_status,
+            connect_agents,
+            create_review,
+            close_review,
+            set_review_tasks,
+            submit_review_decision,
+            add_review_comment,
+            update_review_comment,
+            reply_to_review_comment,
+            poke_review,
+            list_review_drafts,
+            add_review_draft,
+            update_review_draft,
+            remove_review_draft,
+            project_inbox,
+            project_documents,
+            add_inbox_item,
+            edit_inbox_item,
+            decide_inbox_item,
+            reply_inbox_item,
+            inbox_asked,
+            project_timeline,
+            timeline,
+            customization,
+            customize,
+            create_workspace::<$runtime>,
+            edit_workspace::<$runtime>,
+            delete_workspace::<$runtime>,
+            add_workspace_project::<$runtime>,
+            set_up_workspace_project::<$runtime>,
+            move_workspace_project::<$runtime>,
+            remove_workspace_project::<$runtime>,
+            prune_workspace::<$runtime>,
+            choose_folder::<$runtime>,
+            subscribe_links::<$runtime>,
+            check_update::<$runtime>,
+            install_update::<$runtime>,
+            restart_app::<$runtime>,
+            shell,
+            set_title::<$runtime>,
+            open_window::<$runtime>,
+            subscribe_menu::<$runtime>,
+            menu::<$runtime>,
+            menu_state::<$runtime>,
+            minimize::<$runtime>,
+            print_window::<$runtime>,
+            toggle_maximize::<$runtime>,
+            close_window::<$runtime>,
+            start_dragging::<$runtime>,
+            save_tabs::<$runtime>,
+            restored_tabs::<$runtime>,
+            pinned_tabs,
+            set_pinned_tabs::<$runtime>,
+            subscribe_pinned_tabs::<$runtime>,
+            reload_window::<$runtime>,
+            needs_you::<$runtime>,
+            open_url::<$runtime>,
+        ])
+    };
+}
 
 /// The app's commands, for Tauri and for the TypeScript types (each also in `build.rs`'s manifest and the main
 /// window's capability).
 #[must_use]
 pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
-    tauri_specta::Builder::<tauri::Wry>::new().commands(tauri_specta::collect_commands![
-        version,
-        list_workspaces,
-        list_projects,
-        workspace_members,
-        search,
-        project_tasks,
-        project_stats,
-        claims,
-        worktrees,
-        document,
-        file,
-        logo,
-        project_reviews,
-        project_review,
-        subscribe_workspace::<tauri::Wry>,
-        subscribe_project::<tauri::Wry>,
-        subscribe_working_copy::<tauri::Wry>,
-        unsubscribe::<tauri::Wry>,
-        agents_status,
-        connect_agents,
-        create_review,
-        close_review,
-        set_review_tasks,
-        submit_review_decision,
-        add_review_comment,
-        update_review_comment,
-        reply_to_review_comment,
-        poke_review,
-        list_review_drafts,
-        add_review_draft,
-        update_review_draft,
-        remove_review_draft,
-        project_inbox,
-        project_documents,
-        add_inbox_item,
-        edit_inbox_item,
-        decide_inbox_item,
-        reply_inbox_item,
-        inbox_asked,
-        project_timeline,
-        timeline,
-        create_workspace::<tauri::Wry>,
-        edit_workspace::<tauri::Wry>,
-        delete_workspace::<tauri::Wry>,
-        add_workspace_project::<tauri::Wry>,
-        set_up_workspace_project::<tauri::Wry>,
-        remove_workspace_project::<tauri::Wry>,
-        prune_workspace::<tauri::Wry>,
-        choose_folder::<tauri::Wry>,
-        subscribe_links::<tauri::Wry>,
-        check_update,
-        install_update,
-        restart_app,
-        shell,
-        set_title::<tauri::Wry>,
-        open_window::<tauri::Wry>,
-        subscribe_menu::<tauri::Wry>,
-        menu::<tauri::Wry>,
-        menu_state::<tauri::Wry>,
-        minimize::<tauri::Wry>,
-        toggle_maximize::<tauri::Wry>,
-        close_window::<tauri::Wry>,
-        start_dragging::<tauri::Wry>,
-        save_tabs::<tauri::Wry>,
-        restored_tabs::<tauri::Wry>,
-        pinned_tabs,
-        set_pinned_tabs::<tauri::Wry>,
-        subscribe_pinned_tabs::<tauri::Wry>,
-        reload_window::<tauri::Wry>,
-        needs_you::<tauri::Wry>,
-        open_url::<tauri::Wry>,
-    ])
+    app_commands!(tauri::Wry)
 }
 
-/// Start the app: one instance (opening it again focuses the window in front), the user's registry in its state, the
-/// `atm://` links it is opened with sent to the page of the window in front (T-459, T-511).
-///
-/// # Panics
-/// When Tauri can't start (no window system, a broken build).
-pub fn run() {
-    let commands = commands();
-    // The single instance first, so a second instance stops before it sets anything up
-    let first =
-        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = windows::front_or_new(app) {
-                windows::focus(&window);
-            }
-        }));
-    let app = with_plugins(first)
-        .manage(AppState::new(atm_lib::Workspaces::open()))
+/// The app's commands on the mock runtime, for the tests that call them as the page does.
+#[cfg(test)]
+pub(crate) fn mock_commands() -> tauri_specta::Builder<tauri::test::MockRuntime> {
+    app_commands!(tauri::test::MockRuntime)
+}
+
+pub use start::run;
+
+/// The app on `base` (the single instance's, in the real app): its plugins and schemes, `workspaces` in its state,
+/// `commands` answered for the app's page only. What the real app's windows and menus tell it is handed to
+/// [`page_started`], [`started`], [`window_focused`] and the others below by its start.
+fn app<R: tauri::Runtime>(
+    base: tauri::Builder<R>,
+    workspaces: atm_lib::Workspaces,
+    commands: &tauri_specta::Builder<R>,
+) -> tauri::Builder<R> {
+    with_plugins(base)
+        .manage(AppState::new(workspaces))
         // Only the app's page calls the commands (ATM-677, audit A6): Tauri counts CompMD's frames as local too
         .invoke_handler(navigation::guarded(commands.invoke_handler()))
-        // A window's page loading again (a reload) ends that page's subscriptions (T-506, T-511): it can't say so
-        // itself; other windows' stay. Its links and menu channels too (ATM-677, audit A8), so a link sent meanwhile
-        // waits for the new page
-        .on_page_load(|webview, payload| {
-            if payload.event() == tauri::webview::PageLoadEvent::Started {
-                let state = webview.state::<AppState>();
-                state.unwatch_window(webview.label());
-                state.links().page_started(webview.label());
-                state.menus().page_started(webview.label());
-            }
-        })
-        .setup(move |app| {
-            commands.mount_events(app);
-            // The menus (T-512): macOS's menu bar; on Windows and Linux hidden, for the page to draw
-            menu::refresh(app.handle());
-            // The main window's frame for the page's title bar (T-513); new windows get theirs as they are made
-            if let Some(window) = app.get_webview_window(windows::MAIN) {
-                windows::dress(&window);
-                app.state::<AppState>().session().opened(window.label());
-            }
-            // The windows as they were when the app last quit, with their tabs (T-518)
-            session::restore(app.handle());
-            Ok(())
-        })
-        .on_menu_event(|app, event| menu::chosen(app, event.id().as_ref()))
-        .build(context())
-        .expect("the atm app");
-    app.run(|app, event| match event {
-        // The window in front is the one links, a second instance and the menu go to; a closed one's subscriptions end
-        tauri::RunEvent::WindowEvent { label, event, .. } => {
-            let state = app.state::<AppState>();
-            match event {
-                tauri::WindowEvent::Focused(true) => {
-                    let changed = state.front().as_deref() != Some(label.as_str());
-                    state.focused(&label);
-                    if changed {
-                        menu::refresh(app);
-                    }
-                }
-                // A window closed by the user (or its page's last tab) is forgotten; one destroyed as the app quits
-                // is kept, to come back (T-518)
-                tauri::WindowEvent::CloseRequested { .. } => state.session().closing(&label),
-                tauri::WindowEvent::Destroyed => {
-                    state.window_closed(&label);
-                    if state.session().destroyed(&label) {
-                        let _ = state.session().write();
-                    }
-                }
-                tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
-                    if let Some(frame) = app
-                        .get_webview_window(&label)
-                        .as_ref()
-                        .and_then(session::frame_of)
-                    {
-                        state.session().framed(&label, frame);
-                    }
-                }
-                _ => {}
-            }
-        }
-        // The windows' last frames, as the app quits
-        tauri::RunEvent::Exit => {
-            let _ = app.state::<AppState>().session().write();
-        }
-        // macOS hands the app the links it is opened with (the scheme is in Info.plist), started by one or running
-        #[cfg(target_os = "macos")]
-        tauri::RunEvent::Opened { urls } => {
-            let Some(window) = windows::front_or_new(app) else {
-                return;
-            };
-            let state = app.state::<AppState>();
-            if urls
-                .iter()
-                .any(|url| state.links().open(window.label(), url.as_str()))
-            {
-                windows::focus(&window);
-            }
-        }
-        _ => {}
-    });
 }
+
+/// A window's page loading again (a reload) ends that page's subscriptions (T-506, T-511): it can't say so itself;
+/// other windows' stay. Its links and menu channels too (ATM-677, audit A8), so a link sent meanwhile waits for the new
+/// page.
+fn page_started<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str) {
+    let state = app.state::<AppState>();
+    state.unwatch_window(window);
+    state.links().page_started(window);
+    state.menus().page_started(window);
+}
+
+/// The app as it starts (its menus, T-512, set by the real app's start, as only it has a menu bar): the main window's
+/// frame for the page's title bar (T-513; new windows get theirs as they are made), and the windows as they were when
+/// the app last quit, with their tabs (T-518), from the app's data folder `data` (none when the system names none), on
+/// the `screens` it has now.
+fn started<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    data: Option<std::path::PathBuf>,
+    screens: &[session::Screen],
+) {
+    if let Some(window) = app.get_webview_window(windows::MAIN) {
+        windows::dress(&window);
+        app.state::<AppState>().session().opened(window.label());
+    }
+    if let Some(folder) = data {
+        session::restore(app, folder.join(session::FILE), screens);
+    }
+}
+
+/// `window` in front: links, a second instance and the menu go to it. Whether it wasn't before, so the menu bar,
+/// the window in front's, changes.
+fn window_focused<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str) -> bool {
+    let state = app.state::<AppState>();
+    let changed = state.front().as_deref() != Some(window);
+    state.focused(window);
+    changed
+}
+
+/// `window` gone: its subscriptions end; the session written when it was the last one's to keep (T-518).
+fn window_destroyed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str) {
+    let state = app.state::<AppState>();
+    state.window_closed(window);
+    if state.session().destroyed(window) {
+        let _ = state.session().write();
+    }
+}
+
+/// `window` moved or resized: its frame kept for the session.
+fn window_framed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str) {
+    if let Some(frame) = app
+        .get_webview_window(window)
+        .as_ref()
+        .and_then(session::frame_of)
+    {
+        app.state::<AppState>().session().framed(window, frame);
+    }
+}
+
+/// The `atm://` links the app is opened with (macOS hands them to it, started by one or running), to the page of
+/// `window`, the one in front. Whether one was a link the app opens, so that the window comes to the front.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn opened_with<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str, links: &[&str]) -> bool {
+    let state = app.state::<AppState>();
+    links.iter().any(|link| state.links().open(window, link))
+}
+
+/// What the app answers on its own `atm:` scheme ([`assets`]), a request it can't answer told on stderr.
+fn served_asset(
+    request: &tauri::http::Request<Vec<u8>>,
+) -> tauri::http::Response<std::borrow::Cow<'static, [u8]>> {
+    let response = assets::respond(ATM_ASSETS, request.method(), request.uri().path());
+    if !response.status().is_success() {
+        eprintln!(
+            "atm-app: {} {} {}",
+            response.status().as_u16(),
+            request.method(),
+            request.uri().path()
+        );
+    }
+    response
+}
+
+mod start;
+mod unreadable;
 
 /// The plugins and schemes the app starts with, after the single instance: the same in the tests, which build the
 /// app's context with them, so a plugin that can't start (its configuration, T-483) fails a test, not the app.
@@ -250,18 +287,7 @@ fn with_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             tauri_plugin_compmd::include_bundle!(),
         ))
         // What atm ships for its page itself (CompMD's processor and its WebAssembly) on `atm:`
-        .register_uri_scheme_protocol(assets::SCHEME, |_context, request| {
-            let response = assets::respond(ATM_ASSETS, request.method(), request.uri().path());
-            if !response.status().is_success() {
-                eprintln!(
-                    "atm-app: {} {} {}",
-                    response.status().as_u16(),
-                    request.method(),
-                    request.uri().path()
-                );
-            }
-            response
-        })
+        .register_uri_scheme_protocol(assets::SCHEME, |_context, request| served_asset(&request))
         // Its own updates (T-483), through the two commands in `updates`: the page has no permission of the plugin's.
         // The plugin reads `plugins.updater` in tauri.conf.json when it starts (the key, as `updates.rs` has it)
         .plugin(tauri_plugin_updater::Builder::new().build())

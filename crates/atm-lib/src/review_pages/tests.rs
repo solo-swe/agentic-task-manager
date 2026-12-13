@@ -1,5 +1,10 @@
+use serde_json::{Value, json};
+
 use super::*;
 use crate::reviews::ReviewId;
+
+mod page;
+mod view;
 
 fn header(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewHeader {
     ReviewHeader {
@@ -11,9 +16,14 @@ fn header(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewHea
         tasks: Vec::new(),
         author: author.map(Actor::from),
         reviewers: reviewers.iter().map(|r| Actor::from(*r)).collect(),
-        created: "2026-11-17T10:00:00Z".into(),
-        updated: "2026-11-17T10:00:00Z".into(),
+        created: at("2026-11-17T10:00:00Z"),
+        updated: at("2026-11-17T10:00:00Z"),
     }
+}
+
+/// A time as the tests write it
+fn at(text: &str) -> atm_common::Instant {
+    atm_common::Instant::parse(text).expect("a time")
 }
 
 /// A review of `header` with one chain: a top-level comment by `top` at minute 0, and replies by `replies` at the
@@ -22,7 +32,7 @@ fn talked(header: ReviewHeader, top: &str, replies: &[&str]) -> Review {
     let comment = |id: usize, by: &str| atm_review::model::Comment {
         id: atm_review::model::CommentId(format!("c{id}")),
         author: Actor::from(by),
-        at: format!("2026-11-18T10:{id:02}:00Z"),
+        at: at(&format!("2026-11-18T10:{id:02}:00Z")),
         body: "x".into(),
         resolved: None,
         poke: false,
@@ -187,7 +197,8 @@ fn a_review_fits_the_author_reviewer_and_branch_asked_for() {
             true,
         ),
     ] {
-        assert_eq!(fits(&h, on, &q), expected, "{q:?} on {on:?}");
+        let branch = on.map(|name| atm_common::BranchName::parse(name).unwrap());
+        assert_eq!(fits(&h, branch.as_ref(), &q), expected, "{q:?} on {on:?}");
     }
     // No author yet: only a query naming none fits
     let unknown = header(Status::Waiting, None, &[]);
@@ -245,9 +256,10 @@ fn a_round_the_review_doesnt_have_is_not_found() {
 
 #[test]
 fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
-    let memory = Project::new(Box::new(
+    let memory = crate::runtime::MemoryRuntime::of(
         atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap(),
-    ));
+    )
+    .open("p1");
     let query = ReviewQuery {
         status: vec!["open".into(), "merged".into()],
         ..ReviewQuery::default()
@@ -256,15 +268,99 @@ fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
         list_reviews(&memory, &query),
         Err(Error::Invalid(_))
     ));
-    // valid statuses, no folder: not found
+    // valid statuses: its review store is read, holding none
     let query = ReviewQuery {
         status: vec!["open".into()],
         ..ReviewQuery::default()
     };
-    assert!(matches!(
-        list_reviews(&memory, &query),
-        Err(Error::NotFound(_))
-    ));
+    assert_eq!(list_reviews(&memory, &query).unwrap().reviews.len(), 0);
+}
+
+/// A project without a folder (one in memory) lists its store's reviews, on no branch, the query's filters applied
+#[test]
+fn a_project_in_memory_lists_its_stores_reviews() {
+    use crate::reviews::test_support::{AGENT, HAKAN, new_review, project, with_status};
+    let project = project(
+        &json!([
+            with_status("T-1", "in_review"),
+            with_status("T-2", "in_review")
+        ]),
+        HAKAN,
+    );
+    let mut store = crate::reviews::store(&project).unwrap();
+    store
+        .create_review(new_review(&["T-1"], Status::Waiting, Some(AGENT)))
+        .unwrap();
+    store
+        .create_review(new_review(&["T-2"], Status::Closed, Some(AGENT)))
+        .unwrap();
+    let listed = |query: ReviewQuery| -> Vec<String> {
+        list_reviews(&project, &query)
+            .unwrap()
+            .reviews
+            .into_iter()
+            .map(|r| {
+                assert_eq!(r.branch, None);
+                r.review.reference.0
+            })
+            .collect()
+    };
+    assert_eq!(listed(ReviewQuery::default()).len(), 2);
+    let open = ReviewQuery {
+        status: vec!["open".into()],
+        ..ReviewQuery::default()
+    };
+    assert_eq!(listed(open), ["CR-1"]);
+    let of_t2 = ReviewQuery {
+        task: Some("T-2".into()),
+        ..ReviewQuery::default()
+    };
+    assert_eq!(listed(of_t2), ["CR-2"]);
+    // Text that can't name a task fits no review, rather than every one (ATM-940)
+    let of_no_task = ReviewQuery {
+        task: Some("two words".into()),
+        ..ReviewQuery::default()
+    };
+    assert_eq!(listed(of_no_task), Vec::<String>::new());
+    let none = ReviewQuery {
+        q: "nothing like it".into(),
+        ..ReviewQuery::default()
+    };
+    assert_eq!(listed(none), Vec::<String>::new());
+}
+
+#[test]
+fn the_reviews_list_is_served_in_its_order() {
+    let list = ReviewList {
+        reviews: vec![ListedReview {
+            review: header(Status::Waiting, Some("Ana"), &[]),
+            branch: None,
+            chains: 2,
+            open: 1,
+            needs_you: true,
+            waiting: Some("review"),
+            waiting_since: None,
+            ended: false,
+        }],
+        unreadable: Vec::new(),
+        you: "Bo".into(),
+    };
+    let served = json!(list);
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&served), ["reviews", "unreadable", "you"]);
+    assert_eq!(
+        keys(&served["reviews"][0]),
+        [
+            "review",
+            "branch",
+            "chains",
+            "open",
+            "needs_you",
+            "waiting",
+            "waiting_since",
+            "ended"
+        ]
+    );
 }
 
 #[test]
@@ -346,6 +442,79 @@ fn a_submodules_move_is_an_entry_with_its_two_commits() {
     );
 }
 
+/// ATM-599: an entry with no lines whose path is a submodule in a side's tree is that submodule, by its commits there;
+/// a file with lines, a side that isn't a full object ID, or a path no tree has as a submodule, isn't looked up
+#[test]
+fn a_submodule_moved_without_lines_is_known_by_its_sides_trees() {
+    use atm_vcs::fake::{FakeRepository, id};
+    let mut repo = FakeRepository::default();
+    repo.submodules.push(("crates/lib".into(), None));
+    let vcs = repo.handle();
+    let renamed = "diff --git a/lib b/crates/lib\nsimilarity index 100%\nrename from lib\nrename to crates/lib\n";
+    let empty = "diff --git a/empty.md b/empty.md\nnew file mode 100644\n";
+    let patches = file_patches(&[renamed, empty, MODIFIED].concat());
+    let (before, after) = (id("before").to_string(), id("after").to_string());
+    let linked = super::patches::with_links(&vcs, patches.clone(), Some(&before), &after);
+    let subs: Vec<Option<(Option<String>, Option<String>)>> =
+        linked.iter().map(|f| f.submodule.clone()).collect();
+    assert_eq!(
+        subs,
+        [Some((None, Some(id("crates/lib").to_string()))), None, None]
+    );
+    // No side before, and an after that isn't an object's ID: nothing to look up
+    let unlinked = super::patches::with_links(&vcs, patches, None, &"HEAD".to_owned());
+    assert!(unlinked.iter().all(|f| f.submodule.is_none()));
+}
+
+/// ATM-775: a review found in a working copy is read whole from that copy's folder (once a copy); one the folder
+/// hasn't is the project's store's, and one neither has is its error
+#[test]
+fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
+    use crate::reviews::test_support::new_review;
+    use crate::reviews::{FileStore, ReviewLocation, Reviews};
+    let (copy, elsewhere) = (
+        atm_common::test_dir::TestDir::new(),
+        atm_common::test_dir::TestDir::new(),
+    );
+    let runtime = crate::runtime::MemoryRuntime::default().runtime();
+    let mut files = FileStore::open(&copy.path().join(atm_common::TASK_DIR))
+        .unwrap()
+        .with_clock(std::sync::Arc::clone(runtime.clock()))
+        .with_git(crate::project::ProjectRuntime::git(&runtime).clone());
+    let header = Reviews::new(&mut files)
+        .create(new_review(&["T-1"], Status::Waiting, None))
+        .unwrap();
+    let at = |folder: &std::path::Path, header: &ReviewHeader| ReviewLocation {
+        header: header.clone(),
+        branch: None,
+        working_copy: Some(folder.to_path_buf()),
+    };
+    let mut wholes = super::list::Wholes::default();
+    let empty = FileStore::open(&elsewhere.path().join("none")).unwrap();
+    assert_eq!(
+        wholes.of(&at(copy.path(), &header), &empty).unwrap().header,
+        header
+    );
+    // The project's own store's (a project with no folder)
+    let own = ReviewLocation {
+        working_copy: None,
+        ..at(copy.path(), &header)
+    };
+    assert_eq!(wholes.of(&own, &files).unwrap().header, header);
+    // Not in its copy's folder: the store's
+    assert_eq!(
+        wholes
+            .of(&at(elsewhere.path(), &header), &files)
+            .unwrap()
+            .header,
+        header
+    );
+    let mut other = header.clone();
+    other.id = ReviewId("other".into());
+    other.reference = crate::reviews::ReviewRef::numbered(9);
+    assert!(wholes.of(&at(elsewhere.path(), &other), &files).is_err());
+}
+
 #[test]
 fn an_empty_or_headless_patch_has_no_files() {
     assert_eq!(file_patches(""), []);
@@ -362,6 +531,11 @@ fn a_header_names_one_path_twice_or_none() {
     assert_eq!(paths_of_header("a/x b/x").as_deref(), Some("x"));
     assert_eq!(paths_of_header("a/a b b/a b").as_deref(), Some("a b"));
     assert_eq!(paths_of_header("a/x b/y"), None);
+    assert_eq!(
+        paths_of_header("a/xy b/x"),
+        None,
+        "two paths of different lengths"
+    );
     assert_eq!(paths_of_header("a/"), None);
     assert_eq!(paths_of_header(""), None);
 }

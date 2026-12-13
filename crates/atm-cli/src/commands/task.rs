@@ -1,21 +1,19 @@
-//! `atm task`: a task's lifecycle. The Rust atm has `task list`, `details`, `deps`, `add`, `note` and `state` so far;
-//! the Python atm's `cli/commands/task.py` has the rest.
+//! `atm task`: a task's lifecycle (list, details, deps, add, edit, note, state, delete and the rest of its commands).
 
-use std::path::Path;
-
-use atm_common::py::{py_str, py_str_opt, splitlines, strip, truthy};
-use atm_common::{Result, TaskId};
-use atm_lib::Project;
+use atm_common::task::NoteKind;
+use atm_common::{
+    Instant, Kind, Label, PriorityId, PullRequestRef, Result, SprintId, StatusId, Task, TaskId,
+    TaskKey, TypeId,
+};
 use atm_lib::query::{Filters, task_dependencies, task_views};
-use atm_lib::tasks::{TaskView, show_tasks};
+use atm_lib::tasks::{TaskDetails, show_tasks};
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// `atm task list`'s options.
 #[derive(Debug, Args)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags, as the Python atm has them
+#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
 pub struct ListArgs {
     /// Only these statuses (repeatable)
     #[arg(long)]
@@ -131,25 +129,31 @@ pub enum TaskCommand {
     },
 }
 
-/// Run a task command in `cwd`.
+/// Run a task command in `folder`.
 ///
 /// # Errors
 /// What atm-lib refuses (an unknown task), or a task file that can't be read.
-pub fn run(command: TaskCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: TaskCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
-        TaskCommand::List(args) => list(args, ctx, cwd),
-        TaskCommand::Details { task_ids } => details(&super::resolved(cwd, &task_ids)?, ctx, cwd),
-        TaskCommand::Deps { task_id } => deps(&super::resolved_one(cwd, &task_id)?, ctx, cwd),
-        TaskCommand::Add(args) => add::add(args, ctx, cwd),
-        TaskCommand::Note(args) => add::note(&args, ctx, cwd),
-        TaskCommand::Edit(args) => edit::edit(args, ctx, cwd),
-        TaskCommand::State(args) => state::run(&args, ctx, cwd),
+        TaskCommand::List(args) => list(args, ctx, folder),
+        TaskCommand::Details { task_ids } => {
+            let ids = folder.resolved(&task_ids)?;
+            details(&ids, ctx, folder)
+        }
+        TaskCommand::Deps { task_id } => {
+            let id = folder.resolved_one(&task_id)?;
+            deps(&id, ctx, folder)
+        }
+        TaskCommand::Add(args) => add::add(args, ctx, folder),
+        TaskCommand::Note(args) => add::note(&args, ctx, folder),
+        TaskCommand::Edit(args) => edit::edit(args, ctx, folder),
+        TaskCommand::State(args) => state::run(&args, ctx, folder),
         TaskCommand::Delete {
             task_ids,
             force,
             agent,
-        } => delete(&task_ids, force, agent.as_deref(), ctx, cwd),
-        TaskCommand::Review(command) => review::run(command, ctx, cwd),
+        } => delete(&task_ids, force, agent.as_deref(), ctx, folder),
+        TaskCommand::Review(command) => review::run(command, ctx, folder),
     }
 }
 
@@ -159,49 +163,41 @@ fn delete(
     force: bool,
     agent: Option<&str>,
     ctx: Context,
-    cwd: &Path,
+    folder: &mut WorkingFolder,
 ) -> Result<()> {
-    let ids = super::resolved(cwd, task_ids)?;
+    let ids = folder.resolved(task_ids)?;
     if ctx.dry(&format!("delete {}", task_ids.join(", "))) {
         return Ok(());
     }
-    let mut project =
-        atm_lib::Project::open(cwd)?.with_actor(Some(atm_lib::actor::agent_identity(agent, cwd)));
-    let answer = atm_lib::delete::delete_tasks(&mut project, &ids, force)?;
+    let answer = atm_lib::delete::delete_tasks(folder.project_as(agent)?, &ids, force)?;
     if ctx.json {
         print_json(&answer);
         return Ok(());
     }
-    for task in answer["deleted"].as_array().into_iter().flatten() {
-        let from = if task["archived"] == true {
+    for task in &answer.deleted {
+        let from = if task.archived {
             " (from the archive)"
         } else {
             ""
         };
-        super::say(
-            cwd,
-            &format!(
-                "Deleted {} {}{from}",
-                py_str(&task["key"]),
-                py_str(&task["name"])
-            ),
-        );
+        folder.say(&format!("Deleted {} {}{from}", task.key, task.name));
     }
     Ok(())
 }
 
-fn deps(task_id: &str, ctx: Context, cwd: &Path) -> Result<()> {
-    let deps = task_dependencies(&Project::open(cwd)?, task_id)?;
+fn deps(task_id: &atm_common::TaskId, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let deps = task_dependencies(folder.project()?, task_id)?;
     if ctx.json {
         print_json(&deps);
         return Ok(());
     }
-    let line = |key: &str| {
-        let items: Vec<String> = deps[key]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|i| format!("{} ({})", py_str(&i["id"]), py_str(&i["status"])))
+    let line = |tasks: &[atm_lib::query::LinkedTask]| {
+        let items: Vec<String> = tasks
+            .iter()
+            .map(|t| {
+                let text = |s: &Option<String>| s.clone().unwrap_or_else(|| "None".into());
+                format!("{} ({})", text(&t.id), text(&t.status))
+            })
             .collect();
         if items.is_empty() {
             "nothing".to_string()
@@ -209,57 +205,63 @@ fn deps(task_id: &str, ctx: Context, cwd: &Path) -> Result<()> {
             items.join(", ")
         }
     };
-    super::say(cwd, &format!("{task_id} waits for: {}", line("waits_for")));
-    super::say(
-        cwd,
-        &format!("{task_id} is waited on by: {}", line("waited_on_by")),
+    say!(folder, "{task_id} waits for: {}", line(&deps.waits_for));
+    say!(
+        folder,
+        "{task_id} is waited on by: {}",
+        line(&deps.waited_on_by)
     );
     Ok(())
 }
 
-fn list(args: ListArgs, ctx: Context, cwd: &Path) -> Result<()> {
+fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let (derived, tolerant) = (args.derived, args.tolerant);
     let filters = args.filters();
     if derived && tolerant {
         // The REST API's snapshot, as the dashboard reads a malformed task file (T-377), without its size
-        let mut snapshot =
-            atm_lib::archive::task_snapshot(&Project::open_tolerant(cwd)?, &filters)?;
-        if let Some(snapshot) = snapshot.as_object_mut() {
-            snapshot.shift_remove("bytes");
-        }
-        print_json(&snapshot);
+        let snapshot = atm_lib::snapshot::task_snapshot(folder.tolerant_project()?, &filters)?;
+        print_json(&snapshot.listed());
         return Ok(());
     }
-    let project = Project::open(cwd)?;
-    let views = task_views(&project, &filters)?;
+    let project = folder.project()?;
+    let views = task_views(project, &filters)?;
     if derived {
         // JSON either way: it is for tools (the dashboard's tests take atm's own values from it)
-        print_json(&Value::Array(views));
+        print_json(&views);
         return Ok(());
     }
-    let rows: Vec<Value> = views.iter().map(view_row).collect();
+    let rows: Vec<TaskRow> = views
+        .iter()
+        .map(|v| TaskRow::of(&v.task, v.derived.kind, &v.derived.priority))
+        .collect();
     if ctx.json {
-        print_json(&Value::Array(rows));
+        print_json(&rows);
     } else if rows.is_empty() {
-        println!("No tasks match.");
+        say!(project, "No tasks match.");
     } else {
-        let palette = crate::output::Palette::of_document(project.store().document()?);
+        let palette = crate::output::Palette::of_record(project.store().record()?);
         for line in list_lines(&rows, &palette) {
-            crate::output::emit(&line);
+            say!(project, "{line}");
         }
-        crate::output::emit(&crate::output::paint(
-            crate::output::DIM,
-            &count_line(&rows),
-        ));
+        say!(
+            project,
+            "{}",
+            crate::output::paint(crate::output::DIM, &count_line(&rows))
+        );
     }
     Ok(())
 }
 
+/// A task's status as the list shows it: `None` for a task without one.
+fn status_text<'a>(row: &TaskRow<'a>) -> &'a str {
+    row.status.map_or("None", StatusId::as_str)
+}
+
 /// `4 tasks: 1 in progress, 2 blocked, 1 done`: the list's size by status, in the order they first come.
 #[must_use]
-pub fn count_line(rows: &[Value]) -> String {
-    let mut counts: Vec<(String, usize)> = Vec::new();
-    for status in rows.iter().map(|r| py_str(&r["status"])) {
+pub fn count_line(rows: &[TaskRow]) -> String {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for status in rows.iter().map(status_text) {
         match counts.iter_mut().find(|(s, _)| *s == status) {
             Some((_, n)) => *n += 1,
             None => counts.push((status, 1)),
@@ -277,133 +279,134 @@ pub fn count_line(rows: &[Value]) -> String {
     )
 }
 
-/// The fields `atm task list` shows of a task, from its view (`{task, derived}`), as `--json` prints them.
-#[must_use]
-pub fn view_row(view: &Value) -> Value {
-    let task = &view["task"];
-    let derived = &view["derived"];
-    let mut row = json!({
-        "id": task.get("id").cloned().unwrap_or(Value::Null),
-        "label": atm_common::keys::label_of(task),
-        "status": task.get("status").cloned().unwrap_or(Value::Null),
-        "kind": derived.get("kind").cloned().unwrap_or(Value::Null),
-        "sprint": task.get("sprint").cloned().unwrap_or(Value::Null),
-        "priority": derived.get("priority").cloned().unwrap_or(Value::Null),
-        "labels": task.get("labels").cloned().unwrap_or_else(|| json!([])),
-        "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
-    });
-    if let Some(pr) = task.get("pr").filter(|p| p.is_object()) {
-        row["pr"] = pr.clone();
-        row["merged_at"] = task.get("merged_at").cloned().unwrap_or(Value::Null);
+/// The fields `atm task list` shows of a task (with its key, as [`atm_common::keys::with_key`] gives it), its kind and
+/// its effective priority, in the order `--json` prints them. With task keys (ADR-007 §1) its label and key are its
+/// key, plain (ADR-009); before them, the ID is all there is.
+#[derive(Debug, serde::Serialize)]
+pub struct TaskRow<'a> {
+    id: Option<&'a TaskId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<&'a TaskKey>,
+    status: Option<&'a StatusId>,
+    kind: Option<Kind>,
+    sprint: Option<&'a SprintId>,
+    priority: &'a PriorityId,
+    labels: Vec<&'a Label>,
+    name: &'a str,
+    #[serde(flatten)]
+    pull_request: Option<PullRequestColumns<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key: Option<&'a TaskKey>,
+}
+
+/// A listed task's pull request and when it was merged (`null` while it isn't): both or neither.
+#[derive(Debug, serde::Serialize)]
+struct PullRequestColumns<'a> {
+    pr: &'a PullRequestRef,
+    merged_at: Option<Instant>,
+}
+
+impl<'a> TaskRow<'a> {
+    /// `task`'s row, with its kind and its effective priority.
+    #[must_use]
+    pub fn of(task: &'a Task, kind: Option<Kind>, priority: &'a PriorityId) -> Self {
+        Self {
+            id: task.id(),
+            label: task.key(),
+            status: task.status(),
+            kind,
+            sprint: task.sprint(),
+            priority,
+            labels: task.labels().collect(),
+            name: task.name().unwrap_or_default(),
+            pull_request: task.pull_request().map(|pr| PullRequestColumns {
+                pr,
+                merged_at: task.merged_at(),
+            }),
+            key: task.key(),
+        }
     }
-    // With task keys (ADR-007 §1): the key, plain (ADR-009); before them, the ID is all there is
-    if let (Some(key), Some(map)) = (task.get("key"), row.as_object_mut()) {
-        map.insert("key".into(), key.clone());
-    }
-    if let Some(map) = row.as_object_mut()
-        && !map.contains_key("key")
-    {
-        map.shift_remove("label");
-    }
-    row
 }
 
 /// One line per task, as `atm task list` prints them (docs/cli-output-design.md §4): ID, status, priority, name,
 /// labels, each column padded to its widest; on a terminal the name is cut so the labels fit.
 #[must_use]
-pub fn list_lines(rows: &[Value], palette: &crate::output::Palette) -> Vec<String> {
+pub fn list_lines(rows: &[TaskRow], palette: &crate::output::Palette) -> Vec<String> {
     use crate::output::{Cell, DIM, Table};
     let mut table = Table::new().cut(3);
-    for t in rows {
-        let status = py_str(&t["status"]);
-        let priority = py_str(&t["priority"]);
+    for row in rows {
+        let status = status_text(row);
+        let priority = row.priority.as_str();
         table.row(vec![
-            task_label_cell(t),
-            Cell::styled(&status, palette.status(&status)),
-            Cell::styled(&priority, palette.priority(&priority)),
-            Cell::new(py_str(&t["name"])),
-            Cell::styled(
-                t.get("labels")
-                    .filter(|l| truthy(l))
-                    .map_or_else(String::new, join),
-                DIM,
-            ),
+            Cell::new(label_text(row)),
+            Cell::styled(status, palette.status(status)),
+            Cell::styled(priority, palette.priority(priority)),
+            Cell::new(row.name),
+            Cell::styled(super::joined(&row.labels, ", "), DIM),
         ]);
     }
     table.lines()
 }
 
-/// A task's label (its key, `~` while provisional) where it has one, else its ID.
-fn task_label_cell(row: &Value) -> crate::output::Cell {
-    crate::output::Cell::new(row.get("label").map_or_else(|| py_str(&row["id"]), py_str))
+/// A task's label (its key, `~` while provisional) where it has one, else its ID (`None` without one).
+fn label_text(row: &TaskRow) -> String {
+    let label = row.label.map(ToString::to_string);
+    label
+        .or_else(|| row.id.map(ToString::to_string))
+        .unwrap_or_else(|| "None".into())
 }
 
-fn details(task_ids: &[String], ctx: Context, cwd: &Path) -> Result<()> {
-    let ids: Vec<TaskId> = task_ids.iter().map(TaskId::new).collect();
-    let project = Project::open(cwd)?;
-    let views = show_tasks(&project, &ids)?;
+/// A task as `atm task show --json` prints it: an archived one says so (T-353).
+#[derive(serde::Serialize)]
+struct ShownTask<'a> {
+    #[serde(flatten)]
+    task: &'a atm_common::Task,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    archived: bool,
+}
+
+fn details(ids: &[TaskId], ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let project = folder.project()?;
+    let views = show_tasks(project, ids)?;
     if ctx.json {
-        // An archived task says so (T-353)
-        let tasks = views
-            .into_iter()
-            .map(|v| {
-                let mut task = v.task;
-                if v.archived {
-                    task.insert("archived".into(), Value::Bool(true));
-                }
-                Value::Object(task)
+        let tasks: Vec<ShownTask> = views
+            .iter()
+            .map(|v| ShownTask {
+                task: &v.task,
+                archived: v.archived,
             })
             .collect();
-        print_json(&Value::Array(tasks));
+        print_json(&tasks);
     } else {
-        let palette = crate::output::Palette::of_document(project.store().document()?);
-        crate::output::emit(
-            &views
-                .iter()
-                .map(|v| render_task(v, &palette))
-                .collect::<Vec<_>>()
-                .join("\n\n"),
-        );
+        let palette = crate::output::Palette::of_record(project.store().record()?);
+        let rendered: Vec<String> = views.iter().map(|v| render_task(v, &palette)).collect();
+        say!(project, "{}", rendered.join("\n\n"));
     }
     Ok(())
-}
-
-/// `", ".join(value)`, as Python joins a list (or the characters of a text).
-fn join(value: &Value) -> String {
-    match value {
-        Value::Array(items) => items.iter().map(py_str).collect::<Vec<_>>().join(", "),
-        Value::String(text) => text
-            .chars()
-            .map(String::from)
-            .collect::<Vec<_>>()
-            .join(", "),
-        other => py_str(other),
-    }
 }
 
 /// A task in full, as text (docs/cli-output-design.md §4): what an agent needs to work on it (`atm task state …
 /// in_progress` prints the same). Its heading, its facts in a labeled column (lists one item per line), then its
 /// description and notes as sections.
 #[must_use]
-pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String {
+pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> String {
     use crate::output::{Cell, DIM, Table};
     let task = &view.task;
-    let get = |key: &str| task.get(key).filter(|v| truthy(v));
     let mut lines = heading(view, palette);
     let mut fields: Vec<(&str, Vec<String>)> = Vec::new();
-    if let Some(labels) = get("labels") {
-        fields.push(("labels", vec![join(labels)]));
+    let labels: Vec<&atm_common::Label> = task.labels().collect();
+    if !labels.is_empty() {
+        fields.push(("labels", vec![super::joined(&labels, ", ")]));
     }
     if !view.dependencies.is_empty() {
         let deps: Vec<String> = view
             .dependencies
             .iter()
-            .map(|d| match d.status.as_ref().filter(|s| !s.is_null()) {
+            .map(|d| match &d.status {
                 None => format!("{} (missing)", d.id),
                 Some(status) => format!(
-                    "{} ({}{})",
+                    "{} ({status}{})",
                     d.id,
-                    py_str(status),
                     if d.archived { ", archived" } else { "" }
                 ),
             })
@@ -411,9 +414,11 @@ pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String 
         fields.push(("depends on", deps));
     }
     // How it ended, when it isn't the default, and its relations (SR-2.8)
-    if let Some(resolution) = get("resolution") {
-        let of = get("duplicate_of").map_or_else(String::new, |d| format!(" (of {})", py_str(d)));
-        fields.push(("resolution", vec![format!("{}{of}", py_str(resolution))]));
+    if let Some(resolution) = task.resolution() {
+        let of = task
+            .duplicate_of()
+            .map_or_else(String::new, |d| format!(" (of {d})"));
+        fields.push(("resolution", vec![format!("{resolution}{of}")]));
     }
     if !view.related.is_empty() {
         fields.push(("related", view.related.clone()));
@@ -421,18 +426,22 @@ pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String 
     if !view.duplicated_by.is_empty() {
         fields.push(("duplicated by", view.duplicated_by.clone()));
     }
-    for (key, title) in [
-        ("requirements", "requirements"),
-        ("use_cases", "use cases"),
-        ("files", "files"),
+    let listed = |items: Vec<&str>| items.into_iter().map(String::from).collect::<Vec<_>>();
+    for (title, items) in [
+        ("requirements", listed(task.requirements().collect())),
+        ("use cases", listed(task.use_cases().collect())),
+        (
+            "files",
+            task.files().iter().map(ToString::to_string).collect(),
+        ),
     ] {
-        if let Some(items) = get(key) {
-            fields.push((title, entries(items)));
+        if !items.is_empty() {
+            fields.push((title, items));
         }
     }
     fields.extend(who(view));
-    if let Some(commit) = get("commit") {
-        fields.push(("commit", vec![py_str(commit)]));
+    if let Some(commit) = task.commit() {
+        fields.push(("commit", vec![commit.to_string()]));
     }
     if !fields.is_empty() {
         let mut table = Table::new().indent(2);
@@ -449,63 +458,74 @@ pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String 
     lines.join("\n")
 }
 
-/// A list's entries as text, one each (a text: itself).
-fn entries(value: &Value) -> Vec<String> {
-    match value {
-        Value::Array(items) => items.iter().map(py_str).collect(),
-        other => vec![py_str(other)],
-    }
-}
-
 /// The task's first two lines: its ID and name, bold, then its status, sprint, type and priority.
-fn heading(view: &TaskView, palette: &crate::output::Palette) -> Vec<String> {
+fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> {
     use crate::output::{HEADING, paint};
     let task = &view.task;
-    let get = |key: &str| task.get(key).filter(|v| truthy(v));
-    let status = py_str_opt(task.get("status"));
+    // A field the task doesn't have reads `None`
+    let status = task.status().map_or("None", StatusId::as_str).to_string();
     let mut header = vec![
         paint(palette.status(&status), &status),
-        get("sprint").map_or_else(|| "backlog".to_string(), py_str),
+        task.sprint()
+            .map_or("backlog", SprintId::as_str)
+            .to_string(),
     ];
     // A task from the archive says so (found in T-277, T-353)
     if view.archived {
         header.push("archived".into());
     }
-    header.push(py_str_opt(task.get("type")));
-    header.push(paint(palette.priority(&view.priority), &view.priority));
+    header.push(task.task_type().map_or("None", TypeId::as_str).to_string());
+    let priority = view.priority.as_str();
+    header.push(paint(palette.priority(priority), priority));
     vec![
         paint(
             HEADING,
             &format!(
                 "{}  {}",
                 // Its key (`~` while provisional) with task keys, else its ID (ADR-007 §1)
-                atm_common::keys::label_of(&Value::Object(task.clone())),
-                task.get("name").map_or_else(String::new, py_str)
+                atm_common::keys::label_of(task),
+                task.name().unwrap_or_default()
             ),
         ),
         format!("  {}", header.join(" · ")),
     ]
 }
 
-/// When it was created, started, sent for review and completed, and by whom: a field each.
-fn who(view: &TaskView) -> Vec<(&'static str, Vec<String>)> {
+/// When it was created, started, sent for review and completed, and by whom: a field each. A start and a done name
+/// the person too (ATM-900), by name, when it isn't who ran it.
+fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
     let task = &view.task;
-    let get = |key: &str| task.get(key).filter(|v| truthy(v));
-    let started_by = view.started_by.as_ref().filter(|v| truthy(v));
+    let started_by = view.started_by.as_ref();
     [
-        ("created", "created_at", get("created_by")),
-        ("started", "started_at", started_by),
-        ("review requested", "review_requested_at", None),
-        ("completed", "completed_at", get("completed_by")),
+        ("created", task.created_at(), task.created_by(), None),
+        (
+            "started",
+            task.started_at(),
+            started_by,
+            task.started_by_person(),
+        ),
+        ("review requested", task.review_requested_at(), None, None),
+        (
+            "completed",
+            task.completed_at(),
+            task.completed_by(),
+            task.completed_by_person(),
+        ),
     ]
     .into_iter()
-    .filter_map(|(what, at, by)| {
-        get(at).map(|at| {
-            (
-                what,
-                vec![py_str(at) + &by.map_or_else(String::new, |b| format!(" by {}", py_str(b)))],
-            )
-        })
+    .filter_map(|(what, at, by, person)| {
+        let at = at?;
+        let by = by.map(ToString::to_string).filter(|by| !by.is_empty());
+        let person = person
+            .map(atm_common::Person::name)
+            .filter(|name| by.as_deref() != Some(*name));
+        let by = match (by, person) {
+            (Some(by), Some(person)) => format!(" by {by} ({person})"),
+            (Some(by), None) => format!(" by {by}"),
+            (None, Some(person)) => format!(" by {person}"),
+            (None, None) => String::new(),
+        };
+        Some((what, vec![format!("{at}{by}")]))
     })
     .collect()
 }
@@ -514,40 +534,41 @@ fn who(view: &TaskView) -> Vec<(&'static str, Vec<String>)> {
 /// failure).
 fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
     use crate::output::{DIM, HEADING, paint, width, wrap};
-    let get = |key: &str| task.get(key).filter(|v| truthy(v));
     let mut lines = Vec::new();
-    let description = get("description").map_or_else(String::new, py_str);
-    let description = strip(&description);
+    let description = task.description().unwrap_or_default().trim();
     if !description.is_empty() {
         lines.extend([String::new(), paint(HEADING, "  description")]);
-        for line in splitlines(description) {
+        for line in description.lines() {
             lines.extend(wrap(&format!("    {line}"), width()));
         }
     }
-    if let Some(notes) = get("notes") {
+    if task.notes().next().is_some() {
         lines.extend([String::new(), paint(HEADING, "  notes")]);
-        for note in notes.as_array().into_iter().flatten() {
-            let field = |key: &str| py_str_opt(note.get(key));
+        for note in task.notes() {
+            // A field the note doesn't have reads `None`
+            let at = note.at().map_or_else(|| "None".into(), |at| at.to_string());
+            let kind = note.kind().map_or("None", NoteKind::as_str);
             let by = note
-                .get("by")
-                .filter(|b| truthy(b))
-                .map_or_else(String::new, |b| format!("  {}", py_str(b)));
+                .by()
+                .filter(|b| !b.is_empty())
+                .map_or_else(String::new, |b| format!("  {b}"));
             lines.push(format!(
-                "    {}  {}{}",
-                paint(DIM, &field("at")),
-                field("kind"),
+                "    {}  {kind}{}",
+                paint(DIM, &at),
                 paint(DIM, &by)
             ));
-            for line in splitlines(&field("text")) {
+            for line in note.text().unwrap_or("None").lines() {
                 lines.extend(wrap(&format!("      {line}"), width()));
             }
         }
-    } else if let Some(failure) = get("last_failure") {
+    } else if let Some(failure) = task.last_failure() {
         lines.push(String::new());
         lines.push(format!(
             "  last failure: {}: {}",
-            py_str_opt(failure.get("at")),
-            py_str_opt(failure.get("reason"))
+            failure
+                .at()
+                .map_or_else(|| "None".to_owned(), |at| at.to_string()),
+            failure.reason().unwrap_or("None")
         ));
     }
     lines
@@ -556,7 +577,7 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
 mod add;
 mod edit;
 mod review;
-mod state;
+pub(crate) mod state;
 
 #[cfg(test)]
 mod tests;

@@ -1,4 +1,4 @@
-//! The dashboard server (the REST API; the Python atm's `api/server.py`): one per user, a detached process serving
+//! The dashboard server (the REST API): one per user, a detached process serving
 //! every registered project, on axum. It holds the dashboard page and its assets in memory (embedded in the binary)
 //! and answers GET and HEAD (and POST, PATCH and PUT on a project's reviews, from its own page only: ATM-572), only for the Host `localhost:<port>` or `127.0.0.1:<port>` (DNS rebinding), with
 //! the security headers and the page's Content-Security-Policy of docs/security-architecture.md I12–I13. Its routes
@@ -12,23 +12,18 @@ const APP_VERSION: &str = "/_app/version.json";
 
 mod assets;
 mod pages;
+mod ports;
 /// The read API's routes: public so the app's tests can check its commands answer the same (ADR-003 §5).
 pub mod routes;
+mod server;
+mod stop_signal;
 
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
-
-use atm_common::Shown;
-use std::path::{Path, PathBuf};
+use atm_common::PathText;
 use std::sync::Arc;
-use std::time::Duration;
 
-use atm_common::dashboard::{
-    PAGE, SERVER_RECORD, WHOAMI, home_id, page_csp, page_tags, script_hashes,
-};
-use atm_common::home::write_private_atomic;
-use atm_common::py::to_json;
-use atm_common::time::now_iso;
-use axum::Router;
+use atm_common::dashboard::{PAGE, WHOAMI, home_id, page_csp, page_tags, script_hashes};
+use atm_common::json_text::to_json;
+use atm_common::{Instant, ServerIdentity, ServerRecord};
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
@@ -39,11 +34,9 @@ use serde_json::json;
 const PORT_TRIES: u16 = 100;
 
 /// What every request can see: the server's own facts, worked out once.
-struct Served {
-    port: u16,
-    version: String,
-    build: String,
-    home: String,
+struct ServerFacts {
+    /// Who it is: this process, its port, the page's version and build, the state folder's ID
+    identity: ServerIdentity,
     hashes: Vec<String>,
     projects: routes::Projects,
     /// This start's session token (ATM-572): in the page it serves, asked of every write
@@ -52,11 +45,47 @@ struct Served {
     page: Vec<u8>,
 }
 
-impl Served {
+impl ServerFacts {
+    /// The facts of a server on `port` serving `runtime`'s workspaces: the embedded page's tags and script hashes, the
+    /// state folder it is recorded in, and a new session token, put in the page.
+    fn of(runtime: &atm_lib::AtmRuntime, port: u16) -> Self {
+        let (version, build) = page_tags(PAGE);
+        let session = session_token();
+        Self {
+            identity: ServerIdentity {
+                pid: std::process::id(),
+                port,
+                version: Some(version),
+                build: Some(build),
+                home: Some(home_id(runtime.config().state_dir())),
+                folder: None,
+            },
+            hashes: script_hashes(PAGE),
+            projects: routes::Projects::of(runtime.workspaces()),
+            page: with_session(PAGE, &session),
+            session,
+        }
+    }
+
+    /// The server's record (docs/multi-project-api.md: `atm service` finds the server by it): who it is, the program
+    /// serving (`plugin_root`) and when it started.
+    fn record(&self, plugin_root: &str, started_at: Instant) -> ServerRecord {
+        ServerRecord {
+            server: self.identity.clone(),
+            plugin_root: Some(plugin_root.to_string()),
+            started_at: Some(started_at),
+        }
+    }
+
+    /// The version of the dashboard it serves.
+    fn version(&self) -> &str {
+        self.identity.version.as_deref().unwrap_or_default()
+    }
+
     /// Whether `host` (a Host header, or an Origin without its scheme) is this server's own: `localhost:<port>` or
     /// `127.0.0.1:<port>`, never another name pointed at it (DNS rebinding). ATM-682: the one check, for both.
     fn is_own_host(&self, host: &str) -> bool {
-        let port = self.port;
+        let port = self.identity.port;
         host == format!("localhost:{port}") || host == format!("127.0.0.1:{port}")
     }
 }
@@ -126,7 +155,11 @@ fn from_another_site(headers: &HeaderMap) -> bool {
 
 /// Why a review change is refused before anything is read (docs/code-review-design.md §3.12): it must come from the
 /// page this server served, with its token, as JSON. None when it may go on.
-fn review_change_refused(served: &Served, host: &str, headers: &HeaderMap) -> Option<Response> {
+fn review_change_refused(
+    served: &ServerFacts,
+    host: &str,
+    headers: &HeaderMap,
+) -> Option<Response> {
     let value = |name: header::HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
     // The request's Origin is this server's own (the page atm serves; never another site, never none)
     let origin_ok = value(header::ORIGIN).is_some_and(|o| {
@@ -164,7 +197,7 @@ fn review_change_refused(served: &Served, host: &str, headers: &HeaderMap) -> Op
 /// A review change (ATM-572): checked, its body read (at most [`MAX_CHANGE_BYTES`]), then its route's atm-lib call
 /// off the async workers.
 async fn serve_checked_review_change(
-    served: Arc<Served>,
+    served: Arc<ServerFacts>,
     host: String,
     request: Request,
 ) -> Response {
@@ -173,21 +206,34 @@ async fn serve_checked_review_change(
     }
     let method = request.method().clone();
     let path = request.uri().path().to_string();
+    // The revision a customization's change was made from (ATM-903)
+    let if_match = request
+        .headers()
+        .get(header::IF_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let Ok(bytes) = axum::body::to_bytes(request.into_body(), MAX_CHANGE_BYTES).await else {
         return send_error(StatusCode::PAYLOAD_TOO_LARGE, "the body is too large");
     };
-    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+    let Some(body) = routes::RequestBody::parse(bytes.to_vec()) else {
         return send_error(StatusCode::BAD_REQUEST, "the body isn't JSON");
     };
     tokio::task::spawn_blocking(move || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // An inbox change (ATM-761), or a workspaces' change (ATM-841), behind the same checks, to its own routes
-            if routes::is_inbox_path(&path) {
-                routes::serve_inbox_change(&served.projects, &method, &path, body)
+            if path == routes::CUSTOMIZATION_PATH {
+                routes::serve_customization_change(
+                    &served.projects,
+                    &method,
+                    &body,
+                    if_match.as_deref(),
+                )
+            } else if routes::is_inbox_path(&path) {
+                routes::serve_inbox_change(&served.projects, &method, &path, &body)
             } else if routes::is_workspaces_path(&path) {
-                routes::serve_workspace_change(&served.projects, &method, &path, body)
+                routes::serve_workspace_change(&served.projects, &method, &path, &body)
             } else {
-                routes::serve_review_change(&served.projects, &method, &path, body)
+                routes::serve_review_change(&served.projects, &method, &path, &body)
             }
         }))
         .unwrap_or_else(|_| send_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))
@@ -280,20 +326,28 @@ fn send_conditional(
     send(StatusCode::OK, body(), content_type, Some(etag), headers)
 }
 
+/// Whether `path` takes changes: a project's reviews, its inbox (ATM-761), the workspaces (ATM-841) and the
+/// customization (ATM-903). Every other path is read-only.
+fn takes_changes(path: &str) -> bool {
+    routes::is_reviews_path(path)
+        || routes::is_inbox_path(path)
+        || routes::is_workspaces_path(path)
+        || path == routes::CUSTOMIZATION_PATH
+}
+
 /// Every request the server takes: the Host checked, then the page, its assets, whoami, the read API, or a review
 /// change.
-async fn serve_request(State(served): State<Arc<Served>>, request: Request) -> Response {
+async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request) -> Response {
     let method = request.method().clone();
-    let changes_reviews = changes_something(&method)
-        && (routes::is_reviews_path(request.uri().path())
-            || routes::is_inbox_path(request.uri().path())
-            || routes::is_workspaces_path(request.uri().path()));
+    let changes_reviews = changes_something(&method) && takes_changes(request.uri().path());
     if method != Method::GET && method != Method::HEAD && !changes_reviews {
         // OPTIONS among them: no CORS preflight is ever answered, so no other site can send the session header; and
-        // every path but a project's reviews, its inbox (ATM-761) and the workspaces (ATM-841) is read-only
+        // every path but a project's reviews, its inbox (ATM-761), the workspaces (ATM-841) and the customization
+        // (ATM-903) is read-only
         return send_error(
             StatusCode::METHOD_NOT_ALLOWED,
-            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox and the workspaces",
+            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, the workspaces and the \
+             customization",
         );
     }
     let host = request
@@ -329,6 +383,15 @@ async fn serve_request(State(served): State<Arc<Served>>, request: Request) -> R
         );
     }
     if let Some(rest) = path.strip_prefix(assets::PREFIX) {
+        if let Some(asked) = assets::registry_path(rest) {
+            // The registry proxy (ATM-897) waits on the network: on a thread of its own
+            let (asked, host, method) = (asked.to_string(), host.clone(), method.clone());
+            return tokio::task::spawn_blocking(move || {
+                assets::serve_registry(&asked, &host, &method)
+            })
+            .await
+            .unwrap_or_else(|_| send_error(StatusCode::BAD_GATEWAY, "the registry proxy failed"));
+        }
         return assets::serve(rest, request.method(), request.headers());
     }
     if path == APP_VERSION {
@@ -336,21 +399,24 @@ async fn serve_request(State(served): State<Arc<Served>>, request: Request) -> R
         // (vite.config.ts `version.name`), and atm's own whoami decides when to offer a reload
         return send(
             StatusCode::OK,
-            to_json(&json!({"version": served.version})).into_bytes(),
+            to_json(&json!({"version": served.version()})).into_bytes(),
             "application/json",
             None,
             &[],
         );
     }
     if path == WHOAMI {
-        let info = json!({
-            "atm": true,
-            "pid": std::process::id(),
-            "port": served.port,
-            "version": served.version,
-            "build": served.build,
-            "home": served.home,
-        });
+        /// whoami's answer: that it is an atm server, and who.
+        #[derive(serde::Serialize)]
+        struct WhoamiAnswer<'a> {
+            atm: bool,
+            #[serde(flatten)]
+            identity: &'a ServerIdentity,
+        }
+        let info = WhoamiAnswer {
+            atm: true,
+            identity: &served.identity,
+        };
         return send(
             StatusCode::OK,
             to_json(&info).into_bytes(),
@@ -369,7 +435,12 @@ async fn serve_request(State(served): State<Arc<Served>>, request: Request) -> R
     tokio::task::spawn_blocking(move || {
         // One bad request, or one project's broken files, gets a 500, never a dead connection
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            routes::serve(&worker.projects, &path, &query, &headers)
+            routes::serve(
+                &worker.projects,
+                &path,
+                routes::QueryString(&query),
+                &headers,
+            )
         }))
         .unwrap_or_else(|_| send_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))
     })
@@ -377,143 +448,37 @@ async fn serve_request(State(served): State<Arc<Served>>, request: Request) -> R
     .unwrap_or_else(|_| send_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))
 }
 
-/// Something accepts connections on `127.0.0.1:port` or `[::1]:port` (`localhost` may resolve to either). Both asked
-/// at once: on a free port each can take the whole timeout (Windows tries again before giving up: ATM-482).
-fn port_in_use(port: u16) -> bool {
-    let addresses = [
-        SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
-        SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
-    ];
-    std::thread::scope(|scope| {
-        let asks: Vec<_> = addresses
-            .iter()
-            .map(|a| {
-                scope.spawn(move || {
-                    TcpStream::connect_timeout(a, Duration::from_millis(500)).is_ok()
-                })
-            })
-            .collect();
-        asks.into_iter().any(|ask| ask.join().unwrap_or(false))
-    })
-}
-
-/// The first free port from `first`: listening on `127.0.0.1` and, where there is IPv6, on `[::1]` too, so no
-/// other local user can take `[::1]` on our port and answer for localhost (docs/security-review.md F10).
-fn listen(first: u16) -> Option<(TcpListener, Option<TcpListener>)> {
-    for candidate in first..first.saturating_add(PORT_TRIES) {
-        if port_in_use(candidate) {
-            continue;
-        }
-        let Ok(v4) = TcpListener::bind((Ipv4Addr::LOCALHOST, candidate)) else {
-            continue;
-        };
-        match TcpListener::bind((Ipv6Addr::LOCALHOST, candidate)) {
-            Ok(v6) => return Some((v4, Some(v6))),
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {}
-            // No IPv6 on this machine: nobody can listen on [::1] then
-            Err(_) => return Some((v4, None)),
-        }
-    }
-    None
-}
-
-/// Remove the server's record when it is this process's (a newer server's record is left alone).
-fn forget(record_path: &Path) {
-    let ours = std::fs::read_to_string(record_path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .is_some_and(|r| {
-            r.get("pid").and_then(serde_json::Value::as_u64) == Some(u64::from(std::process::id()))
-        });
-    if ours {
-        let _ = std::fs::remove_file(record_path);
+/// The listeners of a port free on `127.0.0.1`, given its IPv4 one and what binding `[::1]` on it gave: both; none
+/// when another has `[::1]` on it, so the port isn't free (no other local user may answer for localhost on our port:
+/// docs/security-review.md F10); the IPv4 one alone where there is no IPv6, as nobody can listen on `[::1]` then.
+fn with_ipv6<L>(v4: L, v6: std::io::Result<L>) -> Option<(L, Option<L>)> {
+    match v6 {
+        Ok(v6) => Some((v4, Some(v6))),
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => None,
+        Err(_) => Some((v4, None)),
     }
 }
 
-/// The detached server process: serve on the first free port from `first_port`, record it in `home`, run until
-/// stopped (SIGTERM or SIGINT, which remove the record).
-///
-/// # Errors
-/// No free port, the record can't be written, or the server can't run.
-pub fn serve(home: &Path, first_port: u16) -> Result<(), String> {
-    let (version, build) = page_tags(PAGE);
-    let Some((v4, v6)) = listen(first_port) else {
-        return Err(format!(
-            "no free port in {first_port}-{}",
-            first_port.saturating_add(PORT_TRIES - 1)
-        ));
-    };
-    let port = v4.local_addr().map_err(|e| e.to_string())?.port();
-    let session = session_token();
-    let served = Arc::new(Served {
-        port,
-        version: version.clone(),
-        build: build.clone(),
-        home: home_id(home),
-        hashes: script_hashes(PAGE),
-        projects: routes::Projects::new(home),
-        page: with_session(PAGE, &session),
-        session,
-    });
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
-    let record_path: PathBuf = home.join(SERVER_RECORD);
-    runtime.block_on(async move {
-        let app = Router::new()
-            .fallback(serve_request)
-            .with_state(Arc::clone(&served));
-        let mut listeners = vec![v4];
-        listeners.extend(v6);
-        for listener in listeners {
-            listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-            let listener =
-                tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
-            let app = app.clone();
-            tokio::spawn(async move {
-                let _ = axum::serve(listener, app).await;
-            });
-        }
-        let plugin_root = std::env::current_exe()
-            .map(|p| p.shown())
-            .unwrap_or_default();
-        let record = json!({
-            "pid": std::process::id(),
-            "port": port,
-            "version": version,
-            "build": build,
-            "plugin_root": plugin_root,
-            "home": served.home,
-            "started_at": now_iso(),
-        });
-        write_private_atomic(&record_path, &(to_json(&record) + "\n"))
-            .map_err(|e| e.to_string())?;
-        stopped().await;
-        forget(&record_path);
-        Ok(())
-    })
+/// What no free port from `first_port` says.
+fn no_free_port(first_port: u16) -> String {
+    format!(
+        "no free port in {first_port}-{}",
+        first_port.saturating_add(PORT_TRIES - 1)
+    )
 }
 
-/// Until the process is asked to stop: SIGTERM, or SIGINT.
-async fn stopped() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let (Ok(mut term), Ok(mut int)) = (
-            signal(SignalKind::terminate()),
-            signal(SignalKind::interrupt()),
-        ) else {
-            std::future::pending::<()>().await;
-            return;
-        };
-        tokio::select! {
-            _ = term.recv() => {}
-            _ = int.recv() => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
+/// The program serving, as the record names it (`plugin_root`): another install's server isn't this one's to restart.
+fn program_serving() -> String {
+    std::env::current_exe()
+        .map(|p| p.shown())
+        .unwrap_or_default()
 }
+
+pub use server::serve;
+
+#[cfg(test)]
+mod tests;
+
+/// The server and its ports and signals, for real
+#[cfg(all(test, unix))]
+mod integration_tests;

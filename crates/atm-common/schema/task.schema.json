@@ -55,6 +55,11 @@
     "updated_by": { "type": "string", "description": "Who changed it last" },
     "started_by": { "type": "string", "description": "Who started it: the claim's owner" },
     "completed_by": { "type": "string", "description": "Who finished it" },
+    "started_by_person": {
+      "$ref": "#/$defs/Person",
+      "description": "The person whose agent (or who, in a terminal) started it: the working copy's version-control user (ATM-900)"
+    },
+    "completed_by_person": { "$ref": "#/$defs/Person", "description": "The person whose agent (or who) finished it" },
     "commit": { "type": "string", "description": "The SHA of the task's commit" },
     "pr": { "$ref": "#/$defs/PullRequest" },
     "merged_at": { "type": "string", "description": "ISO 8601 UTC; when that PR was merged (atm merged)" },
@@ -135,6 +140,15 @@
         "by": { "type": "string", "description": "Who wrote it" },
         "kind": { "type": "string", "description": "handoff, outcome, review, rejection, failure, answer or note" },
         "text": { "type": "string", "description": "Markdown, at most 500 characters" }
+      }
+    },
+    "Person": {
+      "type": "object",
+      "description": "A person as version control knows them (ATM-900): the dashboard shows the name; the email is personal data, what identities match on later (ADR-012)",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string" }
       }
     },
     "PullRequest": {

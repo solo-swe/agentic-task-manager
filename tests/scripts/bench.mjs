@@ -7,7 +7,10 @@
 // regressions on slow CI runners, not to measure precisely.
 //
 // Usage: node tests/scripts/bench.mjs [--cli] [--dashboard] [--check] [--sizes 1000,10000]
-//        (no --cli or --dashboard: both). `pnpm run bench` in dashboard/ runs both.
+//        (no --cli or --dashboard: both). `pnpm run bench` in dashboard/ runs both; `cargo make bench` the CLI's as CI
+//        checks it, `cargo make bench-profile` the profile on a release atm.
+//        node tests/scripts/bench.mjs --profile [--sizes N]
+//        instead: where a status change spends its time (atm's ATM_TIMINGS), on 10k tasks unless --sizes says.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -214,6 +217,42 @@ async function benchDashboard(n) {
   } finally {
     await browser.close();
   }
+}
+
+/**
+ * Where a status change spends its time on `n` tasks (ATM-986): a start, then a done, with atm's `ATM_TIMINGS` on, its
+ * timing lines printed for each. For finding a regression the benchmark caught; `cargo make bench-profile` runs it on
+ * a release atm.
+ */
+function profileCli(n) {
+  const data = generate(n);
+  const root = tempDir('atm-bench-profile-');
+  try {
+    const dir = path.join(root, '.agentic-task-manager');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'tasks.json'), json(data));
+    const target = data.tasks.find((t) => t.status === 'todo');
+    for (const state of ['in_progress', 'done']) {
+      const t = performance.now();
+      const r = spawnSync(ATM, ['task', 'state', target.id, state], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...baseEnv(), ATM_AGENT: 'bench', ATM_TIMINGS: '1' },
+      });
+      const took = performance.now() - t;
+      if (r.status !== 0) throw new Error(`atm task state ${target.id} ${state} failed (${r.status}): ${r.stderr}`);
+      console.log(`${n} tasks: atm task state ${state}: ${seconds(took)} s`);
+      for (const line of r.stderr.split('\n').filter((l) => l.startsWith('atm timing: ')))
+        console.log(`  ${line.slice('atm timing: '.length)}`);
+    }
+  } finally {
+    removeDir(root);
+  }
+}
+
+if (args.includes('--profile')) {
+  for (const n of args.includes('--sizes') ? sizes : [10000]) profileCli(n);
+  process.exit(0);
 }
 
 const rows = [];

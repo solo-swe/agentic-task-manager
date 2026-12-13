@@ -1,0 +1,434 @@
+//! A review's page, on the in-memory stores and a mock repository: one view of a round (its files and sides), the
+//! chains placed in it and what the reader may change, a live review's working copy as the round after the stored
+//! ones, and the stamp a live page is cached by.
+
+use std::sync::{Arc, Mutex};
+
+use atm_common::ObjectId;
+use atm_vcs::{ChangedFile, Diff, MockVersionControl, Vcs};
+use serde_json::{Value, json};
+
+use super::super::live_page_stamp;
+use crate::project::Project;
+
+/// The page of one view of `reference`, as it is served
+fn review_page(
+    project: &Project,
+    reference: &ReviewRef,
+    round: Option<u32>,
+    against: Option<u32>,
+) -> atm_common::Result<Value> {
+    super::super::review_page(project, reference, round, against).map(|page| json!(page))
+}
+use crate::review_requests::{NewComment, add_comment};
+use crate::reviews::test_support::{
+    AGENT, HAKAN, NOW, as_actor, in_progress, new_review, project, project_on, project_on_in, tasks,
+};
+use crate::reviews::{ReviewRef, RoundKind, Side, Status, create};
+use crate::runtime::MemoryRuntime;
+
+const BASE: &str = "1111111111111111111111111111111111111111";
+const TREE: &str = "4444444444444444444444444444444444444444";
+const PATCH: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-a\n+b\n";
+
+/// A repository whose every tree is [`TREE`], whose diffs change `a.rs`, and whose working copy's diff is `working`
+fn repository(working: &Arc<Mutex<String>>) -> Vcs {
+    let a_rs = ChangedFile {
+        path: "a.rs".into(),
+        status: 'M',
+        from: None,
+        binary: false,
+    };
+    repository_changing(working, PATCH, vec![a_rs], None)
+}
+
+/// A repository whose every tree is [`TREE`], whose diffs are `patch` listing `files`, its submodule `lib` (when
+/// given), and whose working copy's diff is `working`
+fn repository_changing(
+    working: &Arc<Mutex<String>>,
+    patch: &str,
+    files: Vec<ChangedFile>,
+    lib: Option<Vcs>,
+) -> Vcs {
+    let mut git = MockVersionControl::new();
+    git.expect_in_repository().return_const(true);
+    git.expect_shown_folder().return_const(None);
+    git.expect_submodule_at()
+        .returning(move |path| lib.clone().filter(|_| path == "lib"));
+    git.expect_resolve()
+        .returning(|rev| ObjectId::parse(rev.as_str()).ok());
+    git.expect_tree_of().returning(|_| ObjectId::parse(TREE));
+    git.expect_tree_after()
+        .returning(|_, _, _| ObjectId::parse(TREE));
+    let patch = patch.to_owned();
+    git.expect_diff_between().returning(move |_, _, _, _| {
+        Ok(Diff {
+            patch: patch.clone(),
+            files: files.clone(),
+        })
+    });
+    let working = Arc::clone(working);
+    git.expect_diff_working().returning(move |_, _| {
+        Ok(Diff {
+            patch: working.lock().unwrap().clone(),
+            files: Vec::new(),
+        })
+    });
+    git.expect_working_state()
+        .returning(|| Some("clean".into()));
+    Vcs::new(Arc::new(git))
+}
+
+fn cr1() -> ReviewRef {
+    ReviewRef("CR-1".into())
+}
+
+/// CR-1, the agent's range review of T-1, open; Hakan reading it
+fn opened() -> Project {
+    let working = Arc::new(Mutex::new(String::new()));
+    opened_in(project_on(
+        &tasks(&[in_progress("T-1")]),
+        AGENT,
+        repository(&working),
+    ))
+}
+
+/// [`opened`], in the agent's project `p`
+fn opened_in(mut p: Project) -> Project {
+    let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    range.first.kind = RoundKind::Range {
+        base: BASE.into(),
+        head: "2".repeat(40),
+    };
+    create(&mut p, range).unwrap();
+    as_actor(p, HAKAN)
+}
+
+#[test]
+fn a_page_shows_a_rounds_files_with_their_two_sides() {
+    let page = review_page(&opened(), &cr1(), None, None).unwrap();
+    // Served in this order, the view's files in theirs
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(
+        keys(&page),
+        [
+            "review",
+            "summary",
+            "branch",
+            "rounds",
+            "chains",
+            "drafts",
+            "view",
+            "needs_you",
+            "you",
+            "can"
+        ]
+    );
+    assert_eq!(keys(&page["view"]), ["round", "against", "files", "now"]);
+    assert_eq!(
+        keys(&page["view"]["files"][0]),
+        [
+            "path",
+            "old_path",
+            "status",
+            "binary",
+            "submodule",
+            "patch",
+            "before",
+            "after"
+        ]
+    );
+    assert_eq!(page["review"]["reference"], "CR-1");
+    assert_eq!(page["you"], HAKAN);
+    assert_eq!(page["rounds"].as_array().unwrap().len(), 1);
+    assert_eq!(page["branch"], Value::Null, "no folder: no branch found");
+    assert_eq!(
+        page["view"],
+        json!({
+            "round": 1, "against": null, "now": false,
+            "files": [{
+                "path": "a.rs", "old_path": "a.rs", "status": "modified", "binary": false, "submodule": null,
+                "patch": PATCH, "before": BASE, "after": TREE
+            }]
+        })
+    );
+    // What the reader may do: decide it; not add a round, the author's
+    assert_eq!(page["can"]["approve"], json!({"ok": true}));
+    assert_eq!(page["can"]["round"]["ok"], false);
+    assert_eq!(page["needs_you"], true);
+}
+
+/// ATM-599: a submodule moved is its entry, with its commits and its repository's address, then the files its own
+/// repository changed between them; a file the patch has no lines of (a binary one) is listed with its status
+#[test]
+fn a_moved_submodule_lists_its_own_changes_and_a_binary_file_its_status() {
+    let (from, to) = ("5".repeat(40), "6".repeat(40));
+    let moved = format!(
+        "diff --git a/lib b/lib\nindex 5555555..6666666 160000\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n\
+         -Subproject commit {from}\n+Subproject commit {to}\n"
+    );
+    let inner = "diff --git a/x.rs b/x.rs\n--- a/x.rs\n+++ b/x.rs\n@@ -1 +1 @@\n-x\n+y\n";
+    let mut lib = MockVersionControl::new();
+    lib.expect_remote_url()
+        .returning(|| Some("git@github.com:o/lib.git".into()));
+    lib.expect_diff_range().returning(move |_, _, _| {
+        Ok(Diff {
+            patch: inner.into(),
+            files: Vec::new(),
+        })
+    });
+    let file = |path: &str, status: char, from: Option<&str>| ChangedFile {
+        path: path.into(),
+        status,
+        from: from.map(String::from),
+        binary: path != "lib",
+    };
+    let files = vec![
+        file("lib", 'M', None),
+        file("new.png", 'A', None),
+        file("gone.png", 'D', None),
+        file("moved.png", 'R', Some("was.png")),
+        file("changed.png", 'M', None),
+    ];
+    let working = Arc::new(Mutex::new(String::new()));
+    let vcs = repository_changing(&working, &moved, files, Some(Vcs::new(Arc::new(lib))));
+    let hakan = opened_in(project_on(&tasks(&[in_progress("T-1")]), AGENT, vcs));
+    let page = review_page(&hakan, &cr1(), None, None).unwrap();
+    let files = page["view"]["files"].as_array().unwrap();
+    let listed: Vec<(&str, &str, &str)> = files
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap(),
+                f["old_path"].as_str().unwrap(),
+                f["status"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("lib", "lib", "modified"),
+            ("x.rs", "x.rs", "modified"),
+            ("new.png", "new.png", "added"),
+            ("gone.png", "gone.png", "deleted"),
+            ("moved.png", "was.png", "renamed"),
+            ("changed.png", "changed.png", "modified"),
+        ]
+    );
+    assert_eq!(
+        files[0]["submodule"],
+        json!({"from": from, "to": to, "repository": "https://github.com/o/lib"})
+    );
+    // The submodule's own file, its sides the submodule's two commits
+    assert_eq!(
+        (&files[1]["before"], &files[1]["after"]),
+        (&json!(from), &json!(to))
+    );
+    // An added file has no before, a deleted one no after
+    assert_eq!(files[2]["before"], Value::Null);
+    assert_eq!(files[3]["after"], Value::Null);
+    assert_eq!(files[2]["binary"], true);
+}
+
+#[test]
+fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_it() {
+    let hakan = opened();
+    let whole = NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: "Overall fine.".into(),
+    };
+    add_comment(&hakan, &cr1(), whole).unwrap();
+    let page = review_page(&hakan, &cr1(), None, None).unwrap();
+    let chain = &page["chains"][0];
+    assert_eq!(
+        (&chain["placed"], &chain["drifted"], &chain["in_view"]),
+        (&Value::Null, &Value::Null, &json!(true))
+    );
+    // The chain's own fields, then where it shows; a comment's, then whether the reader may edit it
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(
+        keys(chain),
+        ["id", "anchor", "comments", "placed", "drifted", "in_view"]
+    );
+    assert_eq!(
+        keys(&chain["comments"][0]),
+        [
+            "id", "author", "at", "body", "resolved", "replies", "editable"
+        ]
+    );
+    assert_eq!(chain["comments"][0]["editable"], true);
+    let agent = as_actor(hakan, AGENT);
+    let page = review_page(&agent, &cr1(), None, None).unwrap();
+    assert_eq!(
+        page["chains"][0]["comments"][0]["editable"], false,
+        "another's comment"
+    );
+}
+
+/// The reader's drafts come with the page: a draft comment placed where its anchor shows (on the newest round when it
+/// names none), a draft reply not placed
+#[test]
+fn the_readers_drafts_are_placed_in_the_view() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let working = Arc::new(Mutex::new(String::new()));
+    let runtime = MemoryRuntime::default()
+        .at_iso(NOW)
+        .with_state_dir(dir.path());
+    let hakan = opened_in(project_on_in(
+        &tasks(&[in_progress("T-1")]),
+        AGENT,
+        repository(&working),
+        runtime,
+    ));
+    let comment = crate::review_drafts::NewDraft {
+        path: Some("a.rs".into()),
+        lines: Some((1, 1)),
+        body: "This line?".into(),
+        ..Default::default()
+    };
+    crate::review_drafts::add_draft(&hakan, &cr1(), comment).unwrap();
+    let whole = NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: "Overall fine.".into(),
+    };
+    let made = add_comment(&hakan, &cr1(), whole).unwrap();
+    let reply = crate::review_drafts::NewDraft {
+        reply_to: Some(made),
+        body: "And?".into(),
+        ..Default::default()
+    };
+    crate::review_drafts::add_draft(&hakan, &cr1(), reply).unwrap();
+    let page = review_page(&hakan, &cr1(), None, None).unwrap();
+    let drafts = page["drafts"].as_array().unwrap();
+    assert_eq!(drafts.len(), 2, "{drafts:?}");
+    assert_eq!(drafts[0]["in_view"], true, "{:?}", drafts[0]);
+    assert_eq!(drafts[0]["drifted"], Value::Null);
+    assert_eq!(drafts[1]["in_view"], Value::Null, "a reply: no placement");
+}
+
+#[test]
+fn a_round_against_itself_or_one_the_review_hasnt_is_refused() {
+    let hakan = opened();
+    assert_eq!(
+        review_page(&hakan, &cr1(), Some(1), Some(1))
+            .unwrap_err()
+            .to_string(),
+        "round 1 against itself: name an earlier round"
+    );
+    assert_eq!(
+        review_page(&hakan, &cr1(), Some(7), None)
+            .unwrap_err()
+            .to_string(),
+        "CR-1 has no round 7"
+    );
+    assert!(review_page(&hakan, &ReviewRef("CR-9".into()), None, None).is_err());
+}
+
+#[test]
+fn a_projects_page_outside_git_is_refused() {
+    let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    assert_eq!(
+        review_page(&p, &cr1(), None, None).unwrap_err().to_string(),
+        "reviews are of changes in git: this project isn't in a git repository"
+    );
+}
+
+/// CR-1, Hakan's live review of the agent's T-1, its checkpoint the working copy at "one"; and that working copy
+fn live() -> (Project, Arc<Mutex<String>>) {
+    let working = Arc::new(Mutex::new("one".to_owned()));
+    let mut p = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repository(&working));
+    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
+    opening.first.kind = RoundKind::Working { base: BASE.into() };
+    opening.first.patch = crate::reviews::Patch("one".into());
+    create(&mut p, opening).unwrap();
+    (p, working)
+}
+
+#[test]
+fn a_live_reviews_working_copy_changed_since_its_checkpoint_is_the_round_after_the_stored_ones() {
+    let (p, working) = live();
+    let unchanged = review_page(&p, &cr1(), None, None).unwrap();
+    assert_eq!(
+        (&unchanged["view"]["round"], &unchanged["view"]["now"]),
+        (&json!(1), &json!(true))
+    );
+    *working.lock().unwrap() = "two".into();
+    let changed = review_page(&p, &cr1(), None, None).unwrap();
+    assert_eq!(
+        (&changed["view"]["round"], &changed["view"]["now"]),
+        (&json!(2), &json!(true))
+    );
+    assert_eq!(
+        changed["rounds"].as_array().unwrap().len(),
+        1,
+        "the working copy isn't stored"
+    );
+    // Asked for by the number the page shows it as
+    assert_eq!(
+        review_page(&p, &cr1(), Some(2), Some(1)).unwrap()["view"]["round"],
+        2
+    );
+    // A stored round: not now
+    assert_eq!(
+        review_page(&p, &cr1(), Some(1), None).unwrap()["view"]["now"],
+        false
+    );
+}
+
+#[test]
+fn only_a_live_reviews_page_of_its_working_copy_is_stamped() {
+    let (p, _) = live();
+    let stamp = live_page_stamp(&p, &cr1(), None, None).unwrap().unwrap();
+    assert_eq!(
+        (
+            stamp.against,
+            stamp.working_copy.as_str(),
+            stamp.reader.as_ref().map(ToString::to_string).as_deref(),
+            stamp.drafts.len()
+        ),
+        (None, "clean", Some(HAKAN), 0)
+    );
+    assert!(stamp.reviews.is_some());
+    // Against an earlier round, another page
+    let against = live_page_stamp(&p, &cr1(), None, Some(1)).unwrap().unwrap();
+    assert_eq!(against.against, Some(1));
+    assert_ne!(against, stamp);
+    assert_eq!(
+        live_page_stamp(&p, &cr1(), Some(1), None).unwrap(),
+        None,
+        "a stored round"
+    );
+    assert_eq!(
+        live_page_stamp(&opened(), &cr1(), None, None).unwrap(),
+        None,
+        "not live"
+    );
+}
+
+/// A live review whose working copy's state can't be read: no stamp, the page made each time
+#[test]
+fn a_live_page_whose_working_copy_cant_be_read_has_no_stamp() {
+    let mut git = MockVersionControl::new();
+    git.expect_in_repository().return_const(true);
+    git.expect_shown_folder().return_const(None);
+    git.expect_working_state().returning(|| None);
+    let mut p = project_on(
+        &tasks(&[in_progress("T-1")]),
+        HAKAN,
+        Vcs::new(Arc::new(git)),
+    );
+    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
+    opening.first.kind = RoundKind::Working { base: BASE.into() };
+    create(&mut p, opening).unwrap();
+    assert_eq!(live_page_stamp(&p, &cr1(), None, None).unwrap(), None);
+}

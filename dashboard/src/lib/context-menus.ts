@@ -72,15 +72,12 @@ export interface MenuDeps {
   tabs(): readonly AppTab[];
   /** Open `address` here, in the tab shown */
   go(address: string): void;
-  /** A new tab at `address` (the overview's by default); in the `background`, right of this one */
-  openTab(address?: string, background?: boolean): void;
+  /** A new tab at `address`; in the `background`, right of this one */
+  openTab(address: string, background?: boolean): void;
   closeTab(id: string): void;
   /** A new window at `address`; whether it opened */
   openWindow(address: string): Promise<boolean>;
-  /** Whether the app shows the tab-focused layout: only there a tab can be pinned, frozen or duplicated; project-focused
-   * keeps roughly one tab per project (ATM-892, docs/tab-focused-layout-design.md §4) */
-  tabFocused?(): boolean;
-  /** Pin tab `id`, or unpin it (ATM-807, ATM-808): tab-focused only */
+  /** Pin tab `id`, or unpin it (ATM-807, ATM-808) */
   pinTab?(id: string, pinned: boolean): void;
   /** Freeze tab `id`, or unfreeze it (ATM-890): frozen, its links open in new tabs */
   freezeTab?(id: string, frozen: boolean): void;
@@ -138,11 +135,17 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
       const tabs = deps.tabs();
       const tab = tabs.find((t) => t.id === target.id);
       if (!tab) return [];
-      // Project-focused (ATM-892): no pinning, freezing or duplicating; the pinned tabs are ordinary tabs there
-      const tabFocused = deps.tabFocused?.() ?? true;
-      // Close Other Tabs leaves the pinned ones, as browsers do (tab-focused)
-      const others = tabs.filter((t) => t.id !== tab.id && !(tabFocused && t.pinned));
-      const { pinTab, freezeTab } = tabFocused ? deps : {};
+      // A Projects row (ATM-904, docs/ui-simplification-design.md §3.1): always there, so no Close, Pin or Freeze; a
+      // copy of it in Open, its link, and its project's workspace items
+      if (tab.home !== undefined)
+        return [
+          { id: 'open-tab', label: 'Open in New Tab', run: () => deps.openTab(tab.address) },
+          { id: 'copy-link', label: 'Copy Link', run: copyLink(deps, tab.address) },
+          ...separatedFirst(projectOf(tab.address, deps)),
+        ];
+      // Close Other Tabs leaves the pinned ones, as browsers do, and the Projects rows, which never close
+      const others = tabs.filter((t) => t.id !== tab.id && t.home === undefined && !t.pinned);
+      const { pinTab, freezeTab } = deps;
       const pinning: MenuItem[] = pinTab
         ? [
             tab.pinned
@@ -161,8 +164,7 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
       return [
         ...pinning,
         ...freezing,
-        { id: 'new-tab', label: 'New Tab', run: () => deps.openTab() },
-        ...(tabFocused ? [{ id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) }] : []),
+        { id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) },
         {
           id: 'to-window',
           label: 'Move to New Window',

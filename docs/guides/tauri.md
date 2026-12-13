@@ -20,7 +20,9 @@ Written in American English, its menus, messages, names and comments alike (ATM-
   §5.1). They hold no domain logic: no validation, no queries, no business rules.
 - Commands are `async` and receive the user's `Workspaces`, opened once, from `tauri::State`. They mirror the REST
   API's v2 routes and answer the same, which a test checks per read (ADR-003 §5).
-- Arguments and results are serde DTOs. Errors are typed and serialized as a tagged enum the UI can match on, never as
+- Arguments and results are serde DTOs, named as the [Rust guide](rust.md) (Naming and types) names types: concrete
+  nouns for what the data is, never a past participle (`TaskView`, not `Loaded`), and no wrapper around a flag.
+  Their generated TypeScript names are the same, so the rule holds on both sides. Errors are typed and serialized as a tagged enum the UI can match on, never as
   plain strings.
 - **TypeScript types are generated** with `tauri-specta`: commands and DTOs are exported to a generated file that the
   UI's typed client wrapper builds on. Generated files are never edited by hand.

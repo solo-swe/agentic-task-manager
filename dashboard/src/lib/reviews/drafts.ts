@@ -1,6 +1,6 @@
 import { getContext, setContext } from 'svelte';
 import type { BoxPlace } from './autosave';
-import type { Picked, PlacedChain, PlacedDraft, ReviewComment } from './types';
+import type { LineSelection, PlacedChain, PlacedDraft, ReviewComment } from './types';
 
 // A reviewer's drafts (ATM-612): comments and replies only they see, sent together with their decision, as GitHub's
 // *start a review*. The review's page says what writing one does (`setDraftActions`); every box that writes a comment or
@@ -14,7 +14,7 @@ export interface DraftActions {
   /** How many drafts the user has on the review: while there are some, a box's main action is to add one more */
   readonly pending: number;
   /** A draft comment on lines (`picked`) of `path`, the whole file (`picked` null), or the review (`path` null) */
-  comment(path: string | null, picked: Picked | null, body: string): Promise<string | null>;
+  comment(path: string | null, picked: LineSelection | null, body: string): Promise<string | null>;
   /** A draft reply to comment `to` */
   reply(to: string, body: string): Promise<string | null>;
   /** A draft's text changed */

@@ -1,0 +1,156 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index b6994f30..805e4ef8 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,10 +1,13 @@
+ name: CI
+ 
+ on:
+-  # Pushes to main and to the release branches (ATM-487: runs are free for open source); a pull request runs too, so
+-  # with one open a push to its branch runs twice (the push's, the pull request's)
++  # Pushes to every branch (ATM-487: runs are free for open source), so a sprint branch is tested on every platform as
++  # it goes (ATM-993: Windows didn't run on one for five days), except a push that changes only the task folder: a
++  # shared branch's task starts and review files (ADR-015). A pull request runs too, so with one open a push to its
++  # branch runs twice (the push's, the pull request's)
+   push:
+-    branches: [main, "dev/**"]
++    branches: ["**"]
++    paths-ignore: [".agentic-task-manager/**"]
+   pull_request:
+   workflow_dispatch:
+     inputs:
+@@ -100,7 +103,11 @@ jobs:
+         working-directory: dashboard
+       - run: cargo fmt --all -- --check
+       - run: cargo clippy --all-targets --locked -- -D warnings
+-      - run: cargo test --locked
++      # The tests under cargo-nextest (pinned, from crates.io), the runner `cargo make` uses, with --no-fail-fast: one
++      # run reports every failing test on every platform, where `cargo test` stopped at the first test binary that
++      # failed (ATM-993). The workspace has no doctests, which nextest doesn't run
++      - run: cargo install cargo-nextest --locked --version 0.9.152
++      - run: cargo nextest run --workspace --locked --no-fail-fast
+       - run: cargo build --locked
+       # On the three platforms (ATM-482, approved by Hakan 2026-11-17)
+       - name: The suite
+diff --git a/AGENTS.md b/AGENTS.md
+index 671ea91d..2a0c4dad 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -247,9 +247,11 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain
+   README.
+ - **Workflow:** `pull-request` (also in `tasks.json` `meta.workflow`, so `/atm-push` knows): work happens on a
+   release branch (e.g. `dev/v4`) and reaches `main` through **one combined PR per release branch**.
+-- **When CI runs** (ATM-487, [docs/ci-review.md](docs/ci-review.md)): on every push to `main` and `dev/**`, on pull
+-  requests, and dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the
++- **When CI runs** (ATM-487, [docs/ci-review.md](docs/ci-review.md), [ADR-015](docs/adr/ADR-015-ci-on-every-branch.md)):
++  on every push to any branch, except one that changes only `.agentic-task-manager/` (task starts, review files), on
++  pull requests, and dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the
+   branch's run still going (not on `main`); with the release PR open, a push runs twice, the push's and the PR's.
++  The Rust tests run under cargo-nextest with `--no-fail-fast`, so a run lists every failing test on every platform.
+   The jobs are named by platform (`Rust (Linux)`, …), and `.github/rulesets/main.json` requires them by those names:
+   rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
+ - **The Rust build cache** (`Swatinem/rust-cache`): per platform, saved from `main` only, so a branch's first run
+diff --git a/dashboard/tests/checks/ci-workflow.test.ts b/dashboard/tests/checks/ci-workflow.test.ts
+index b9699e5e..412b662b 100644
+--- a/dashboard/tests/checks/ci-workflow.test.ts
++++ b/dashboard/tests/checks/ci-workflow.test.ts
+@@ -61,6 +61,21 @@ describe('CI workflow hardening (T-230)', () => {
+   });
+ });
+ 
++// ADR-015: a sprint branch is tested as its code changes, and one run shows every failure (ATM-993)
++describe('when CI runs, and what a run reports (ATM-993)', () => {
++  it('every branch’s push runs, except one that changes only the task folder', () => {
++    expect(workflow).toMatch(
++      /^ {2}push:\n {4}branches: \["\*\*"\]\n {4}paths-ignore: \["\.agentic-task-manager\/\*\*"\]$/m,
++    );
++  });
++
++  it('the Rust tests run under a pinned cargo-nextest that doesn’t stop at the first failure', () => {
++    expect(lines.filter((line) => /run: .*cargo test(?! --doc)/.test(line))).toEqual([]);
++    expect(workflow).toMatch(/^ {6}- run: cargo install cargo-nextest --locked --version \d+\.\d+\.\d+$/m);
++    expect(workflow).toMatch(/^ {6}- run: cargo nextest run --workspace --locked --no-fail-fast$/m);
++  });
++});
++
+ // The ruleset requires checks by their names (I21): a job renamed in ci.yml would block every merge to main
+ describe('the ruleset names CI’s jobs (ATM-487)', () => {
+   const ruleset = JSON.parse(readFileSync(new URL('../../../.github/rulesets/main.json', import.meta.url), 'utf8')) as {
+diff --git a/docs/adr/ADR-014-simple-multi-user.md b/docs/adr/ADR-014-simple-multi-user.md
+index 7b58fb1f..07948412 100644
+--- a/docs/adr/ADR-014-simple-multi-user.md
++++ b/docs/adr/ADR-014-simple-multi-user.md
+@@ -12,8 +12,9 @@
+ 
+ ### 1. The workflow
+ 
+-1. The team works on **one shared branch** for the sprint, named outside CI's `dev/**` (for example `team/<sprint>`),
+-   so a push runs no CI. The project says so: `atm project workflow set <type> --shared true`
++1. The team works on **one shared branch** for the sprint (for example `team/<sprint>`). *Replaced by
++   [ADR-015](ADR-015-ci-on-every-branch.md): it was named outside CI's `dev/**` so a push ran no CI; now CI runs on
++   every branch, except a push that changes only the task folder.* The project says so: `atm project workflow set <type> --shared true`
+    (`meta.workflow.shared`), which the skills read.
+ 2. Each person's loop **pulls before taking a task and pushes its start at once** (`tasks.json` alone, committed), and
+    **pushes its done status with its work**: `tasks.json` is committed once more before each push, so the others'
+diff --git a/docs/adr/ADR-015-ci-on-every-branch.md b/docs/adr/ADR-015-ci-on-every-branch.md
+new file mode 100644
+index 00000000..529e7662
+--- /dev/null
++++ b/docs/adr/ADR-015-ci-on-every-branch.md
+@@ -0,0 +1,28 @@
++# ADR-015: CI runs on every branch's pushes, except those that change only the task folder
++
++- **Status:** accepted, 2026-12-13 (ATM-993, decided with Hakan in CR-348); replaces
++  [ADR-014](ADR-014-simple-multi-user.md) §1.1's "named outside CI's `dev/**`, so a push runs no CI". The rest of
++  ADR-014 stands
++- **Context:** CI ran on pushes to `main` and `dev/**` only, and ADR-014 named the shared sprint branch outside
++  `dev/**` so the many pushes of a shared sprint (each task's start, `tasks.json` alone) wouldn't each start a run. As
++  a result nothing ran on Windows or macOS on this sprint's branch for five days while its test fakes went in, and the
++  failures piled up ([windows-macos-failures.md](../windows-macos-failures.md) §5). Runs are free for open source
++  (ATM-487); a run takes about 35 minutes on three platforms, and a newer push to the branch cancels the one still
++  going
++
++## Decision
++
++1. **Every branch's push runs CI** (`on.push.branches: ["**"]` in `.github/workflows/ci.yml`), a sprint branch's
++   included, whatever its name.
++2. **Except a push that changes only `.agentic-task-manager/`** (`paths-ignore`): a task's start, its done status,
++   review files and the inbox run nothing. A push with any other file runs everything.
++3. **The Rust tests run under cargo-nextest with `--no-fail-fast`**, so one run reports every failing test on every
++   platform rather than the first failing crate's.
++
++## Consequences
++
++- A sprint branch, shared or not, is tested on every platform as its code changes; a branch's name no longer decides
++  it, so ADR-014's advice to name it outside `dev/**` is dropped.
++- The bookkeeping pushes of a shared sprint still run nothing, as ADR-014 wanted.
++- A push to a branch with an open pull request still runs twice (the push's and the pull request's).
++- A doctest would not run under nextest: the workspace has none, and one added later needs `cargo test --doc` in CI.
+diff --git a/docs/ci-review.md b/docs/ci-review.md
+index 70dc78de..8a4bdc13 100644
+--- a/docs/ci-review.md
++++ b/docs/ci-review.md
+@@ -4,7 +4,9 @@
+ images pinned and the jobs named by platform (Hakan applies the ruleset); 2.4 the ruleset test; 2.5 CI on every push
+ to `dev/**` too, automatically ("runs are free for open source"), with cancel-in-progress, and a push runs twice while
+ the PR is open; 2.7 the screenshots as their own step, regenerated in the release task as before; 2.6 a backlog task.
+-Made in ATM-487's commit.
++Made in ATM-487's commit. **Later (2026-12-13, ATM-993):** CI runs on every branch's push except one that changes
++only the task folder, and the Rust tests under cargo-nextest with `--no-fail-fast`
++([ADR-015](adr/ADR-015-ci-on-every-branch.md)).
+ 
+ What CI taught us from the Rust port to 0.38.0, and the changes proposed for `.github/workflows/`. Each change is
+ Hakan's decision (editing CI is the user's call); the decisions to make are at the end, §4.
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index aebaa5e7..1fe90779 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1937,7 +1937,7 @@ record their invariants in the entries above as they landed. Together:
+ - **The app's `atm:` scheme** (ATM-966): its refusals (404, 405) carry `Access-Control-Allow-Origin: *` and `nosniff`, as its files already did, so a refused load names what is missing. Nothing more is served.
+ - **Per-user state** (ATM-959): drafts, the review watch's cursor and the server record live in atm-db's stores. The files and their places are unchanged, and nothing above atm-db names a path in the state folder.
+ - **Dependencies:** CompMD 0.16.0, 0.17.0 and 0.20.0 (ATM-896, ATM-917, ATM-965). minimatch 11.0.12 as a pnpm override (ATM-937). glib 0.18's advisory checked again and still ignored, with its reason (ATM-938). The Dependabot alert is to be dismissed by Hakan as tolerable risk. `cargo deny check` passes.
+-- **CI:** the dashboard job runs the unit tests with their coverage floor, and the integration tests (ATM-918). No permission changed (`ci-workflow.test.ts`).
++- **CI:** the dashboard job runs the unit tests with their coverage floor, and the integration tests (ATM-918). Pushes to every branch run CI, except one that changes only the task folder, and the Rust tests run under cargo-nextest with `--no-fail-fast`, installed from crates.io at a pinned version as cargo-deny is (ATM-993, ADR-015). A branch's run still reads main's build cache and never saves one (I19), so running on more branches gives none of them a cache another run reads. No permission changed (`ci-workflow.test.ts`).
+ - **Skills and `docs/agent/` changed, so the agent sandbox runs before the release PR merges** (Hakan, with the model API key; §3.1). Until then, a written skill review:
+   - `atm-loop-tasks`, `atm-do-task`, `atm-push` and `docs/agent/shared.md` (ATM-900): on a shared branch, `git pull --no-rebase` on the branch's own upstream before a task, and the start and the done committed and pushed. Never another remote, never force-push or rebase pushed commits.
+   - `atm-create-tasks` and `docs/agent/tasks.md` (ATM-898, ATM-958): relative images and paths in task text.

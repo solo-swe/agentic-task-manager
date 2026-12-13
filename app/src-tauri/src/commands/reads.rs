@@ -1,51 +1,29 @@
 //! The reads: the workspaces, projects, tasks, claims, worktrees, documents, files and logos, each the same atm-lib
 //! call as its REST route (I27); and the plain functions both use.
 
-use std::sync::Arc;
-
+use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::query::Filters;
-use atm_lib::workspaces::{Member, Workspace, too_large};
+use atm_lib::workspaces::{Member, too_large};
 use serde_json::{Value, json};
 use tauri::State;
 
 use super::reviews::review_ref;
-use super::state::{AppError, AppState, FileData, Fresh, Json, ReviewFilters, TaskFilters};
+use super::state::{AppError, AppState, FileData, Json, ReloadAnswer, ReviewFilters, TaskFilters};
 
-pub(super) fn workspace(workspaces: &Workspaces, id: &str) -> Result<Arc<Workspace>, AppError> {
-    workspaces
-        .get(id)
-        .ok_or_else(|| AppError::NotFound("unknown workspace".into()))
-}
-
-pub(super) fn member(workspaces: &Workspaces, w: &str, p: &str) -> Result<Member, AppError> {
-    Ok(workspace(workspaces, w)?.member(p)?)
-}
-
-/// Workspace `w`'s projects as `list_projects` lists them, without making it the one opened last (the badge and the
-/// notifications read them, T-520).
-///
-/// # Errors
-/// No such workspace.
-pub fn listed_projects(workspaces: &Workspaces, w: &str) -> Result<Vec<Value>, AppError> {
-    Ok(workspace(workspaces, w)?.listing().projects())
+/// A revision the page names (`at`): none when it names none; one that isn't an object ID is `Invalid`, as the
+/// route answers it. Parsed here rather than by the command's arguments, which would lose the refusal's kind.
+fn revision(at: Option<&str>) -> Result<Option<ObjectId>, AppError> {
+    Ok(at
+        .filter(|a| !a.is_empty())
+        .map(ObjectId::parse)
+        .transpose()?)
 }
 
 /// `GET /api/v2/workspaces`: the workspaces, how many projects each lists, and the one opened last.
 #[must_use]
 pub fn workspaces_of(workspaces: &Workspaces) -> Value {
-    workspaces.summary()
-}
-
-/// `GET /api/v2/workspaces/<w>/projects`: its projects with their summaries, worktrees and logos; opening it records
-/// it as the last opened.
-///
-/// # Errors
-/// No such workspace.
-pub fn projects_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError> {
-    let found = workspace(workspaces, w)?;
-    let _ = workspaces.opened(w);
-    Ok(json!({"projects": found.listing().projects()}))
+    json!(workspaces.summary())
 }
 
 /// `GET /api/v2/workspaces/<w>/members` (ATM-844): its projects as its file lists them, each with `missing`, for the
@@ -53,83 +31,95 @@ pub fn projects_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError> 
 ///
 /// # Errors
 /// No such workspace.
-pub fn members_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError> {
-    Ok(json!({"members": workspace(workspaces, w)?.members()}))
+pub fn members_of(workspaces: &Workspaces, w: &WorkspaceId) -> Result<Value, AppError> {
+    Ok(json!({"members": workspaces.workspace(w)?.members()}))
 }
 
-/// [`projects_of`] for a reload (ATM-768): none when `known` is still the tag of what the list depends on (the
-/// listing's stamp, as the route's `ETag`), and then the list isn't worked out.
+/// `GET /api/v2/workspaces/<w>/projects`: its projects with their summaries, worktrees and logos, for a reload
+/// (ATM-768): none when `known` is still the tag of what the list depends on (the listing's stamp, as the route's
+/// `ETag`), and then the list isn't worked out. Opening it records it as the last opened.
 ///
 /// # Errors
 /// No such workspace.
 pub fn fresh_projects(
     workspaces: &Workspaces,
-    w: &str,
+    w: &WorkspaceId,
     known: Option<&str>,
-) -> Result<Fresh, AppError> {
-    let found = workspace(workspaces, w)?;
-    let _ = workspaces.opened(w);
+) -> Result<ReloadAnswer, AppError> {
+    let found = workspaces.workspace(w)?;
+    let _ = workspaces.opened(found.id());
     let listing = found.listing();
-    Fresh::of(known, &listing.stamp, || {
+    ReloadAnswer::of(known, &json!(listing.stamp), || {
         Ok(json!({"projects": listing.projects()}))
     })
 }
 
-/// [`tasks_of`] for a reload: none when its task data, its archive, the filters and the other projects its tasks
-/// name are as they were (the tasks route's `ETag`). Task data too large is refused before anything else.
+/// `GET …/projects/<p>/tasks`, for a reload: none when its task data, its archive, the filters and the other projects
+/// its tasks name are as they were (the tasks route's `ETag`). Task data too large is refused before anything else.
 ///
 /// # Errors
-/// As [`tasks_of`].
+/// No such workspace or project, task data too large, a filter naming no such sprint or release.
 pub fn fresh_tasks(
     workspaces: &Workspaces,
-    w: &str,
-    p: &str,
+    w: &WorkspaceId,
+    p: &ProjectId,
     filters: TaskFilters,
     known: Option<&str>,
-) -> Result<Fresh, AppError> {
-    let member = member(workspaces, w, p)?;
+) -> Result<ReloadAnswer, AppError> {
+    member_tasks(&workspaces.workspace(w)?.member(p)?, filters, known)
+}
+
+/// [`fresh_tasks`] of a workspace's project, `member`.
+///
+/// # Errors
+/// Task data too large, a filter naming no such sprint or release.
+fn member_tasks(
+    member: &Member,
+    filters: TaskFilters,
+    known: Option<&str>,
+) -> Result<ReloadAnswer, AppError> {
     if too_large(&member.stamp) {
         member.tasks(&Filters::default())?;
     }
     let parts = json!([
-        member.stamp["tasks"],
-        member.stamp["archive"],
+        member.stamp.tasks,
+        member.stamp.archive,
         filters,
         member.others_version()
     ]);
-    Fresh::of(known, &parts, || Ok(member.tasks(&filters.into())?))
+    ReloadAnswer::of(known, &parts, || Ok(json!(member.tasks(&filters.into())?)))
 }
 
-/// [`claims_of`] for a reload: none when the claims store and the claims held now are as they were (an expired lease
-/// is left out without the store changing).
+/// `GET …/projects/<p>/claims`, for a reload: none when the claims store and the claims held now are as they were (an
+/// expired lease is left out without the store changing).
 ///
 /// # Errors
-/// As [`claims_of`].
+/// No such workspace or project.
 pub fn fresh_claims(
     workspaces: &Workspaces,
-    w: &str,
-    p: &str,
+    w: &WorkspaceId,
+    p: &ProjectId,
     known: Option<&str>,
-) -> Result<Fresh, AppError> {
-    let member = member(workspaces, w, p)?;
+) -> Result<ReloadAnswer, AppError> {
+    let member = workspaces.workspace(w)?.member(p)?;
     let held = member.claims();
-    let parts = json!(["claims", member.stamp["claims"], held]);
-    Fresh::of(known, &parts, || Ok(json!({"claims": held})))
+    let parts = json!(["claims", member.stamp.claims, held]);
+    ReloadAnswer::of(known, &parts, || Ok(json!({"claims": held})))
 }
 
-/// [`worktrees_of`] for a reload: none when the working copies and the claims are as they were.
+/// `GET …/projects/<p>/worktrees`, for a reload: none when the working copies and the claims are as they were.
 ///
 /// # Errors
-/// As [`worktrees_of`].
+/// No such workspace or project.
 pub fn fresh_worktrees(
     workspaces: &Workspaces,
-    w: &str,
-    p: &str,
+    w: &WorkspaceId,
+    p: &ProjectId,
     known: Option<&str>,
-) -> Result<Fresh, AppError> {
-    let member = member(workspaces, w, p)?;
-    let parts = json!(["worktrees", member.stamp["copies"], member.stamp["claims"]]);
-    Fresh::of(known, &parts, || {
+) -> Result<ReloadAnswer, AppError> {
+    let member = workspaces.workspace(w)?.member(p)?;
+    let parts = json!(["worktrees", member.stamp.copies, member.stamp.claims]);
+    ReloadAnswer::of(known, &parts, || {
         Ok(json!({"worktrees": member.worktrees()}))
     })
 }
@@ -138,21 +128,8 @@ pub fn fresh_worktrees(
 ///
 /// # Errors
 /// No such workspace.
-pub fn search_in(workspaces: &Workspaces, w: &str, q: &str) -> Result<Value, AppError> {
-    Ok(json!(workspace(workspaces, w)?.search(q)))
-}
-
-/// `GET …/projects/<p>/tasks`.
-///
-/// # Errors
-/// No such workspace or project, task data too large, a filter naming no such sprint or release.
-pub fn tasks_of(
-    workspaces: &Workspaces,
-    w: &str,
-    p: &str,
-    filters: TaskFilters,
-) -> Result<Value, AppError> {
-    Ok(member(workspaces, w, p)?.tasks(&filters.into())?)
+pub fn search_in(workspaces: &Workspaces, w: &WorkspaceId, q: &str) -> Result<Value, AppError> {
+    Ok(json!(workspaces.workspace(w)?.search(q)))
 }
 
 /// `GET …/projects/<p>/stats` (ATM-722): the slice's IDs or keys (none, the whole project) and the period, in ms.
@@ -161,8 +138,8 @@ pub fn tasks_of(
 /// No such workspace or project, task data too large, a period that ends before it starts.
 pub fn stats_of(
     workspaces: &Workspaces,
-    w: &str,
-    p: &str,
+    w: &WorkspaceId,
+    p: &ProjectId,
     tasks: Option<Vec<String>>,
     from: Option<f64>,
     to: Option<f64>,
@@ -181,41 +158,26 @@ pub fn stats_of(
         from,
         to,
     };
-    Ok(member(workspaces, w, p)?.stats(&query)?)
-}
-
-/// `GET …/projects/<p>/claims`.
-///
-/// # Errors
-/// No such workspace or project.
-pub fn claims_of(workspaces: &Workspaces, w: &str, p: &str) -> Result<Value, AppError> {
-    Ok(json!({"claims": member(workspaces, w, p)?.claims()}))
-}
-
-/// `GET …/projects/<p>/worktrees`.
-///
-/// # Errors
-/// No such workspace or project.
-pub fn worktrees_of(workspaces: &Workspaces, w: &str, p: &str) -> Result<Value, AppError> {
-    Ok(json!({"worktrees": member(workspaces, w, p)?.worktrees()}))
+    Ok(json!(workspaces.workspace(w)?.member(p)?.stats(&query)?))
 }
 
 /// `GET …/projects/<p>/documents?path=` (`&at=`: as a commit or tree has it, a review round's side).
 ///
 /// # Errors
-/// No such workspace or project; a path atm refuses or can't find; a revision that isn't one.
+/// No such workspace or project; a path atm can't find.
 pub fn document_of(
     workspaces: &Workspaces,
-    w: &str,
-    p: &str,
-    path: &str,
-    at: Option<&str>,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    path: &DocumentPath,
+    at: Option<&ObjectId>,
 ) -> Result<Value, AppError> {
-    let member = member(workspaces, w, p)?;
-    Ok(match at.filter(|a| !a.is_empty()) {
+    let member = workspaces.workspace(w)?.member(p)?;
+    let document = match at {
         Some(revision) => member.document_at(path, revision)?,
         None => member.document(path)?,
-    })
+    };
+    Ok(document.to_value())
 }
 
 /// `GET …/projects/<p>/documents` without a path (`?q=`): its documents, its submodules, and how many more past the
@@ -223,8 +185,13 @@ pub fn document_of(
 ///
 /// # Errors
 /// No such workspace or project; a query longer than 200 characters.
-pub fn documents_of(workspaces: &Workspaces, w: &str, p: &str, q: &str) -> Result<Value, AppError> {
-    Ok(member(workspaces, w, p)?.documents(q)?)
+pub fn documents_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    q: &str,
+) -> Result<Value, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.documents(q)?.to_value())
 }
 
 /// `GET …/projects/<p>/reviews`: its reviews the filters keep, which need the user.
@@ -233,11 +200,12 @@ pub fn documents_of(workspaces: &Workspaces, w: &str, p: &str, q: &str) -> Resul
 /// No such workspace or project; a status that isn't one; reviews that can't be read.
 pub fn reviews_of(
     workspaces: &Workspaces,
-    w: &str,
-    p: &str,
+    w: &WorkspaceId,
+    p: &ProjectId,
     filters: ReviewFilters,
 ) -> Result<Value, AppError> {
-    Ok(member(workspaces, w, p)?.reviews(&filters.into())?)
+    let member = workspaces.workspace(w)?.member(p)?;
+    Ok(json!(member.reviews(&filters.into())?))
 }
 
 /// `GET …/projects/<p>/reviews/<CR>?round=&against=`: a review's page for one view.
@@ -246,13 +214,14 @@ pub fn reviews_of(
 /// No such workspace, project, review or round; a round's tree that can't be had here.
 pub fn review_of(
     workspaces: &Workspaces,
-    w: &str,
-    p: &str,
+    w: &WorkspaceId,
+    p: &ProjectId,
     review: &str,
     round: Option<u32>,
     against: Option<u32>,
 ) -> Result<Value, AppError> {
-    Ok(member(workspaces, w, p)?.review(&review_ref(review), round, against)?)
+    let member = workspaces.workspace(w)?.member(p)?;
+    Ok(json!(member.review(&review_ref(review), round, against)?))
 }
 
 /// `GET …/projects/<p>/files?path=` (`&at=`: as a commit or tree has it, a review's image file's side, ATM-689).
@@ -261,13 +230,13 @@ pub fn review_of(
 /// As [`document_of`], and a file that isn't an image.
 pub fn file_of(
     workspaces: &Workspaces,
-    w: &str,
-    p: &str,
-    path: &str,
-    at: Option<&str>,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    path: &DocumentPath,
+    at: Option<&ObjectId>,
 ) -> Result<FileData, AppError> {
-    let member = member(workspaces, w, p)?;
-    let (data, content_type) = match at.filter(|a| !a.is_empty()) {
+    let member = workspaces.workspace(w)?.member(p)?;
+    let (data, content_type) = match at {
         Some(revision) => member.image_at(path, revision)?,
         None => member.image(path)?,
     };
@@ -281,8 +250,12 @@ pub fn file_of(
 ///
 /// # Errors
 /// No such workspace or project; a logo that can't be read.
-pub fn logo_of(workspaces: &Workspaces, w: &str, p: &str) -> Result<Option<FileData>, AppError> {
-    let Some((file, content_type)) = member(workspaces, w, p)?.logo() else {
+pub fn logo_of(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<Option<FileData>, AppError> {
+    let Some((file, content_type)) = workspaces.workspace(w)?.member(p)?.logo() else {
         return Ok(None);
     };
     let data = std::fs::read(&file)?;
@@ -319,9 +292,9 @@ pub async fn list_workspaces(state: State<'_, AppState>) -> Result<Json, AppErro
 #[specta::specta]
 pub async fn list_projects(
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
     known: Option<String>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     fresh_projects(&state.workspaces, &workspace, known.as_deref())
 }
 
@@ -333,7 +306,7 @@ pub async fn list_projects(
 #[specta::specta]
 pub async fn workspace_members(
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
 ) -> Result<Json, AppError> {
     members_of(&state.workspaces, &workspace).map(Json)
 }
@@ -346,7 +319,7 @@ pub async fn workspace_members(
 #[specta::specta]
 pub async fn search(
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
     q: String,
 ) -> Result<Json, AppError> {
     search_in(&state.workspaces, &workspace, &q).map(Json)
@@ -355,16 +328,16 @@ pub async fn search(
 /// A project's tasks, with what atm derives for them; without them when `known` is still their tag.
 ///
 /// # Errors
-/// As [`tasks_of`].
+/// No such workspace or project, task data too large, a filter naming no such sprint or release.
 #[tauri::command]
 #[specta::specta]
 pub async fn project_tasks(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     filters: TaskFilters,
     known: Option<String>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     fresh_tasks(
         &state.workspaces,
         &workspace,
@@ -382,8 +355,8 @@ pub async fn project_tasks(
 #[specta::specta]
 pub async fn project_stats(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     tasks: Option<Vec<String>>,
     from: Option<f64>,
     to: Option<f64>,
@@ -394,54 +367,49 @@ pub async fn project_stats(
 /// A project's live claims; none when `known` is still their tag.
 ///
 /// # Errors
-/// As [`claims_of`].
+/// No such workspace or project.
 #[tauri::command]
 #[specta::specta]
 pub async fn claims(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     known: Option<String>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     fresh_claims(&state.workspaces, &workspace, &project, known.as_deref())
 }
 
 /// A project's working copies; none when `known` is still their tag.
 ///
 /// # Errors
-/// As [`worktrees_of`].
+/// No such workspace or project.
 #[tauri::command]
 #[specta::specta]
 pub async fn worktrees(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     known: Option<String>,
-) -> Result<Fresh, AppError> {
+) -> Result<ReloadAnswer, AppError> {
     fresh_worktrees(&state.workspaces, &workspace, &project, known.as_deref())
 }
 
 /// A document of a project, as the viewer shows it: from the working copy, or `at` a commit or tree.
 ///
 /// # Errors
-/// As [`document_of`].
+/// As [`document_of`]; a path atm refuses, or a revision that isn't one.
 #[tauri::command]
 #[specta::specta]
 pub async fn document(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     path: String,
     at: Option<String>,
 ) -> Result<Json, AppError> {
-    document_of(
-        &state.workspaces,
-        &workspace,
-        &project,
-        &path,
-        at.as_deref(),
-    )
-    .map(Json)
+    let path = DocumentPath::parse(&path)?;
+    let at = revision(at.as_deref())?;
+    document_of(&state.workspaces, &workspace, &project, &path, at.as_ref()).map(Json)
 }
 
 /// A project's documents, for the Documents page (ATM-765): those `q` names (titles and paths), at most 500.
@@ -452,8 +420,8 @@ pub async fn document(
 #[specta::specta]
 pub async fn project_documents(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     q: Option<String>,
 ) -> Result<Json, AppError> {
     documents_of(
@@ -473,8 +441,8 @@ pub async fn project_documents(
 #[specta::specta]
 pub async fn project_reviews(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     filters: ReviewFilters,
 ) -> Result<Json, AppError> {
     reviews_of(&state.workspaces, &workspace, &project, filters).map(Json)
@@ -488,8 +456,8 @@ pub async fn project_reviews(
 #[specta::specta]
 pub async fn project_review(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     round: Option<u32>,
     against: Option<u32>,
@@ -508,23 +476,19 @@ pub async fn project_review(
 /// An image of a project (`at`: as a commit or tree has it).
 ///
 /// # Errors
-/// As [`file_of`].
+/// As [`file_of`]; a path atm refuses, or a revision that isn't one.
 #[tauri::command]
 #[specta::specta]
 pub async fn file(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     path: String,
     at: Option<String>,
 ) -> Result<FileData, AppError> {
-    file_of(
-        &state.workspaces,
-        &workspace,
-        &project,
-        &path,
-        at.as_deref(),
-    )
+    let path = DocumentPath::parse(&path)?;
+    let at = revision(at.as_deref())?;
+    file_of(&state.workspaces, &workspace, &project, &path, at.as_ref())
 }
 
 /// A project's logo, if it has one.
@@ -535,8 +499,11 @@ pub async fn file(
 #[specta::specta]
 pub async fn logo(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
 ) -> Result<Option<FileData>, AppError> {
     logo_of(&state.workspaces, &workspace, &project)
 }
+
+#[cfg(test)]
+mod tests;

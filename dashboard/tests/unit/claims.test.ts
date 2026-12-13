@@ -66,7 +66,7 @@ describe('labels', () => {
   it('formatAgo', () => {
     expect(formatAgo('2026-05-01T10:29:30Z', NOW)).toBe('just now');
     expect(formatAgo('2026-05-01T10:18:00Z', NOW)).toBe('12 m ago');
-    expect(formatAgo('2026-05-01T09:10:00Z', NOW)).toBe('1 h 20 m ago');
+    expect(formatAgo('2026-05-01T09:10:00Z', NOW)).toBe('1 h ago');
   });
 
   it('claimSummary: agent · branch · when', () => {

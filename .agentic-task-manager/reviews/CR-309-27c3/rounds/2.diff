@@ -1,0 +1,244 @@
+diff --git a/Makefile.toml b/Makefile.toml
+index 04e68ca9..375dc3b7 100644
+--- a/Makefile.toml
++++ b/Makefile.toml
+@@ -91,9 +91,9 @@ clear = true
+ # instruments the workspace's crates. `clean --workspace` removes the workspace's own builds first, every time: on CI,
+ # whose cache may hold artifacts built without the instrumentation, and locally, where a test binary from before a
+ # dependency or a feature changed is still in the folder and the report would count its old code too (ATM-918).
+-# Dependencies stay built. Then the gate (ATM-946, `tests/coverage/report.mjs`): each crate at its floor in
+-# `tests/coverage/floors.json`, which only goes up, the adapters on its allowlist left out; it lists the files with
+-# lines missed, most first, and the floors to raise.
++# Dependencies stay built. Then the gate (ATM-946, `tests/coverage/report.mjs`), on the report's lines (LCOV): each
++# crate at its floor in `tests/coverage/floors.json`, which only goes up, the adapters on its allowlist left out; it
++# lists the files with lines missed, most first, with which, and the floors to raise.
+ script = '''
+ set -e
+ export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+@@ -103,9 +103,8 @@ cargo llvm-cov clean --workspace
+ ATM_STATE_DIR=/dev/null/atm-unit-tests cargo nextest run --locked --workspace -E "$UNIT_TESTS"
+ # atm's code, all of it, and nothing else: not the tests' own code and helpers (the unit tests' `tests` files and their
+ # `test_support`, the integration tests', which a unit run never runs, and the test folders)
+-cargo llvm-cov report --show-missing-lines --ignore-filename-regex "$TEST_CODE"
+-cargo llvm-cov report --json --summary-only --ignore-filename-regex "$TEST_CODE" --output-path "$CARGO_TARGET_DIR/unit-coverage.json"
+-node tests/coverage/report.mjs unit "$CARGO_TARGET_DIR/unit-coverage.json"
++cargo llvm-cov report --lcov --ignore-filename-regex "$TEST_CODE" --output-path "$CARGO_TARGET_DIR/unit-coverage.lcov"
++node tests/coverage/report.mjs unit "$CARGO_TARGET_DIR/unit-coverage.lcov"
+ '''
+ 
+ [tasks.coverage-combined]
+@@ -118,8 +117,8 @@ script = '''
+ set -e
+ export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+ eval "$(cargo llvm-cov show-env --sh)"
+-cargo llvm-cov report --json --summary-only --ignore-filename-regex "$TEST_CODE" --output-path "$CARGO_TARGET_DIR/combined-coverage.json"
+-node tests/coverage/report.mjs combined "$CARGO_TARGET_DIR/combined-coverage.json"
++cargo llvm-cov report --lcov --ignore-filename-regex "$TEST_CODE" --output-path "$CARGO_TARGET_DIR/combined-coverage.lcov"
++node tests/coverage/report.mjs combined "$CARGO_TARGET_DIR/combined-coverage.lcov"
+ '''
+ 
+ [tasks.coverage-dashboard]
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index a2a296e7..41beb87c 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -1253,11 +1253,16 @@ edit, lifecycle) and atm-common's vocabulary. Seen while testing, not changed: `
+ 
+ ## ATM-946: the coverage gate
+ 
+-`cargo make coverage-rust` now ends with `node tests/coverage/report.mjs unit`, on cargo-llvm-cov's JSON summary:
++`cargo make coverage-rust` now ends with `node tests/coverage/report.mjs unit`, on cargo-llvm-cov's LCOV report:
+ each crate's unit line coverage against its floor in `tests/coverage/floors.json` (fails under it, or for a crate
+-with no floor), every crate's together, the files with lines missed (most first, 40 of them; `ATM_COVERAGE_FILES`
+-for more), and the floors a crate is now above, to raise. The floors are each crate's coverage at `9f5544c`, in
+-hundredths of a percent cut down, so the gate passes today; each task of the plan raises its crates'.
++with no floor), every crate's together, the files with lines missed and which (most first, 40 of them;
++`ATM_COVERAGE_FILES` for more), and the floors a crate is now above, to raise. The floors are each crate's coverage at
++`9f5544c`, in hundredths of a percent cut down, so the gate passes today; each task of the plan raises its crates'.
++
++A `#[derive(…)]` line isn't counted. Derived code mostly has no coverage regions, but serde's `remote = "Self"` derive
++on the 28 records of `json_record!` leaves one on the derive line, which llvm-cov reports as never run though every
++record written runs it (its executed instantiation isn't in the report at all; found in ATM-947). LCOV counts a few
++lines differently from the summary table (45,682 lines in all rather than 49,101): 93.38% on it at `9f5544c`.
+ 
+ The allowlist (`adapters` there, empty for now) is for option A's adapters: a file of its own, at most 40 lines of
+ code, with no rule in it, its entry naming why and the integration tests that run it. They are left out of the unit
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+index a9f3fb37..fce5a00c 100644
+--- a/tests/coverage/floors.json
++++ b/tests/coverage/floors.json
+@@ -1,16 +1,16 @@
+ {
+   "adapter_max_lines": 40,
+   "floors": {
+-    "app/src-tauri": 89.53,
+-    "crates/atm-api": 93.35,
+-    "crates/atm-cli": 77.95,
+-    "crates/atm-common": 98.0,
+-    "crates/atm-db": 93.67,
+-    "crates/atm-docs": 99.0,
+-    "crates/atm-fs": 71.76,
+-    "crates/atm-lib": 96.05,
+-    "crates/atm-review": 98.34,
+-    "crates/atm-vcs": 95.59
++    "app/src-tauri": 89.79,
++    "crates/atm-api": 93.94,
++    "crates/atm-cli": 78.47,
++    "crates/atm-common": 98.58,
++    "crates/atm-db": 94.62,
++    "crates/atm-docs": 99.57,
++    "crates/atm-fs": 73.7,
++    "crates/atm-lib": 96.69,
++    "crates/atm-review": 98.73,
++    "crates/atm-vcs": 96.31
+   },
+   "adapters": []
+ }
+diff --git a/tests/coverage/report.mjs b/tests/coverage/report.mjs
+index 575ea097..e80c7a0d 100644
+--- a/tests/coverage/report.mjs
++++ b/tests/coverage/report.mjs
+@@ -1,8 +1,8 @@
+-// The Rust line coverage's report and gate (ATM-946), from `cargo llvm-cov report --json --summary-only`.
++// The Rust line coverage's report and gate (ATM-946), from `cargo llvm-cov report --lcov`.
+ //
+-//   node tests/coverage/report.mjs unit <report.json>      the unit tests' coverage: per crate, the files with lines
+-//                                                           missed, and each crate held at its floor
+-//   node tests/coverage/report.mjs combined <report.json>  the unit and integration tests together: each adapter on
++//   node tests/coverage/report.mjs unit <report.lcov>      the unit tests' coverage: per crate, the files with lines
++//                                                           missed (which), and each crate held at its floor
++//   node tests/coverage/report.mjs combined <report.lcov>  the unit and integration tests together: each adapter on
+ //                                                           the allowlist covered whole
+ //
+ // `floors.json` beside it holds each crate's floor (a percentage of its lines, the adapters left out; it only goes up)
+@@ -10,6 +10,10 @@
+ // serves a port) and that no unit test can run without the real thing. An adapter is a file of its own, of at most
+ // `adapter_max_lines` lines of code, with no rule in it: the rules it would hold are functions elsewhere, unit-tested.
+ // Both modes check the allowlist and exit 1 on what is wrong, naming it.
++//
++// A `#[derive(…)]` line is not counted: what a derive generates is the macro's code, not atm's. Derived code mostly
++// has no coverage regions at all, but serde's `remote = "Self"` derive (the records of `json_record!`) leaves one on
++// the derive line that llvm-cov reports as never run, though every record written runs it (ATM-947).
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import { fileURLToPath } from 'node:url';
+@@ -20,7 +24,7 @@ const config = JSON.parse(fs.readFileSync(path.join(here, 'floors.json'), 'utf8'
+ 
+ const [mode, reportPath] = process.argv.slice(2);
+ if (!['unit', 'combined'].includes(mode) || !reportPath) {
+-  console.error('usage: report.mjs unit|combined <cargo llvm-cov report --json --summary-only>');
++  console.error('usage: report.mjs unit|combined <cargo llvm-cov report --lcov>');
+   process.exit(2);
+ }
+ 
+@@ -54,16 +58,51 @@ for (const entry of config.adapters) {
+   adapters.set(entry.file, entry);
+ }
+ 
+-const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+-const files = report.data[0].files.map((f) => {
+-  const name = path.relative(root, f.filename).split(path.sep).join('/');
+-  const { count, covered } = f.summary.lines;
+-  return { name, count, missed: count - covered };
+-});
++/** Each file's counted lines and those no test ran, from the LCOV report's `SF:` and `DA:` records. */
++function readReport(text) {
++  const files = [];
++  let current = null;
++  for (const line of text.split('\n')) {
++    if (line.startsWith('SF:')) {
++      const absolute = line.slice(3);
++      const source = fs.existsSync(absolute) ? fs.readFileSync(absolute, 'utf8').split('\n') : [];
++      current = {
++        name: path.relative(root, absolute).split(path.sep).join('/'),
++        source,
++        count: 0,
++        missedLines: [],
++      };
++    } else if (line.startsWith('DA:') && current) {
++      const [number, hits] = line.slice(3).split(',').map(Number);
++      if ((current.source[number - 1] ?? '').trim().startsWith('#[derive(')) continue;
++      current.count += 1;
++      if (hits === 0) current.missedLines.push(number);
++    } else if (line === 'end_of_record' && current) {
++      files.push({ name: current.name, count: current.count, missed: current.missedLines.length, lines: current.missedLines });
++      current = null;
++    }
++  }
++  return files;
++}
++
++/** Line numbers as ranges: `3, 7-9`. */
++function ranges(numbers) {
++  const out = [];
++  for (const n of numbers) {
++    const last = out.at(-1);
++    if (last && last[1] === n - 1) last[1] = n;
++    else out.push([n, n]);
++  }
++  return out.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ');
++}
++
++const files = readReport(fs.readFileSync(reportPath, 'utf8'));
+ 
+ /** The crate a file is in: its first two folders (`crates/atm-lib`, `app/src-tauri`). */
+ const crateOf = (name) => name.split('/').slice(0, 2).join('/');
+ const percent = (missed, count) => (count === 0 ? 100 : 100 - (100 * missed) / count);
++// Floors are in hundredths of a percent, cut down: so is what a crate reached
++const cut = (p) => Math.floor(p * 100 + 1e-6) / 100;
+ const shown = (p) => `${p.toFixed(2).padStart(6)}%`;
+ 
+ if (mode === 'unit') {
+@@ -78,11 +117,19 @@ if (mode === 'unit') {
+     count: 0,
+     missed: 0,
+   });
++  const missing = files.filter((f) => f.missed > 0 && !adapters.has(f.name)).sort((a, b) => b.missed - a.missed);
++  if (missing.length > 0) {
++    console.log(`Files with lines no unit test ran (${missing.length}), most first:`);
++    for (const f of missing.slice(0, Number(process.env.ATM_COVERAGE_FILES ?? 40))) {
++      console.log(`${String(f.missed).padStart(5)} of ${String(f.count).padStart(5)}  ${f.name}: ${ranges(f.lines)}`);
++    }
++    console.log();
++  }
++
+   const raise = [];
+   console.log('Unit line coverage by crate (the adapters left out), against its floor:');
+   for (const [name, c] of [...crates].sort((a, b) => a[0].localeCompare(b[0]))) {
+-    // Floors are in hundredths of a percent, cut down: so is what a crate reached
+-    const reached = Math.floor(percent(c.missed, c.count) * 100 + 1e-6) / 100;
++    const reached = cut(percent(c.missed, c.count));
+     const floor = config.floors[name];
+     let note = '';
+     if (floor === undefined) {
+@@ -97,18 +144,12 @@ if (mode === 'unit') {
+     }
+     console.log(`${shown(reached)}  ${String(c.missed).padStart(5)} of ${String(c.count).padStart(6)} missed  ${name}  (${note})`);
+   }
+-  console.log(`${shown(percent(total.missed, total.count))}  ${String(total.missed).padStart(5)} of ${String(total.count).padStart(6)} missed  every crate`);
++  console.log(
++    `${shown(cut(percent(total.missed, total.count)))}  ${String(total.missed).padStart(5)} of ${String(total.count).padStart(6)} missed  every crate`,
++  );
+   for (const name of Object.keys(config.floors)) {
+     if (!crates.has(name)) problems.push(`${name}: a floor, but no such crate in the report`);
+   }
+-
+-  const missing = files.filter((f) => f.missed > 0 && !adapters.has(f.name)).sort((a, b) => b.missed - a.missed);
+-  if (missing.length > 0) {
+-    console.log(`\nFiles with lines missed (${missing.length}), most first:`);
+-    for (const f of missing.slice(0, Number(process.env.ATM_COVERAGE_FILES ?? 40))) {
+-      console.log(`${String(f.missed).padStart(5)} of ${String(f.count).padStart(5)}  ${f.name}`);
+-    }
+-  }
+   if (raise.length > 0) {
+     console.log('\nAbove their floors: raise them in tests/coverage/floors.json (a floor only goes up):');
+     for (const r of raise) console.log(`  ${r}`);
+@@ -122,7 +163,7 @@ if (mode === 'unit') {
+       continue;
+     }
+     console.log(`${shown(percent(f.missed, f.count))}  ${name}  (${entry.tested_by})`);
+-    if (f.missed > 0) problems.push(`adapter ${name}: ${f.missed} lines no test ran (${entry.tested_by})`);
++    if (f.missed > 0) problems.push(`adapter ${name}: lines ${ranges(f.lines)} no test ran (${entry.tested_by})`);
+   }
+ }
+ 

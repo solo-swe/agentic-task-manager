@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AppTabs, tabProject } from '../../src/lib/app-tabs.svelte';
-import type { Layout } from '../../src/lib/appearance';
-import {
-  ALL_PROJECTS_ADDRESS,
-  NEW_TAB_ADDRESS,
-  newTabAddress,
-  tabActions,
-  type TabWindow,
-} from '../../src/lib/tab-actions';
+import { ALL_PROJECTS_ROW, AppTabs, rowAddress, rowHomeOf, tabProject } from '../../src/lib/app-tabs.svelte';
+
+// The app's tabs (lib/app-tabs.svelte.ts, T-514): the window's session storage and the frozen tabs' store are handed
+// in (fakes here); the app's own tabs keep their frozen tabs in the preferences (prefs.ts, faked)
+const prefs = vi.hoisted(() => ({ kept: {} as Record<string, unknown> }));
+vi.mock('../../src/lib/prefs', () => ({
+  getPref: (key: string, fallback: unknown) => (key in prefs.kept ? prefs.kept[key] : fallback),
+  setPref: (key: string, value: unknown) => void (prefs.kept[key] = value),
+}));
 
 /** A storage in memory, as sessionStorage is the window's */
 function memory(): Storage {
@@ -66,8 +66,8 @@ describe('a tab’s own history (ATM-694)', () => {
 
 describe('site data blocked (ATM-676, audit D5)', () => {
   it('the module loads when reading sessionStorage throws; its tabs work, kept nowhere', async () => {
-    const real = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
-    Object.defineProperty(window, 'sessionStorage', {
+    const real = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+    Object.defineProperty(globalThis, 'sessionStorage', {
       configurable: true,
       get() {
         throw new DOMException('blocked', 'SecurityError');
@@ -80,9 +80,20 @@ describe('site data blocked (ATM-676, audit D5)', () => {
       module.appTabs.start('/projects/p1');
       expect(module.appTabs.tabs.map((t) => t.address)).toEqual(['/projects/p1']);
     } finally {
-      Object.defineProperty(window, 'sessionStorage', real!);
+      Object.defineProperty(globalThis, 'sessionStorage', real!);
       vi.resetModules();
     }
+  });
+
+  it('the app’s tabs keep their frozen tabs’ addresses in the preferences; anything not an address left out', async () => {
+    vi.resetModules();
+    prefs.kept = { frozenTabs: ['/projects/a', 7] };
+    const module = await import('../../src/lib/app-tabs.svelte');
+    module.appTabs.start('/projects/a', { addresses: ['/projects/a', '/projects/b'], active: 0 });
+    expect(module.appTabs.tabs.map((t) => !!t.frozen)).toEqual([true, false]);
+    module.appTabs.freeze(module.appTabs.tabs[1].id, true);
+    expect(prefs.kept.frozenTabs).toEqual(['/projects/a', '/projects/b']);
+    vi.resetModules();
   });
 });
 
@@ -310,11 +321,10 @@ describe('pinned tabs (ATM-807)', () => {
 
 describe('tabs per workspace (ATM-842)', () => {
   const shown = (tabs: AppTabs) => tabs.shown.map((t) => `${t.address}${t.pinned ? '*' : ''}`);
-  /** A window, tab-focused, with tabs in default and work; `pins` as the app shares them */
+  /** A window with tabs in default and work; `pins` as the app shares them */
   function window_(pins: Record<string, string[]> = {}) {
     const tabs = new AppTabs();
     tabs.perWorkspace = true;
-    tabs.tabFocused = true;
     tabs.start('/board', null, pins);
     tabs.open('/projects/a');
     return tabs;
@@ -322,8 +332,9 @@ describe('tabs per workspace (ATM-842)', () => {
 
   it('shows the workspace’s tabs; switching shows the other’s as it left them, closing nothing', () => {
     const tabs = window_();
-    expect(tabs.switchTo('work')).toBe('/w/work/new');
-    expect(shown(tabs)).toEqual(['/w/work/new']);
+    // A workspace with no tabs starts at All Projects (ATM-961: its rows follow)
+    expect(tabs.switchTo('work')).toBe('/w/work/projects');
+    expect(shown(tabs)).toEqual(['/w/work/projects']);
     tabs.open('/w/work/board');
     // Back: the tab it showed there last
     expect(tabs.switchTo('default')).toBe('/projects/a');
@@ -331,8 +342,6 @@ describe('tabs per workspace (ATM-842)', () => {
     expect(tabs.switchTo('work')).toBe('/w/work/board');
     expect(tabs.tabs).toHaveLength(4);
     expect(tabs.switchTo('work')).toBeNull();
-    // Project-focused, the same, a workspace with no tabs starting at All projects' Overview (CR-255)
-    tabs.tabFocused = false;
     expect(tabs.switchTo('lab')).toBe('/w/lab/projects');
     expect(shown(tabs)).toEqual(['/w/lab/projects']);
     expect(tabs.switchTo('default')).toBe('/projects/a');
@@ -355,18 +364,18 @@ describe('tabs per workspace (ATM-842)', () => {
     tabs.moveShown(board.id, 0);
     expect(shown(tabs)).toEqual(['/board', '/projects/a']);
     tabs.switchTo('work');
-    expect(shown(tabs)).toEqual(['/w/work/new', '/w/work/board', '/w/work/list']);
+    expect(shown(tabs)).toEqual(['/w/work/projects', '/w/work/board', '/w/work/list']);
   });
 
-  it('a new tab, a step and a close stay within the workspace; its last tab closed opens New Tab there', () => {
+  it('a new tab, a step and a close stay within the workspace; its last tab closed opens All Projects there', () => {
     const tabs = window_();
     tabs.switchTo('work');
-    // + appends in the workspace shown
-    expect(tabs.append('/new')).toBe('/w/work/new');
-    expect(tabs.step(1)).toBe('/w/work/new');
+    // A new tab is appended in the workspace shown
+    expect(tabs.append('/board')).toBe('/w/work/board');
+    expect(tabs.step(1)).toBe('/w/work/projects');
     expect(tabs.workspace).toBe('work');
     for (const t of [...tabs.shown]) tabs.close(t.id);
-    expect(shown(tabs)).toEqual(['/w/work/new']);
+    expect(shown(tabs)).toEqual(['/w/work/projects']);
     expect(tabs.workspace).toBe('work');
     // A link to another workspace's page takes the window there
     tabs.push({ address: '/w/lab/board', state: {} });
@@ -397,7 +406,7 @@ describe('tabs per workspace (ATM-842)', () => {
     expect(told.at(-1)).toEqual(['default', []]);
   });
 
-  it('starts with the app’s pins, the window’s open tabs and its workspace; with none, New Tab there', () => {
+  it('starts with the app’s pins, the window’s open tabs and its workspace; with none, All Projects there', () => {
     const tabs = new AppTabs();
     tabs.perWorkspace = true;
     const back = tabs.start(
@@ -407,34 +416,12 @@ describe('tabs per workspace (ATM-842)', () => {
     );
     expect(back).toBe('/w/work/inbox');
     expect(shown(tabs)).toEqual(['/w/work/list*', '/w/work/inbox*', '/w/work/board']);
-    // No open tab after a quit, none pinned in its workspace: New Tab in it
+    // No open tab after a quit, none pinned in its workspace: All Projects in it
     const empty = new AppTabs();
     empty.perWorkspace = true;
-    empty.tabFocused = true;
     expect(empty.start('/', { addresses: [], active: 0, workspace: 'lab' }, { default: ['/timeline'] })).toBe(
-      '/w/lab/new',
+      '/w/lab/projects',
     );
-  });
-
-  it('project-focused, tabs at New Tab go to All projects’ Overview in their workspace; tab-focused they stay', () => {
-    const tabs = new AppTabs();
-    tabs.perWorkspace = true;
-    tabs.tabFocused = true;
-    tabs.start('/', { addresses: ['/new', '/board', '/w/work/new'], active: 0, workspace: 'default' }, null);
-    expect(tabs.leaveNewTabs()).toBeNull();
-    expect(addresses(tabs)).toEqual(['/new', '/board', '/w/work/new']);
-    tabs.tabFocused = false;
-    // The active one moved: its address, to go to, its history's entry too (Back doesn't return to New Tab)
-    expect(tabs.leaveNewTabs()).toBe('/projects');
-    expect(addresses(tabs)).toEqual(['/projects', '/board', '/w/work/projects']);
-    expect(tabs.entry()?.address).toBe('/projects');
-    // Nothing at New Tab, or the active one elsewhere: nothing to go to
-    expect(tabs.leaveNewTabs()).toBeNull();
-    tabs.select(tabs.tabs[1].id);
-    tabs.push({ address: '/new', state: {} });
-    tabs.select(tabs.tabs[0].id);
-    expect(tabs.leaveNewTabs()).toBeNull();
-    expect(addresses(tabs)[1]).toBe('/projects');
   });
 
   it('a place in the sidebar’s section counts the workspace’s tabs only', () => {
@@ -445,7 +432,7 @@ describe('tabs per workspace (ATM-842)', () => {
     // Pin work's second shown tab at the start of work's Pinned: default's tabs don't count
     tabs.place(tabs.shown[2].id, true, 0);
     tabs.place(tabs.shown[2].id, true, 0);
-    expect(shown(tabs)).toEqual(['/w/work/board*', '/w/work/list*', '/w/work/new']);
+    expect(shown(tabs)).toEqual(['/w/work/board*', '/w/work/list*', '/w/work/projects']);
     expect(tabs.tabs.filter((t) => t.pinned)).toHaveLength(2);
   });
 });
@@ -503,14 +490,6 @@ describe('frozen tabs (ATM-890)', () => {
     const plain = new AppTabs(null, store());
     plain.start('/a', { addresses: ['/a'], active: 0 });
     expect(plain.tabs[0].frozen).toBeUndefined();
-  });
-
-  it('the action freezes the tab named', () => {
-    const tabs = new AppTabs(null, store());
-    tabs.start('/projects/a');
-    const actions = tabActions(tabs, { go: vi.fn(), closeWindow: vi.fn(), openWindow: vi.fn(async () => true) });
-    actions.freeze(tabs.active, true);
-    expect(tabs.current!.frozen).toBe(true);
   });
 });
 
@@ -571,7 +550,6 @@ describe('reopening a closed tab (ATM-889)', () => {
   it('keeps each workspace’s last 25, and reopens the workspace shown’s own', () => {
     const tabs = new AppTabs();
     tabs.perWorkspace = true;
-    tabs.tabFocused = true;
     tabs.start('/board');
     for (let i = 1; i <= 30; i++) {
       tabs.open(`/projects/p${i}`);
@@ -613,169 +591,234 @@ describe('reopening a closed tab (ATM-889)', () => {
     odd.start('/a');
     expect(odd.canReopen).toBe(false);
   });
+});
 
-  it('the action reopens and goes there; with nothing closed, nothing happens', () => {
-    const went: string[] = [];
+// The sidebar's Projects rows (ATM-904, docs/ui-simplification-design.md §3.1): a tab for each of the workspace's
+// projects and All Projects, always there, before the pinned tabs
+describe('Projects rows (ATM-904)', () => {
+  const marked = (tabs: AppTabs) =>
+    tabs.tabs.map((t) => `${t.address}${t.home !== undefined ? '#' : t.pinned ? '*' : ''}`);
+  /** A window with an open tab at /x and a pinned one at /p, then the rows of a and b */
+  function window_(storage: Storage | null = null) {
+    const tabs = new AppTabs(storage);
+    tabs.perWorkspace = true;
+    tabs.start('/x');
+    tabs.open('/p');
+    tabs.place(tabs.tabs[1].id, true);
+    tabs.select(tabs.tabs.find((t) => t.address === '/p')!.id);
+    tabs.syncRows('default', ['a', 'b', ALL_PROJECTS_ROW]);
+    return tabs;
+  }
+
+  it('a row starts at its project with no tab named, or at All Projects; in another workspace, there', () => {
+    expect(rowAddress('default', 'a')).toBe('/projects/a');
+    expect(rowAddress('default', ALL_PROJECTS_ROW)).toBe('/projects');
+    expect(rowAddress('work', 'a')).toBe('/w/work/projects/a');
+    expect(rowAddress('work', ALL_PROJECTS_ROW)).toBe('/w/work/projects');
+  });
+
+  it('the rows come first, in the order given, before the pinned and the open tabs; the tab shown stays', () => {
+    const tabs = window_();
+    expect(marked(tabs)).toEqual(['/projects/a#', '/projects/b#', '/projects#', '/p*', '/x']);
+    expect(tabs.current?.address).toBe('/p');
+    expect(tabs.rowCount).toBe(3);
+    expect(tabs.pinnedCount).toBe(1);
+    expect(tabs.row('b')?.address).toBe('/projects/b');
+    expect(tabs.row('gone')).toBeUndefined();
+  });
+
+  it('the same rows again change nothing; reordered, each keeps its tab: where it is and its history', () => {
+    const tabs = window_();
+    const ids = tabs.tabs.map((t) => t.id);
+    expect(tabs.syncRows('default', ['a', 'b', ALL_PROJECTS_ROW])).toBeNull();
+    expect(tabs.tabs.map((t) => t.id)).toEqual(ids);
+    tabs.select(tabs.row('a')!.id);
+    tabs.push({ address: '/projects/a/list', state: {} });
+    expect(tabs.syncRows('default', ['b', 'a', ALL_PROJECTS_ROW])).toBeNull();
+    expect(marked(tabs)).toEqual(['/projects/b#', '/projects/a/list#', '/projects#', '/p*', '/x']);
+    expect(tabs.row('a')?.id).toBe(ids[0]);
+    expect(tabs.canGo(-1)).toBe(true);
+  });
+
+  it('a project added gets its row; one removed loses it, the tab shown staying when it was another', () => {
+    const tabs = window_();
+    expect(tabs.syncRows('default', ['a', 'b', 'c', ALL_PROJECTS_ROW])).toBeNull();
+    expect(marked(tabs)).toEqual(['/projects/a#', '/projects/b#', '/projects/c#', '/projects#', '/p*', '/x']);
+    expect(tabs.syncRows('default', ['a'])).toBeNull();
+    expect(marked(tabs)).toEqual(['/projects/a#', '/p*', '/x']);
+    expect(tabs.current?.address).toBe('/p');
+  });
+
+  it('the row shown removed: the tab in its place is shown, its address to go to', () => {
+    const tabs = window_();
+    tabs.select(tabs.row('b')!.id);
+    expect(tabs.syncRows('default', ['a'])).toBe('/p');
+    expect(tabs.current?.address).toBe('/p');
+    // Every row and tab gone: the workspace's blank tab
+    const alone = new AppTabs();
+    alone.perWorkspace = true;
+    alone.start('/x');
+    alone.syncRows('default', ['a']);
+    alone.select(alone.row('a')!.id);
+    alone.close(alone.tabs[1].id);
+    expect(alone.syncRows('default', [])).toBe('/projects');
+    expect(marked(alone)).toEqual(['/projects']);
+  });
+
+  it('a row is never closed, pinned, unpinned, frozen or dragged out of its place', () => {
+    const tabs = window_();
+    const row = tabs.row('a')!;
+    const before = marked(tabs);
+    expect(tabs.close(row.id)).toBeUndefined();
+    tabs.place(row.id, true);
+    tabs.place(row.id, false);
+    tabs.freeze(row.id, true);
+    tabs.move(row.id, 4);
+    tabs.moveShown(row.id, 4);
+    expect(marked(tabs)).toEqual(before);
+    expect(row.frozen).toBeUndefined();
+    // Nor does another tab go among the rows
+    tabs.move(tabs.tabs[4].id, 0);
+    tabs.place(tabs.tabs[4].id, true, 0);
+    expect(marked(tabs)).toEqual(['/projects/a#', '/projects/b#', '/projects#', '/x*', '/p*']);
+  });
+
+  it('a tab opened from a row is the first open one; a closed pinned tab reopens after the rows', () => {
+    const tabs = window_();
+    tabs.select(tabs.row('b')!.id);
+    tabs.open('/e');
+    expect(marked(tabs)).toEqual(['/projects/a#', '/projects/b#', '/projects#', '/p*', '/e', '/x']);
+    tabs.close(tabs.tabs[3].id);
+    tabs.reopen();
+    expect(marked(tabs)).toEqual(['/projects/a#', '/projects/b#', '/projects#', '/p*', '/e', '/x']);
+  });
+
+  it('the app keeps neither the rows nor a row shown as a tab: the workspace’s projects are its rows', () => {
+    const tabs = window_();
+    expect(tabs.kept).toEqual({ addresses: ['/x'], active: 0, pinned: 0, workspace: 'default', active_pinned: 0 });
+    tabs.select(tabs.row('a')!.id);
+    expect(tabs.kept).toEqual({ addresses: ['/x'], active: 0, pinned: 0, workspace: 'default', active_pinned: null });
+  });
+
+  it('kept over a reload with the rest: the rows first again, each where it was', () => {
+    const storage = memory();
+    const tabs = window_(storage);
+    tabs.select(tabs.row('a')!.id);
+    tabs.push({ address: '/projects/a/list', state: {} });
+    const again = new AppTabs(storage);
+    again.perWorkspace = true;
+    again.start('/projects/a/list');
+    expect(marked(again)).toEqual(['/projects/a/list#', '/projects/b#', '/projects#', '/p*', '/x']);
+    expect(again.current?.home).toBe('a');
+  });
+
+  it('the pins another window shares leave the rows first', () => {
+    const tabs = window_();
+    tabs.syncPins('default', ['/q', '/p']);
+    expect(marked(tabs)).toEqual(['/projects/a#', '/projects/b#', '/projects#', '/q*', '/p*', '/x']);
+  });
+
+  // ATM-961 (docs/ui-simplification-design.md §7): an earlier version's tabs, once
+  it.each([
+    ['/projects/a/kanban', 'a'],
+    ['/projects/a/reviews', 'a'],
+    ['/w/work/projects/a/list', 'a'],
+    ['/projects', ALL_PROJECTS_ROW],
+    ['/w/work/projects', ALL_PROJECTS_ROW],
+    ['/projects/a/tasks/T-1', null],
+    ['/projects/a/documents/docs/x.md', null],
+    ['/projects/a/reviews/CR-1', null],
+    ['/workspaces', null],
+    ['/new', null],
+  ])('the tab at %s becomes row %s', (address, home) => {
+    expect(rowHomeOf(address)).toBe(home);
+  });
+
+  it('upgraded: a project’s tabs become its row, on the one shown, the others closed; New Tab closed; a page of its own stays', () => {
+    let frozen: string[] = [];
+    const tabs = new AppTabs(null, { get: () => frozen, set: (a) => (frozen = a) });
+    tabs.perWorkspace = true;
+    const pins: string[][] = [];
+    tabs.onPins((_, addresses) => pins.push(addresses));
+    tabs.start('/projects/a/kanban');
+    tabs.open('/projects/a/list');
+    tabs.open('/projects/b/inbox');
+    const inbox = tabs.tabs.find((t) => t.address === '/projects/b/inbox')!.id;
+    tabs.place(inbox, true);
+    tabs.freeze(inbox, true);
+    tabs.append('/new');
+    tabs.append('/projects/a/reviews/CR-1');
+    tabs.append('/projects');
+    // Another workspace's tab, at one of its project's tabs
+    tabs.switchTo('work');
+    tabs.push({ address: '/w/work/projects/c/list', state: {} });
+    tabs.switchTo('default');
+    tabs.select(tabs.tabs.find((t) => t.address === '/projects/a/list')!.id);
+    expect(tabs.syncRows('default', ['a', 'b', ALL_PROJECTS_ROW], true)).toBeNull();
+    expect(tabs.shown.map((t) => `${t.address}${t.home !== undefined ? '#' : ''}`)).toEqual([
+      '/projects/a/list#',
+      '/projects/b/inbox#',
+      '/projects#',
+      '/projects/a/reviews/CR-1',
+    ]);
+    expect(tabs.current?.home).toBe('a');
+    // No longer pinned or frozen: told
+    expect(tabs.row('b')).not.toHaveProperty('pinned');
+    expect(tabs.row('b')).not.toHaveProperty('frozen');
+    expect(pins.at(-1)).toEqual([]);
+    expect(frozen).toEqual([]);
+    // Another workspace's tabs wait for its own upgrade
+    expect(tabs.tabs.find((t) => t.address === '/w/work/projects/c/list')?.home).toBeUndefined();
+    expect(tabs.syncRows('work', ['c'], true)).toBeNull();
+    expect(tabs.tabs.filter((t) => t.home === 'c').map((t) => t.address)).toEqual(['/w/work/projects/c/list']);
+  });
+
+  it('upgraded with the tab shown at New Tab: closed, the tab in its place shown; a project with no tab gets a new row', () => {
     const tabs = new AppTabs();
-    tabs.start('/projects/a');
-    const actions = tabActions(tabs, {
-      go: (address) => went.push(address),
-      closeWindow: vi.fn(),
-      openWindow: vi.fn(async () => true),
-    });
-    actions.reopen();
-    expect(went).toEqual([]);
-    actions.open('/projects/b');
-    actions.close();
-    actions.reopen();
-    expect(went).toEqual(['/projects/b', '/projects/a', '/projects/b']);
+    tabs.perWorkspace = true;
+    tabs.start('/projects/a/kanban');
+    tabs.append('/x');
+    tabs.append('/new');
+    expect(tabs.syncRows('default', ['a', 'b'], true)).toBe('/x');
+    expect(marked(tabs)).toEqual(['/projects/a/kanban#', '/projects/b#', '/x']);
+    // Not upgraded, the tabs stay as they are, the rows new
+    const kept = new AppTabs();
+    kept.perWorkspace = true;
+    kept.start('/projects/a/kanban');
+    kept.syncRows('default', ['a']);
+    expect(marked(kept)).toEqual(['/projects/a#', '/projects/a/kanban']);
+  });
+
+  it('each workspace has its own rows: another’s change none here, and the window shows its own', () => {
+    const tabs = window_();
+    tabs.syncRows('work', ['c']);
+    expect(tabs.shown.map((t) => t.address)).toEqual(['/projects/a', '/projects/b', '/projects', '/p', '/x']);
+    expect(tabs.switchTo('work')).toBe('/w/work/projects/c');
+    expect(tabs.current?.home).toBe('c');
+    expect(tabs.row('a')).toBeUndefined();
+    tabs.syncRows('default', ['a']);
+    const rows = tabs.tabs.filter((t) => t.home !== undefined).map((t) => t.address);
+    expect([...rows].sort()).toEqual(['/projects/a', '/w/work/projects/c']);
+    expect(tabs.rowCount).toBe(2);
   });
 });
 
-describe('what the tabs do (T-514)', () => {
-  function setup() {
-    const went: string[] = [];
-    const win: TabWindow = {
-      go: (address) => went.push(address),
-      closeWindow: vi.fn(),
-      openWindow: vi.fn(async () => true),
-    };
+describe('the tab list’s changes (T-514)', () => {
+  it('a tab appended goes at the end of the strip; one opened from a link beside its opener, in the background or shown (ATM-785)', () => {
     const tabs = new AppTabs();
     tabs.start('/projects/a');
-    return { tabs, actions: tabActions(tabs, win), win, went };
-  }
-
-  it('a new tab goes to the chooser of scope and item (ATM-755); select, step and close go where the tab is', () => {
-    const { tabs, actions, went } = setup();
-    actions.open();
-    actions.open('/projects/b');
-    actions.select(tabs.tabs[0].id);
-    actions.step(1);
-    actions.close();
-    expect(went).toEqual(['/new', '/projects/b', '/projects/a', '/new', '/projects/b']);
-  });
-
-  it('a new tab (+, ⌘T) opens at the end of the strip; one from a link beside its opener (ATM-785)', () => {
-    const { tabs, actions } = setup();
-    actions.open('/projects/b');
-    actions.open('/projects/c');
-    actions.select(tabs.tabs[0].id);
-    actions.open();
-    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b', '/projects/c', '/new']);
+    expect(tabs.open('/projects/b')).toBe('/projects/b');
+    tabs.select(tabs.tabs[0].id);
+    expect(tabs.append('/new')).toBe('/new');
     expect(tabs.current?.address).toBe('/new');
-    actions.select(tabs.tabs[0].id);
-    actions.open('/projects/d', true);
-    actions.open('/projects/e');
-    expect(addresses(tabs)).toEqual([
-      '/projects/a',
-      '/projects/e',
-      '/projects/d',
-      '/projects/b',
-      '/projects/c',
-      '/new',
-    ]);
+    tabs.select(tabs.tabs[0].id);
+    tabs.open('/projects/d', true);
+    tabs.open('/projects/e');
+    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/e', '/projects/d', '/projects/b', '/new']);
+    expect(tabs.current?.address).toBe('/projects/e');
   });
 
-  it('project-focused, a new tab opens on All projects’ Overview, at the end of the strip (ATM-804)', () => {
-    const went: string[] = [];
-    const layouts: Layout[] = ['project', 'tab'];
-    const tabs = new AppTabs();
-    tabs.start('/projects/a');
-    let layout: Layout = 'project';
-    const actions = tabActions(tabs, {
-      go: (address) => went.push(address),
-      closeWindow: vi.fn(),
-      openWindow: vi.fn(async () => true),
-      layout: () => layout,
-    });
-    actions.open('/projects/b');
-    actions.select(tabs.tabs[0].id);
-    went.length = 0;
-    for (const shown of layouts) {
-      layout = shown;
-      actions.open();
-    }
-    expect(went).toEqual([ALL_PROJECTS_ADDRESS, NEW_TAB_ADDRESS]);
-    expect(addresses(tabs)).toEqual(['/projects/a', '/projects/b', '/projects', '/new']);
-    expect([newTabAddress('project'), newTabAddress('tab')]).toEqual(['/projects', '/new']);
-  });
-
-  // ATM-892 (docs/tab-focused-layout-design.md §4): project-focused, roughly one tab per project
-  describe('project-focused, a project that has a tab opens in it', () => {
-    function focused(layout: Layout) {
-      const went: string[] = [];
-      const navigated: string[] = [];
-      const tabs = new AppTabs();
-      tabs.start('/projects/a/kanban');
-      const actions = tabActions(tabs, {
-        go: (address) => went.push(address),
-        closeWindow: vi.fn(),
-        openWindow: vi.fn(async () => true),
-        layout: () => layout,
-        navigate: (address) => navigated.push(address),
-      });
-      return { tabs, actions, went, navigated };
-    }
-
-    it('its own project: in place, in the tab shown, ⌘-click (background) or not', () => {
-      const { tabs, actions, went, navigated } = focused('project');
-      actions.open('/projects/a/kanban?task=ATM-1', true);
-      actions.open('/projects/a/reviews/CR-2');
-      expect(navigated).toEqual(['/projects/a/kanban?task=ATM-1', '/projects/a/reviews/CR-2']);
-      expect(went).toEqual([]);
-      expect(tabs.tabs).toHaveLength(1);
-    });
-
-    it('another project with a tab: a step in that tab’s history, in the background or brought forward', () => {
-      const { tabs, actions, went, navigated } = focused('project');
-      actions.open('/projects/b/kanban');
-      const [a, b] = tabs.tabs.map((t) => t.id);
-      actions.select(a);
-      went.length = 0;
-      // In the background: b moves, a stays shown
-      actions.open('/projects/b/list?task=B-1', true);
-      expect(tabs.active).toBe(a);
-      expect(tabs.tabs.find((t) => t.id === b)?.history.entries.map((e) => e.address)).toEqual([
-        '/projects/b/kanban',
-        '/projects/b/list?task=B-1',
-      ]);
-      expect(went).toEqual([]);
-      // Brought forward: b shown, at its new address
-      actions.open('/projects/b/reviews/CR-3');
-      expect(tabs.active).toBe(b);
-      expect(went).toEqual(['/projects/b/reviews/CR-3']);
-      expect(tabs.tabs).toHaveLength(2);
-      expect(navigated).toEqual([]);
-    });
-
-    it('a project with no tab, All projects, or tab-focused: a new tab, as before', () => {
-      const project = focused('project');
-      project.actions.open('/projects/c/kanban');
-      project.actions.open('/projects', true);
-      project.actions.open('/projects');
-      expect(addresses(project.tabs)).toEqual(['/projects/a/kanban', '/projects/c/kanban', '/projects', '/projects']);
-      const tab = focused('tab');
-      tab.actions.open('/projects/a/kanban?task=ATM-1', true);
-      tab.actions.open('/projects/a/list');
-      expect(addresses(tab.tabs)).toEqual(['/projects/a/kanban', '/projects/a/list', '/projects/a/kanban?task=ATM-1']);
-      expect(tab.navigated).toEqual([]);
-    });
-
-    it('the tab it picks: the active one first among a project’s tabs, else the first; only among those shown', () => {
-      const tabs = new AppTabs();
-      tabs.start('/projects/a/kanban');
-      tabs.open('/projects/a/list');
-      const [first, second] = tabs.tabs.map((t) => t.id);
-      expect(tabs.projectTab('/projects/a/inbox')?.id).toBe(second);
-      tabs.open('/projects/b');
-      expect(tabs.projectTab('/projects/a/inbox')?.id).toBe(first);
-      expect(tabs.projectTab('/projects')).toBeUndefined();
-      expect(tabs.projectTab('/projects/z')).toBeUndefined();
-      tabs.perWorkspace = true;
-      tabs.workspace = 'work';
-      expect(tabs.projectTab('/projects/a/inbox')).toBeUndefined();
-    });
-
+  describe('a tab’s visit (ATM-892)', () => {
     it('a visit to a gone tab does nothing; a pinned or frozen tab’s visit is kept as such', () => {
       let frozen: string[] = [];
       const tabs = new AppTabs(null, { get: () => frozen, set: (a) => (frozen = a) });
@@ -795,19 +838,9 @@ describe('what the tabs do (T-514)', () => {
     });
   });
 
-  it('closing the last tab closes the window', () => {
-    const { actions, win } = setup();
-    actions.close();
-    expect(win.closeWindow).toHaveBeenCalled();
-  });
-
-  it('Move Tab to New Window opens one at the tab’s address, and the tab leaves', async () => {
-    const { tabs, actions, win, went } = setup();
-    actions.open('/projects/b');
-    actions.toWindow();
-    await Promise.resolve();
-    expect(win.openWindow).toHaveBeenCalledWith('/projects/b');
-    expect(addresses(tabs)).toEqual(['/projects/a']);
-    expect(went.at(-1)).toBe('/projects/a');
+  it('closing the last tab answers none: the window goes', () => {
+    const tabs = new AppTabs();
+    tabs.start('/projects/a');
+    expect(tabs.close(tabs.active)).toBeNull();
   });
 });

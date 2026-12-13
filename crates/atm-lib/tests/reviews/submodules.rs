@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use crate::fixtures::{dir, git, project, reopen};
+use crate::fixtures::{dir, git, project, reopen, review_page};
 use atm_lib::reviews::{NewReview, ReviewRef, Status};
 
 /// ATM-599, Hakan on CR-4: a commit of the project that moves a submodule to a later commit shows the files that
@@ -48,7 +48,7 @@ fn a_project_commit_moving_a_submodule_shows_the_files_changed_inside_it() {
         NewReview {
             title: "Moved on".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: None,
             reviewers: Vec::new(),
             status: Status::Waiting,
@@ -56,9 +56,7 @@ fn a_project_commit_moving_a_submodule_shows_the_files_changed_inside_it() {
         },
     )
     .unwrap();
-    let page =
-        atm_lib::review_pages::review_page(&agent, &ReviewRef(header.reference.0), None, None)
-            .unwrap();
+    let page = review_page(&agent, &ReviewRef(header.reference.0), None, None).unwrap();
     let files = page["view"]["files"].as_array().unwrap();
     let paths: Vec<&str> = files.iter().filter_map(|f| f["path"].as_str()).collect();
     // The submodule's entry, and the files inside it
@@ -79,9 +77,12 @@ fn a_project_commit_moving_a_submodule_shows_the_files_changed_inside_it() {
     assert_eq!(inside("lib/b.txt")["status"], "added");
     // Each side reads as the submodule's commits have it
     let read = |revision: &Value| {
-        atm_lib::documents::read_document_at(Some(&vcs), revision.as_str().unwrap(), "lib/a.txt")
-            .unwrap()["text"]
-            .clone()
+        let revision = atm_common::ObjectId::parse(revision.as_str().unwrap()).unwrap();
+        let file = atm_common::DocumentPath::parse("lib/a.txt").unwrap();
+        atm_lib::documents::read_document_at(Some(&vcs), &revision, &file)
+            .unwrap()
+            .text
+            .unwrap_or_default()
     };
     assert_eq!(read(&a["before"]), "a\n");
     assert_eq!(read(&a["after"]), "a, changed\n");
@@ -126,7 +127,7 @@ fn a_submodule_only_moved_shows_as_the_submodule_at_its_commit() {
         NewReview {
             title: "Moved".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: None,
             reviewers: Vec::new(),
             status: Status::Waiting,
@@ -134,9 +135,7 @@ fn a_submodule_only_moved_shows_as_the_submodule_at_its_commit() {
         },
     )
     .unwrap();
-    let page =
-        atm_lib::review_pages::review_page(&agent, &ReviewRef(header.reference.0), None, None)
-            .unwrap();
+    let page = review_page(&agent, &ReviewRef(header.reference.0), None, None).unwrap();
     let files = page["view"]["files"].as_array().unwrap();
     let moved = files.iter().find(|f| f["path"] == "crates/lib").unwrap();
     assert_eq!(moved["old_path"], "lib");

@@ -25,7 +25,7 @@ test.describe('archive', () => {
     await expect(page.locator('#archived-count')).toHaveText('3 archived');
     await expect(page.locator('#subtitle')).toContainText('12 tasks across 3 sprints · 3 archived — loaded');
     await expect(page.locator('.task-card')).toHaveCount(12);
-    await page.getByRole('tab', { name: 'Board', exact: true }).click();
+    await page.getByRole('tab', { name: 'Kanban', exact: true }).click();
     await page.getByRole('tab', { name: 'Dependencies' }).click();
     expect(tasksServer.archiveRequests).toBe(0);
   });

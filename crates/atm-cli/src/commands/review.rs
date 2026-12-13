@@ -1,12 +1,11 @@
 //! `atm review`: code reviews recorded in the project (docs/code-review-design.md §3.9, ATM-566), thin mappings to
 //! atm-lib's `reviews` (which keeps the tasks in step). Comments are task text: printed for people through
-//! `output::for_people` (I30), never run (I1).
+//! `output::clean` (I30), never run (I1).
 
 use std::path::Path;
 
 use atm_common::{Error, Result};
 use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::reviews::comments_md::{self, CommentsFile};
 use atm_lib::reviews::{
     self, Actor, CommentFilter, CommentId, FileStore, NewReview, NewRound, ReviewFilter,
@@ -14,9 +13,9 @@ use atm_lib::reviews::{
     vcs as vcs_of,
 };
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
+use serde::Serialize;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// What a round is made of: a commit range, the working tree against a commit, or files as they are.
 #[derive(Debug, Args, Default)]
@@ -67,10 +66,6 @@ pub enum ReviewCommand {
     Listen(listen::ListenCommand),
 }
 
-fn opened(cwd: &Path, agent: Option<&str>) -> Result<Project> {
-    Ok(Project::open(cwd)?.with_actor(Some(agent_identity(agent, cwd))))
-}
-
 fn text_of(body: Body, cwd: &Path) -> Result<String> {
     let text = match (body.body, body.body_file) {
         (Some(text), _) => text,
@@ -94,7 +89,7 @@ fn new_round(
     change: Change,
     cwd: &Path,
     previous: Option<&Round>,
-    previous_files: &[String],
+    previous_files: &[atm_common::ProjectPath],
 ) -> Result<NewRound> {
     let vcs = vcs_of(project)?;
     let by = project.review_actor();
@@ -116,9 +111,9 @@ fn new_round(
         // a round of that file alone, whose whole change was that file and since which every other one looked deleted.
         // A file gone since isn't kept
         if previous.is_some_and(|last| last.kind == RoundKind::Files) {
-            let root = project.root().map(Path::to_path_buf).unwrap_or_default();
             for kept in previous_files {
-                if !paths.contains(kept) && root.join(kept).is_file() {
+                // Still a file of the working copy, as its version control says
+                if !paths.contains(kept) && vcs.file_stamp(kept).is_some() {
                     paths.push(kept.clone());
                 }
             }
@@ -153,11 +148,19 @@ fn reference(review: &str) -> ReviewRef {
     ReviewRef(review.to_string())
 }
 
+/// A review's tasks as a line lists them: `ATM-1, ATM-2`
+fn task_list(tasks: &[atm_common::TaskHandle]) -> String {
+    tasks
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 fn summary_line(header: &ReviewHeader) -> String {
     let tasks = if header.tasks.is_empty() {
         String::new()
     } else {
-        format!(" · {}", header.tasks.join(", "))
+        format!(" · {}", task_list(&header.tasks))
     };
     format!(
         "{} · {} · {}{tasks}",
@@ -168,10 +171,80 @@ fn summary_line(header: &ReviewHeader) -> String {
 }
 
 /// A review's value as JSON (its types are serde's; the CLI names no serde itself).
-macro_rules! as_json {
-    ($value:expr) => {
-        serde_json::to_value($value).unwrap_or(Value::Null)
-    };
+/// A comment made, changed or reopened: its review and its ID.
+#[derive(Serialize)]
+struct CommentAnswer<'a, R, C> {
+    review: &'a R,
+    comment: &'a C,
+}
+
+/// A reply made: its review, its ID and the comment it answers.
+#[derive(Serialize)]
+struct ReplyAnswer<'a, R, C, T> {
+    review: &'a R,
+    comment: &'a C,
+    reply_to: &'a T,
+}
+
+/// A comment resolved or reopened: its review, its ID and whether it is resolved now.
+#[derive(Serialize)]
+struct CommentResolution<'a, R, C> {
+    review: &'a R,
+    comment: &'a C,
+    resolved: bool,
+}
+
+/// A poke made: its review and its ID.
+#[derive(Serialize)]
+struct PokeAnswer<'a, R, P> {
+    review: &'a R,
+    poke: &'a P,
+}
+
+/// The user's drafts on a review.
+#[derive(Serialize)]
+struct DraftsAnswer<'a, R, D> {
+    review: &'a R,
+    drafts: &'a D,
+}
+
+/// A draft thrown away: its review, its ID, and that it is.
+#[derive(Serialize)]
+struct DraftRemoval<'a, R, D> {
+    review: &'a R,
+    draft: &'a D,
+    removed: bool,
+}
+
+/// A round added: its review, its number, and whether it was recorded (false: the same as the last).
+#[derive(Serialize)]
+struct RoundRecord<'a, R, N, B> {
+    review: &'a R,
+    round: N,
+    recorded: B,
+}
+
+/// A review's diff: its review, the round and the one it is against, and the patch.
+#[derive(Serialize)]
+struct ReviewDiff<'a, R, N, A, D> {
+    review: &'a R,
+    round: N,
+    against: A,
+    diff: &'a D,
+}
+
+/// A review listed: its header, and the branch it is on.
+#[derive(Serialize)]
+struct ListedReview<'a, H, B> {
+    review: &'a H,
+    branch: &'a B,
+}
+
+/// A wait that ended with nothing to tell.
+#[derive(Serialize)]
+struct WaitTimeout<'a, R> {
+    review: &'a R,
+    timed_out: bool,
 }
 
 // The commands, a module per group (ATM-711), after the macro they use
@@ -195,117 +268,19 @@ fn status_of(name: &str) -> Result<Vec<Status>> {
     })
 }
 
-/// Run a review command in `cwd`.
+/// Run a review command in `folder`.
 ///
 /// # Errors
 /// What the review's rules or atm-lib refuse, and a project or review that can't be read.
-pub fn run(command: ReviewCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub fn run(command: ReviewCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     match command {
-        ReviewCommand::Open(command) => open::run(command, ctx, cwd),
-        ReviewCommand::Read(command) => read::run(command, ctx, cwd),
-        ReviewCommand::Talk(command) => talk::run(command, ctx, cwd),
-        ReviewCommand::Decide(command) => decide::run(command, ctx, cwd),
-        ReviewCommand::Listen(command) => listen::run(command, ctx, cwd),
+        ReviewCommand::Open(command) => open::run(command, ctx, folder),
+        ReviewCommand::Read(command) => read::run(command, ctx, folder),
+        ReviewCommand::Talk(command) => talk::run(command, ctx, folder),
+        ReviewCommand::Decide(command) => decide::run(command, ctx, folder),
+        ReviewCommand::Listen(command) => listen::run(command, ctx, folder),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lines_are_a_range_or_one_line_counted_from_one() {
-        for (given, expected) in [("2", (2, 2)), ("3-7", (3, 7)), ("5-5", (5, 5))] {
-            assert_eq!(parse_lines(given).unwrap(), expected, "{given}");
-        }
-        for bad in ["", "0", "0-3", "7-3", "a", "1-b", "-3", "3-", "1-2-3", " 2"] {
-            let e = parse_lines(bad).unwrap_err();
-            assert_eq!(e.code(), 2, "{bad}");
-            assert_eq!(e.to_string(), format!("--lines takes A-B or A, not {bad}"));
-        }
-    }
-
-    #[test]
-    fn a_timeout_is_seconds_minutes_or_hours() {
-        for (given, seconds) in [
-            ("90s", 90.0),
-            ("90", 90.0),
-            ("30m", 1800.0),
-            ("2h", 7200.0),
-            ("1.5m", 90.0),
-            ("0.5", 0.5),
-        ] {
-            assert_eq!(
-                duration_of(given).unwrap(),
-                std::time::Duration::from_secs_f64(seconds),
-                "{given}"
-            );
-        }
-        for bad in [
-            "", "0", "0s", "-5m", "soon", "5d", "m", "NaN", "inf", "1e400", "1e20", "1e20h",
-        ] {
-            let e = duration_of(bad).unwrap_err();
-            assert_eq!(e.code(), 2, "{bad}");
-            assert!(e.to_string().starts_with("--timeout takes"), "{bad}: {e}");
-        }
-    }
-
-    #[test]
-    fn a_status_is_one_of_the_reviews() {
-        for name in [
-            "draft",
-            "waiting",
-            "live",
-            "changes_requested",
-            "approved",
-            "closed",
-        ] {
-            let named: Vec<&str> = status_of(name).unwrap().iter().map(|s| s.name()).collect();
-            assert_eq!(named, [name]);
-        }
-        // Open: every review not decided yet (ATM-613)
-        assert_eq!(status_of("open").unwrap(), Status::OPEN);
-        for bad in ["", "Open", "changes-requested", "merged"] {
-            assert_eq!(status_of(bad).unwrap_err().code(), 2, "{bad}");
-        }
-    }
-
-    #[test]
-    fn a_text_is_given_or_read_and_never_empty() {
-        let dir = std::env::temp_dir().join(format!("atm-cli-text-of-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("body.md"), "From the file.\n").unwrap();
-        std::fs::write(dir.join("blank.md"), " \n\t\n").unwrap();
-        let body = |text: Option<&str>, file: Option<&str>| Body {
-            body: text.map(String::from),
-            body_file: file.map(String::from),
-        };
-        assert_eq!(text_of(body(Some("Given"), None), &dir).unwrap(), "Given");
-        assert_eq!(
-            text_of(body(None, Some("body.md")), &dir).unwrap(),
-            "From the file.\n"
-        );
-        // [body, expected code, the message's start]
-        for (given, code, says) in [
-            (
-                body(None, None),
-                2,
-                "give the text with --body or --body-file",
-            ),
-            (body(Some(""), None), 2, "the text is empty"),
-            (body(Some("  \n"), None), 2, "the text is empty"),
-            (body(None, Some("blank.md")), 2, "the text is empty"),
-            // A file that can't be used is a usage error, as every --*-file option says it (ATM-662)
-            (
-                body(None, Some("gone.md")),
-                2,
-                "--body-file gone.md: can't read it",
-            ),
-        ] {
-            let e = text_of(given, &dir).unwrap_err();
-            assert_eq!(e.code(), code, "{says}");
-            assert!(e.to_string().starts_with(says), "{e}");
-        }
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-}
+mod tests;

@@ -1,0 +1,88 @@
+diff --git a/crates/atm-common/src/clock.rs b/crates/atm-common/src/clock.rs
+index 8202d410..7549bdb7 100644
+--- a/crates/atm-common/src/clock.rs
++++ b/crates/atm-common/src/clock.rs
+@@ -57,8 +57,9 @@ impl FixedClock {
+         self.0.store(now, Ordering::SeqCst);
+     }
+ 
+-    /// Moved on by `seconds` (back, when negative).
+-    pub fn advance(&self, seconds: i64) {
++    /// Moved on by `by`, in whole seconds as atm's clocks count (a fraction of one is dropped).
++    pub fn advance(&self, by: std::time::Duration) {
++        let seconds = i64::try_from(by.as_secs()).unwrap_or(i64::MAX);
+         self.0.fetch_add(seconds, Ordering::SeqCst);
+     }
+ }
+@@ -77,8 +78,14 @@ mod tests {
+     fn a_fixed_clock_says_what_it_was_set_to_and_moves_only_when_told() {
+         let clock = FixedClock::at_iso("2026-05-01T08:00:00Z");
+         assert_eq!(clock.now_iso(), "2026-05-01T08:00:00Z");
+-        clock.advance(90);
++        clock.advance(std::time::Duration::from_secs(90));
+         assert_eq!(clock.now_iso(), "2026-05-01T08:01:30Z");
++        clock.advance(std::time::Duration::from_millis(999));
++        assert_eq!(
++            clock.now_iso(),
++            "2026-05-01T08:01:30Z",
++            "a fraction of a second"
++        );
+         clock.set(0);
+         assert_eq!(clock.now(), 0);
+         assert_eq!(clock.local_now(), time::local_of(0));
+diff --git a/crates/atm-lib/src/reviews/commands/tests.rs b/crates/atm-lib/src/reviews/commands/tests.rs
+index 82bb7a9f..ce27694d 100644
+--- a/crates/atm-lib/src/reviews/commands/tests.rs
++++ b/crates/atm-lib/src/reviews/commands/tests.rs
+@@ -2,6 +2,7 @@
+ //! named do to the review and to each task it names, and that a refusal writes nothing.
+ 
+ use std::sync::Arc;
++use std::time::Duration;
+ 
+ use atm_common::FixedClock;
+ use serde_json::json;
+@@ -132,7 +133,7 @@ fn opening_a_review_takes_back_the_authors_task_its_lapse_sent_to_to_do() {
+         &clock,
+     );
+     crate::changes::change_task_status(&mut p, Command::Start, "T-1", &Options::default()).unwrap();
+-    clock.advance(3 * 3600);
++    clock.advance(Duration::from_hours(3));
+     crate::claims::expire_claims(&mut p).unwrap();
+     assert_eq!(task(&p, "T-1")["status"], "todo");
+     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+@@ -217,7 +218,7 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
+     let mut agent = as_actor(hakan, AGENT);
+     crate::changes::change_task_status(&mut agent, Command::Start, "T-1", &Options::default())
+         .unwrap();
+-    clock.advance(3 * 3600);
++    clock.advance(Duration::from_hours(3));
+     crate::claims::expire_claims(&mut agent).unwrap();
+     assert_eq!(task(&agent, "T-1")["status"], "todo");
+     add_round(&mut agent, &cr1(), round(AGENT)).unwrap();
+diff --git a/crates/atm-lib/src/workspaces/listing/tests.rs b/crates/atm-lib/src/workspaces/listing/tests.rs
+index 81e098a5..c015b1a5 100644
+--- a/crates/atm-lib/src/workspaces/listing/tests.rs
++++ b/crates/atm-lib/src/workspaces/listing/tests.rs
+@@ -155,7 +155,7 @@ fn a_listing_counts_by_its_runtimes_day() {
+             .clone()
+     };
+     assert_eq!(day(), "2026-05-01");
+-    clock.advance(60);
++    clock.advance(std::time::Duration::from_mins(1));
+     assert_eq!(day(), "2026-05-02");
+ }
+ 
+diff --git a/crates/atm-review/src/memory.rs b/crates/atm-review/src/memory.rs
+index 20f2dfde..360d337c 100644
+--- a/crates/atm-review/src/memory.rs
++++ b/crates/atm-review/src/memory.rs
+@@ -392,7 +392,7 @@ mod tests {
+             })
+             .unwrap();
+         assert_eq!(header.updated, "2026-05-01T08:00:00Z");
+-        clock.advance(60);
++        clock.advance(std::time::Duration::from_mins(1));
+         store.add_round(&header.id, round()).unwrap();
+         let comment = store
+             .add_comment(&header.id, Anchor::default(), "Fine.", &by)

@@ -1,7 +1,7 @@
 //! Embeds the dashboard's assets (the `CompMD` runtime, `dashboard/dist/assets/`, built by `pnpm run build` in
 //! `dashboard/` and never committed: T-477) in the binary: the files the server may serve
 //! at `/assets/…`, as a list of (path, bytes). Only regular files reached through no symlink, each path segment a plain
-//! name, with the extensions the server serves (the Python atm's `api/server.py` `asset_file` checks). `CompMD`'s
+//! name, with the extensions the server serves. `CompMD`'s
 //! bundle (`compmd/<version>/compmd/`, ADR-006) is embedded whole, apart, for `compmd-host` to serve.
 
 use std::fmt::Write as _;

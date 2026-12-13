@@ -1,17 +1,16 @@
-//! The task state machine (docs/task-states.md; the Python atm's `lib/state.py`): the status commands as transitions
-//! between the six kinds, each with its guards, and what each records on the task. It refuses and records exactly as
-//! the Python atm does: the same messages, exit codes, notes and key order.
+//! The task state machine (docs/task-states.md): the status commands as transitions
+//! between the six kinds, each with its guards, and what each records on the task.
 //!
-//! The order of checks: the resolution (skip), then whether the command applies to the task's kind, then its guards,
-//! then its arguments. Only then does anything change, in one place ([`apply`]).
+//! A command comes with its own arguments, typed ([`StatusCommand`]): the front ends refuse a missing or malformed one
+//! before the task is looked at. The order of checks here: a skip as a duplicate of the task itself, then whether the
+//! command applies to the task's kind, then its guards. Only then does anything change, in one place ([`apply`]).
 
-use atm_common::edits::{
-    add_interval, add_note, back_to_todo, check_note, is_agent, status_for, statuses_of, touch,
+use atm_common::rules::{ForeignDependency, unfinished_dependencies};
+use atm_common::task::{Answer, NoteKind, NoteText, Question};
+use atm_common::{
+    Actor, BlockedOn, CommitSha, Error, ForeignReference, Instant, Kind, Result, ReviewMode,
+    ReviewState, StatusId, Task, TaskId, TaskReference, TaskResolution, Vocabulary,
 };
-use atm_common::py::truthy;
-use atm_common::rules::unfinished_dependencies;
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
-use serde_json::{Value, json};
 
 /// A status command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,42 +120,14 @@ impl Command {
     }
 
     /// The review state a review's decision records.
-    fn decision(self) -> Option<&'static str> {
+    fn decision(self) -> Option<ReviewState> {
         match self {
-            Command::Approve => Some("approved"),
-            Command::RequestChanges => Some("changes_requested"),
-            Command::Reject => Some("rejected"),
+            Command::Approve => Some(ReviewState::Approved),
+            Command::RequestChanges => Some(ReviewState::ChangesRequested),
+            Command::Reject => Some(ReviewState::Rejected),
             _ => None,
         }
     }
-}
-
-/// How a skipped task ended, when it isn't the default (SR-2.8).
-const SKIP_RESOLUTIONS: [&str; 3] = ["wont_do", "obsolete", "duplicate"];
-const WAITING_ON: [&str; 2] = ["user", "agent"];
-const DECISIONS: [&str; 3] = ["approved", "changes_requested", "rejected"];
-
-/// A status command's options, as `atm task state` and `atm task review` take them.
-#[derive(Debug, Clone, Default)]
-pub struct Options {
-    /// The status to take when the target kind has several (`--status`).
-    pub status: Option<String>,
-    /// A note (`--note`).
-    pub note: Option<String>,
-    /// A reason (`--reason`).
-    pub reason: Option<String>,
-    /// The task's commit (`--commit`).
-    pub commit: Option<String>,
-    /// Who a blocked task waits on (`--on`).
-    pub waiting_on: Option<String>,
-    /// A blocked task's open questions (`--question`).
-    pub questions: Vec<String>,
-    /// The answers to a blocked task's questions (`--answer`).
-    pub answers: Vec<String>,
-    /// How a skipped task ended (`--resolution`).
-    pub resolution: Option<String>,
-    /// The task a duplicate duplicates (`--duplicate-of`).
-    pub duplicate_of: Option<String>,
 }
 
 fn fail(message: impl Into<String>) -> Error {
@@ -167,92 +138,271 @@ fn usage(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-fn text(task: &Task, key: &str) -> Option<String> {
-    task.get(key).and_then(Value::as_str).map(String::from)
+/// A note or a reason given to a command (`--note`, `--reason`): none when none was given, or an empty one.
+///
+/// # Errors
+/// A text longer than a note (exit code 2).
+pub fn given_note(text: Option<&str>) -> Result<Option<NoteText>> {
+    text.filter(|t| !t.is_empty())
+        .map(NoteText::try_from)
+        .transpose()
 }
 
-/// `skip`'s resolution, checked (a done task is done, T-438), with the task it may duplicate.
-fn check_resolution(task_id: &str, options: &Options) -> Result<String> {
-    let resolution = options
-        .resolution
-        .clone()
-        .filter(|r| !r.is_empty())
-        .unwrap_or_else(|| "wont_do".into());
-    if !SKIP_RESOLUTIONS.contains(&resolution.as_str()) {
-        return Err(usage(format!(
-            "--resolution must be one of {}",
-            SKIP_RESOLUTIONS.join(", ")
-        )));
-    }
-    if options.duplicate_of.is_some() && resolution != "duplicate" {
-        return Err(usage("--duplicate-of goes with --resolution duplicate"));
-    }
-    if options.duplicate_of.as_deref() == Some(task_id) {
-        return Err(usage(format!("{task_id} can't be a duplicate of itself")));
-    }
-    Ok(resolution)
+/// Who a blocked task waits on, as `--on` names it (`user` or `agent`).
+///
+/// # Errors
+/// Anything else, or none (exit code 2).
+pub fn blocked_on(name: Option<&str>) -> Result<BlockedOn> {
+    name.and_then(BlockedOn::parse)
+        .ok_or_else(|| usage("--on must be user or agent"))
 }
 
-/// Every command: notes, reasons, questions and answers fit in a note; a block says what it waits for.
-fn check_arguments(command: Command, options: &Options) -> Result<()> {
-    if let Some(note) = &options.note {
-        check_note(note)?;
-    }
-    if let Some(reason) = &options.reason {
-        check_note(reason)?;
-    }
-    for question in &options.questions {
-        check_note(question)?;
-    }
-    let has_reason = options.reason.as_deref().is_some_and(|r| !r.is_empty());
-    if matches!(command, Command::Reject | Command::RequestChanges) && !has_reason {
-        return Err(usage("a review that isn't approved says why: --reason"));
-    }
-    if command == Command::Block {
-        if !options
-            .waiting_on
-            .as_deref()
-            .is_some_and(|w| WAITING_ON.contains(&w))
-        {
-            return Err(usage(format!("--on must be {}", WAITING_ON.join(" or "))));
-        }
-        if options.questions.is_empty() && !has_reason {
+/// What a blocked task waits for: its open questions, a reason, or both, never neither.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockCause {
+    questions: Vec<Question>,
+    reason: Option<NoteText>,
+}
+
+impl BlockCause {
+    /// The `questions` asked, and the `reason`.
+    ///
+    /// # Errors
+    /// Neither (exit code 2).
+    pub fn new(questions: Vec<Question>, reason: Option<NoteText>) -> Result<Self> {
+        if questions.is_empty() && reason.as_ref().is_none_or(|r| r.as_str().is_empty()) {
             return Err(usage(
                 "say what it waits for: --question (repeatable) or --reason",
             ));
         }
+        Ok(Self { questions, reason })
     }
-    for answer in &options.answers {
-        check_note(answer)?;
-    }
-    Ok(())
 }
 
-/// The guards of a command on a task in `kind`, in the order the Python machine runs them.
+/// How a skipped task ended (SR-2.8): `wont_do` (the default, stored as nothing), `obsolete` or `duplicate`, a
+/// duplicate perhaps naming the task it duplicates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SkipResolution {
+    WontDo,
+    Obsolete,
+    Duplicate { of: Option<TaskId> },
+}
+
+impl SkipResolution {
+    /// `resolution` as `--resolution` names it (none or empty: won't do), with the task a duplicate duplicates.
+    ///
+    /// # Errors
+    /// Another resolution, or a task duplicated by one that isn't a duplicate (exit code 2).
+    pub fn parse(resolution: Option<&str>, duplicate_of: Option<TaskId>) -> Result<Self> {
+        let resolution = match resolution.filter(|r| !r.is_empty()) {
+            None | Some("wont_do") => Self::WontDo,
+            Some("obsolete") => Self::Obsolete,
+            Some("duplicate") => return Ok(Self::Duplicate { of: duplicate_of }),
+            Some(_) => {
+                return Err(usage(
+                    "--resolution must be one of wont_do, obsolete, duplicate",
+                ));
+            }
+        };
+        if duplicate_of.is_some() {
+            return Err(usage("--duplicate-of goes with --resolution duplicate"));
+        }
+        Ok(resolution)
+    }
+
+    /// Its resolution on the task; none for the default, won't do.
+    fn stored(&self) -> Option<TaskResolution> {
+        match self {
+            Self::WontDo => None,
+            Self::Obsolete => Some(TaskResolution::Obsolete),
+            Self::Duplicate { .. } => Some(TaskResolution::Duplicate),
+        }
+    }
+}
+
+/// A status command with what it takes, as the front ends build it from their options (`atm task state`, `atm task
+/// review`, a review's decision); [`Command`] is which one it is. What `--status` picks among the target kind's
+/// statuses is [`change_status`]'s own argument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StatusCommand {
+    Start,
+    /// What a reviewer should check.
+    Review {
+        note: Option<NoteText>,
+    },
+    /// How the work ended, and its commit.
+    Done {
+        note: Option<NoteText>,
+        commit: Option<CommitSha>,
+    },
+    /// Why the attempt failed ("verification failed" without one).
+    Fail {
+        reason: Option<NoteText>,
+    },
+    Release {
+        handoff: Option<NoteText>,
+    },
+    /// What is left to do, or a word for the agent.
+    Approve {
+        note: Option<NoteText>,
+    },
+    /// What needs to change.
+    RequestChanges {
+        reason: NoteText,
+    },
+    Reject {
+        reason: NoteText,
+    },
+    Drop {
+        handoff: Option<NoteText>,
+    },
+    Block {
+        on: BlockedOn,
+        cause: BlockCause,
+    },
+    Unblock {
+        answers: Vec<Answer>,
+        handoff: Option<NoteText>,
+    },
+    Reopen {
+        reason: Option<NoteText>,
+    },
+    Skip {
+        resolution: SkipResolution,
+        reason: Option<NoteText>,
+    },
+}
+
+impl StatusCommand {
+    /// Which command it is.
+    #[must_use]
+    pub fn command(&self) -> Command {
+        match self {
+            Self::Start => Command::Start,
+            Self::Review { .. } => Command::Review,
+            Self::Done { .. } => Command::Done,
+            Self::Fail { .. } => Command::Fail,
+            Self::Release { .. } => Command::Release,
+            Self::Approve { .. } => Command::Approve,
+            Self::RequestChanges { .. } => Command::RequestChanges,
+            Self::Reject { .. } => Command::Reject,
+            Self::Drop { .. } => Command::Drop,
+            Self::Block { .. } => Command::Block,
+            Self::Unblock { .. } => Command::Unblock,
+            Self::Reopen { .. } => Command::Reopen,
+            Self::Skip { .. } => Command::Skip,
+        }
+    }
+
+    /// A review's decision `command` (approve, request-changes or reject), with its note or reason: an approval's
+    /// note, else the reason a review that isn't approved gives.
+    ///
+    /// # Errors
+    /// A command that isn't a review's decision (exit code 1), or a decision that isn't approved without a reason
+    /// (exit code 2).
+    pub fn decision(
+        command: Command,
+        note: Option<NoteText>,
+        reason: Option<NoteText>,
+    ) -> Result<Self> {
+        let required = |reason: Option<NoteText>| {
+            reason
+                .filter(|r| !r.as_str().is_empty())
+                .ok_or_else(|| usage("a review that isn't approved says why: --reason"))
+        };
+        match command {
+            Command::Approve => Ok(Self::Approve { note }),
+            Command::RequestChanges => Ok(Self::RequestChanges {
+                reason: required(reason)?,
+            }),
+            Command::Reject => Ok(Self::Reject {
+                reason: required(reason)?,
+            }),
+            other => Err(fail(format!("{} isn't a review's decision", other.name()))),
+        }
+    }
+
+    /// Why, when it was given one: a failure's, a reopening's, a skip's, a decision that isn't approved, a block's.
+    #[must_use]
+    pub fn reason(&self) -> Option<&NoteText> {
+        match self {
+            Self::Fail { reason } | Self::Reopen { reason } | Self::Skip { reason, .. } => {
+                reason.as_ref()
+            }
+            Self::RequestChanges { reason } | Self::Reject { reason } => Some(reason),
+            Self::Block { cause, .. } => cause.reason.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The answers an unblock gives; none for the others.
+    #[must_use]
+    pub fn answers(&self) -> &[Answer] {
+        match self {
+            Self::Unblock { answers, .. } => answers,
+            _ => &[],
+        }
+    }
+
+    /// The task a skipped duplicate duplicates, when it names one.
+    #[must_use]
+    pub fn duplicate_of(&self) -> Option<&TaskId> {
+        match self {
+            Self::Skip {
+                resolution: SkipResolution::Duplicate { of },
+                ..
+            } => of.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The note it writes as it is (a review's, an outcome, an approval's, a handoff), when it has one that says
+    /// something.
+    fn note(&self) -> Option<&NoteText> {
+        let note = match self {
+            Self::Review { note } | Self::Done { note, .. } | Self::Approve { note } => note,
+            Self::Release { handoff } | Self::Drop { handoff } | Self::Unblock { handoff, .. } => {
+                handoff
+            }
+            _ => return None,
+        };
+        note.as_ref().filter(|n| !n.as_str().is_empty())
+    }
+}
+
+/// The guards of a command on a task in `kind`, in the order they run.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the command, the task and its project, and where its dependencies are found"
+)]
 fn check_guards(
     command: Command,
     kind: Kind,
     task: &Task,
     vocab: &Vocabulary,
     tasks: &[&Task],
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     archived: &atm_common::rules::ArchivedTask,
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> Result<()> {
-    let id = text(task, "id").unwrap_or_default();
-    let review_state = text(task, "review_state");
-    let state_is = |s: &str| review_state.as_deref() == Some(s);
+    let id = task.id().map(ToString::to_string).unwrap_or_default();
+    let review_state = task.review_state();
+    let state_is = |s: ReviewState| review_state == Some(s);
     match command {
         Command::Start => {
-            if kind == Kind::Review && !atm_common::rules::awaits_agent(review_state.as_deref()) {
+            if kind == Kind::Review && !review_state.is_some_and(ReviewState::awaits_agent) {
                 return Err(fail(format!(
                     "can't start {id}: it waits for its review (atm task review approve or request-changes {id} decides it)"
                 )));
             }
-            let blocking = unfinished_dependencies(vocab, tasks, task, archived)?;
+            let blocking = unfinished_dependencies(vocab, tasks, task, archived, foreign)?;
             if !blocking.is_empty() {
                 let each: Vec<String> = blocking
                     .iter()
-                    .map(|(d, s)| format!("{d} ({})", atm_common::py::py_str_opt(s.as_ref())))
+                    .map(|(d, s)| match s {
+                        Some(s) => format!("{d} ({s})"),
+                        None => format!("{d} (None)"),
+                    })
                     .collect();
                 return Err(fail(format!(
                     "can't start {id}: waiting on {}",
@@ -263,13 +413,16 @@ fn check_guards(
         Command::Done => {
             // An agent finishing a `blocker` or `async` task asks for the review instead (SR-3.8)
             let mode = vocab.effective_review(task);
-            if (mode == "blocker" || mode == "async") && is_agent(agent) && kind == Kind::Active {
+            if matches!(mode, ReviewMode::Blocker | ReviewMode::Async)
+                && agent.is_some_and(Actor::is_agent)
+                && kind == Kind::Active
+            {
                 return Err(usage(format!(
                     "{id} is reviewed ({mode}): open its code review with atm review create --task {id} --range \
                      BASE..HEAD --summary-file F (atm docs reviews)"
                 )));
             }
-            if kind == Kind::Review && !state_is("approved") {
+            if kind == Kind::Review && !state_is(ReviewState::Approved) {
                 return Err(fail(format!(
                     "can't finish {id}: its review isn't approved (atm task review approve {id} decides it)"
                 )));
@@ -277,17 +430,19 @@ fn check_guards(
         }
         // From review, only a review sent back asks for it again (its round); waiting, or decided otherwise, it is
         // the review's to decide
-        Command::Review if kind == Kind::Review && !state_is("changes_requested") => {
+        Command::Review if kind == Kind::Review && !state_is(ReviewState::ChangesRequested) => {
             return Err(fail(format!(
                 "can't ask for {id}'s review again: it is in review, {} (a round asks again only once changes are \
                  requested)",
                 review_state
-                    .as_deref()
-                    .unwrap_or("waiting")
+                    .unwrap_or(ReviewState::Waiting)
+                    .name()
                     .replace('_', " ")
             )));
         }
-        Command::Drop | Command::Skip if kind == Kind::Review && !state_is("rejected") => {
+        Command::Drop | Command::Skip
+            if kind == Kind::Review && !state_is(ReviewState::Rejected) =>
+        {
             let way = if command == Command::Drop {
                 "send back to to do"
             } else {
@@ -302,253 +457,214 @@ fn check_guards(
     Ok(())
 }
 
-/// Apply `command` to `task`; returns its status before the command. `tasks` are the project's working tasks (for
-/// dependencies), `archived(id)` whether the archive has a task, `agent` who runs it, `stamp` the time.
+/// Apply `change` to `task`, into `status` when the kind it goes to has several (`--status`; none: the kind's first);
+/// returns its status before (none when it had none). `tasks` are the project's working tasks (for dependencies),
+/// `archived(id)` whether the archive has a task, `foreign` another project's task a dependency names, `agent` who runs
+/// it, `stamp` the time.
 ///
 /// # Errors
-/// The command doesn't apply to the task's kind, a guard refuses it, or its options don't fit; the message says why.
-#[allow(clippy::too_many_arguments)] // reason: the task, its project and the command, as the Python change_status takes them
+/// A skip as a duplicate of the task itself, a command that doesn't apply to the task's kind, a guard that refuses it,
+/// or a note it words that is too long; the message says why.
+#[allow(clippy::too_many_arguments)] // reason: the task, its project and the command
 pub fn change_status(
     task: &mut Task,
-    command: Command,
-    options: &Options,
+    change: &StatusCommand,
+    status: Option<&str>,
     vocab: &Vocabulary,
     tasks: &[&Task],
-    agent: Option<&str>,
-    stamp: &str,
+    agent: Option<&Actor>,
+    stamp: Instant,
     archived: &atm_common::rules::ArchivedTask,
-) -> Result<Value> {
-    let id = text(task, "id").unwrap_or_default();
-    let current = task.get("status").cloned().unwrap_or(Value::Null);
-    let kind = vocab.kind_of(task.get("status")).unwrap_or(Kind::Todo);
-    // Each question was checked when the task was blocked, each answer when it is given: together they may be longer
-    // than one note, and must still be recordable, or the task could never be unblocked
-    let asked: Vec<String> = task
-        .get("questions")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .map(atm_common::py::py_str)
-        .collect();
-    let answered = (command == Command::Unblock
-        && (!asked.is_empty() || !options.answers.is_empty()))
-    .then(|| atm_common::edits::answer_note(&asked, &options.answers));
-    let resolution = if command == Command::Skip {
-        Some(check_resolution(&id, options)?)
-    } else {
-        None
-    };
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
+) -> Result<Option<StatusId>> {
+    let command = change.command();
+    let id = task.id().map(ToString::to_string).unwrap_or_default();
+    let current = task.status().cloned();
+    let kind = task.kind(vocab).unwrap_or(Kind::Todo);
+    // The questions an unblock answers, read before going back to to do clears them
+    let asked: Vec<Question> = task.questions().cloned().collect();
+    if change.duplicate_of().is_some_and(|d| d.as_str() == id) {
+        return Err(usage(format!("{id} can't be a duplicate of itself")));
+    }
     if !command.sources().contains(&kind) {
         let expected: Vec<&str> = command
             .sources()
             .iter()
-            .flat_map(|k| statuses_of(vocab, *k))
+            .flat_map(|k| vocab.statuses_of(*k))
+            .map(StatusId::as_str)
             .collect();
         return Err(fail(format!(
             "can't {} {id}: it is {}, not {}",
             command.name(),
-            atm_common::py::py_str(&current),
+            current.as_ref().map_or("None", StatusId::as_str),
             expected.join(" or ")
         )));
     }
-    check_guards(command, kind, task, vocab, tasks, agent, archived)?;
-    check_arguments(command, options)?;
+    check_guards(command, kind, task, vocab, tasks, agent, archived, foreign)?;
     apply(
         task,
-        command,
+        change,
         kind,
-        options,
+        status,
         vocab,
         agent,
         stamp,
-        &current,
-        answered.as_deref(),
-        resolution.as_deref(),
+        current.as_ref(),
+        &asked,
     )?;
     Ok(current)
 }
 
-/// Record the command on the task, in the order the Python atm does (it shapes the key order in `tasks.json`).
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: one branch per command, as the Python _apply has them
+/// Record the command on the task, in an order kept (it shapes the key order in `tasks.json`).
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: one branch per command
 fn apply(
     task: &mut Task,
-    command: Command,
+    change: &StatusCommand,
     old: Kind,
-    options: &Options,
+    status: Option<&str>,
     vocab: &Vocabulary,
-    agent: Option<&str>,
-    stamp: &str,
-    current: &Value,
-    answered: Option<&str>,
-    resolution: Option<&str>,
+    agent: Option<&Actor>,
+    stamp: Instant,
+    current: Option<&StatusId>,
+    asked: &[Question],
 ) -> Result<()> {
+    let command = change.command();
     let new = command.destination();
-    let note = options.note.as_deref().filter(|n| !n.is_empty());
-    let reason = options.reason.as_deref().filter(|r| !r.is_empty());
-    let now = json!(stamp);
+    let note = change.note();
+    let reason = change.reason().filter(|r| !r.as_str().is_empty());
+    // A note atm words from what was given: a note's text still
+    let worded = |text: String| NoteText::try_from(text);
     // A block's or a review's start goes when the task moves on: keep each interval, so waiting time can be measured
-    if old == Kind::Blocked && task.get("blocked_at").is_some_and(truthy) {
-        let (from, on) = (task["blocked_at"].clone(), task.get("waiting_on").cloned());
-        add_interval(task, "blocks", &from, &now, on.as_ref(), None);
-    } else if old == Kind::Review
-        && (new != Kind::Review || command == Command::Review)
-        && task.get("review_requested_at").is_some_and(truthy)
-    {
+    if old == Kind::Blocked {
+        task.end_block(stamp);
+    } else if old == Kind::Review && (new != Kind::Review || command == Command::Review) {
         // The round ends when the reviewer decided, with its outcome (SR-3.9)
-        let decided = text(task, "review_state").filter(|s| DECISIONS.contains(&s.as_str()));
-        let from = task["review_requested_at"].clone();
-        let to = task
-            .get("reviewed_at")
-            .filter(|v| truthy(v))
-            .cloned()
-            .unwrap_or_else(|| now.clone());
-        add_interval(task, "reviews", &from, &to, None, decided.as_deref());
+        task.end_review_round(stamp);
     }
     // A new round of review (from changes requested too) starts without the last one's decision
     if new != Kind::Review || command == Command::Review {
-        task.shift_remove("review_state");
-        task.shift_remove("reviewed_at");
+        task.forget_review_decision();
     }
 
-    if new == Kind::Todo {
-        // Reopening, dropping a rejected task or failing one undoes its work; releasing or unblocking it doesn't
-        let keep_commit = !matches!(command, Command::Reopen | Command::Drop | Command::Fail);
-        back_to_todo(task, vocab, agent, stamp, keep_commit);
-        if let Some(answered) = answered.filter(|a| !a.is_empty()) {
-            add_note(task, "answer", answered, agent, stamp, false)?;
+    // Back to to do, the task's status is the vocabulary's (`back_to_todo`); any other, set here
+    if new != Kind::Todo {
+        let status = if command.decision().is_some()
+            && status.is_none()
+            && let Some(current) = current
+        {
+            // It stays in its review status (a project may have several)
+            current.clone()
+        } else {
+            vocab.status_for(new, status)?
+        };
+        task.set_status(&status);
+        task.touch(agent, stamp);
+    }
+
+    match change {
+        StatusCommand::Block { on, cause } => {
+            // Who started it stays visible while it waits; unblock returns it to to-do and clears the attempt
+            task.block(*on, &cause.questions, stamp);
+            if let Some(reason) = reason {
+                task.add_note(NoteKind::Note, reason, agent, stamp);
+            }
         }
-        match command {
-            Command::Fail => add_note(
-                task,
-                "failure",
-                reason.unwrap_or("verification failed"),
+        StatusCommand::Review { .. } => {
+            // The work ends here: the review isn't agent work (DM-4.1); done keeps this timestamp
+            task.request_review(stamp);
+            if let Some(note) = note {
+                task.add_note(NoteKind::Review, note, agent, stamp);
+            }
+        }
+        StatusCommand::Approve { .. } => {
+            task.decide_review(ReviewState::Approved, stamp);
+            let text =
+                worded(note.map_or_else(|| "Approved".to_string(), |n| format!("Approved: {n}")))?;
+            task.add_note(NoteKind::Note, &text, agent, stamp);
+        }
+        StatusCommand::RequestChanges { .. } | StatusCommand::Reject { .. } => {
+            if let Some(decision) = command.decision() {
+                task.decide_review(decision, stamp);
+            }
+            let no_reason = worded("None".into())?;
+            task.add_note(
+                NoteKind::Rejection,
+                reason.unwrap_or(&no_reason),
                 agent,
                 stamp,
-                true,
-            )?,
-            Command::Reopen => {
-                let given = options.reason.as_deref().unwrap_or("None");
-                add_note(
-                    task,
-                    "note",
-                    &format!("Reopened: {given}"),
-                    agent,
-                    stamp,
-                    true,
-                )?;
+            );
+        }
+        StatusCommand::Skip { resolution, .. } => {
+            task.skip(
+                stamp,
+                // None means the default, won't do
+                resolution.stored(),
+                change
+                    .duplicate_of()
+                    .map(|d| TaskReference::Task(d.clone()))
+                    .as_ref(),
+            );
+            let text = worded(format!(
+                "Skipped: {}",
+                reason.map_or("None", NoteText::as_str)
+            ))?;
+            task.add_note(NoteKind::Note, &text, agent, stamp);
+        }
+        StatusCommand::Start => {
+            task.start(stamp, agent);
+        }
+        StatusCommand::Done { commit, .. } => {
+            task.complete(stamp, agent, commit.as_ref());
+            // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
+            let batch = old == Kind::Active
+                && agent.is_some_and(Actor::is_agent)
+                && vocab.effective_review(task) == ReviewMode::Batch;
+            if batch {
+                task.await_sprint_review();
             }
-            _ => {
-                if let Some(note) = note {
-                    add_note(task, "handoff", note, agent, stamp, true)?;
+            if let Some(note) = note {
+                let kind = if batch {
+                    NoteKind::Review
+                } else {
+                    NoteKind::Outcome
+                };
+                task.add_note(kind, note, agent, stamp);
+            }
+        }
+        StatusCommand::Fail { .. }
+        | StatusCommand::Release { .. }
+        | StatusCommand::Drop { .. }
+        | StatusCommand::Unblock { .. }
+        | StatusCommand::Reopen { .. } => {
+            // Reopening, dropping a rejected task or failing one undoes its work; releasing or unblocking it doesn't
+            let keep_commit = !matches!(command, Command::Reopen | Command::Drop | Command::Fail);
+            task.back_to_todo(vocab, agent, stamp, keep_commit);
+            if command == Command::Unblock {
+                task.add_answers(asked, change.answers(), agent, stamp);
+            }
+            match command {
+                Command::Fail => {
+                    let default = worded("verification failed".into())?;
+                    task.add_note(NoteKind::Failure, reason.unwrap_or(&default), agent, stamp);
+                }
+                Command::Reopen => {
+                    let given = reason.map_or("None", NoteText::as_str);
+                    let text = worded(format!("Reopened: {given}"))?;
+                    task.add_note(NoteKind::Note, &text, agent, stamp);
+                }
+                _ => {
+                    if let Some(note) = note {
+                        task.add_note(NoteKind::Handoff, note, agent, stamp);
+                    }
                 }
             }
         }
-        return Ok(());
-    }
-
-    let status = if command.decision().is_some() && options.status.is_none() {
-        current.clone() // it stays in its review status (a project may have several)
-    } else {
-        json!(status_for(vocab, new, options.status.as_deref())?)
-    };
-    task.insert("status".into(), status);
-    touch(task, agent, stamp);
-
-    match command {
-        Command::Block => {
-            // Who started it stays visible while it waits; unblock returns it to to-do and clears the attempt
-            task.insert("waiting_on".into(), json!(options.waiting_on));
-            task.insert("questions".into(), json!(options.questions));
-            task.insert("blocked_at".into(), now.clone());
-            if let Some(reason) = reason {
-                add_note(task, "note", reason, agent, stamp, true)?;
-            }
-        }
-        Command::Review => {
-            // The work ends here: the review isn't agent work (DM-4.1); done keeps this timestamp
-            task.insert("review_requested_at".into(), now.clone());
-            task.insert("review_state".into(), json!("waiting"));
-            if let Some(note) = note {
-                add_note(task, "review", note, agent, stamp, true)?;
-            }
-        }
-        Command::Approve | Command::RequestChanges | Command::Reject => {
-            task.insert("review_state".into(), json!(command.decision()));
-            task.insert("reviewed_at".into(), now.clone());
-            if command == Command::Approve {
-                let text =
-                    note.map_or_else(|| "Approved".to_string(), |n| format!("Approved: {n}"));
-                add_note(task, "note", &text, agent, stamp, true)?;
-            } else {
-                add_note(
-                    task,
-                    "rejection",
-                    reason.unwrap_or("None"),
-                    agent,
-                    stamp,
-                    true,
-                )?;
-            }
-        }
-        Command::Skip => {
-            for field in ["waiting_on", "questions", "blocked_at"] {
-                task.shift_remove(field);
-            }
-            task.insert("skipped_at".into(), now.clone());
-            if let Some(resolution) = resolution.filter(|r| *r != "wont_do") {
-                task.insert("resolution".into(), json!(resolution)); // none means the default, won't do
-            }
-            if let Some(duplicate_of) = options.duplicate_of.as_deref().filter(|d| !d.is_empty()) {
-                task.insert("duplicate_of".into(), json!(duplicate_of));
-            }
-            add_note(
-                task,
-                "note",
-                &format!("Skipped: {}", options.reason.as_deref().unwrap_or("None")),
-                agent,
-                stamp,
-                true,
-            )?;
-        }
-        Command::Start => {
-            task.insert("started_at".into(), now.clone());
-            task.shift_remove("review_requested_at"); // taken back from review: a new round of work
-            task.shift_remove("completed_at");
-            task.shift_remove("completed_by");
-            task.shift_remove("agent"); // the old name of started_by
-            if let Some(agent) = agent.filter(|a| !a.is_empty()) {
-                task.insert("started_by".into(), json!(agent));
-            }
-        }
-        Command::Done => {
-            task.insert("completed_at".into(), now.clone());
-            if let Some(agent) = agent.filter(|a| !a.is_empty()) {
-                task.insert("completed_by".into(), json!(agent));
-            }
-            if let Some(commit) = options.commit.as_deref().filter(|c| !c.is_empty()) {
-                task.insert("commit".into(), json!(commit));
-            }
-            // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
-            let batch =
-                old == Kind::Active && is_agent(agent) && vocab.effective_review(task) == "batch";
-            if batch {
-                task.insert("sprint_review".into(), json!("pending"));
-            }
-            if let Some(note) = note {
-                add_note(
-                    task,
-                    if batch { "review" } else { "outcome" },
-                    note,
-                    agent,
-                    stamp,
-                    true,
-                )?;
-            }
-        }
-        Command::Fail | Command::Release | Command::Drop | Command::Unblock | Command::Reopen => {}
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) mod test_support;

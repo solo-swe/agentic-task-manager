@@ -1,17 +1,17 @@
-//! `atm component`: the project's components (the Python atm's `cli/commands/component.py`): list, add, edit, rename.
+//! `atm component`: the project's components: list, add, edit, rename.
 
-use std::path::Path;
-
-use atm_common::Result;
-use atm_common::py::{py_str, truthy};
+use atm_common::quote::quoted;
+use atm_common::{ComponentId, Error, FieldChange, Label, Result, ReviewMode};
 use atm_lib::Project;
 use atm_lib::components::{
-    Moved, add_component, edit_component, list_components, rename_component,
+    ComponentDetails, ComponentEdit, ComponentMove, add_component, edit_component, list_components,
+    rename_component,
 };
+use atm_lib::edit::no_task_with_label;
 use clap::Subcommand;
-use serde_json::{Value, json};
+use serde::Serialize;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// The component commands.
 #[derive(Debug, Subcommand)]
@@ -68,7 +68,7 @@ pub enum ComponentCommand {
 }
 
 /// What `--from-label` and `--assign` did, e.g. "6 tasks from the label atm-cli, 2 more by their files".
-fn moved_text(label: Option<&str>, moved: &Moved, assign: bool) -> String {
+fn moved_text(label: Option<&str>, moved: &ComponentMove, assign: bool) -> String {
     let label = label.filter(|l| !l.is_empty());
     let mut parts = Vec::new();
     if let Some(label) = label {
@@ -85,6 +85,43 @@ fn moved_text(label: Option<&str>, moved: &Moved, assign: bool) -> String {
     parts.join(", ")
 }
 
+/// The component `id` names, to find among the project's: one that can't be a component's ID is none of them, said
+/// with the components there are.
+fn component_to_find(project: &Project, id: &str) -> Result<ComponentId> {
+    ComponentId::parse(id).or_else(|_| {
+        let vocab = project.store().vocabulary()?;
+        let ids: Vec<&str> = vocab.components.iter().map(|c| c.id().as_str()).collect();
+        let listed = if ids.is_empty() {
+            "none yet".to_string()
+        } else {
+            ids.join(", ")
+        };
+        Err(Error::Invalid(format!(
+            "no component {}; the components: {listed}",
+            quoted(id)
+        )))
+    })
+}
+
+/// `--review`'s mode.
+fn review_option(review: &str) -> Result<ReviewMode> {
+    ReviewMode::parse(review).ok_or_else(|| {
+        Error::Invalid(format!(
+            "--review {}: use one of {}",
+            quoted(review),
+            ReviewMode::names()
+        ))
+    })
+}
+
+/// `--from-label`'s label: one that can't be a label is on no task.
+fn label_to_move(label: Option<&str>) -> Result<Option<Label>> {
+    label
+        .filter(|l| !l.is_empty())
+        .map(|l| Label::parse(l).map_err(|_| no_task_with_label(l)))
+        .transpose()
+}
+
 /// `--flag value` for each option given (`None` left out), in order, then `--assign`.
 fn dry_line(what: &str, id: &str, options: &[(&str, Vec<&str>)], assign: bool) -> String {
     let mut parts = vec![id.to_string()];
@@ -97,47 +134,48 @@ fn dry_line(what: &str, id: &str, options: &[(&str, Vec<&str>)], assign: bool) -
     format!("[dry-run] would {what} component {}", parts.join(" "))
 }
 
-/// Run a component command in `cwd`.
+/// Run a component command in `folder`.
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's component_app has them
-pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
-    /// An option given with a value (an empty one counts as not given, as in Python).
+#[allow(clippy::too_many_lines)] // reason: one arm per command
+pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    /// An option given with a value (an empty one counts as not given).
     fn some(v: Option<&String>) -> Option<&str> {
         v.map(String::as_str).filter(|s| !s.is_empty())
     }
     match command {
         ComponentCommand::List => {
-            let listed = list_components(&Project::open(cwd)?)?;
+            let project = folder.project()?;
+            let listed = list_components(project)?;
             if ctx.json {
-                print_json(&Value::Array(listed));
+                print_json(&listed);
             } else if listed.is_empty() {
-                println!("No components yet: atm component add <id> --path GLOB.");
+                say!(
+                    project,
+                    "No components yet: atm component add <id> --path GLOB."
+                );
             } else {
-                for c in &listed {
+                for listed in &listed {
+                    let c = listed.component.component();
                     let mut details = Vec::new();
-                    if let Some(label) = c.get("label").filter(|l| truthy(l)) {
-                        details.push(format!("“{}”", py_str(label)));
+                    if let Some(label) = c.label().filter(|l| !l.is_empty()) {
+                        details.push(format!("“{label}”"));
                     }
-                    let paths: Vec<String> = c["paths"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(py_str)
-                        .collect();
+                    let paths: Vec<&str> = c.paths().collect();
                     details.push(if paths.is_empty() {
                         "no paths".into()
                     } else {
                         paths.join(", ")
                     });
-                    if let Some(review) = c.get("review").filter(|r| truthy(r)) {
-                        details.push(format!("review {}", py_str(review)));
+                    if let Some(review) = c.review() {
+                        details.push(format!("review {review}"));
                     }
-                    let n = c["tasks"].as_u64().unwrap_or(0);
-                    println!(
+                    let n = listed.tasks;
+                    say!(
+                        project,
                         "{} · {}: {n} task{}",
-                        py_str(&c["id"]),
+                        c.id(),
                         details.join(" · "),
                         if n == 1 { "" } else { "s" }
                     );
@@ -162,29 +200,39 @@ pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
                         some(from_label.as_ref()).into_iter().collect(),
                     ),
                 ];
-                println!("{}", dry_line("add", &component_id, &options, assign));
+                say!(
+                    folder,
+                    "{}",
+                    dry_line("add", &component_id, &options, assign)
+                );
                 return Ok(());
             }
+            let project = folder.project()?;
+            let new_id = ComponentId::parse(&component_id)?;
+            let review = some(review.as_ref()).map(review_option).transpose()?;
+            let moving = label_to_move(from_label.as_deref())?;
             let (component, moved) = add_component(
-                &mut Project::open(cwd)?,
-                &component_id,
+                project,
+                &new_id,
                 label.as_deref(),
                 &path,
-                review.as_deref(),
-                from_label.as_deref(),
+                review,
+                moving.as_ref(),
                 assign,
             )?;
             if ctx.json {
-                print_json(
-                    &json!({"component": component, "from_label": moved.from_label, "by_files": moved.by_files}),
-                );
+                print_json(&ComponentAddition {
+                    component: ComponentDetails::of(component),
+                    from_label: &moved.from_label,
+                    by_files: &moved.by_files,
+                });
                 return Ok(());
             }
             let text = moved_text(from_label.as_deref(), &moved, assign);
             if text.is_empty() {
-                println!("Added the component {component_id}.");
+                say!(project, "Added the component {component_id}.");
             } else {
-                println!("Added the component {component_id}: {text}.");
+                say!(project, "Added the component {component_id}: {text}.");
             }
         }
         ComponentCommand::Edit {
@@ -205,25 +253,28 @@ pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
                         some(from_label.as_ref()).into_iter().collect(),
                     ),
                 ];
-                println!("{}", dry_line("edit", &component_id, &options, assign));
+                say!(
+                    folder,
+                    "{}",
+                    dry_line("edit", &component_id, &options, assign)
+                );
                 return Ok(());
             }
-            let edited = edit_component(
-                &mut Project::open(cwd)?,
-                &component_id,
-                label.as_deref(),
-                &add_path,
-                review.as_deref(),
-                from_label.as_deref(),
-                assign,
-            )?;
+            let project = folder.project()?;
+            let edit = ComponentEdit {
+                label: FieldChange::of_text(label),
+                review: FieldChange::of_option(review.as_deref(), review_option)?,
+            };
+            let id = component_to_find(project, &component_id)?;
+            let moving = label_to_move(from_label.as_deref())?;
+            let edited = edit_component(project, &id, &edit, &add_path, moving.as_ref(), assign)?;
             if ctx.json {
-                print_json(&json!({
-                    "component": edited.component,
-                    "changed": edited.changed,
-                    "from_label": edited.moved.from_label,
-                    "by_files": edited.moved.by_files,
-                }));
+                print_json(&ComponentChange {
+                    component: ComponentDetails::of(edited.component),
+                    changed: &edited.changed,
+                    from_label: &edited.moved.from_label,
+                    by_files: &edited.moved.by_files,
+                });
                 return Ok(());
             }
             let mut parts = Vec::new();
@@ -239,21 +290,27 @@ pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
             } else {
                 parts.join(", ")
             };
-            println!("{component_id}: {text}");
+            say!(project, "{component_id}: {text}");
         }
         ComponentCommand::Rename { component_id, new } => {
             if ctx.dry_run {
-                println!("[dry-run] would rename component {component_id} to {new}");
+                say!(
+                    folder,
+                    "[dry-run] would rename component {component_id} to {new}"
+                );
                 return Ok(());
             }
-            let renamed = rename_component(&mut Project::open(cwd)?, &component_id, &new)?;
+            let new = ComponentId::parse(&new)?;
+            let project = folder.project()?;
+            let id = component_to_find(project, &component_id)?;
+            let renamed = rename_component(project, &id, &new)?;
             if ctx.json {
-                print_json(&json!({
-                    "from": renamed.from,
-                    "to": renamed.to,
-                    "tasks": renamed.tasks,
-                    "archived": renamed.archived,
-                }));
+                print_json(&ComponentRename {
+                    from: &renamed.from,
+                    to: &renamed.to,
+                    tasks: renamed.tasks,
+                    archived: renamed.archived,
+                });
                 return Ok(());
             }
             let n = renamed.tasks + renamed.archived;
@@ -262,7 +319,8 @@ pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
             } else {
                 String::new()
             };
-            println!(
+            say!(
+                project,
                 "Renamed the component {} to {}: {n} task{}{archived} follow it.",
                 renamed.from,
                 renamed.to,
@@ -272,3 +330,32 @@ pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+/// `atm component add --json`: the component, and the tasks it took from a label and by their files.
+#[derive(Serialize)]
+struct ComponentAddition<'a, C, M> {
+    component: C,
+    from_label: &'a M,
+    by_files: &'a M,
+}
+
+/// `atm component edit --json`: the component, what changed, and the tasks it took.
+#[derive(Serialize)]
+struct ComponentChange<'a, C, F, M> {
+    component: C,
+    changed: &'a F,
+    from_label: &'a M,
+    by_files: &'a M,
+}
+
+/// `atm component rename --json`: its ID before and now, and how many tasks follow it.
+#[derive(Serialize)]
+struct ComponentRename<'a, I, N> {
+    from: &'a I,
+    to: &'a I,
+    tasks: N,
+    archived: N,
+}
+
+#[cfg(test)]
+mod tests;

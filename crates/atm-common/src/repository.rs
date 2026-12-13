@@ -1,8 +1,6 @@
-//! Repository web addresses (the Python atm's `common/repository.py`): `meta.repository`, e.g. `https://github.com/o/r`,
+//! Repository web addresses: `meta.repository`, e.g. `https://github.com/o/r`,
 //! which the dashboard uses to link commits and pull requests; a git remote turned into one, and PR links moved when
 //! the repository moves.
-
-use serde_json::Value;
 
 /// `scheme://[user@]host[:port][/path]`, the URL forms of a remote: (scheme, host, path).
 fn url_parts(text: &str) -> Option<(&str, &str, &str)> {
@@ -58,7 +56,7 @@ fn scp_parts(text: &str) -> Option<(&str, &str)> {
 /// Credentials, a trailing `.git` and a trailing slash go. None if it isn't one.
 #[must_use]
 pub fn repository_url(text: &str) -> Option<String> {
-    let text = crate::py::strip(text);
+    let text = text.trim();
     let (web, host, path) = if let Some((scheme, host, path)) = url_parts(text) {
         let web = if matches!(scheme, "ssh" | "git") {
             "https"
@@ -86,19 +84,10 @@ pub fn repository_url(text: &str) -> Option<String> {
 
 /// Point the tasks' recorded PR links (`pr.url`) on the `old` address at the `new` one, after the repository moved.
 /// Only the link changes: no timestamps or actors, so the history stays as it was. Returns how many moved.
-pub fn move_pr_links(tasks: &mut [Value], old: &str, new: &str) -> usize {
+pub fn move_pr_links(tasks: &mut [crate::Task], old: &str, new: &str) -> usize {
     let mut moved = 0;
-    for pr in tasks
-        .iter_mut()
-        .filter_map(|t| t.get_mut("pr"))
-        .filter(|p| p.is_object())
-    {
-        let Some(link) = pr.get("url").and_then(Value::as_str) else {
-            continue;
-        };
-        if link == old || link.starts_with(&format!("{old}/")) {
-            let moved_link = format!("{new}{}", &link[old.len()..]);
-            pr["url"] = Value::String(moved_link);
+    for task in tasks {
+        if task.move_pull_request(old, new) {
             moved += 1;
         }
     }
@@ -158,6 +147,10 @@ mod tests {
             ("https://github.com/", None),
             ("not a remote", None),
             ("ftp://example.com/r", None),
+            // No host, a port that isn't digits, something after the port other than a path
+            ("https:///o/r", None),
+            ("https://example.com:x/o/r", None),
+            ("https://example.com:22x/o/r", None),
         ];
         for (remote, web) in cases {
             assert_eq!(repository_url(remote).as_deref(), web, "{remote}");
@@ -166,15 +159,21 @@ mod tests {
 
     #[test]
     fn pr_links_move_with_the_repository() {
-        let mut tasks = vec![
+        let mut tasks: Vec<crate::Task> = [
             json!({"pr": {"number": 1, "url": "https://a.com/o/r/pull/1"}}),
             json!({"pr": {"number": 2, "url": "https://b.com/x/pull/2"}}),
             json!({"id": "T-3"}),
-        ];
+        ]
+        .into_iter()
+        .map(|task| serde_json::from_value(task).unwrap())
+        .collect();
         assert_eq!(
             move_pr_links(&mut tasks, "https://a.com/o/r", "https://c.com/o/r"),
             1
         );
-        assert_eq!(tasks[0]["pr"]["url"], json!("https://c.com/o/r/pull/1"));
+        assert_eq!(
+            json!(tasks[0])["pr"]["url"],
+            json!("https://c.com/o/r/pull/1")
+        );
     }
 }

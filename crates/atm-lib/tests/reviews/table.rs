@@ -6,9 +6,11 @@
 
 use atm_lib::lifecycle::{Event, check};
 use atm_lib::reviews::{ReviewRef, ReviewStore, Status, Verdict};
-use atm_lib::state::{Command, Options};
+use atm_lib::state::StatusCommand;
 
-use crate::fixtures::{dir, keyed, lapse, open_review, project, renumber, reopen, round, task};
+use crate::fixtures::{
+    dir, keyed, lapse, open_review, project, renumber, reopen, round, task, tid,
+};
 
 /// A review of the agent's task T-1, and where the two stand, each reached by what leads there
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,7 +43,7 @@ const SCENES: [Scene; 7] = [
 
 /// What happens to the review: its author's round, or Hakan's decision, comment or close
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Happens {
+enum TableEvent {
     Round,
     Approve,
     RequestChanges,
@@ -50,29 +52,29 @@ enum Happens {
     CloseRejecting,
 }
 
-const EVENTS: [Happens; 6] = [
-    Happens::Round,
-    Happens::Approve,
-    Happens::RequestChanges,
-    Happens::Comment,
-    Happens::Close,
-    Happens::CloseRejecting,
+const EVENTS: [TableEvent; 6] = [
+    TableEvent::Round,
+    TableEvent::Approve,
+    TableEvent::RequestChanges,
+    TableEvent::Comment,
+    TableEvent::Close,
+    TableEvent::CloseRejecting,
 ];
 
 /// What a row expects: the review's next status (none: it stays) and the task's state after it, as `status` or
 /// `status/review_state`; or the refusal, by words of it, with nothing written
 #[derive(Debug, Clone, Copy)]
-enum Expect {
+enum Expectation {
     Moves(Option<Status>, &'static str),
     Refused(&'static str),
 }
 
-use Expect::{Moves, Refused};
-use Happens::{Approve, Close, CloseRejecting, Comment, RequestChanges, Round};
+use Expectation::{Moves, Refused};
 use Scene::{Approved, Closed, Draft, Lapsed, SentBack, TakenBack, Waiting};
+use TableEvent::{Approve, Close, CloseRejecting, Comment, RequestChanges, Round};
 
 /// The table: one row per scene and event
-const ROWS: &[(Scene, Happens, Expect)] = &[
+const ROWS: &[(Scene, TableEvent, Expectation)] = &[
     // A draft leaves its task as it was, whatever is done to it
     (Draft, Round, Moves(None, "in_progress")),
     (Draft, Approve, Refused("it can't be approved")),
@@ -195,7 +197,7 @@ fn build(scene: Scene, root: &std::path::Path) -> ReviewRef {
             atm_lib::reviews::NewReview {
                 title: "The change".into(),
                 summary: String::new(),
-                tasks: vec!["T-1".into()],
+                tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
                 author: Some("claude:1".into()),
                 reviewers: vec!["Hakan".into()],
                 status: Status::Draft,
@@ -219,13 +221,8 @@ fn build(scene: Scene, root: &std::path::Path) -> ReviewRef {
     }
     if matches!(scene, TakenBack | Lapsed) {
         let mut agent = reopen(root, "claude:1");
-        atm_lib::changes::change_task_status(
-            &mut agent,
-            Command::Start,
-            "T-1",
-            &Options::default(),
-        )
-        .unwrap();
+        atm_lib::changes::change_task_status(&mut agent, &StatusCommand::Start, &tid("T-1"), None)
+            .unwrap();
         if scene == Lapsed {
             lapse(&mut agent, "T-1");
         }
@@ -234,7 +231,7 @@ fn build(scene: Scene, root: &std::path::Path) -> ReviewRef {
 }
 
 /// Who makes it happen: the author's round, Hakan's decisions
-fn by(happens: Happens) -> &'static str {
+fn by(happens: TableEvent) -> &'static str {
     if happens == Round {
         "claude:1"
     } else {
@@ -243,7 +240,7 @@ fn by(happens: Happens) -> &'static str {
 }
 
 /// The event as `lifecycle::check` takes it
-fn event(happens: Happens) -> Event<'static> {
+fn event(happens: TableEvent) -> Event<'static> {
     let submit = |verdict| Event::Submit {
         verdict,
         overriding: None,
@@ -261,7 +258,7 @@ fn event(happens: Happens) -> Event<'static> {
 
 /// The command that makes it happen, as the CLI and the page run it
 fn apply(
-    happens: Happens,
+    happens: TableEvent,
     root: &std::path::Path,
     reference: &ReviewRef,
 ) -> atm_common::Result<()> {
@@ -314,7 +311,7 @@ fn every_scene_and_event_has_its_row_once() {
 }
 
 /// What `row` gives, against what it expects: each difference, in words
-fn differences(scene: Scene, happens: Happens, expect: Expect) -> Vec<String> {
+fn differences(scene: Scene, happens: TableEvent, expect: Expectation) -> Vec<String> {
     let dir = dir();
     let reference = build(scene, &dir.0);
     let before = (status_of(&dir.0, &reference), standing(&dir.0));
@@ -410,17 +407,10 @@ fn the_bugs_are_rows_too() {
 
 /// T-1, in progress with the agent's claim, lapses: back in to do
 fn lapse_now(agent: &mut atm_lib::Project) {
-    atm_lib::changes::change_task_status(
-        agent,
-        Command::Fail,
-        "T-1",
-        &Options {
-            reason: Some("to start it with a claim".into()),
-            ..Options::default()
-        },
-    )
-    .unwrap();
-    atm_lib::changes::change_task_status(agent, Command::Start, "T-1", &Options::default())
-        .unwrap();
+    let fail = StatusCommand::Fail {
+        reason: Some("to start it with a claim".try_into().unwrap()),
+    };
+    atm_lib::changes::change_task_status(agent, &fail, &tid("T-1"), None).unwrap();
+    atm_lib::changes::change_task_status(agent, &StatusCommand::Start, &tid("T-1"), None).unwrap();
     lapse(agent, "T-1");
 }

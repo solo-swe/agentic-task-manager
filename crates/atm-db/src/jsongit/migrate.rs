@@ -1,4 +1,4 @@
-//! `atm db migrate`, the JSON-in-git store's migrations of old layouts (the Python atm's `db/jsongit/migrate.py`):
+//! `atm db migrate`, the JSON-in-git store's migrations of old layouts:
 //! move a legacy `tasks.json` into the task folder and set the folder up (`.gitignore`, merge driver), clean up after
 //! per-project dashboards (0.10.0-0.14.0: the dashboard now comes from the plugin, served by `atm service` for all
 //! projects), and bring old task data up to date (finish times, phases to sprints, `with: user`). Never commits.
@@ -7,21 +7,21 @@ mod keys;
 mod phases;
 
 use std::path::Path;
+use std::time::Duration;
 
-use atm_common::Shown;
+use atm_common::{PathText, Processes};
 
 use atm_common::archive::archive_hint;
 use atm_common::home::write_text_atomic;
-use atm_common::py::{to_json, truthy};
-use atm_common::{Error, Kind, Result, Vocabulary};
+use atm_common::json_text::{as_text, to_json};
+use atm_common::{Error, Instant, Kind, Result, ServerRecord, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use super::claims::{CLAIMS_SNAPSHOT, read_store, write_claims_snapshot};
-use super::files::{archive_document, load_tasks, read_json};
+use super::files::{archive_document, load_stored};
 use super::lock::lock;
 use super::paths::{DASHBOARD_FILE, Paths, legacy_files};
 use super::setup::{ensure_merge_driver, in_git, is_tracked, rel, stage};
-use crate::git::git;
 
 pub use keys::{KeysReport, migrated_uuid, suggested_key, to_keys_format};
 pub use phases::{describe_sprints_from_phases, phases_to_sprints};
@@ -35,14 +35,18 @@ pub use phases::{describe_sprints_from_phases, phases_to_sprints};
 pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
     let report = {
         let _locks = super::claims::locked_with_claims(paths)?;
-        let mut document = load_tasks(paths)?.document;
+        let mut document = load_stored(paths)?.document;
         let mut archived = archive_document(paths)?;
-        let mut store = super::claims::load_store(paths)?;
-        let before = store.clone();
-        let Some(report) = to_keys_format(&mut document, &mut archived, &mut store) else {
+        let before = super::claims::load_store(paths)?;
+        // A migration works on the stored object, as the file has it
+        // The record is written as an object
+        let mut stored = json!(before).as_object().cloned().unwrap_or_default();
+        let Some(report) = to_keys_format(&mut document, &mut archived, &mut stored) else {
             return Ok(None);
         };
-        Vocabulary::of_document(&document)?;
+        let store: atm_common::CoordinationRecord =
+            serde_json::from_value(Value::Object(stored)).unwrap_or_default();
+        Vocabulary::of_stored(&document)?;
         write_json(&paths.tasks, &document)?;
         let archive = paths.archive();
         if archive.is_file() {
@@ -53,13 +57,13 @@ pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
         }
         report
     };
-    if in_git(&paths.root) {
+    if in_git(paths) {
         let archive = paths.archive();
         let mut files: Vec<&Path> = vec![&paths.tasks];
         if archive.is_file() {
             files.push(&archive);
         }
-        stage(&paths.root, &files);
+        stage(paths, &files);
     }
     Ok(Some(report))
 }
@@ -111,65 +115,33 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
     write_text_atomic(path, &(to_json(value) + "\n")).map_err(|e| failed(path, &e))
 }
 
-/// Whether the file is owned by the user running atm (the owner of atm's own process).
+/// Whether the file is owned by `user`, the user running atm.
 #[cfg(unix)]
-fn owned_by_user(path: &Path) -> bool {
+fn owned_by(path: &Path, user: Option<u32>) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    let current = || -> Option<u32> {
-        let pid = sysinfo::get_current_pid().ok()?;
-        let mut system = sysinfo::System::new().ok()?;
-        // The user is read only when asked for (on Linux a plain refresh leaves it out)
-        system.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::Some(&[pid]),
-            true,
-            sysinfo::ProcessRefreshKind::nothing().with_user(sysinfo::UpdateKind::Always),
-        );
-        system.process(pid)?.user_id().map(|u| **u)
-    };
-    current() == Some(meta.uid())
+    std::fs::metadata(path).is_ok_and(|meta| user == Some(meta.uid()))
 }
 
 /// Without user IDs (Windows), no file counts as the user's: an old server is never contacted there.
 #[cfg(not(unix))]
-fn owned_by_user(_path: &Path) -> bool {
+fn owned_by(_path: &Path, _user: Option<u32>) -> bool {
     false
 }
 
-/// Whether an old server record is one atm wrote here: owned by this user and not tracked by git (atm always kept it
-/// out of git). A record that came with the repository is only deleted: atm never contacts its port or signals its
-/// pid (docs/security-review.md F14).
-fn written_by_atm(root: &Path, path: &Path) -> bool {
-    owned_by_user(path) && !is_tracked(root, path)
+/// Whether an old server record is one atm wrote here: owned by the user running atm and not tracked by git (atm
+/// always kept it out of git). A record that came with the repository is only deleted: atm never contacts its port or
+/// signals its pid (docs/security-review.md F14).
+fn written_by_atm(paths: &Paths, path: &Path, processes: &dyn Processes) -> bool {
+    owned_by(path, processes.user()) && !is_tracked(paths, path)
 }
 
-/// Ask the atm server on this port who it is (on localhost); none if nothing, or not an atm server, answers.
-fn whoami(port: u64) -> Option<Map<String, Value>> {
-    atm_common::dashboard::whoami(port, std::time::Duration::from_secs(1))
-}
-
-/// Stop process `pid` (SIGTERM); whether the signal was sent.
-fn terminate(pid: u64) -> bool {
-    let Ok(pid) = usize::try_from(pid) else {
-        return false;
-    };
-    let pid = sysinfo::Pid::from(pid);
-    let Ok(mut system) = sysinfo::System::new() else {
-        return false;
-    };
-    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
-    system
-        .process(pid)
-        .and_then(|p| p.kill_with(sysinfo::Signal::Term))
-        .unwrap_or(false)
-}
+/// How long the old server on a recorded port has to say who it is.
+const WHOAMI_WAIT: Duration = Duration::from_secs(1);
 
 /// Per-project dashboards (0.10.0-0.14.0): delete the project's copy of the dashboard, stop its server if one still
-/// runs (only when whoami confirms it serves this folder), and remove the server's record and log. What was done
-/// (`{dashboard, server}`), or none when there was nothing left.
-fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
+/// runs (only when whoami confirms it serves this folder: a SIGTERM), and remove the server's record and log. What was
+/// done (`{dashboard, server}`), or none when there was nothing left.
+fn clean_up_old_dashboard(paths: &Paths, processes: &dyn Processes) -> Result<Option<Value>> {
     let task_dir = &paths.dir;
     let copy = task_dir.join(DASHBOARD_FILE);
     let removed = copy.is_file();
@@ -178,22 +150,24 @@ fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
     }
     let mut stopped = None;
     let record_path = task_dir.join(OLD_SERVER_RECORD);
-    let record = if written_by_atm(&paths.root, &record_path) {
-        read_json(&record_path)
+    let record = if written_by_atm(paths, &record_path, processes) {
+        std::fs::read_to_string(&record_path).ok()
     } else {
         None
     };
-    if let Some(record) = record.as_ref().and_then(Value::as_object) {
-        let info = record.get("port").and_then(Value::as_u64).and_then(whoami);
-        let pid = record.get("pid").and_then(Value::as_u64);
-        if let (Some(info), Some(pid)) = (info, pid) {
-            let folder = task_dir.shown();
-            if info.get("folder").and_then(Value::as_str) == Some(folder.as_str())
-                && info.get("pid").and_then(Value::as_u64) == Some(pid)
-                && terminate(pid)
-            {
-                stopped = Some(pid);
-            }
+    let recorded = record
+        .as_deref()
+        .and_then(ServerRecord::parse)
+        .map(|record| record.server);
+    if let Some(recorded) = recorded
+        && let Some(info) = processes.whoami(recorded.port, WHOAMI_WAIT)
+    {
+        let folder = task_dir.shown();
+        if info.folder.as_deref() == Some(folder.as_str())
+            && info.pid == recorded.pid
+            && processes.signal(recorded.pid, false)
+        {
+            stopped = Some(recorded.pid);
         }
     }
     let mut had_files = false;
@@ -219,6 +193,13 @@ fn finish_field(vocab: &Vocabulary, task: &Value) -> Option<&'static str> {
     }
 }
 
+/// Whether a stored field holds text, not empty: a time, a `with`, a sprint.
+fn is_text(value: Option<&Value>) -> bool {
+    value
+        .and_then(Value::as_str)
+        .is_some_and(|text| !text.is_empty())
+}
+
 /// Give the finished tasks without a finish time their `updated_at`; how many it filled in.
 fn fill_finish_times(vocab: &Vocabulary, tasks: &mut [Value]) -> usize {
     let mut filled = 0;
@@ -226,10 +207,10 @@ fn fill_finish_times(vocab: &Vocabulary, tasks: &mut [Value]) -> usize {
         let Some(field) = finish_field(vocab, task) else {
             continue;
         };
-        if task.get(field).is_some_and(truthy) {
+        if is_text(task.get(field)) {
             continue;
         }
-        let Some(updated) = task.get("updated_at").filter(|u| truthy(u)).cloned() else {
+        let Some(updated) = task.get("updated_at").filter(|u| is_text(Some(u))).cloned() else {
             continue;
         };
         task[field] = updated;
@@ -252,7 +233,7 @@ fn tasks_mut(document: &mut Value) -> &mut Vec<Value> {
 /// task. How many tasks were filled in.
 fn backfill_finish_times(paths: &Paths) -> Result<usize> {
     let precheck = || -> Result<bool> {
-        let loaded = load_tasks(paths)?;
+        let loaded = load_stored(paths)?;
         let vocab = &loaded.vocabulary;
         let mut tasks = loaded.document["tasks"]
             .as_array()
@@ -269,7 +250,7 @@ fn backfill_finish_times(paths: &Paths) -> Result<usize> {
         return Ok(0);
     }
     let _lock = lock(&paths.dir, None)?;
-    let loaded = load_tasks(paths)?;
+    let loaded = load_stored(paths)?;
     let vocab = loaded.vocabulary;
     let mut document = loaded.document;
     let mut filled = fill_finish_times(&vocab, tasks_mut(&mut document));
@@ -292,7 +273,8 @@ fn has_phases(document: &Value, archive: &Value) -> bool {
     document
         .get("meta")
         .and_then(|m| m.get("phases"))
-        .is_some_and(truthy)
+        .and_then(Value::as_array)
+        .is_some_and(|phases| !phases.is_empty())
         || [document, archive].iter().any(|d| {
             d["tasks"]
                 .as_array()
@@ -302,12 +284,12 @@ fn has_phases(document: &Value, archive: &Value) -> bool {
         })
 }
 
-/// [`phases_to_sprints`] on the files under the lock, staging them in git (not committing). The sprints it added, or
-/// none when there was nothing to convert.
-fn migrate_phases(paths: &Paths) -> Result<Option<Vec<Value>>> {
+/// [`phases_to_sprints`] on the files under the lock at `now`, staging them in git (not committing). The sprints it
+/// added, or none when there was nothing to convert.
+fn migrate_phases(paths: &Paths, now: Instant) -> Result<Option<Vec<Value>>> {
     let precheck = || -> Result<bool> {
         Ok(has_phases(
-            &load_tasks(paths)?.document,
+            &load_stored(paths)?.document,
             &archive_document(paths)?,
         ))
     };
@@ -317,19 +299,19 @@ fn migrate_phases(paths: &Paths) -> Result<Option<Vec<Value>>> {
     let archive = paths.archive();
     let written = {
         let _lock = lock(&paths.dir, None)?;
-        let loaded = load_tasks(paths)?;
+        let loaded = load_stored(paths)?;
         let mut document = loaded.document;
         let mut archived = archive_document(paths)?;
         let added = phases_to_sprints(
             &mut document,
             tasks_mut(&mut archived),
             &loaded.vocabulary,
-            &atm_common::time::now_iso(),
+            now,
         );
         if let Some(meta) = archived.get_mut("meta").and_then(Value::as_object_mut) {
             meta.shift_remove("phases");
         }
-        Vocabulary::of_document(&document)?;
+        Vocabulary::of_stored(&document)?;
         write_json(&paths.tasks, &document)?;
         let mut written = vec![paths.tasks.clone()];
         if archive.is_file() {
@@ -338,9 +320,9 @@ fn migrate_phases(paths: &Paths) -> Result<Option<Vec<Value>>> {
         }
         (written, added)
     };
-    if in_git(&paths.root) {
+    if in_git(paths) {
         let files: Vec<&Path> = written.0.iter().map(std::path::PathBuf::as_path).collect();
-        stage(&paths.root, &files);
+        stage(paths, &files);
     }
     Ok(Some(written.1))
 }
@@ -356,12 +338,12 @@ fn take_renumbered(paths: &Paths) -> Result<Vec<Value>> {
             .unwrap_or_default()
     };
     // A file that can't be read: nothing to say here (the command the skill runs next reports the problem)
-    if load_tasks(paths).map_or(true, |loaded| listed(&loaded.document).is_empty()) {
+    if load_stored(paths).map_or(true, |loaded| listed(&loaded.document).is_empty()) {
         return Ok(Vec::new());
     }
     let moved = {
         let _lock = lock(&paths.dir, None)?;
-        let mut document = load_tasks(paths)?.document;
+        let mut document = load_stored(paths)?.document;
         let moved = listed(&document);
         if let Some(meta) = document.get_mut("meta").and_then(Value::as_object_mut) {
             meta.shift_remove("renumbered");
@@ -369,8 +351,8 @@ fn take_renumbered(paths: &Paths) -> Result<Vec<Value>> {
         write_json(&paths.tasks, &document)?;
         moved
     };
-    if in_git(&paths.root) {
-        stage(&paths.root, &[&paths.tasks]);
+    if in_git(paths) {
+        stage(paths, &[&paths.tasks]);
     }
     Ok(moved)
 }
@@ -390,7 +372,7 @@ fn drop_key_final(paths: &Paths) -> Result<usize> {
         with_key_final(document["tasks"].as_array().map_or(&[][..], Vec::as_slice))
     };
     let precheck = || -> Result<usize> {
-        Ok(count(&load_tasks(paths)?.document) + count(&archive_document(paths)?))
+        Ok(count(&load_stored(paths)?.document) + count(&archive_document(paths)?))
     };
     if precheck().unwrap_or(0) == 0 {
         return Ok(0);
@@ -398,7 +380,7 @@ fn drop_key_final(paths: &Paths) -> Result<usize> {
     let archive = paths.archive();
     let (written, dropped) = {
         let _lock = lock(&paths.dir, None)?;
-        let mut document = load_tasks(paths)?.document;
+        let mut document = load_stored(paths)?.document;
         let mut archived = archive_document(paths)?;
         let dropped = count(&document) + count(&archived);
         let strip = |tasks: &mut [Value]| {
@@ -418,9 +400,9 @@ fn drop_key_final(paths: &Paths) -> Result<usize> {
         }
         (written, dropped)
     };
-    if in_git(&paths.root) {
+    if in_git(paths) {
         let files: Vec<&Path> = written.iter().map(std::path::PathBuf::as_path).collect();
-        stage(&paths.root, &files);
+        stage(paths, &files);
     }
     Ok(dropped)
 }
@@ -445,7 +427,7 @@ fn interactive_tasks(document: &Value, vocab: &Vocabulary) -> Vec<usize> {
                 && t.get("labels")
                     .and_then(Value::as_array)
                     .is_some_and(|l| l.iter().any(|x| x == "interactive"))
-                && !t.get("with").is_some_and(truthy)
+                && !is_text(t.get("with"))
                 && !matches!(
                     vocab.kind_of(t.get("status")),
                     Some(Kind::Done | Kind::Skipped)
@@ -460,7 +442,7 @@ fn interactive_tasks(document: &Value, vocab: &Vocabulary) -> Vec<usize> {
 /// in `tasks.json`; nothing is written when none has the label. How many tasks it changed.
 fn migrate_interactive(paths: &Paths) -> Result<usize> {
     let precheck = || -> Result<bool> {
-        let loaded = load_tasks(paths)?;
+        let loaded = load_stored(paths)?;
         Ok(!interactive_tasks(&loaded.document, &loaded.vocabulary).is_empty())
     };
     if !precheck().unwrap_or(false) {
@@ -468,7 +450,7 @@ fn migrate_interactive(paths: &Paths) -> Result<usize> {
     }
     let count = {
         let _lock = lock(&paths.dir, None)?;
-        let loaded = load_tasks(paths)?;
+        let loaded = load_stored(paths)?;
         let mut document = loaded.document;
         let found = interactive_tasks(&document, &loaded.vocabulary);
         for &i in &found {
@@ -479,7 +461,6 @@ fn migrate_interactive(paths: &Paths) -> Result<usize> {
         }
         let mut migrations = document["meta"]
             .get("migrations")
-            .filter(|m| truthy(m))
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
@@ -488,8 +469,8 @@ fn migrate_interactive(paths: &Paths) -> Result<usize> {
         write_json(&paths.tasks, &document)?;
         found.len()
     };
-    if in_git(&paths.root) {
-        stage(&paths.root, &[&paths.tasks]);
+    if in_git(paths) {
+        stage(paths, &[&paths.tasks]);
     }
     Ok(count)
 }
@@ -513,7 +494,7 @@ fn move_interactive_label(tasks: &mut [Value]) -> usize {
         if labels.is_empty() {
             task.shift_remove("labels");
         }
-        if !task.get("with").is_some_and(truthy) {
+        if !is_text(task.get("with")) {
             task.insert("with".into(), json!("user"));
         }
         moved += 1;
@@ -540,7 +521,7 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
         })
     };
     let precheck = || -> Result<bool> {
-        let document = load_tasks(paths)?.document;
+        let document = load_stored(paths)?.document;
         Ok(!label_moved(&document)
             && (has_label(&document) || has_label(&archive_document(paths)?)))
     };
@@ -550,7 +531,7 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
     let archive = paths.archive();
     let (written, moved) = {
         let _lock = lock(&paths.dir, None)?;
-        let mut document = load_tasks(paths)?.document;
+        let mut document = load_stored(paths)?.document;
         let mut archived = archive_document(paths)?;
         let mut moved = move_interactive_label(tasks_mut(&mut document));
         let in_archive = move_interactive_label(tasks_mut(&mut archived));
@@ -560,7 +541,6 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
         }
         let mut migrations = document["meta"]
             .get("migrations")
-            .filter(|m| truthy(m))
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
@@ -574,11 +554,49 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
         }
         (written, moved)
     };
-    if in_git(&paths.root) {
+    if in_git(paths) {
         let files: Vec<&Path> = written.iter().map(std::path::PathBuf::as_path).collect();
-        stage(&paths.root, &files);
+        stage(paths, &files);
     }
     Ok(moved)
+}
+
+/// The task folder's own files, each made or brought up to date: its `.gitignore`, its config file, git's merge driver
+/// and the claims snapshot. What changed goes in `result`.
+fn set_up_folder(paths: &Paths, result: &mut Map<String, Value>) -> Result<()> {
+    if ensure_gitignore(&paths.dir)? {
+        result.insert("gitignore_updated".into(), json!(true));
+        if in_git(paths) {
+            stage(paths, &[&paths.dir.join(".gitignore")]);
+        }
+    }
+    if ensure_project_config(&paths.dir)? {
+        let staged = in_git(paths);
+        if staged {
+            stage(paths, &[&paths.dir.join(crate::open::CONFIG_FILE)]);
+        }
+        result.insert("config_created".into(), json!({"staged": staged}));
+    }
+    result.insert(
+        "merge_driver_updated".into(),
+        json!(ensure_merge_driver(paths)?),
+    );
+    if !paths.dir.join(CLAIMS_SNAPSHOT).exists() {
+        // So the dashboard finds the file from the start instead of logging a 404 on every refresh
+        write_claims_snapshot(paths, &read_store(paths))?;
+    }
+    Ok(())
+}
+
+/// Give the project its config file (ADR-013 §5) when it has none, saying the defaults, so its configuration has a
+/// place everyone working on it sees. One that is there is left as it is. Whether it was written.
+fn ensure_project_config(task_dir: &Path) -> Result<bool> {
+    let p = task_dir.join(crate::open::CONFIG_FILE);
+    if std::fs::symlink_metadata(&p).is_ok() {
+        return Ok(false);
+    }
+    write_text_atomic(&p, &crate::open::default_config_text()).map_err(|e| failed(&p, &e))?;
+    Ok(true)
 }
 
 /// Add any missing runtime entries to the folder's `.gitignore`, keeping the user's lines. Whether it changed.
@@ -606,19 +624,24 @@ fn ensure_gitignore(task_dir: &Path) -> Result<bool> {
 }
 
 /// Move a legacy `tasks.json` into the task folder (staged with `git mv` when git tracks it), set the folder up, and
-/// bring the task data up to date. What it did: `{moved, removed_dashboard, warning, gitignore_updated,
+/// bring the task data up to date. What it did: `{moved, removed_dashboard, warning, gitignore_updated, config_created,
 /// merge_driver_updated, cleaned_up, finish_times_filled, sprints_from_phases, with_user_from_label,
 /// key_final_dropped, renumbered[, suggest]}`.
 ///
 /// # Errors
 /// When a file can't be moved, read or written.
-pub fn migrate(paths: &Paths) -> Result<Map<String, Value>> {
+pub fn migrate(
+    paths: &Paths,
+    now: Instant,
+    processes: &dyn Processes,
+) -> Result<Map<String, Value>> {
     let root = &paths.root;
     let mut result: Map<String, Value> = json!({
         "moved": null,
         "removed_dashboard": null,
         "warning": null,
         "gitignore_updated": false,
+        "config_created": false,
         "merge_driver_updated": false,
         "cleaned_up": null,
         "finish_times_filled": 0,
@@ -643,9 +666,9 @@ pub fn migrate(paths: &Paths) -> Result<Map<String, Value>> {
             );
         } else {
             std::fs::create_dir_all(&paths.dir).map_err(|e| failed(&paths.dir, &e))?;
-            let tracked = is_tracked(root, &legacy.tasks);
+            let tracked = is_tracked(paths, &legacy.tasks);
             if tracked {
-                if git(&["mv", "--", &old, &new], root).is_none() {
+                if paths.git.ask(&["mv", "--", &old, &new], root).is_none() {
                     return Err(Error::failed(format!("git mv {old} failed")));
                 }
             } else {
@@ -657,8 +680,10 @@ pub fn migrate(paths: &Paths) -> Result<Map<String, Value>> {
                 json!({"from": old, "to": new, "git": tracked}),
             );
             if let Some(dashboard) = &legacy.dashboard {
-                if is_tracked(root, dashboard) {
-                    let _ = git(&["rm", "--cached", "-q", "--", &rel(root, dashboard)], root);
+                if is_tracked(paths, dashboard) {
+                    let _ = paths
+                        .git
+                        .ask(&["rm", "--cached", "-q", "--", &rel(root, dashboard)], root);
                 }
                 std::fs::remove_file(dashboard).map_err(|e| failed(dashboard, &e))?;
                 result.insert("removed_dashboard".into(), json!(rel(root, dashboard)));
@@ -668,23 +693,10 @@ pub fn migrate(paths: &Paths) -> Result<Map<String, Value>> {
     if !paths.tasks.is_file() {
         return Ok(result);
     }
-    if ensure_gitignore(&paths.dir)? {
-        result.insert("gitignore_updated".into(), json!(true));
-        if in_git(root) {
-            stage(root, &[&paths.dir.join(".gitignore")]);
-        }
-    }
-    result.insert(
-        "merge_driver_updated".into(),
-        json!(ensure_merge_driver(paths)?),
-    );
-    if !paths.dir.join(CLAIMS_SNAPSHOT).exists() {
-        // So the dashboard finds the file from the start instead of logging a 404 on every refresh
-        write_claims_snapshot(paths, read_store(paths).get("claims"))?;
-    }
+    set_up_folder(paths, &mut result)?;
     result.insert(
         "cleaned_up".into(),
-        clean_up_old_dashboard(paths)?.unwrap_or(Value::Null),
+        clean_up_old_dashboard(paths, processes)?.unwrap_or(Value::Null),
     );
     result.insert(
         "finish_times_filled".into(),
@@ -692,7 +704,7 @@ pub fn migrate(paths: &Paths) -> Result<Map<String, Value>> {
     );
     result.insert(
         "sprints_from_phases".into(),
-        migrate_phases(paths)?.map_or(Value::Null, Value::Array),
+        migrate_phases(paths, now)?.map_or(Value::Null, Value::Array),
     );
     result.insert(
         "with_user_from_label".into(),
@@ -705,11 +717,12 @@ pub fn migrate(paths: &Paths) -> Result<Map<String, Value>> {
     result.insert("key_final_dropped".into(), json!(drop_key_final(paths)?));
     result.insert("renumbered".into(), Value::Array(take_renumbered(paths)?));
     // An unreadable file: the command the skill runs next reports the problem
-    if let Ok(loaded) = load_tasks(paths) {
+    let hint = super::files::load_tasks(paths).ok().and_then(|loaded| {
         let size = std::fs::metadata(&paths.tasks).map_or(0, |m| m.len());
-        if let Some(hint) = archive_hint(&loaded.document, &loaded.vocabulary, size) {
-            result.insert("suggest".into(), json!({"archive": hint}));
-        }
+        archive_hint(&loaded.record, &loaded.vocabulary, size, now)
+    });
+    if let Some(hint) = hint {
+        result.insert("suggest".into(), json!({"archive": hint}));
     }
     Ok(result)
 }
@@ -723,21 +736,37 @@ fn some_tasks(n: u64) -> String {
     }
 }
 
+/// The line for the config file a migration wrote, if it wrote one.
+fn describe_config_created(r: &Map<String, Value>, paths: &Paths) -> Option<String> {
+    let created = r.get("config_created").and_then(Value::as_object)?;
+    let file = paths.dir.join(crate::open::CONFIG_FILE);
+    let staged = if created.get("staged") == Some(&Value::Bool(true)) {
+        " (staged, not committed)"
+    } else {
+        ""
+    };
+    Some(format!(
+        "Wrote {}, this project's atm configuration: its store and version control, the defaults{staged}.",
+        rel(&paths.root, &file)
+    ))
+}
+
 /// What a migration did, in words, a line each ("Nothing to migrate." when nothing).
 #[must_use]
 pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> {
     let mut lines = Vec::new();
     let text = |key: &str| r.get(key).and_then(Value::as_str).map(String::from);
+    let shown = |value: Option<&Value>| value.map_or_else(String::new, as_text);
     if let Some(warning) = text("warning") {
         lines.push(format!("warning: {warning}"));
     }
     if let Some(moved) = r.get("moved").and_then(Value::as_object) {
         let mut line = format!(
             "Moved {} to {}",
-            atm_common::py::py_str_opt(moved.get("from")),
-            atm_common::py::py_str_opt(moved.get("to"))
+            shown(moved.get("from")),
+            shown(moved.get("to"))
         );
-        if moved.get("git").is_some_and(truthy) {
+        if moved.get("git") == Some(&Value::Bool(true)) {
             line.push_str(" (staged with git mv, not committed)");
         }
         if let Some(dashboard) = text("removed_dashboard") {
@@ -749,11 +778,12 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
     } else if !paths.tasks.is_file() {
         lines.push("No tasks.json found. Run /atm-create-tasks to create one.".into());
     }
-    if let Some(cleaned) = r.get("cleaned_up").filter(|c| truthy(c)) {
+    lines.extend(describe_config_created(r, paths));
+    if let Some(cleaned) = r.get("cleaned_up").and_then(Value::as_object) {
         let mut line = "Removed this project's old dashboard files".to_string();
-        if let Some(pid) = cleaned.get("server").filter(|s| truthy(s)) {
+        if let Some(pid) = cleaned.get("server").filter(|s| !s.is_null()) {
             line += " and stopped its old dashboard server (pid ";
-            line += &atm_common::py::py_str(pid);
+            line += &as_text(pid);
             line += ")";
         }
         lines.push(line + ": one dashboard for all your projects now comes with atm (/atm-serve).");
@@ -780,9 +810,9 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
             "Gave {tasks} labeled interactive `with: user` (done together with you; unattended loops skip them)."
         ));
     }
-    let relabelled = count("interactive_label_moved");
-    if relabelled > 0 {
-        let tasks = some_tasks(relabelled);
+    let relabeled = count("interactive_label_moved");
+    if relabeled > 0 {
+        let tasks = some_tasks(relabeled);
         lines.push(format!(
             "Moved the label interactive to `with: user` on {tasks}, finished ones too: `with: user` alone says the work was done with you."
         ));
@@ -800,10 +830,7 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
         .into_iter()
         .flatten()
     {
-        let (from, to) = (
-            atm_common::py::py_str_opt(moved.get("from")),
-            atm_common::py::py_str_opt(moved.get("to")),
-        );
+        let (from, to) = (shown(moved.get("from")), shown(moved.get("to")));
         lines.push(format!(
             "{from} is now {to} (both branches made {from}); {from} still finds it."
         ));
@@ -812,7 +839,7 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
         lines.push("Nothing to migrate.".into());
     }
     if let Some(hint) = r.get("suggest").and_then(|s| s.get("archive")) {
-        lines.push(atm_common::py::py_str_opt(hint.get("text")));
+        lines.push(shown(hint.get("text")));
     }
     lines
 }

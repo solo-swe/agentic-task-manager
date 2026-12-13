@@ -1,69 +1,219 @@
-use atm_db::MemoryStore;
-use serde_json::{Value, json};
+//! The components listed with their tasks, and a component defined: its fields, what it takes over, what is refused.
+//! What it takes over in detail is `moving`'s; editing and renaming theirs.
 
-use super::*;
-use atm_common::Task;
+use atm_common::ReviewMode;
+use serde_json::json;
 
-fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m,
-        other => panic!("not a task: {other}"),
+use super::test_support::{cid, document, label, project};
+use super::{ComponentDetails, ComponentMove, add_component, list_components};
+
+fn no_paths() -> Vec<String> {
+    Vec::new()
+}
+
+/// A component is served as its entry, its paths said after its fields only where the entry has none
+#[test]
+fn a_component_is_served_as_its_entry_with_its_paths_said_once() {
+    let served = |entry: &str| {
+        let component = serde_json::from_str(entry).unwrap();
+        serde_json::to_string(&ComponentDetails::of(component)).unwrap()
+    };
+    for (entry, text) in [
+        (
+            r#"{"id":"ui","label":"UI"}"#,
+            r#"{"id":"ui","label":"UI","paths":[]}"#,
+        ),
+        (
+            r#"{"paths":["a/**"],"id":"ui"}"#,
+            r#"{"paths":["a/**"],"id":"ui"}"#,
+        ),
+        (r#"{"id":"ui","paths":5}"#, r#"{"id":"ui","paths":5}"#),
+    ] {
+        assert_eq!(served(entry), text, "{entry}");
     }
 }
 
-fn project(tasks: Value, meta: Value) -> Project {
-    let list: Vec<Task> = match tasks {
-        Value::Array(items) => items.into_iter().map(task).collect(),
-        other => panic!("not a list: {other}"),
-    };
-    Project::new(Box::new(
-        MemoryStore::new(list, Vec::new(), &task(meta)).unwrap(),
-    ))
+#[test]
+fn the_components_are_listed_in_order_with_their_tasks_in_both_files() {
+    let meta = json!({"components": [
+        {"id": "ui", "paths": ["ui/**"]}, {"id": "cli", "paths": []}, {"id": "docs"}
+    ]});
+    let p = project(
+        &json!([{"id": "T-1", "components": ["ui"]}, {"id": "T-2", "components": ["ui", "cli"]}, {"id": "T-3"}]),
+        &json!([{"id": "T-0", "components": ["ui"]}]),
+        &meta,
+    );
+    let listed = list_components(&p).unwrap();
+    let counts: Vec<(&str, usize)> = listed
+        .iter()
+        .map(|c| (c.component.component().id().as_str(), c.tasks))
+        .collect();
+    assert_eq!(counts, [("ui", 3), ("cli", 1), ("docs", 0)]);
+    // Served as the component with its count beside its fields, its paths said where its entry has none
+    assert_eq!(
+        serde_json::to_value(&listed).unwrap(),
+        json!([
+            {"id": "ui", "paths": ["ui/**"], "tasks": 3},
+            {"id": "cli", "paths": [], "tasks": 1},
+            {"id": "docs", "paths": [], "tasks": 0},
+        ])
+    );
+    let none = list_components(&project(&json!([]), &json!([]), &json!({}))).unwrap();
+    assert_eq!(none, []);
 }
 
 #[test]
-fn a_label_becomes_a_component_and_globs_assign_it() {
-    let mut p = project(
-        json!([
-            {"id": "T-1", "status": "todo", "labels": ["ui", "x"]},
-            {"id": "T-2", "status": "todo", "files": ["dashboard/a.ts"]},
-            {"id": "T-3", "status": "todo", "files": ["other.rs"]}
-        ]),
-        json!({"labels": [{"id": "ui", "label": "Dashboard"}]}),
-    );
-    assert!(add_component(&mut p, "ui", None, &[], None, None, true).is_err());
-    assert!(add_component(&mut p, "ui", None, &[], None, Some("typo"), false).is_err());
+fn a_component_is_defined_with_its_name_globs_and_review_mode() {
+    let mut p = project(&json!([]), &json!([]), &json!({}));
     let (component, moved) = add_component(
         &mut p,
-        "ui",
-        None,
+        &cid("ui"),
+        Some("Dashboard"),
         &["dashboard/**".into()],
-        Some("async"),
-        Some("ui"),
-        true,
+        Some(ReviewMode::Async),
+        None,
+        false,
     )
     .unwrap();
     assert_eq!(
-        component,
+        json!(component),
         json!({"id": "ui", "label": "Dashboard", "paths": ["dashboard/**"], "review": "async"})
     );
-    assert_eq!(moved.from_label, ["T-1"]);
-    assert_eq!(moved.by_files, ["T-2"]);
-    let doc = p.store().document().unwrap();
-    assert_eq!(doc["tasks"][0]["labels"], json!(["x"]));
-    assert!(doc["meta"].get("labels").is_none());
-    assert!(add_component(&mut p, "ui", None, &[], None, None, false).is_err());
+    assert_eq!(moved, ComponentMove::default());
+    assert_eq!(document(&p)["meta"]["components"], json!([component]));
+    // Only an ID: no name or review mode, and no globs
+    let (bare, _) = add_component(
+        &mut p,
+        &cid("cli"),
+        Some(""),
+        &no_paths(),
+        None,
+        None,
+        false,
+    )
+    .unwrap();
+    assert_eq!(json!(bare), json!({"id": "cli", "paths": []}));
+    assert_eq!(document(&p)["meta"]["components"][1], json!(bare));
+}
 
-    let edited =
-        edit_component(&mut p, "ui", Some(""), &["*.rs".into()], None, None, true).unwrap();
-    assert_eq!(edited.changed, ["label", "paths"]);
-    assert_eq!(edited.moved.by_files, ["T-3"]);
-    let listed = list_components(&p).unwrap();
-    assert_eq!(listed[0]["tasks"], json!(3));
+#[test]
+fn a_component_from_a_label_is_named_by_the_labels_text_unless_given_a_name() {
+    let meta = json!({"labels": [{"id": "ui", "label": "Dashboard"}, "cli"]});
+    let tasks = json!([{"id": "T-1", "labels": ["ui"]}, {"id": "T-2", "labels": ["cli"]}]);
+    let mut p = project(&tasks, &json!([]), &meta);
+    let ui = label("ui");
+    let (named, _) = add_component(
+        &mut p,
+        &cid("ui"),
+        None,
+        &no_paths(),
+        None,
+        Some(&ui),
+        false,
+    )
+    .unwrap();
+    assert_eq!(named.label(), Some("Dashboard"));
+    // A label without a text names nothing; a name given wins
+    let cli = label("cli");
+    let (plain, _) = add_component(
+        &mut p,
+        &cid("cli"),
+        None,
+        &no_paths(),
+        None,
+        Some(&cli),
+        false,
+    )
+    .unwrap();
+    assert_eq!(plain.label(), None);
+    let mut p = project(&tasks, &json!([]), &meta);
+    let (given, _) = add_component(
+        &mut p,
+        &cid("web"),
+        Some("Web"),
+        &no_paths(),
+        None,
+        Some(&ui),
+        false,
+    )
+    .unwrap();
+    assert_eq!(given.label(), Some("Web"));
+}
+
+#[test]
+fn a_component_already_there_is_refused() {
+    let mut p = project(
+        &json!([]),
+        &json!([]),
+        &json!({"components": [{"id": "ui", "paths": []}]}),
+    );
     assert_eq!(
-        edit_component(&mut p, "nope", None, &[], None, None, false)
+        add_component(&mut p, &cid("ui"), None, &no_paths(), None, None, false)
             .unwrap_err()
             .to_string(),
-        "no component 'nope'; the components: ui"
+        "there is already a component 'ui' (atm component edit changes it)"
     );
+}
+
+#[test]
+fn an_empty_glob_or_assign_without_globs_is_refused() {
+    let mut p = project(&json!([]), &json!([]), &json!({}));
+    let refused = |p: &mut _, paths: &[String], assign| {
+        add_component(p, &cid("ui"), None, paths, None, None, assign)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        refused(&mut p, &["a/**".into(), String::new()], false),
+        "--path needs a glob, e.g. 'dashboard/**'"
+    );
+    assert_eq!(
+        refused(&mut p, &no_paths(), true),
+        "--assign gives the component to the tasks its globs match: it needs --path"
+    );
+    // Nothing was written
+    assert_eq!(document(&p)["meta"].get("components"), None);
+}
+
+#[test]
+fn a_label_no_task_has_refuses_the_whole_definition() {
+    let mut p = project(
+        &json!([{"id": "T-1", "labels": ["ui"]}]),
+        &json!([]),
+        &json!({}),
+    );
+    let typo = label("typo");
+    assert_eq!(
+        add_component(
+            &mut p,
+            &cid("ui"),
+            None,
+            &no_paths(),
+            None,
+            Some(&typo),
+            false
+        )
+        .unwrap_err()
+        .to_string(),
+        "no task has the label 'typo'"
+    );
+    assert_eq!(document(&p)["meta"].get("components"), None);
+}
+
+#[test]
+fn every_review_mode_is_taken() {
+    for mode in ReviewMode::ALL.iter().copied() {
+        let mut p = project(&json!([]), &json!([]), &json!({}));
+        let (component, _) = add_component(
+            &mut p,
+            &cid("ui"),
+            None,
+            &no_paths(),
+            Some(mode),
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(component.review(), Some(mode));
+    }
 }

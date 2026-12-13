@@ -205,11 +205,12 @@ export function answered(body: unknown, status = 200, tag?: string): Response {
 
 const json = answered;
 
-/** The commands a page reloads (ATM-768): each takes `known`, the tag the page last got, and answers `Fresh` */
+/** The commands a page reloads (ATM-768): each takes `known`, the tag the page last got, and answers `ReloadAnswer` */
 const RELOADS = new Set(['list_projects', 'project_tasks', 'claims', 'worktrees']);
 
-/** A reload command's answer (`Fresh`): its tag, and its body, or null when the page's tag still matches */
-interface Fresh {
+/** A reload command's answer (the app's `ReloadAnswer`): its tag, and its body, or null when the page's tag still
+ * matches */
+interface ReloadAnswer {
   tag: string;
   body: unknown;
 }
@@ -222,7 +223,7 @@ export async function ipcFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   try {
     if (RELOADS.has(call.command)) {
       const known = new Headers(init?.headers).get('If-None-Match') ?? undefined;
-      const { tag, body } = await invoke<Fresh>(call.command, { ...call.args, known });
+      const { tag, body } = await invoke<ReloadAnswer>(call.command, { ...call.args, known });
       return body === null ? json(null, 304, tag) : json(body, 200, tag);
     }
     const answer = await invoke<unknown>(call.command, call.args);

@@ -1,0 +1,40 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commits",
+    "base": "95b0e2dd1b2a18b10551e7b7af0c16d602e6e54f",
+    "head": "567590f8fc834ae38ad5d730b522e9c6d74e17e2",
+    "commits": [
+      "567590f8fc834ae38ad5d730b522e9c6d74e17e2"
+    ]
+  },
+  "files": [
+    {
+      "path": "crates/atm-common/src/instant.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-common/src/instant/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-common/src/stamp.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/stats.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/stats/tests.rs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-10T18:33:17Z"
+}

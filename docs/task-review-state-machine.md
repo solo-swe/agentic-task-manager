@@ -410,7 +410,7 @@ is atm's to keep, as it would be with any crate.
 | claims: take, renew, lapse | `changes.rs` (start), `claims.rs` (renew), `leases.rs::drop_expired_claims` (lapse: active tasks only) |
 | review statuses, who decides | `atm-review/src/rules.rs`: **the review table, kept** |
 | review events → tasks | `atm-lib/src/reviews.rs`: `create` (with `openings`), `add_round`, `submit`, `close`, `set_tasks`, `apply_live_approval` |
-| a task's review decided by the task's command | `atm-cli/src/commands/task/review.rs` → `change_task_status`, with no review rule (§6.3, hole 2) |
+| a task's review decided by the task's command | `atm-cli/src/commands/task/review.rs` → `change_task_status`, with no review rule (§6.3, hole 2). Since ATM-967, `atm-lib/src/changes/decide.rs::decide_task`: through the review waiting on the task, if any; `atm doctor` names a review its tasks were decided outside of (§6.4) |
 | which review statuses are open or decided | `atm-review/model.rs` (`OPEN`, `ended`), and copies in `review_listen.rs` (twice), `reviews.rs::waiting_review`, dashboard `types.ts`, `page.ts`, `ReviewPage.svelte` |
 | decided for rework | `state.rs`, `loop_rules.rs`, dashboard `waiting.ts` (three copies of `REWORK_STATES`) |
 | who needs to act on a review | `rules.rs::decides`, and a variant in `review_pages.rs::needs` |

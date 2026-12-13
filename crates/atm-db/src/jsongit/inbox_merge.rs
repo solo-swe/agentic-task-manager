@@ -11,10 +11,21 @@
 //!   still names the old number). As the tasks' renumbering, it is no conflict: the merge goes on.
 //! - `next` is past every item kept.
 
-use atm_common::inbox::{
-    INBOX_VERSION, InboxState, item_id, item_number, next_number, reply_id, reply_number, state_of,
-};
+use atm_common::inbox::{INBOX_VERSION, InboxState, item_number, reply_number};
+use atm_common::{ItemId, ReplyId};
 use serde_json::{Map, Value, json};
+
+/// The next free number of a version git handed over, which may be no inbox atm would read: its `next`, or past
+/// every item's.
+fn next_number(doc: &Value) -> u64 {
+    let stored = doc.get("next").and_then(Value::as_u64).unwrap_or(1);
+    let past = items(doc)
+        .iter()
+        .filter_map(|i| item_number(&id(i)))
+        .max()
+        .map_or(1, |n| n + 1);
+    stored.max(past).max(1)
+}
 
 fn items(doc: &Value) -> Vec<Map<String, Value>> {
     doc.get("items")
@@ -96,7 +107,7 @@ fn merged_replies(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Opt
         .max()
         .map_or(1, |n| n + 1);
     for (number, mut reply) in (next..).zip(later) {
-        reply["id"] = json!(reply_id(number));
+        reply["id"] = json!(ReplyId::numbered(number));
         merged.push(reply);
     }
     // Oldest first, as written
@@ -114,8 +125,7 @@ fn merged_replies(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Opt
 
 /// Which branch's version of one item is taken (its replies are both branches', [`merged_replies`])
 fn chosen(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Map<String, Value> {
-    let injected =
-        |i: &Map<String, Value>| state_of(&Value::Object(i.clone())) == Some(InboxState::Injected);
+    let injected = |i: &Map<String, Value>| text(i, "state") == InboxState::Injected.as_str();
     match (injected(ours), injected(theirs)) {
         (true, true) => {
             let mut merged = if text(theirs, "decided_at") > text(ours, "decided_at") {
@@ -190,7 +200,7 @@ pub fn merge_inbox(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<St
         .unwrap_or(1);
     for mut item in moved {
         let old = text(&item, "id");
-        let new = item_id(next);
+        let new = ItemId::numbered(next).to_string();
         next += 1;
         notes.push(format!(
             "{old} was added on both branches: theirs is now {new}"
@@ -361,6 +371,31 @@ mod tests {
             "the later change wins"
         );
         assert_eq!(merged["items"][0]["replies"].as_array().unwrap().len(), 2);
+    }
+
+    /// The mirror cases: a reply only theirs added, an injection only ours made, and both injected, ours decided later
+    #[test]
+    fn ours_and_theirs_count_alike() {
+        let mut theirs = item("IN-1", "created", "a");
+        theirs["replies"] = json!([{"id": "r1", "at": "2026-11-24T10:00:00Z"}]);
+        let (merged, _) = merge_inbox(
+            &doc(&[]),
+            &doc(&[item("IN-1", "created", "a")]),
+            &doc(&[theirs]),
+        );
+        assert_eq!(merged["items"][0]["replies"][0]["id"], "r1");
+        let mut injected = item("IN-1", "injected", "a");
+        injected["decided_at"] = json!("2026-11-24T12:00:00Z");
+        let (merged, _) = merge_inbox(
+            &doc(&[]),
+            &doc(std::slice::from_ref(&injected)),
+            &doc(&[item("IN-1", "discarded", "z")]),
+        );
+        assert_eq!(merged["items"][0]["state"], "injected");
+        let mut earlier = item("IN-1", "injected", "b");
+        earlier["decided_at"] = json!("2026-11-24T11:00:00Z");
+        let (merged, _) = merge_inbox(&doc(&[]), &doc(&[injected]), &doc(&[earlier]));
+        assert_eq!(merged["items"][0]["decided_at"], "2026-11-24T12:00:00Z");
     }
 
     fn text_of(value: &Value, key: &str) -> String {

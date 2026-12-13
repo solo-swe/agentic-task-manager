@@ -1,0 +1,4 @@
+# This project's atm configuration (ADR-013): the same for everyone working on it.
+# Where its tasks are kept, and its version control.
+store = json-git
+vcs = git

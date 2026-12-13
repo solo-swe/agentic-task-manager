@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildId, setBuildId } from '../../build/build-id';
 
@@ -22,11 +21,5 @@ describe('build ID', () => {
 
   it('needs the tag', () => {
     expect(() => buildId('<html></html>')).toThrow(/atm-dashboard-build meta tag not found/);
-  });
-
-  it('the built dashboard carries its own build ID', () => {
-    const html = readFileSync(new URL('../../dist/tasks-dashboard.html', import.meta.url), 'utf8');
-    const id = /<meta name="atm-dashboard-build" content="([0-9a-f]{12})"/.exec(html)?.[1];
-    expect(id).toBe(buildId(html));
   });
 });

@@ -1,13 +1,65 @@
 use atm_db::MemoryStore;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
+
+/// ATM-621: a task's code reviews stand as the project's reviews say, read once: its status, or unreadable (ATM-617);
+/// a link without an ID, or to a review this copy doesn't have, isn't one
+#[test]
+fn a_tasks_code_reviews_stand_as_the_reviews_say() {
+    use crate::reviews::test_support::{AGENT, in_progress, project_keeping, tasks};
+    use crate::reviews::{ReviewFilter, Status};
+    let mut reviews = atm_review::MockReviewStore::new();
+    let header = |id: &str, reference: &str| crate::reviews::ReviewHeader {
+        id: ReviewId(id.into()),
+        reference: crate::reviews::ReviewRef(reference.into()),
+        number: 1,
+        title: "T".into(),
+        status: Status::Waiting,
+        tasks: Vec::new(),
+        author: None,
+        reviewers: Vec::new(),
+        created: atm_common::Instant::EPOCH,
+        updated: atm_common::Instant::EPOCH,
+    };
+    let listed = vec![header("r1", "CR-1")];
+    reviews
+        .expect_list_reviews()
+        .returning(move |_: &ReviewFilter| Ok(listed.clone()));
+    reviews.expect_unreadable().returning(|| {
+        Ok(vec![atm_review::folder::UnreadableFolder {
+            folder: "CR-2-ab12".into(),
+            reference: "CR-2".into(),
+            problem: "no review.md".into(),
+        }])
+    });
+    let mut linked = in_progress("T-1");
+    linked["code_reviews"] = json!([
+        {"id": "r1", "ref": "CR-1"},
+        {"id": "r2", "ref": "CR-2"},
+        {"id": "r3", "ref": "CR-3"},
+        {"ref": "CR-4"}
+    ]);
+    let p = project_keeping(
+        &tasks(&[linked.clone()]),
+        AGENT,
+        std::sync::Arc::new(std::sync::Mutex::new(reviews)),
+    );
+    let task: Task = serde_json::from_value(linked).unwrap();
+    let standing = ReviewStatuses::of(&p).of_task(&task);
+    assert_eq!(
+        json!(standing),
+        json!({"r1": "waiting", "r2": "unreadable"})
+    );
+}
 
 fn task(value: Value) -> Task {
-    match value {
-        Value::Object(map) => map,
-        other => panic!("not a task: {other}"),
-    }
+    serde_json::from_value::<Task>(value).expect("a task is an object")
+}
+
+fn tid(id: &str) -> TaskId {
+    TaskId::parse(id).expect("a task ID")
 }
 
 fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {
@@ -15,9 +67,19 @@ fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {
         Value::Array(items) => items.into_iter().map(task).collect(),
         other => panic!("not a list: {other}"),
     };
-    Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), &task(meta)).unwrap(),
-    ))
+    in_memory(
+        MemoryStore::new(
+            list(tasks),
+            list(archive),
+            &serde_json::from_value(meta).expect("settings"),
+        )
+        .unwrap(),
+    )
+}
+
+/// The project of `store`, opened in an atm in memory
+fn in_memory(store: MemoryStore) -> Project {
+    MemoryRuntime::of(store).open("p1")
 }
 
 fn project(tasks: Value) -> Project {
@@ -28,7 +90,7 @@ fn ids(p: &Project, filters: &Filters) -> Vec<String> {
     list_matching(p, filters)
         .unwrap()
         .iter()
-        .map(|t| t["id"].as_str().unwrap().to_string())
+        .map(|t| t.id().unwrap().to_string())
         .collect()
 }
 
@@ -70,13 +132,18 @@ fn claims_are_listed_by_task_and_entries_without_a_task_are_left_out() {
         "c": {"agent": "no task"},
         "d": {"task": 7}
     }});
-    let p = Project::new(Box::new(
+    let p = in_memory(
         MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
             .unwrap()
-            .with_claims(store.as_object().unwrap().clone()),
-    ));
-    let tasks: Vec<Value> = list_claims(&p).iter().map(|c| c["task"].clone()).collect();
-    assert_eq!(tasks, [json!("T-1"), json!("T-2")]);
+            .with_claims(store.as_object().unwrap()),
+    );
+    let claims = list_claims(&p);
+    let tasks: Vec<Option<&str>> = claims
+        .iter()
+        .map(|c| c.task().map(TaskId::as_str))
+        .collect();
+    // A task that isn't text is no task
+    assert_eq!(tasks, [Some("T-1"), Some("T-2")]);
     let empty = project(json!([]));
     assert_eq!(list_claims(&empty).len(), 0);
 }
@@ -90,16 +157,16 @@ fn held_claims_leave_out_a_lease_run_out_and_a_claim_without_an_agent() {
         "c": {"task": "T-3", "lease_expires_at": "2026-11-01T12:00:00Z"},
         "d": {"task": "T-4", "agent": "claude:d"}
     }});
-    let p = Project::new(Box::new(
+    let p = in_memory(
         MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
             .unwrap()
-            .with_claims(store.as_object().unwrap().clone()),
-    ));
-    let at = |iso: &str| atm_common::time::parse_iso(iso).unwrap();
-    let held = |now: i64| -> Vec<Value> {
+            .with_claims(store.as_object().unwrap()),
+    );
+    let at = |iso: &str| atm_common::Instant::parse(iso).unwrap();
+    let held = |now: atm_common::Instant| -> Vec<Value> {
         held_claims(&p, now)
             .iter()
-            .map(|c| c["task"].clone())
+            .map(|c| json!(c.task()))
             .collect()
     };
     assert_eq!(
@@ -114,7 +181,7 @@ fn held_claims_leave_out_a_lease_run_out_and_a_claim_without_an_agent() {
 /// ATM-719: how a finished task ended, its own resolution or the default; none while open
 #[test]
 fn a_finished_tasks_resolution_is_its_own_or_the_default() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     for (t, resolution) in [
         (json!({"status": "done"}), Some("done")),
         (json!({"status": "skipped"}), Some("wont_do")),
@@ -134,7 +201,7 @@ fn a_finished_tasks_resolution_is_its_own_or_the_default() {
         (json!({"status": "in_review"}), None),
     ] {
         assert_eq!(
-            task_resolution(&vocab, &task(t.clone())).as_deref(),
+            task_resolution(&vocab, &task(t.clone())).map(atm_common::TaskResolution::name),
             resolution,
             "{t}"
         );
@@ -155,12 +222,19 @@ fn the_views_carry_each_tasks_backlinks_resolution_and_a_closed_sprint() {
         json!([]),
     );
     let views = task_views(&p, &Filters::default()).unwrap();
-    let derived =
-        |id: &str| views.iter().find(|v| v["task"]["id"] == id).unwrap()["derived"].clone();
+    let derived = |id: &str| {
+        json!(
+            views
+                .iter()
+                .find(|v| v.id().is_some_and(|own| own.as_str() == id))
+                .unwrap()
+                .derived
+        )
+    };
     let one = derived("T-1");
     assert_eq!(one["required_by"], json!(["T-2", "T-4"]));
-    // Its own related (T-3) isn't listed again; one written as a text names it too
-    assert_eq!(one["related_by"], json!(["T-2", "T-4"]));
+    // Its own related (T-3) isn't listed again; one written as a text is no list, and names nothing
+    assert_eq!(one["related_by"], json!(["T-2"]));
     assert_eq!(one["duplicated_by"], json!(["T-3"]));
     assert_eq!(one["in_closed_sprint"], json!(true));
     assert!(one.get("resolution").is_none());
@@ -173,9 +247,12 @@ fn the_views_carry_each_tasks_backlinks_resolution_and_a_closed_sprint() {
     assert_eq!(derived("T-4")["resolution"], json!("done"));
 }
 
+/// When a pull request was merged.
+const M: &str = "2026-05-01T08:00:00Z";
+
 #[test]
 fn a_done_tasks_stage_is_merged_in_pr_or_done() {
-    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let vocab = Vocabulary::default();
     for (t, stage) in [
         (json!({"status": "done"}), Some("done")),
         (
@@ -183,22 +260,28 @@ fn a_done_tasks_stage_is_merged_in_pr_or_done() {
             Some("in_pr"),
         ),
         (
-            json!({"status": "done", "pr": {"number": 1}, "merged_at": "M"}),
+            json!({"status": "done", "pr": {"number": 1}, "merged_at": M}),
             Some("merged"),
         ),
-        (json!({"status": "done", "merged_at": "M"}), Some("merged")),
+        (json!({"status": "done", "merged_at": M}), Some("merged")),
         (json!({"status": "done", "pr": "not a PR"}), Some("done")),
+        // A pull request is its number: one without isn't one
+        (json!({"status": "done", "pr": {"url": "u"}}), Some("done")),
         (json!({"status": "todo", "pr": {"number": 1}}), None),
         (json!({"status": "skipped"}), None),
     ] {
         assert_eq!(task_stage(&vocab, &task(t.clone())), stage, "{t}");
     }
-    assert!(in_open_pr(&task(json!({"pr": {}}))));
-    assert!(!in_open_pr(&task(json!({"pr": {}, "merged_at": "M"}))));
-    assert!(
-        in_open_pr(&task(json!({"pr": {}, "merged_at": ""}))),
-        "an empty time isn't a merge"
-    );
+    let pr = json!({"number": 1});
+    assert!(in_open_pr(&task(json!({"pr": pr}))));
+    assert!(!in_open_pr(&task(json!({"pr": pr, "merged_at": M}))));
+    for not_a_merge in ["", "M"] {
+        assert!(
+            in_open_pr(&task(json!({"pr": pr, "merged_at": not_a_merge}))),
+            "a merge's time that isn't a time isn't a merge: {not_a_merge}"
+        );
+    }
+    assert!(!in_open_pr(&task(json!({"pr": {}}))));
     assert!(!in_open_pr(&task(json!({}))));
 }
 
@@ -263,17 +346,17 @@ fn an_unknown_sprint_in_a_project_without_sprints_says_there_are_none() {
 }
 
 #[test]
-fn labels_given_as_a_text_are_its_characters() {
+fn labels_given_as_a_text_are_no_labels() {
     let p = project(json!([
         {"id": "T-1", "labels": "ab"},
         {"id": "T-2", "labels": null},
         {"id": "T-3", "labels": ["a"]}
     ]));
+    assert_eq!(ids(&p, &filters(|f| f.label = vec!["a".into()])), ["T-3"]);
     assert_eq!(
-        ids(&p, &filters(|f| f.label = vec!["a".into()])),
-        ["T-1", "T-3"]
+        ids(&p, &filters(|f| f.label = vec!["ab".into()])),
+        Vec::<String>::new()
     );
-    assert_eq!(ids(&p, &filters(|f| f.label = vec!["b".into()])), ["T-1"]);
 }
 
 #[test]
@@ -291,16 +374,23 @@ fn views_carry_the_effective_release_and_say_when_they_are_the_archives() {
     let p = project_with(
         json!({"sprints": [{"id": "S", "release": "1.0"}], "releases": [{"id": "1.0"}]}),
         json!([{"id": "T-1", "status": "todo", "sprint": "S"}]),
-        json!([{"id": "T-0", "status": "done", "pr": {"number": 1}, "merged_at": "M"}]),
+        json!([{"id": "T-0", "status": "done", "pr": {"number": 1}, "merged_at": M}]),
     );
     let views = task_views(&p, &Filters::default()).unwrap();
-    assert_eq!(views[0]["derived"]["effective_release"], json!("1.0"));
+    assert_eq!(
+        views[0]
+            .derived
+            .effective_release
+            .as_ref()
+            .map(atm_common::ReleaseId::as_str),
+        Some("1.0")
+    );
     let archived = task_views(&p, &filters(|f| f.archived = true)).unwrap();
     assert_eq!(archived.len(), 1);
-    assert_eq!(archived[0]["derived"]["archived"], json!(true));
-    assert_eq!(archived[0]["derived"]["stage"], json!("merged"));
+    let facts = &archived[0].derived;
+    assert_eq!((facts.archived, facts.stage), (true, Some("merged")));
     // an archived task is never ready: it isn't a working one
-    assert_eq!(archived[0]["derived"]["ready"], json!(false));
+    assert!(!facts.ready);
 }
 
 #[test]
@@ -313,7 +403,7 @@ fn deps_of_a_task_in_both_files_are_its_working_copys() {
             {"id": "T-8", "status": "done", "dependencies": ["T-1"]}
         ]),
     );
-    let deps = task_dependencies(&p, "T-1").unwrap();
+    let deps = json!(task_dependencies(&p, &tid("T-1")).unwrap());
     assert_eq!(deps["waits_for"], json!([]));
     assert_eq!(
         deps["waited_on_by"],
@@ -367,7 +457,7 @@ fn filters_combine_and_labels_need_all() {
         ..Filters::default()
     };
     assert_eq!(ids(&p, &filters), ["T-3"]);
-    // An empty text keeps everything, as in Python
+    // An empty text keeps everything
     assert_eq!(
         ids(
             &p,
@@ -461,7 +551,7 @@ fn sprints_backlog_release_and_component() {
 fn agents_pull_requests_and_work_together() {
     let p = project(json!([
         {"id": "T-1", "status": "done", "started_by": "alice", "pr": {"number": 1}},
-        {"id": "T-2", "status": "done", "agent": "alice", "pr": {"number": 1}, "merged_at": "x"},
+        {"id": "T-2", "status": "done", "agent": "alice", "pr": {"number": 1}, "merged_at": M},
         {"id": "T-3", "status": "todo", "with": "user"}
     ]));
     assert_eq!(
@@ -527,7 +617,8 @@ fn views_derive_what_applies_and_leave_out_the_rest() {
         ]),
         json!([{"id": "T-1", "status": "done"}]),
     );
-    let views = task_views(&p, &Filters::default()).unwrap();
+    // As served
+    let views = json!(task_views(&p, &Filters::default()).unwrap());
     assert_eq!(
         views[0]["derived"],
         json!({
@@ -579,7 +670,7 @@ fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
         ]),
     );
     assert_eq!(
-        task_dependencies(&p, "T-2").unwrap(),
+        json!(task_dependencies(&p, &tid("T-2")).unwrap()),
         json!({
             "id": "T-2",
             "waits_for": [
@@ -592,12 +683,9 @@ fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
             ]
         })
     );
+    assert_eq!(task_dependencies(&p, &tid("T-1")).unwrap().waits_for, []);
     assert_eq!(
-        task_dependencies(&p, "T-1").unwrap()["waits_for"],
-        json!([])
-    );
-    assert_eq!(
-        task_dependencies(&p, "T-7").unwrap_err(),
+        task_dependencies(&p, &tid("T-7")).unwrap_err(),
         Error::NotFound("no task T-7".into())
     );
 }

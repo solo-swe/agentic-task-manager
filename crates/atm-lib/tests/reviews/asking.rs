@@ -2,16 +2,20 @@
 //! on is refused to an agent (the dashboard decides a task only through a review, so the task would wait on nobody);
 //! a person may still ask, and `atm doctor` names a task stranded so.
 
-use serde_json::json;
-
-use crate::fixtures::{dir, open_review, project, reopen, task};
+use crate::fixtures::{dir, open_review, project, reopen, task, tid};
 use atm_lib::Project;
 use atm_lib::changes::change_task_status;
 use atm_lib::reviews::{ReviewStore, Status};
-use atm_lib::state::{Command, Options};
+use atm_lib::state::StatusCommand;
 
 fn ask(project: &mut Project, id: &str) -> atm_common::Result<()> {
-    change_task_status(project, Command::Review, id, &Options::default()).map(|_| ())
+    change_task_status(
+        project,
+        &StatusCommand::Review { note: None },
+        &tid(id),
+        None,
+    )
+    .map(|_| ())
 }
 
 #[test]
@@ -62,11 +66,10 @@ fn opening_a_review_puts_the_task_in_review_as_before_and_a_round_after_changes_
     assert_eq!(task(&agent, "T-1")["status"], "in_review");
     // Changes asked for: the review is sent back, and the agent's next round asks for the review again
     let mut hakan = reopen(&dir.0, "Hakan");
-    let reason = Options {
-        reason: Some("CR-1 round 1: 1 open comment".into()),
-        ..Options::default()
+    let changes = StatusCommand::RequestChanges {
+        reason: "CR-1 round 1: 1 open comment".try_into().unwrap(),
     };
-    change_task_status(&mut hakan, Command::RequestChanges, "T-1", &reason).unwrap();
+    change_task_status(&mut hakan, &changes, &tid("T-1"), None).unwrap();
     atm_lib::reviews::store(&hakan)
         .unwrap()
         .set_status(&header.id, Status::ChangesRequested, &"Hakan".into())
@@ -77,27 +80,11 @@ fn opening_a_review_puts_the_task_in_review_as_before_and_a_round_after_changes_
 }
 
 #[test]
-fn a_person_may_ask_for_a_review_without_one_and_a_project_without_a_folder_has_nothing_to_say() {
+fn a_person_may_ask_for_a_review_without_one() {
     let dir = dir();
     let mut hakan = project(&dir.0, "Hakan");
     ask(&mut hakan, "T-2").unwrap();
     assert_eq!(task(&hakan, "T-2")["status"], "in_review");
-    // No folder to keep reviews in: atm can't tell, so it doesn't refuse
-    let mut memory = Project::new(Box::new(
-        atm_db::MemoryStore::new(
-            vec![
-                json!({"id": "T-1", "name": "One", "status": "in_progress"})
-                    .as_object()
-                    .unwrap()
-                    .clone(),
-            ],
-            Vec::new(),
-            &serde_json::Map::new(),
-        )
-        .unwrap(),
-    ))
-    .with_actor(Some("claude:1".into()));
-    ask(&mut memory, "T-1").unwrap();
 }
 
 #[test]
@@ -106,7 +93,7 @@ fn doctor_names_a_task_stranded_in_review_and_not_one_a_review_waits_on() {
     // As an atm before ATM-770 left it: an agent's task in review with no code review; a person's ask is the same
     let mut hakan = project(&dir.0, "Hakan");
     ask(&mut hakan, "T-2").unwrap();
-    let document = hakan.store().document().unwrap().clone();
+    let document = serde_json::to_value(hakan.store().record().unwrap()).unwrap();
     let (errors, warnings) = atm_lib::reviews::check(&hakan, &document);
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
@@ -119,7 +106,7 @@ fn doctor_names_a_task_stranded_in_review_and_not_one_a_review_waits_on() {
     // A review waiting on it: nothing to say
     let mut agent = reopen(&dir.0, "claude:1");
     open_review(&mut agent, &["T-1", "T-2"]);
-    let document = agent.store().document().unwrap().clone();
+    let document = serde_json::to_value(agent.store().record().unwrap()).unwrap();
     assert_eq!(
         atm_lib::reviews::check(&agent, &document),
         (Vec::new(), Vec::new())

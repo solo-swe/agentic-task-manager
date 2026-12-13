@@ -29,7 +29,7 @@
   import Icon from '../ui/Icon.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
   import { movedFrom, parseRef, taskLabel, type RefView } from '../keys';
-  import { inApp } from '../api/http';
+  import { inApp, v1FileUrl } from '../api/http';
   import { navigate } from '../navigation';
   import { tabActions, wantsNewTab } from '../tab-actions';
   import type { IconName } from '../ui/Icon.svelte';
@@ -56,6 +56,9 @@
 
   /** A link in a task's text to a document of the project opens the document viewer */
   const openDocument = (ref: DocumentRef) => dashboard.openDocument(ref);
+  /** A relative image in a task's text loads from the project's working copy, resolved from its root as its links are
+   * (ATM-898) */
+  const imageUrl = (path: string): string | null => (dashboard.projectId ? v1FileUrl(dashboard.projectId, path) : null);
 
   // Another project's task opens in its project (T-549): in the app in a new tab, as the details stay here; in the
   // browser in this tab, or another for ⌘-click, Ctrl-click or a middle click, as any link
@@ -326,7 +329,7 @@
       <div class="label">Description</div>
       <!-- CompMD (docs/compmd-rendering-design.md), with the task's own data as md.data.task -->
       <div class="value detail-description" id="detail-description">
-        <CompMd text={task.description ?? ''} {task} onopen={openDocument} />
+        <CompMd text={task.description ?? ''} {task} {imageUrl} onopen={openDocument} />
       </div>
     </div>
     {#if history.length > 1}
@@ -424,7 +427,7 @@
                 <span class="note-meta">{note.by ? `${note.by} · ` : ''}{formatDateTime(note.at)}</span>
               </div>
               <div class="note-text">
-                <CompMd text={note.text} {task} onopen={openDocument} />
+                <CompMd text={note.text} {task} {imageUrl} onopen={openDocument} />
               </div>
             </li>
           {/each}
@@ -525,7 +528,7 @@
           <div style="color:var(--text-muted)">Since {formatDateTime(task.derived.waiting.since)}</div>
         {/if}
         {#if wait.note}<div class="review-note">
-            <CompMd text={wait.note.text} {task} onopen={openDocument} />
+            <CompMd text={wait.note.text} {task} {imageUrl} onopen={openDocument} />
           </div>{/if}
       </div>
     </div>
@@ -553,7 +556,7 @@
         {#if wait.questions.length}
           <ol class="block-questions">
             {#each wait.questions as question, i (i)}<li>
-                <CompMd text={question} {task} inline onopen={openDocument} />
+                <CompMd text={question} {task} {imageUrl} inline onopen={openDocument} />
               </li>{/each}
           </ol>
           <div style="color:var(--text-muted)">
@@ -573,7 +576,7 @@
     <div class="detail-refs">
       {#each items as item (item)}
         <div class="detail-ref">
-          {#if /\]\(/.test(item)}<CompMd text={item} {task} inline onopen={openDocument} />{:else}{item}{/if}
+          {#if /\]\(/.test(item)}<CompMd text={item} {task} {imageUrl} inline onopen={openDocument} />{:else}{item}{/if}
         </div>{:else}<span style="color:var(--text-muted)">None</span>{/each}
     </div>
   </div>

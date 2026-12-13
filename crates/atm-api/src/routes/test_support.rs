@@ -1,705 +1,110 @@
-//! The routes' unit tests' fake atm-lib (AGENTS.md, Testing conventions): it answers what a test sets, and records
-//! each call a route makes, so a test checks the route's own work (the call, the status and body it maps each answer
-//! to, its `ETag`s and headers) and nothing below it.
+//! The routes' unit tests' fixtures (AGENTS.md, Testing conventions; ADR-013 §5): atm-lib's [`MemoryRuntime`], an
+//! `AtmRuntime` of memory parts, given the projects each test needs and what they hold. A route is a mapping
+//! of atm-lib onto HTTP: a test builds the state that gives each class of answer, and checks what the route makes of
+//! it (the status, the body, the `ETag`, the headers). A test keeps its [`MemoryRuntime`] and writes to the project it
+//! lists (`atm.open("p1")`), so an `ETag` is seen to move with what it depends on.
 
-use std::sync::{Arc, Mutex};
-
-use atm_common::{Error, Result};
-use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
-use atm_lib::query::Filters;
-use atm_lib::review_drafts::{Draft, DraftUpdate, NewDraft, Place};
-use atm_lib::review_pages::ReviewQuery;
-use atm_lib::review_requests::{
-    CommentUpdate, Decision, NewComment, NewPoke, NewReply, ReviewClosing, ReviewOpening,
-    ReviewTasks,
-};
-use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
-use atm_lib::stats::StatsQuery;
-use atm_lib::timeline::{Bucket, Window};
-use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange};
+use atm_common::{Error, Instant, ProjectId, Task, WorkspaceId};
+use atm_lib::MemoryStore;
+use atm_lib::runtime::MemoryRuntime;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Map, Value, json};
 
-use super::Projects;
-use super::source::{
-    InboxChanges, ProjectList, ProjectSource, ReviewChanges, Source, WorkspaceChanges,
-    WorkspaceSource,
-};
+use super::QueryString;
+use super::query::Query;
 
-/// One call a route made of atm-lib.
-#[derive(Debug, Clone)]
-#[allow(dead_code)] // reason: the fields are compared through Debug (PartialEq below), which dead-code analysis ignores
-pub(super) enum Call {
-    Opened(String),
-    ListedProjects(String),
-    /// A workspace's members (ATM-844)
-    Members(String),
-    Searched(String, String),
-    Project(String, String),
-    Tasks(Filters),
-    Stats(StatsQuery),
-    OthersVersion,
-    Claims,
-    Worktrees,
-    ReadLogo,
-    FileVersion(String),
-    Head,
-    Document(String),
-    Documents(String),
-    DocumentsStamp,
-    Image(String),
-    DocumentAt(String, String),
-    ImageAt(String, String),
-    Reviews(ReviewQuery),
-    Review(ReviewRef, Option<u32>, Option<u32>),
-    AsUser,
-    OpenReview(ReviewOpening),
-    CloseReview(ReviewRef, ReviewClosing),
-    SetTasks(ReviewRef, ReviewTasks),
-    Decide(ReviewRef, Decision),
-    Comment(ReviewRef, NewComment),
-    UpdateComment(ReviewRef, CommentId, CommentUpdate),
-    Reply(ReviewRef, CommentId, NewReply),
-    Poke(ReviewRef, NewPoke),
-    Drafts(ReviewRef),
-    AddDraft(ReviewRef, NewDraft),
-    UpdateDraft(ReviewRef, String, DraftUpdate),
-    RemoveDraft(ReviewRef, String),
-    Inbox(Listing, bool),
-    Asked,
-    /// The project's timeline: its ID, the window, the bucket, now
-    Timeline(String, Window, Option<Bucket>, i64),
-    InboxAsUser,
-    AddItem(NewItem),
-    EditItem(String, ItemEdit),
-    DecideItem(String, ItemDecision),
-    ReplyToItem(String, ItemReply),
-    /// The workspaces' changes (ATM-841)
-    CreateWorkspace(NewWorkspace),
-    ChangeWorkspace(String, WorkspaceChange),
-    DeleteWorkspace(String),
-    AddKnownProject(String, KnownProject),
-    RemoveProject(String, String),
+/// The fixtures' time: 2026-05-01T08:00:30Z
+pub(super) const NOW: Instant = MemoryRuntime::NOW;
+/// [`NOW`] as an answer is stamped with it
+pub(super) const NOW_ISO: &str = "2026-05-01T08:00:30Z";
+
+/// A task from its JSON.
+pub(super) fn task(value: &Value) -> Task {
+    serde_json::from_value::<Task>(value.clone()).expect("a task")
 }
 
-impl PartialEq for Call {
-    /// As they print: `Filters` has no `PartialEq` of its own.
-    fn eq(&self, other: &Self) -> bool {
-        format!("{self:?}") == format!("{other:?}")
-    }
+/// Task data in memory with these tasks (JSON) and `meta`, no archive.
+pub(super) fn project_with(tasks: &Value, meta: &Value) -> MemoryStore {
+    let tasks = tasks
+        .as_array()
+        .expect("a list of tasks")
+        .iter()
+        .map(task)
+        .collect();
+    let meta: Map<String, Value> = meta.as_object().cloned().unwrap_or_default();
+    MemoryStore::new(tasks, Vec::new(), &meta).expect("task data")
 }
 
-/// The calls made so far, in order.
-#[derive(Clone, Default)]
-pub(super) struct Calls(Arc<Mutex<Vec<Call>>>);
-
-impl Calls {
-    fn note(&self, call: Call) {
-        self.0.lock().expect("the calls").push(call);
-    }
-
-    /// The calls made since the last time this was asked.
-    pub fn taken(&self) -> Vec<Call> {
-        std::mem::take(&mut *self.0.lock().expect("the calls"))
-    }
+/// Task data in memory with these tasks, named `App`.
+pub(super) fn project(tasks: &Value) -> MemoryStore {
+    project_with(tasks, &json!({"project": "App"}))
 }
 
-/// A file of a fake project: its version, and what reading it as a document and as an image answer.
-#[derive(Clone)]
-pub(super) struct FakeFile {
-    pub version: (u64, u128),
-    pub document: Result<Value>,
-    pub image: Result<(Vec<u8>, &'static str)>,
+/// A project in the folder `name` of `dir`, its task data `{meta, tasks: []}`, not in git: its folder.
+pub(super) fn folder_project(
+    dir: &atm_common::test_dir::TestDir,
+    name: &str,
+    meta: &Value,
+) -> std::path::PathBuf {
+    dir.with_file(
+        &format!("{name}/{}/tasks.json", atm_common::TASK_DIR),
+        json!({"meta": meta, "tasks": []}).to_string(),
+    );
+    dir.path().join(name)
 }
 
-/// What a fake project's reviews answer.
-#[derive(Clone)]
-pub(super) struct FakeReviews {
-    pub header: Result<ReviewHeader>,
-    pub comment: Result<CommentId>,
-    pub updated: Result<()>,
-    pub draft: Result<Draft>,
+/// The project `p1`, listed in a folder of `dir` whose task file isn't JSON: there, but it can't be opened.
+pub(super) fn unopenable(dir: &atm_common::test_dir::TestDir) -> atm_lib::workspaces::Member {
+    dir.with_file(
+        &format!("broken/{}/tasks.json", atm_common::TASK_DIR),
+        "not JSON",
+    );
+    MemoryRuntime::default()
+        .listing_folder("default", "p1", &dir.path().join("broken"))
+        .member("p1")
 }
 
-/// A review's header, `CR-1`, open.
-pub(super) fn header() -> ReviewHeader {
-    ReviewHeader {
-        id: ReviewId("r1".into()),
-        reference: ReviewRef("CR-1".into()),
-        number: 1,
-        title: "Look".into(),
-        status: Status::Waiting,
-        tasks: Vec::new(),
-        author: None,
-        reviewers: Vec::new(),
-        created: "2026-11-17T10:00:00Z".into(),
-        updated: "2026-11-17T10:00:00Z".into(),
-    }
+/// `task` of `atm`'s project `p1` claimed by `agent` in the worktree `worktree` until `until`, written as an agent's
+/// command does.
+pub(super) fn claim(atm: &MemoryRuntime, task: &str, agent: &str, worktree: &str, until: &str) {
+    let claim: atm_common::Claim = serde_json::from_value(json!({
+        "task": task, "agent": agent, "worktree": worktree,
+        "claimed_at": "2026-05-01T07:00:00Z", "lease_expires_at": until,
+    }))
+    .expect("a claim");
+    atm.open("p1")
+        .change(|work| {
+            work.coordination
+                .set_claim(&atm_common::TaskId::parse(task).unwrap(), &claim);
+            Ok(())
+        })
+        .expect("claimed");
 }
 
-impl Default for FakeReviews {
-    fn default() -> Self {
-        Self {
-            header: Ok(header()),
-            comment: Ok(CommentId("c1".into())),
-            updated: Ok(()),
-            draft: Ok(draft()),
-        }
-    }
+/// `task` added to the working tasks of `atm`'s project `p1`.
+pub(super) fn add_task(atm: &MemoryRuntime, value: &Value) {
+    atm.open("p1")
+        .change(|work| {
+            work.tasks().push(task(value));
+            Ok(())
+        })
+        .expect("added");
 }
 
-/// A fake project.
-#[derive(Clone)]
-pub(super) struct FakeProject {
-    pub stamp: Value,
-    pub tasks: Result<Value>,
-    /// What its stats answer (ATM-722)
-    pub stats: Result<Value>,
-    pub others: Value,
-    pub claims: Vec<Value>,
-    pub worktrees: Vec<Value>,
-    /// Its logo's version, content type and bytes
-    pub logo: Option<(Value, &'static str, Vec<u8>)>,
-    /// Its files by path; any other path is `NotFound`
-    pub files: Vec<(String, Result<FakeFile>)>,
-    pub head: Option<String>,
-    /// What its reviews answer; an error refuses to open the project as the user
-    pub reviews: Result<FakeReviews>,
-    /// A file at a revision: what any is
-    pub at_revision: Result<Value>,
-    /// An image at a revision: what any is
-    pub image_at: Result<(Vec<u8>, &'static str)>,
-    /// What listing its reviews answers
-    pub listed: Result<Value>,
-    /// What a review's page answers
-    pub page: Result<Value>,
-    /// What a live review's page is made from (ATM-607): none, a page that isn't tagged
-    pub live_stamp: Result<Option<Value>>,
-    /// What listing its inbox answers (ATM-761)
-    pub inbox: Result<Value>,
-    /// What a change of its inbox answers (the item); an error refuses to open the project as the user
-    pub inbox_changes: Result<Result<Value>>,
-    /// What *Asked of you* answers (ATM-814)
-    pub asked: Result<Vec<Value>>,
-    /// What its timeline answers (ATM-816)
-    pub timeline: Result<Value>,
-    /// What listing its documents answers (ATM-765)
-    pub documents: Result<Value>,
-    /// What its documents' listing is made from: none without git
-    pub documents_stamp: Result<Option<String>>,
+/// `id` as a workspace's ID, which a test gives as a valid one
+pub(super) fn workspace_named(id: &str) -> WorkspaceId {
+    WorkspaceId::parse(id).expect("a workspace ID")
 }
 
-impl Default for FakeProject {
-    fn default() -> Self {
-        Self {
-            stamp: json!({"tasks": [1, 1], "archive": null, "claims": [1, 1], "copies": [1]}),
-            tasks: Ok(json!({"tasks": [], "meta": {}})),
-            stats: Ok(json!({"progress": {}, "forecast": {}})),
-            others: json!({}),
-            claims: Vec::new(),
-            worktrees: Vec::new(),
-            logo: None,
-            files: Vec::new(),
-            head: Some("aaaa".into()),
-            reviews: Ok(FakeReviews::default()),
-            at_revision: Ok(json!({"path": "a.md", "revision": "t1"})),
-            image_at: Ok((b"GIF89a".to_vec(), "image/gif")),
-            listed: Ok(json!({"reviews": [], "you": "Ana"})),
-            page: Ok(json!({"review": {"reference": "CR-1"}, "view": {"files": []}})),
-            live_stamp: Ok(None),
-            inbox: Ok(json!({"items": [], "created": 0, "discarded": 0, "injected": 0})),
-            inbox_changes: Ok(Ok(json!({"id": "IN-1", "state": "created"}))),
-            asked: Ok(Vec::new()),
-            timeline: Ok(
-                json!({"sprints": [], "releases": [], "tasks": [], "reviews": [], "inbox": []}),
-            ),
-            documents: Ok(
-                json!({"documents": [{"path": "README.md", "title": "Read me"}], "submodules": [], "more": 0}),
-            ),
-            documents_stamp: Ok(Some("s1".into())),
-        }
-    }
+/// `id` as a project's ID, which a test gives as a valid one
+pub(super) fn project_named(id: &str) -> ProjectId {
+    ProjectId::parse(id).expect("a project ID")
 }
 
-/// A fake workspace.
-#[derive(Clone, Default)]
-pub(super) struct FakeWorkspace {
-    pub stamp: Value,
-    pub projects: Vec<Value>,
-    pub search: Map<String, Value>,
-    /// Its projects by ID; any other is `NotFound("unknown project")`
-    pub members: Vec<(String, Result<FakeProject>)>,
-}
-
-/// A fake atm-lib: its workspaces by ID (`default` among them), and the calls made of it.
-#[derive(Clone, Default)]
-pub(super) struct Fake {
-    pub summary: Value,
-    pub workspaces: Vec<(String, FakeWorkspace)>,
-    pub calls: Calls,
-    /// What every workspaces' change answers instead of its own answer (ATM-841): atm-lib's refusal
-    pub refuse: Option<Error>,
-    /// A project added is one that was there already (`unchanged`), not `added`
-    pub already_there: bool,
-}
-
-impl Fake {
-    /// `default` and `work`, each listing `project` as `p1`.
-    #[allow(clippy::needless_pass_by_value)] // reason: the tests build the project inline
-    pub fn with(project: FakeProject) -> Self {
-        let workspace = |id: &str| FakeWorkspace {
-            stamp: json!([id]),
-            projects: vec![json!({"id": "p1", "in": id})],
-            members: vec![("p1".into(), Ok(project.clone()))],
-            ..FakeWorkspace::default()
-        };
-        Self {
-            summary: json!({"workspaces": [{"id": "default", "projects": 1}], "recent": "default"}),
-            workspaces: vec![
-                ("default".into(), workspace("default")),
-                ("work".into(), workspace("work")),
-            ],
-            calls: Calls::default(),
-            refuse: None,
-            already_there: false,
-        }
-    }
-
-    /// `answer`, unless the fake refuses every change
-    fn or_refused<T>(&self, answer: T) -> Result<T> {
-        self.refuse.clone().map_or(Ok(answer), Err)
-    }
-
-    /// The server's routes on this fake; and its calls, to look at.
-    pub fn projects(self) -> (Projects, Calls) {
-        let calls = self.calls.clone();
-        (Projects::of(self), calls)
-    }
-}
-
-/// `fake` as a route gets it, its calls recorded from here on.
-pub(super) fn bound(fake: FakeProject) -> (Box<dyn ProjectSource>, Calls) {
-    let calls = Calls::default();
-    let project = Box::new(Bound {
-        fake,
-        id: "p1".into(),
-        calls: calls.clone(),
-    });
-    (project, calls)
-}
-
-/// A fake, with the calls it records.
-struct Bound<T> {
-    fake: T,
-    id: String,
-    calls: Calls,
-}
-
-impl Source for Fake {
-    fn summary(&self) -> Value {
-        self.summary.clone()
-    }
-
-    fn workspace(&self, id: &str) -> Option<Box<dyn WorkspaceSource>> {
-        self.workspaces
-            .iter()
-            .find(|(w, _)| w == id)
-            .map(|(w, fake)| {
-                Box::new(Bound {
-                    fake: fake.clone(),
-                    id: w.clone(),
-                    calls: self.calls.clone(),
-                }) as Box<dyn WorkspaceSource>
-            })
-    }
-
-    fn default_workspace(&self) -> Box<dyn WorkspaceSource> {
-        self.workspace("default").expect("the fake has default")
-    }
-
-    fn opened(&self, id: &str) {
-        self.calls.note(Call::Opened(id.into()));
-    }
-
-    fn changes(&self) -> &dyn WorkspaceChanges {
-        self
-    }
-}
-
-impl WorkspaceChanges for Fake {
-    fn create_workspace(&self, new: &NewWorkspace) -> Result<Value> {
-        self.calls.note(Call::CreateWorkspace(new.clone()));
-        self.or_refused(json!({"workspace": new.id, "created": true}))
-    }
-
-    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
-        self.calls
-            .note(Call::ChangeWorkspace(id.into(), change.clone()));
-        self.or_refused(json!({"workspace": id, "name": "Changed"}))
-    }
-
-    fn delete_workspace(&self, id: &str) -> Result<()> {
-        self.calls.note(Call::DeleteWorkspace(id.into()));
-        self.or_refused(())
-    }
-
-    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value> {
-        self.calls
-            .note(Call::AddKnownProject(id.into(), known.clone()));
-        let result = if self.already_there {
-            "unchanged"
-        } else {
-            "added"
-        };
-        self.or_refused(
-            json!({"result": result, "project": {"id": known.project}, "damaged": null}),
-        )
-    }
-
-    fn remove_project(&self, id: &str, project: &str) -> Result<Value> {
-        self.calls
-            .note(Call::RemoveProject(id.into(), project.into()));
-        self.or_refused(json!({"removed": {"id": project}, "damaged": null}))
-    }
-}
-
-impl WorkspaceSource for Bound<FakeWorkspace> {
-    fn id(&self) -> String {
-        self.id.clone()
-    }
-
-    fn projects(&self) -> ProjectList<'_> {
-        ProjectList {
-            stamp: self.fake.stamp.clone(),
-            projects: Box::new(|| {
-                self.calls.note(Call::ListedProjects(self.id.clone()));
-                self.fake.projects.clone()
-            }),
-        }
-    }
-
-    fn search(&self, query: &str) -> Map<String, Value> {
-        self.calls
-            .note(Call::Searched(self.id.clone(), query.into()));
-        self.fake.search.clone()
-    }
-
-    /// Its listing's projects, as entries
-    fn members(&self) -> Vec<Value> {
-        self.calls.note(Call::Members(self.id.clone()));
-        self.fake.projects.clone()
-    }
-
-    fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>> {
-        self.calls.note(Call::Project(self.id.clone(), id.into()));
-        let (_, found) = self
-            .fake
-            .members
-            .iter()
-            .find(|(p, _)| p == id)
-            .ok_or_else(|| Error::NotFound("unknown project".into()))?;
-        Ok(Box::new(Bound {
-            fake: found.clone()?,
-            id: id.into(),
-            calls: self.calls.clone(),
-        }))
-    }
-}
-
-impl Bound<FakeProject> {
-    fn file(&self, path: &str) -> Result<FakeFile> {
-        self.fake.files.iter().find(|(p, _)| p == path).map_or_else(
-            || Err(Error::NotFound(format!("no {path}"))),
-            |(_, f)| f.clone(),
-        )
-    }
-}
-
-impl ProjectSource for Bound<FakeProject> {
-    fn stamp(&self) -> &Value {
-        &self.fake.stamp
-    }
-
-    fn tasks(&self, filters: &Filters) -> Result<Value> {
-        self.calls.note(Call::Tasks(filters.clone()));
-        self.fake.tasks.clone()
-    }
-
-    fn stats(&self, query: &StatsQuery) -> Result<Value> {
-        self.calls.note(Call::Stats(query.clone()));
-        self.fake.stats.clone()
-    }
-
-    fn others_version(&self) -> Value {
-        self.calls.note(Call::OthersVersion);
-        self.fake.others.clone()
-    }
-
-    fn claims(&self) -> Vec<Value> {
-        self.calls.note(Call::Claims);
-        self.fake.claims.clone()
-    }
-
-    fn worktrees(&self) -> Vec<Value> {
-        self.calls.note(Call::Worktrees);
-        self.fake.worktrees.clone()
-    }
-
-    fn logo(&self) -> Option<(Value, &'static str)> {
-        self.fake
-            .logo
-            .as_ref()
-            .map(|(stamp, kind, _)| (stamp.clone(), *kind))
-    }
-
-    fn read_logo(&self) -> Option<Vec<u8>> {
-        self.calls.note(Call::ReadLogo);
-        // An empty logo stands for one that can't be read
-        self.fake
-            .logo
-            .as_ref()
-            .map(|(_, _, bytes)| bytes.clone())
-            .filter(|bytes| !bytes.is_empty())
-    }
-
-    fn file_version(&self, path: &str) -> Result<(u64, u128)> {
-        self.calls.note(Call::FileVersion(path.into()));
-        self.file(path).map(|f| f.version)
-    }
-
-    fn head(&self) -> Option<String> {
-        self.calls.note(Call::Head);
-        self.fake.head.clone()
-    }
-
-    fn document(&self, path: &str) -> Result<Value> {
-        self.calls.note(Call::Document(path.into()));
-        self.file(path)?.document
-    }
-
-    fn documents(&self, query: &str) -> Result<Value> {
-        self.calls.note(Call::Documents(query.into()));
-        self.fake.documents.clone()
-    }
-
-    fn documents_stamp(&self) -> Result<Option<String>> {
-        self.calls.note(Call::DocumentsStamp);
-        self.fake.documents_stamp.clone()
-    }
-
-    fn document_at(&self, path: &str, revision: &str) -> Result<Value> {
-        self.calls
-            .note(Call::DocumentAt(path.into(), revision.into()));
-        self.fake.at_revision.clone()
-    }
-
-    fn reviews(&self, query: &ReviewQuery) -> Result<Value> {
-        self.calls.note(Call::Reviews(query.clone()));
-        self.fake.listed.clone()
-    }
-
-    fn review(
-        &self,
-        review: &ReviewRef,
-        round: Option<u32>,
-        against: Option<u32>,
-    ) -> Result<Value> {
-        self.calls
-            .note(Call::Review(review.clone(), round, against));
-        self.fake.page.clone()
-    }
-
-    fn live_review_stamp(
-        &self,
-        _review: &ReviewRef,
-        _round: Option<u32>,
-        _against: Option<u32>,
-    ) -> Result<Option<Value>> {
-        self.fake.live_stamp.clone()
-    }
-
-    fn image(&self, path: &str) -> Result<(Vec<u8>, &'static str)> {
-        self.calls.note(Call::Image(path.into()));
-        self.file(path)?.image
-    }
-
-    fn image_at(&self, path: &str, revision: &str) -> Result<(Vec<u8>, &'static str)> {
-        self.calls.note(Call::ImageAt(path.into(), revision.into()));
-        self.fake.image_at.clone()
-    }
-
-    fn reviews_as_user(&self) -> Result<Box<dyn ReviewChanges>> {
-        self.calls.note(Call::AsUser);
-        Ok(Box::new(Bound {
-            fake: self.fake.reviews.clone()?,
-            id: self.id.clone(),
-            calls: self.calls.clone(),
-        }))
-    }
-
-    fn inbox(&self, which: Listing, archived: bool) -> Result<Value> {
-        self.calls.note(Call::Inbox(which, archived));
-        self.fake.inbox.clone()
-    }
-
-    fn asked_of(&self) -> Result<Vec<Value>> {
-        self.calls.note(Call::Asked);
-        self.fake.asked.clone()
-    }
-
-    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value> {
-        self.calls
-            .note(Call::Timeline(self.id.clone(), window, bucket, now));
-        self.fake.timeline.clone()
-    }
-
-    fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {
-        self.calls.note(Call::InboxAsUser);
-        Ok(Box::new(Bound {
-            fake: FakeInbox(self.fake.inbox_changes.clone()?),
-            id: self.id.clone(),
-            calls: self.calls.clone(),
-        }))
-    }
-}
-
-/// What a fake project's inbox changes answer: the item.
-pub(super) struct FakeInbox(Result<Value>);
-
-impl InboxChanges for Bound<FakeInbox> {
-    fn add_item(&mut self, item: &NewItem) -> Result<Value> {
-        self.calls.note(Call::AddItem(item.clone()));
-        self.fake.0.clone()
-    }
-
-    fn edit_item(&mut self, id: &str, edit: &ItemEdit) -> Result<Value> {
-        self.calls.note(Call::EditItem(id.into(), edit.clone()));
-        self.fake.0.clone()
-    }
-
-    fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value> {
-        self.calls
-            .note(Call::DecideItem(id.into(), decision.clone()));
-        self.fake.0.clone()
-    }
-
-    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value> {
-        self.calls.note(Call::ReplyToItem(id.into(), reply.clone()));
-        self.fake.0.clone()
-    }
-}
-
-impl ReviewChanges for Bound<FakeReviews> {
-    fn open_review(&mut self, opening: ReviewOpening) -> Result<ReviewHeader> {
-        self.calls.note(Call::OpenReview(opening));
-        self.fake.header.clone()
-    }
-
-    fn close_review(
-        &mut self,
-        review: &ReviewRef,
-        closing: &ReviewClosing,
-    ) -> Result<ReviewHeader> {
-        self.calls
-            .note(Call::CloseReview(review.clone(), closing.clone()));
-        self.fake.header.clone()
-    }
-
-    fn set_review_tasks(
-        &mut self,
-        review: &ReviewRef,
-        tasks: &ReviewTasks,
-    ) -> Result<ReviewHeader> {
-        self.calls
-            .note(Call::SetTasks(review.clone(), tasks.clone()));
-        self.fake.header.clone()
-    }
-
-    fn submit_decision(&mut self, review: &ReviewRef, decision: &Decision) -> Result<ReviewHeader> {
-        self.calls
-            .note(Call::Decide(review.clone(), decision.clone()));
-        self.fake.header.clone()
-    }
-
-    fn add_comment(&mut self, review: &ReviewRef, comment: NewComment) -> Result<CommentId> {
-        self.calls.note(Call::Comment(review.clone(), comment));
-        self.fake.comment.clone()
-    }
-
-    fn update_comment(
-        &mut self,
-        review: &ReviewRef,
-        comment: &CommentId,
-        update: CommentUpdate,
-    ) -> Result<()> {
-        self.calls
-            .note(Call::UpdateComment(review.clone(), comment.clone(), update));
-        self.fake.updated.clone()
-    }
-
-    fn reply_to_comment(
-        &mut self,
-        review: &ReviewRef,
-        comment: &CommentId,
-        reply: &NewReply,
-    ) -> Result<CommentId> {
-        self.calls
-            .note(Call::Reply(review.clone(), comment.clone(), reply.clone()));
-        self.fake.comment.clone()
-    }
-
-    fn poke_review(&mut self, review: &ReviewRef, poke: &NewPoke) -> Result<CommentId> {
-        self.calls.note(Call::Poke(review.clone(), poke.clone()));
-        self.fake.comment.clone()
-    }
-
-    fn list_drafts(&self, review: &ReviewRef) -> Result<Vec<Draft>> {
-        self.calls.note(Call::Drafts(review.clone()));
-        self.fake.draft.clone().map(|d| vec![d])
-    }
-
-    fn add_draft(&mut self, review: &ReviewRef, draft: NewDraft) -> Result<Draft> {
-        self.calls.note(Call::AddDraft(review.clone(), draft));
-        self.fake.draft.clone()
-    }
-
-    fn update_draft(
-        &mut self,
-        review: &ReviewRef,
-        draft: &str,
-        update: &DraftUpdate,
-    ) -> Result<Draft> {
-        self.calls.note(Call::UpdateDraft(
-            review.clone(),
-            draft.to_string(),
-            update.clone(),
-        ));
-        self.fake.draft.clone()
-    }
-
-    fn remove_draft(&mut self, review: &ReviewRef, draft: &str) -> Result<()> {
-        self.calls
-            .note(Call::RemoveDraft(review.clone(), draft.to_string()));
-        self.fake.updated.clone()
-    }
-}
-
-/// A draft, `d1`, on the review as a whole.
-pub(super) fn draft() -> Draft {
-    Draft {
-        id: "d1".into(),
-        at: "2026-11-19T10:00:00Z".into(),
-        body: "Why?".into(),
-        place: Place::Comment {
-            path: None,
-            lines: None,
-            side: atm_lib::reviews::Side::New,
-            quote: None,
-            round: Some(1),
-        },
-        unfinished: false,
-    }
+/// `text` as a route gets its query.
+pub(super) fn query(text: &str) -> Query {
+    QueryString(text).parse()
 }
 
 /// Each of atm-lib's refusals, with the status a route answers it with.
@@ -745,11 +150,19 @@ impl Answer {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 
-    /// The body as JSON, without `generated_at`.
+    /// The body as JSON, without `generated_at`, which is the fixtures' time, first.
+    ///
+    /// # Panics
+    /// The body isn't stamped with the fixtures' time, first: the test fails.
     pub fn unstamped(&self) -> Value {
         let mut body = self.json();
         if let Some(map) = body.as_object_mut() {
-            map.remove("generated_at");
+            assert_eq!(
+                map.keys().next().map(String::as_str),
+                Some("generated_at"),
+                "stamped first"
+            );
+            assert_eq!(map.shift_remove("generated_at"), Some(json!(NOW_ISO)));
         }
         body
     }
@@ -765,6 +178,14 @@ impl Answer {
     /// The `ETag`.
     pub fn tag(&self) -> String {
         self.header("etag").to_string()
+    }
+
+    /// The refusal's message, `{"error": …}`.
+    pub fn error(&self) -> String {
+        self.json()["error"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
     }
 }
 

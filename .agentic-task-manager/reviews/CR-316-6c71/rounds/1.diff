@@ -1,0 +1,1340 @@
+diff --git a/crates/atm-cli/src/commands/claim.rs b/crates/atm-cli/src/commands/claim.rs
+index 30573547..b8eafd78 100644
+--- a/crates/atm-cli/src/commands/claim.rs
++++ b/crates/atm-cli/src/commands/claim.rs
+@@ -349,34 +349,39 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
+ /// The project is opened once (ATM-823): opening it runs git, several processes a renewal on Windows, where a loaded
+ /// machine took longer than an interval for them. A renewal that fails for another reason (the store locked or being
+ /// written by someone else, git slow to answer) is tried again at the next interval rather than ending the watch: the
+-/// shell's end and `--until` still end it.
+-pub fn watch(args: &WatchArgs, cwd: &Path) {
+-    #[allow(clippy::cast_precision_loss)] // reason: seconds since 1970 fit an f64 exactly
+-    let clock = || {
+-        std::time::SystemTime::now()
+-            .duration_since(std::time::UNIX_EPOCH)
+-            .map_or(Instant::real_now().unix_seconds() as f64, |d| {
+-                d.as_secs_f64()
+-            })
+-    };
++/// shell's end and `--until` still end it. It waits on the runtime's clock (ATM-953).
++pub fn watch(args: &WatchArgs, folder: &WorkingFolder) {
+     // atm hold starts the watch with the task's stored ID: one that can't be one has no claim to hold
+     let Ok(task_id) = TaskId::parse(&args.task_id) else {
+         return;
+     };
+-    let folder = WorkingFolder::new(cwd);
++    let Ok(runtime) = folder.runtime() else {
++        return;
++    };
++    let clock = runtime.clock();
++    // `--until` is the wall clock's, as `claim hold` set it, whatever time the runtime's clock says (`ATM_NOW`); from
++    // then on, counted down by each pause on the runtime's clock
++    #[allow(clippy::cast_precision_loss)] // reason: seconds since 1970 fit an f64 exactly
++    let wall = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map_or(Instant::real_now().unix_seconds() as f64, |d| {
++            d.as_secs_f64()
++        });
++    let mut left = args.until - wall;
+     let mut project: Option<Project> = None;
+     loop {
+-        let left = args.until - clock();
+         if left <= 0.0 {
+             return;
+         }
+-        std::thread::sleep(std::time::Duration::from_secs_f64(args.every.min(left)));
+-        if clock() >= args.until || process_started(args.shell) != Some(args.started) {
++        let span = args.every.min(left);
++        clock.pause(std::time::Duration::from_secs_f64(span));
++        left -= span;
++        if left <= 0.0 || process_started(args.shell) != Some(args.started) {
+             return;
+         }
+         if project.is_none() {
+             project = folder
+-                .open(cwd, false)
++                .open(folder.path(), false)
+                 .ok()
+                 .map(|p| p.with_actor(Some(args.agent.as_str().into())));
+         }
+diff --git a/crates/atm-cli/src/commands/claim/tests.rs b/crates/atm-cli/src/commands/claim/tests.rs
+index d04b44b2..e673b316 100644
+--- a/crates/atm-cli/src/commands/claim/tests.rs
++++ b/crates/atm-cli/src/commands/claim/tests.rs
+@@ -1,6 +1,6 @@
+ //! `atm claim` on a project in memory: the live claims and the time left on each, a lease renewed or refused, what a
+-//! hook's call tells and the claims its heartbeat renews, and what `hold` checks before it starts a watcher (the
+-//! watcher, a process of its own, and the hook's stdin are the CLI suite's).
++//! hook's call tells and the claims its heartbeat renews, what `hold` checks before it starts a watcher, and the
++//! watcher's time on the runtime's clock (starting it, a process of its own, and the hook's stdin are the CLI suite's).
+ 
+ use std::path::PathBuf;
+ 
+@@ -10,7 +10,10 @@ use serde_json::{Value, json};
+ use super::super::test_project::{
+     AGENT, DRY, JSON, NOW, TEXT, claim, command, folder_with_records, nowhere, printed,
+ };
+-use super::{ClaimCommand, HookCall, format_duration, renew_due_claims_of, run, watch_goes_on};
++use super::{
++    ClaimCommand, HookCall, WatchArgs, format_duration, renew_due_claims_of, run, watch,
++    watch_goes_on,
++};
+ use crate::commands::{Context, WorkingFolder};
+ 
+ fn claims(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
+@@ -199,3 +202,41 @@ fn the_watch_ends_on_a_refusal_only() {
+         assert_eq!(watch_goes_on(&renewed), goes_on, "{renewed:?}");
+     }
+ }
++
++/// The watcher's deadline is the wall clock's (`claim hold` sets it so, whatever `ATM_NOW` says); it pauses on the
++/// runtime's clock, counting its time down by each pause: it ends at once when its time is up or its task can't be
++/// one, and after its first pause when the shell it follows is gone (no process has the largest pid). Its renewals
++/// while the shell lives wait for the runtime's processes (ATM-954).
++#[test]
++fn the_watcher_ends_when_its_time_is_up_or_its_shell_is_gone() {
++    let f = three();
++    let clock = std::sync::Arc::clone(f.runtime().unwrap().clock());
++    let now = || clock.now().unix_seconds();
++    let wall = || {
++        std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .unwrap()
++            .as_secs_f64()
++    };
++    let args = |task: &str, until_in: f64| WatchArgs {
++        task_id: task.into(),
++        shell: u32::MAX,
++        started: atm_common::Instant::EPOCH,
++        until: wall() + until_in,
++        every: 60.0,
++        agent: AGENT.into(),
++    };
++    let start = now();
++    watch(&args("T-1", -1.0), &f);
++    watch(&args("not a task", 600.0), &f);
++    assert_eq!(now(), start, "no time waited");
++    watch(&args("T-1", 600.0), &f);
++    assert_eq!(now(), start + 60, "one pause, then the shell is gone");
++    // Less time left than an interval: it waits only that long (a fixed clock counts whole seconds)
++    watch(&args("T-1", 20.0), &f);
++    assert!(
++        (start + 79..=start + 80).contains(&now()),
++        "{}",
++        now() - start
++    );
++}
+diff --git a/crates/atm-cli/src/commands/review/listen.rs b/crates/atm-cli/src/commands/review/listen.rs
+index cc5e4670..67fbe8dd 100644
+--- a/crates/atm-cli/src/commands/review/listen.rs
++++ b/crates/atm-cli/src/commands/review/listen.rs
+@@ -243,3 +243,6 @@ pub(super) fn duration_of(text: &str) -> Result<std::time::Duration> {
+     // A number too large for a Duration (1e20) is refused, never a panic (ATM-666, audit C5)
+     std::time::Duration::try_from_secs_f64(seconds).map_err(|_| bad())
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-cli/src/commands/review/listen/tests.rs b/crates/atm-cli/src/commands/review/listen/tests.rs
+new file mode 100644
+index 00000000..c9a24e6f
+--- /dev/null
++++ b/crates/atm-cli/src/commands/review/listen/tests.rs
+@@ -0,0 +1,191 @@
++//! Waiting on the reviews in an atm whose clock is the test's: `review wait` and `review watch` told of a person's
++//! comment made while they wait (the clock's scripted event), or at the end of their time with nothing, at once, as
++//! text and as JSON, with the exit code each gives.
++
++use atm_common::test_dir::TestDir;
++use atm_common::{Clock, FixedClock};
++use atm_lib::reviews::{
++    self, Actor, Anchor, NewReview, NewRound, Patch, ReviewStore, RoundKind, Status,
++};
++use serde_json::{Value, json};
++
++use super::super::super::test_project::{
++    AGENT, JSON, TEXT, command, printed, printed_err, review_folder_on_clock,
++};
++use super::super::{ReviewCommand, run};
++use crate::commands::{Context, WorkingFolder};
++
++const PERSON: &str = "Hakan Serce";
++
++/// The agent's T-1 under review in CR-1, which the agent opened; the runtime's clock
++fn reviewed(dir: &TestDir) -> (WorkingFolder<'_>, std::sync::Arc<FixedClock>) {
++    let tasks = json!([
++        {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT}
++    ]);
++    let (mut f, clock) = review_folder_on_clock(dir, tasks);
++    reviews::store(f.project().unwrap())
++        .unwrap()
++        .create_review(NewReview {
++            title: "The change".into(),
++            summary: String::new(),
++            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
++            author: Some(Actor::from(AGENT)),
++            reviewers: vec![Actor::from(PERSON)],
++            status: Status::Waiting,
++            first: NewRound {
++                kind: RoundKind::Files,
++                submodule: None,
++                files: Vec::new(),
++                patch: Patch(String::new()),
++                by: Actor::from(AGENT),
++            },
++        })
++        .unwrap();
++    (f, clock)
++}
++
++/// While the clock waits next, the person comments on the whole of CR-1
++fn person_comments_meanwhile(f: &mut WorkingFolder, clock: &FixedClock, body: &str) {
++    let project = f.project().unwrap();
++    let given = project.review_store();
++    let id = reviews::store(project)
++        .unwrap()
++        .get_review(&reviews::ReviewRef("CR-1".into()))
++        .unwrap()
++        .header
++        .id;
++    let body = body.to_string();
++    clock.meanwhile(move || {
++        given
++            .lock()
++            .unwrap()
++            .add_comment(&id, Anchor::default(), &body, &Actor::from(PERSON))
++            .unwrap();
++    });
++}
++
++/// The exit code and what it printed
++fn listen(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> (u8, String) {
++    let code =
++        run(command::<ReviewCommand>(words), ctx, f).unwrap_or_else(|e| panic!("{words:?}: {e}"));
++    (code, printed())
++}
++
++#[test]
++fn a_wait_whose_time_is_up_says_nothing_came_with_exit_code_3() {
++    let dir = TestDir::new();
++    let (mut f, clock) = reviewed(&dir);
++    let wait = ["wait", "CR-1", "--for", "decision", "--timeout", "10m"];
++    assert_eq!(
++        listen(&mut f, &wait, TEXT),
++        (3, "CR-1: nothing yet (the time is up)\n".into())
++    );
++    assert_eq!(
++        clock.now().to_string(),
++        "2026-01-02T03:14:05Z",
++        "its whole time passed"
++    );
++    let (code, out) = listen(&mut f, &wait, JSON);
++    assert_eq!(code, 3);
++    assert_eq!(
++        serde_json::from_str::<Value>(&out).unwrap(),
++        json!({"review": "CR-1", "timed_out": true})
++    );
++}
++
++#[test]
++fn a_wait_is_told_of_a_persons_comment_on_the_whole_review() {
++    let dir = TestDir::new();
++    let (mut f, clock) = reviewed(&dir);
++    person_comments_meanwhile(&mut f, &clock, "Why this way?");
++    let (code, out) = listen(&mut f, &["wait", "CR-1"], TEXT);
++    assert_eq!(code, 0);
++    assert!(
++        out.starts_with("CR-1 · waiting · The change · T-1\n  "),
++        "{out}"
++    );
++    assert!(out.contains("Why this way?"), "{out}");
++    person_comments_meanwhile(&mut f, &clock, "And this?");
++    let (code, out) = listen(&mut f, &["wait", "CR-1"], JSON);
++    let heard: Value = serde_json::from_str(&out).unwrap();
++    assert_eq!(
++        (code, &heard["comments"][0]["body"]),
++        (0, &json!("And this?"))
++    );
++}
++
++#[test]
++fn a_watch_with_once_ends_on_what_it_told_or_with_exit_code_3() {
++    let dir = TestDir::new();
++    let (mut f, clock) = reviewed(&dir);
++    // Nothing: its time is up
++    run(
++        command(&["watch", "--once", "--timeout", "30s"]),
++        TEXT,
++        &mut f,
++    )
++    .map_or_else(|e| panic!("{e}"), |code| assert_eq!(code, 3));
++    assert_eq!(
++        printed_err(),
++        format!("Watching the reviews for {AGENT}'s work.\n")
++    );
++    // The person's comment while it waits: told, a line each
++    person_comments_meanwhile(&mut f, &clock, "Why?");
++    let (code, out) = listen(&mut f, &["watch", "--once"], TEXT);
++    assert_eq!(code, 0);
++    assert!(out.contains("Why?") && out.ends_with('\n'), "{out}");
++    person_comments_meanwhile(&mut f, &clock, "And?");
++    let (code, out) = listen(&mut f, &["watch", "--once"], JSON);
++    let heard: Value = serde_json::from_str(out.trim_end()).unwrap();
++    assert_eq!((code, &heard["body"]), (0, &json!("And?")));
++}
++
++#[test]
++fn a_watch_without_once_runs_until_its_time_and_one_since_a_time_tells_what_came_after_it() {
++    let dir = TestDir::new();
++    let (mut f, clock) = reviewed(&dir);
++    person_comments_meanwhile(&mut f, &clock, "Why?");
++    let (code, out) = listen(&mut f, &["watch", "--timeout", "1m"], TEXT);
++    assert_eq!(code, 0);
++    assert!(out.contains("Why?"), "{out}");
++    // Told already; since a time before it, told again
++    let (code, out) = listen(
++        &mut f,
++        &[
++            "watch",
++            "--once",
++            "--since",
++            "2000-01-01T00:00:00Z",
++            "--timeout",
++            "1s",
++        ],
++        TEXT,
++    );
++    assert_eq!(code, 0);
++    assert!(out.contains("Why?"), "{out}");
++    assert!(run(command(&["watch", "--since", "soon"]), TEXT, &mut f).is_err());
++    assert!(run(command(&["watch", "--timeout", "never"]), TEXT, &mut f).is_err());
++}
++
++/// What came while no watch ran is unread: listed until read, a line each, as text or as JSON
++#[test]
++fn the_inbox_lists_what_is_unread_until_it_is_read() {
++    let dir = TestDir::new();
++    let (mut f, clock) = reviewed(&dir);
++    // Its first read: from now
++    assert_eq!(
++        listen(&mut f, &["inbox"], TEXT).1,
++        "Nothing unread about your work.\n"
++    );
++    person_comments_meanwhile(&mut f, &clock, "Why?");
++    clock.pause(std::time::Duration::ZERO);
++    let peeked = listen(&mut f, &["inbox", "--peek"], TEXT).1;
++    assert!(
++        peeked.contains("Why?") && peeked.ends_with('\n'),
++        "{peeked}"
++    );
++    let read = listen(&mut f, &["inbox"], JSON).1;
++    let line: Value = serde_json::from_str(read.trim_end()).unwrap();
++    assert_eq!(line["body"], json!("Why?"));
++    assert_eq!(listen(&mut f, &["inbox"], JSON).1, "", "read");
++}
+diff --git a/crates/atm-cli/src/commands/review/tests.rs b/crates/atm-cli/src/commands/review/tests.rs
+index 96fa3100..02782166 100644
+--- a/crates/atm-cli/src/commands/review/tests.rs
++++ b/crates/atm-cli/src/commands/review/tests.rs
+@@ -447,8 +447,7 @@ fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
+     assert_eq!(answer(&closed)["status"], json!("closed"));
+ }
+ 
+-/// What it holds once something was said is atm-lib's to test, on files of its own: the inbox reads from when its file
+-/// was written, the file system's time, which a project at a fixed time can't be after
++/// With nothing said: what it lists once something was is `listen/tests.rs`'s
+ #[test]
+ fn an_agent_s_inbox_of_the_reviews_with_nothing_new_says_so_or_prints_nothing_as_json() {
+     let dir = TestDir::new();
+diff --git a/crates/atm-cli/src/commands/test_project.rs b/crates/atm-cli/src/commands/test_project.rs
+index 7946a9aa..a481b6da 100644
+--- a/crates/atm-cli/src/commands/test_project.rs
++++ b/crates/atm-cli/src/commands/test_project.rs
+@@ -210,6 +210,17 @@ pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
+     in_dir(dir, reviews_in_memory(list))
+ }
+ 
++/// [`review_folder_in`], with its runtime's clock, which a command waits on (`review wait`, `review watch`): a test
++/// scripts what happens meanwhile (`FixedClock::meanwhile`).
++pub fn review_folder_on_clock(
++    dir: &TestDir,
++    list: Value,
++) -> (WorkingFolder<'_>, Arc<atm_common::FixedClock>) {
++    let runtime = reviews_in_memory(list);
++    let clock = Arc::clone(runtime.clock());
++    (in_dir(dir, runtime), clock)
++}
++
+ /// [`review_folder_in`], its version control `repository` (a fake: its files, commits and submodules), which a
+ /// review's rounds are made from.
+ pub fn review_folder_in_repository<'a>(
+diff --git a/crates/atm-cli/src/main.rs b/crates/atm-cli/src/main.rs
+index 15502d90..8f9e96d7 100644
+--- a/crates/atm-cli/src/main.rs
++++ b/crates/atm-cli/src/main.rs
+@@ -496,7 +496,7 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
+             .and_then(|m| m.hold_lock_for_test(seconds))
+             .map(|()| 0),
+         Command::ClaimWatch(args) => {
+-            commands::claim::watch(&args, &cwd);
++            commands::claim::watch(&args, folder);
+             Ok(0)
+         }
+     }
+diff --git a/crates/atm-common/src/clock.rs b/crates/atm-common/src/clock.rs
+index c08b8a58..c2738a16 100644
+--- a/crates/atm-common/src/clock.rs
++++ b/crates/atm-common/src/clock.rs
+@@ -1,16 +1,35 @@
+ //! atm's clock, as the code that needs the time is given it (ATM-918): the system's in atm, a fixed one in the unit
+ //! tests, so a rule that turns on the time (a lease running out, a due date, a stamp) is tested at the times it is about
+-//! rather than at whatever time the test runs.
++//! rather than at whatever time the test runs. What waits (a review watch, a wait for a reviewer, the claim watcher)
++//! waits on it too (ATM-953), so a unit test of it takes no time.
+ 
++use std::collections::VecDeque;
++use std::sync::Mutex;
+ use std::sync::atomic::{AtomicI64, Ordering};
++use std::sync::mpsc::Receiver;
+ use std::time::Duration;
+ 
+ use crate::Instant;
+ 
+-/// Where the time comes from.
++/// Where the time comes from, and what waits for it.
+ pub trait Clock: Send + Sync {
+     /// The current time.
+     fn now(&self) -> Instant;
++
++    /// Waits until a change is told on `told` or `at_most` has passed, whichever comes first.
++    fn wait(&self, told: &Receiver<()>, at_most: Duration) -> WakeUp;
++
++    /// Waits `span`.
++    fn pause(&self, span: Duration);
++}
++
++/// How a wait on the clock ended.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum WakeUp {
++    /// A change was told, `after` this long.
++    Told { after: Duration },
++    /// The time it was given passed with nothing told.
++    TimeUp,
+ }
+ 
+ /// The system's clock; in a debug build `ATM_NOW` replaces it ([`Instant::now`]).
+@@ -21,17 +40,67 @@ impl Clock for SystemClock {
+     fn now(&self) -> Instant {
+         Instant::now()
+     }
++
++    fn wait(&self, told: &Receiver<()>, at_most: Duration) -> WakeUp {
++        let start = std::time::Instant::now();
++        match told.recv_timeout(at_most) {
++            Ok(()) => WakeUp::Told {
++                after: start.elapsed(),
++            },
++            Err(_) => WakeUp::TimeUp,
++        }
++    }
++
++    fn pause(&self, span: Duration) {
++        std::thread::sleep(span);
++    }
+ }
+ 
+-/// A clock that says what it was set to, and moves only when told: the unit tests' clock.
+-#[derive(Debug)]
+-pub struct FixedClock(AtomicI64);
++/// What happens while a [`FixedClock`] waits, as a test scripts it.
++type Event = Box<dyn FnOnce() + Send>;
++
++/// A clock that says what it was set to, and moves only when told or when it waits: the unit tests' clock. A wait
++/// runs the next event the test scripted ([`FixedClock::meanwhile`]), then ends at once: told, when the event (or
++/// anything before) told a change; otherwise with its whole time passed, the clock moved on by it.
++pub struct FixedClock {
++    seconds: AtomicI64,
++    events: Mutex<VecDeque<Event>>,
++}
++
++impl std::fmt::Debug for FixedClock {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        write!(f, "FixedClock({})", self.now())
++    }
++}
+ 
+ impl FixedClock {
+     /// A clock at `now`.
+     #[must_use]
+     pub const fn at(now: Instant) -> Self {
+-        Self(AtomicI64::new(now.unix_seconds()))
++        Self {
++            seconds: AtomicI64::new(now.unix_seconds()),
++            events: Mutex::new(VecDeque::new()),
++        }
++    }
++
++    /// `event` happens during the clock's next wait or pause that no earlier event was scripted for.
++    pub fn meanwhile(&self, event: impl FnOnce() + Send + 'static) {
++        self.events
++            .lock()
++            .unwrap_or_else(std::sync::PoisonError::into_inner)
++            .push_back(Box::new(event));
++    }
++
++    /// Runs the next scripted event, if any.
++    fn next_event(&self) {
++        let event = self
++            .events
++            .lock()
++            .unwrap_or_else(std::sync::PoisonError::into_inner)
++            .pop_front();
++        if let Some(event) = event {
++            event();
++        }
+     }
+ 
+     /// A clock at a time as atm writes one.
+@@ -45,19 +114,35 @@ impl FixedClock {
+ 
+     /// Set to `now`.
+     pub fn set(&self, now: Instant) {
+-        self.0.store(now.unix_seconds(), Ordering::SeqCst);
++        self.seconds.store(now.unix_seconds(), Ordering::SeqCst);
+     }
+ 
+     /// Moved on by `by`, in whole seconds as atm's clocks count (a fraction of one is dropped).
+     pub fn advance(&self, by: Duration) {
+         let seconds = i64::try_from(by.as_secs()).unwrap_or(i64::MAX);
+-        self.0.fetch_add(seconds, Ordering::SeqCst);
++        self.seconds.fetch_add(seconds, Ordering::SeqCst);
+     }
+ }
+ 
+ impl Clock for FixedClock {
+     fn now(&self) -> Instant {
+-        Instant::from_unix_seconds(self.0.load(Ordering::SeqCst))
++        Instant::from_unix_seconds(self.seconds.load(Ordering::SeqCst))
++    }
++
++    fn wait(&self, told: &Receiver<()>, at_most: Duration) -> WakeUp {
++        self.next_event();
++        if told.try_recv().is_ok() {
++            return WakeUp::Told {
++                after: Duration::ZERO,
++            };
++        }
++        self.advance(at_most);
++        WakeUp::TimeUp
++    }
++
++    fn pause(&self, span: Duration) {
++        self.next_event();
++        self.advance(span);
+     }
+ }
+ 
+@@ -87,10 +172,58 @@ mod tests {
+         let _ = FixedClock::at_iso("soon");
+     }
+ 
++    #[test]
++    fn a_fixed_clocks_wait_runs_the_next_event_then_ends_told_or_with_its_time_passed() {
++        let clock = FixedClock::at_iso("2026-05-01T08:00:00Z");
++        let (sent, told) = std::sync::mpsc::channel();
++        // Nothing scripted, nothing told: its whole time passes
++        assert_eq!(clock.wait(&told, Duration::from_secs(5)), WakeUp::TimeUp);
++        assert_eq!(clock.now().to_string(), "2026-05-01T08:00:05Z");
++        // A change told during the wait: told at once, the time where it was
++        let during = sent.clone();
++        clock.meanwhile(move || during.send(()).unwrap());
++        clock.meanwhile(|| {});
++        assert_eq!(
++            clock.wait(&told, Duration::from_secs(5)),
++            WakeUp::Told {
++                after: Duration::ZERO
++            }
++        );
++        assert_eq!(clock.now().to_string(), "2026-05-01T08:00:05Z");
++        // The second event, which tells nothing: the time passes
++        assert_eq!(clock.wait(&told, Duration::from_secs(5)), WakeUp::TimeUp);
++        // Told before the wait: told at once
++        sent.send(()).unwrap();
++        assert!(matches!(
++            clock.wait(&told, Duration::from_secs(5)),
++            WakeUp::Told { .. }
++        ));
++        // A pause runs the next event and moves the clock on
++        let (ran, heard) = std::sync::mpsc::channel();
++        clock.meanwhile(move || ran.send(()).unwrap());
++        clock.pause(Duration::from_secs(60));
++        assert!(heard.try_recv().is_ok());
++        assert_eq!(clock.now().to_string(), "2026-05-01T08:01:10Z");
++        assert_eq!(format!("{clock:?}"), "FixedClock(2026-05-01T08:01:10Z)");
++    }
++
+     #[test]
+     fn the_system_clock_is_atms_now() {
+         let before = Instant::now();
+         let read = SystemClock.now();
+         assert!(read >= before && read <= Instant::now());
+     }
++
++    /// Without waiting: a change told before the wait, and no time to wait
++    #[test]
++    fn the_system_clocks_wait_ends_on_a_change_told_or_its_time() {
++        let (sent, told) = std::sync::mpsc::channel();
++        sent.send(()).unwrap();
++        assert!(matches!(
++            SystemClock.wait(&told, Duration::from_secs(60)),
++            WakeUp::Told { .. }
++        ));
++        assert_eq!(SystemClock.wait(&told, Duration::ZERO), WakeUp::TimeUp);
++        SystemClock.pause(Duration::ZERO);
++    }
+ }
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 96095025..4292e28b 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -58,7 +58,7 @@ pub mod workspace_record;
+ 
+ pub use access_record::AccessRecord;
+ pub use actor::{Actor, AgentId, Harness};
+-pub use clock::{Clock, FixedClock, SystemClock};
++pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
+ pub use component::Component;
+ pub use config::{ConfigFile, ConfigValues};
+ pub use coordination::{Claim, CoordinationRecord};
+diff --git a/crates/atm-lib/src/review_listen.rs b/crates/atm-lib/src/review_listen.rs
+index 7861c138..7b967201 100644
+--- a/crates/atm-lib/src/review_listen.rs
++++ b/crates/atm-lib/src/review_listen.rs
+@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
+ use std::path::{Path, PathBuf};
+ use std::sync::Arc;
+ use std::sync::mpsc::{Receiver, channel};
+-use std::time::{Duration, Instant};
++use std::time::Duration;
+ 
+ use atm_common::sha256::sha256_hex;
+ use atm_common::{Kind, Result};
+diff --git a/crates/atm-lib/src/review_listen/cursor.rs b/crates/atm-lib/src/review_listen/cursor.rs
+index afc857bf..b07f59b1 100644
+--- a/crates/atm-lib/src/review_listen/cursor.rs
++++ b/crates/atm-lib/src/review_listen/cursor.rs
+@@ -12,6 +12,10 @@ use super::{
+ pub(super) struct Cursor {
+     pub(super) seen: Vec<String>,
+     pub(super) statuses: HashMap<String, Status>,
++    /// When it was written, on the runtime's clock, which stamps the reviews too (ATM-953); none in a cursor an older
++    /// atm wrote, whose file's time stands for it.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub(super) written: Option<atm_common::Instant>,
+ }
+ 
+ /// The cursor's file for `me` watching the project at `root`, in atm's state folder `state`. The watch's other files
+@@ -50,12 +54,13 @@ pub(super) fn old_seen_key(review: &ReviewHeader, comment: &Comment) -> String {
+ 
+ /// Keep where the watch is, merged with what the agent's other watches of the project kept meanwhile (ATM-663, R12:
+ /// each wrote its own over the others'), under the watches' lock; `seen` and `statuses` become the merged ones, so a
+-/// comment another watch told isn't told again. A cursor that can't be written only means the next watch starts from
+-/// now.
++/// comment another watch told isn't told again. Written at `now`. A cursor that can't be written only means the next
++/// watch starts from now.
+ pub(super) fn save_cursor(
+     file: &Path,
+     seen: &mut HashSet<String>,
+     statuses: &mut HashMap<String, Status>,
++    now: atm_common::Instant,
+ ) {
+     let Some(dir) = file.parent() else { return };
+     let _lock = atm_db::jsongit::lock::lock(dir, Some(2.0));
+@@ -70,6 +75,7 @@ pub(super) fn save_cursor(
+     let cursor = Cursor {
+         seen: listed,
+         statuses: statuses.clone(),
++        written: Some(now),
+     };
+     if let Ok(text) = serde_json::to_string(&cursor) {
+         let _ = std::fs::create_dir_all(dir);
+@@ -85,11 +91,12 @@ pub(super) fn all_reviews(store: &dyn ReviewStore) -> Result<Vec<Review>> {
+ 
+ /// Where a watch starts: the comments to pass over, and each review's status as last seen (a decision is a change to
+ /// a decided one, ATM-600). From the last watch's cursor (ATM-624); from `since`, what came after it is left to tell;
+-/// else from now, the cursor written so the next watch starts here.
++/// else from `now`, the cursor written so the next watch starts here.
+ pub(super) fn starting_point(
+     store: &dyn ReviewStore,
+     file: &Path,
+     since: Option<atm_common::Instant>,
++    now: atm_common::Instant,
+ ) -> Result<(HashSet<String>, HashMap<String, Status>)> {
+     if since.is_none()
+         && let Some(cursor) = read_cursor(file)
+@@ -111,7 +118,7 @@ pub(super) fn starting_point(
+         }
+     }
+     if since.is_none() {
+-        save_cursor(file, &mut seen, &mut statuses);
++        save_cursor(file, &mut seen, &mut statuses, now);
+     }
+     Ok((seen, statuses))
+ }
+diff --git a/crates/atm-lib/src/review_listen/inbox.rs b/crates/atm-lib/src/review_listen/inbox.rs
+index 31ecd92b..248fa3bc 100644
+--- a/crates/atm-lib/src/review_listen/inbox.rs
++++ b/crates/atm-lib/src/review_listen/inbox.rs
+@@ -16,22 +16,27 @@ pub(super) fn inbox_file(cursor: &Path) -> PathBuf {
+     cursor.with_extension("inbox")
+ }
+ 
+-/// How far before a cursor was written its look reads the reviews changed: a file's time and a review's own (to the
+-/// second) may disagree a little; what was seen already isn't told again.
++/// How far before a cursor was written its look reads the reviews changed: the time it was written and a review's own
++/// (to the second) may disagree a little; what was seen already isn't told again.
+ pub(super) const CHANGED_SLACK: Duration = Duration::from_secs(5);
+ 
+-/// When `file` was last written (to the second, as a review's `updated` is written), less [`CHANGED_SLACK`].
++/// When the cursor in `file` was written, on the runtime's clock as it says (an older atm's, the file's time), less
++/// [`CHANGED_SLACK`].
+ pub(super) fn written_at(file: &Path) -> Option<Instant> {
+-    let modified = std::fs::metadata(file).and_then(|m| m.modified()).ok()?;
+-    Some(Instant::from(modified) - CHANGED_SLACK)
++    let written = match read_cursor(file).and_then(|c| c.written) {
++        Some(written) => written,
++        None => Instant::from(std::fs::metadata(file).and_then(|m| m.modified()).ok()?),
++    };
++    Some(written - CHANGED_SLACK)
+ }
+ 
+ /// A cursor, and the time the reviews changed after it are to be read from.
+ type Start = (HashSet<String>, HashMap<String, Status>, Option<Instant>);
+ 
+ /// Where the inbox starts: its own cursor; the first time, the watch's (what was told before the inbox existed counts
+-/// as read, once), else from now. With the time it was written: only the reviews changed since can hold what is unread.
+-pub(super) fn inbox_start(store: &dyn ReviewStore, cursor: &Path) -> Result<Start> {
++/// as read, once), else from `now`. With the time it was written: only the reviews changed since can hold what is
++/// unread.
++pub(super) fn inbox_start(store: &dyn ReviewStore, cursor: &Path, now: Instant) -> Result<Start> {
+     let file = inbox_file(cursor);
+     if let Some(cursor) = read_cursor(&file) {
+         return Ok((
+@@ -48,10 +53,10 @@ pub(super) fn inbox_start(store: &dyn ReviewStore, cursor: &Path) -> Result<Star
+             written_at(cursor),
+         )
+     } else {
+-        let (seen, statuses) = starting_point(store, &file, None)?;
++        let (seen, statuses) = starting_point(store, &file, None, now)?;
+         (seen, statuses, written_at(&file))
+     };
+-    save_cursor(&file, &mut seen, &mut statuses);
++    save_cursor(&file, &mut seen, &mut statuses, now);
+     Ok((seen, statuses, since))
+ }
+ 
+@@ -65,7 +70,8 @@ pub fn inbox(project: &Project, me: &Actor, read: bool) -> Result<Vec<ReviewEven
+     let root = project.root().map(Path::to_path_buf);
+     let cursor = cursor_of(project, me);
+     let store = reviews::store(project)?;
+-    let (mut seen, mut statuses, since) = inbox_start(&*store, &cursor)?;
++    let now = project.now();
++    let (mut seen, mut statuses, since) = inbox_start(&*store, &cursor, now)?;
+     // Only the reviews changed since it was last read: cheap on every command while nothing changed
+     let news = look(
+         project,
+@@ -79,7 +85,7 @@ pub fn inbox(project: &Project, me: &Actor, read: bool) -> Result<Vec<ReviewEven
+     // Nothing unread: a look only moves past what is passed over for good, so it is kept too, and the next command
+     // reads only what changes after this
+     if read || news.is_empty() {
+-        save_cursor(&inbox_file(&cursor), &mut seen, &mut statuses);
++        save_cursor(&inbox_file(&cursor), &mut seen, &mut statuses, now);
+     }
+     Ok(news)
+ }
+diff --git a/crates/atm-lib/src/review_listen/tests/cursor.rs b/crates/atm-lib/src/review_listen/tests/cursor.rs
+index f08f95a9..5959edbc 100644
+--- a/crates/atm-lib/src/review_listen/tests/cursor.rs
++++ b/crates/atm-lib/src/review_listen/tests/cursor.rs
+@@ -6,6 +6,11 @@ use super::*;
+ mod integration_tests {
+     use super::*;
+ 
++    /// When the tests' cursors are written, on the runtime's clock
++    fn written() -> atm_common::Instant {
++        atm_common::Instant::parse("2026-11-17T10:00:00Z").unwrap()
++    }
++
+     #[test]
+     fn a_watch_cursor_is_read_back_as_written_and_a_missing_or_broken_one_is_none() {
+         let dir = atm_common::test_dir::TestDir::new();
+@@ -13,10 +18,11 @@ mod integration_tests {
+         assert!(read_cursor(&file).is_none());
+         let mut seen: HashSet<String> = ["r1/c2".to_string(), "r1/c1".to_string()].into();
+         let mut statuses: HashMap<String, Status> = [("r1".to_string(), Status::Approved)].into();
+-        save_cursor(&file, &mut seen, &mut statuses);
++        save_cursor(&file, &mut seen, &mut statuses, written());
+         let back = read_cursor(&file).unwrap();
+         assert_eq!(back.seen, ["r1/c1", "r1/c2"]);
+         assert_eq!(back.statuses, statuses);
++        assert_eq!(back.written, Some(written()));
+         std::fs::write(&file, "{ not json").unwrap();
+         assert!(read_cursor(&file).is_none());
+     }
+@@ -30,7 +36,7 @@ mod integration_tests {
+         // The other watch kept r1/c1 told and r2 approved
+         let mut other: HashSet<String> = ["r1/c1".to_string()].into();
+         let mut its: HashMap<String, Status> = [("r2".to_string(), Status::Approved)].into();
+-        save_cursor(&file, &mut other, &mut its);
++        save_cursor(&file, &mut other, &mut its, written());
+         // This one told r1/c2 and saw r1 sent back, and r2 still waiting
+         let mut seen: HashSet<String> = ["r1/c2".to_string()].into();
+         let mut statuses: HashMap<String, Status> = [
+@@ -38,7 +44,7 @@ mod integration_tests {
+             ("r2".to_string(), Status::Waiting),
+         ]
+         .into();
+-        save_cursor(&file, &mut seen, &mut statuses);
++        save_cursor(&file, &mut seen, &mut statuses, written());
+         // Both kept on disk and in memory; for a review both saw, this watch's own status
+         let back = read_cursor(&file).unwrap();
+         assert_eq!(back.seen, ["r1/c1", "r1/c2"]);
+diff --git a/crates/atm-lib/src/review_listen/tests/inbox.rs b/crates/atm-lib/src/review_listen/tests/inbox.rs
+index 5bce94fc..be120c09 100644
+--- a/crates/atm-lib/src/review_listen/tests/inbox.rs
++++ b/crates/atm-lib/src/review_listen/tests/inbox.rs
+@@ -10,18 +10,47 @@ fn the_inbox_starts_at_the_watchs_cursor_once_then_at_its_own() {
+     let cursor = dir.path().join("watches").join("me.json");
+     let mut seen: HashSet<String> = ["r1/told".to_string()].into();
+     let mut statuses: HashMap<String, Status> = [("r1".to_string(), Status::Waiting)].into();
+-    save_cursor(&cursor, &mut seen, &mut statuses);
++    let (then, now) = (
++        atm_common::Instant::parse("2026-11-17T10:00:00Z").unwrap(),
++        atm_common::Instant::parse("2026-11-17T11:00:00Z").unwrap(),
++    );
++    save_cursor(&cursor, &mut seen, &mut statuses, then);
+     let store = crate::ReviewMemoryStore::default();
+-    let (first, first_statuses, since) = inbox_start(&store, &cursor).unwrap();
++    let (first, first_statuses, since) = inbox_start(&store, &cursor, now).unwrap();
+     assert_eq!(first, seen);
+     assert_eq!(first_statuses, statuses);
+-    assert!(since.is_some(), "from when the watch's cursor was written");
++    assert_eq!(
++        since,
++        Some(then - CHANGED_SLACK),
++        "from when the watch's cursor was written, on the runtime's clock"
++    );
+     assert!(inbox_file(&cursor).exists(), "kept at once");
+-    // The watch moves on: the inbox still starts at its own
++    // The watch moves on: the inbox still starts at its own, written now
+     let mut more: HashSet<String> = ["r1/later".to_string()].into();
+-    save_cursor(&cursor, &mut more, &mut statuses);
+-    let (again, _, _) = inbox_start(&store, &cursor).unwrap();
++    save_cursor(&cursor, &mut more, &mut statuses, now);
++    let (again, _, since) = inbox_start(&store, &cursor, now).unwrap();
+     assert_eq!(again, seen);
++    assert_eq!(since, Some(now - CHANGED_SLACK));
++}
++
++/// A cursor an older atm wrote says no time: its file's stands for it; with neither, the inbox starts from now
++#[test]
++fn an_older_cursor_was_written_when_its_file_was() {
++    let dir = atm_common::test_dir::TestDir::new();
++    let file = dir.path().join("me.inbox");
++    assert_eq!(written_at(&file), None);
++    std::fs::write(&file, r#"{"seen": [], "statuses": {}}"#).unwrap();
++    let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
++    assert_eq!(
++        written_at(&file),
++        Some(atm_common::Instant::from(modified) - CHANGED_SLACK)
++    );
++    // From now: the reviews of a store with none, and its cursor written at now
++    let store = crate::ReviewMemoryStore::default();
++    let now = atm_common::Instant::parse("2026-11-17T11:00:00Z").unwrap();
++    let (seen, _, since) = inbox_start(&store, &dir.path().join("new.json"), now).unwrap();
++    assert!(seen.is_empty());
++    assert_eq!(since, Some(now - CHANGED_SLACK));
+ }
+ 
+ /// ATM-708: the line every command prints while something is unread
+diff --git a/crates/atm-lib/src/review_listen/tests/listening.rs b/crates/atm-lib/src/review_listen/tests/listening.rs
+index b37c919c..132f208d 100644
+--- a/crates/atm-lib/src/review_listen/tests/listening.rs
++++ b/crates/atm-lib/src/review_listen/tests/listening.rs
+@@ -2,8 +2,10 @@
+ //! own (the project's environment names it): its inbox and the line every command says while something is unread,
+ //! whether a watch runs and the reminder when none does, a wait for a reviewer, and a watch that ends once it told.
+ 
++use std::sync::Arc;
+ use std::time::Duration;
+ 
++use atm_common::{Clock, FixedClock};
+ use serde_json::json;
+ 
+ use super::super::{
+@@ -45,14 +47,42 @@ fn comment(body: &str) -> NewComment {
+ /// reviews' clock runs ahead of the files' (the system's): a review changes after the cursor a look keeps, as it does
+ /// in time
+ fn reviewed(state: &TestDir) -> Project {
++    reviewed_on_clock(state).0
++}
++
++/// [`reviewed`], with the runtime's clock, which a wait waits on: a test scripts what happens meanwhile
++fn reviewed_on_clock(state: &TestDir) -> (Project, Arc<FixedClock>) {
+     let runtime = MemoryRuntime::default()
+         .at_iso("2099-01-01T00:00:00Z")
+         .with_state_dir(state.path());
++    let clock = Arc::clone(runtime.clock());
+     let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
+     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+-    p
++    (p, clock)
++}
++
++/// While the clock waits next, `by` adds a comment on the whole of CR-1, written to the project's review store as
++/// another process would
++fn comments_meanwhile(p: &Project, clock: &FixedClock, by: &str, body: &str) {
++    let given = p.review_store();
++    let header = crate::reviews::store(p)
++        .unwrap()
++        .get_review(&cr1())
++        .unwrap()
++        .header;
++    let (by, body) = (Actor::from(by), body.to_string());
++    clock.meanwhile(move || {
++        given
++            .lock()
++            .unwrap()
++            .add_comment(&header.id, Anchor::default(), &body, &by)
++            .unwrap();
++    });
+ }
+ 
++/// Long enough that only the clock's ending it ends it: a fixed clock passes it at once
++const LONG: Duration = Duration::from_secs(600);
++
+ /// Hakan's comment on CR-1, made as Hakan; the agent's turn again
+ fn commented(p: Project, body: &str) -> Project {
+     let hakan = as_actor(p, HAKAN);
+@@ -193,29 +223,21 @@ fn without_a_watch_running_the_agent_is_told_what_is_open_and_reminded_now_and_t
+ #[test]
+ fn a_wait_ends_at_once_on_a_decided_review_and_on_its_timeout_with_none() {
+     let state = TestDir::new();
+-    let p = reviewed(&state);
++    let (p, clock) = reviewed_on_clock(&state);
+     assert_eq!(
+-        wait(
+-            &p,
+-            &cr1(),
+-            WaitFor::Decision,
+-            Duration::from_millis(50),
+-            &the_agent()
+-        )
+-        .unwrap(),
++        wait(&p, &cr1(), WaitFor::Decision, LONG, &the_agent()).unwrap(),
+         None
+     );
++    assert_eq!(
++        clock.now(),
++        at("2099-01-01T00:10:00Z"),
++        "its whole time passed"
++    );
+     let mut hakan = as_actor(p, HAKAN);
+     submit(&mut hakan, &cr1(), Verdict::Approve, None, None).unwrap();
+-    let decided = wait(
+-        &hakan,
+-        &cr1(),
+-        WaitFor::Decision,
+-        Duration::from_secs(5),
+-        &the_agent(),
+-    )
+-    .unwrap()
+-    .unwrap();
++    let decided = wait(&hakan, &cr1(), WaitFor::Decision, LONG, &the_agent())
++        .unwrap()
++        .unwrap();
+     assert_eq!(decided.review.status, Status::Approved);
+     assert!(
+         wait(
+@@ -232,37 +254,28 @@ fn a_wait_ends_at_once_on_a_decided_review_and_on_its_timeout_with_none() {
+ #[test]
+ fn a_wait_for_a_submission_ends_on_a_persons_comment_on_the_whole_review() {
+     let state = TestDir::new();
+-    let p = reviewed(&state);
+-    let given = p.review_store();
+-    let header = crate::reviews::store(&p)
+-        .unwrap()
+-        .get_review(&cr1())
++    let (p, clock) = reviewed_on_clock(&state);
++    comments_meanwhile(&p, &clock, HAKAN, "Looks fine.");
++    let heard = wait(&p, &cr1(), WaitFor::Submitted, LONG, &the_agent())
+         .unwrap()
+-        .header;
+-    let writer = std::thread::spawn(move || {
+-        std::thread::sleep(Duration::from_millis(50));
+-        given
+-            .lock()
+-            .unwrap()
+-            .add_comment(
+-                &header.id,
+-                Anchor::default(),
+-                "Looks fine.",
+-                &Actor::from(HAKAN),
+-            )
+-            .unwrap();
+-    });
+-    let heard = wait(
+-        &p,
+-        &cr1(),
+-        WaitFor::Submitted,
+-        Duration::from_secs(5),
+-        &the_agent(),
+-    )
+-    .unwrap()
+-    .unwrap();
+-    writer.join().unwrap();
++        .unwrap();
+     assert_eq!(heard.comments[0].body, "Looks fine.");
++    assert_eq!(clock.now(), at("2099-01-01T00:00:00Z"), "told at once");
++}
++
++/// A change that isn't what it waits for (the agent's own comment, a comment while it waits for a decision): it waits
++/// on with the time it has left
++#[test]
++fn a_wait_woken_by_another_change_waits_on_until_its_time() {
++    let state = TestDir::new();
++    let (p, clock) = reviewed_on_clock(&state);
++    comments_meanwhile(&p, &clock, AGENT, "Mine.");
++    comments_meanwhile(&p, &clock, HAKAN, "Not a decision.");
++    assert_eq!(
++        wait(&p, &cr1(), WaitFor::Decision, LONG, &the_agent()).unwrap(),
++        None
++    );
++    assert_eq!(clock.now(), at("2099-01-01T00:10:00Z"));
+ }
+ 
+ #[test]
+@@ -278,7 +291,7 @@ fn a_watch_with_once_ends_after_the_look_that_told_and_marks_it_read() {
+     let told = watch(
+         &p,
+         &the_agent(),
+-        Duration::from_millis(50),
++        LONG,
+         &options,
+         &mut || ready += 1,
+         &mut |e| heard.push(e),
+@@ -286,14 +299,9 @@ fn a_watch_with_once_ends_after_the_look_that_told_and_marks_it_read() {
+     .unwrap();
+     assert_eq!((told, ready), (0, 1));
+     let p = commented(p, "Why?");
+-    let told = watch(
+-        &p,
+-        &the_agent(),
+-        Duration::from_secs(5),
+-        &options,
+-        &mut || {},
+-        &mut |e| heard.push(e),
+-    )
++    let told = watch(&p, &the_agent(), LONG, &options, &mut || {}, &mut |e| {
++        heard.push(e);
++    })
+     .unwrap();
+     assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
+     // What a watch with --once told is read
+@@ -309,14 +317,9 @@ fn a_watch_since_a_time_tells_what_came_after_it() {
+         since: Some(at("2000-01-01T00:00:00Z")),
+     };
+     let mut heard = Vec::new();
+-    watch(
+-        &p,
+-        &the_agent(),
+-        Duration::from_secs(5),
+-        &since,
+-        &mut || {},
+-        &mut |e| heard.push(e),
+-    )
++    watch(&p, &the_agent(), LONG, &since, &mut || {}, &mut |e| {
++        heard.push(e);
++    })
+     .unwrap();
+     assert_eq!(bodies(&heard), ["Why?"]);
+     // Since a time after it: nothing to tell
+@@ -336,3 +339,70 @@ fn a_watch_since_a_time_tells_what_came_after_it() {
+     .unwrap();
+     assert_eq!(bodies(&none), Vec::<&str>::new());
+ }
++
++/// A watch woken while it waits: a person's comment is told; the agent's own isn't, and the watch waits on
++#[test]
++fn a_watch_tells_a_comment_made_while_it_waits() {
++    let state = TestDir::new();
++    let (p, clock) = reviewed_on_clock(&state);
++    let once = WatchOptions {
++        once: true,
++        since: None,
++    };
++    // Its first look: nothing yet; then the agent's own comment, a recheck, then Hakan's
++    comments_meanwhile(&p, &clock, AGENT, "Mine.");
++    clock.meanwhile(|| {});
++    comments_meanwhile(&p, &clock, HAKAN, "Why?");
++    let mut heard = Vec::new();
++    let told = watch(&p, &the_agent(), LONG, &once, &mut || {}, &mut |e| {
++        heard.push(e);
++    })
++    .unwrap();
++    assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
++    assert_eq!(
++        clock.now(),
++        at("2099-01-01T00:00:05Z"),
++        "one recheck's time"
++    );
++}
++
++/// While a live review is open a watch follows the working copy too; a project with no folder has none to follow, and
++/// the watch goes on without it
++#[test]
++fn a_watch_with_a_live_review_open_goes_on_without_a_working_copy_to_follow() {
++    let state = TestDir::new();
++    let (mut p, clock) = reviewed_on_clock(&state);
++    let mut live = new_review(&["T-1"], Status::Live, Some(AGENT));
++    live.title = "Live".into();
++    create(&mut p, live).unwrap();
++    comments_meanwhile(&p, &clock, HAKAN, "Why?");
++    let once = WatchOptions {
++        once: true,
++        since: None,
++    };
++    let mut heard = Vec::new();
++    let told = watch(&p, &the_agent(), LONG, &once, &mut || {}, &mut |e| {
++        heard.push(e);
++    })
++    .unwrap();
++    assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
++}
++
++/// With nothing told, a watch wakes every few seconds only to see whether its time is up, then ends with none told
++#[test]
++fn a_watch_ends_when_its_time_is_up() {
++    let state = TestDir::new();
++    let (p, clock) = reviewed_on_clock(&state);
++    let told = watch(
++        &p,
++        &the_agent(),
++        Duration::from_secs(12),
++        &WatchOptions::default(),
++        &mut || {},
++        &mut |_| {},
++    )
++    .unwrap();
++    assert_eq!(told, 0);
++    // 5 s, 5 s, then the 2 s left
++    assert_eq!(clock.now(), at("2099-01-01T00:00:12Z"));
++}
+diff --git a/crates/atm-lib/src/review_listen/wait.rs b/crates/atm-lib/src/review_listen/wait.rs
+index 6ef43023..ccf87428 100644
+--- a/crates/atm-lib/src/review_listen/wait.rs
++++ b/crates/atm-lib/src/review_listen/wait.rs
+@@ -1,8 +1,10 @@
+ //! `atm review wait`: until a reviewer submits on a review, or decides it.
+ 
++use atm_common::WakeUp;
++
+ use super::{
+-    Actor, Arc, Chain, Comment, Duration, HashSet, HeardComment, Instant, Project, Receiver,
+-    Result, ReviewRef, ReviewStore, ReviewSubmission, Status, channel, reviews,
++    Actor, Arc, Chain, Comment, Duration, HashSet, HeardComment, Project, Receiver, Result,
++    ReviewRef, ReviewStore, ReviewSubmission, Status, channel, reviews,
+ };
+ 
+ /// What [`wait`] waits for.
+@@ -64,16 +66,22 @@ pub fn wait(
+     let start = store.get_review(reference)?;
+     let seen: HashSet<String> = start.comments().map(|c| c.id.0.clone()).collect();
+     let (_subscription, told) = listen(&store)?;
+-    let deadline = Instant::now() + timeout;
++    let clock = project.clock();
++    let mut left = timeout;
+     // Looked at once, then each time the reviews change (ATM-727): never on a timer
+     let mut look = true;
+     loop {
+         if !look {
+-            let left = deadline.saturating_duration_since(Instant::now());
+             if left.is_zero() {
+                 return Ok(None);
+             }
+-            look = told.recv_timeout(left).is_ok();
++            match clock.wait(&told, left) {
++                WakeUp::Told { after } => {
++                    left = left.saturating_sub(after);
++                    look = true;
++                }
++                WakeUp::TimeUp => left = Duration::ZERO,
++            }
+             continue;
+         }
+         while told.try_recv().is_ok() {}
+diff --git a/crates/atm-lib/src/review_listen/watch.rs b/crates/atm-lib/src/review_listen/watch.rs
+index cae2b77a..21f9d233 100644
+--- a/crates/atm-lib/src/review_listen/watch.rs
++++ b/crates/atm-lib/src/review_listen/watch.rs
+@@ -2,14 +2,15 @@
+ 
+ use std::sync::mpsc::Sender;
+ 
++use atm_common::WakeUp;
+ use atm_db::subscription::{OnChange, PathFilter, Subscription, watch_tree_where};
+ 
+ use super::{
+-    Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Instant, Lease, Ownership,
+-    Path, PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter,
+-    ReviewStore, Status, about_my_work, all_reviews, channel, cursor_of, decided,
+-    decision_about_my_work, inbox_file, keyed_now, lease_file, old_seen_key, reviews, save_cursor,
+-    seen_key, starting_point, with_parents, work_of,
++    Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Lease, Ownership, Path,
++    PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter, ReviewStore,
++    Status, about_my_work, all_reviews, channel, cursor_of, decided, decision_about_my_work,
++    inbox_file, keyed_now, lease_file, old_seen_key, reviews, save_cursor, seen_key,
++    starting_point, with_parents, work_of,
+ };
+ 
+ /// What a look reads, each watched for changes (ATM-727: a watch looks only when told, never on a timer; a look reads
+@@ -117,12 +118,13 @@ pub fn watch(
+     let root = project.root().map(Path::to_path_buf);
+     let store = reviews::store(project)?;
+     let file = cursor_of(project, me);
+-    let (mut seen, mut statuses) = starting_point(&*store, &file, options.since)?;
++    let clock = project.clock();
++    let (mut seen, mut statuses) = starting_point(&*store, &file, options.since, clock.now())?;
+     let mut sources = Sources::of(&*store, root.as_deref())?;
+     // Known to be running while it does (ATM-642): renewed on every wake, removed when it ends
+     let lease = Lease::take(lease_file(&file));
+     ready();
+-    let deadline = Instant::now() + timeout;
++    let mut left = timeout;
+     let started_by = parent();
+     let mut count = 0;
+     // The first look is at once: what came while no watch ran
+@@ -130,17 +132,21 @@ pub fn watch(
+     loop {
+         lease.renew();
+         if !first {
+-            let left = deadline.saturating_duration_since(Instant::now());
+             if left.is_zero() {
+                 return Ok(count);
+             }
+             // Woken by a change, or by its timer only to see whether its time is up or its shell gone
+-            let notified = sources.told.recv_timeout(left.min(RECHECK)).is_ok();
++            let at_most = left.min(RECHECK);
++            let woken = clock.wait(&sources.told, at_most);
++            left = left.saturating_sub(match woken {
++                WakeUp::Told { after } => after,
++                WakeUp::TimeUp => at_most,
++            });
+             // Its shell gone (stopped by its harness): no one reads it any more (ATM-727)
+             if parent() != started_by {
+                 return Ok(count);
+             }
+-            if !notified {
++            if woken == WakeUp::TimeUp {
+                 continue;
+             }
+         }
+@@ -162,11 +168,11 @@ pub fn watch(
+             emit(heard);
+         }
+         count += told_now;
+-        save_cursor(&file, &mut seen, &mut statuses);
++        save_cursor(&file, &mut seen, &mut statuses, clock.now());
+         if options.once && told_now > 0 {
+             // A watch with --once ends to be read: the harness tells the agent when it does (Claude Code tells of a
+             // background command only then), so what it told is read, and isn't unread in the inbox (ATM-708)
+-            save_cursor(&inbox_file(&file), &mut seen, &mut statuses);
++            save_cursor(&inbox_file(&file), &mut seen, &mut statuses, clock.now());
+             return Ok(count);
+         }
+     }
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 9b72f7df..0fc8fcf2 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -124,8 +124,8 @@ flowchart TB
+     DbFull["atm-db and atm-fs: one git runner (Git over GitCommands, SystemGit the adapter, ScriptedGit for unit tests) given to every store, the Store trait's dead defaults gone, the watcher's and the lock's rules out of their adapters (ATM-949)"]:::done
+     AppFull["the app: every command called through the IPC on the mock (one app_commands list for both runtimes), the menu's front_menus out of setting the bar, the session restored on given screens, test-only reads gone; the real app's own lines left for ATM-955 (ATM-950)"]:::done
+     CliFull["the CLI's ordinary commands: folder projects in a test folder, Claude Code's hook and a key's other users through the runtime, the labeler and color as functions of what they are given (ATM-951)"]:::done
+-    ReviewCli["the CLI's review commands on a fake repository, the reviews' working copies from the task store (ATM-952)"]:::doing
+-    Waiting["waiting on the runtime's clock: review watch, wait, the claim watcher (ATM-953)"]:::todo
++    ReviewCli["the CLI's review commands on a fake repository, the reviews' working copies from the task store (ATM-952)"]:::done
++    Waiting["waiting on the runtime's clock: Clock::wait and pause (WakeUp), FixedClock's scripted events; review watch, wait, the inbox's cursor time and the claim watcher on it (ATM-953)"]:::doing
+     Processes["Processes, a part of the runtime: atm service, claim hold (ATM-954)"]:::todo
+     Mains["a thin main over a tested run, the CLI's and the app's (ATM-955)"]:::todo
+     Close["the adapters on the allowlist, every floor at 100%, the review (ATM-956)"]:::todo
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index fda607c8..9713ba24 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+ | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
+-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948, ATM-949, ATM-950 and ATM-951 done; ATM-952 in review (their sections below); the rest to do |
++| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 to ATM-952 done; ATM-953 in review (their sections below); the rest to do |
+ 
+ ## What exists now (atm-common)
+ 
+@@ -1438,6 +1438,37 @@ This reverses ATM-927's decision for these commands: the CLI suite keeps its tes
+ Left: `review/listen.rs` for ATM-953; a live review's or a range's create refused by the review store, which no
+ memory store refuses.
+ 
++## ATM-953: waiting on the runtime's clock
++
++atm-cli from 87.41% to 88.80% unit line coverage (746 lines missed of 6662; floor raised to it), atm-lib's to 99.00%.
++No unit test waits in real time any more: the review listener's took 50 ms sleeps and a writer thread. What was done:
++
++- **The clock waits.** `Clock` (atm-common) has `wait(told, at_most)`, until a change is told on a channel or the
++  time passes, and says how it ended (`WakeUp::Told { after }` or `WakeUp::TimeUp`), and `pause(span)`. The system's
++  clock waits on the channel and sleeps. A `FixedClock` waits for no time: each wait or pause first runs the next
++  event the test scripted (`FixedClock::meanwhile`, a person commenting say), then ends told if a change was told,
++  else with its whole time passed and the clock moved on by it.
++- **What waits, on it.** `review_listen::wait` and `watch` count the time they have left by what each wait took
++  (the time a told wait took is the system's own, to the sub-second, so a 1 s timeout keeps its meaning); the claim
++  watcher (`claim::watch`) takes the command's `WorkingFolder` and pauses on the runtime's clock. Its deadline
++  stays the wall clock's, as `claim hold` sets it (the CLI suite pins the runtime's time with `ATM_NOW`): the time
++  left is read from it once, then counted down by each pause.
++- **The inbox's time on the clock too.** A watch's and the inbox's cursor record when they were written
++  (`Cursor::written`, the runtime's time, which stamps the reviews too); the inbox reads the reviews changed since
++  then. Before, it compared the cursor file's time (the system's) with the reviews' (the runtime's), so a project on
++  a fixed clock could never have anything unread. A cursor an older atm wrote, without the time, still uses its
++  file's.
++- **Tested:** the clocks' waits (the system's without waiting: a change told before, no time); a wait ended at once
++  on a decided review, told of a comment while it waits, woken by a change that isn't what it waits for and waiting
++  on; a watch told of a comment while it waits (the agent's own passed over), one whose time runs out over its
++  rechecks, one with a live review open on a project with no working copy to follow; the CLI's `review wait`,
++  `watch` and `inbox`, as text and as JSON, with their exit codes; the claim watcher ending when its time is up, on a
++  task ID that can't be one, and after its first pause when its shell is gone.
++
++Left: the claim watcher's renewals while its shell lives and a watch ending when its shell goes, which ask the
++system about processes (ATM-954); the task file's and the working copy's watchers of a project in a folder
++(integration tests); the hook's stdin (ATM-955).
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+index a217dbcc..b80d4600 100644
+--- a/tests/coverage/floors.json
++++ b/tests/coverage/floors.json
+@@ -3,12 +3,12 @@
+   "floors": {
+     "app/src-tauri": 91.54,
+     "crates/atm-api": 95.83,
+-    "crates/atm-cli": 87.41,
++    "crates/atm-cli": 88.8,
+     "crates/atm-common": 99.68,
+     "crates/atm-db": 97.65,
+     "crates/atm-docs": 100,
+     "crates/atm-fs": 96.24,
+-    "crates/atm-lib": 98.96,
++    "crates/atm-lib": 99,
+     "crates/atm-review": 100,
+     "crates/atm-vcs": 100
+   },

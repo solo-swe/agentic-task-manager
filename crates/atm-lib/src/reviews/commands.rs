@@ -1,11 +1,13 @@
 //! The review commands: open, round, summary, submit, close, the tasks named.
 
+use atm_common::{TaskHandle, TaskId};
+
 use crate::lifecycle::Event;
 
 use super::{
-    Command, Error, Kind, NewReview, NewRound, Options, Project, Result, ReviewHeader, ReviewRef,
-    ReviewStore, Reviews, Status, Verdict, Vocabulary, agent_at_work, agent_of_tasks, ask_review,
-    change_task_status, checkpoint_now, is_agent, key_of_id, link, resolve, review_keys, store,
+    Error, Kind, NewReview, NewRound, Project, Result, ReviewHeader, ReviewRef, ReviewStore,
+    Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work, agent_of_tasks, ask_review,
+    change_task_status, checkpoint_now, key_of_id, link, resolve, review_keys, store,
 };
 
 /// Open a review, link its tasks, and put them in review (one waiting on its reviewers; a draft or a live one leaves
@@ -25,13 +27,13 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
     // sandbox's red-team review): it is linked, as it is
     let taken_back = crate::lifecycle::check_open(project, new.status, &ids)?;
     for id in &taken_back {
-        change_task_status(project, Command::Start, id, &Options::default())?;
+        change_task_status(project, &StatusCommand::Start, id, None)?;
     }
     // A live review a person opens is of an agent's work (§3.5): the person reviews it; the change is the agent's at
     // work in this copy, else its tasks', else nobody's yet (an agent's first round, or a task linked later, names it)
     if new.status == Status::Live
         && let Some(opener) = new.author.clone()
-        && !is_agent(Some(&opener.0))
+        && !opener.is_agent()
     {
         if !new.reviewers.contains(&opener) {
             new.reviewers.push(opener);
@@ -44,13 +46,13 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
     let header = Reviews::new(&mut reviews).create(new)?;
     // The first review: its files merge by atm on branches too (staged with the review's folder, by whoever commits)
     if let Some(root) = project.root()
-        && let Ok(paths) = atm_db::jsongit::paths::find_paths(root)
+        && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, project.runtime().git())
     {
         let _ = atm_db::jsongit::setup::ensure_review_merge(&paths);
     }
     link(project, &header, &ids, true)?;
     if header.status == Status::Waiting {
-        let (back, rest): (Vec<String>, Vec<String>) =
+        let (back, rest): (Vec<TaskId>, Vec<TaskId>) =
             ids.into_iter().partition(|id| taken_back.contains(id));
         ask_review(project, &rest, &header, &header.title)?;
         let lapsed = format!(
@@ -100,9 +102,9 @@ pub fn add_round(
     // The author's own task its lapse sent back to to do, started again first (the design's hole 1); its review note
     // says so, as opening a review does
     for id in &outcome.take_back {
-        change_task_status(project, Command::Start, id, &Options::default())?;
+        change_task_status(project, &StatusCommand::Start, id, None)?;
     }
-    let (back, rest): (Vec<String>, Vec<String>) = outcome
+    let (back, rest): (Vec<TaskId>, Vec<TaskId>) = outcome
         .named
         .into_iter()
         .partition(|id| outcome.take_back.contains(id));
@@ -117,28 +119,32 @@ pub fn add_round(
 ///
 /// # Errors
 /// Task data that can't be read.
-fn task_names(project: &Project, tasks: &[String]) -> Result<atm_review::rounds::TaskNames> {
+fn task_names(project: &Project, tasks: &[TaskHandle]) -> Result<atm_review::rounds::TaskNames> {
     let mut own = tasks.to_vec();
-    own.extend(tasks.iter().filter_map(|t| project.resolve_task(t).ok()));
-    own.sort();
+    own.extend(
+        tasks
+            .iter()
+            .filter_map(|t| project.resolve_task(&t.to_string()).ok())
+            .map(TaskHandle::Id),
+    );
+    let by_text = |a: &TaskHandle, b: &TaskHandle| a.to_string().cmp(&b.to_string());
+    own.sort_by(by_text);
     own.dedup();
     let store = project.store();
-    let document = store.document()?;
-    let mut others: Vec<String> = store
+    let record = store.record()?;
+    let mut others: Vec<TaskHandle> = store
         .list_tasks()?
         .into_iter()
         .chain(store.list_archived()?)
         .flat_map(|task| {
-            let id = task
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .map(String::from);
-            [atm_common::keys::key_of(document, task), id]
+            let id = task.id().cloned().map(TaskHandle::Id);
+            let key = atm_common::keys::key_of(record, task).map(TaskHandle::Key);
+            [key, id]
         })
         .flatten()
         .filter(|name| !own.contains(name))
         .collect();
-    others.sort();
+    others.sort_by(by_text);
     others.dedup();
     Ok(atm_review::rounds::TaskNames { own, others })
 }
@@ -184,14 +190,15 @@ pub fn submit(
         checkpoint_now(project, reference)?;
     }
     Reviews::new(&mut reviews).submit(reference, verdict, body, overriding, &by)?;
-    let options = crate::lifecycle::decision_options(&reviews.get_review(reference)?);
+    let after = reviews.get_review(reference)?;
     for (id, command) in outcome.tasks {
-        change_task_status(project, command, &id, &options)?;
+        let change = crate::lifecycle::review_decision(&after, command)?;
+        change_task_status(project, &change, &id, None)?;
     }
     Ok(())
 }
 
-/// Whether `command` may change each of `ids` in review, checked through the state machine on a copy before anything
+/// Whether `change` may change each of `ids` in review, checked through the state machine on a copy before anything
 /// is written (ATM-670, audit R7): a decision was recorded on the review, then the second task's change failed, and
 /// the two were left split. A task not in review is left as it is, as [`submit`] does.
 ///
@@ -199,30 +206,31 @@ pub fn submit(
 /// The first task the state machine refuses, naming it.
 pub(crate) fn check_decision(
     project: &Project,
-    ids: &[String],
-    command: Command,
-    options: &Options,
+    ids: &[TaskId],
+    change: &StatusCommand,
 ) -> Result<()> {
     let vocab: &Vocabulary = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
-    let stamp = atm_common::time::now_iso();
+    let stamp = project.now();
+    let runtime = project.runtime();
     for id in ids {
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
         };
-        if vocab.kind_of(task.get("status")) != Some(Kind::Review) {
+        if task.kind(vocab) != Some(Kind::Review) {
             continue;
         }
         let mut copy = task.clone();
         crate::state::change_status(
             &mut copy,
-            command,
-            options,
+            change,
+            None,
             vocab,
             &tasks,
             project.actor(),
-            &stamp,
+            stamp,
             &|id| crate::query::archived_task(project.store(), id),
+            &|other| crate::foreign::status(runtime, other),
         )
         .map_err(|e| {
             Error::failed(format!(
@@ -250,13 +258,17 @@ pub fn close(
     // Checked whole first (ATM-633): with `reject`, every task it rejects found and able to move, before it closes
     let before = reviews.get_review(reference)?;
     let outcome = crate::lifecycle::check(project, &before, &Event::Close { reject }, &by)?;
-    Reviews::new(&mut reviews).close(reference, reason, &by)?;
-    let options = Options {
-        reason: Some(format!("{} closed: {reason}", before.header.reference)),
-        ..Options::default()
+    // The rejection its tasks get, worded before the review closes: a reason too long for their note refuses it
+    let rejection = if outcome.tasks.is_empty() {
+        None
+    } else {
+        Some(crate::lifecycle::closing_rejection(&before, Some(reason))?)
     };
-    for (id, command) in outcome.tasks {
-        change_task_status(project, command, &id, &options)?;
+    Reviews::new(&mut reviews).close(reference, reason, &by)?;
+    if let Some(rejection) = rejection {
+        for (id, _) in outcome.tasks {
+            change_task_status(project, &rejection, &id, None)?;
+        }
     }
     Ok(())
 }
@@ -269,8 +281,8 @@ pub fn close(
 pub fn set_tasks(
     project: &mut Project,
     reference: &ReviewRef,
-    add: &[String],
-    remove: &[String],
+    add: &[TaskHandle],
+    remove: &[TaskHandle],
 ) -> Result<ReviewHeader> {
     let by = project.review_actor();
     let mut reviews = store(project)?;
@@ -281,12 +293,12 @@ pub fn set_tasks(
     // (ATM-631), so it is never named beside a task that can't follow it
     let taken_back = crate::lifecycle::check_set_tasks(project, &before, &added, &by)?;
     // A key stays unless the task the review meant by it is removed (ATM-630: an old key may mean the task that moved)
-    let mut tasks: Vec<String> = header
+    let mut tasks: Vec<TaskHandle> = header
         .tasks
         .iter()
         .filter(|t| {
             !remove.contains(t)
-                && review_keys::task_of(project, Some(&reviews), &header, t)
+                && review_keys::task_of(project, Some(&*reviews), &header, t)
                     .ok()
                     .is_none_or(|id| !removed.contains(&id))
         })
@@ -308,19 +320,19 @@ pub fn set_tasks(
     }
     let header = reviews.get_review(reference)?.header;
     for id in &taken_back {
-        change_task_status(project, Command::Start, id, &Options::default())?;
+        change_task_status(project, &StatusCommand::Start, id, None)?;
     }
     link(project, &header, &added, true)?;
     link(project, &header, &removed, false)?;
+    let unlinked = format!("No longer reviewed in {}", header.reference);
     for id in &removed {
-        crate::changes::add_task_note(
-            project,
-            id,
-            &format!("No longer reviewed in {}", header.reference),
-        )?;
+        crate::changes::add_task_note(project, id, &unlinked)?;
     }
     if header.status == Status::Waiting {
         ask_review(project, &added, &header, &header.title)?;
     }
     Ok(header)
 }
+
+#[cfg(test)]
+mod tests;

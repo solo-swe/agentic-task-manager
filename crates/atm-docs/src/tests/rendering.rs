@@ -2,6 +2,7 @@
 //! as binary.
 
 use crate::*;
+use atm_common::document::DocumentKind::{Binary, Code, Image, Markdown, Text};
 
 #[test]
 fn a_fence_holds_any_text_with_its_own_last_line_end() {
@@ -71,7 +72,7 @@ fn a_link_target_is_bracketed_only_when_markdown_would_misread_it() {
 
 #[test]
 fn markdown_is_rendered_as_it_is_and_code_and_text_in_a_fence() {
-    let markdown = render("docs/a.md", "markdown", None, b"# A\n\nText.\n");
+    let markdown = render("docs/a.md", Markdown, None, b"# A\n\nText.\n");
     assert_eq!(
         (
             markdown.kind,
@@ -80,10 +81,10 @@ fn markdown_is_rendered_as_it_is_and_code_and_text_in_a_fence() {
             markdown.line_offset,
             markdown.lines
         ),
-        ("markdown", None, "# A\n\nText.\n", 0, 3)
+        (Markdown, None, "# A\n\nText.\n", 0, 3)
     );
     assert_eq!(markdown.text.as_deref(), Some("# A\n\nText.\n"));
-    let code = render("a.rs", "code", Some("rust"), b"fn a() {}\nfn b() {}");
+    let code = render("a.rs", Code, Some("rust"), b"fn a() {}\nfn b() {}");
     assert_eq!(
         (
             code.kind,
@@ -93,7 +94,7 @@ fn markdown_is_rendered_as_it_is_and_code_and_text_in_a_fence() {
             code.lines
         ),
         (
-            "code",
+            Code,
             Some("rust"),
             "```rust\nfn a() {}\nfn b() {}\n```\n",
             1,
@@ -101,36 +102,36 @@ fn markdown_is_rendered_as_it_is_and_code_and_text_in_a_fence() {
         )
     );
     // Text has no language; an empty file no lines
-    let text = render("notes.txt", "text", None, b"");
+    let text = render("notes.txt", Text, None, b"");
     assert_eq!(
         (text.kind, text.language, text.document.as_str(), text.lines),
-        ("text", None, "```\n```\n", 0)
+        (Text, None, "```\n```\n", 0)
     );
 }
 
 #[test]
 fn a_file_that_isnt_utf8_text_is_rendered_as_a_line_saying_its_binary() {
-    let nul = render("a.rs", "code", Some("rust"), b"fn\0");
+    let nul = render("a.rs", Code, Some("rust"), b"fn\0");
     assert_eq!(
         (nul.kind, nul.language, nul.text, nul.document.as_str()),
-        ("binary", None, None, "*a.rs is a binary file: 3 bytes.*\n")
+        (Binary, None, None, "*a.rs is a binary file: 3 bytes.*\n")
     );
     assert_eq!((nul.lines, nul.line_offset), (0, 0));
-    let latin1 = render("dir/b.md", "markdown", None, b"caf\xe9");
+    let latin1 = render("dir/b.md", Markdown, None, b"caf\xe9");
     assert_eq!(
         (latin1.kind, latin1.document.as_str()),
-        ("binary", "*b.md is a binary file: 4 bytes.*\n")
+        (Binary, "*b.md is a binary file: 4 bytes.*\n")
     );
     // A NUL past what is sniffed doesn't make a file binary
     let mut late = vec![b'a'; DOC_SNIFF_BYTES];
     late.push(0);
-    assert_eq!(render("a.txt", "text", None, &late).kind, "text");
+    assert_eq!(render("a.txt", Text, None, &late).kind, Text);
 }
 
 #[test]
 fn an_image_is_rendered_as_a_markdown_image_of_itself_or_binary_when_it_isnt_one() {
     let png = b"\x89PNG\r\n\x1a\n";
-    let image = render("img/a b.png", "image", Some("image/png"), png);
+    let image = render("img/a b.png", Image, Some("image/png"), png);
     assert_eq!(
         (
             image.kind,
@@ -138,25 +139,34 @@ fn an_image_is_rendered_as_a_markdown_image_of_itself_or_binary_when_it_isnt_one
             image.text,
             image.document.as_str()
         ),
-        ("image", None, None, "![a b.png](<a b.png>)\n")
+        (Image, None, None, "![a b.png](<a b.png>)\n")
     );
-    let fake = render("a.png", "image", Some("image/png"), b"<html>");
+    let fake = render("a.png", Image, Some("image/png"), b"<html>");
     assert_eq!(
         (fake.kind, fake.document.as_str()),
-        (
-            "binary",
-            "*a.png isn't the image its name says: 6 bytes.*\n"
-        )
+        (Binary, "*a.png isn't the image its name says: 6 bytes.*\n")
     );
 }
 
 #[test]
 fn a_file_is_known_by_its_name() {
-    assert_eq!(document_kind("docs/a.comp.md"), ("markdown", None));
-    assert_eq!(document_kind("x.SVG"), ("image", Some("image/svg+xml")));
-    assert_eq!(document_kind("src/main.rs"), ("code", Some("rust")));
-    assert_eq!(document_kind("Dockerfile"), ("code", Some("dockerfile")));
-    assert_eq!(document_kind("notes.txt"), ("text", None));
+    assert_eq!(
+        document_kind("docs/a.comp.md"),
+        (DocumentKind::Markdown, None)
+    );
+    assert_eq!(
+        document_kind("x.SVG"),
+        (DocumentKind::Image, Some("image/svg+xml"))
+    );
+    assert_eq!(
+        document_kind("src/main.rs"),
+        (DocumentKind::Code, Some("rust"))
+    );
+    assert_eq!(
+        document_kind("Dockerfile"),
+        (DocumentKind::Code, Some("dockerfile"))
+    );
+    assert_eq!(document_kind("notes.txt"), (DocumentKind::Text, None));
 }
 
 #[test]

@@ -41,7 +41,7 @@ fn new_review(status: Status) -> NewReview {
     NewReview {
         title: "Claim hold on Windows".into(),
         summary: "The watcher found its shell as pid 0.".into(),
-        tasks: vec!["ATM-482".into()],
+        tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(agent()),
         reviewers: vec![hakan()],
         status,

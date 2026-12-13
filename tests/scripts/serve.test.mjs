@@ -1190,7 +1190,7 @@ describe('serve', () => {
     for (const method of ['POST', 'PUT', 'DELETE'])
       assert.deepEqual(await get('/api/projects', { method }), [
         405,
-        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox and the workspaces',
+        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, the workspaces and the customization',
       ]);
     atm(['service', 'stop'], root);
   });
@@ -1425,7 +1425,10 @@ describe('serve', () => {
   test('inbox (ATM-761): read with an ETag; changed only from atm’s own page with its session token, as JSON; as the user; replies (ATM-811)', async () => {
     const atmHome = home();
     const atm = atmIn(atmHome);
-    const root = project({ meta: { id: 'abcd1234', project: 'Serve' }, tasks: [] });
+    const root = project({
+      meta: { id: 'abcd1234', project: 'Serve' },
+      tasks: [],
+    });
     const port = ports();
     assert.equal(atm(['service', '--port', String(port)], root).code, 0);
     const origin = `http://localhost:${port}`;
@@ -1436,7 +1439,12 @@ describe('serve', () => {
     const send = (method, url, body, headers = {}) =>
       fetch(url, {
         method,
-        headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Atm-Session': token, ...headers },
+        headers: {
+          Origin: origin,
+          'Content-Type': 'application/json',
+          'X-Atm-Session': token,
+          ...headers,
+        },
         body: typeof body === 'string' ? body : JSON.stringify(body),
       });
     const refused = async (r) => [r.status, (await r.json()).error];
@@ -1460,7 +1468,10 @@ describe('serve', () => {
     assert.equal((await fetch(inbox, { headers: { 'If-None-Match': empty } })).status, 200);
     r = await send('PATCH', `${inbox}/IN-1`, { text: 'Remember the sidebar' });
     assert.equal(r.status, 200, await r.clone().text());
-    r = await send('POST', `${inbox}/IN-1/decisions`, { decision: 'discarded', reason: 'Done already' });
+    r = await send('POST', `${inbox}/IN-1/decisions`, {
+      decision: 'discarded',
+      reason: 'Done already',
+    });
     assert.equal(r.status, 201, await r.clone().text());
     r = await send('POST', `${inbox}/IN-1/decisions`, { decision: 'restored' });
     assert.equal(r.status, 201, await r.clone().text());
@@ -1470,11 +1481,18 @@ describe('serve', () => {
     );
     // A question and its answer (ATM-811), as the user; the listing's ETag moves with a reply
     const before = (await fetch(inbox)).headers.get('etag');
-    r = await send('POST', `${inbox}/IN-1/replies`, { kind: 'question', body: 'Which sidebar?' });
+    r = await send('POST', `${inbox}/IN-1/replies`, {
+      kind: 'question',
+      body: 'Which sidebar?',
+    });
     assert.equal(r.status, 201, await r.clone().text());
     assert.equal((await r.json()).reply.id, 'r1');
     assert.equal((await fetch(inbox, { headers: { 'If-None-Match': before } })).status, 200);
-    r = await send('POST', `${inbox}/IN-1/replies`, { kind: 'answer', body: 'The left one.', answers: 'r1' });
+    r = await send('POST', `${inbox}/IN-1/replies`, {
+      kind: 'answer',
+      body: 'The left one.',
+      answers: 'r1',
+    });
     assert.equal(r.status, 201, await r.clone().text());
     const thread = items()[0].replies;
     assert.deepEqual(
@@ -1487,12 +1505,24 @@ describe('serve', () => {
     assert.equal(thread[0].open, false);
     // An answer to no such question, a reply as another project, without the token: refused
     assert.equal(
-      (await send('POST', `${inbox}/IN-1/replies`, { kind: 'answer', body: 'x', answers: 'r9' })).status,
+      (
+        await send('POST', `${inbox}/IN-1/replies`, {
+          kind: 'answer',
+          body: 'x',
+          answers: 'r9',
+        })
+      ).status,
       404,
     );
     assert.equal(
-      (await send('POST', `${inbox}/IN-1/replies`, { kind: 'answer', body: 'x', answers: 'r1', from_project: 'LFB' }))
-        .status,
+      (
+        await send('POST', `${inbox}/IN-1/replies`, {
+          kind: 'answer',
+          body: 'x',
+          answers: 'r1',
+          from_project: 'LFB',
+        })
+      ).status,
       400,
     );
     assert.equal(
@@ -1519,7 +1549,11 @@ describe('serve', () => {
       await refused(
         await fetch(inbox, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: origin, 'X-Atm-Session': token },
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Origin: origin,
+            'X-Atm-Session': token,
+          },
           body: 'text=Not+this+one',
         }),
       ),
@@ -1529,7 +1563,15 @@ describe('serve', () => {
     // there isn't, a method a resource doesn't take, and v1's path, which takes no change
     assert.equal((await send('POST', inbox, { text: 'x', created_by: 'claude:x' })).status, 400);
     assert.equal((await send('POST', inbox, ['x'])).status, 400);
-    assert.equal((await send('POST', `${inbox}/IN-1/decisions`, { decision: 'injected', tasks: ['T-1'] })).status, 400);
+    assert.equal(
+      (
+        await send('POST', `${inbox}/IN-1/decisions`, {
+          decision: 'injected',
+          tasks: ['T-1'],
+        })
+      ).status,
+      400,
+    );
     assert.equal((await send('POST', `${inbox}/IN-1/injections`, {})).status, 404);
     assert.equal((await send('DELETE', `${inbox}/IN-1`, {})).status, 405);
     assert.equal((await send('POST', `${origin}/api/v1/projects/abcd1234/inbox`, note)).status, 405);
@@ -1542,7 +1584,10 @@ describe('serve', () => {
   test('workspaces (ATM-841): made, changed, a known project added and removed, deleted; only from atm’s own page with its token, as JSON', async () => {
     const atmHome = home();
     const atm = atmIn(atmHome);
-    const root = project({ meta: { id: 'abcd1234', project: 'Serve' }, tasks: [] });
+    const root = project({
+      meta: { id: 'abcd1234', project: 'Serve' },
+      tasks: [],
+    });
     const port = ports();
     assert.equal(atm(['service', '--port', String(port)], root).code, 0);
     const origin = `http://localhost:${port}`;
@@ -1553,7 +1598,12 @@ describe('serve', () => {
     const send = (method, url, body, headers = {}) =>
       fetch(url, {
         method,
-        headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Atm-Session': token, ...headers },
+        headers: {
+          Origin: origin,
+          'Content-Type': 'application/json',
+          'X-Atm-Session': token,
+          ...headers,
+        },
         body: JSON.stringify(body),
       });
     const listed = () => JSON.parse(atm(['workspace', 'list', '--json'], root).stdout).workspaces;
@@ -1562,7 +1612,12 @@ describe('serve', () => {
 
     // Made with its look, as `atm workspace create` and `edit` would
     // (the icon one of the Lucide names atm lists, ATM-885)
-    let r = await send('POST', workspaces, { id: 'home', name: 'Home', icon: 'house', color: 'green' });
+    let r = await send('POST', workspaces, {
+      id: 'home',
+      name: 'Home',
+      icon: 'house',
+      color: 'green',
+    });
     assert.equal(r.status, 201, await r.clone().text());
     assert.deepEqual(
       listed().find((w) => w.id === 'home'),
@@ -1577,22 +1632,65 @@ describe('serve', () => {
       false,
     );
     // Its look and place
-    r = await send('PATCH', `${workspaces}/home`, { color: '', order: { before: 'default' } });
+    r = await send('PATCH', `${workspaces}/home`, {
+      color: '',
+      order: { before: 'default' },
+    });
     assert.equal(r.status, 200, await r.clone().text());
     assert.deepEqual((await r.json()).order, ['home', 'default']);
     assert.equal(listed()[0].color, undefined);
     // A project atm knows, by its ID in default; again, as it was; a path is never taken
-    r = await send('POST', `${workspaces}/home/projects`, { workspace: 'default', project: 'abcd1234' });
+    r = await send('POST', `${workspaces}/home/projects`, {
+      workspace: 'default',
+      project: 'abcd1234',
+    });
     assert.equal(r.status, 201, await r.clone().text());
     assert.deepEqual(projectsOf('home'), ['abcd1234']);
     assert.equal(
-      (await send('POST', `${workspaces}/home/projects`, { workspace: 'default', project: 'abcd1234' })).status,
+      (
+        await send('POST', `${workspaces}/home/projects`, {
+          workspace: 'default',
+          project: 'abcd1234',
+        })
+      ).status,
       200,
     );
     assert.equal((await send('POST', `${workspaces}/home/projects`, { path: root })).status, 400);
     assert.equal(
-      (await send('POST', `${workspaces}/home/projects`, { workspace: 'default', project: root })).status,
+      (
+        await send('POST', `${workspaces}/home/projects`, {
+          workspace: 'default',
+          project: root,
+        })
+      ).status,
       400,
+    );
+    // Its place in home's order (ATM-904): last, the order after answered; before itself or an unknown project, or
+    // without the token, refused
+    r = await send('PATCH', `${workspaces}/home/projects/abcd1234`, {
+      before: null,
+    });
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.deepEqual((await r.json()).projects, ['abcd1234']);
+    assert.equal(
+      (
+        await send('PATCH', `${workspaces}/home/projects/abcd1234`, {
+          before: 'abcd1234',
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await send('PATCH', `${workspaces}/home/projects/abcd1234`, {
+          before: 'ffff0000',
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (await send('PATCH', `${workspaces}/home/projects/abcd1234`, { before: null }, { 'X-Atm-Session': '' })).status,
+      403,
     );
     // Removed from home only
     r = await send('DELETE', `${workspaces}/home/projects/abcd1234`, {});
@@ -1610,7 +1708,14 @@ describe('serve', () => {
       [{ 'Content-Type': 'application/x-www-form-urlencoded' }, 415],
     ])
       assert.equal((await send('PATCH', `${workspaces}/home`, look, headers)).status, status, JSON.stringify(headers));
-    assert.equal((await send('PATCH', `${workspaces}/home`, { name: 'x'.repeat(1_100_000) })).status, 413);
+    assert.equal(
+      (
+        await send('PATCH', `${workspaces}/home`, {
+          name: 'x'.repeat(1_100_000),
+        })
+      ).status,
+      413,
+    );
     assert.equal(listed()[0].name, 'Home', 'nothing refused was written');
     // No preflight; a method a resource doesn't take; an unknown workspace
     assert.equal((await fetch(workspaces, { method: 'OPTIONS' })).status, 405);
@@ -1631,9 +1736,21 @@ describe('serve', () => {
   test('asked of you (ATM-814): another registered project’s question on what this one left there; read only, with an ETag', async () => {
     const atmHome = home();
     const atm = atmIn(atmHome);
-    const root = project({ meta: { id: 'lfb00001', key: 'LFB', project: 'Requester' }, tasks: [] });
-    const other = project({ meta: { id: 'atm00001', key: 'ATM', project: 'Other' }, tasks: [] });
-    const question = { id: 'r1', kind: 'question', by: 'Hakan', at: '2026-11-24T10:00:00Z', body: 'Which route?' };
+    const root = project({
+      meta: { id: 'lfb00001', key: 'LFB', project: 'Requester' },
+      tasks: [],
+    });
+    const other = project({
+      meta: { id: 'atm00001', key: 'ATM', project: 'Other' },
+      tasks: [],
+    });
+    const question = {
+      id: 'r1',
+      kind: 'question',
+      by: 'Hakan',
+      at: '2026-11-24T10:00:00Z',
+      body: 'Which route?',
+    };
     const item = (id, from, replies) => ({
       id,
       text: `${id} text`,
@@ -1650,7 +1767,16 @@ describe('serve', () => {
         next: 4,
         items: [
           item('IN-1', 'LFB', [question]),
-          item('IN-2', 'LFB', [question, { ...question, id: 'r2', kind: 'answer', answers: 'r1', body: 'This one' }]),
+          item('IN-2', 'LFB', [
+            question,
+            {
+              ...question,
+              id: 'r2',
+              kind: 'answer',
+              answers: 'r1',
+              body: 'This one',
+            },
+          ]),
           item('IN-3', null, [question]),
         ],
       }),
@@ -1992,9 +2118,10 @@ describe('serve', () => {
       const table = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/scripts/compmd-host-headers.json'), 'utf8'));
       const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'compmd/manifest.json'), 'utf8'));
       const hash = manifest.frames.hash;
+      const mermaid = manifest.packs.find((p) => p.pack === '@comp-markdown/mermaid').version;
       const rows = { ...table.files, ...table.bundle };
       for (const [file, headers] of Object.entries(rows)) {
-        const r = await fetch(base + file.replace('{hash}', hash));
+        const r = await fetch(base + file.replace('{hash}', hash).replace('{mermaid}', mermaid));
         assert.equal(r.status, 200, file);
         for (const [name, value] of Object.entries(headers))
           assert.equal(r.headers.get(name), value, `${file}: ${name}`);

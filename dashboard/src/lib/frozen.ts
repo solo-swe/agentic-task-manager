@@ -9,7 +9,8 @@
 // comes from (the Progress popup's Blocked on the board too).
 import { addressParams, itemOf as sidebarItemOf } from './address';
 
-/** Where an address is: its workspace and its scope (a project, All projects, New Tab, the Workspaces screen) */
+/** Where an address is: its workspace and its scope (a project, All projects, New Tab, the Workspaces screen, Settings,
+ * Help) */
 function scopeOf(params: URLSearchParams): string {
   const workspace = params.get('workspace') ?? '';
   const project = params.get('project');
@@ -21,7 +22,11 @@ function scopeOf(params: URLSearchParams): string {
         ? 'new'
         : params.has('workspaces')
           ? 'workspaces'
-          : 'other';
+          : params.has('settings')
+            ? 'settings'
+            : params.has('help')
+              ? 'help'
+              : 'other';
   return `${workspace}|${scope}`;
 }
 
@@ -38,4 +43,14 @@ function itemPageOf(params: URLSearchParams): string | null {
 export function leavesFrozen(from: string, to: string): boolean {
   const [a, b] = [addressParams(from), addressParams(to)];
   return scopeOf(a) !== scopeOf(b) || sidebarItemOf(from) !== sidebarItemOf(to) || itemPageOf(a) !== itemPageOf(b);
+}
+
+/** Whether going from `from` to `to` leaves a Projects row (ATM-904, docs/ui-simplification-design.md §3.2), and so
+ * opens in a new tab: another scope, or an item's own page (a review, a document, a task's page). Unlike a frozen tab,
+ * a step between the row's own tabs (its Kanban to its Code Reviews) stays in it, and so does Back from a page it
+ * opened before it was a row */
+export function leavesRow(from: string, to: string): boolean {
+  const [a, b] = [addressParams(from), addressParams(to)];
+  const page = itemPageOf(b);
+  return scopeOf(a) !== scopeOf(b) || (page !== null && page !== itemPageOf(a));
 }

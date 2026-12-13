@@ -28,6 +28,7 @@
         "updated_by": "alice",
         "started_at": "2026-05-01T10:00:00Z",
         "started_by": "alice",
+        "started_by_person": { "name": "atm test", "email": "test@example.com" },
         "waiting_on": "user",
         "questions": ["Which API?", "Keep v1?"],
         "blocked_at": "2026-05-01T10:10:00Z",

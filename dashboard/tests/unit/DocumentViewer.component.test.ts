@@ -9,6 +9,15 @@ import type { DocumentSource } from '../../src/lib/documents/source';
 // document link do through its handlers
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
+// Printing is its own module's (documents/print.ts): recorded, with whether the page is the app's
+const printing = vi.hoisted(() => ({ inApp: false, printDocument: vi.fn(async () => {}) }));
+vi.mock('../../src/lib/documents/print', () => ({ printDocument: printing.printDocument }));
+vi.mock('../../src/lib/api/http', async (actual) => ({
+  ...(await actual()),
+  get inApp() {
+    return printing.inApp;
+  },
+}));
 
 const file = (path: string, text: string): ProjectDocument => ({
   path,
@@ -73,6 +82,43 @@ describe('DocumentViewer, with a source of its own', () => {
     await fireEvent.click(document.querySelector('#doc-close')!);
     expect(on.onback).toHaveBeenCalledOnce();
     expect(on.onclose).toHaveBeenCalledOnce();
+  });
+
+  // ATM-909: Print / Save as PDF prints this viewer, through the browser's dialog or, in the app, its own command
+  it('Print / Save as PDF prints this viewer: the browser’s dialog, or the app’s print command', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
+    for (const app of [false, true]) {
+      printing.inApp = app;
+      printing.printDocument.mockClear();
+      const { unmount } = render(DocumentViewer, {
+        source: roundSource({ 'docs/plan.md': '# The plan\n\nShip it.' }),
+        ref: { path: 'docs/plan.md' },
+        refresh: { every: null, reloadedAt: 0 },
+        ...handlers(),
+      });
+      await screen.findByText(/Ship it\./);
+      const button = screen.getByRole('button', { name: 'Print / Save as PDF' });
+      await fireEvent.click(button);
+      expect(printing.printDocument).toHaveBeenCalledOnce();
+      const [viewer, page] = printing.printDocument.mock.calls[0] as unknown as [HTMLElement, Record<string, unknown>];
+      expect(viewer).toBe(document.querySelector('#doc-viewer'));
+      expect(page.root).toBe(document.documentElement);
+      expect(page.view).toBe(window);
+      expect(typeof page.printWindow, `in the app: ${app}`).toBe(app ? 'function' : 'undefined');
+      unmount();
+    }
+    printing.inApp = false;
+  });
+
+  it('nothing to print before the document is there', () => {
+    render(DocumentViewer, {
+      source: { ...roundSource({}), load: () => new Promise<DocumentResult>(() => {}) },
+      ref: { path: 'docs/plan.md' },
+      refresh: { every: null, reloadedAt: 0 },
+      ...handlers(),
+    });
+    expect(document.querySelector('#doc-print')).toBeNull();
   });
 
   // Hakan, CR-228: in the app every reload answers the document whole (the viewer keeps the one shown when it is the

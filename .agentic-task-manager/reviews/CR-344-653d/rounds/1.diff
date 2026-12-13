@@ -1,0 +1,58 @@
+diff --git a/crates/atm-db/src/jsongit/paths/tests.rs b/crates/atm-db/src/jsongit/paths/tests.rs
+index b9746b97..de75e284 100644
+--- a/crates/atm-db/src/jsongit/paths/tests.rs
++++ b/crates/atm-db/src/jsongit/paths/tests.rs
+@@ -87,16 +87,16 @@ fn a_submodule_without_tasks_uses_the_nearest_superproject_with_them() {
+ /// and a common folder not named `.git` (a bare clone's) leaves the root as it is
+ #[test]
+ fn the_main_worktree_is_the_folder_of_the_clones_git_folder() {
+-    let root = std::path::Path::new("/work/linked");
++    // Absolute on every platform (`/work` has no drive on Windows, where atm would give it the current one: ATM-988)
++    let work = std::env::temp_dir().join("work");
++    let root = work.join("linked");
+     let git = git_answering(&[("--git-common-dir", "../main/.git")]);
+-    assert_eq!(
+-        main_worktree(root, &git),
+-        std::path::Path::new("/work/main")
+-    );
++    assert_eq!(main_worktree(&root, &git), work.join("main"));
+     let git = git_answering(&[("--git-common-dir", ".git")]);
+-    assert_eq!(main_worktree(root, &git), root);
+-    let git = git_answering(&[("--git-common-dir", "/srv/repo.git")]);
+-    assert_eq!(main_worktree(root, &git), root);
++    assert_eq!(main_worktree(&root, &git), root);
++    let bare = std::env::temp_dir().join("srv").join("repo.git");
++    let git = git_answering(&[("--git-common-dir", &bare.display().to_string())]);
++    assert_eq!(main_worktree(&root, &git), root);
+ }
+ 
+ #[test]
+diff --git a/crates/atm-review/src/folder/tests/places.rs b/crates/atm-review/src/folder/tests/places.rs
+index 673437d6..8dfa7b79 100644
+--- a/crates/atm-review/src/folder/tests/places.rs
++++ b/crates/atm-review/src/folder/tests/places.rs
+@@ -2,7 +2,7 @@
+ //! over the working copies given (the task store lists them), its folder, a review it can't read named by why, and its
+ //! watch. git's answers are given; asking git is atm-fs's (its integration tests).
+ 
+-use std::path::{Path, PathBuf};
++use std::path::Path;
+ 
+ use super::super::{FileStore, WorkingCopyFolder, list_everywhere};
+ use super::folders::new_review;
+@@ -22,10 +22,12 @@ fn in_git_the_counter_is_in_the_clones_common_folder_and_outside_it_in_the_revie
+         store.counter_dir_in(Some(".git")),
+         dir.path().join(".git").join("atm").join("reviews")
+     );
+-    // A linked worktree's common folder is the main checkout's, named from here
++    // A linked worktree's common folder is the main checkout's, named from here (absolute on every platform: on
++    // Windows `/work` has no drive, and the join keeps the project's, ATM-988)
++    let main = std::env::temp_dir().join("work").join("main").join(".git");
+     assert_eq!(
+-        store.counter_dir_in(Some("/work/main/.git")),
+-        PathBuf::from("/work/main/.git/atm/reviews")
++        store.counter_dir_in(Some(&main.display().to_string())),
++        main.join("atm").join("reviews")
+     );
+     assert_eq!(store.counter_dir_in(None), store.folder());
+     assert_eq!(

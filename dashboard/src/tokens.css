@@ -1,7 +1,7 @@
 /* The dashboard's design tokens (T-433, docs/guides/svelte.md "Components and styling"): every color, space, radius
    and text size in its styles comes from these. The colors are the Default theme's dark mode, the fallback before a
    theme or mode is set; the themes (src/themes/) set them again, and only them. The spacing, radii and type are the
-   same in every theme. Checked by tests/unit/no-hardcoded-colors.test.ts and tests/unit/tokens.test.ts: outside
+   same in every theme. Checked by tests/checks/no-hardcoded-colors.test.ts and tests/checks/tokens.test.ts: outside
    this file and the themes, no color literal, and no literal spacing or radius but 0 and layout sizes. */
 
 /* Colors. Tints are color-mix() of a token with transparent, so a theme only defines the base colors. */

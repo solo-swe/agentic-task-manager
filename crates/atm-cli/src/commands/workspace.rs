@@ -5,14 +5,15 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use atm_common::py::py_str;
-use atm_common::{Error, Result};
+use atm_common::workspace_ids::WorkspaceId;
+use atm_common::workspace_record::Registration;
+use atm_common::{Error, ProjectEntry, Result, WorkspaceLook};
 use atm_lib::Workspaces;
-use atm_lib::workspaces::Workspace;
+use atm_lib::workspaces::{Workspace, workspace_id};
 use clap::Subcommand;
-use serde_json::Value;
+use serde::Serialize;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 const DEFAULT: &str = "default";
 
@@ -95,23 +96,24 @@ fn dry(ctx: Context, what: &str) -> bool {
 }
 
 fn workspace(workspaces: &Workspaces, id: Option<&str>) -> Result<Arc<Workspace>> {
-    let id = id.unwrap_or(DEFAULT);
+    let id = workspace_id(id.unwrap_or(DEFAULT))?;
     workspaces
-        .get(id)
+        .get(&id)
         .ok_or_else(|| Error::NotFound(format!("no workspace {id} (see `atm workspace list`)")))
 }
 
-fn describe_entry(entry: &Value) -> String {
+/// A project's entry in a line: its ID, name and folder (`None` for one the file doesn't give).
+fn describe_entry(entry: &ProjectEntry) -> String {
     format!(
         "{}  {}  {}",
-        py_str(&entry["id"]),
-        py_str(&entry["name"]),
-        py_str(&entry["path"])
+        entry.id().map_or("None", |id| id.as_str()),
+        entry.name().unwrap_or("None"),
+        entry.path()
     )
 }
 
-fn damaged_notice(workspace: &str, result: &Value) {
-    if let Some(damaged) = result["damaged"].as_str() {
+fn damaged_notice(workspace: &WorkspaceId, damaged: Option<&str>) {
+    if let Some(damaged) = damaged {
         println!(
             "The workspace {workspace} (workspaces/{workspace}.json) was unreadable: moved it to {damaged} and started an empty one."
         );
@@ -119,16 +121,16 @@ fn damaged_notice(workspace: &str, result: &Value) {
 }
 
 /// A workspace's look in words: `work: briefcase "Work", blue`, or `work: as its ID` with nothing set.
-fn describe_look(id: &str, look: &Value) -> String {
+fn describe_look(id: &str, look: &WorkspaceLook) -> String {
     let mut parts = Vec::new();
-    if let Some(icon) = look["icon"].as_str() {
-        parts.push(icon.to_string());
+    if let Some(icon) = &look.icon {
+        parts.push(icon.clone());
     }
-    if let Some(name) = look["name"].as_str() {
+    if let Some(name) = &look.name {
         parts.push(format!("{name:?}"));
     }
     let shown = parts.join(" ");
-    match (shown.is_empty(), look["color"].as_str()) {
+    match (shown.is_empty(), look.color.as_deref()) {
         (true, None) => format!("{id}: as its ID, no icon or color"),
         (true, Some(color)) => format!("{id}: {color}"),
         (false, None) => format!("{id}: {shown}"),
@@ -140,13 +142,14 @@ fn plural(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
-/// Run a workspace command in `cwd`.
+/// Run a workspace command in `folder`, on the user's workspaces ([`WorkingFolder::workspaces`]).
 ///
 /// # Errors
 /// What atm-lib refuses: no such workspace or project, `default` deleted or renamed, an ID that isn't one or is taken,
-/// a folder without a task file or one that opted out, the state folder's lock or files.
-pub fn run(command: WorkspaceCommand, ctx: Context, cwd: &Path) -> Result<()> {
-    let workspaces = Workspaces::open();
+/// a folder without a task file or one that opted out, the state folder's lock or files, atm's configuration.
+pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> Result<()> {
+    let workspaces = folder.workspaces()?;
+    let cwd = folder.path();
     match command {
         WorkspaceCommand::List => {
             list(&workspaces, ctx);
@@ -156,9 +159,12 @@ pub fn run(command: WorkspaceCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if dry(ctx, &format!("make the workspace {workspace}")) {
                 return Ok(());
             }
-            let made = workspaces.create(&workspace)?;
+            let made = workspaces.create(&WorkspaceId::parse(&workspace)?)?;
             if ctx.json {
-                print_json(&serde_json::json!({"workspace": workspace, "created": made}));
+                print_json(&WorkspaceCreation {
+                    workspace: &workspace,
+                    created: made,
+                });
             } else if made {
                 println!(
                     "Made the workspace {workspace}. `atm workspace add-project {workspace} [FOLDER]` adds a project."
@@ -172,9 +178,12 @@ pub fn run(command: WorkspaceCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if dry(ctx, &format!("delete the workspace {workspace}")) {
                 return Ok(());
             }
-            workspaces.delete(&workspace)?;
+            workspaces.delete(&workspace_id(&workspace)?)?;
             if ctx.json {
-                print_json(&serde_json::json!({"workspace": workspace, "deleted": true}));
+                print_json(&WorkspaceDeletion {
+                    workspace: &workspace,
+                    deleted: true,
+                });
             } else {
                 println!("Deleted the workspace {workspace}; its projects are where they were.");
             }
@@ -184,9 +193,12 @@ pub fn run(command: WorkspaceCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if dry(ctx, &format!("rename the workspace {workspace} to {new}")) {
                 return Ok(());
             }
-            workspaces.rename(&workspace, &new)?;
+            workspaces.rename(&workspace_id(&workspace)?, &WorkspaceId::parse(&new)?)?;
             if ctx.json {
-                print_json(&serde_json::json!({"workspace": new, "was": workspace}));
+                print_json(&WorkspaceRename {
+                    workspace: &new,
+                    was: &workspace,
+                });
             } else {
                 println!("Renamed the workspace {workspace} to {new}.");
             }
@@ -237,11 +249,11 @@ fn edit(
     if dry(ctx, &format!("change how the workspace {workspace} looks")) {
         return Ok(());
     }
-    let look = workspaces.edit(workspace, name, icon, color)?;
+    let edited = workspaces.edit(&workspace_id(workspace)?, name, icon, color)?;
     if ctx.json {
-        print_json(&look);
+        print_json(&edited);
     } else {
-        println!("{}", describe_look(workspace, &look));
+        println!("{}", describe_look(workspace, &edited.look));
     }
     Ok(())
 }
@@ -257,10 +269,15 @@ fn move_workspace(
     if dry(ctx, &format!("move the workspace {workspace} {to}")) {
         return Ok(());
     }
-    let order = workspaces.move_before(workspace, before)?;
+    let before = before.map(workspace_id).transpose()?;
+    let order = workspaces.move_before(&workspace_id(workspace)?, before.as_ref())?;
     if ctx.json {
-        print_json(&serde_json::json!({"workspace": workspace, "order": order}));
+        print_json(&WorkspaceOrder {
+            workspace,
+            order: &order,
+        });
     } else {
+        let order: Vec<&str> = order.iter().map(WorkspaceId::as_str).collect();
         println!(
             "Moved the workspace {workspace} {to}: {}.",
             order.join(", ")
@@ -291,17 +308,17 @@ fn add_project(
         print_json(&result);
         return Ok(());
     }
-    damaged_notice(found.id(), &result);
-    let verb = if result["result"] == "added" {
+    damaged_notice(found.id(), result.damaged.as_deref());
+    let verb = if result.result == Registration::Added {
         "Added to"
     } else {
         "Already in"
     };
-    println!(
-        "{verb} {}: {}",
-        found.id(),
-        describe_entry(&result["project"])
-    );
+    let described = result
+        .project
+        .as_ref()
+        .map_or_else(|| "None  None  None".to_string(), describe_entry);
+    println!("{verb} {}: {described}", found.id());
     Ok(())
 }
 
@@ -327,7 +344,7 @@ fn remove_project(
         println!(
             "Removed from {}: {}",
             found.id(),
-            describe_entry(&result["removed"])
+            describe_entry(&result.removed)
         );
     }
     Ok(())
@@ -350,8 +367,8 @@ fn prune(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<()> 
         print_json(&result);
         return Ok(());
     }
-    damaged_notice(found.id(), &result);
-    let removed = result["removed"].as_array().cloned().unwrap_or_default();
+    damaged_notice(found.id(), result.damaged.as_deref());
+    let removed = result.removed;
     if removed.is_empty() {
         println!(
             "Nothing to prune: every project in {} is there.",
@@ -371,29 +388,24 @@ fn list(workspaces: &Workspaces, ctx: Context) {
         print_json(&summary);
         return;
     }
-    let recent = summary["recent"].as_str().unwrap_or(DEFAULT);
-    let all = summary["workspaces"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let all = &summary.workspaces;
     let width = all
         .iter()
-        .map(|w| w["id"].as_str().unwrap_or_default().chars().count())
+        .map(|w| w.id.as_str().chars().count())
         .max()
         .unwrap_or(0);
-    for w in &all {
-        let id = w["id"].as_str().unwrap_or_default();
-        let count = usize::try_from(w["projects"].as_u64().unwrap_or(0)).unwrap_or(usize::MAX);
-        let opened = if id == recent && all.len() > 1 {
+    for w in all {
+        let id = &w.id;
+        let opened = if *id == summary.recent && all.len() > 1 {
             "  (opened last)"
         } else {
             ""
         };
         // Its look, when it has one (ATM-839): icon, name, color
         let look: Vec<String> = [
-            w["icon"].as_str().map(String::from),
-            w["name"].as_str().map(|n| format!("{n:?}")),
-            w["color"].as_str().map(String::from),
+            w.look.icon.clone(),
+            w.look.name.as_ref().map(|n| format!("{n:?}")),
+            w.look.color.clone(),
         ]
         .into_iter()
         .flatten()
@@ -403,7 +415,10 @@ fn list(workspaces: &Workspaces, ctx: Context) {
         } else {
             format!("  {}", look.join(" "))
         };
-        println!("{id:<width$}  {}{look}{opened}", plural(count, "project"));
+        println!(
+            "{id:<width$}  {}{look}{opened}",
+            plural(w.projects, "project")
+        );
     }
 }
 
@@ -415,10 +430,10 @@ fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<(
         print_json(&result);
         return Ok(());
     }
-    damaged_notice(found.id(), &result);
-    let listed = result["projects"].as_array().cloned().unwrap_or_default();
+    damaged_notice(found.id(), result.damaged.as_deref());
+    let listed = result.projects;
     if listed.is_empty() {
-        if found.id() == DEFAULT {
+        if found.id().is_default() {
             println!(
                 "No projects in default. `atm workspace add-project` adds this folder's; atm adds a project when it runs there."
             );
@@ -430,12 +445,39 @@ fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<(
         }
     }
     for e in &listed {
-        let missing = if e["missing"] == true {
-            "  (not found)"
-        } else {
-            ""
-        };
-        println!("{}{missing}", describe_entry(e));
+        let missing = if e.missing { "  (not found)" } else { "" };
+        println!("{}{missing}", describe_entry(&e.entry));
     }
     Ok(())
 }
+
+/// `atm workspace create --json`: the workspace, and whether it was made (false: it was there).
+#[derive(Serialize)]
+struct WorkspaceCreation<'a> {
+    workspace: &'a str,
+    created: bool,
+}
+
+/// `atm workspace delete --json`.
+#[derive(Serialize)]
+struct WorkspaceDeletion<'a> {
+    workspace: &'a str,
+    deleted: bool,
+}
+
+/// `atm workspace rename --json`: its new ID, and the one it had.
+#[derive(Serialize)]
+struct WorkspaceRename<'a> {
+    workspace: &'a str,
+    was: &'a str,
+}
+
+/// `atm workspace move --json`: the workspace moved, and the workspaces' order now.
+#[derive(Serialize)]
+struct WorkspaceOrder<'a> {
+    workspace: &'a str,
+    order: &'a [WorkspaceId],
+}
+
+#[cfg(test)]
+mod tests;

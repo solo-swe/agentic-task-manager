@@ -1,32 +1,115 @@
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::*;
 
 mod docs;
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m,
-        other => panic!("not a task: {other}"),
-    }
+    serde_json::from_value(v).expect("a task is an object")
 }
 
 fn vocab() -> Vocabulary {
-    Vocabulary::of_meta(&Map::new()).unwrap()
+    Vocabulary::default()
 }
 
-fn run(t: &mut Task, command: Command, options: &Options, agent: Option<&str>) -> Result<Value> {
-    let none = |_: &str| Ok(None);
+fn tid(id: &str) -> TaskId {
+    TaskId::parse(id).unwrap()
+}
+
+/// What a test gives a command, as a front end's options are: each text as given, built into the command's
+/// [`StatusCommand`] by [`change_of`] as `atm task state` builds it.
+#[derive(Debug, Clone, Default)]
+struct Given {
+    status: Option<String>,
+    note: Option<String>,
+    reason: Option<String>,
+    commit: Option<String>,
+    waiting_on: Option<String>,
+    questions: Vec<String>,
+    answers: Vec<String>,
+    resolution: Option<String>,
+    duplicate_of: Option<String>,
+}
+
+/// `command` with what `given` gives it, checked as the front ends check it.
+fn change_of(command: Command, given: &Given) -> Result<StatusCommand> {
+    let note = given_note(given.note.as_deref())?;
+    let reason = given_note(given.reason.as_deref())?;
+    Ok(match command {
+        Command::Start => StatusCommand::Start,
+        Command::Review => StatusCommand::Review { note },
+        Command::Done => StatusCommand::Done {
+            note,
+            commit: given
+                .commit
+                .as_deref()
+                .filter(|c| !c.is_empty())
+                .map(CommitSha::parse)
+                .transpose()?,
+        },
+        Command::Fail => StatusCommand::Fail { reason },
+        Command::Release => StatusCommand::Release { handoff: note },
+        Command::Approve | Command::RequestChanges | Command::Reject => {
+            StatusCommand::decision(command, note, reason)?
+        }
+        Command::Drop => StatusCommand::Drop { handoff: note },
+        Command::Block => {
+            let questions = given
+                .questions
+                .iter()
+                .map(|q| Question::try_from(q.as_str()))
+                .collect::<Result<Vec<_>>>()?;
+            StatusCommand::Block {
+                on: blocked_on(given.waiting_on.as_deref())?,
+                cause: BlockCause::new(questions, reason)?,
+            }
+        }
+        Command::Unblock => StatusCommand::Unblock {
+            answers: given
+                .answers
+                .iter()
+                .map(|a| Answer::try_from(a.as_str()))
+                .collect::<Result<Vec<_>>>()?,
+            handoff: note,
+        },
+        Command::Reopen => StatusCommand::Reopen { reason },
+        Command::Skip => StatusCommand::Skip {
+            resolution: SkipResolution::parse(
+                given.resolution.as_deref(),
+                given.duplicate_of.as_deref().map(tid),
+            )?,
+            reason,
+        },
+    })
+}
+
+/// `command` on `t`, by `actor` (none: nobody named), at a fixed time, with no other tasks and no reviews.
+fn run(
+    t: &mut Task,
+    command: Command,
+    given: &Given,
+    actor: Option<&Actor>,
+) -> Result<Option<StatusId>> {
+    let none = |_: &TaskId| Ok(None);
     change_status(
         t,
-        command,
-        options,
+        &change_of(command, given)?,
+        given.status.as_deref(),
         &vocab(),
         &[],
-        agent,
-        "2026-01-01T00:00:00Z",
+        actor,
+        STAMP,
         &none,
+        &|_| None,
     )
+}
+
+/// The fixed time the tests change statuses at: 2026-01-01T00:00:00Z
+const STAMP: Instant = Instant::from_unix_seconds(1_767_225_600);
+
+#[test]
+fn the_tests_stamp_is_the_one_written() {
+    assert_eq!(STAMP.to_string(), "2026-01-01T00:00:00Z");
 }
 
 /// The status of each kind in the default vocabulary.
@@ -41,13 +124,13 @@ fn status_of(kind: Kind) -> &'static str {
     }
 }
 
-/// Options that pass every command's argument checks.
-fn full_options() -> Options {
-    Options {
+/// Given that pass every command's argument checks.
+fn full_options() -> Given {
+    Given {
         reason: Some("why".into()),
         waiting_on: Some("user".into()),
         questions: vec!["Q?".into()],
-        ..Options::default()
+        ..Given::default()
     }
 }
 
@@ -95,7 +178,12 @@ fn every_kind_and_command_follows_the_table() {
                 .map(|(_, _, to)| *to);
             let expected = expected
                 .or((command == Command::Skip && kind == Kind::Review).then_some(Kind::Skipped));
-            let result = run(&mut t, command, &full_options(), Some("alice"));
+            let result = run(
+                &mut t,
+                command,
+                &full_options(),
+                Some(&Actor::named("alice")),
+            );
             if let Some(to) = expected {
                 assert!(
                     result.is_ok(),
@@ -103,7 +191,7 @@ fn every_kind_and_command_follows_the_table() {
                     command.name()
                 );
                 assert_eq!(
-                    vocab().kind_of(t.get("status")),
+                    t.kind(&vocab()),
                     Some(to),
                     "{} from {kind:?}",
                     command.name()
@@ -129,28 +217,40 @@ fn a_review_sent_back_is_asked_for_again_and_only_then() {
         "id": "T-1", "status": "in_review", "review_state": "changes_requested",
         "review_requested_at": "2026-11-01T10:00:00Z", "reviewed_at": "2026-11-01T11:00:00Z",
     }));
-    let options = Options {
+    let options = Given {
         note: Some("CR-1: round 2".into()),
-        ..Options::default()
+        ..Given::default()
     };
-    run(&mut sent_back, Command::Review, &options, Some("claude:1")).unwrap();
-    assert_eq!(sent_back["status"], "in_review");
-    assert_eq!(sent_back["review_state"], "waiting");
-    assert!(sent_back.get("reviewed_at").is_none());
+    run(
+        &mut sent_back,
+        Command::Review,
+        &options,
+        Some(&Actor::named("claude:1")),
+    )
+    .unwrap();
+    assert_eq!(json!(sent_back)["status"], "in_review");
+    assert_eq!(json!(sent_back)["review_state"], "waiting");
+    assert!(sent_back.reviewed_at().is_none());
     assert_eq!(
-        sent_back["reviews"],
+        json!(sent_back)["reviews"],
         json!([{ "from": "2026-11-01T10:00:00Z", "to": "2026-11-01T11:00:00Z", "outcome": "changes_requested" }])
     );
     for state in ["waiting", "approved", "rejected"] {
         let mut t = task(json!({"id": "T-1", "status": "in_review", "review_state": state}));
-        let error = run(&mut t, Command::Review, &options, Some("claude:1")).unwrap_err();
+        let error = run(
+            &mut t,
+            Command::Review,
+            &options,
+            Some(&Actor::named("claude:1")),
+        )
+        .unwrap_err();
         assert!(
             error
                 .to_string()
                 .starts_with("can't ask for T-1's review again: it is in review"),
             "{state}: {error}"
         );
-        assert_eq!(t["review_state"], state, "{state}: unchanged");
+        assert_eq!(json!(t)["review_state"], state, "{state}: unchanged");
     }
 }
 
@@ -163,28 +263,35 @@ fn the_destinations_agree_with_the_table() {
 
 #[test]
 fn start_needs_done_dependencies_and_records_who() {
-    let none = |_: &str| Ok(None);
+    let none = |_: &TaskId| Ok(None);
     let dep = task(json!({"id": "T-0", "status": "todo"}));
     let mut t = task(json!({"id": "T-1", "status": "todo", "dependencies": ["T-0"]}));
     let error = change_status(
         &mut t,
-        Command::Start,
-        &Options::default(),
+        &StatusCommand::Start,
+        None,
         &vocab(),
         &[&dep],
         None,
-        "x",
+        STAMP,
         &none,
+        &|_| None,
     )
     .unwrap_err();
     assert_eq!(error.to_string(), "can't start T-1: waiting on T-0 (todo)");
     let mut t = task(json!({"id": "T-1", "status": "todo", "agent": "old", "completed_at": "x"}));
     assert_eq!(
-        run(&mut t, Command::Start, &Options::default(), Some("bob")).unwrap(),
-        json!("todo")
+        run(
+            &mut t,
+            Command::Start,
+            &Given::default(),
+            Some(&Actor::named("bob"))
+        )
+        .unwrap(),
+        Some(StatusId::parse("todo").unwrap())
     );
     assert_eq!(
-        Value::Object(t),
+        json!(t),
         json!({
             "id": "T-1", "status": "in_progress", "updated_at": "2026-01-01T00:00:00Z", "updated_by": "bob",
             "started_at": "2026-01-01T00:00:00Z", "started_by": "bob"
@@ -195,22 +302,37 @@ fn start_needs_done_dependencies_and_records_who() {
 #[test]
 fn done_records_the_outcome_and_a_batch_task_waits_for_the_sprint_review() {
     let mut t = task(json!({"id": "T-1", "status": "in_progress"}));
-    let options = Options {
+    let options = Given {
         note: Some("Shipped".into()),
         commit: Some("abc".into()),
-        ..Options::default()
+        ..Given::default()
     };
-    run(&mut t, Command::Done, &options, Some("bob")).unwrap();
-    assert_eq!(t["commit"], json!("abc"));
-    assert_eq!(t["notes"][0]["kind"], json!("outcome"));
+    run(&mut t, Command::Done, &options, Some(&Actor::named("bob"))).unwrap();
+    assert_eq!(json!(t)["commit"], json!("abc"));
+    assert_eq!(json!(t)["notes"][0]["kind"], json!("outcome"));
     let mut b = task(json!({"id": "T-2", "status": "in_progress", "review": "batch"}));
-    run(&mut b, Command::Done, &options, Some("claude:1")).unwrap();
+    run(
+        &mut b,
+        Command::Done,
+        &options,
+        Some(&Actor::named("claude:1")),
+    )
+    .unwrap();
     assert_eq!(
-        (b["sprint_review"].clone(), b["notes"][0]["kind"].clone()),
+        (
+            json!(b)["sprint_review"].clone(),
+            json!(b)["notes"][0]["kind"].clone()
+        ),
         (json!("pending"), json!("review"))
     );
     let mut r = task(json!({"id": "T-3", "status": "in_progress", "review": "blocker"}));
-    let error = run(&mut r, Command::Done, &options, Some("claude:1")).unwrap_err();
+    let error = run(
+        &mut r,
+        Command::Done,
+        &options,
+        Some(&Actor::named("claude:1")),
+    )
+    .unwrap_err();
     assert_eq!(error.code(), 2);
     assert!(error.to_string().starts_with(
         "T-3 is reviewed (blocker): open its code review with atm review create --task T-3"
@@ -223,35 +345,59 @@ fn a_review_keeps_its_rounds_and_its_decision_opens_one_way_out() {
     run(
         &mut t,
         Command::Review,
-        &Options {
+        &Given {
             note: Some("Check".into()),
-            ..Options::default()
+            ..Given::default()
         },
-        Some("a"),
+        Some(&Actor::named("a")),
     )
     .unwrap();
-    assert_eq!(t["review_state"], json!("waiting"));
-    let error = run(&mut t, Command::Done, &Options::default(), Some("a")).unwrap_err();
+    assert_eq!(json!(t)["review_state"], json!("waiting"));
+    let error = run(
+        &mut t,
+        Command::Done,
+        &Given::default(),
+        Some(&Actor::named("a")),
+    )
+    .unwrap_err();
     assert_eq!(
         error.to_string(),
         "can't finish T-1: its review isn't approved (atm task review approve T-1 decides it)"
     );
-    let error = run(&mut t, Command::Reject, &Options::default(), Some("a")).unwrap_err();
+    let error = run(
+        &mut t,
+        Command::Reject,
+        &Given::default(),
+        Some(&Actor::named("a")),
+    )
+    .unwrap_err();
     assert_eq!(
         error.to_string(),
         "a review that isn't approved says why: --reason"
     );
-    run(&mut t, Command::Approve, &Options::default(), Some("u")).unwrap();
+    run(
+        &mut t,
+        Command::Approve,
+        &Given::default(),
+        Some(&Actor::named("u")),
+    )
+    .unwrap();
     assert_eq!(
-        (t["status"].clone(), t["review_state"].clone()),
+        (json!(t)["status"].clone(), json!(t)["review_state"].clone()),
         (json!("in_review"), json!("approved"))
     );
-    run(&mut t, Command::Done, &Options::default(), Some("a")).unwrap();
+    run(
+        &mut t,
+        Command::Done,
+        &Given::default(),
+        Some(&Actor::named("a")),
+    )
+    .unwrap();
     assert_eq!(
-        t["reviews"],
+        json!(t)["reviews"],
         json!([{"from": "2026-01-01T00:00:00Z", "to": "2026-01-01T00:00:00Z", "outcome": "approved"}])
     );
-    assert!(t.get("review_state").is_none());
+    assert!(json!(t).get("review_state").is_none());
 }
 
 #[test]
@@ -260,9 +406,9 @@ fn block_says_what_it_waits_for_and_unblock_turns_the_answers_into_a_note() {
     let error = run(
         &mut t,
         Command::Block,
-        &Options {
+        &Given {
             waiting_on: Some("x".into()),
-            ..Options::default()
+            ..Given::default()
         },
         None,
     )
@@ -271,9 +417,9 @@ fn block_says_what_it_waits_for_and_unblock_turns_the_answers_into_a_note() {
     let error = run(
         &mut t,
         Command::Block,
-        &Options {
+        &Given {
             waiting_on: Some("user".into()),
-            ..Options::default()
+            ..Given::default()
         },
         None,
     )
@@ -282,33 +428,36 @@ fn block_says_what_it_waits_for_and_unblock_turns_the_answers_into_a_note() {
         error.to_string(),
         "say what it waits for: --question (repeatable) or --reason"
     );
-    let block = Options {
+    let block = Given {
         waiting_on: Some("user".into()),
         questions: vec!["Which?".into()],
-        ..Options::default()
+        ..Given::default()
     };
     run(&mut t, Command::Block, &block, None).unwrap();
     assert_eq!(
-        (t["waiting_on"].clone(), t["questions"].clone()),
+        (
+            json!(t)["waiting_on"].clone(),
+            json!(t)["questions"].clone()
+        ),
         (json!("user"), json!(["Which?"]))
     );
     run(
         &mut t,
         Command::Unblock,
-        &Options {
+        &Given {
             answers: vec!["A".into()],
-            ..Options::default()
+            ..Given::default()
         },
-        Some("u"),
+        Some(&Actor::named("u")),
     )
     .unwrap();
-    assert_eq!(t["status"], json!("todo"));
+    assert_eq!(json!(t)["status"], json!("todo"));
     assert_eq!(
-        t["blocks"],
+        json!(t)["blocks"],
         json!([{"from": "2026-01-01T00:00:00Z", "to": "2026-01-01T00:00:00Z", "on": "user"}])
     );
     assert_eq!(
-        t["notes"][0],
+        json!(t)["notes"][0],
         json!({"at": "2026-01-01T00:00:00Z", "kind": "answer", "text": "Which? → A", "by": "u"})
     );
 }
@@ -316,10 +465,10 @@ fn block_says_what_it_waits_for_and_unblock_turns_the_answers_into_a_note() {
 #[test]
 fn skip_records_its_resolution_and_refuses_what_doesnt_fit() {
     let mut t = task(json!({"id": "T-1", "status": "todo"}));
-    let bad = Options {
+    let bad = Given {
         reason: Some("r".into()),
         resolution: Some("done".into()),
-        ..Options::default()
+        ..Given::default()
     };
     assert_eq!(
         run(&mut t, Command::Skip, &bad, None)
@@ -327,11 +476,11 @@ fn skip_records_its_resolution_and_refuses_what_doesnt_fit() {
             .to_string(),
         "--resolution must be one of wont_do, obsolete, duplicate"
     );
-    let itself = Options {
+    let itself = Given {
         reason: Some("r".into()),
         resolution: Some("duplicate".into()),
         duplicate_of: Some("T-1".into()),
-        ..Options::default()
+        ..Given::default()
     };
     assert_eq!(
         run(&mut t, Command::Skip, &itself, None)
@@ -339,22 +488,25 @@ fn skip_records_its_resolution_and_refuses_what_doesnt_fit() {
             .to_string(),
         "T-1 can't be a duplicate of itself"
     );
-    let dup = Options {
+    let dup = Given {
         reason: Some("same".into()),
         resolution: Some("duplicate".into()),
         duplicate_of: Some("T-0".into()),
-        ..Options::default()
+        ..Given::default()
     };
     run(&mut t, Command::Skip, &dup, None).unwrap();
     assert_eq!(
-        (t["resolution"].clone(), t["duplicate_of"].clone()),
+        (
+            json!(t)["resolution"].clone(),
+            json!(t)["duplicate_of"].clone()
+        ),
         (json!("duplicate"), json!("T-0"))
     );
-    assert_eq!(t["notes"][0]["text"], json!("Skipped: same"));
+    assert_eq!(json!(t)["notes"][0]["text"], json!("Skipped: same"));
 }
 
-fn opts(f: impl FnOnce(&mut Options)) -> Options {
-    let mut o = Options::default();
+fn opts(f: impl FnOnce(&mut Given)) -> Given {
+    let mut o = Given::default();
     f(&mut o);
     o
 }
@@ -367,18 +519,22 @@ fn two_review_statuses() -> Vocabulary {
         {"id": "done", "kind": "done"}, {"id": "skipped", "kind": "skipped"},
         {"id": "blocked", "kind": "blocked"}
     ]});
-    Vocabulary::of_meta(meta.as_object().unwrap()).unwrap()
+    Vocabulary::of_info(&serde_json::from_value(meta.clone()).unwrap()).unwrap()
 }
 
+/// `command` on `t` in a project of `vocab`, by nobody named, with no other tasks and no reviews.
 fn run_in(
     vocab: &Vocabulary,
     t: &mut Task,
     command: Command,
-    options: &Options,
-    agent: Option<&str>,
-) -> Result<Value> {
-    let none = |_: &str| Ok(None);
-    change_status(t, command, options, vocab, &[], agent, "S", &none)
+    given: &Given,
+) -> Result<Option<StatusId>> {
+    let none = |_: &TaskId| Ok(None);
+    let change = change_of(command, given)?;
+    let status = given.status.as_deref();
+    change_status(t, &change, status, vocab, &[], None, STAMP, &none, &|_| {
+        None
+    })
 }
 
 #[test]
@@ -391,19 +547,24 @@ fn start_from_review_needs_its_decision_to_send_it_back_to_work() {
     ] {
         let mut t = task(json!({
             "id": "T-1", "status": "in_review", "review_state": state,
-            "review_requested_at": "R", "reviewed_at": "D"
+            "review_requested_at": R, "reviewed_at": D
         }));
-        let result = run(&mut t, Command::Start, &Options::default(), Some("a"));
+        let result = run(
+            &mut t,
+            Command::Start,
+            &Given::default(),
+            Some(&Actor::named("a")),
+        );
         if allowed {
             result.unwrap();
-            assert_eq!(t["status"], json!("in_progress"), "{state}");
+            assert_eq!(json!(t)["status"], json!("in_progress"), "{state}");
             // the round ends at the decision, with its outcome; a new round of work starts
             assert_eq!(
-                t["reviews"],
-                json!([{"from": "R", "to": "D", "outcome": state}])
+                json!(t)["reviews"],
+                json!([{"from": R, "to": D, "outcome": state}])
             );
             for gone in ["review_state", "reviewed_at", "review_requested_at"] {
-                assert!(t.get(gone).is_none(), "{state}: {gone}");
+                assert!(json!(t).get(gone).is_none(), "{state}: {gone}");
             }
         } else {
             assert_eq!(
@@ -411,7 +572,7 @@ fn start_from_review_needs_its_decision_to_send_it_back_to_work() {
                 "can't start T-1: it waits for its review (atm task review approve or request-changes T-1 decides it)",
                 "{state}"
             );
-            assert_eq!(t["status"], json!("in_review"), "{state}: unchanged");
+            assert_eq!(json!(t)["status"], json!("in_review"), "{state}: unchanged");
         }
     }
 }
@@ -420,14 +581,18 @@ fn start_from_review_needs_its_decision_to_send_it_back_to_work() {
 fn a_review_round_without_a_decision_ends_when_the_task_leaves_review() {
     // skipped after a rejection with no reviewed_at: the round ends now
     let mut t = task(json!({
-        "id": "T-1", "status": "in_review", "review_state": "rejected", "review_requested_at": "R"
+        "id": "T-1", "status": "in_review", "review_state": "rejected", "review_requested_at": R
     }));
-    run(&mut t, Command::Skip, &Options::default(), None).unwrap();
+    run(&mut t, Command::Skip, &Given::default(), None).unwrap();
     assert_eq!(
-        t["reviews"],
-        json!([{"from": "R", "to": "2026-01-01T00:00:00Z", "outcome": "rejected"}])
+        json!(t)["reviews"],
+        json!([{"from": R, "to": "2026-01-01T00:00:00Z", "outcome": "rejected"}])
     );
 }
+
+/// When a review was asked for and decided, before the commands' time (2026-01-01T00:00:00Z).
+const R: &str = "2025-12-31T10:00:00Z";
+const D: &str = "2025-12-31T12:00:00Z";
 
 #[test]
 fn drop_and_skip_from_review_need_a_rejection() {
@@ -438,7 +603,7 @@ fn drop_and_skip_from_review_need_a_rejection() {
         for state in ["waiting", "approved", "changes_requested"] {
             let mut t = task(json!({"id": "T-1", "status": "in_review", "review_state": state}));
             assert_eq!(
-                run(&mut t, command, &Options::default(), None)
+                run(&mut t, command, &Given::default(), None)
                     .unwrap_err()
                     .to_string(),
                 format!(
@@ -456,15 +621,21 @@ fn drop_undoes_the_rejected_work() {
         "id": "T-1", "status": "in_review", "review_state": "rejected", "commit": "abc",
         "started_by": "a", "review_requested_at": "R"
     }));
-    run(&mut t, Command::Drop, &Options::default(), Some("u")).unwrap();
-    assert_eq!(t["status"], json!("todo"));
+    run(
+        &mut t,
+        Command::Drop,
+        &Given::default(),
+        Some(&Actor::named("u")),
+    )
+    .unwrap();
+    assert_eq!(json!(t)["status"], json!("todo"));
     for gone in [
         "commit",
         "started_by",
         "review_requested_at",
         "review_state",
     ] {
-        assert!(t.get(gone).is_none(), "{gone}");
+        assert!(json!(t).get(gone).is_none(), "{gone}");
     }
 }
 
@@ -476,23 +647,32 @@ fn the_review_decisions_record_what_was_decided() {
         &mut t,
         Command::Approve,
         &opts(|o| o.note = Some("fine".into())),
-        Some("u"),
+        Some(&Actor::named("u")),
     )
     .unwrap();
     assert_eq!(
-        (t["reviewed_at"].clone(), t["notes"][0]["text"].clone()),
+        (
+            json!(t)["reviewed_at"].clone(),
+            json!(t)["notes"][0]["text"].clone()
+        ),
         (json!("2026-01-01T00:00:00Z"), json!("Approved: fine"))
     );
     let mut t = in_review();
-    run(&mut t, Command::Approve, &Options::default(), Some("u")).unwrap();
-    assert_eq!(t["notes"][0]["text"], json!("Approved"));
+    run(
+        &mut t,
+        Command::Approve,
+        &Given::default(),
+        Some(&Actor::named("u")),
+    )
+    .unwrap();
+    assert_eq!(json!(t)["notes"][0]["text"], json!("Approved"));
     for (command, state) in [
         (Command::RequestChanges, "changes_requested"),
         (Command::Reject, "rejected"),
     ] {
         let mut t = in_review();
         assert_eq!(
-            run(&mut t, command, &Options::default(), Some("u"))
+            run(&mut t, command, &Given::default(), Some(&Actor::named("u")))
                 .unwrap_err()
                 .to_string(),
             "a review that isn't approved says why: --reason"
@@ -501,12 +681,15 @@ fn the_review_decisions_record_what_was_decided() {
             &mut t,
             command,
             &opts(|o| o.reason = Some("no".into())),
-            Some("u"),
+            Some(&Actor::named("u")),
         )
         .unwrap();
-        assert_eq!(t["review_state"], json!(state));
+        assert_eq!(json!(t)["review_state"], json!(state));
         assert_eq!(
-            (t["notes"][0]["kind"].clone(), t["notes"][0]["text"].clone()),
+            (
+                json!(t)["notes"][0]["kind"].clone(),
+                json!(t)["notes"][0]["text"].clone()
+            ),
             (json!("rejection"), json!("no"))
         );
     }
@@ -529,26 +712,29 @@ fn an_empty_reason_is_no_reason() {
 fn a_decision_keeps_the_review_status_the_task_is_in() {
     let vocab = two_review_statuses();
     let mut t = task(json!({"id": "T-1", "status": "uat", "review_state": "waiting"}));
-    run_in(&vocab, &mut t, Command::Approve, &Options::default(), None).unwrap();
-    assert_eq!(t["status"], json!("uat"));
+    run_in(&vocab, &mut t, Command::Approve, &Given::default()).unwrap();
+    assert_eq!(json!(t)["status"], json!("uat"));
 }
 
 #[test]
 fn status_chooses_among_the_destination_kinds_statuses() {
     let vocab = two_review_statuses();
     let mut t = task(json!({"id": "T-1", "status": "doing"}));
-    run_in(&vocab, &mut t, Command::Review, &Options::default(), None).unwrap();
-    assert_eq!(t["status"], json!("qa"), "the first of the kind by default");
+    run_in(&vocab, &mut t, Command::Review, &Given::default()).unwrap();
+    assert_eq!(
+        json!(t)["status"],
+        json!("qa"),
+        "the first of the kind by default"
+    );
     let mut t = task(json!({"id": "T-1", "status": "doing"}));
     run_in(
         &vocab,
         &mut t,
         Command::Review,
         &opts(|o| o.status = Some("uat".into())),
-        None,
     )
     .unwrap();
-    assert_eq!(t["status"], json!("uat"));
+    assert_eq!(json!(t)["status"], json!("uat"));
     for (chosen, why) in [
         ("done", "its kind is done"),
         ("nope", "the project has no such status"),
@@ -559,14 +745,13 @@ fn status_chooses_among_the_destination_kinds_statuses() {
             &mut t,
             Command::Review,
             &opts(|o| o.status = Some(chosen.into())),
-            None,
         )
         .unwrap_err();
         assert_eq!(
             error.to_string(),
             format!("--status {chosen} is not one of the review statuses ({why}); use qa or uat")
         );
-        assert_eq!(t["status"], json!("doing"), "unchanged");
+        assert_eq!(json!(t)["status"], json!("doing"), "unchanged");
     }
 }
 
@@ -575,7 +760,7 @@ fn a_refusal_names_every_status_the_command_applies_to() {
     let vocab = two_review_statuses();
     let mut t = task(json!({"id": "T-1", "status": "todo"}));
     assert_eq!(
-        run_in(&vocab, &mut t, Command::Approve, &Options::default(), None)
+        run_in(&vocab, &mut t, Command::Approve, &Given::default())
             .unwrap_err()
             .to_string(),
         "can't approve T-1: it is todo, not qa or uat"
@@ -584,38 +769,73 @@ fn a_refusal_names_every_status_the_command_applies_to() {
 
 #[test]
 fn a_task_without_a_known_status_counts_as_to_do() {
-    for status in [json!(null), json!("nonsense")] {
+    // Its status before is what it had: none when it had none, or not as a status's ID
+    for (status, before) in [
+        (json!(null), None),
+        (json!(7), None),
+        (json!("not a status"), None),
+        (json!("nonsense"), Some("nonsense")),
+    ] {
         let mut t = task(json!({"id": "T-1", "status": status}));
-        run(&mut t, Command::Start, &Options::default(), None).unwrap();
-        assert_eq!(t["status"], json!("in_progress"));
+        let previous = run(&mut t, Command::Start, &Given::default(), None).unwrap();
+        assert_eq!(previous.as_ref().map(StatusId::as_str), before);
+        assert_eq!(json!(t)["status"], json!("in_progress"));
     }
 }
 
 #[test]
 fn a_dependency_is_done_when_it_is_finished_or_archived() {
+    const OTHER_DONE: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
+    const OTHER_WORKING: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a02";
+    const OTHER_GONE: &str = "c-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a03";
     let archived =
-        |id: &str| Ok((id == "T-A").then(|| task(json!({"id": "T-A", "status": "done"}))));
+        |id: &TaskId| Ok((*id == "T-A").then(|| task(json!({"id": "T-A", "status": "done"}))));
+    // Another project's task, as its project says (ADR-007 §7)
+    let foreign = |other: &atm_common::ForeignReference| {
+        let found = |met, status: &str| {
+            Some(atm_common::rules::ForeignDependency {
+                met,
+                status: Some(StatusId::parse(status).unwrap()),
+            })
+        };
+        match other.to_string().as_str() {
+            OTHER_DONE => found(true, "done"),
+            OTHER_WORKING => found(false, "in_progress"),
+            _ => None,
+        }
+    };
+    let waits_on = |on: &str, status: &str| format!("{on} ({status})");
     for (deps, waiting) in [
         (json!(["T-D"]), None),
         (json!(["T-A"]), None),
-        (json!(["T-A", "T-W"]), Some("T-W (in_progress)")),
+        (json!(["T-A", "T-W"]), Some("T-W (in_progress)".to_string())),
         // a skipped task isn't done: what depends on it waits
-        (json!(["T-S"]), Some("T-S (skipped)")),
-        (json!(["T-X"]), Some("T-X (missing)")),
+        (json!(["T-S"]), Some("T-S (skipped)".into())),
+        (json!(["T-X"]), Some("T-X (missing)".into())),
+        // one without a status
+        (json!(["T-N"]), Some("T-N (None)".into())),
+        (json!([OTHER_DONE]), None),
+        (
+            json!([OTHER_WORKING]),
+            Some(waits_on(OTHER_WORKING, "in_progress")),
+        ),
+        (json!([OTHER_GONE]), Some(waits_on(OTHER_GONE, "missing"))),
     ] {
         let done = task(json!({"id": "T-D", "status": "done"}));
         let skipped = task(json!({"id": "T-S", "status": "skipped"}));
         let working = task(json!({"id": "T-W", "status": "in_progress"}));
+        let without = task(json!({"id": "T-N"}));
         let mut t = task(json!({"id": "T-1", "status": "todo", "dependencies": deps}));
         let result = change_status(
             &mut t,
-            Command::Start,
-            &Options::default(),
-            &vocab(),
-            &[&done, &skipped, &working],
+            &StatusCommand::Start,
             None,
-            "S",
+            &vocab(),
+            &[&done, &skipped, &working, &without],
+            None,
+            STAMP,
             &archived,
+            &foreign,
         );
         match waiting {
             None => assert!(result.is_ok(), "{deps}: {result:?}"),
@@ -631,27 +851,31 @@ fn a_dependency_is_done_when_it_is_finished_or_archived() {
 fn done_asks_an_agent_for_the_review_its_mode_needs() {
     for (mode, agent, outcome) in [
         // blocker and async: an agent asks for the review; a person may finish it
-        ("blocker", Some("claude:1"), None),
-        ("async", Some("claude:1"), None),
-        ("blocker", Some("alice"), Some("outcome")),
+        ("blocker", Some(Actor::named("claude:1")), None),
+        ("async", Some(Actor::named("claude:1")), None),
+        ("blocker", Some(Actor::named("alice")), Some("outcome")),
         ("async", None, Some("outcome")),
         // batch: a person's done is an ordinary done
-        ("batch", Some("alice"), Some("outcome")),
-        ("none", Some("claude:1"), Some("outcome")),
+        ("batch", Some(Actor::named("alice")), Some("outcome")),
+        ("none", Some(Actor::named("claude:1")), Some("outcome")),
     ] {
         let mut t = task(json!({"id": "T-1", "status": "in_progress", "review": mode}));
         let result = run(
             &mut t,
             Command::Done,
             &opts(|o| o.note = Some("n".into())),
-            agent,
+            agent.as_ref(),
         );
         match outcome {
             None => assert_eq!(result.unwrap_err().code(), 2, "{mode} {agent:?}"),
             Some(kind) => {
                 result.unwrap();
-                assert_eq!(t["notes"][0]["kind"], json!(kind), "{mode} {agent:?}");
-                assert!(t.get("sprint_review").is_none(), "{mode} {agent:?}");
+                assert_eq!(
+                    json!(t)["notes"][0]["kind"],
+                    json!(kind),
+                    "{mode} {agent:?}"
+                );
+                assert!(json!(t).get("sprint_review").is_none(), "{mode} {agent:?}");
             }
         }
     }
@@ -662,9 +886,15 @@ fn done_from_an_approved_review_records_who_finished_it_and_no_sprint_review() {
     let mut t = task(json!({
         "id": "T-1", "status": "in_review", "review": "batch", "review_state": "approved"
     }));
-    run(&mut t, Command::Done, &Options::default(), Some("claude:1")).unwrap();
-    assert_eq!(t["completed_by"], json!("claude:1"));
-    assert!(t.get("sprint_review").is_none());
+    run(
+        &mut t,
+        Command::Done,
+        &Given::default(),
+        Some(&Actor::named("claude:1")),
+    )
+    .unwrap();
+    assert_eq!(json!(t)["completed_by"], json!("claude:1"));
+    assert!(json!(t).get("sprint_review").is_none());
 }
 
 #[test]
@@ -681,29 +911,183 @@ fn skip_without_a_resolution_wont_do_it_and_refuses_a_stray_duplicate_of() {
         .to_string(),
         "--duplicate-of goes with --resolution duplicate"
     );
-    run(&mut t, Command::Skip, &Options::default(), None).unwrap();
-    assert!(t.get("resolution").is_none(), "won't do is the default");
-    assert_eq!(t["notes"][0]["text"], json!("Skipped: None"));
-    assert_eq!(t["skipped_at"], json!("2026-01-01T00:00:00Z"));
+    run(&mut t, Command::Skip, &Given::default(), None).unwrap();
+    assert!(
+        json!(t).get("resolution").is_none(),
+        "won't do is the default"
+    );
+    assert_eq!(json!(t)["notes"][0]["text"], json!("Skipped: None"));
+    assert_eq!(json!(t)["skipped_at"], json!("2026-01-01T00:00:00Z"));
 }
 
 #[test]
-fn skip_checks_its_resolution_before_the_tasks_status() {
+fn a_skip_as_a_duplicate_of_itself_is_refused_before_the_tasks_status() {
     let mut t = task(json!({"id": "T-1", "status": "done"}));
     let error = run(
         &mut t,
         Command::Skip,
-        &opts(|o| o.resolution = Some("done".into())),
+        &opts(|o| {
+            o.resolution = Some("duplicate".into());
+            o.duplicate_of = Some("T-1".into());
+        }),
         None,
     )
     .unwrap_err();
-    assert!(error.to_string().starts_with("--resolution must be one of"));
+    assert_eq!(
+        (error.code(), error.to_string()),
+        (2, "T-1 can't be a duplicate of itself".to_string())
+    );
+}
+
+/// A command's arguments are checked as it is made, before any task is looked at (CR-295): each refusal says which
+/// option, as `atm task state` and `atm task review` have always said it
+#[test]
+fn a_commands_arguments_are_refused_as_it_is_made() {
+    let long = "x".repeat(atm_common::task::MAX_NOTE + 1);
+    let refusal = |result: Result<StatusCommand>| {
+        let error = result.unwrap_err();
+        assert_eq!(error.code(), 2, "{error}");
+        error.to_string()
+    };
+    assert_eq!(given_note(None).unwrap(), None);
+    assert_eq!(given_note(Some("")).unwrap(), None, "empty: none given");
+    assert_eq!(
+        given_note(Some("n")).unwrap(),
+        Some(NoteText::try_from("n").unwrap())
+    );
+    assert!(given_note(Some(&long)).is_err());
+    for name in [None, Some(""), Some("x"), Some("User")] {
+        assert_eq!(
+            blocked_on(name).unwrap_err().to_string(),
+            "--on must be user or agent",
+            "{name:?}"
+        );
+    }
+    assert_eq!(blocked_on(Some("agent")).unwrap(), BlockedOn::Agent);
+    assert_eq!(blocked_on(Some("user")).unwrap(), BlockedOn::User);
+    let why = NoteText::try_from("why").unwrap();
+    for (questions, reason, ok) in [
+        (vec![], None, false),
+        (vec![], Some(NoteText::try_from("").unwrap()), false),
+        (vec![], Some(why.clone()), true),
+        (vec![Question::try_from("Q?").unwrap()], None, true),
+    ] {
+        let given = format!("{questions:?} {reason:?}");
+        match BlockCause::new(questions, reason) {
+            Ok(_) => assert!(ok, "{given}"),
+            Err(e) => {
+                assert!(!ok, "{given}");
+                assert_eq!(
+                    e.to_string(),
+                    "say what it waits for: --question (repeatable) or --reason"
+                );
+            }
+        }
+    }
+    for (resolution, of, expected) in [
+        (None, None, Ok(SkipResolution::WontDo)),
+        (Some(""), None, Ok(SkipResolution::WontDo)),
+        (Some("wont_do"), None, Ok(SkipResolution::WontDo)),
+        (Some("obsolete"), None, Ok(SkipResolution::Obsolete)),
+        (
+            Some("duplicate"),
+            None,
+            Ok(SkipResolution::Duplicate { of: None }),
+        ),
+        (
+            Some("duplicate"),
+            Some("T-0"),
+            Ok(SkipResolution::Duplicate {
+                of: Some(tid("T-0")),
+            }),
+        ),
+        (
+            Some("done"),
+            None,
+            Err("--resolution must be one of wont_do, obsolete, duplicate"),
+        ),
+        (
+            None,
+            Some("T-0"),
+            Err("--duplicate-of goes with --resolution duplicate"),
+        ),
+        (
+            Some("obsolete"),
+            Some("T-0"),
+            Err("--duplicate-of goes with --resolution duplicate"),
+        ),
+    ] {
+        let parsed = SkipResolution::parse(resolution, of.map(tid));
+        assert_eq!(
+            parsed.map_err(|e| e.to_string()),
+            expected.map_err(String::from),
+            "{resolution:?} {of:?}"
+        );
+    }
+    // A decision that isn't approved says why; an approval needn't; only a review's decisions are decisions
+    for command in [Command::RequestChanges, Command::Reject] {
+        for reason in [None, Some(NoteText::try_from("").unwrap())] {
+            assert_eq!(
+                refusal(StatusCommand::decision(command, None, reason)),
+                "a review that isn't approved says why: --reason"
+            );
+        }
+        let decided = StatusCommand::decision(command, None, Some(why.clone())).unwrap();
+        assert_eq!((decided.command(), decided.reason()), (command, Some(&why)));
+    }
+    assert_eq!(
+        StatusCommand::decision(Command::Approve, None, None).unwrap(),
+        StatusCommand::Approve { note: None }
+    );
+    let error = StatusCommand::decision(Command::Start, None, None).unwrap_err();
+    assert_eq!(error.to_string(), "start isn't a review's decision");
+}
+
+/// What a command carries, as the records a clone's worktrees share keep it: its reason, its answers, the task a
+/// duplicate duplicates
+#[test]
+fn a_command_says_its_reason_answers_and_duplicate() {
+    let why = NoteText::try_from("why").unwrap();
+    let answer = Answer::try_from("yes").unwrap();
+    let block = StatusCommand::Block {
+        on: BlockedOn::User,
+        cause: BlockCause::new(Vec::new(), Some(why.clone())).unwrap(),
+    };
+    let unblock = StatusCommand::Unblock {
+        answers: vec![answer.clone()],
+        handoff: Some(why.clone()),
+    };
+    let duplicate = StatusCommand::Skip {
+        resolution: SkipResolution::Duplicate {
+            of: Some(tid("T-0")),
+        },
+        reason: Some(why.clone()),
+    };
+    assert_eq!(block.reason(), Some(&why));
+    assert_eq!(unblock.reason(), None, "a handoff isn't a reason");
+    assert_eq!(unblock.answers(), [answer]);
+    assert_eq!(block.answers(), []);
+    assert_eq!(duplicate.duplicate_of(), Some(&tid("T-0")));
+    assert_eq!(duplicate.reason(), Some(&why));
+    assert_eq!(StatusCommand::Start.duplicate_of(), None);
+    for command in Command::ALL {
+        let change = change_of(
+            command,
+            &Given {
+                reason: Some("why".into()),
+                waiting_on: Some("user".into()),
+                ..Given::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(change.command(), command);
+    }
 }
 
 #[test]
 fn skipping_a_blocked_task_ends_its_block() {
     let mut t = task(json!({
-        "id": "T-1", "status": "blocked", "waiting_on": "agent", "questions": ["Q"], "blocked_at": "B"
+        "id": "T-1", "status": "blocked", "waiting_on": "agent", "questions": ["Q"], "blocked_at": R
     }));
     run(
         &mut t,
@@ -713,13 +1097,13 @@ fn skipping_a_blocked_task_ends_its_block() {
     )
     .unwrap();
     assert_eq!(
-        t["blocks"],
-        json!([{"from": "B", "to": "2026-01-01T00:00:00Z", "on": "agent"}])
+        json!(t)["blocks"],
+        json!([{"from": R, "to": "2026-01-01T00:00:00Z", "on": "agent"}])
     );
     for gone in ["waiting_on", "questions", "blocked_at"] {
-        assert!(t.get(gone).is_none(), "{gone}");
+        assert!(json!(t).get(gone).is_none(), "{gone}");
     }
-    assert_eq!(t["resolution"], json!("obsolete"));
+    assert_eq!(json!(t)["resolution"], json!("obsolete"));
 }
 
 #[test]
@@ -732,18 +1116,18 @@ fn block_with_a_reason_notes_it_and_keeps_who_started_the_work() {
             o.waiting_on = Some("agent".into());
             o.reason = Some("needs T-2".into());
         }),
-        Some("a"),
+        Some(&Actor::named("a")),
     )
     .unwrap();
     assert_eq!(
         (
-            t["started_by"].clone(),
-            t["questions"].clone(),
-            t["notes"][0]["text"].clone()
+            json!(t)["started_by"].clone(),
+            json!(t)["questions"].clone(),
+            json!(t)["notes"][0]["text"].clone()
         ),
         (json!("a"), json!([]), json!("needs T-2"))
     );
-    assert_eq!(t["blocked_at"], json!("2026-01-01T00:00:00Z"));
+    assert_eq!(json!(t)["blocked_at"], json!("2026-01-01T00:00:00Z"));
 }
 
 #[test]
@@ -756,11 +1140,17 @@ fn unblock_notes_every_question_answered_or_not_and_nothing_when_there_was_none(
         None,
     )
     .unwrap();
-    assert_eq!(t["notes"][0]["text"], json!("A? → yes; B? → (no answer)"));
+    assert_eq!(
+        json!(t)["notes"][0]["text"],
+        json!("A? → yes; B? → (no answer)")
+    );
     let mut t = task(json!({"id": "T-1", "status": "blocked", "waiting_on": "user"}));
-    run(&mut t, Command::Unblock, &Options::default(), None).unwrap();
-    assert!(t.get("notes").is_none());
-    assert!(t.get("blocks").is_none(), "no blocked_at, no interval");
+    run(&mut t, Command::Unblock, &Given::default(), None).unwrap();
+    assert!(json!(t).get("notes").is_none());
+    assert!(
+        json!(t).get("blocks").is_none(),
+        "no blocked_at, no interval"
+    );
 }
 
 #[test]
@@ -776,11 +1166,11 @@ fn reopen_undoes_the_work_and_notes_why() {
             None,
         )
         .unwrap();
-        assert_eq!(t["status"], json!("todo"));
+        assert_eq!(json!(t)["status"], json!("todo"));
         for gone in ["commit", "completed_at", "resolution"] {
-            assert!(t.get(gone).is_none(), "{status}: {gone}");
+            assert!(json!(t).get(gone).is_none(), "{status}: {gone}");
         }
-        assert_eq!(t["notes"][0]["text"], json!("Reopened: again"));
+        assert_eq!(json!(t)["notes"][0]["text"], json!("Reopened: again"));
     }
 }
 
@@ -795,16 +1185,19 @@ fn fail_notes_the_reason_given() {
     )
     .unwrap();
     assert_eq!(
-        (t["notes"][0]["kind"].clone(), t["notes"][0]["text"].clone()),
+        (
+            json!(t)["notes"][0]["kind"].clone(),
+            json!(t)["notes"][0]["text"].clone()
+        ),
         (json!("failure"), json!("tests red"))
     );
 }
 
 #[test]
 fn every_text_is_at_most_a_note_long_and_a_refusal_changes_nothing() {
-    let long = "x".repeat(atm_common::edits::MAX_NOTE + 1);
-    let at_limit = "x".repeat(atm_common::edits::MAX_NOTE);
-    let cases: [(Command, &str, Options); 5] = [
+    let long = "x".repeat(atm_common::task::MAX_NOTE + 1);
+    let at_limit = "x".repeat(atm_common::task::MAX_NOTE);
+    let cases: [(Command, &str, Given); 5] = [
         (
             Command::Release,
             "in_progress",
@@ -866,25 +1259,38 @@ fn unblock_records_answers_longer_together_than_one_note() {
         None,
     )
     .unwrap();
-    assert_eq!(t["notes"][0]["text"], json!(format!("{part} → {part}")));
+    assert_eq!(
+        json!(t)["notes"][0]["text"],
+        json!(format!("{part} → {part}"))
+    );
 }
 
 #[test]
-fn guards_are_checked_before_arguments() {
-    // a reject without a reason on a task in progress: the kind is the refusal, not the reason
+fn a_note_atm_words_too_long_is_refused_after_the_kind_and_the_guards() {
+    // a reopening's note is its reason with a word before it: a reason at a note's length makes one too long
+    let at_limit = "x".repeat(atm_common::task::MAX_NOTE);
     let mut t = task(json!({"id": "T-1", "status": "in_progress"}));
-    let error = run(&mut t, Command::Reject, &Options::default(), None).unwrap_err();
-    assert!(error.to_string().starts_with("can't reject T-1: it is"));
-    // a done review without approval and a too-long note: the guard first
-    let mut t = task(json!({"id": "T-1", "status": "in_review", "review_state": "waiting"}));
     let error = run(
         &mut t,
-        Command::Done,
-        &opts(|o| o.note = Some("x".repeat(600))),
+        Command::Reopen,
+        &opts(|o| o.reason = Some(at_limit.clone())),
         None,
     )
     .unwrap_err();
-    assert!(error.to_string().starts_with("can't finish T-1"));
+    assert!(
+        error.to_string().starts_with("can't reopen T-1: it is"),
+        "the kind first: {error}"
+    );
+    let mut t = task(json!({"id": "T-1", "status": "done"}));
+    let error = run(
+        &mut t,
+        Command::Reopen,
+        &opts(|o| o.reason = Some(at_limit)),
+        None,
+    )
+    .unwrap_err();
+    assert!(error.to_string().starts_with("a note is at most 500"));
+    assert_eq!(error.code(), 2);
 }
 
 #[test]
@@ -893,19 +1299,22 @@ fn going_back_to_todo_keeps_or_drops_the_commit() {
     run(
         &mut t,
         Command::Release,
-        &Options {
+        &Given {
             note: Some("half".into()),
-            ..Options::default()
+            ..Given::default()
         },
         None,
     )
     .unwrap();
     assert_eq!(
-        (t["commit"].clone(), t["notes"][0]["kind"].clone()),
+        (
+            json!(t)["commit"].clone(),
+            json!(t)["notes"][0]["kind"].clone()
+        ),
         (json!("abc"), json!("handoff"))
     );
     let mut f = task(json!({"id": "T-2", "status": "in_progress", "commit": "abc"}));
-    run(&mut f, Command::Fail, &Options::default(), None).unwrap();
-    assert!(f.get("commit").is_none());
-    assert_eq!(f["notes"][0]["text"], json!("verification failed"));
+    run(&mut f, Command::Fail, &Given::default(), None).unwrap();
+    assert!(f.commit().is_none());
+    assert_eq!(json!(f)["notes"][0]["text"], json!("verification failed"));
 }

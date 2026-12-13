@@ -1,0 +1,3474 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 54159ab0..2f7f9baf 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -321,6 +321,7 @@ dependencies = [
+  "jiff",
+  "serde",
+  "serde_json",
++ "specta",
+  "thiserror 2.0.21",
+  "uuid",
+ ]
+diff --git a/app/src-tauri/Cargo.toml b/app/src-tauri/Cargo.toml
+index b88ec747..2c4d51a1 100644
+--- a/app/src-tauri/Cargo.toml
++++ b/app/src-tauri/Cargo.toml
+@@ -26,7 +26,8 @@ tauri-build.workspace = true
+ tauri-codegen.workspace = true
+ 
+ [dependencies]
+-atm-common.workspace = true
++# Its commands take a workspace's and a project's ID (their TypeScript type a string)
++atm-common = { workspace = true, features = ["specta"] }
+ atm-lib.workspace = true
+ tauri-plugin-compmd.workspace = true
+ serde.workspace = true
+diff --git a/app/src-tauri/src/badge.rs b/app/src-tauri/src/badge.rs
+index 55582272..4e599ca9 100644
+--- a/app/src-tauri/src/badge.rs
++++ b/app/src-tauri/src/badge.rs
+@@ -10,12 +10,13 @@
+ use std::collections::HashMap;
+ use std::sync::Mutex;
+ 
++use atm_common::{ProjectId, WorkspaceId};
+ use atm_lib::summary::NeedsYouCounts;
+ use atm_lib::workspaces::ProjectListEntry;
+ use tauri::{Manager, Runtime, State, WebviewWindow};
+ use tauri_plugin_notification::NotificationExt;
+ 
+-use crate::commands::{AppError, AppState, listed_projects};
++use crate::commands::{AppError, AppState};
+ 
+ /// A notification's title: the app's name (T-531).
+ const TITLE: &str = crate::menu::APP_NAME;
+@@ -25,7 +26,7 @@ const MAX_NAME: usize = 80;
+ /// A project with tasks that need the user, and how many.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct ProjectNeed {
+-    pub id: String,
++    pub id: ProjectId,
+     pub name: String,
+     pub count: u32,
+ }
+@@ -39,7 +40,7 @@ pub fn waiting_of(projects: &[ProjectListEntry]) -> Vec<ProjectNeed> {
+         .iter()
+         .filter_map(|p| {
+             Some(need(
+-                p.id.as_ref()?.as_str(),
++                p.id.as_ref()?,
+                 p.name.as_deref().unwrap_or_default(),
+                 &p.summary.as_ref()?.needs_you,
+             ))
+@@ -48,9 +49,9 @@ pub fn waiting_of(projects: &[ProjectListEntry]) -> Vec<ProjectNeed> {
+ }
+ 
+ /// Project `id`'s need, called `name`: what `counts` add up to, at most what a `u32` holds.
+-fn need(id: &str, name: &str, counts: &NeedsYouCounts) -> ProjectNeed {
++fn need(id: &ProjectId, name: &str, counts: &NeedsYouCounts) -> ProjectNeed {
+     ProjectNeed {
+-        id: id.to_owned(),
++        id: id.clone(),
+         name: name.to_owned(),
+         count: u32::try_from(counts.total()).unwrap_or(u32::MAX),
+     }
+@@ -76,27 +77,25 @@ pub fn notice(name: &str, count: u32) -> String {
+ /// total, for the badge.
+ #[derive(Default)]
+ pub struct BadgeTracker {
+-    seen: Mutex<HashMap<String, HashMap<String, u32>>>,
++    seen: Mutex<HashMap<WorkspaceId, HashMap<ProjectId, u32>>>,
+     shown: Mutex<WindowTotals>,
+ }
+ 
+-/// Which workspace each window shows, and each workspace's total as last read.
++/// Which workspace each window (by its label) shows, and each workspace's total as last read.
+ #[derive(Default)]
+ struct WindowTotals {
+-    windows: HashMap<String, String>,
+-    totals: HashMap<String, u32>,
++    windows: HashMap<String, WorkspaceId>,
++    totals: HashMap<WorkspaceId, u32>,
+ }
+ 
+ impl BadgeTracker {
+     /// `window` shows `workspace`, `total` things needing the user: what the app's one badge shows, the totals of the
+     /// workspaces the windows show, each workspace once (ATM-677, audit A9: the badge is the app's, not the window's
+     /// that asked last).
+-    pub fn badge_total(&self, window: &str, workspace: &str, total: u32) -> u32 {
++    pub fn badge_total(&self, window: &str, workspace: &WorkspaceId, total: u32) -> u32 {
+         let mut shown = crate::locked(&self.shown);
+-        shown
+-            .windows
+-            .insert(window.to_owned(), workspace.to_owned());
+-        shown.totals.insert(workspace.to_owned(), total);
++        shown.windows.insert(window.to_owned(), workspace.clone());
++        shown.totals.insert(workspace.clone(), total);
+         // A workspace in two windows counts once, as its latest total (the same projects)
+         let WindowTotals { windows, totals } = &mut *shown;
+         totals.retain(|w, _| windows.values().any(|v| v == w));
+@@ -109,16 +108,16 @@ impl BadgeTracker {
+     }
+     /// `workspace`'s projects wait as `now` says: what to notify, a notice per project whose count went up since the
+     /// last time. The first time for a workspace (the app's start, a switch) only sets what was seen.
+-    pub fn update(&self, workspace: &str, now: &[ProjectNeed]) -> Vec<String> {
++    pub fn update(&self, workspace: &WorkspaceId, now: &[ProjectNeed]) -> Vec<String> {
+         let mut seen = crate::locked(&self.seen);
+-        let counts: HashMap<String, u32> = now.iter().map(|w| (w.id.clone(), w.count)).collect();
++        let counts: HashMap<ProjectId, u32> = now.iter().map(|w| (w.id.clone(), w.count)).collect();
+         let notices = seen.get(workspace).map_or_else(Vec::new, |before| {
+             now.iter()
+                 .filter(|w| w.count > before.get(&w.id).copied().unwrap_or(0))
+                 .map(|w| notice(&w.name, w.count))
+                 .collect()
+         });
+-        seen.insert(workspace.to_owned(), counts);
++        seen.insert(workspace.clone(), counts);
+         notices
+     }
+ }
+@@ -223,11 +222,17 @@ fn show_badge<R: Runtime>(window: &WebviewWindow<R>, count: Option<u32>) -> taur
+ pub async fn needs_you<R: Runtime>(
+     window: WebviewWindow<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+     badge: bool,
+     notify: bool,
+ ) -> Result<(), AppError> {
+-    let now = waiting_of(&listed_projects(state.workspaces(), &workspace)?);
++    // Its projects as `list_projects` lists them, without making it the one opened last (T-520)
++    let projects = state
++        .workspaces()
++        .workspace(&workspace)?
++        .listing()
++        .projects();
++    let now = waiting_of(&projects);
+     let notices = state.needs_you().update(&workspace, &now);
+     let total = now.iter().fold(0u32, |sum, w| sum.saturating_add(w.count));
+     let all = state
+@@ -251,6 +256,14 @@ pub async fn needs_you<R: Runtime>(
+ mod tests {
+     use super::*;
+ 
++    fn workspace(id: &str) -> WorkspaceId {
++        WorkspaceId::parse(id).unwrap()
++    }
++
++    fn project(id: &str) -> ProjectId {
++        ProjectId::parse(id).unwrap()
++    }
++
+     fn counts(review: usize, code_reviews: usize) -> NeedsYouCounts {
+         NeedsYouCounts {
+             review,
+@@ -265,14 +278,17 @@ mod tests {
+     #[test]
+     fn a_projects_need_is_its_counts_added_up() {
+         assert_eq!(
+-            need("a", "Alpha", &counts(2, 2)),
++            need(&project("a"), "Alpha", &counts(2, 2)),
+             ProjectNeed {
+-                id: "a".into(),
++                id: project("a"),
+                 name: "Alpha".into(),
+                 count: 6
+             }
+         );
+-        assert_eq!(need("b", "", &counts(usize::MAX - 2, 0)).count, u32::MAX);
++        assert_eq!(
++            need(&project("b"), "", &counts(usize::MAX - 2, 0)).count,
++            u32::MAX
++        );
+     }
+ 
+     /// No projects need nothing; a missing project (no summary) and one without an ID are left out
+@@ -280,7 +296,7 @@ mod tests {
+     fn a_listing_without_summaries_needs_nothing() {
+         assert_eq!(waiting_of(&[]), Vec::new());
+         let entry = |id: Option<&str>, missing| ProjectListEntry {
+-            id: id.map(|id| atm_common::ProjectId::parse(id).unwrap()),
++            id: id.map(project),
+             name: Some("Gone".into()),
+             path: "/gone".into(),
+             missing,
+@@ -296,7 +312,7 @@ mod tests {
+ 
+     fn waiting(id: &str, count: u32) -> ProjectNeed {
+         ProjectNeed {
+-            id: id.into(),
++            id: project(id),
+             name: id.to_uppercase(),
+             count,
+         }
+@@ -305,26 +321,27 @@ mod tests {
+     #[test]
+     fn a_notice_only_for_a_count_that_went_up_and_none_at_the_start() {
+         let seen = BadgeTracker::default();
++        let default = workspace("default");
+         assert_eq!(
+-            seen.update("default", &[waiting("a", 2)]),
++            seen.update(&default, &[waiting("a", 2)]),
+             Vec::<String>::new()
+         );
+         assert_eq!(
+-            seen.update("default", &[waiting("a", 2)]),
++            seen.update(&default, &[waiting("a", 2)]),
+             Vec::<String>::new()
+         );
+         assert_eq!(
+-            seen.update("default", &[waiting("a", 3), waiting("b", 1)]),
++            seen.update(&default, &[waiting("a", 3), waiting("b", 1)]),
+             ["A: 3 things need you", "B: 1 thing needs you"]
+         );
+         assert_eq!(
+-            seen.update("default", &[waiting("a", 1)]),
++            seen.update(&default, &[waiting("a", 1)]),
+             Vec::<String>::new(),
+             "fewer"
+         );
+         // Another workspace starts on its own
+         assert_eq!(
+-            seen.update("work", &[waiting("a", 9)]),
++            seen.update(&workspace("work"), &[waiting("a", 9)]),
+             Vec::<String>::new()
+         );
+     }
+@@ -334,13 +351,14 @@ mod tests {
+     #[test]
+     fn a_project_new_to_the_listing_counts_from_nothing() {
+         let seen = BadgeTracker::default();
+-        seen.update("default", &[waiting("a", 2)]);
++        let default = workspace("default");
++        seen.update(&default, &[waiting("a", 2)]);
+         assert_eq!(
+-            seen.update("default", &[waiting("b", 0)]),
++            seen.update(&default, &[waiting("b", 0)]),
+             Vec::<String>::new()
+         );
+         assert_eq!(
+-            seen.update("default", &[waiting("a", 2), waiting("b", 0)]),
++            seen.update(&default, &[waiting("a", 2), waiting("b", 0)]),
+             ["A: 2 things need you"]
+         );
+     }
+@@ -366,23 +384,27 @@ mod tests {
+     #[test]
+     fn the_badge_sums_the_windows_workspaces_each_once() {
+         let needs = BadgeTracker::default();
+-        assert_eq!(needs.badge_total("main", "default", 3), 3);
+-        assert_eq!(needs.badge_total("window-1", "work", 2), 5);
++        let (default, work) = (workspace("default"), workspace("work"));
++        assert_eq!(needs.badge_total("main", &default, 3), 3);
++        assert_eq!(needs.badge_total("window-1", &work, 2), 5);
+         // Another window on the same workspace: counted once, at its latest total
+-        assert_eq!(needs.badge_total("window-2", "work", 4), 7);
++        assert_eq!(needs.badge_total("window-2", &work, 4), 7);
+         // The window that asks shows a smaller count now
+-        assert_eq!(needs.badge_total("main", "default", 1), 5);
++        assert_eq!(needs.badge_total("main", &default, 1), 5);
+         needs.forget("window-1");
+         assert_eq!(
+-            needs.badge_total("main", "default", 1),
++            needs.badge_total("main", &default, 1),
+             5,
+             "window-2 shows work"
+         );
+         needs.forget("window-2");
+-        assert_eq!(needs.badge_total("main", "default", 1), 1);
++        assert_eq!(needs.badge_total("main", &default, 1), 1);
+         // A window switching workspace counts only the new one
+-        assert_eq!(needs.badge_total("main", "work", 6), 6);
+-        assert_eq!(needs.badge_total("window-3", "big", u32::MAX), u32::MAX);
++        assert_eq!(needs.badge_total("main", &work, 6), 6);
++        assert_eq!(
++            needs.badge_total("window-3", &workspace("big"), u32::MAX),
++            u32::MAX
++        );
+     }
+ 
+     #[test]
+diff --git a/app/src-tauri/src/commands/inbox.rs b/app/src-tauri/src/commands/inbox.rs
+index 6c77354f..af23f657 100644
+--- a/app/src-tauri/src/commands/inbox.rs
++++ b/app/src-tauri/src/commands/inbox.rs
+@@ -2,13 +2,13 @@
+ //! the items, an item added, its text changed, a person's decision (discarded or restored), and a reply on it
+ //! (ATM-811). No command injects an item: an agent records that with `atm inbox inject`.
+ 
++use atm_common::{ProjectId, WorkspaceId};
+ use atm_lib::inbox;
+ use atm_lib::review_requests::request_from;
+ use serde_json::{Value, json};
+ use tauri::State;
+ 
+-use super::reads::member;
+-use super::reviews::ReviewRequest;
++use super::reviews::{ReviewRequest, as_user};
+ use super::state::{AppError, AppState, Json};
+ 
+ /// A request's body: an object, as the routes take it (a list would fill a request's fields in order)
+@@ -28,12 +28,16 @@ fn object(body: ReviewRequest) -> Result<Value, AppError> {
+ #[specta::specta]
+ pub async fn project_inbox(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     which: Option<String>,
+     archived: bool,
+ ) -> Result<Json, AppError> {
+-    let project = member(&state.workspaces, &workspace, &project)?.project()?;
++    let project = state
++        .workspaces
++        .workspace(&workspace)?
++        .member(&project)?
++        .project()?;
+     let listed = inbox::list(&project, inbox::listing_of(which.as_deref())?, archived)?;
+     Ok(Json(json!(listed)))
+ }
+@@ -47,10 +51,14 @@ pub async fn project_inbox(
+ #[specta::specta]
+ pub async fn inbox_asked(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+ ) -> Result<Json, AppError> {
+-    let project = member(&state.workspaces, &workspace, &project)?.project()?;
++    let project = state
++        .workspaces
++        .workspace(&workspace)?
++        .member(&project)?
++        .project()?;
+     Ok(Json(json!({ "asked": inbox::asked_of(&project)? })))
+ }
+ 
+@@ -62,11 +70,11 @@ pub async fn inbox_asked(
+ #[specta::specta]
+ pub async fn add_inbox_item(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     item: ReviewRequest,
+ ) -> Result<Json, AppError> {
+-    let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
++    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+     let item: inbox::NewItem = request_from(object(item)?)?;
+     Ok(Json(
+         json!({ "item": inbox::add(&mut project, &item.text, None)? }),
+@@ -81,12 +89,12 @@ pub async fn add_inbox_item(
+ #[specta::specta]
+ pub async fn edit_inbox_item(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     id: String,
+     edit: ReviewRequest,
+ ) -> Result<Json, AppError> {
+-    let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
++    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+     let edit: inbox::ItemEdit = request_from(object(edit)?)?;
+     Ok(Json(
+         json!({ "item": inbox::edit(&mut project, &inbox::item_reference(&id)?, &edit.text)? }),
+@@ -101,12 +109,12 @@ pub async fn edit_inbox_item(
+ #[specta::specta]
+ pub async fn decide_inbox_item(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     id: String,
+     decision: ReviewRequest,
+ ) -> Result<Json, AppError> {
+-    let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
++    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+     let decision: inbox::ItemDecision = request_from(object(decision)?)?;
+     Ok(Json(
+         json!({ "item": inbox::decide(&mut project, &inbox::item_reference(&id)?, &decision)? }),
+@@ -121,12 +129,12 @@ pub async fn decide_inbox_item(
+ #[specta::specta]
+ pub async fn reply_inbox_item(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     id: String,
+     reply: ReviewRequest,
+ ) -> Result<Json, AppError> {
+-    let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
++    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+     let reply: inbox::ItemReply = request_from(object(reply)?)?;
+     Ok(Json(
+         json!({ "reply": inbox::reply_to(&mut project, &inbox::item_reference(&id)?, &reply)? }),
+diff --git a/app/src-tauri/src/commands/integration_tests.rs b/app/src-tauri/src/commands/integration_tests.rs
+index adea506f..e4964d02 100644
+--- a/app/src-tauri/src/commands/integration_tests.rs
++++ b/app/src-tauri/src/commands/integration_tests.rs
+@@ -20,8 +20,8 @@ fn a_subscription_says_when_a_watched_folder_changes_and_ends_with_unsubscribe()
+         Ok(())
+     });
+     let message = ChangeNotice {
+-        workspace: "work".into(),
+-        project: Some("abcd1234".into()),
++        workspace: atm_common::WorkspaceId::parse("work").expect("a workspace ID"),
++        project: Some(atm_common::ProjectId::parse("abcd1234").expect("a project ID")),
+     };
+     // The default workspace's: its list, in the state folder
+     let workspace = state.workspaces.default_workspace();
+diff --git a/app/src-tauri/src/commands/reads.rs b/app/src-tauri/src/commands/reads.rs
+index a16bcf3d..fab1e7d2 100644
+--- a/app/src-tauri/src/commands/reads.rs
++++ b/app/src-tauri/src/commands/reads.rs
+@@ -1,41 +1,23 @@
+ //! The reads: the workspaces, projects, tasks, claims, worktrees, documents, files and logos, each the same atm-lib
+ //! call as its REST route (I27); and the plain functions both use.
+ 
+-use std::sync::Arc;
+-
+-use atm_common::{DocumentPath, ObjectId};
++use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
+ use atm_lib::Workspaces;
+ use atm_lib::query::Filters;
+-use atm_lib::workspaces::{
+-    Member, ProjectListEntry, Workspace, project_id, too_large, workspace_id,
+-};
++use atm_lib::workspaces::too_large;
+ use serde_json::{Value, json};
+ use tauri::State;
+ 
+ use super::reviews::review_ref;
+ use super::state::{AppError, AppState, FileData, Json, ReloadAnswer, ReviewFilters, TaskFilters};
+ 
+-pub(super) fn workspace(workspaces: &Workspaces, id: &str) -> Result<Arc<Workspace>, AppError> {
+-    workspace_id(id)
+-        .ok()
+-        .and_then(|id| workspaces.get(&id))
+-        .ok_or_else(|| AppError::NotFound("unknown workspace".into()))
+-}
+-
+-pub(super) fn member(workspaces: &Workspaces, w: &str, p: &str) -> Result<Member, AppError> {
+-    Ok(workspace(workspaces, w)?.member(&project_id(p)?)?)
+-}
+-
+-/// Workspace `w`'s projects as `list_projects` lists them, without making it the one opened last (the badge and the
+-/// notifications read them, T-520).
+-///
+-/// # Errors
+-/// No such workspace.
+-pub fn listed_projects(
+-    workspaces: &Workspaces,
+-    w: &str,
+-) -> Result<Vec<ProjectListEntry>, AppError> {
+-    Ok(workspace(workspaces, w)?.listing().projects())
++/// A revision the page names (`at`): none when it names none; one that isn't an object ID is `Invalid`, as the
++/// route answers it. Parsed here rather than by the command's arguments, which would lose the refusal's kind.
++fn revision(at: Option<&str>) -> Result<Option<ObjectId>, AppError> {
++    Ok(at
++        .filter(|a| !a.is_empty())
++        .map(ObjectId::parse)
++        .transpose()?)
+ }
+ 
+ /// `GET /api/v2/workspaces`: the workspaces, how many projects each lists, and the one opened last.
+@@ -49,8 +31,8 @@ pub fn workspaces_of(workspaces: &Workspaces) -> Value {
+ ///
+ /// # Errors
+ /// No such workspace.
+-pub fn projects_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError> {
+-    let found = workspace(workspaces, w)?;
++pub fn projects_of(workspaces: &Workspaces, w: &WorkspaceId) -> Result<Value, AppError> {
++    let found = workspaces.workspace(w)?;
+     let _ = workspaces.opened(found.id());
+     Ok(json!({"projects": found.listing().projects()}))
+ }
+@@ -60,8 +42,8 @@ pub fn projects_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError>
+ ///
+ /// # Errors
+ /// No such workspace.
+-pub fn members_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError> {
+-    Ok(json!({"members": workspace(workspaces, w)?.members()}))
++pub fn members_of(workspaces: &Workspaces, w: &WorkspaceId) -> Result<Value, AppError> {
++    Ok(json!({"members": workspaces.workspace(w)?.members()}))
+ }
+ 
+ /// [`projects_of`] for a reload (ATM-768): none when `known` is still the tag of what the list depends on (the
+@@ -71,10 +53,10 @@ pub fn members_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError> {
+ /// No such workspace.
+ pub fn fresh_projects(
+     workspaces: &Workspaces,
+-    w: &str,
++    w: &WorkspaceId,
+     known: Option<&str>,
+ ) -> Result<ReloadAnswer, AppError> {
+-    let found = workspace(workspaces, w)?;
++    let found = workspaces.workspace(w)?;
+     let _ = workspaces.opened(found.id());
+     let listing = found.listing();
+     ReloadAnswer::of(known, &json!(listing.stamp), || {
+@@ -89,12 +71,12 @@ pub fn fresh_projects(
+ /// As [`tasks_of`].
+ pub fn fresh_tasks(
+     workspaces: &Workspaces,
+-    w: &str,
+-    p: &str,
++    w: &WorkspaceId,
++    p: &ProjectId,
+     filters: TaskFilters,
+     known: Option<&str>,
+ ) -> Result<ReloadAnswer, AppError> {
+-    let member = member(workspaces, w, p)?;
++    let member = workspaces.workspace(w)?.member(p)?;
+     if too_large(&member.stamp) {
+         member.tasks(&Filters::default())?;
+     }
+@@ -114,11 +96,11 @@ pub fn fresh_tasks(
+ /// As [`claims_of`].
+ pub fn fresh_claims(
+     workspaces: &Workspaces,
+-    w: &str,
+-    p: &str,
++    w: &WorkspaceId,
++    p: &ProjectId,
+     known: Option<&str>,
+ ) -> Result<ReloadAnswer, AppError> {
+-    let member = member(workspaces, w, p)?;
++    let member = workspaces.workspace(w)?.member(p)?;
+     let held = member.claims();
+     let parts = json!(["claims", member.stamp.claims, held]);
+     ReloadAnswer::of(known, &parts, || Ok(json!({"claims": held})))
+@@ -130,11 +112,11 @@ pub fn fresh_claims(
+ /// As [`worktrees_of`].
+ pub fn fresh_worktrees(
+     workspaces: &Workspaces,
+-    w: &str,
+-    p: &str,
++    w: &WorkspaceId,
++    p: &ProjectId,
+     known: Option<&str>,
+ ) -> Result<ReloadAnswer, AppError> {
+-    let member = member(workspaces, w, p)?;
++    let member = workspaces.workspace(w)?.member(p)?;
+     let parts = json!(["worktrees", member.stamp.copies, member.stamp.claims]);
+     ReloadAnswer::of(known, &parts, || {
+         Ok(json!({"worktrees": member.worktrees()}))
+@@ -145,8 +127,8 @@ pub fn fresh_worktrees(
+ ///
+ /// # Errors
+ /// No such workspace.
+-pub fn search_in(workspaces: &Workspaces, w: &str, q: &str) -> Result<Value, AppError> {
+-    Ok(json!(workspace(workspaces, w)?.search(q)))
++pub fn search_in(workspaces: &Workspaces, w: &WorkspaceId, q: &str) -> Result<Value, AppError> {
++    Ok(json!(workspaces.workspace(w)?.search(q)))
+ }
+ 
+ /// `GET …/projects/<p>/tasks`.
+@@ -155,11 +137,12 @@ pub fn search_in(workspaces: &Workspaces, w: &str, q: &str) -> Result<Value, App
+ /// No such workspace or project, task data too large, a filter naming no such sprint or release.
+ pub fn tasks_of(
+     workspaces: &Workspaces,
+-    w: &str,
+-    p: &str,
++    w: &WorkspaceId,
++    p: &ProjectId,
+     filters: TaskFilters,
+ ) -> Result<Value, AppError> {
+-    Ok(json!(member(workspaces, w, p)?.tasks(&filters.into())?))
++    let member = workspaces.workspace(w)?.member(p)?;
++    Ok(json!(member.tasks(&filters.into())?))
+ }
+ 
+ /// `GET …/projects/<p>/stats` (ATM-722): the slice's IDs or keys (none, the whole project) and the period, in ms.
+@@ -168,8 +151,8 @@ pub fn tasks_of(
+ /// No such workspace or project, task data too large, a period that ends before it starts.
+ pub fn stats_of(
+     workspaces: &Workspaces,
+-    w: &str,
+-    p: &str,
++    w: &WorkspaceId,
++    p: &ProjectId,
+     tasks: Option<Vec<String>>,
+     from: Option<f64>,
+     to: Option<f64>,
+@@ -188,41 +171,48 @@ pub fn stats_of(
+         from,
+         to,
+     };
+-    Ok(json!(member(workspaces, w, p)?.stats(&query)?))
++    Ok(json!(workspaces.workspace(w)?.member(p)?.stats(&query)?))
+ }
+ 
+ /// `GET …/projects/<p>/claims`.
+ ///
+ /// # Errors
+ /// No such workspace or project.
+-pub fn claims_of(workspaces: &Workspaces, w: &str, p: &str) -> Result<Value, AppError> {
+-    Ok(json!({"claims": member(workspaces, w, p)?.claims()}))
++pub fn claims_of(
++    workspaces: &Workspaces,
++    w: &WorkspaceId,
++    p: &ProjectId,
++) -> Result<Value, AppError> {
++    Ok(json!({"claims": workspaces.workspace(w)?.member(p)?.claims()}))
+ }
+ 
+ /// `GET …/projects/<p>/worktrees`.
+ ///
+ /// # Errors
+ /// No such workspace or project.
+-pub fn worktrees_of(workspaces: &Workspaces, w: &str, p: &str) -> Result<Value, AppError> {
+-    Ok(json!({"worktrees": member(workspaces, w, p)?.worktrees()}))
++pub fn worktrees_of(
++    workspaces: &Workspaces,
++    w: &WorkspaceId,
++    p: &ProjectId,
++) -> Result<Value, AppError> {
++    Ok(json!({"worktrees": workspaces.workspace(w)?.member(p)?.worktrees()}))
+ }
+ 
+ /// `GET …/projects/<p>/documents?path=` (`&at=`: as a commit or tree has it, a review round's side).
+ ///
+ /// # Errors
+-/// No such workspace or project; a path atm refuses or can't find; a revision that isn't one.
++/// No such workspace or project; a path atm can't find.
+ pub fn document_of(
+     workspaces: &Workspaces,
+-    w: &str,
+-    p: &str,
+-    path: &str,
+-    at: Option<&str>,
++    w: &WorkspaceId,
++    p: &ProjectId,
++    path: &DocumentPath,
++    at: Option<&ObjectId>,
+ ) -> Result<Value, AppError> {
+-    let member = member(workspaces, w, p)?;
+-    let path = DocumentPath::parse(path)?;
+-    let document = match at.filter(|a| !a.is_empty()) {
+-        Some(revision) => member.document_at(&path, &ObjectId::parse(revision)?)?,
+-        None => member.document(&path)?,
++    let member = workspaces.workspace(w)?.member(p)?;
++    let document = match at {
++        Some(revision) => member.document_at(path, revision)?,
++        None => member.document(path)?,
+     };
+     Ok(document.to_value())
+ }
+@@ -232,8 +222,13 @@ pub fn document_of(
+ ///
+ /// # Errors
+ /// No such workspace or project; a query longer than 200 characters.
+-pub fn documents_of(workspaces: &Workspaces, w: &str, p: &str, q: &str) -> Result<Value, AppError> {
+-    Ok(member(workspaces, w, p)?.documents(q)?.to_value())
++pub fn documents_of(
++    workspaces: &Workspaces,
++    w: &WorkspaceId,
++    p: &ProjectId,
++    q: &str,
++) -> Result<Value, AppError> {
++    Ok(workspaces.workspace(w)?.member(p)?.documents(q)?.to_value())
+ }
+ 
+ /// `GET …/projects/<p>/reviews`: its reviews the filters keep, which need the user.
+@@ -242,11 +237,12 @@ pub fn documents_of(workspaces: &Workspaces, w: &str, p: &str, q: &str) -> Resul
+ /// No such workspace or project; a status that isn't one; reviews that can't be read.
+ pub fn reviews_of(
+     workspaces: &Workspaces,
+-    w: &str,
+-    p: &str,
++    w: &WorkspaceId,
++    p: &ProjectId,
+     filters: ReviewFilters,
+ ) -> Result<Value, AppError> {
+-    Ok(json!(member(workspaces, w, p)?.reviews(&filters.into())?))
++    let member = workspaces.workspace(w)?.member(p)?;
++    Ok(json!(member.reviews(&filters.into())?))
+ }
+ 
+ /// `GET …/projects/<p>/reviews/<CR>?round=&against=`: a review's page for one view.
+@@ -255,17 +251,14 @@ pub fn reviews_of(
+ /// No such workspace, project, review or round; a round's tree that can't be had here.
+ pub fn review_of(
+     workspaces: &Workspaces,
+-    w: &str,
+-    p: &str,
++    w: &WorkspaceId,
++    p: &ProjectId,
+     review: &str,
+     round: Option<u32>,
+     against: Option<u32>,
+ ) -> Result<Value, AppError> {
+-    Ok(json!(member(workspaces, w, p)?.review(
+-        &review_ref(review),
+-        round,
+-        against
+-    )?))
++    let member = workspaces.workspace(w)?.member(p)?;
++    Ok(json!(member.review(&review_ref(review), round, against)?))
+ }
+ 
+ /// `GET …/projects/<p>/files?path=` (`&at=`: as a commit or tree has it, a review's image file's side, ATM-689).
+@@ -274,16 +267,15 @@ pub fn review_of(
+ /// As [`document_of`], and a file that isn't an image.
+ pub fn file_of(
+     workspaces: &Workspaces,
+-    w: &str,
+-    p: &str,
+-    path: &str,
+-    at: Option<&str>,
++    w: &WorkspaceId,
++    p: &ProjectId,
++    path: &DocumentPath,
++    at: Option<&ObjectId>,
+ ) -> Result<FileData, AppError> {
+-    let member = member(workspaces, w, p)?;
+-    let path = DocumentPath::parse(path)?;
+-    let (data, content_type) = match at.filter(|a| !a.is_empty()) {
+-        Some(revision) => member.image_at(&path, &ObjectId::parse(revision)?)?,
+-        None => member.image(&path)?,
++    let member = workspaces.workspace(w)?.member(p)?;
++    let (data, content_type) = match at {
++        Some(revision) => member.image_at(path, revision)?,
++        None => member.image(path)?,
+     };
+     Ok(FileData {
+         content_type: content_type.into(),
+@@ -295,8 +287,12 @@ pub fn file_of(
+ ///
+ /// # Errors
+ /// No such workspace or project; a logo that can't be read.
+-pub fn logo_of(workspaces: &Workspaces, w: &str, p: &str) -> Result<Option<FileData>, AppError> {
+-    let Some((file, content_type)) = member(workspaces, w, p)?.logo() else {
++pub fn logo_of(
++    workspaces: &Workspaces,
++    w: &WorkspaceId,
++    p: &ProjectId,
++) -> Result<Option<FileData>, AppError> {
++    let Some((file, content_type)) = workspaces.workspace(w)?.member(p)?.logo() else {
+         return Ok(None);
+     };
+     let data = std::fs::read(&file)?;
+@@ -333,7 +329,7 @@ pub async fn list_workspaces(state: State<'_, AppState>) -> Result<Json, AppErro
+ #[specta::specta]
+ pub async fn list_projects(
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+     known: Option<String>,
+ ) -> Result<ReloadAnswer, AppError> {
+     fresh_projects(&state.workspaces, &workspace, known.as_deref())
+@@ -347,7 +343,7 @@ pub async fn list_projects(
+ #[specta::specta]
+ pub async fn workspace_members(
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+ ) -> Result<Json, AppError> {
+     members_of(&state.workspaces, &workspace).map(Json)
+ }
+@@ -360,7 +356,7 @@ pub async fn workspace_members(
+ #[specta::specta]
+ pub async fn search(
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+     q: String,
+ ) -> Result<Json, AppError> {
+     search_in(&state.workspaces, &workspace, &q).map(Json)
+@@ -374,8 +370,8 @@ pub async fn search(
+ #[specta::specta]
+ pub async fn project_tasks(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     filters: TaskFilters,
+     known: Option<String>,
+ ) -> Result<ReloadAnswer, AppError> {
+@@ -396,8 +392,8 @@ pub async fn project_tasks(
+ #[specta::specta]
+ pub async fn project_stats(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     tasks: Option<Vec<String>>,
+     from: Option<f64>,
+     to: Option<f64>,
+@@ -413,8 +409,8 @@ pub async fn project_stats(
+ #[specta::specta]
+ pub async fn claims(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     known: Option<String>,
+ ) -> Result<ReloadAnswer, AppError> {
+     fresh_claims(&state.workspaces, &workspace, &project, known.as_deref())
+@@ -428,8 +424,8 @@ pub async fn claims(
+ #[specta::specta]
+ pub async fn worktrees(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     known: Option<String>,
+ ) -> Result<ReloadAnswer, AppError> {
+     fresh_worktrees(&state.workspaces, &workspace, &project, known.as_deref())
+@@ -438,24 +434,19 @@ pub async fn worktrees(
+ /// A document of a project, as the viewer shows it: from the working copy, or `at` a commit or tree.
+ ///
+ /// # Errors
+-/// As [`document_of`].
++/// As [`document_of`]; a path atm refuses, or a revision that isn't one.
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn document(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     path: String,
+     at: Option<String>,
+ ) -> Result<Json, AppError> {
+-    document_of(
+-        &state.workspaces,
+-        &workspace,
+-        &project,
+-        &path,
+-        at.as_deref(),
+-    )
+-    .map(Json)
++    let path = DocumentPath::parse(&path)?;
++    let at = revision(at.as_deref())?;
++    document_of(&state.workspaces, &workspace, &project, &path, at.as_ref()).map(Json)
+ }
+ 
+ /// A project's documents, for the Documents page (ATM-765): those `q` names (titles and paths), at most 500.
+@@ -466,8 +457,8 @@ pub async fn document(
+ #[specta::specta]
+ pub async fn project_documents(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     q: Option<String>,
+ ) -> Result<Json, AppError> {
+     documents_of(
+@@ -487,8 +478,8 @@ pub async fn project_documents(
+ #[specta::specta]
+ pub async fn project_reviews(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     filters: ReviewFilters,
+ ) -> Result<Json, AppError> {
+     reviews_of(&state.workspaces, &workspace, &project, filters).map(Json)
+@@ -502,8 +493,8 @@ pub async fn project_reviews(
+ #[specta::specta]
+ pub async fn project_review(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     round: Option<u32>,
+     against: Option<u32>,
+@@ -522,23 +513,19 @@ pub async fn project_review(
+ /// An image of a project (`at`: as a commit or tree has it).
+ ///
+ /// # Errors
+-/// As [`file_of`].
++/// As [`file_of`]; a path atm refuses, or a revision that isn't one.
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn file(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     path: String,
+     at: Option<String>,
+ ) -> Result<FileData, AppError> {
+-    file_of(
+-        &state.workspaces,
+-        &workspace,
+-        &project,
+-        &path,
+-        at.as_deref(),
+-    )
++    let path = DocumentPath::parse(&path)?;
++    let at = revision(at.as_deref())?;
++    file_of(&state.workspaces, &workspace, &project, &path, at.as_ref())
+ }
+ 
+ /// A project's logo, if it has one.
+@@ -549,8 +536,8 @@ pub async fn file(
+ #[specta::specta]
+ pub async fn logo(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+ ) -> Result<Option<FileData>, AppError> {
+     logo_of(&state.workspaces, &workspace, &project)
+ }
+diff --git a/app/src-tauri/src/commands/reviews.rs b/app/src-tauri/src/commands/reviews.rs
+index 82a8b9a7..28fe9e17 100644
+--- a/app/src-tauri/src/commands/reviews.rs
++++ b/app/src-tauri/src/commands/reviews.rs
+@@ -1,5 +1,6 @@
+ //! The review and draft commands (ATM-572, ATM-612), each the REST route of the same name, acting as the user.
+ 
++use atm_common::{ProjectId, WorkspaceId};
+ use atm_lib::Workspaces;
+ use atm_lib::{review_drafts, review_requests};
+ use serde::Deserialize;
+@@ -7,7 +8,6 @@ use serde_json::{Value, json};
+ use specta::Type;
+ use tauri::State;
+ 
+-use super::reads::member;
+ use super::state::{AppError, AppState, Json, JsonShape};
+ 
+ /// A review request's body, as the page sends it and the REST route takes it (ATM-572; atm-lib's `review_requests`
+@@ -17,8 +17,12 @@ use super::state::{AppError, AppState, Json, JsonShape};
+ pub struct ReviewRequest(#[specta(type = JsonShape)] pub Value);
+ 
+ /// Project `p` of workspace `w`, opened to act as the user (never an agent's identity).
+-fn as_user(workspaces: &Workspaces, w: &str, p: &str) -> Result<atm_lib::Project, AppError> {
+-    Ok(member(workspaces, w, p)?.project_as_user()?)
++pub(super) fn as_user(
++    workspaces: &Workspaces,
++    w: &WorkspaceId,
++    p: &ProjectId,
++) -> Result<atm_lib::Project, AppError> {
++    Ok(workspaces.workspace(w)?.member(p)?.project_as_user()?)
+ }
+ 
+ fn header_json(header: &atm_lib::reviews::ReviewHeader) -> Result<Value, AppError> {
+@@ -46,8 +50,8 @@ fn comment_id(comment: &str) -> atm_lib::reviews::CommentId {
+ #[specta::specta]
+ pub async fn create_review(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     opening: ReviewRequest,
+ ) -> Result<Json, AppError> {
+     let mut project = as_user(&state.workspaces, &workspace, &project)?;
+@@ -63,8 +67,8 @@ pub async fn create_review(
+ #[specta::specta]
+ pub async fn close_review(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     closing: ReviewRequest,
+ ) -> Result<Json, AppError> {
+@@ -86,8 +90,8 @@ pub async fn close_review(
+ #[specta::specta]
+ pub async fn set_review_tasks(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     tasks: Vec<String>,
+ ) -> Result<Json, AppError> {
+@@ -109,8 +113,8 @@ pub async fn set_review_tasks(
+ #[specta::specta]
+ pub async fn submit_review_decision(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     decision: ReviewRequest,
+ ) -> Result<Json, AppError> {
+@@ -132,8 +136,8 @@ pub async fn submit_review_decision(
+ #[specta::specta]
+ pub async fn add_review_comment(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     comment: ReviewRequest,
+ ) -> Result<Json, AppError> {
+@@ -151,8 +155,8 @@ pub async fn add_review_comment(
+ #[specta::specta]
+ pub async fn update_review_comment(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     comment: String,
+     update: ReviewRequest,
+@@ -176,8 +180,8 @@ pub async fn update_review_comment(
+ #[specta::specta]
+ pub async fn reply_to_review_comment(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     comment: String,
+     body: String,
+@@ -203,8 +207,8 @@ pub async fn reply_to_review_comment(
+ #[specta::specta]
+ pub async fn poke_review(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     body: Option<String>,
+ ) -> Result<Json, AppError> {
+@@ -227,8 +231,8 @@ fn draft_json(value: &impl serde::Serialize) -> Result<serde_json::Value, AppErr
+ #[specta::specta]
+ pub async fn list_review_drafts(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+ ) -> Result<Json, AppError> {
+     let project = as_user(&state.workspaces, &workspace, &project)?;
+@@ -246,8 +250,8 @@ pub async fn list_review_drafts(
+ #[specta::specta]
+ pub async fn add_review_draft(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     draft: ReviewRequest,
+ ) -> Result<Json, AppError> {
+@@ -265,8 +269,8 @@ pub async fn add_review_draft(
+ #[specta::specta]
+ pub async fn update_review_draft(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     draft: String,
+     body: String,
+@@ -289,8 +293,8 @@ pub async fn update_review_draft(
+ #[specta::specta]
+ pub async fn remove_review_draft(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     review: String,
+     draft: String,
+ ) -> Result<Json, AppError> {
+diff --git a/app/src-tauri/src/commands/state.rs b/app/src-tauri/src/commands/state.rs
+index b412dc72..e0c77763 100644
+--- a/app/src-tauri/src/commands/state.rs
++++ b/app/src-tauri/src/commands/state.rs
+@@ -8,6 +8,7 @@ use crate::badge::BadgeTracker;
+ use crate::links::Links;
+ use crate::menu::Menus;
+ use crate::session::Session;
++use atm_common::{ProjectId, WorkspaceId};
+ use atm_lib::query::Filters;
+ use atm_lib::{OnChange, Subscription, Workspaces};
+ use serde::{Deserialize, Serialize};
+@@ -376,7 +377,7 @@ impl ReloadAnswer {
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+ pub struct ChangeNotice {
+     /// The workspace the subscription watches.
+-    pub workspace: String,
++    pub workspace: WorkspaceId,
+     /// The project, for a project's subscription.
+-    pub project: Option<String>,
++    pub project: Option<ProjectId>,
+ }
+diff --git a/app/src-tauri/src/commands/tests.rs b/app/src-tauri/src/commands/tests.rs
+index 2fe1984c..b1f8ca1a 100644
+--- a/app/src-tauri/src/commands/tests.rs
++++ b/app/src-tauri/src/commands/tests.rs
+@@ -71,8 +71,8 @@ fn state() -> AppState {
+ 
+ fn changed(project: Option<&str>) -> ChangeNotice {
+     ChangeNotice {
+-        workspace: "work".into(),
+-        project: project.map(str::to_owned),
++        workspace: atm_common::WorkspaceId::parse("work").expect("a workspace ID"),
++        project: project.map(|p| atm_common::ProjectId::parse(p).expect("a project ID")),
+     }
+ }
+ 
+diff --git a/app/src-tauri/src/commands/timeline.rs b/app/src-tauri/src/commands/timeline.rs
+index bce48333..1b6c1c00 100644
+--- a/app/src-tauri/src/commands/timeline.rs
++++ b/app/src-tauri/src/commands/timeline.rs
+@@ -1,12 +1,11 @@
+ //! The timeline's commands (docs/timeline-design.md §4, ATM-816), each the REST route of the same name: a project's
+ //! timeline in a window, and All projects' (each project's sprints and releases). Read only.
+ 
+-use atm_common::Instant;
+-use atm_lib::timeline::{self, Bucket, across, window_of};
++use atm_common::{Instant, ProjectId, WorkspaceId};
++use atm_lib::timeline::{self, Bucket, window_of};
+ use serde_json::json;
+ use tauri::State;
+ 
+-use super::reads::{listed_projects, member};
+ use super::state::{AppError, AppState, Json};
+ 
+ /// The runtime's now, to the minute, as the routes take it
+@@ -24,8 +23,8 @@ fn this_minute(state: &AppState) -> Instant {
+ #[specta::specta]
+ pub async fn project_timeline(
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     from: Option<String>,
+     to: Option<String>,
+     bucket: Option<String>,
+@@ -36,7 +35,11 @@ pub async fn project_timeline(
+         .filter(|b| !b.trim().is_empty())
+         .map(|b| Bucket::parse(&b))
+         .transpose()?;
+-    let project = member(&state.workspaces, &workspace, &project)?.project()?;
++    let project = state
++        .workspaces
++        .workspace(&workspace)?
++        .member(&project)?
++        .project()?;
+     Ok(Json(json!(timeline::timeline(
+         &project, window, bucket, now
+     )?)))
+@@ -51,25 +54,12 @@ pub async fn project_timeline(
+ #[specta::specta]
+ pub async fn timeline(
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+     from: Option<String>,
+     to: Option<String>,
+ ) -> Result<Json, AppError> {
+     let now = this_minute(&state);
+     let window = window_of(from.as_deref(), to.as_deref(), now)?;
+-    let projects = listed_projects(&state.workspaces, &workspace)?
+-        .iter()
+-        .filter(|p| !p.missing)
+-        .filter_map(|p| {
+-            let id = p.id.as_ref()?;
+-            let name = p.shown_name();
+-            let project = member(&state.workspaces, &workspace, id.as_str())
+-                .ok()?
+-                .project()
+-                .ok()?;
+-            let shown = timeline::timeline(&project, window, None, now).ok()?;
+-            Some((id.clone(), name.to_owned(), shown))
+-        })
+-        .collect();
+-    Ok(Json(json!(across(window, projects))))
++    let workspace = state.workspaces.workspace(&workspace)?;
++    Ok(Json(json!(timeline::of_workspace(&workspace, window, now))))
+ }
+diff --git a/app/src-tauri/src/commands/windows.rs b/app/src-tauri/src/commands/windows.rs
+index 3c90db38..d9ea9d07 100644
+--- a/app/src-tauri/src/commands/windows.rs
++++ b/app/src-tauri/src/commands/windows.rs
+@@ -1,11 +1,11 @@
+ //! The window's live parts: its subscriptions to a workspace, a project or a working copy, its links, and the agents'
+ //! skills (their status, and connecting them).
+ 
++use atm_common::{ProjectId, WorkspaceId};
+ use serde_json::json;
+ use tauri::ipc::Channel;
+ use tauri::{Runtime, State, WebviewWindow};
+ 
+-use super::reads::{member, workspace};
+ use super::state::{AppError, AppState, ChangeNotice, Json};
+ 
+ /// Be told on `channel` when a workspace's list or any of its projects changes. The subscription's ID.
+@@ -17,10 +17,10 @@ use super::state::{AppError, AppState, ChangeNotice, Json};
+ pub async fn subscribe_workspace<R: Runtime>(
+     window: WebviewWindow<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+     channel: Channel<ChangeNotice>,
+ ) -> Result<u32, AppError> {
+-    let found = self::workspace(&state.workspaces, &workspace)?;
++    let found = state.workspaces.workspace(&workspace)?;
+     let message = ChangeNotice {
+         workspace,
+         project: None,
+@@ -37,11 +37,11 @@ pub async fn subscribe_workspace<R: Runtime>(
+ pub async fn subscribe_project<R: Runtime>(
+     window: WebviewWindow<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     channel: Channel<ChangeNotice>,
+ ) -> Result<u32, AppError> {
+-    let found = member(&state.workspaces, &workspace, &project)?;
++    let found = state.workspaces.workspace(&workspace)?.member(&project)?;
+     let message = ChangeNotice {
+         workspace,
+         project: Some(project),
+@@ -59,11 +59,11 @@ pub async fn subscribe_project<R: Runtime>(
+ pub async fn subscribe_working_copy<R: Runtime>(
+     window: WebviewWindow<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+     channel: Channel<ChangeNotice>,
+ ) -> Result<u32, AppError> {
+-    let found = member(&state.workspaces, &workspace, &project)?;
++    let found = state.workspaces.workspace(&workspace)?.member(&project)?;
+     let message = ChangeNotice {
+         workspace,
+         project: Some(project),
+diff --git a/app/src-tauri/src/commands/windows/tests.rs b/app/src-tauri/src/commands/windows/tests.rs
+index 4e67336e..d0e3534f 100644
+--- a/app/src-tauri/src/commands/windows/tests.rs
++++ b/app/src-tauri/src/commands/windows/tests.rs
+@@ -15,6 +15,16 @@ use tauri::{App, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+ use super::super::tests::{json_of, recorded};
+ use super::*;
+ 
++/// `id` as a workspace's ID, which a test gives as a valid one
++fn workspace_named(id: &str) -> WorkspaceId {
++    WorkspaceId::parse(id).expect("a workspace ID")
++}
++
++/// `id` as a project's ID, which a test gives as a valid one
++fn project_named(id: &str) -> ProjectId {
++    ProjectId::parse(id).expect("a project ID")
++}
++
+ /// Task data in memory with one task, T-1
+ fn project() -> MemoryStore {
+     let task =
+@@ -79,7 +89,7 @@ fn a_workspace_subscription_tells_of_its_projects_changes_until_its_window_ends_
+     let id = block_on(subscribe_workspace(
+         main.clone(),
+         app.state(),
+-        "default".into(),
++        WorkspaceId::default_workspace(),
+         channel,
+     ))
+     .expect("subscribed");
+@@ -109,8 +119,8 @@ fn a_project_subscription_tells_of_its_own_changes_only() {
+     block_on(subscribe_project(
+         main,
+         app.state(),
+-        "default".into(),
+-        "p1".into(),
++        WorkspaceId::default_workspace(),
++        project_named("p1"),
+         channel,
+     ))
+     .expect("subscribed");
+@@ -123,8 +133,9 @@ fn a_project_subscription_tells_of_its_own_changes_only() {
+     );
+ }
+ 
+-/// Each subscription refused is atm's error, and nothing is kept for the window: no such workspace or project, an ID
+-/// that isn't one, a working copy of a project not in git or with no folder to watch
++/// Each subscription refused is atm's error, and nothing is kept for the window: no such workspace or project, a
++/// working copy of a project not in git or with no folder to watch (an ID that can't be one never reaches a command:
++/// its argument is refused)
+ #[test]
+ fn a_subscription_refused_is_atms_error_and_keeps_nothing() {
+     let dir = TestDir::new();
+@@ -141,16 +152,7 @@ fn a_subscription_refused_is_atms_error_and_keeps_nothing() {
+         block_on(subscribe_workspace(
+             main.clone(),
+             state(),
+-            "nope".into(),
+-            recorded().0
+-        )),
+-        Err(unknown.clone())
+-    );
+-    assert_eq!(
+-        block_on(subscribe_workspace(
+-            main.clone(),
+-            state(),
+-            "../x".into(),
++            workspace_named("nope"),
+             recorded().0
+         )),
+         Err(unknown.clone())
+@@ -159,25 +161,22 @@ fn a_subscription_refused_is_atms_error_and_keeps_nothing() {
+         block_on(subscribe_project(
+             main.clone(),
+             state(),
+-            w.into(),
+-            p.into(),
++            workspace_named(w),
++            project_named(p),
+             recorded().0,
+         ))
+     };
+     assert_eq!(project_of("nope", "p1"), Err(unknown));
+-    for missing in ["p9", "../x"] {
+-        assert_eq!(
+-            project_of("default", missing),
+-            Err(AppError::NotFound("unknown project".into())),
+-            "{missing}"
+-        );
+-    }
++    assert_eq!(
++        project_of("default", "p9"),
++        Err(AppError::NotFound("unknown project".into()))
++    );
+     let working_copy = |p: &str| {
+         block_on(subscribe_working_copy(
+             main.clone(),
+             state(),
+-            "default".into(),
+-            p.into(),
++            WorkspaceId::default_workspace(),
++            project_named(p),
+             recorded().0,
+         ))
+     };
+diff --git a/app/src-tauri/src/commands/workspaces.rs b/app/src-tauri/src/commands/workspaces.rs
+index 9dd21bbe..f9b3aac2 100644
+--- a/app/src-tauri/src/commands/workspaces.rs
++++ b/app/src-tauri/src/commands/workspaces.rs
+@@ -7,15 +7,14 @@
+ 
+ use std::path::Path;
+ 
+-use atm_common::workspace_ids::WorkspaceId;
++use atm_common::{ProjectId, WorkspaceId};
+ use atm_lib::Workspaces;
+-use atm_lib::workspaces::{NewWorkspace, WorkspaceChange, project_id, workspace_id};
++use atm_lib::workspaces::{NewWorkspace, WorkspaceChange};
+ use serde::Deserialize;
+ use serde_json::{Value, json};
+ use specta::Type;
+ use tauri::{AppHandle, Runtime, State};
+ 
+-use super::reads::workspace;
+ use super::state::{AppError, AppState, Json};
+ 
+ /// How a workspace looks (`atm workspace edit`'s `--name`, `--icon`, `--tint`): each given is set, an empty one cleared,
+@@ -36,7 +35,7 @@ pub struct WorkspaceLook {
+ #[serde(default, deny_unknown_fields)]
+ pub struct WorkspaceOrder {
+     /// The workspace it goes before; the end when none.
+-    pub before: Option<String>,
++    pub before: Option<WorkspaceId>,
+ }
+ 
+ /// A workspace's change: its look, its place in the order, or both.
+@@ -61,9 +60,9 @@ pub enum ProjectSource {
+     /// A project of another workspace.
+     Known {
+         /// The workspace it is in.
+-        workspace: String,
++        workspace: WorkspaceId,
+         /// Its ID there.
+-        project: String,
++        project: ProjectId,
+     },
+     /// A folder the user picked.
+     Folder {
+@@ -73,7 +72,7 @@ pub enum ProjectSource {
+ }
+ 
+ /// Make workspace `id`, with `look`, and no projects: `{workspace, created, name?, icon?, color?}`. Nothing is left
+-/// behind when the look is refused.
++/// behind when the look is refused. `id` is the text the user typed, parsed here so its refusal says what an ID is.
+ ///
+ /// # Errors
+ /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder's lock or the file.
+@@ -97,32 +96,31 @@ pub fn create_workspace_in(
+ /// folder's lock or the files.
+ pub fn edit_workspace_in(
+     workspaces: &Workspaces,
+-    id: &str,
++    id: &WorkspaceId,
+     edit: &WorkspaceEdit,
+ ) -> Result<Value, AppError> {
+-    let order = match &edit.order {
+-        Some(o) => Some(atm_lib::workspaces::WorkspaceOrder {
+-            before: o.before.as_deref().map(workspace_id).transpose()?,
+-        }),
+-        None => None,
+-    };
+     let change = WorkspaceChange {
+         name: edit.name.clone(),
+         icon: edit.icon.clone(),
+         color: edit.color.clone(),
+-        order,
++        order: edit
++            .order
++            .as_ref()
++            .map(|o| atm_lib::workspaces::WorkspaceOrder {
++                before: o.before.clone(),
++            }),
+     };
+-    Ok(json!(workspaces.change(&workspace_id(id)?, &change)?))
++    Ok(json!(workspaces.change(id, &change)?))
+ }
+ 
+ /// Delete workspace `id`; its projects stay on disk and in the other workspaces: `{workspace, deleted}`.
+ ///
+ /// # Errors
+ /// `default`, no such workspace, the state folder's lock or the file.
+-pub fn delete_workspace_in(workspaces: &Workspaces, id: &str) -> Result<Value, AppError> {
+-    let found = workspace(workspaces, id)?;
+-    workspaces.delete(found.id())?;
+-    Ok(json!({"workspace": found.id(), "deleted": true}))
++pub fn delete_workspace_in(workspaces: &Workspaces, id: &WorkspaceId) -> Result<Value, AppError> {
++    workspaces.workspace(id)?;
++    workspaces.delete(id)?;
++    Ok(json!({"workspace": id, "deleted": true}))
+ }
+ 
+ /// Add to workspace `id` the project `from` names: `{result, project, damaged}`, or for a folder with no project yet
+@@ -133,17 +131,14 @@ pub fn delete_workspace_in(workspaces: &Workspaces, id: &str) -> Result<Value, A
+ /// a project that opted out of the dashboard; the state folder's lock or the file.
+ pub fn add_project_in(
+     workspaces: &Workspaces,
+-    id: &str,
++    id: &WorkspaceId,
+     from: &ProjectSource,
+ ) -> Result<Value, AppError> {
+-    let id = workspace_id(id)?;
+     Ok(match from {
+-        ProjectSource::Known { workspace, project } => json!(workspaces.add_known_project(
+-            &id,
+-            &workspace_id(workspace)?,
+-            &project_id(project)?
+-        )?),
+-        ProjectSource::Folder { path } => json!(workspaces.add_folder(&id, Path::new(path))?),
++        ProjectSource::Known { workspace, project } => {
++            json!(workspaces.add_known_project(id, workspace, project)?)
++        }
++        ProjectSource::Folder { path } => json!(workspaces.add_folder(id, Path::new(path))?),
+     })
+ }
+ 
+@@ -152,10 +147,12 @@ pub fn add_project_in(
+ ///
+ /// # Errors
+ /// As [`add_project_in`] for a folder, and what setting it up refuses.
+-pub fn set_up_project_in(workspaces: &Workspaces, id: &str, path: &str) -> Result<Value, AppError> {
+-    Ok(json!(
+-        workspaces.set_up_folder(&workspace_id(id)?, Path::new(path))?
+-    ))
++pub fn set_up_project_in(
++    workspaces: &Workspaces,
++    id: &WorkspaceId,
++    path: &str,
++) -> Result<Value, AppError> {
++    Ok(json!(workspaces.set_up_folder(id, Path::new(path))?))
+ }
+ 
+ /// Remove project `project` (its ID) from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
+@@ -164,21 +161,18 @@ pub fn set_up_project_in(workspaces: &Workspaces, id: &str, path: &str) -> Resul
+ /// No such workspace or project, the state folder's lock or the file.
+ pub fn remove_project_in(
+     workspaces: &Workspaces,
+-    id: &str,
+-    project: &str,
++    id: &WorkspaceId,
++    project: &ProjectId,
+ ) -> Result<Value, AppError> {
+-    Ok(json!(workspaces.remove_listed_project(
+-        &workspace_id(id)?,
+-        &project_id(project)?
+-    )?))
++    Ok(json!(workspaces.remove_listed_project(id, project)?))
+ }
+ 
+ /// Remove from workspace `id` the projects whose folder is gone (`atm workspace prune`): `{removed, damaged}`.
+ ///
+ /// # Errors
+ /// No such workspace, the state folder's lock or the file.
+-pub fn prune_in(workspaces: &Workspaces, id: &str) -> Result<Value, AppError> {
+-    Ok(json!(workspace(workspaces, id)?.prune()?))
++pub fn prune_in(workspaces: &Workspaces, id: &WorkspaceId) -> Result<Value, AppError> {
++    Ok(json!(workspaces.workspace(id)?.prune()?))
+ }
+ 
+ /// A change made: the menus list the workspaces and the shown one's projects (ATM-846), so they are made again.
+@@ -223,7 +217,7 @@ pub async fn create_workspace<R: Runtime>(
+ pub async fn edit_workspace<R: Runtime>(
+     app: AppHandle<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+     edit: WorkspaceEdit,
+ ) -> Result<Json, AppError> {
+     changed(
+@@ -241,7 +235,7 @@ pub async fn edit_workspace<R: Runtime>(
+ pub async fn delete_workspace<R: Runtime>(
+     app: AppHandle<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+ ) -> Result<Json, AppError> {
+     changed(&app, delete_workspace_in(&state.workspaces, &workspace))
+ }
+@@ -255,7 +249,7 @@ pub async fn delete_workspace<R: Runtime>(
+ pub async fn add_workspace_project<R: Runtime>(
+     app: AppHandle<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+     from: ProjectSource,
+ ) -> Result<Json, AppError> {
+     changed(&app, add_project_in(&state.workspaces, &workspace, &from))
+@@ -271,7 +265,7 @@ pub async fn add_workspace_project<R: Runtime>(
+ pub async fn set_up_workspace_project<R: Runtime>(
+     app: AppHandle<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+     path: String,
+ ) -> Result<Json, AppError> {
+     changed(
+@@ -289,8 +283,8 @@ pub async fn set_up_workspace_project<R: Runtime>(
+ pub async fn remove_workspace_project<R: Runtime>(
+     app: AppHandle<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
+-    project: String,
++    workspace: WorkspaceId,
++    project: ProjectId,
+ ) -> Result<Json, AppError> {
+     changed(
+         &app,
+@@ -307,7 +301,7 @@ pub async fn remove_workspace_project<R: Runtime>(
+ pub async fn prune_workspace<R: Runtime>(
+     app: AppHandle<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+ ) -> Result<Json, AppError> {
+     changed(&app, prune_in(&state.workspaces, &workspace))
+ }
+diff --git a/app/src-tauri/src/integration_tests.rs b/app/src-tauri/src/integration_tests.rs
+index 3053288a..c60bf79f 100644
+--- a/app/src-tauri/src/integration_tests.rs
++++ b/app/src-tauri/src/integration_tests.rs
+@@ -8,7 +8,7 @@ use super::commands::{
+     projects_of, review_of, reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
+ };
+ use super::*;
+-use atm_common::{ProjectId, WorkspaceId};
++use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
+ use serde_json::{Value, json};
+ use std::path::{Path, PathBuf};
+ 
+@@ -22,6 +22,16 @@ fn project_named(id: &str) -> ProjectId {
+     ProjectId::parse(id).expect("a project ID")
+ }
+ 
++/// `path` as a document's path, which a test gives as a valid one
++fn document_at(path: &str) -> DocumentPath {
++    DocumentPath::parse(path).expect("a document's path")
++}
++
++/// The `work` workspace of [`a_state_with_a_project`], and its project
++fn work_and_app() -> (WorkspaceId, ProjectId) {
++    (workspace_named("work"), project_named("abcd1234"))
++}
++
+ fn scratch(name: &str) -> PathBuf {
+     let dir = std::env::temp_dir().join(format!("atm-app-{name}-{}", std::process::id()));
+     let _ = std::fs::remove_dir_all(&dir);
+@@ -38,11 +48,11 @@ fn an_empty_state_folder_has_only_default_with_no_projects() {
+         json!({"workspaces": [{"id": "default", "projects": 0}], "recent": "default"})
+     );
+     assert_eq!(
+-        projects_of(&workspaces, "default"),
++        projects_of(&workspaces, &WorkspaceId::default_workspace()),
+         Ok(json!({"projects": []}))
+     );
+     assert_eq!(
+-        projects_of(&workspaces, "nope"),
++        projects_of(&workspaces, &workspace_named("nope")),
+         Err(AppError::NotFound("unknown workspace".into()))
+     );
+ }
+@@ -155,25 +165,26 @@ fn rest(home: &Path, path: &str, query: &str) -> (u16, Value, Vec<u8>) {
+ fn a_reload_with_nothing_new_carries_no_body() {
+     let home = a_state_with_a_project("fresh");
+     let workspaces = atm_lib::Workspaces::at(&home);
++    let (work, app) = work_and_app();
+     let todo = || TaskFilters {
+         status: vec!["todo".into()],
+         ..TaskFilters::default()
+     };
+     let reads = |known: Option<&str>| -> Vec<ReloadAnswer> {
+         vec![
+-            fresh_projects(&workspaces, "work", known).expect("the projects"),
+-            fresh_tasks(&workspaces, "work", "abcd1234", todo(), known).expect("the tasks"),
+-            fresh_claims(&workspaces, "work", "abcd1234", known).expect("the claims"),
+-            fresh_worktrees(&workspaces, "work", "abcd1234", known).expect("the worktrees"),
++            fresh_projects(&workspaces, &work, known).expect("the projects"),
++            fresh_tasks(&workspaces, &work, &app, todo(), known).expect("the tasks"),
++            fresh_claims(&workspaces, &work, &app, known).expect("the claims"),
++            fresh_worktrees(&workspaces, &work, &app, known).expect("the worktrees"),
+         ]
+     };
+     // None given: each answers what its plain read does
+     let first = reads(None);
+     let plain = [
+-        projects_of(&workspaces, "work").expect("the projects"),
+-        tasks_of(&workspaces, "work", "abcd1234", todo()).expect("the tasks"),
+-        claims_of(&workspaces, "work", "abcd1234").expect("the claims"),
+-        worktrees_of(&workspaces, "work", "abcd1234").expect("the worktrees"),
++        projects_of(&workspaces, &work).expect("the projects"),
++        tasks_of(&workspaces, &work, &app, todo()).expect("the tasks"),
++        claims_of(&workspaces, &work, &app).expect("the claims"),
++        worktrees_of(&workspaces, &work, &app).expect("the worktrees"),
+     ];
+     for (answer, plain) in first.iter().zip(&plain) {
+         assert_eq!(answer.body.as_ref().map(|b| &b.0), Some(plain));
+@@ -196,14 +207,8 @@ fn a_reload_with_nothing_new_carries_no_body() {
+             .all(|a| a.body.is_some())
+     );
+     // Other filters are another answer: another tag
+-    let all = fresh_tasks(
+-        &workspaces,
+-        "work",
+-        "abcd1234",
+-        TaskFilters::default(),
+-        None,
+-    )
+-    .expect("all the tasks");
++    let all =
++        fresh_tasks(&workspaces, &work, &app, TaskFilters::default(), None).expect("all the tasks");
+     assert_ne!(all.tag, first[1].tag);
+     // A task added: the tasks and the project list (its summary) change, with their tags
+     let file = home.join("project/.agentic-task-manager/tasks.json");
+@@ -213,8 +218,8 @@ fn a_reload_with_nothing_new_carries_no_body() {
+         "id": "T-2", "name": "Another", "status": "todo",
+         "created_at": "2026-11-08T11:00:00Z", "updated_at": "2026-11-08T11:00:00Z"}));
+     std::fs::write(&file, data.to_string()).expect("tasks.json");
+-    let tasks = fresh_tasks(&workspaces, "work", "abcd1234", todo(), Some(&first[1].tag))
+-        .expect("the tasks");
++    let tasks =
++        fresh_tasks(&workspaces, &work, &app, todo(), Some(&first[1].tag)).expect("the tasks");
+     assert_ne!(tasks.tag, first[1].tag);
+     assert_eq!(
+         tasks.body.expect("the new tasks").0["tasks"]
+@@ -222,14 +227,20 @@ fn a_reload_with_nothing_new_carries_no_body() {
+             .map(Vec::len),
+         Some(2)
+     );
+-    let projects = fresh_projects(&workspaces, "work", Some(&first[0].tag)).expect("the projects");
++    let projects = fresh_projects(&workspaces, &work, Some(&first[0].tag)).expect("the projects");
+     assert!(
+         projects.body.is_some(),
+         "the list changed with the task data"
+     );
+     // An error is the read's, whatever was known
+     assert!(matches!(
+-        fresh_tasks(&workspaces, "work", "ffff0000", todo(), Some(&first[1].tag)),
++        fresh_tasks(
++            &workspaces,
++            &work,
++            &project_named("ffff0000"),
++            todo(),
++            Some(&first[1].tag)
++        ),
+         Err(AppError::NotFound(_))
+     ));
+     std::fs::remove_dir_all(&home).expect("clean up");
+@@ -241,23 +252,24 @@ fn a_reload_with_nothing_new_carries_no_body() {
+ fn the_documents_listing_answers_what_its_rest_route_does() {
+     let home = a_state_with_a_project("listing");
+     let workspaces = atm_lib::Workspaces::at(&home);
++    let (work, app) = work_and_app();
+     let p = "/api/v2/workspaces/work/projects/abcd1234/documents";
+     for query in ["", "q=read", "q=nothing"] {
+         let q = query.strip_prefix("q=").unwrap_or_default();
+-        let listed = documents_of(&workspaces, "work", "abcd1234", q).expect("the documents");
++        let listed = documents_of(&workspaces, &work, &app, q).expect("the documents");
+         let (status, body, _) = rest(&home, p, query);
+         assert_eq!((status, body), (200, listed), "{query}");
+     }
+-    let all = documents_of(&workspaces, "work", "abcd1234", "").expect("the documents");
++    let all = documents_of(&workspaces, &work, &app, "").expect("the documents");
+     assert_eq!(all["documents"][0]["path"], json!("README.md"), "{all}");
+     let long = "x".repeat(201);
+     assert!(matches!(
+-        documents_of(&workspaces, "work", "abcd1234", &long),
++        documents_of(&workspaces, &work, &app, &long),
+         Err(AppError::Invalid(_))
+     ));
+     assert_eq!(rest(&home, p, &format!("q={long}")).0, 400);
+     assert!(matches!(
+-        documents_of(&workspaces, "work", "ffff0000", ""),
++        documents_of(&workspaces, &work, &project_named("ffff0000"), ""),
+         Err(AppError::NotFound(_))
+     ));
+     std::fs::remove_dir_all(&home).expect("clean up");
+@@ -268,6 +280,7 @@ fn the_documents_listing_answers_what_its_rest_route_does() {
+ fn each_command_answers_what_its_rest_route_does() {
+     let home = a_state_with_a_project("agree");
+     let workspaces = atm_lib::Workspaces::at(&home);
++    let (work, app) = work_and_app();
+     let v2 = "/api/v2/workspaces/work";
+     let p = "/api/v2/workspaces/work/projects/abcd1234";
+     let ok = |(status, body, _): (u16, Value, Vec<u8>)| {
+@@ -279,47 +292,49 @@ fn each_command_answers_what_its_rest_route_does() {
+         ok(rest(&home, "/api/v2/workspaces", "")),
+         workspaces_of(&workspaces)
+     );
+-    let listed = projects_of(&workspaces, "work").expect("the projects");
++    let listed = projects_of(&workspaces, &work).expect("the projects");
+     assert_eq!(listed["projects"][0]["missing"], json!(false), "{listed}");
+     assert_eq!(ok(rest(&home, &format!("{v2}/projects"), "")), listed);
+     // A workspace's members (ATM-844): the same answer, and neither opens it
+     let recent = workspaces.recent();
+-    let members = members_of(&workspaces, "work").expect("the members");
++    let members = members_of(&workspaces, &work).expect("the members");
+     assert_eq!(members["members"][0]["id"], json!("abcd1234"), "{members}");
+     assert_eq!(ok(rest(&home, &format!("{v2}/members"), "")), members);
+     workspaces
+         .opened(&WorkspaceId::default_workspace())
+         .expect("recent.json");
+-    let _ = members_of(&workspaces, "work");
++    let _ = members_of(&workspaces, &work);
+     let _ = rest(&home, &format!("{v2}/members"), "");
+     assert_eq!(workspaces.recent(), "default", "was {recent}");
+-    let found = search_in(&workspaces, "work", "needle").expect("the search");
++    let found = search_in(&workspaces, &work, "needle").expect("the search");
+     assert_eq!(found, json!({"abcd1234": ["T-1"]}));
+     assert_eq!(ok(rest(&home, &format!("{v2}/search"), "q=needle")), found);
+     let filters = TaskFilters {
+         status: vec!["todo".into()],
+         ..TaskFilters::default()
+     };
+-    let tasks = tasks_of(&workspaces, "work", "abcd1234", filters).expect("the tasks");
++    let tasks = tasks_of(&workspaces, &work, &app, filters).expect("the tasks");
+     assert_eq!(ok(rest(&home, &format!("{p}/tasks"), "status=todo")), tasks);
+     assert_eq!(
+         ok(rest(&home, &format!("{p}/claims"), "")),
+-        claims_of(&workspaces, "work", "abcd1234").expect("the claims")
++        claims_of(&workspaces, &work, &app).expect("the claims")
+     );
+     assert_eq!(
+         ok(rest(&home, &format!("{p}/worktrees"), "")),
+-        worktrees_of(&workspaces, "work", "abcd1234").expect("the worktrees")
++        worktrees_of(&workspaces, &work, &app).expect("the worktrees")
+     );
+     assert_eq!(
+         ok(rest(&home, &format!("{p}/documents"), "path=README.md")),
+-        document_of(&workspaces, "work", "abcd1234", "README.md", None).expect("the document")
++        document_of(&workspaces, &work, &app, &document_at("README.md"), None)
++            .expect("the document")
+     );
+     let listed =
+-        reviews_of(&workspaces, "work", "abcd1234", ReviewFilters::default()).expect("the reviews");
++        reviews_of(&workspaces, &work, &app, ReviewFilters::default()).expect("the reviews");
+     assert_eq!(listed["reviews"], json!([]), "{listed}");
+     assert_eq!(ok(rest(&home, &format!("{p}/reviews"), "")), listed);
++    let pixel = document_at("pixel.png");
+     let (status, _, bytes) = rest(&home, &format!("{p}/files"), "path=pixel.png");
+-    let image = file_of(&workspaces, "work", "abcd1234", "pixel.png", None).expect("the image");
++    let image = file_of(&workspaces, &work, &app, &pixel, None).expect("the image");
+     assert_eq!((status, bytes), (200, image.data));
+     // At a revision too (a review's image file's side, ATM-689), named by its full object ID (ATM-671)
+     let head = head_of(&home);
+@@ -328,25 +343,36 @@ fn each_command_answers_what_its_rest_route_does() {
+         &format!("{p}/files"),
+         &format!("path=pixel.png&at={head}"),
+     );
+-    let then = file_of(&workspaces, "work", "abcd1234", "pixel.png", Some(&head)).expect("at HEAD");
++    let revision = ObjectId::parse(&head).expect("the commit's ID");
++    let then = file_of(&workspaces, &work, &app, &pixel, Some(&revision)).expect("at HEAD");
+     assert_eq!((status, bytes), (200, then.data));
+-    // A name that moves is refused by both, the same way
++    // A name that moves is refused by the route as the command refuses it (its own test, below)
+     let (status, _, _) = rest(&home, &format!("{p}/files"), "path=pixel.png&at=HEAD");
+     assert_eq!(status, 400);
+-    assert!(matches!(
+-        file_of(&workspaces, "work", "abcd1234", "pixel.png", Some("HEAD")),
+-        Err(AppError::Invalid(_))
+-    ));
+     let (status, _, bytes) = rest(&home, &format!("{p}/logo"), "");
+-    let logo = logo_of(&workspaces, "work", "abcd1234")
++    let logo = logo_of(&workspaces, &work, &app)
+         .expect("the logo")
+         .expect("a logo");
+     assert_eq!((status, bytes), (200, logo.data));
++    std::fs::remove_dir_all(&home).expect("clean up");
++}
+ 
+-    // Refusals agree too
++/// ADR-003 §5: each read the app's commands make refuses what its REST route refuses
++#[test]
++fn each_command_refuses_what_its_rest_route_refuses() {
++    let home = a_state_with_a_project("refuse");
++    let workspaces = atm_lib::Workspaces::at(&home);
++    let (work, app) = work_and_app();
++    let v2 = "/api/v2/workspaces/work";
++    let p = "/api/v2/workspaces/work/projects/abcd1234";
+     assert_eq!(rest(&home, "/api/v2/workspaces/nope/projects", "").0, 404);
+     assert_eq!(
+-        tasks_of(&workspaces, "work", "ffff0000", TaskFilters::default()),
++        tasks_of(
++            &workspaces,
++            &work,
++            &project_named("ffff0000"),
++            TaskFilters::default()
++        ),
+         Err(AppError::NotFound("unknown project".into()))
+     );
+     assert_eq!(
+@@ -354,15 +380,15 @@ fn each_command_answers_what_its_rest_route_does() {
+         404
+     );
+     assert!(matches!(
+-        review_of(&workspaces, "work", "abcd1234", "CR-9", None, None),
++        review_of(&workspaces, &work, &app, "CR-9", None, None),
+         Err(AppError::NotFound(_))
+     ));
+     assert_eq!(rest(&home, &format!("{p}/reviews/CR-9"), "").0, 404);
+     assert!(matches!(
+         reviews_of(
+             &workspaces,
+-            "work",
+-            "abcd1234",
++            &work,
++            &app,
+             ReviewFilters {
+                 status: vec!["merged".into()],
+                 ..ReviewFilters::default()
+@@ -381,6 +407,9 @@ fn expected_answers(
+     workspaces: &atm_lib::Workspaces,
+     head: &str,
+ ) -> Vec<(&'static str, Value, Value)> {
++    let (work, app) = work_and_app();
++    let (readme, pixel) = (document_at("README.md"), document_at("pixel.png"));
++    let revision = ObjectId::parse(head).expect("the commit's ID");
+     let at = json!({"workspace": "work", "project": "abcd1234"});
+     let with = |extra: Value| {
+         let mut args = at.clone();
+@@ -396,20 +425,20 @@ fn expected_answers(
+         (
+             "workspace_members",
+             json!({"workspace": "work"}),
+-            members_of(workspaces, "work").expect("the members"),
++            members_of(workspaces, &work).expect("the members"),
+         ),
+         (
+             "search",
+             json!({"workspace": "work", "q": "needle"}),
+-            search_in(workspaces, "work", "needle").expect("search"),
++            search_in(workspaces, &work, "needle").expect("search"),
+         ),
+         (
+             "project_tasks",
+             with(json!({"filters": {"status": ["todo"]}})),
+             fresh(fresh_tasks(
+                 workspaces,
+-                "work",
+-                "abcd1234",
++                &work,
++                &app,
+                 TaskFilters {
+                     status: vec!["todo".into()],
+                     ..TaskFilters::default()
+@@ -422,8 +451,8 @@ fn expected_answers(
+             with(json!({"tasks": ["T-1"], "from": null, "to": null})),
+             stats_of(
+                 workspaces,
+-                "work",
+-                "abcd1234",
++                &work,
++                &app,
+                 Some(vec!["T-1".into()]),
+                 None,
+                 None,
+@@ -433,56 +462,52 @@ fn expected_answers(
+         (
+             "claims",
+             at.clone(),
+-            fresh(fresh_claims(workspaces, "work", "abcd1234", None)),
++            fresh(fresh_claims(workspaces, &work, &app, None)),
+         ),
+         (
+             "worktrees",
+             at.clone(),
+-            fresh(fresh_worktrees(workspaces, "work", "abcd1234", None)),
++            fresh(fresh_worktrees(workspaces, &work, &app, None)),
+         ),
+         (
+             "document",
+             with(json!({"path": "README.md"})),
+-            document_of(workspaces, "work", "abcd1234", "README.md", None).expect("document"),
++            document_of(workspaces, &work, &app, &readme, None).expect("document"),
+         ),
+         (
+             "project_documents",
+             with(json!({"q": "read"})),
+-            documents_of(workspaces, "work", "abcd1234", "read").expect("documents"),
++            documents_of(workspaces, &work, &app, "read").expect("documents"),
+         ),
+         (
+             "project_reviews",
+             with(json!({"filters": {}})),
+-            reviews_of(workspaces, "work", "abcd1234", ReviewFilters::default()).expect("reviews"),
++            reviews_of(workspaces, &work, &app, ReviewFilters::default()).expect("reviews"),
+         ),
+         (
+             "file",
+             with(json!({"path": "pixel.png"})),
+-            serde_json::to_value(
+-                file_of(workspaces, "work", "abcd1234", "pixel.png", None).expect("file"),
+-            )
+-            .expect("json"),
++            serde_json::to_value(file_of(workspaces, &work, &app, &pixel, None).expect("file"))
++                .expect("json"),
+         ),
+         (
+             "file",
+             with(json!({"path": "pixel.png", "at": head})),
+             serde_json::to_value(
+-                file_of(workspaces, "work", "abcd1234", "pixel.png", Some(head))
+-                    .expect("file at HEAD"),
++                file_of(workspaces, &work, &app, &pixel, Some(&revision)).expect("file at HEAD"),
+             )
+             .expect("json"),
+         ),
+         (
+             "logo",
+             at.clone(),
+-            serde_json::to_value(logo_of(workspaces, "work", "abcd1234").expect("logo"))
+-                .expect("json"),
++            serde_json::to_value(logo_of(workspaces, &work, &app).expect("logo")).expect("json"),
+         ),
+         ("unsubscribe", json!({"id": 99}), json!(false)),
+         (
+             "list_projects",
+             json!({"workspace": "work"}),
+-            fresh(fresh_projects(workspaces, "work", None)),
++            fresh(fresh_projects(workspaces, &work, None)),
+         ),
+     ]
+ }
+@@ -566,34 +591,7 @@ fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
+ fn the_main_windows_capability_lets_it_call_the_commands() {
+     let home = a_state_with_a_project("ipc");
+     let workspaces = atm_lib::Workspaces::at(&home);
+-    let app = tauri::test::mock_builder()
+-        .manage(state_in(&home))
+-        .invoke_handler(tauri::generate_handler![
+-            version,
+-            shell,
+-            list_workspaces,
+-            list_projects,
+-            workspace_members,
+-            search,
+-            project_tasks,
+-            project_stats,
+-            claims,
+-            worktrees,
+-            document,
+-            project_documents,
+-            file,
+-            logo,
+-            project_reviews,
+-            project_review,
+-            unsubscribe,
+-            agents_status,
+-            connect_agents,
+-        ])
+-        .build(context())
+-        .expect("the mock app");
+-    let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+-        .build()
+-        .expect("a window");
++    let (_app, window) = app_with_the_reads(&home);
+     let request = ipc_request;
+     // Each command reaches its atm-lib call: it answers what the plain function does. `work` is opened first, as
+     // list_projects (last) opens it
+@@ -619,20 +617,6 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
+             );
+         }
+     }
+-    // An error is atm's kind, with its message
+-    let missing = tauri::test::get_ipc_response(
+-        &window,
+-        request(
+-            "claims",
+-            &json!({"workspace": "nope", "project": "x"}),
+-            "tauri://localhost",
+-        ),
+-    )
+-    .expect_err("no such workspace");
+-    assert_eq!(
+-        missing,
+-        json!({"kind": "not_found", "message": "unknown workspace"})
+-    );
+     // Connecting agents (T-458): the status reads the harnesses atm knows; connecting reaches atm-lib's install,
+     // which refuses a harness it doesn't know before writing anything (so this test writes nowhere), and a page
+     // from anywhere else can't ask for it
+@@ -666,6 +650,87 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
+     std::fs::remove_dir_all(&home).expect("clean up");
+ }
+ 
++/// A command's refusal reaches the page as atm's kind, with its message: no such workspace; a path or a revision
++/// the command parses, as the route refuses it (a name that moves, ATM-671; a path atm never serves). A workspace or
++/// project that can't be an ID is refused as an argument, by Tauri
++#[test]
++#[cfg_attr(
++    windows,
++    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
++)]
++fn a_commands_refusal_reaches_the_page_as_atms_kind() {
++    let home = a_state_with_a_project("ipc-refused");
++    let (_app, window) = app_with_the_reads(&home);
++    let refused = |command: &str, args: Value| {
++        tauri::test::get_ipc_response(&window, ipc_request(command, &args, "tauri://localhost"))
++            .expect_err("refused")
++    };
++    assert_eq!(
++        refused("claims", json!({"workspace": "nope", "project": "x"})),
++        json!({"kind": "not_found", "message": "unknown workspace"})
++    );
++    let at = |extra: Value| {
++        let mut args = json!({"workspace": "work", "project": "abcd1234"});
++        args.as_object_mut()
++            .expect("an object")
++            .extend(extra.as_object().expect("an object").clone());
++        args
++    };
++    let head = refused("file", at(json!({"path": "pixel.png", "at": "HEAD"})));
++    assert_eq!(head["kind"], json!("invalid"), "{head}");
++    let secret = refused("file", at(json!({"path": ".env"})));
++    assert_eq!(secret["kind"], json!("refused"), "{secret}");
++    for (workspace, project) in [("../x", "abcd1234"), ("work", "a/b")] {
++        let bad = refused(
++            "file",
++            json!({"workspace": workspace, "project": project, "path": "pixel.png"}),
++        );
++        assert!(
++            bad.as_str().is_some_and(|m| m.contains("invalid args")),
++            "{bad}"
++        );
++    }
++    std::fs::remove_dir_all(&home).expect("clean up");
++}
++
++/// A mock app on the state folder `home`, in the app's own context, with the read commands, and its `main` window
++fn app_with_the_reads(
++    home: &Path,
++) -> (
++    tauri::App<tauri::test::MockRuntime>,
++    tauri::WebviewWindow<tauri::test::MockRuntime>,
++) {
++    let app = tauri::test::mock_builder()
++        .manage(state_in(home))
++        .invoke_handler(tauri::generate_handler![
++            version,
++            shell,
++            list_workspaces,
++            list_projects,
++            workspace_members,
++            search,
++            project_tasks,
++            project_stats,
++            claims,
++            worktrees,
++            document,
++            project_documents,
++            file,
++            logo,
++            project_reviews,
++            project_review,
++            unsubscribe,
++            agents_status,
++            connect_agents,
++        ])
++        .build(context())
++        .expect("the mock app");
++    let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
++        .build()
++        .expect("a window");
++    (app, window)
++}
++
+ /// A call of `command` with `args` from a page at `url`.
+ fn ipc_request(command: &str, args: &Value, url: &str) -> tauri::webview::InvokeRequest {
+     tauri::webview::InvokeRequest {
+@@ -1147,7 +1212,7 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
+ }
+ 
+ /// ATM-842: the pinned tabs are the workspace's, the app's windows' alike: one window sets them, every window reads
+-/// them; a workspace that isn't one is refused, an address that isn't a page dropped
++/// them; a workspace that can't be an ID is refused as an argument, an address that isn't a page dropped
+ #[test]
+ #[cfg_attr(
+     windows,
+@@ -1180,7 +1245,12 @@ fn the_pinned_tabs_are_set_by_one_window_and_read_by_every_one() {
+         &json!({"workspace": "../x", "addresses": []}),
+     )
+     .expect_err("not a workspace");
+-    assert_eq!(refused["kind"], json!("invalid"), "{refused}");
++    assert!(
++        refused
++            .as_str()
++            .is_some_and(|m| m.contains("invalid args `workspace`")),
++        "{refused}"
++    );
+     std::fs::remove_dir_all(&home).expect("clean up");
+ }
+ 
+@@ -1215,13 +1285,14 @@ fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
+         );
+     }
+     // It saw the project with nothing waiting: one task more is news
++    let (work, project) = work_and_app();
+     let more = [badge::ProjectNeed {
+-        id: "abcd1234".into(),
++        id: project,
+         name: "App".into(),
+         count: 1,
+     }];
+     assert_eq!(
+-        app.state::<AppState>().needs_you().update("work", &more),
++        app.state::<AppState>().needs_you().update(&work, &more),
+         ["App: 1 thing needs you"]
+     );
+     std::fs::remove_dir_all(&home).expect("clean up");
+@@ -1233,19 +1304,20 @@ fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
+ fn the_go_menus_places_are_the_workspaces_and_the_shown_ones_projects() {
+     let home = a_state_with_a_project("places");
+     let workspaces = atm_lib::Workspaces::at(&home);
++    let (work, app) = work_and_app();
+     let ids = vec![
+-        ("default".to_owned(), "default".to_owned()),
+-        ("work".to_owned(), "work".to_owned()),
++        (WorkspaceId::default_workspace(), "default".to_owned()),
++        (work.clone(), "work".to_owned()),
+     ];
+     assert_eq!(
+-        menu::places_of(&workspaces, Some("work")),
++        menu::places_of(&workspaces, Some(&work)),
+         menu::Places {
+             workspaces: ids.clone(),
+-            projects: vec![("abcd1234".into(), "App".into())],
++            projects: vec![(app, "App".into())],
+         }
+     );
+     assert_eq!(
+-        menu::places_of(&workspaces, Some("nope")),
++        menu::places_of(&workspaces, Some(&workspace_named("nope"))),
+         menu::Places {
+             workspaces: ids,
+             projects: vec![],
+@@ -1281,14 +1353,14 @@ fn each_windows_menu_shows_what_its_page_reports() {
+     );
+     let shown = menu::MenuState {
+         view: Some("list".into()),
+-        workspace: Some("work".into()),
++        workspace: Some(workspace_named("work")),
+         ..menu::MenuState::default()
+     };
+     let expected = |shown: &menu::MenuState| {
+         serde_json::to_value(menu::definition(
+             menu::Platform::current(),
+             shown,
+-            &menu::places_of(&workspaces, shown.workspace.as_deref()),
++            &menu::places_of(&workspaces, shown.workspace.as_ref()),
+         ))
+         .expect("json")
+     };
+diff --git a/app/src-tauri/src/lib.rs b/app/src-tauri/src/lib.rs
+index c9c0caf2..c8862903 100644
+--- a/app/src-tauri/src/lib.rs
++++ b/app/src-tauri/src/lib.rs
+@@ -56,6 +56,19 @@ pub(crate) fn locked<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_
+         .unwrap_or_else(std::sync::PoisonError::into_inner)
+ }
+ 
++/// A window's workspace as a page or the app's own file gives it (`menu_state`, a window's tabs): one that can't be a
++/// workspace's ID, or isn't text, reads as none, as a malformed value does.
++pub(crate) fn workspace_or_none<'de, D: serde::Deserializer<'de>>(
++    deserializer: D,
++) -> Result<Option<atm_common::WorkspaceId>, D::Error> {
++    use serde::Deserialize;
++    let given = Option::<serde_json::Value>::deserialize(deserializer)?;
++    Ok(given
++        .as_ref()
++        .and_then(serde_json::Value::as_str)
++        .and_then(|w| atm_common::WorkspaceId::parse(w).ok()))
++}
++
+ // What the app serves on its own `atm:` scheme (`assets`), embedded by build.rs
+ include!(concat!(env!("OUT_DIR"), "/atm_assets.rs"));
+ 
+diff --git a/app/src-tauri/src/menu.rs b/app/src-tauri/src/menu.rs
+index 3ead0e88..2d7d429f 100644
+--- a/app/src-tauri/src/menu.rs
++++ b/app/src-tauri/src/menu.rs
+@@ -7,6 +7,7 @@
+ use std::collections::HashMap;
+ use std::sync::Mutex;
+ 
++use atm_common::{ProjectId, WorkspaceId};
+ use atm_lib::workspaces::WorkspaceOverview;
+ use serde::{Deserialize, Serialize};
+ use serde_json::Value;
+@@ -53,9 +54,9 @@ pub enum MenuAction {
+     Forward,
+     Overview,
+     /// Open a project of the workspace, by its ID
+-    Project(String),
++    Project(ProjectId),
+     /// Open a workspace, by its ID
+-    Workspace(String),
++    Workspace(WorkspaceId),
+     /// The Workspaces menu (ATM-846): the next workspace in the user's order, and the one before
+     NextWorkspace,
+     PreviousWorkspace,
+@@ -194,8 +195,11 @@ pub struct MenuState {
+     pub sidebar: bool,
+     pub filters: bool,
+     pub archived: bool,
+-    /// The workspace the window shows: its projects are the Go menu's
+-    pub workspace: Option<String>,
++    /// The workspace the window shows: its projects are the Go menu's. One that can't be a workspace's ID reads as
++    /// none.
++    #[serde(deserialize_with = "crate::workspace_or_none")]
++    #[specta(type = Option<WorkspaceId>)]
++    pub workspace: Option<WorkspaceId>,
+ }
+ 
+ /// The platforms whose conventions differ (§1a).
+@@ -224,8 +228,8 @@ impl Platform {
+ /// Workspaces menu, and the shown workspace's projects (ID, name), for the Go menu.
+ #[derive(Debug, Clone, Default, PartialEq, Eq)]
+ pub struct Places {
+-    pub workspaces: Vec<(String, String)>,
+-    pub projects: Vec<(String, String)>,
++    pub workspaces: Vec<(WorkspaceId, String)>,
++    pub projects: Vec<(ProjectId, String)>,
+ }
+ 
+ fn item(action: MenuAction, label: &str, accelerator: Option<&str>) -> MenuEntry {
+@@ -430,7 +434,7 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
+                         A::Workspace(id.clone()),
+                         label,
+                         None,
+-                        state.workspace.as_deref() == Some(id),
++                        state.workspace.as_ref() == Some(id),
+                     )
+                 })
+                 .collect(),
+@@ -483,37 +487,34 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
+ 
+ /// A workspace's label in a menu (ATM-846): its name, its ID when it has no name. Its icon is a Lucide line icon
+ /// (ATM-885), which a menu's text can't draw.
+-fn workspace_label(entry: &WorkspaceOverview) -> (String, String) {
++fn workspace_label(entry: &WorkspaceOverview) -> (WorkspaceId, String) {
+     let name = entry
+         .look
+         .name
+         .as_deref()
+         .filter(|n| !n.is_empty())
+         .unwrap_or(entry.id.as_str());
+-    (entry.id.to_string(), name.to_owned())
++    (entry.id.clone(), name.to_owned())
+ }
+ 
+ /// The menus' places: the workspaces, and the projects of `workspace` (else the one opened last).
+ #[must_use]
+-pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&str>) -> Places {
++pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&WorkspaceId>) -> Places {
+     let summary = workspaces.summary();
+-    let ids: Vec<(String, String)> = summary.workspaces.iter().map(workspace_label).collect();
+-    let shown = match workspace {
+-        Some(w) => atm_lib::workspaces::workspace_id(w).ok(),
+-        None => Some(summary.recent),
+-    };
++    let ids: Vec<(WorkspaceId, String)> = summary.workspaces.iter().map(workspace_label).collect();
++    let shown = workspace.unwrap_or(&summary.recent);
+     // From the workspace's entries alone (ATM-677, audit A7): the menu is rebuilt on every focus change, on the main
+     // thread, and a listing reads every project's tasks for an ID and a name the entries have
+-    let projects = shown
+-        .and_then(|id| workspaces.get(&id))
++    let projects = workspaces
++        .get(shown)
+         .map(|found| {
+             found
+                 .entries()
+                 .iter()
+                 .filter_map(|p| {
+-                    let id = p.id()?.as_str();
+-                    let name = p.name().unwrap_or(id);
+-                    Some((id.to_owned(), name.to_owned()))
++                    let id = p.id()?;
++                    let name = p.name().unwrap_or(id.as_str());
++                    Some((id.clone(), name.to_owned()))
+                 })
+                 .collect()
+         })
+@@ -672,7 +673,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
+         .as_ref()
+         .map(|w| state.menus().state(w.label()))
+         .unwrap_or_default();
+-    let places = places_of(state.workspaces(), shown.workspace.as_deref());
++    let places = places_of(state.workspaces(), shown.workspace.as_ref());
+     let menus = definition(Platform::current(), &shown, &places);
+     match build(app, &menus) {
+         Ok(menu) => {
+@@ -735,7 +736,7 @@ pub async fn menu<R: Runtime>(
+     state: State<'_, AppState>,
+ ) -> Result<Vec<MenuDef>, AppError> {
+     let shown = state.menus().state(window.label());
+-    let places = places_of(state.workspaces(), shown.workspace.as_deref());
++    let places = places_of(state.workspaces(), shown.workspace.as_ref());
+     Ok(definition(Platform::current(), &shown, &places))
+ }
+ 
+@@ -778,15 +779,25 @@ mod tests {
+         }
+     }
+ 
++    /// `id` as a workspace's ID, which a test gives as a valid one
++    fn workspace(id: &str) -> WorkspaceId {
++        WorkspaceId::parse(id).expect("a workspace ID")
++    }
++
++    /// `id` as a project's ID, which a test gives as a valid one
++    fn project(id: &str) -> ProjectId {
++        ProjectId::parse(id).expect("a project ID")
++    }
++
+     /// Workspaces as the menus list them: (ID, label)
+-    fn spaces(ids: &[&str]) -> Vec<(String, String)> {
+-        ids.iter().map(|id| ((*id).into(), (*id).into())).collect()
++    fn spaces(ids: &[&str]) -> Vec<(WorkspaceId, String)> {
++        ids.iter().map(|id| (workspace(id), (*id).into())).collect()
+     }
+ 
+     fn items(platform: Platform) -> Vec<(MenuAction, Option<String>)> {
+         let places = Places {
+             workspaces: spaces(&["default", "work"]),
+-            projects: vec![("abcd1234".into(), "App".into())],
++            projects: vec![(project("abcd1234"), "App".into())],
+         };
+         let mut out = Vec::new();
+         for def in definition(platform, &MenuState::default(), &places) {
+@@ -888,8 +899,8 @@ mod tests {
+     #[test]
+     fn the_go_menu_lists_the_projects_and_the_workspaces_menu_the_workspaces() {
+         let items = items(Platform::Mac);
+-        assert!(items.contains(&(MenuAction::Project("abcd1234".into()), None)));
+-        assert!(items.contains(&(MenuAction::Workspace("work".into()), None)));
++        assert!(items.contains(&(MenuAction::Project(project("abcd1234")), None)));
++        assert!(items.contains(&(MenuAction::Workspace(workspace("work")), None)));
+         let menus = definition(
+             Platform::Mac,
+             &MenuState::default(),
+@@ -941,16 +952,16 @@ mod tests {
+             MenuAction::ConfigureWorkspaces,
+         ];
+         let state = MenuState {
+-            workspace: Some("work".into()),
++            workspace: Some(workspace("work")),
+             ..MenuState::default()
+         };
+         for listed in [
+             vec![],
+-            vec![("default".to_string(), "default".to_string())],
++            vec![(workspace("default"), "default".to_string())],
+             vec![
+-                ("default".into(), "default".into()),
+-                ("work".into(), "💼 Work".into()),
+-                ("home".into(), "Home".into()),
++                (workspace("default"), "default".into()),
++                (workspace("work"), "💼 Work".into()),
++                (workspace("home"), "Home".into()),
+             ],
+         ] {
+             let places = Places {
+@@ -975,7 +986,7 @@ mod tests {
+                     (
+                         Some(MenuAction::Workspace(id.clone())),
+                         label.clone(),
+-                        Some(id == "work"),
++                        Some(*id == "work"),
+                     )
+                 }));
+                 wanted.extend(
+@@ -1023,14 +1034,14 @@ mod tests {
+             assert_eq!(
+                 labels(&workspaces),
+                 [
+-                    ("home".to_string(), "Home".to_string()),
+-                    ("default".into(), "default".into()),
+-                    ("work".into(), "Work".into()),
++                    (named("home"), "Home".to_string()),
++                    (named("default"), "default".into()),
++                    (named("work"), "Work".into()),
+                 ]
+             );
+             workspaces.rename(&work, &named("office")).expect("renamed");
+             assert!(
+-                labels(&workspaces).contains(&("office".into(), "Work".into())),
++                labels(&workspaces).contains(&(named("office"), "Work".into())),
+                 "{:?}",
+                 labels(&workspaces)
+             );
+@@ -1088,7 +1099,7 @@ mod tests {
+         let state = MenuState {
+             view: Some("list".into()),
+             archived: true,
+-            workspace: Some("work".into()),
++            workspace: Some(workspace("work")),
+             ..MenuState::default()
+         };
+         let places = Places {
+@@ -1104,16 +1115,37 @@ mod tests {
+             vec![
+                 MenuAction::ShowList,
+                 MenuAction::ToggleArchived,
+-                MenuAction::Workspace("work".into())
++                MenuAction::Workspace(workspace("work"))
+             ]
+         );
+     }
+ 
++    /// The workspace the page reports is read as its ID; one that can't be one, or isn't text, reads as none (the menus
++    /// then list the workspace opened last's projects)
++    #[test]
++    fn a_reported_workspace_that_isnt_one_reads_as_none() {
++        let read = |workspace: &str| {
++            serde_json::from_str::<MenuState>(&format!(r#"{{"workspace": {workspace}}}"#))
++                .expect("a menu state")
++                .workspace
++        };
++        assert_eq!(read(r#""work""#), Some(workspace("work")));
++        assert_eq!(read(r#""../x""#), None);
++        assert_eq!(read("3"), None);
++        assert_eq!(read("null"), None);
++        assert_eq!(
++            serde_json::from_str::<MenuState>("{}")
++                .expect("a menu state")
++                .workspace,
++            None
++        );
++    }
++
+     #[test]
+     fn an_items_id_is_its_action() {
+         for action in ACTIONS.iter().cloned().chain([
+-            MenuAction::Project("abcd1234".into()),
+-            MenuAction::Workspace("w:x".into()),
++            MenuAction::Project(project("abcd1234")),
++            MenuAction::Workspace(workspace("w.x-1_2")),
+         ]) {
+             assert_eq!(
+                 MenuAction::from_id(&action.id()),
+@@ -1129,6 +1161,9 @@ mod tests {
+         assert_eq!(MenuAction::CompMd.id(), "compmd");
+         assert_eq!(MenuAction::from_id("nope"), None);
+         assert_eq!(MenuAction::from_id("project"), None);
++        // An ID that can't be one names no item
++        assert_eq!(MenuAction::from_id("workspace:.x"), None);
++        assert_eq!(MenuAction::from_id("project:a/b"), None);
+     }
+ 
+     fn labels_of(platform: Platform, places: &Places) -> Vec<String> {
+@@ -1200,7 +1235,10 @@ mod tests {
+         // Projects: the projects (the workspaces are the Workspaces menu's)
+         let places = Places {
+             workspaces: vec![],
+-            projects: vec![("a".into(), "Alpha".into()), ("b".into(), "Beta".into())],
++            projects: vec![
++                (project("a"), "Alpha".into()),
++                (project("b"), "Beta".into()),
++            ],
+         };
+         let menus = definition(Platform::Mac, &MenuState::default(), &places);
+         let go = menus.iter().find(|d| d.label == "Go").expect("Go");
+@@ -1212,8 +1250,8 @@ mod tests {
+                 MenuAction::Back,
+                 MenuAction::Forward,
+                 MenuAction::Overview,
+-                MenuAction::Project("a".into()),
+-                MenuAction::Project("b".into()),
++                MenuAction::Project(project("a")),
++                MenuAction::Project(project("b")),
+             ]
+         );
+     }
+@@ -1222,7 +1260,7 @@ mod tests {
+     #[test]
+     fn the_menus_reach_the_page_tagged() {
+         let entry = MenuEntry::Item {
+-            action: MenuAction::Project("abcd1234".into()),
++            action: MenuAction::Project(project("abcd1234")),
+             label: "App".into(),
+             accelerator: None,
+             checked: Some(true),
+diff --git a/app/src-tauri/src/session.rs b/app/src-tauri/src/session.rs
+index e11fec8c..02da09cd 100644
+--- a/app/src-tauri/src/session.rs
++++ b/app/src-tauri/src/session.rs
+@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
+ use std::path::PathBuf;
+ use std::sync::Mutex;
+ 
+-use serde::{Deserialize, Serialize};
++use atm_common::WorkspaceId;
++use serde::{Deserialize, Deserializer, Serialize};
+ use specta::Type;
+ use tauri::ipc::Channel;
+ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, State, WebviewWindow};
+@@ -50,9 +51,14 @@ pub struct Tabs {
+     #[serde(default)]
+     pub open_close_on_quit: bool,
+     /// The workspace the window shows (ATM-842): its pinned tabs are the app's, shared by its windows, so a window may
+-    /// keep no open tab of its own
+-    #[serde(default, skip_serializing_if = "Option::is_none")]
+-    pub workspace: Option<String>,
++    /// keep no open tab of its own. One that can't be a workspace's ID reads as none.
++    #[serde(
++        default,
++        skip_serializing_if = "Option::is_none",
++        deserialize_with = "crate::workspace_or_none"
++    )]
++    #[specta(type = Option<WorkspaceId>)]
++    pub workspace: Option<WorkspaceId>,
+     /// When a pinned tab is active: its place among `workspace`'s pinned (ATM-842)
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub active_pinned: Option<u32>,
+@@ -61,14 +67,10 @@ pub struct Tabs {
+ impl Tabs {
+     /// These tabs, checked: only the dashboard's pages (each checked as a deep link is), at most `MAX_TABS`, the active
+     /// one still active (else the first), the pinned ones those of the first `pinned` still there; none when no tab is
+-    /// left, unless the window names its workspace (ATM-842: its pinned tabs are the app's), which must be one.
++    /// left, unless the window names its workspace (ATM-842: its pinned tabs are the app's).
+     #[must_use]
+     pub fn checked(self) -> Option<Self> {
+-        let workspace = match self.workspace {
+-            Some(w) if valid_workspace(&w) => Some(w),
+-            Some(_) => return None,
+-            None => None,
+-        };
++        let workspace = self.workspace;
+         let mut addresses = Vec::new();
+         let mut active = 0;
+         let mut pinned = 0;
+@@ -144,45 +146,42 @@ impl Tabs {
+ 
+ /// Each workspace's pinned tabs, shared by the app's windows (ATM-842, docs/workspaces-sidebar-design.md §3): their
+ /// addresses, in order.
+-pub type Pins = BTreeMap<String, Vec<String>>;
+-
+-/// A workspace's ID, as atm's are (letters, digits, `.`, `_` and `-`, not starting with `.`, at most 64): the app takes
+-/// one only so from the file or a page.
+-fn valid_workspace(id: &str) -> bool {
+-    !id.is_empty()
+-        && id.len() <= 64
+-        && !id.starts_with('.')
+-        && id
+-            .chars()
+-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
++pub type Pins = BTreeMap<WorkspaceId, Vec<String>>;
++
++/// The file's pinned tabs: a workspace that can't be a workspace's ID is left out.
++fn pins_of_workspaces<'de, D: Deserializer<'de>>(
++    deserializer: D,
++) -> Result<Option<Pins>, D::Error> {
++    let given = Option::<BTreeMap<String, Vec<String>>>::deserialize(deserializer)?;
++    Ok(given.map(|pins| {
++        pins.into_iter()
++            .filter_map(|(w, addresses)| Some((WorkspaceId::parse(&w).ok()?, addresses)))
++            .collect()
++    }))
+ }
+ 
+ /// The workspace a page's address is in: its `/w/<w>`, else `default`.
+-fn workspace_of(address: &str) -> String {
++fn workspace_of(address: &str) -> WorkspaceId {
+     address
+         .strip_prefix("/w/")
+         .and_then(|rest| rest.split(['/', '?', '#']).next())
+-        .filter(|w| valid_workspace(w))
+-        .unwrap_or("default")
+-        .to_owned()
++        .and_then(|w| WorkspaceId::parse(w).ok())
++        .unwrap_or_else(WorkspaceId::default_workspace)
+ }
+ 
+-/// A workspace's pinned tabs, checked as a window's are: the dashboard's pages, at most `MAX_TABS`; none for a workspace
+-/// that isn't one.
+-fn checked_pins(workspace: &str, addresses: &[String]) -> Option<Vec<String>> {
+-    valid_workspace(workspace).then(|| {
+-        addresses
+-            .iter()
+-            .filter_map(|a| page_address(a))
+-            .take(MAX_TABS)
+-            .collect()
+-    })
++/// A workspace's pinned tabs, checked as a window's are: the dashboard's pages, at most `MAX_TABS`.
++fn checked_pins(addresses: &[String]) -> Vec<String> {
++    addresses
++        .iter()
++        .filter_map(|a| page_address(a))
++        .take(MAX_TABS)
++        .collect()
+ }
+ 
+ /// A workspace's pinned tabs changed in a window: told to the others (ATM-842).
+ #[derive(Debug, Clone, Serialize, Type)]
+ pub struct PinsChange {
+-    pub workspace: String,
++    pub workspace: WorkspaceId,
+     pub addresses: Vec<String>,
+ }
+ 
+@@ -234,7 +233,11 @@ pub struct SavedWindow {
+ #[derive(Debug, Serialize, Deserialize)]
+ struct SessionFile {
+     version: u32,
+-    #[serde(default, skip_serializing_if = "Option::is_none")]
++    #[serde(
++        default,
++        skip_serializing_if = "Option::is_none",
++        deserialize_with = "pins_of_workspaces"
++    )]
+     pins: Option<Pins>,
+     windows: Vec<SavedWindow>,
+ }
+@@ -263,7 +266,7 @@ pub fn read(text: &str) -> SessionContents {
+         .pins
+         .unwrap_or_default()
+         .into_iter()
+-        .filter_map(|(w, a)| Some((w.clone(), checked_pins(&w, &a)?)))
++        .map(|(w, a)| (w, checked_pins(&a)))
+         .filter(|(_, a)| !a.is_empty())
+         .collect();
+     let windows = saved
+@@ -470,30 +473,21 @@ impl Session {
+     }
+ 
+     /// `window` changed `workspace`'s pinned tabs to `addresses` (checked: `checked_pins`): kept, and told to the other
+-    /// windows' pages. Whether that changed them; an invalid workspace is refused.
+-    ///
+-    /// # Errors
+-    /// A workspace that isn't one.
+-    pub fn set_pins(
+-        &self,
+-        window: &str,
+-        workspace: &str,
+-        addresses: &[String],
+-    ) -> Result<bool, String> {
+-        let addresses = checked_pins(workspace, addresses)
+-            .ok_or_else(|| format!("{workspace:?} isn't a workspace"))?;
++    /// windows' pages. Whether that changed them.
++    pub fn set_pins(&self, window: &str, workspace: &WorkspaceId, addresses: &[String]) -> bool {
++        let addresses = checked_pins(addresses);
+         let mut inner = self.inner();
+         let before = inner.pins.get(workspace).cloned().unwrap_or_default();
+         if before == addresses {
+-            return Ok(false);
++            return false;
+         }
+         if addresses.is_empty() {
+             inner.pins.remove(workspace);
+         } else {
+-            inner.pins.insert(workspace.to_owned(), addresses.clone());
++            inner.pins.insert(workspace.clone(), addresses.clone());
+         }
+         let changed = PinsChange {
+-            workspace: workspace.to_owned(),
++            workspace: workspace.clone(),
+             addresses,
+         };
+         for (other, channel) in &inner.pin_channels {
+@@ -501,7 +495,7 @@ impl Session {
+                 let _ = channel.send(changed.clone());
+             }
+         }
+-        Ok(true)
++        true
+     }
+ 
+     /// The windows to keep, in the order they opened: those whose page has said what it shows.
+@@ -687,19 +681,18 @@ pub async fn pinned_tabs(state: State<'_, AppState>) -> Result<Pins, AppError> {
+ /// other windows' pages (ATM-842). Addresses that aren't the dashboard's pages are dropped.
+ ///
+ /// # Errors
+-/// A workspace that isn't one; a file that can't be written.
++/// A file that can't be written.
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn set_pinned_tabs<R: Runtime>(
+     window: WebviewWindow<R>,
+     state: State<'_, AppState>,
+-    workspace: String,
++    workspace: WorkspaceId,
+     addresses: Vec<String>,
+ ) -> Result<(), AppError> {
+     if state
+         .session()
+         .set_pins(window.label(), &workspace, &addresses)
+-        .map_err(AppError::Invalid)?
+     {
+         state.session().write()?;
+     }
+@@ -773,7 +766,7 @@ mod tests {
+         tab_focused: bool,
+     ) -> Tabs {
+         Tabs {
+-            workspace: Some(workspace.to_owned()),
++            workspace: Some(WorkspaceId::parse(workspace).unwrap()),
+             active_pinned,
+             open_close_on_quit: tab_focused,
+             ..tabs(addresses, active)
+@@ -782,7 +775,12 @@ mod tests {
+ 
+     fn pins(of: &[(&str, &[&str])]) -> Pins {
+         of.iter()
+-            .map(|(w, a)| ((*w).to_owned(), a.iter().map(|x| (*x).to_owned()).collect()))
++            .map(|(w, a)| {
++                (
++                    WorkspaceId::parse(w).unwrap(),
++                    a.iter().map(|x| (*x).to_owned()).collect(),
++                )
++            })
+             .collect()
+     }
+ 
+@@ -829,7 +827,7 @@ mod tests {
+     }
+ 
+     /// ATM-842: tab-focused, a window of its workspace comes back after a quit with no open tab of its own (the page
+-    /// shows the workspace's pinned ones, or New Tab); a window that names a workspace that isn't one is dropped
++    /// shows the workspace's pinned ones, or New Tab); a workspace that isn't one reads as none
+     #[test]
+     fn after_a_quit_a_window_of_its_workspace_keeps_no_open_tab() {
+         let shown = window_tabs(&["/w/work/a", "/w/work/b"], 1, "work", None, true);
+@@ -842,12 +840,25 @@ mod tests {
+         // Project-focused: all of them
+         let project = window_tabs(&["/a"], 0, "default", None, false);
+         assert_eq!(project.clone().after_quit(), project);
+-        // No open tab but its workspace: kept; a workspace that isn't one: dropped
++        // No open tab but its workspace: kept
+         assert!(window_tabs(&[], 0, "work", None, true).checked().is_some());
++        // A workspace that isn't one, or isn't text: none, the window kept by its tabs, dropped without any
++        let read_tabs = |workspace: &str| {
++            serde_json::from_str::<Tabs>(&format!(
++                r#"{{"addresses": ["/board"], "active": 0, "workspace": {workspace}}}"#
++            ))
++            .unwrap()
++        };
++        assert_eq!(read_tabs(r#""../x""#).workspace, None);
++        assert_eq!(read_tabs("7").workspace, None);
+         assert_eq!(
+-            window_tabs(&["/board"], 0, "../x", None, true).checked(),
+-            None
++            read_tabs(r#""work""#).workspace,
++            Some(WorkspaceId::parse("work").unwrap())
+         );
++        assert_eq!(read_tabs(r#""../x""#).checked(), Some(tabs(&["/board"], 0)));
++        let without_tabs: Tabs =
++            serde_json::from_str(r#"{"addresses": [], "active": 0, "workspace": ".x"}"#).unwrap();
++        assert_eq!(without_tabs.checked(), None);
+         // active_pinned only with a workspace
+         assert_eq!(
+             Tabs {
+@@ -876,23 +887,19 @@ mod tests {
+         let log = std::sync::Arc::new(Mutex::new(Vec::new()));
+         session.listen_for_pins("main", told("main", log.clone()));
+         session.listen_for_pins("w2", told("w2", log.clone()));
+-        assert_eq!(
+-            session.set_pins("main", "work", &["/w/work/board".into(), "nope".into()]),
+-            Ok(true)
+-        );
++        let work = WorkspaceId::parse("work").unwrap();
++        assert!(session.set_pins("main", &work, &["/w/work/board".into(), "nope".into()]));
+         assert_eq!(session.pins(), pins(&[("work", &["/w/work/board"])]));
+-        assert_eq!(
+-            session.set_pins("main", "work", &["/w/work/board".into()]),
+-            Ok(false),
++        assert!(
++            !session.set_pins("main", &work, &["/w/work/board".into()]),
+             "the same"
+         );
+-        assert_eq!(session.set_pins("w2", "work", &[]), Ok(true));
++        assert!(session.set_pins("w2", &work, &[]));
+         assert_eq!(
+             session.pins(),
+             Pins::new(),
+             "none left: the workspace's entry goes"
+         );
+-        assert!(session.set_pins("w2", "../x", &[]).is_err());
+         let log = crate::locked(&log).clone();
+         assert_eq!(log.len(), 2, "{log:?}");
+         assert!(
+@@ -908,9 +915,11 @@ mod tests {
+         session.closing("w2");
+         session.opened("main");
+         assert!(session.destroyed("w2"));
+-        session
+-            .set_pins("main", "lab", &["/w/lab/board".into()])
+-            .unwrap();
++        session.set_pins(
++            "main",
++            &WorkspaceId::parse("lab").unwrap(),
++            &["/w/lab/board".into()],
++        );
+         assert_eq!(crate::locked(&session.inner).pin_channels.len(), 1);
+     }
+ 
+diff --git a/crates/atm-api/src/routes/timeline.rs b/crates/atm-api/src/routes/timeline.rs
+index 87b0520c..629ac344 100644
+--- a/crates/atm-api/src/routes/timeline.rs
++++ b/crates/atm-api/src/routes/timeline.rs
+@@ -11,7 +11,7 @@
+ 
+ use atm_common::Instant;
+ use atm_lib::Workspace;
+-use atm_lib::timeline::{self, Bucket, Window, across, window_of};
++use atm_lib::timeline::{self, Bucket, Window, window_of};
+ use atm_lib::workspaces::Member;
+ use axum::http::{HeaderMap, StatusCode};
+ use axum::response::Response;
+@@ -81,19 +81,11 @@ pub(super) fn get_all_timeline(
+         }
+         Err(e) => return error_response(&e),
+     };
+-    let listed = workspace.listing().projects();
+-    let projects = listed
+-        .iter()
+-        .filter(|p| !p.missing)
+-        .filter_map(|p| {
+-            let id = p.id.as_ref()?;
+-            let name = p.shown_name();
+-            let project = workspace.member(id).ok()?.project().ok()?;
+-            let timeline = timeline::timeline(&project, window, None, now).ok()?;
+-            Some((id.clone(), name.to_owned(), timeline))
+-        })
+-        .collect();
+-    tagged(&json!(across(window, projects)), request, now_in(workspace))
++    tagged(
++        &json!(timeline::of_workspace(workspace, window, now)),
++        request,
++        now_in(workspace),
++    )
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/atm-cli/src/commands/sprint.rs b/crates/atm-cli/src/commands/sprint.rs
+index c97a275f..1e1a8b0e 100644
+--- a/crates/atm-cli/src/commands/sprint.rs
++++ b/crates/atm-cli/src/commands/sprint.rs
+@@ -11,9 +11,9 @@ use atm_lib::sprints::{
+     start_sprint,
+ };
+ use clap::Subcommand;
+-use serde_json::{Value, json};
++use serde_json::json;
+ 
+-use super::task::{list_lines, task_row};
++use super::task::{TaskRow, list_lines};
+ use super::{Context, WorkingFolder, date_change, print_json};
+ 
+ const NONE_ACTIVE: &str = "No sprint is active now: start the next one (atm sprint start <name>), or plan one with /atm-plan-sprint.";
+@@ -276,7 +276,7 @@ fn show_close(result: &SprintClosure, ctx: Context) {
+ 
+ /// The name given for a new sprint (`--name`, `add`'s argument), parsed; none when blank (atm makes one up).
+ fn given_name(text: Option<&str>) -> Result<Option<SprintId>> {
+-    text.filter(|n| !atm_common::py::strip(n).is_empty())
++    text.filter(|n| !n.trim().is_empty())
+         .map(sprint_name)
+         .transpose()
+ }
+@@ -332,7 +332,7 @@ fn show_delete(result: &SprintDeletion, ctx: Context) {
+ ///
+ /// # Errors
+ /// What atm-lib refuses, and a task file that can't be read.
+-#[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's sprint_app has them
++#[allow(clippy::too_many_lines)] // reason: one arm per command
+ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+     match command {
+         SprintCommand::List { all } => {
+@@ -533,14 +533,21 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             let project = folder.project()?;
+             let (tasks, vocab) = backlog_tasks(project, all)?;
+             let record = project.store().record()?;
+-            let rows: Vec<Value> = tasks
++            // Their keys, as `atm task list` shows them (ATM-557), and their effective priorities
++            let keyed: Vec<(atm_common::Task, atm_common::PriorityId)> = tasks
+                 .iter()
+-                // Their keys, as `atm task list` shows them (ATM-557)
+                 .map(|t| atm_common::keys::with_key(record, t))
+-                .map(|t| task_row(&t, t.kind(&vocab), &vocab.priority_of(&t)))
++                .map(|t| {
++                    let priority = vocab.priority_of(&t);
++                    (t, priority)
++                })
++                .collect();
++            let rows: Vec<TaskRow> = keyed
++                .iter()
++                .map(|(t, priority)| TaskRow::of(t, t.kind(&vocab), priority))
+                 .collect();
+             if ctx.json {
+-                print_json(&Value::Array(rows));
++                print_json(&rows);
+             } else if rows.is_empty() {
+                 println!("The backlog is empty.");
+             } else {
+diff --git a/crates/atm-cli/src/commands/task.rs b/crates/atm-cli/src/commands/task.rs
+index bf9e0685..a20effc2 100644
+--- a/crates/atm-cli/src/commands/task.rs
++++ b/crates/atm-cli/src/commands/task.rs
+@@ -1,19 +1,20 @@
+-//! `atm task`: a task's lifecycle. The Rust atm has `task list`, `details`, `deps`, `add`, `note` and `state` so far;
+-//! the Python atm's `cli/commands/task.py` has the rest.
++//! `atm task`: a task's lifecycle (list, details, deps, add, edit, note, state, delete and the rest of its commands).
+ 
+-use atm_common::py::{py_str, splitlines, strip, truthy};
+ use atm_common::task::NoteKind;
+-use atm_common::{Result, SprintId, StatusId, TaskId, TypeId};
++use atm_common::{
++    Instant, Kind, Label, PriorityId, PullRequestRef, Result, SprintId, StatusId, Task, TaskId,
++    TaskKey, TypeId,
++};
+ use atm_lib::query::{Filters, task_dependencies, task_views};
+ use atm_lib::tasks::{TaskDetails, show_tasks};
+ use clap::{Args, Subcommand};
+-use serde_json::{Value, json};
++use serde_json::json;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+ /// `atm task list`'s options.
+ #[derive(Debug, Args)]
+-#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags, as the Python atm has them
++#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
+ pub struct ListArgs {
+     /// Only these statuses (repeatable)
+     #[arg(long)]
+@@ -233,12 +234,12 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()>
+         print_json(&json!(views));
+         return Ok(());
+     }
+-    let rows: Vec<Value> = views
++    let rows: Vec<TaskRow> = views
+         .iter()
+-        .map(|v| task_row(&v.task, v.derived.kind, &v.derived.priority))
++        .map(|v| TaskRow::of(&v.task, v.derived.kind, &v.derived.priority))
+         .collect();
+     if ctx.json {
+-        print_json(&Value::Array(rows));
++        print_json(&rows);
+     } else if rows.is_empty() {
+         println!("No tasks match.");
+     } else {
+@@ -254,11 +255,16 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()>
+     Ok(())
+ }
+ 
++/// A task's status as the list shows it: `None` for a task without one.
++fn status_text<'a>(row: &TaskRow<'a>) -> &'a str {
++    row.status.map_or("None", StatusId::as_str)
++}
++
+ /// `4 tasks: 1 in progress, 2 blocked, 1 done`: the list's size by status, in the order they first come.
+ #[must_use]
+-pub fn count_line(rows: &[Value]) -> String {
+-    let mut counts: Vec<(String, usize)> = Vec::new();
+-    for status in rows.iter().map(|r| py_str(&r["status"])) {
++pub fn count_line(rows: &[TaskRow]) -> String {
++    let mut counts: Vec<(&str, usize)> = Vec::new();
++    for status in rows.iter().map(status_text) {
+         match counts.iter_mut().find(|(s, _)| *s == status) {
+             Some((_, n)) => *n += 1,
+             None => counts.push((status, 1)),
+@@ -277,64 +283,81 @@ pub fn count_line(rows: &[Value]) -> String {
+ }
+ 
+ /// The fields `atm task list` shows of a task (with its key, as [`atm_common::keys::with_key`] gives it), its kind and
+-/// its effective priority, as `--json` prints them: `{id, label?, status, kind, sprint, priority, labels, name, pr?,
+-/// merged_at?, key?}`. With task keys (ADR-007 §1) its label and key are its key, plain (ADR-009); before them, the ID
+-/// is all there is.
+-#[must_use]
+-pub fn task_row(
+-    task: &atm_common::Task,
+-    kind: Option<atm_common::Kind>,
+-    priority: &atm_common::PriorityId,
+-) -> Value {
+-    let mut row = serde_json::Map::new();
+-    row.insert("id".into(), json!(task.id()));
+-    if let Some(key) = task.key() {
+-        row.insert("label".into(), json!(key));
+-    }
+-    row.insert("status".into(), json!(task.status()));
+-    row.insert("kind".into(), json!(kind));
+-    row.insert("sprint".into(), json!(task.sprint()));
+-    row.insert("priority".into(), json!(priority));
+-    row.insert("labels".into(), json!(task.labels().collect::<Vec<_>>()));
+-    row.insert("name".into(), json!(task.name().unwrap_or_default()));
+-    if let Some(pr) = task.pull_request() {
+-        row.insert("pr".into(), json!(pr));
+-        row.insert("merged_at".into(), json!(task.merged_at()));
+-    }
+-    if let Some(key) = task.key() {
+-        row.insert("key".into(), json!(key));
++/// its effective priority, in the order `--json` prints them. With task keys (ADR-007 §1) its label and key are its
++/// key, plain (ADR-009); before them, the ID is all there is.
++#[derive(Debug, serde::Serialize)]
++pub struct TaskRow<'a> {
++    id: Option<&'a TaskId>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    label: Option<&'a TaskKey>,
++    status: Option<&'a StatusId>,
++    kind: Option<Kind>,
++    sprint: Option<&'a SprintId>,
++    priority: &'a PriorityId,
++    labels: Vec<&'a Label>,
++    name: &'a str,
++    #[serde(flatten)]
++    pull_request: Option<PullRequestColumns<'a>>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    key: Option<&'a TaskKey>,
++}
++
++/// A listed task's pull request and when it was merged (`null` while it isn't): both or neither.
++#[derive(Debug, serde::Serialize)]
++struct PullRequestColumns<'a> {
++    pr: &'a PullRequestRef,
++    merged_at: Option<Instant>,
++}
++
++impl<'a> TaskRow<'a> {
++    /// `task`'s row, with its kind and its effective priority.
++    #[must_use]
++    pub fn of(task: &'a Task, kind: Option<Kind>, priority: &'a PriorityId) -> Self {
++        Self {
++            id: task.id(),
++            label: task.key(),
++            status: task.status(),
++            kind,
++            sprint: task.sprint(),
++            priority,
++            labels: task.labels().collect(),
++            name: task.name().unwrap_or_default(),
++            pull_request: task.pull_request().map(|pr| PullRequestColumns {
++                pr,
++                merged_at: task.merged_at(),
++            }),
++            key: task.key(),
++        }
+     }
+-    Value::Object(row)
+ }
+ 
+ /// One line per task, as `atm task list` prints them (docs/cli-output-design.md §4): ID, status, priority, name,
+ /// labels, each column padded to its widest; on a terminal the name is cut so the labels fit.
+ #[must_use]
+-pub fn list_lines(rows: &[Value], palette: &crate::output::Palette) -> Vec<String> {
++pub fn list_lines(rows: &[TaskRow], palette: &crate::output::Palette) -> Vec<String> {
+     use crate::output::{Cell, DIM, Table};
+     let mut table = Table::new().cut(3);
+-    for t in rows {
+-        let status = py_str(&t["status"]);
+-        let priority = py_str(&t["priority"]);
++    for row in rows {
++        let status = status_text(row);
++        let priority = row.priority.as_str();
+         table.row(vec![
+-            task_label_cell(t),
+-            Cell::styled(&status, palette.status(&status)),
+-            Cell::styled(&priority, palette.priority(&priority)),
+-            Cell::new(py_str(&t["name"])),
+-            Cell::styled(
+-                t.get("labels")
+-                    .filter(|l| truthy(l))
+-                    .map_or_else(String::new, join),
+-                DIM,
+-            ),
++            Cell::new(label_text(row)),
++            Cell::styled(status, palette.status(status)),
++            Cell::styled(priority, palette.priority(priority)),
++            Cell::new(row.name),
++            Cell::styled(super::joined(&row.labels, ", "), DIM),
+         ]);
+     }
+     table.lines()
+ }
+ 
+-/// A task's label (its key, `~` while provisional) where it has one, else its ID.
+-fn task_label_cell(row: &Value) -> crate::output::Cell {
+-    crate::output::Cell::new(row.get("label").map_or_else(|| py_str(&row["id"]), py_str))
++/// A task's label (its key, `~` while provisional) where it has one, else its ID (`None` without one).
++fn label_text(row: &TaskRow) -> String {
++    match (row.label, row.id) {
++        (Some(key), _) => key.to_string(),
++        (None, Some(id)) => id.to_string(),
++        (None, None) => "None".into(),
++    }
+ }
+ 
+ /// A task as `atm task show --json` prints it: an archived one says so (T-353).
+@@ -371,17 +394,6 @@ fn details(ids: &[TaskId], ctx: Context, folder: &mut WorkingFolder) -> Result<(
+     Ok(())
+ }
+ 
+-/// A row's labels on one line.
+-fn join(labels: &Value) -> String {
+-    labels
+-        .as_array()
+-        .into_iter()
+-        .flatten()
+-        .map(py_str)
+-        .collect::<Vec<_>>()
+-        .join(", ")
+-}
+-
+ /// A task in full, as text (docs/cli-output-design.md §4): what an agent needs to work on it (`atm task state …
+ /// in_progress` prints the same). Its heading, its facts in a labeled column (lists one item per line), then its
+ /// description and notes as sections.
+@@ -512,10 +524,10 @@ fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
+ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
+     use crate::output::{DIM, HEADING, paint, width, wrap};
+     let mut lines = Vec::new();
+-    let description = strip(task.description().unwrap_or_default());
++    let description = task.description().unwrap_or_default().trim();
+     if !description.is_empty() {
+         lines.extend([String::new(), paint(HEADING, "  description")]);
+-        for line in splitlines(description) {
++        for line in description.lines() {
+             lines.extend(wrap(&format!("    {line}"), width()));
+         }
+     }
+@@ -534,7 +546,7 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
+                 paint(DIM, &at),
+                 paint(DIM, &by)
+             ));
+-            for line in splitlines(note.text().unwrap_or("None")) {
++            for line in note.text().unwrap_or("None").lines() {
+                 lines.extend(wrap(&format!("      {line}"), width()));
+             }
+         }
+diff --git a/crates/atm-cli/src/commands/task/tests.rs b/crates/atm-cli/src/commands/task/tests.rs
+index df6075f0..d34b90fb 100644
+--- a/crates/atm-cli/src/commands/task/tests.rs
++++ b/crates/atm-cli/src/commands/task/tests.rs
+@@ -4,7 +4,7 @@ use serde_json::{Value, json};
+ use super::super::test_project::{
+     DRY, JSON, TEXT, archived_tasks, command, folder, printed, stored_tasks,
+ };
+-use super::{TaskCommand, count_line, render_task, run, task_row};
++use super::{TaskCommand, TaskRow, count_line, render_task, run};
+ use crate::commands::WorkingFolder;
+ use crate::output::Palette;
+ 
+@@ -72,13 +72,21 @@ fn the_list_as_json_is_the_rows_and_derived_is_each_task_in_full() {
+ 
+ #[test]
+ fn the_count_line_counts_by_status_in_the_order_they_first_come() {
+-    let rows = [
+-        json!({"status": "in_progress"}),
+-        json!({"status": "done"}),
+-        json!({"status": "in_progress"}),
+-    ];
+-    assert_eq!(count_line(&rows), "3 tasks: 2 in progress, 1 done");
++    let tasks: Vec<atm_common::Task> = [
++        json!({"id": "T-1", "status": "in_progress"}),
++        json!({"id": "T-2", "status": "done"}),
++        json!({"id": "T-3", "status": "in_progress"}),
++        json!({"id": "T-4"}),
++    ]
++    .into_iter()
++    .map(|t| serde_json::from_value(t).unwrap())
++    .collect();
++    let p2 = priority("P2");
++    let rows: Vec<TaskRow> = tasks.iter().map(|t| TaskRow::of(t, None, &p2)).collect();
++    assert_eq!(count_line(&rows[..3]), "3 tasks: 2 in progress, 1 done");
+     assert_eq!(count_line(&rows[1..2]), "1 task: 1 done");
++    // A task without a status counts as `None`
++    assert_eq!(count_line(&rows[3..]), "1 task: 1 None");
+ }
+ 
+ #[test]
+@@ -177,7 +185,7 @@ fn a_listed_tasks_row_has_its_key_twice_with_task_keys_and_its_pr_only_with_one(
+     }))
+     .unwrap();
+     assert_eq!(
+-        serde_json::to_string(&task_row(
++        serde_json::to_string(&TaskRow::of(
+             &keyed,
+             Some(atm_common::Kind::Done),
+             &priority("P1")
+@@ -189,9 +197,19 @@ fn a_listed_tasks_row_has_its_key_twice_with_task_keys_and_its_pr_only_with_one(
+     let bare =
+         serde_json::from_value::<atm_common::Task>(json!({"id": "T-1", "status": "odd"})).unwrap();
+     assert_eq!(
+-        task_row(&bare, None, &priority("P2")),
++        json!(TaskRow::of(&bare, None, &priority("P2"))),
+         json!({"id": "T-1", "status": "odd", "kind": null, "sprint": null, "priority": "P2", "labels": [], "name": ""})
+     );
++    // A pull request not merged yet: its merge time is there, null
++    let open = serde_json::from_value::<atm_common::Task>(
++        json!({"id": "T-2", "status": "todo", "pr": {"number": 4}}),
++    )
++    .unwrap();
++    let row = json!(TaskRow::of(&open, None, &priority("P2")));
++    assert_eq!(
++        (&row["pr"], row.get("merged_at")),
++        (&json!({"number": 4}), Some(&Value::Null))
++    );
+ }
+ 
+ #[test]
+diff --git a/crates/atm-common/Cargo.toml b/crates/atm-common/Cargo.toml
+index 088403c1..ffb9e51c 100644
+--- a/crates/atm-common/Cargo.toml
++++ b/crates/atm-common/Cargo.toml
+@@ -10,12 +10,15 @@ publish.workspace = true
+ [features]
+ # A folder of a test's own (`test_dir::TestDir`, ATM-922), for every crate's tests: turned on in dev-dependencies only
+ test-dir = []
++# The workspace's and project's IDs as the app's commands' arguments (their TypeScript type a string): the app only
++specta = ["dep:specta"]
+ 
+ [dependencies]
+ dirs.workspace = true
+ jiff.workspace = true
+ serde.workspace = true
+ serde_json.workspace = true
++specta = { workspace = true, optional = true }
+ thiserror.workspace = true
+ uuid.workspace = true
+ 
+diff --git a/crates/atm-common/src/workspace_ids.rs b/crates/atm-common/src/workspace_ids.rs
+index 07fe1671..2d9de1ac 100644
+--- a/crates/atm-common/src/workspace_ids.rs
++++ b/crates/atm-common/src/workspace_ids.rs
+@@ -17,6 +17,7 @@ fn id_characters(id: &str) -> bool {
+ 
+ /// A workspace's ID: its file's name, so never starting with `.` (its folder's own files do, `.order.json`).
+ #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
++#[cfg_attr(feature = "specta", derive(specta::Type), specta(transparent))]
+ pub struct WorkspaceId(String);
+ 
+ impl WorkspaceId {
+@@ -58,6 +59,7 @@ impl WorkspaceId {
+ 
+ /// A project's ID in a workspace: a key in URLs (`p/<id>/…`).
+ #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
++#[cfg_attr(feature = "specta", derive(specta::Type), specta(transparent))]
+ pub struct ProjectId(String);
+ 
+ impl ProjectId {
+diff --git a/crates/atm-lib/src/timeline.rs b/crates/atm-lib/src/timeline.rs
+index 576c0738..b07d05de 100644
+--- a/crates/atm-lib/src/timeline.rs
++++ b/crates/atm-lib/src/timeline.rs
+@@ -21,6 +21,7 @@ use atm_common::{
+ use serde::Serialize;
+ 
+ use crate::project::Project;
++use crate::workspaces::Workspace;
+ 
+ /// How task events are summed: per UTC day, or per week from Monday.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -577,8 +578,7 @@ pub fn window_of(from: Option<&str>, to: Option<&str>, now: Instant) -> Result<W
+ 
+ /// All projects' timeline (ATM-816, docs/timeline-design.md §3): each project's sprints and releases only (no tasks,
+ /// reviews or inbox there), from each one's timeline, `(id, name, timeline)`, in the order given.
+-#[must_use]
+-pub fn across(window: Window, projects: Vec<(ProjectId, String, Timeline)>) -> ProjectsTimeline {
++fn across(window: Window, projects: Vec<(ProjectId, String, Timeline)>) -> ProjectsTimeline {
+     ProjectsTimeline {
+         from: window.from,
+         to: window.to,
+@@ -594,6 +594,25 @@ pub fn across(window: Window, projects: Vec<(ProjectId, String, Timeline)>) -> P
+     }
+ }
+ 
++/// All projects' timeline of `workspace` in `window` (the app's command and the route alike): each project it lists
++/// with its sprints and releases, in its order; a missing project, or one that can't be opened or read, is left out.
++#[must_use]
++pub fn of_workspace(workspace: &Workspace, window: Window, now: Instant) -> ProjectsTimeline {
++    let projects = workspace
++        .listing()
++        .projects()
++        .into_iter()
++        .filter(|listed| !listed.missing)
++        .filter_map(|listed| {
++            let id = listed.id.clone()?;
++            let project = workspace.member(&id).ok()?.project().ok()?;
++            let shown = timeline(&project, window, None, now).ok()?;
++            Some((id, listed.shown_name().to_owned(), shown))
++        })
++        .collect();
++    across(window, projects)
++}
++
+ /// A sprint's lines: planned (with its due date), or started, and closed when it was
+ fn sprint_lines(sprint: &SprintSpan) -> Vec<(Instant, String)> {
+     let name = &sprint.name;
+diff --git a/crates/atm-lib/src/workspaces.rs b/crates/atm-lib/src/workspaces.rs
+index 63cfd83e..8221ca97 100644
+--- a/crates/atm-lib/src/workspaces.rs
++++ b/crates/atm-lib/src/workspaces.rs
+@@ -124,7 +124,10 @@ impl Workspaces {
+     }
+ 
+     /// Workspace `id`, or `NotFound` (the app's and the routes' answer for one that isn't there).
+-    fn existing(&self, id: &WorkspaceId) -> Result<Arc<Workspace>> {
++    ///
++    /// # Errors
++    /// `NotFound`: no such workspace.
++    pub fn workspace(&self, id: &WorkspaceId) -> Result<Arc<Workspace>> {
+         self.get(id)
+             .ok_or_else(|| Error::NotFound("unknown workspace".into()))
+     }
+diff --git a/crates/atm-lib/src/workspaces/look.rs b/crates/atm-lib/src/workspaces/look.rs
+index 64d6754d..be8d8daf 100644
+--- a/crates/atm-lib/src/workspaces/look.rs
++++ b/crates/atm-lib/src/workspaces/look.rs
+@@ -166,7 +166,7 @@ impl Workspaces {
+     /// No such workspace, nothing to change, a look that isn't one, `before` the workspace itself or none, the state
+     /// folder's lock or the files.
+     pub fn change(&self, id: &WorkspaceId, change: &WorkspaceChange) -> Result<WorkspaceEdit> {
+-        self.existing(id)?;
++        self.workspace(id)?;
+         let looks = change.name.is_some() || change.icon.is_some() || change.color.is_some();
+         if !looks && change.order.is_none() {
+             return Err(Error::Invalid(
+diff --git a/crates/atm-lib/src/workspaces/membership.rs b/crates/atm-lib/src/workspaces/membership.rs
+index d68cec7f..e427cd03 100644
+--- a/crates/atm-lib/src/workspaces/membership.rs
++++ b/crates/atm-lib/src/workspaces/membership.rs
+@@ -74,7 +74,7 @@ impl Workspaces {
+         id: &WorkspaceId,
+         project: &ProjectId,
+     ) -> Result<RemovedProject> {
+-        let found = self.existing(id)?;
++        let found = self.workspace(id)?;
+         let entry = found.find(project).ok_or_else(|| {
+             Error::NotFound(format!("no project {project} in the workspace {id}"))
+         })?;
+@@ -92,8 +92,8 @@ impl Workspaces {
+         from: &WorkspaceId,
+         project: &ProjectId,
+     ) -> Result<AddedProject> {
+-        let to = self.existing(id)?;
+-        let entry = self.existing(from)?.find(project).ok_or_else(|| {
++        let to = self.workspace(id)?;
++        let entry = self.workspace(from)?.find(project).ok_or_else(|| {
+             Error::NotFound(format!("no project {project} in the workspace {from}"))
+         })?;
+         let path = entry.folder();
+@@ -109,7 +109,7 @@ impl Workspaces {
+     /// No such workspace, not an absolute path to a folder, a symlinked task folder, a project that opted out of the
+     /// dashboard, the state folder's lock or the file.
+     pub fn add_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<FolderAddition> {
+-        let to = self.existing(id)?;
++        let to = self.workspace(id)?;
+         let root = project_folder(folder)?;
+         if !has_task_file(&root) {
+             return Ok(FolderAddition::NoProject(root));
+@@ -126,7 +126,7 @@ impl Workspaces {
+     /// # Errors
+     /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
+     pub fn set_up_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<AddedProject> {
+-        let to = self.existing(id)?;
++        let to = self.workspace(id)?;
+         let root = project_folder(folder)?;
+         let set_up = !has_task_file(&root);
+         if set_up {
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 8aa85964..d6827b6f 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -100,7 +100,7 @@ flowchart TB
+     TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records, kept typed in the coordination records and what is served; a status change's input one StatusCommand of each command's typed arguments, a new task's one NewTask read by serde (ATM-932, CR-295)"]:::done
+     TypedSettings["the project's settings a ProjectInfo (atm-common): its meta's typed fields read and written by serde only through its Layout, ProjectUid, ProjectKey, the vocabularies' TermEntry, Workflow (WorkflowType, TrailerRule), the sprints, releases and components (each written as its file has it, served through atm-lib's SprintDetails, ReleaseDetails and ComponentDetails, CR-297), its archive settings, logo and counters; the REST snapshot serves it as before, the merge driver still reads the raw JSON (ATM-934)"]:::done
+     MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries (ATM-936); the one route for a wrongly typed field (CR-298): an error in every record, the settings the vocabulary can't use first (MalformedSetting, SettingsPlace, from Vocabulary::of_info_lenient, which reads on without it), the task list's strays (ProjectRecord::malformed_task_entries); an optional field's empty text none; a required field missing or empty an error too (check/required.rs: a task's id, name, type, status; an inbox item's text; a decision's command)"]:::done
+-    TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925): StatusId, ProjectKey through every keyed lookup, ProjectUid for meta.id and other projects, ProjectId and WorkspaceId in the lists and the timeline, an Actor for who started, finished or made a task, a renamed release's and component's new ID, a new release's ID, the sprints' SprintId (lookups, new names, what a rename, close, delete or move gives) and SprintNumbers, an inbox item's ItemReference; CR-299: every Task field typed (TaskId, TaskReference, TaskKey, StatusId, TypeId, PriorityId, Label, ProjectPath, ComponentId, CommitSha, and enums for review, with, review_state, sprint_review, resolution, waiting_on), a SprintDestination (parsed with its option's words), a ProjectReference, a vocabulary entry's TermId, a task edit's sprint a FieldChange of SprintId, the viewer's DocumentPath (its checks atm-common's) and ObjectId revisions; only what a person writes stays text"]:::done
++    TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925): StatusId, ProjectKey through every keyed lookup, ProjectUid for meta.id and other projects, ProjectId and WorkspaceId in the lists and the timeline, an Actor for who started, finished or made a task, a renamed release's and component's new ID, a new release's ID, the sprints' SprintId (lookups, new names, what a rename, close, delete or move gives) and SprintNumbers, an inbox item's ItemReference; CR-299: every Task field typed (TaskId, TaskReference, TaskKey, StatusId, TypeId, PriorityId, Label, ProjectPath, ComponentId, CommitSha, and enums for review, with, review_state, sprint_review, resolution, waiting_on), a SprintDestination (parsed with its option's words), a ProjectReference, a vocabulary entry's TermId, a task edit's sprint a FieldChange of SprintId, the viewer's DocumentPath (its checks atm-common's) and ObjectId revisions; round 3: the app's commands, state, badge, menus and session on WorkspaceId and ProjectId, a workspace's timeline atm-lib's, the list's TaskRow; only what a person writes stays text"]:::done
+     TypedLeft["typed strings left, each a task: the inbox model (ATM-939), code review IDs, statuses and drafts (ATM-940), the coordination record and branch names (ATM-941), version control's revisions and paths (ATM-942)"]:::todo
+   end
+ 
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index d9b86dbb..1f807d79 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -1010,8 +1010,22 @@ was looked at; what names something got its type, the existing ones reused, and
+   `created_by` and `from_project`, `AskedItem.project_name` (ATM-939); a code review's ID, reference and status
+   (`CodeReviewLink`, `CodeReviewStatuses`, the review store's task keys, a draft's ID; ATM-940); the coordination
+   record's task, agent, branch and worktree, and branch names (ATM-941); version control's revisions and paths
+-  (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942). `MemoryRuntime`'s test builders' IDs go
+-  with CR-299's next round (the app's commands and the REST routes taking `WorkspaceId` and `ProjectId`).
++  (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942); the port's `atm_common::py` helpers,
++  every one of them (ATM-943).
++- CR-299 round 3 (the app's commands, CR-299 c8, c9): every app command takes `workspace: WorkspaceId` and
++  `project: ProjectId` (atm-common's `specta` feature, on in the app only, gives them their TypeScript, `string`);
++  `reads.rs`'s text helpers (`workspace`, `member`, `listed_projects`) went: each read is
++  `workspaces.workspace(&w)?.member(&p)?`, `Workspaces::workspace` public (not found, "unknown workspace"). A
++  workspace's timeline is atm-lib's `timeline::of_workspace`, the app's and the REST route's (`across` private). A
++  document's path, a revision and an inbox item's reference stay text arguments, parsed in the command: Tauri reads
++  a typed argument that can't parse as a bare message, which would turn their 403 and 400 into the page's 500. The
++  app's own state is typed too: `ChangeNotice`, the badge's tracker and `ProjectNeed`, the menus' `MenuAction`,
++  `MenuState`, `Places`, the session's `Tabs.workspace`, its pins' keys, `set_pins`; a stored or reported workspace
++  that can't be an ID reads as none (`workspace_or_none`; a pins key, left out), never refused. The REST routes and
++  the CLI parse the URL's or option's text at their edge with atm-lib's `workspace_id`/`project_id` (malformed: not
++  found, 404). `MemoryRuntime`'s builders keep taking a test's literal text and parsing it, as a test's own
++  `workspace_named` does. `atm task list`'s and `atm sprint backlog`'s rows are a `TaskRow` (serialized as before),
++  not a JSON map read back with `py_str` and `truthy`; `task.rs` and `sprint.rs` use `str::trim` and `str::lines`.
+ - Kept as text, each a person's writing or a display: a task's `name`, `description`, `requirements` and `use_cases`;
+   a pull request's URL; `phase()`; display labels (`task_key`, `task_label`, `LinkedTask`, `TaskDetails`' labels,
+   `foreign::label`, `TaskRemoval.key`); option text the library itself reads (query `Filters`, `Selection.sprints`,

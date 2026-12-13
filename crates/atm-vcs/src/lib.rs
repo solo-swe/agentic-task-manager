@@ -1,4 +1,4 @@
-//! The version-control interface and git (the Python atm's `vcs/git.py`): committing exactly the files named, the
+//! The version-control interface and git: committing exactly the files named, the
 //! history, the base branch, the remote. Git's other role, carrying the task files, is the JSON-in-git store's. Only
 //! this crate and atm-db run git.
 //!
@@ -6,19 +6,28 @@
 //!
 //! [`GitVcs`]'s methods are by concern (ATM-711): [`commit`] (staging and committing), [`history`] (revisions,
 //! messages, `HEAD`), [`files`] (the working copy's and a commit's files, ignore rules, submodules) and [`remote`]
-//! (the base branch, the origin). [`git`] runs git; [`paths`] works paths out as Python does.
+//! (the base branch, the origin). [`git`] runs git; [`paths`] works paths out without it.
 
 use std::path::{Path, PathBuf};
 
-use atm_common::{Error, Result};
+use atm_common::project_config::VCS_KEY;
+use atm_common::{Error, ProjectConfig, Result};
 
 mod commit;
 pub mod diff;
+#[cfg(feature = "mock")]
+pub mod fake;
 pub use diff::{ChangedFile, Diff};
 mod files;
 pub use files::{ListedFile, ListedSubmodule, Listing};
 mod git;
-use git::{ask, run, run_fed, step};
+use atm_fs::git::Git;
+#[allow(clippy::needless_lifetimes, clippy::ref_option_ref)]
+// reason: mockall's macro needs a nested reference's lifetime named, and writes `&Option<&T>` in the mock it makes
+mod handle;
+#[cfg(feature = "mock")]
+pub use handle::MockVersionControl;
+pub use handle::{Vcs, VersionControl};
 mod history;
 mod paths;
 use paths::{real_path, relative_to};
@@ -35,21 +44,59 @@ const WHOLE_TREE: [&str; 7] = [".", "-A", "--all", "-u", "--update", ":/", "*"];
 /// git reads a path as a pattern (`*.env` is every .env file); with this, a path names exactly one file (F6).
 const LITERAL: &str = "--literal-pathspecs";
 
-/// The version controls atm knows, by the name a project's settings file gives them (ADR-003 §4).
-pub const VCS_KINDS: [&str; 1] = ["git"];
+/// The version controls atm knows, by the name a project's configuration gives them (ADR-003 §4, ADR-013 §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VcsKind {
+    /// git (`git`): the default.
+    Git,
+}
 
-/// The version control `kind` (a project's settings say which) of the working copy at `root`.
+impl VcsKind {
+    /// Every kind, by name.
+    pub const ALL: [Self; 1] = [Self::Git];
+
+    /// Its name in a configuration.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Git => "git",
+        }
+    }
+
+    /// The kind `config` names (its `vcs` key), the default when it names none.
+    ///
+    /// # Errors
+    /// `Invalid` for a name atm doesn't know, naming those it does.
+    pub fn of(config: &ProjectConfig) -> Result<Self> {
+        let Some(name) = config.get(VCS_KEY) else {
+            return Ok(Self::Git);
+        };
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.name() == name)
+            .ok_or_else(|| {
+                let known: Vec<&str> = Self::ALL.iter().map(|k| k.name()).collect();
+                Error::Invalid(format!(
+                    "the version control {name:?} isn't one atm knows ({})",
+                    known.join(", ")
+                ))
+            })
+    }
+}
+
+/// The version control `config` names (ATM-929), of the working copy at its root, running `git` (the runtime's).
 ///
 /// # Errors
-/// A kind atm doesn't know.
-pub fn open(root: &Path, kind: &str) -> Result<GitVcs> {
-    if !VCS_KINDS.contains(&kind) {
-        return Err(Error::Invalid(format!(
-            "the version control {kind:?} isn't one atm knows ({})",
-            VCS_KINDS.join(", ")
-        )));
+/// A kind atm doesn't know; a configuration that says no root.
+pub fn open(config: &ProjectConfig, git: Git) -> Result<Vcs> {
+    match VcsKind::of(config)? {
+        VcsKind::Git => {
+            let root = config.root().ok_or_else(|| {
+                Error::Invalid("git's configuration says no working copy (no root)".into())
+            })?;
+            Ok(Vcs::git(&root, git))
+        }
     }
-    Ok(GitVcs::new(root))
 }
 
 /// Git as a project's version control, at its working copy's root.
@@ -59,16 +106,25 @@ pub struct GitVcs {
     /// For a submodule's repository opened from the project (ATM-583): its folder from the project's root, with a
     /// trailing `/` (`lib/`), which its diffs show paths under and its patches are applied without; else empty.
     shown: String,
+    /// The git it runs: the machine's, a scripted one in the unit tests (ATM-918)
+    git: Git,
 }
 
 impl GitVcs {
-    /// The version control of the working copy at `root`.
+    /// The version control of the working copy at `root`, running `git`: the runtime's (ATM-987: never the machine's
+    /// below it, so a unit test starts no process).
     #[must_use]
-    pub fn new(root: &Path) -> Self {
+    pub fn with_git(root: &Path, git: Git) -> Self {
         Self {
             root: root.to_path_buf(),
             shown: String::new(),
+            git,
         }
+    }
+
+    /// The version control of another repository on this machine (a submodule's, at `root`), running the same git.
+    fn beside(&self, root: &Path) -> Self {
+        Self::with_git(root, self.git.clone())
     }
 
     /// The repository of the submodule at `folder` (from this root, `/`-separated), its diffs showing paths as the
@@ -81,6 +137,7 @@ impl GitVcs {
         (found == folder).then(|| GitVcs {
             root: self.root.join(folder),
             shown: format!("{}{folder}/", self.shown),
+            git: self.git.clone(),
         })
     }
 
@@ -114,9 +171,12 @@ impl GitVcs {
     /// Whether the folder is in a git repository.
     #[must_use]
     pub fn in_repository(&self) -> bool {
-        ask(&["rev-parse", "--git-dir"], &self.root).is_some()
+        self.ask(&["rev-parse", "--git-dir"]).is_some()
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod integration_tests;

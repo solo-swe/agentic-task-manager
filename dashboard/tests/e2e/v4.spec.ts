@@ -43,7 +43,7 @@ test.describe('v4 project', () => {
     await expect(page.locator('.kanban-column[data-status="in_review"] .kanban-card')).toHaveCount(1);
     await expect(card(page, 'T-004').locator('.review-wait')).toHaveText('Waiting for review · 2 h');
     await expect(page.locator('.kanban-column[data-status="blocked"] .kanban-card')).toHaveCount(2);
-    await expect(card(page, 'T-005').locator('.block-wait')).toHaveText('Waiting on you · 2 h 30 m · 2 questions');
+    await expect(card(page, 'T-005').locator('.block-wait')).toHaveText('Waiting on you · 2 h · 2 questions');
     await expect(card(page, 'T-006').locator('.block-wait')).toHaveText('Waiting on an agent · 1 h · 1 question');
     await expect(page.locator('#attention-count')).toHaveText('2 need you');
   });

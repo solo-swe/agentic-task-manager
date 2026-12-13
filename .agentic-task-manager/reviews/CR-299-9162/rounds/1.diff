@@ -1,0 +1,3861 @@
+diff --git a/app/src-tauri/src/badge.rs b/app/src-tauri/src/badge.rs
+index 0f3f37d5..55582272 100644
+--- a/app/src-tauri/src/badge.rs
++++ b/app/src-tauri/src/badge.rs
+@@ -39,7 +39,7 @@ pub fn waiting_of(projects: &[ProjectListEntry]) -> Vec<ProjectNeed> {
+         .iter()
+         .filter_map(|p| {
+             Some(need(
+-                p.id.as_deref()?,
++                p.id.as_ref()?.as_str(),
+                 p.name.as_deref().unwrap_or_default(),
+                 &p.summary.as_ref()?.needs_you,
+             ))
+@@ -280,7 +280,7 @@ mod tests {
+     fn a_listing_without_summaries_needs_nothing() {
+         assert_eq!(waiting_of(&[]), Vec::new());
+         let entry = |id: Option<&str>, missing| ProjectListEntry {
+-            id: id.map(String::from),
++            id: id.map(|id| atm_common::ProjectId::parse(id).unwrap()),
+             name: Some("Gone".into()),
+             path: "/gone".into(),
+             missing,
+diff --git a/app/src-tauri/src/commands/timeline.rs b/app/src-tauri/src/commands/timeline.rs
+index fd4dd92f..bce48333 100644
+--- a/app/src-tauri/src/commands/timeline.rs
++++ b/app/src-tauri/src/commands/timeline.rs
+@@ -61,14 +61,14 @@ pub async fn timeline(
+         .iter()
+         .filter(|p| !p.missing)
+         .filter_map(|p| {
+-            let id = p.id.as_deref()?;
++            let id = p.id.as_ref()?;
+             let name = p.shown_name();
+-            let project = member(&state.workspaces, &workspace, id)
++            let project = member(&state.workspaces, &workspace, id.as_str())
+                 .ok()?
+                 .project()
+                 .ok()?;
+             let shown = timeline::timeline(&project, window, None, now).ok()?;
+-            Some((id.to_owned(), name.to_owned(), shown))
++            Some((id.clone(), name.to_owned(), shown))
+         })
+         .collect();
+     Ok(Json(json!(across(window, projects))))
+diff --git a/crates/atm-api/src/routes/timeline.rs b/crates/atm-api/src/routes/timeline.rs
+index f3566d5a..87b0520c 100644
+--- a/crates/atm-api/src/routes/timeline.rs
++++ b/crates/atm-api/src/routes/timeline.rs
+@@ -12,7 +12,7 @@
+ use atm_common::Instant;
+ use atm_lib::Workspace;
+ use atm_lib::timeline::{self, Bucket, Window, across, window_of};
+-use atm_lib::workspaces::{Member, project_id};
++use atm_lib::workspaces::Member;
+ use axum::http::{HeaderMap, StatusCode};
+ use axum::response::Response;
+ use serde_json::{Value, json};
+@@ -86,15 +86,11 @@ pub(super) fn get_all_timeline(
+         .iter()
+         .filter(|p| !p.missing)
+         .filter_map(|p| {
+-            let id = p.id.as_deref()?;
++            let id = p.id.as_ref()?;
+             let name = p.shown_name();
+-            let project = project_id(id)
+-                .and_then(|id| workspace.member(&id))
+-                .ok()?
+-                .project()
+-                .ok()?;
++            let project = workspace.member(id).ok()?.project().ok()?;
+             let timeline = timeline::timeline(&project, window, None, now).ok()?;
+-            Some((id.to_owned(), name.to_owned(), timeline))
++            Some((id.clone(), name.to_owned(), timeline))
+         })
+         .collect();
+     tagged(&json!(across(window, projects)), request, now_in(workspace))
+diff --git a/crates/atm-cli/src/commands/completion.rs b/crates/atm-cli/src/commands/completion.rs
+index 1a713e8d..3248c9a1 100644
+--- a/crates/atm-cli/src/commands/completion.rs
++++ b/crates/atm-cli/src/commands/completion.rs
+@@ -100,7 +100,7 @@ fn statuses(folder: &mut WorkingFolder) -> Vec<(String, String)> {
+     with_vocabulary(folder, |v| {
+         v.statuses
+             .iter()
+-            .map(|s| (s.id.clone(), s.label.clone()))
++            .map(|s| (s.id.to_string(), s.label.clone()))
+             .collect()
+     })
+ }
+diff --git a/crates/atm-cli/src/commands/component.rs b/crates/atm-cli/src/commands/component.rs
+index 7394091e..d0dd1942 100644
+--- a/crates/atm-cli/src/commands/component.rs
++++ b/crates/atm-cli/src/commands/component.rs
+@@ -1,6 +1,6 @@
+ //! `atm component`: the project's components (the Python atm's `cli/commands/component.py`): list, add, edit, rename.
+ 
+-use atm_common::{FieldChange, Result};
++use atm_common::{ComponentId, FieldChange, Result};
+ use atm_lib::components::{
+     ComponentDetails, ComponentEdit, ComponentMove, add_component, edit_component, list_components,
+     rename_component,
+@@ -244,6 +244,7 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder)
+                 println!("[dry-run] would rename component {component_id} to {new}");
+                 return Ok(());
+             }
++            let new = ComponentId::parse(&new)?;
+             let renamed = rename_component(folder.project()?, &component_id, &new)?;
+             if ctx.json {
+                 print_json(&json!({
+diff --git a/crates/atm-cli/src/commands/db.rs b/crates/atm-cli/src/commands/db.rs
+index 581c344c..50408031 100644
+--- a/crates/atm-cli/src/commands/db.rs
++++ b/crates/atm-cli/src/commands/db.rs
+@@ -188,7 +188,7 @@ fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result
+     let (items, tasks): (Vec<String>, Vec<String>) = ids
+         .iter()
+         .cloned()
+-        .partition(|id| atm_common::inbox::item_reference(id).is_some());
++        .partition(|id| atm_common::inbox::ItemReference::parse(id).is_some());
+     let back = if items.is_empty() {
+         Vec::new()
+     } else {
+diff --git a/crates/atm-cli/src/commands/inbox.rs b/crates/atm-cli/src/commands/inbox.rs
+index 99edf665..5cf078ad 100644
+--- a/crates/atm-cli/src/commands/inbox.rs
++++ b/crates/atm-cli/src/commands/inbox.rs
+@@ -5,8 +5,8 @@
+ 
+ use std::path::Path;
+ 
+-use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ReplyKind, ShownItem};
+-use atm_common::{Error, Instant, Result};
++use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ItemReference, ReplyKind, ShownItem};
++use atm_common::{Error, Instant, ProjectKey, Result};
+ use atm_lib::Project;
+ use atm_lib::inbox;
+ use clap::{Args, Subcommand};
+@@ -260,29 +260,30 @@ fn other_project(here: &Project, name: &str) -> Result<Project> {
+ fn item_and_project<'a>(
+     item: &'a str,
+     project: Option<&'a str>,
+-    here: Option<&str>,
+-) -> Result<(&'a str, Option<&'a str>)> {
++    here: Option<&ProjectKey>,
++) -> Result<(&'a str, Option<String>)> {
++    // The project named before a `:` is a key or an ID as typed (other_project's name): text
+     let elsewhere = match item.split_once(':') {
+-        Some((key, id)) if !key.trim().is_empty() => Some((key.trim(), id)),
+-        _ => match atm_common::inbox::item_reference(item) {
+-            Some((Some(key), _))
+-                if project.is_some() || !here.is_some_and(|h| h.eq_ignore_ascii_case(key)) =>
++        Some((key, id)) if !key.trim().is_empty() => Some((key.trim().to_string(), id)),
++        _ => match ItemReference::parse(item) {
++            Some(ItemReference { key: Some(key), .. })
++                if project.is_some() || !here.is_some_and(|h| h.is_named(key.as_str())) =>
+             {
+-                Some((key, item))
++                Some((key.as_str().to_string(), item))
+             }
+             _ => None,
+         },
+     };
+     match elsewhere {
+         Some((key, id)) => {
+-            if project.is_some_and(|p| !p.eq_ignore_ascii_case(key)) {
++            if project.is_some_and(|p| !p.eq_ignore_ascii_case(&key)) {
+                 return Err(Error::Invalid(format!(
+                     "{item} names the project {key}, and --project another: give one"
+                 )));
+             }
+             Ok((id, Some(key)))
+         }
+-        None => Ok((item, project)),
++        None => Ok((item, project.map(String::from))),
+     }
+ }
+ 
+@@ -356,10 +357,10 @@ fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
+ fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&str>) -> Result<()> {
+     let here = folder.project()?;
+     let key = inbox::key_of(here)?;
+-    let (id, project) = item_and_project(item, project, key.as_deref())?;
++    let (id, project) = item_and_project(item, project, key.as_ref())?;
+     let shown = match project {
+         None => inbox::show(here, id)?,
+-        Some(name) => inbox::show(&other_project(here, name)?, id)?,
++        Some(name) => inbox::show(&other_project(here, &name)?, id)?,
+     };
+     if ctx.json {
+         print_json(&shown);
+@@ -430,7 +431,7 @@ struct ReplyTo {
+ fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
+     let actor = folder.actor(to.agent.as_deref());
+     let here_key = inbox::key_of(folder.project()?)?;
+-    let (id, project) = item_and_project(&to.item, to.project.as_deref(), here_key.as_deref())?;
++    let (id, project) = item_and_project(&to.item, to.project.as_deref(), here_key.as_ref())?;
+     let (kind, answers) = match (&to.kind.answer, to.kind.question) {
+         (Some(question), _) => (
+             atm_common::inbox::ReplyKind::Answer,
+@@ -445,7 +446,7 @@ fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
+         Some(name) => {
+             let here = folder.project()?;
+             let from = inbox::project_name(here)?;
+-            there = other_project(here, name)?.with_actor(Some(actor));
++            there = other_project(here, &name)?.with_actor(Some(actor));
+             (&mut there, Some(from))
+         }
+     };
+diff --git a/crates/atm-cli/src/commands/inbox/tests.rs b/crates/atm-cli/src/commands/inbox/tests.rs
+index 4f621053..e6ba457b 100644
+--- a/crates/atm-cli/src/commands/inbox/tests.rs
++++ b/crates/atm-cli/src/commands/inbox/tests.rs
+@@ -243,15 +243,13 @@ fn an_item_names_its_project_by_its_key_or_key_colon_id() {
+         ("LFB:IN-3", None, Some("ATM"), ("IN-3", Some("LFB"))),
+         ("IN-3", Some("LFB"), Some("ATM"), ("IN-3", Some("LFB"))),
+     ];
++    let key = |k: &str| atm_common::ProjectKey::parse(k).unwrap();
+     for (item, project, here, named) in cases {
+-        assert_eq!(
+-            item_and_project(item, project, here).unwrap(),
+-            named,
+-            "{item} {project:?}"
+-        );
++        let (id, there) = item_and_project(item, project, here.map(key).as_ref()).unwrap();
++        assert_eq!((id, there.as_deref()), named, "{item} {project:?}");
+     }
+     assert_eq!(
+-        item_and_project("LFB-IN-3", Some("WEB"), Some("ATM"))
++        item_and_project("LFB-IN-3", Some("WEB"), Some(&key("ATM")))
+             .unwrap_err()
+             .to_string(),
+         "LFB-IN-3 names the project LFB, and --project another: give one"
+diff --git a/crates/atm-cli/src/commands/project.rs b/crates/atm-cli/src/commands/project.rs
+index 0918105c..f40c75b3 100644
+--- a/crates/atm-cli/src/commands/project.rs
++++ b/crates/atm-cli/src/commands/project.rs
+@@ -151,7 +151,7 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
+         KeyCommand::Show => {
+             let project = folder.project()?;
+             let record = project.store().record()?;
+-            let key = atm_common::keys::project_key(record).map(String::from);
++            let key = record.key();
+             let history: Vec<&str> = record.key_history().collect();
+             if ctx.json {
+                 print_json(&serde_json::json!({
+@@ -175,22 +175,22 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
+                 println!("[dry-run] would set the project's key to {key}");
+                 return Ok(());
+             }
++            let key = ProjectKey::parse(atm_common::py::strip(&key))?;
+             let workspaces = folder.workspaces()?;
+             let project = folder.project()?;
+             // A project of IDs (T-527) gets task keys now, with this key: the first migration (ADR-007 §6)
+             let legacy = !atm_common::keys::keys_format(project.store().record()?);
+-            let current =
+-                atm_common::keys::project_key(project.store().record()?).map(String::from);
+-            let set = if legacy && current.as_deref() == Some(key.trim()) {
++            let current = project.store().record()?.key().cloned();
++            let set = if legacy && current.as_ref() == Some(&key) {
+                 atm_lib::settings::KeySet {
+                     from: None,
+-                    to: key.trim().to_string(),
++                    to: key,
+                     history: Vec::new(),
+                 }
+             } else {
+                 atm_lib::settings::set_project_key(project, &key)?
+             };
+-            let others = workspaces.key_users(&set.to, project.address().as_ref());
++            let others = workspaces.key_users(set.to.as_str(), project.address().as_ref());
+             let migrated = if legacy {
+                 super::db::maintenance(project)?.migrate_to_keys()?
+             } else {
+diff --git a/crates/atm-cli/src/commands/release.rs b/crates/atm-cli/src/commands/release.rs
+index 5b63e62d..a24607bd 100644
+--- a/crates/atm-cli/src/commands/release.rs
++++ b/crates/atm-cli/src/commands/release.rs
+@@ -4,7 +4,7 @@
+ use std::fmt::Write;
+ 
+ use atm_common::py::repr_str;
+-use atm_common::{Error, FieldChange, Instant, Kind, Release, ReleaseState, Result};
++use atm_common::{Error, FieldChange, Instant, Kind, Release, ReleaseId, ReleaseState, Result};
+ use atm_lib::releases::{
+     Mark, ReleaseDetails, ReleaseEdit, ReleaseNotes, ReleaseOverview, add_release, archive_release,
+     edit_release, list_releases, mark_release, release_notes, rename_release,
+@@ -279,7 +279,8 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             }
+             let released_at = released_at.as_deref().map(released_time).transpose()?;
+             let edit = release_edit(name, target.as_deref())?;
+-            let added = add_release(folder.project()?, &release_id, &edit, &pr, released_at)?;
++            let id = ReleaseId::parse(&release_id)?;
++            let added = add_release(folder.project()?, &id, &edit, &pr, released_at)?;
+             if ctx.json {
+                 print_json(&json!({
+                     "release": ReleaseDetails::of(added.release),
+@@ -404,6 +405,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
+                 println!("[dry-run] would rename release {release_id} to {new}");
+                 return Ok(());
+             }
++            let new = ReleaseId::parse(&new)?;
+             let renamed = rename_release(folder.project()?, &release_id, &new)?;
+             if ctx.json {
+                 print_json(&json!({
+diff --git a/crates/atm-cli/src/commands/sprint.rs b/crates/atm-cli/src/commands/sprint.rs
+index 1af4c842..cea29a82 100644
+--- a/crates/atm-cli/src/commands/sprint.rs
++++ b/crates/atm-cli/src/commands/sprint.rs
+@@ -3,11 +3,11 @@
+ 
+ use std::fmt::Write;
+ 
+-use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintState};
++use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintId, SprintState};
+ use atm_lib::sprints::{
+     SprintClosure, SprintDeletion, SprintDetails, SprintEdit, SprintOverview, add_sprint,
+     backlog_tasks, close_sprint, delete_sprint, edit_sprint, list_sprints, move_tasks,
+-    rename_sprint, start_sprint,
++    rename_sprint, sprint_name, start_sprint,
+ };
+ use clap::Subcommand;
+ use serde_json::{Value, json};
+@@ -273,6 +273,13 @@ fn show_close(result: &SprintClosure, ctx: Context) {
+     }
+ }
+ 
++/// The name given for a new sprint (`--name`, `add`'s argument), parsed; none when blank (atm makes one up).
++fn given_name(text: Option<&str>) -> Result<Option<SprintId>> {
++    text.filter(|n| !atm_common::py::strip(n).is_empty())
++        .map(sprint_name)
++        .transpose()
++}
++
+ /// Where a task is, as `atm sprint move` says it: its sprint, or the backlog.
+ fn sprint_or_backlog(sprint: Option<&str>) -> &str {
+     sprint.filter(|s| !s.is_empty()).unwrap_or("backlog")
+@@ -284,7 +291,7 @@ fn show_delete(result: &SprintDeletion, ctx: Context) {
+             "deleted": result.sprint.id(),
+             "state": result.state,
+             "moved": result.moved,
+-            "to": result.target.clone().unwrap_or_else(|| "backlog".into()),
++            "to": result.target.as_ref().map_or("backlog", SprintId::as_str),
+         }));
+         return;
+     }
+@@ -355,8 +362,14 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+                 return Ok(());
+             }
+             let edit = sprint_edit(goal, release.as_deref(), due.as_deref())?;
++            let name = given_name(name.as_deref())?;
++            let after = after
++                .as_deref()
++                .filter(|a| !a.is_empty())
++                .map(SprintId::parse)
++                .transpose()?;
+             let project = folder.project_as(agent.as_deref())?;
+-            let sprint = add_sprint(project, name.as_deref(), &edit, after.as_deref())?;
++            let sprint = add_sprint(project, name.as_ref(), &edit, after.as_ref())?;
+             if ctx.json {
+                 print_json(&SprintDetails::of(sprint));
+             } else {
+@@ -374,6 +387,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+                 return Ok(());
+             }
+             let edit = sprint_edit(goal, release.as_deref(), due.as_deref())?;
++            let name = SprintId::parse(&name)?;
+             let project = folder.project_as(agent.as_deref())?;
+             let (sprint, changed) = edit_sprint(project, &name, &edit)?;
+             if ctx.json {
+@@ -388,6 +402,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             if dry(ctx, &format!("rename the sprint {name} to {new}")) {
+                 return Ok(());
+             }
++            let (name, new) = (SprintId::parse(&name)?, sprint_name(&new)?);
+             let renamed = rename_sprint(folder.project_as(agent.as_deref())?, &name, &new)?;
+             if ctx.json {
+                 print_json(&json!({
+@@ -419,6 +434,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             if dry(ctx, &format!("start the sprint {name}")) {
+                 return Ok(());
+             }
++            let name = SprintId::parse(&name)?;
+             let sprint = start_sprint(folder.project_as(agent.as_deref())?, &name)?;
+             if ctx.json {
+                 print_json(&SprintDetails::of(sprint));
+@@ -436,12 +452,14 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             if dry(ctx, &format!("close the sprint {name}")) {
+                 return Ok(());
+             }
++            let name = SprintId::parse(&name)?;
++            let new_name = given_name(new_name.as_deref())?;
+             let project = folder.project_as(agent.as_deref())?;
+             let closed = close_sprint(
+                 project,
+                 &name,
+                 carry_to.as_deref(),
+-                new_name.as_deref(),
++                new_name.as_ref(),
+                 reviewed,
+             )?;
+             show_close(&closed, ctx);
+@@ -455,6 +473,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             if dry(ctx, &format!("delete the sprint {name}")) {
+                 return Ok(());
+             }
++            let name = SprintId::parse(&name)?;
+             let project = folder.project_as(agent.as_deref())?;
+             show_delete(
+                 &delete_sprint(project, &name, move_to.as_deref(), force)?,
+@@ -478,8 +497,8 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             }
+             for m in &moved {
+                 let (before, after) = (
+-                    sprint_or_backlog(m.from.as_deref()),
+-                    sprint_or_backlog(m.to.as_deref()),
++                    sprint_or_backlog(m.from.as_ref().map(SprintId::as_str)),
++                    sprint_or_backlog(m.to.as_ref().map(SprintId::as_str)),
+                 );
+                 // A task without an ID shows as the Python atm printed it
+                 let id = m.id.as_deref().unwrap_or("None");
+diff --git a/crates/atm-common/src/ids.rs b/crates/atm-common/src/ids.rs
+index 0e0129a7..6b7d4022 100644
+--- a/crates/atm-common/src/ids.rs
++++ b/crates/atm-common/src/ids.rs
+@@ -82,6 +82,28 @@ impl ComponentId {
+     }
+ }
+ 
++/// A status's ID (`meta.statuses`, the default statuses): what a task's `status` names, a short ID ([`valid_short_id`]),
++/// as agents paste it into commands (ATM-665).
++#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
++pub struct StatusId(String);
++
++impl StatusId {
++    /// `id` as a status's ID.
++    ///
++    /// # Errors
++    /// `Invalid`: not a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`.
++    pub fn parse(id: &str) -> crate::Result<Self> {
++        if valid_short_id(id) {
++            Ok(Self(id.to_string()))
++        } else {
++            Err(crate::Error::Invalid(format!(
++                "{}: a status ID is letters, digits, '.', '-' and '_' (at most 64)",
++                crate::py::repr_str(id)
++            )))
++        }
++    }
++}
++
+ /// A sprint's ID (`meta.sprints`), which is its name: what tasks name it by, compared in any case
+ /// ([`crate::vocabulary::sprint_name_problem`] says what a name may be).
+ #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+@@ -146,6 +168,12 @@ impl ProjectKey {
+             )))
+         }
+     }
++
++    /// Whether `name` names it: a key is compared in any case, as a task's key is typed.
++    #[must_use]
++    pub fn is_named(&self, name: &str) -> bool {
++        self.0.eq_ignore_ascii_case(name)
++    }
+ }
+ 
+ macro_rules! text_id {
+@@ -206,6 +234,7 @@ macro_rules! text_id {
+ 
+ text_id!(ReleaseId);
+ text_id!(ComponentId);
++text_id!(StatusId);
+ text_id!(SprintId);
+ text_id!(ProjectUid);
+ text_id!(ProjectKey);
+@@ -252,7 +281,8 @@ pub fn valid_task_uuid(value: &str) -> bool {
+ /// task by its UUID there.
+ #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+ pub struct ForeignReference {
+-    project: String,
++    project: ProjectUid,
++    // A task's UUID, checked where it comes in: the task's ID stays text in the task model (ATM-932)
+     task: String,
+ }
+ 
+@@ -262,21 +292,21 @@ impl ForeignReference {
+     #[must_use]
+     pub fn parse(reference: &str) -> Option<Self> {
+         let (project, task) = reference.split_once(':')?;
+-        Self::of(project, task)
++        Self::of(&ProjectUid::parse(project).ok()?, task)
+     }
+ 
+-    /// The task `task` (its UUID) of the project whose `meta.id` is `project`. None when either isn't one.
++    /// The task `task` (its UUID) of the project whose `meta.id` is `project`. None when `task` isn't a UUID.
+     #[must_use]
+-    pub fn of(project: &str, task: &str) -> Option<Self> {
+-        (!project.is_empty() && valid_task_uuid(task)).then(|| Self {
+-            project: project.to_string(),
++    pub fn of(project: &ProjectUid, task: &str) -> Option<Self> {
++        valid_task_uuid(task).then(|| Self {
++            project: project.clone(),
+             task: task.to_string(),
+         })
+     }
+ 
+     /// The project's `meta.id`.
+     #[must_use]
+-    pub fn project(&self) -> &str {
++    pub fn project(&self) -> &ProjectUid {
+         &self.project
+     }
+ 
+@@ -436,6 +466,22 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn a_release_id_is_a_short_id() {
++        for bad in ["", "1 0", "a/b", &"x".repeat(65)] {
++            assert!(
++                ReleaseId::parse(bad)
++                    .unwrap_err()
++                    .to_string()
++                    .ends_with(": a release ID is letters, digits, '.', '-' and '_' (at most 64)"),
++                "{bad}"
++            );
++        }
++        for ok in [&"x".repeat(64), "v1.0_rc-1"] {
++            assert_eq!(ReleaseId::parse(ok).unwrap().as_str(), ok);
++        }
++    }
++
+     #[test]
+     fn branches_may_have_slashes_but_no_double_dot() {
+         assert!(valid_branch("dev/0.32.0"));
+@@ -508,10 +554,12 @@ mod tests {
+     #[test]
+     fn another_projects_task_is_its_project_id_and_the_tasks_uuid() {
+         const UUID: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
++        let lfb = ProjectUid::parse("lfb-id").unwrap();
+         let reference = ForeignReference::parse(&format!("lfb-id:{UUID}")).unwrap();
+-        assert_eq!((reference.project(), reference.task()), ("lfb-id", UUID));
++        assert_eq!((reference.project(), reference.task()), (&lfb, UUID));
+         assert_eq!(reference.to_string(), format!("lfb-id:{UUID}"));
+-        assert_eq!(ForeignReference::of("lfb-id", UUID), Some(reference));
++        assert_eq!(ForeignReference::of(&lfb, UUID), Some(reference));
++        assert_eq!(ForeignReference::of(&lfb, "ATM-1"), None);
+         for not_one in [
+             String::new(),
+             UUID.to_string(),
+diff --git a/crates/atm-common/src/inbox.rs b/crates/atm-common/src/inbox.rs
+index fbe9f6be..0fd2e5dd 100644
+--- a/crates/atm-common/src/inbox.rs
++++ b/crates/atm-common/src/inbox.rs
+@@ -4,7 +4,7 @@
+ //! no store or rule needs: the files' names, the shape of an ID, the limits, the states. The rules (who may move an
+ //! item, from which state) are atm-lib's `inbox`; the files, atm-db's.
+ 
+-use crate::{Error, Result};
++use crate::{Error, ProjectKey, Result};
+ 
+ mod item;
+ mod record;
+@@ -163,30 +163,41 @@ pub fn item_number(id: &str) -> Option<u64> {
+ /// How item number `n` is named (ATM-831): with its project's key, `ATM-IN-12`, so it names one item across projects;
+ /// `IN-12` in a project without a key. The file keeps `IN-12` (`id`): the key is derived, as a task's is.
+ #[must_use]
+-pub fn item_key(project_key: Option<&str>, n: u64) -> String {
+-    match project_key.map(str::trim).filter(|k| !k.is_empty()) {
+-        Some(key) => format!("{key}-{PREFIX}{n}"),
++pub fn item_key(project_key: Option<&ProjectKey>, n: u64) -> String {
++    match project_key {
++        Some(key) => format!("{}-{PREFIX}{n}", key.as_str()),
+         None => item_id(n),
+     }
+ }
+ 
+-/// What a reference to an item names (ATM-831): `IN-12` (any case) its number in the project it is given in;
+-/// `ATM-IN-12` the project's key too (as written, letters and digits). None for anything else.
+-#[must_use]
+-pub fn item_reference(reference: &str) -> Option<(Option<&str>, u64)> {
+-    let reference = reference.trim();
+-    if let Some(n) = item_number(reference) {
+-        return Some((None, n));
+-    }
+-    // The key is before the last `-IN-` (a key has no `-`: letters and digits). Only ASCII changes case, so the index
+-    // is at the same `-` in both
+-    let upper = reference.to_ascii_uppercase();
+-    let split = upper.rfind("-IN-")?;
+-    let key = &reference[..split];
+-    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+-        return None;
++/// What a person's reference to an inbox item names (ATM-831): `IN-12` (any case), its number in the project it is
++/// given in; `ATM-IN-12`, the project's key too (as written).
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct ItemReference {
++    /// The project's key, when the reference names one.
++    pub key: Option<ProjectKey>,
++    /// The item's number.
++    pub number: u64,
++}
++
++impl ItemReference {
++    /// The item `reference` names, or none for anything else (a key that can't be a project's too).
++    #[must_use]
++    pub fn parse(reference: &str) -> Option<Self> {
++        let reference = reference.trim();
++        if let Some(number) = item_number(reference) {
++            return Some(Self { key: None, number });
++        }
++        // The key is before the last `-IN-` (a key has no `-`: letters and digits). Only ASCII changes case, so the
++        // index is at the same `-` in both
++        let upper = reference.to_ascii_uppercase();
++        let split = upper.rfind("-IN-")?;
++        let key = ProjectKey::parse(&reference[..split]).ok()?;
++        item_number(&reference[split + 1..]).map(|number| Self {
++            key: Some(key),
++            number,
++        })
+     }
+-    item_number(&reference[split + 1..]).map(|n| (Some(key), n))
+ }
+ 
+ /// An item's text, trimmed, or why it can't be one: empty, or longer than [`MAX_TEXT`] characters.
+@@ -245,18 +256,22 @@ mod tests {
+     /// ATM-831: an item named with its project's key, which makes it one item across projects
+     #[test]
+     fn an_item_is_named_with_its_projects_key() {
+-        assert_eq!(item_key(Some("ATM"), 15), "ATM-IN-15");
+-        for no_key in [None, Some(""), Some("  ")] {
+-            assert_eq!(item_key(no_key, 15), "IN-15");
+-        }
+-        for (reference, named) in [
+-            ("IN-15", Some((None, 15))),
+-            ("in-3", Some((None, 3))),
+-            ("ATM-IN-15", Some((Some("ATM"), 15))),
+-            ("atm-in-15", Some((Some("atm"), 15))),
+-            (" CMD2-IN-7 ", Some((Some("CMD2"), 7))),
++        let atm = ProjectKey::parse("ATM").unwrap();
++        assert_eq!(item_key(Some(&atm), 15), "ATM-IN-15");
++        assert_eq!(item_key(None, 15), "IN-15");
++        for (reference, key, number) in [
++            ("IN-15", None, 15),
++            ("in-3", None, 3),
++            ("ATM-IN-15", Some("ATM"), 15),
++            ("atm-in-15", Some("atm"), 15),
++            (" CMD2-IN-7 ", Some("CMD2"), 7),
+         ] {
+-            assert_eq!(item_reference(reference), named, "{reference}");
++            let named = ItemReference::parse(reference).unwrap();
++            assert_eq!(
++                (named.key.as_ref().map(ProjectKey::as_str), named.number),
++                (key, number),
++                "{reference}"
++            );
+         }
+         for reference in [
+             "-IN-15",
+@@ -268,8 +283,11 @@ mod tests {
+             "ÁTM-IN-1",
+             "ATM-IN-",
+             "",
++            // a key no project can have
++            "AB-IN-1",
++            "ABCDEFG-IN-1",
+         ] {
+-            assert_eq!(item_reference(reference), None, "{reference}");
++            assert_eq!(ItemReference::parse(reference), None, "{reference}");
+         }
+     }
+ 
+diff --git a/crates/atm-common/src/inbox/item/tests.rs b/crates/atm-common/src/inbox/item/tests.rs
+index 236b5b41..15b39e80 100644
+--- a/crates/atm-common/src/inbox/item/tests.rs
++++ b/crates/atm-common/src/inbox/item/tests.rs
+@@ -31,7 +31,7 @@ fn served(
+ ) -> Value {
+     json!(ShownItem {
+         item: item.clone(),
+-        project_key: project_key.map(String::from),
++        project_key: project_key.map(|k| crate::ProjectKey::parse(k).unwrap()),
+         task_states,
+     })
+ }
+diff --git a/crates/atm-common/src/inbox/view.rs b/crates/atm-common/src/inbox/view.rs
+index 8a70b7bf..3bd2ee16 100644
+--- a/crates/atm-common/src/inbox/view.rs
++++ b/crates/atm-common/src/inbox/view.rs
+@@ -5,7 +5,7 @@
+ use serde::{Serialize, Serializer};
+ 
+ use super::{InboxItem, ReplyKind, item_key};
+-use crate::Instant;
++use crate::{Instant, ProjectKey};
+ 
+ /// What a task an injected item became is now (ATM-773).
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+@@ -116,14 +116,14 @@ pub struct ThreadReply {
+ pub struct ChangedItem {
+     pub item: InboxItem,
+     /// The project's key, which names the item (`ATM-IN-15`, ATM-831); none in a project without one.
+-    pub project_key: Option<String>,
++    pub project_key: Option<ProjectKey>,
+ }
+ 
+ impl ChangedItem {
+     /// How the item is named: `ATM-IN-15`, or `IN-15` in a project without a key.
+     #[must_use]
+     pub fn key(&self) -> String {
+-        item_key(self.project_key.as_deref(), self.item.number())
++        item_key(self.project_key.as_ref(), self.item.number())
+     }
+ }
+ 
+@@ -151,7 +151,7 @@ impl Serialize for ChangedItem {
+ pub struct ShownItem {
+     pub item: InboxItem,
+     /// The project's key, which names the item; none in a project without one.
+-    pub project_key: Option<String>,
++    pub project_key: Option<ProjectKey>,
+     /// What each task it became is now, in the order it names them; none for an item with no tasks, or where they
+     /// weren't read.
+     pub task_states: Option<Vec<TaskState>>,
+@@ -161,7 +161,7 @@ impl ShownItem {
+     /// How the item is named: `ATM-IN-15`, or `IN-15` in a project without a key.
+     #[must_use]
+     pub fn key(&self) -> String {
+-        item_key(self.project_key.as_deref(), self.item.number())
++        item_key(self.project_key.as_ref(), self.item.number())
+     }
+ }
+ 
+diff --git a/crates/atm-common/src/inbox/view/tests.rs b/crates/atm-common/src/inbox/view/tests.rs
+index dfadc4d8..e263688c 100644
+--- a/crates/atm-common/src/inbox/view/tests.rs
++++ b/crates/atm-common/src/inbox/view/tests.rs
+@@ -102,7 +102,7 @@ fn a_tasks_state_is_read_whatever_it_is() {
+ fn an_item_after_a_move_is_served_as_the_file_has_it_with_its_name() {
+     let changed = ChangedItem {
+         item: InboxItem::new(3, "an idea", "Ada", at(), None),
+-        project_key: Some("ATM".into()),
++        project_key: Some(crate::ProjectKey::parse("ATM").unwrap()),
+     };
+     assert_eq!(changed.key(), "ATM-IN-3");
+     let served = serde_json::to_value(&changed).unwrap();
+diff --git a/crates/atm-common/src/keys.rs b/crates/atm-common/src/keys.rs
+index 8543dfb5..99578dca 100644
+--- a/crates/atm-common/src/keys.rs
++++ b/crates/atm-common/src/keys.rs
+@@ -17,12 +17,6 @@ pub fn keys_format(record: &ProjectRecord) -> bool {
+     record.keys_format()
+ }
+ 
+-/// The project's short name (`meta.key`), if it has one.
+-#[must_use]
+-pub fn project_key(record: &ProjectRecord) -> Option<&str> {
+-    record.key().map(ProjectKey::as_str)
+-}
+-
+ /// A task's number in its project (`number`), if it has one.
+ #[must_use]
+ pub fn number_of(task: &Task) -> Option<u64> {
+@@ -35,7 +29,7 @@ pub fn key_of(record: &ProjectRecord, task: &Task) -> Option<String> {
+     if !keys_format(record) {
+         return None;
+     }
+-    Some(task_key(project_key(record)?, number_of(task)?))
++    Some(task_key(record.key()?.as_str(), number_of(task)?))
+ }
+ 
+ /// A copy of a task to show (ADR-007 §1): in a keys-format record, its `key` right after its `id` (worked out, never
+@@ -234,12 +228,12 @@ pub fn resolve<'a, A: Borrow<Task>>(
+         )?
+         .ok_or_else(|| Error::NotFound(format!("no task with the UUID {reference}")));
+     }
+-    let key = project_key(record).unwrap_or_default();
++    let is_key = |prefix: &str| record.key().is_some_and(|key| key.is_named(prefix));
+     let history: Vec<&str> = record.key_history().collect();
+     let parsed = split_key(reference);
+     if let Some((prefix, number)) = parsed {
+         let has_number = |t: &Task| number_of(t) == Some(number);
+-        if prefix.eq_ignore_ascii_case(key)
++        if is_key(prefix)
+             && let Some(found) = one(
+                 &matching(record, archive, &has_number),
+                 reference,
+@@ -266,10 +260,10 @@ pub fn resolve<'a, A: Borrow<Task>>(
+     )? {
+         return Ok(found);
+     }
++    let key = record.key().map(ProjectKey::as_str).unwrap_or_default();
+     Err(Error::NotFound(match parsed {
+         Some((prefix, _))
+-            if !prefix.eq_ignore_ascii_case(key)
+-                && !history.iter().any(|h| prefix.eq_ignore_ascii_case(h)) =>
++            if !is_key(prefix) && !history.iter().any(|h| prefix.eq_ignore_ascii_case(h)) =>
+         {
+             format!(
+                 "no task {}: {prefix} isn't this project's key ({key}) nor one it had",
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 2f7644a9..1b51ee08 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -66,7 +66,8 @@ pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
+ pub use error::{Error, Result};
+ pub use field_change::FieldChange;
+ pub use ids::{
+-    ComponentId, ForeignReference, ObjectId, ProjectKey, ProjectUid, ReleaseId, SprintId, TaskId,
++    ComponentId, ForeignReference, ObjectId, ProjectKey, ProjectUid, ReleaseId, SprintId, StatusId,
++    TaskId,
+ };
+ pub use instant::{Instant, InvalidInstant};
+ pub use json_record::MalformedField;
+diff --git a/crates/atm-common/src/task/editing.rs b/crates/atm-common/src/task/editing.rs
+index d529febf..d2f2f21e 100644
+--- a/crates/atm-common/src/task/editing.rs
++++ b/crates/atm-common/src/task/editing.rs
+@@ -3,10 +3,11 @@
+ //! a value is allowed (a type of the project's, a label's shape, a task that exists) is the editing rules' to check
+ //! (atm-lib's `edit`); these write it.
+ 
++use super::writing::named;
+ use super::{HistoryEntry, Task};
+-use crate::Instant;
+-use crate::ids::{ReleaseId, SprintId};
++use crate::ids::{ReleaseId, SprintId, StatusId};
+ use crate::json_record::Layout;
++use crate::{Actor, Instant};
+ 
+ /// A field of a task that holds one text.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -151,13 +152,13 @@ impl Task {
+     }
+ 
+     /// Created at `at`, by `by` when someone is named: its first change too.
+-    pub fn mark_created(&mut self, at: Instant, by: Option<&str>) {
++    pub fn mark_created(&mut self, at: Instant, by: Option<&Actor>) {
+         let layout = &mut self.layout;
+         Self::put(&mut self.created_at, layout, "created_at", at);
+         Self::put(&mut self.updated_at, layout, "updated_at", at);
+-        if let Some(by) = by {
+-            Self::put(&mut self.created_by, layout, "created_by", by.to_string());
+-            Self::put(&mut self.updated_by, layout, "updated_by", by.to_string());
++        if let Some(by) = named(by) {
++            Self::put(&mut self.created_by, layout, "created_by", by.clone());
++            Self::put(&mut self.updated_by, layout, "updated_by", by);
+         }
+     }
+ 
+@@ -216,8 +217,8 @@ impl Task {
+         true
+     }
+ 
+-    /// Its status, when it is `from`, becomes `to` (a status the project renamed). Whether it did.
+-    pub fn rename_status(&mut self, from: &str, to: &str) -> bool {
++    /// Its status, when it is `from` (as the file has it), becomes `to` (a status the project renamed). Whether it did.
++    pub fn rename_status(&mut self, from: &str, to: &StatusId) -> bool {
+         if self.status() != Some(from) {
+             return false;
+         }
+diff --git a/crates/atm-common/src/task/editing/tests.rs b/crates/atm-common/src/task/editing/tests.rs
+index 5570bbe9..65cdd3d9 100644
+--- a/crates/atm-common/src/task/editing/tests.rs
++++ b/crates/atm-common/src/task/editing/tests.rs
+@@ -39,7 +39,7 @@ fn a_draft_gets_its_id_first_and_its_number_and_creation_after() {
+         r#"{"name":"Add the thing"}"#,
+         "no ID yet: none written"
+     );
+-    task.mark_created(at(AT), Some("alice"));
++    task.mark_created(at(AT), Some(&crate::Actor::named("alice")));
+     task.set_id("u1");
+     task.set_number(7);
+     assert_eq!(
+@@ -49,12 +49,14 @@ fn a_draft_gets_its_id_first_and_its_number_and_creation_after() {
+         ),
+         "the ID first, where the draft keeps its place"
+     );
+-    let mut unnamed = Task::draft("x");
+-    unnamed.mark_created(at(AT), None);
+-    assert_eq!(
+-        json!(unnamed),
+-        json!({"name": "x", "created_at": AT, "updated_at": AT})
+-    );
++    for no_one in [None, Some(crate::Actor::named(""))] {
++        let mut unnamed = Task::draft("x");
++        unnamed.mark_created(at(AT), no_one.as_ref());
++        assert_eq!(
++            json!(unnamed),
++            json!({"name": "x", "created_at": AT, "updated_at": AT})
++        );
++    }
+ }
+ 
+ #[test]
+@@ -128,7 +130,10 @@ fn what_the_project_renamed_is_renamed_on_the_tasks_that_name_it() {
+         "it isn't bug any more"
+     );
+     assert!(!task.rename(TextField::Priority, "P1", "P0"), "it has none");
+-    assert!(task.rename_status("todo", "open") && !task.rename_status("todo", "x"));
++    let status = |id: &str| crate::StatusId::parse(id).unwrap();
++    assert!(
++        task.rename_status("todo", &status("open")) && !task.rename_status("todo", &status("x"))
++    );
+     assert!(task.rename_in(ListField::Labels, "ux", "design"));
+     assert!(
+         task.rename_in(ListField::Labels, "api", "web"),
+diff --git a/crates/atm-common/src/task/tests.rs b/crates/atm-common/src/task/tests.rs
+index 25a3bf4e..8b78ef9b 100644
+--- a/crates/atm-common/src/task/tests.rs
++++ b/crates/atm-common/src/task/tests.rs
+@@ -89,7 +89,7 @@ fn a_field_of_the_wrong_type_reads_as_absent_and_is_written_back() {
+     assert_eq!((read.pull_request(), read.phase()), (None, None));
+     assert!(read.has_phase(), "a phase of any type is one to migrate");
+     assert_eq!(serde_json::to_string(&read).unwrap(), stored);
+-    read.set_status("todo");
++    read.set_status(&crate::StatusId::parse("todo").unwrap());
+     read.set(TextField::Name, "N");
+     assert!(stored_starts(
+         &read,
+@@ -110,7 +110,7 @@ fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
+     let mut t = task(json!({"status": "todo", "id": "T-1"}));
+     let at = Instant::parse("2026-05-01T08:00:00Z").unwrap();
+     t.touch(None, at);
+-    t.start(at, Some("claude:1"));
++    t.start(at, Some(&crate::Actor::named("claude:1")));
+     t.set_list(ListField::Labels, vec!["ux".into()]);
+     assert_eq!(
+         stored(&t),
+@@ -120,7 +120,7 @@ fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
+     t.set_list(ListField::Labels, Vec::new());
+     t.drop_empty_list(ListField::Labels);
+     t.record_commit("abc");
+-    t.set_status("in_progress");
++    t.set_status(&crate::StatusId::parse("in_progress").unwrap());
+     t.set_list(ListField::Labels, vec!["api".into()]);
+     assert_eq!(
+         stored(&t),
+diff --git a/crates/atm-common/src/task/writing.rs b/crates/atm-common/src/task/writing.rs
+index 6d46efe5..41a7c048 100644
+--- a/crates/atm-common/src/task/writing.rs
++++ b/crates/atm-common/src/task/writing.rs
+@@ -6,7 +6,12 @@ use super::{CodeReviewLink, HistoryEntry, Question, Task};
+ use crate::coordination::WaitingEntry;
+ use crate::json_record::Layout;
+ use crate::vocabulary::{Kind, Vocabulary};
+-use crate::{Actor, Instant, PullRequestRef};
++use crate::{Actor, Instant, PullRequestRef, StatusId};
++
++/// The name the task stores of who acted: none when no one is, or one with an empty name.
++pub(super) fn named(by: Option<&Actor>) -> Option<String> {
++    by.map(ToString::to_string).filter(|b| !b.is_empty())
++}
+ 
+ /// A list field gains `entry` at its end: its first, when the task has none, or none that is a list.
+ fn push<T>(list: &mut Option<Vec<T>>, layout: &mut Layout, name: &str, entry: T) {
+@@ -18,7 +23,7 @@ impl Task {
+     /// Every change records when, and by whom when someone is named (CLI-3.5).
+     pub fn touch(&mut self, by: Option<&Actor>, at: Instant) {
+         Self::put(&mut self.updated_at, &mut self.layout, "updated_at", at);
+-        if let Some(by) = by.map(ToString::to_string).filter(|b| !b.is_empty()) {
++        if let Some(by) = named(by) {
+             Self::put(&mut self.updated_by, &mut self.layout, "updated_by", by);
+         }
+     }
+@@ -33,10 +38,18 @@ impl Task {
+         at: Instant,
+         keep_commit: bool,
+     ) {
++        // A project with no to-do status: the defaults' (todo)
+         let todo = vocab
+             .statuses_of(Kind::Todo)
+             .first()
+-            .map_or_else(|| "todo".into(), |s| (*s).to_string());
++            .copied()
++            .or_else(|| {
++                crate::vocabulary::default_statuses()
++                    .iter()
++                    .find(|s| s.kind == Kind::Todo)
++                    .map(|s| &s.id)
++            })
++            .cloned();
+         // The attempt ended where its work stopped: when it was done, skipped, sent for review or blocked; at `at`
+         // while an agent was still at it
+         let stopped = match self.kind(vocab) {
+@@ -47,7 +60,9 @@ impl Task {
+             _ => None,
+         };
+         self.end_attempt(stopped.unwrap_or(at), None);
+-        self.set_status(&todo);
++        if let Some(todo) = todo {
++            self.set_status(&todo);
++        }
+         self.touch(by, at);
+         self.clear_attempt();
+         if !keep_commit {
+@@ -98,12 +113,12 @@ impl Task {
+     }
+ 
+     /// Its status becomes `status` (one of the project's own).
+-    pub fn set_status(&mut self, status: &str) {
++    pub fn set_status(&mut self, status: &StatusId) {
+         Self::put(
+             &mut self.status,
+             &mut self.layout,
+             "status",
+-            status.to_string(),
++            status.as_str().to_string(),
+         );
+     }
+ 
+@@ -207,29 +222,24 @@ impl Task {
+ 
+     /// Its work started at `at`, by `by` when someone is named: a new round of work, so what the last one left (its
+     /// review asked for, its completion) goes.
+-    pub fn start(&mut self, at: Instant, by: Option<&str>) {
++    pub fn start(&mut self, at: Instant, by: Option<&Actor>) {
+         let layout = &mut self.layout;
+         Self::put(&mut self.started_at, layout, "started_at", at);
+         Self::take(&mut self.review_requested_at, layout, "review_requested_at");
+         Self::take(&mut self.completed_at, layout, "completed_at");
+         Self::take(&mut self.completed_by, layout, "completed_by");
+         Self::take(&mut self.agent, layout, "agent");
+-        if let Some(by) = by {
+-            Self::put(&mut self.started_by, layout, "started_by", by.to_string());
++        if let Some(by) = named(by) {
++            Self::put(&mut self.started_by, layout, "started_by", by);
+         }
+     }
+ 
+     /// Done at `at`, by `by` when someone is named, with its `commit` when one is given.
+-    pub fn complete(&mut self, at: Instant, by: Option<&str>, commit: Option<&str>) {
++    pub fn complete(&mut self, at: Instant, by: Option<&Actor>, commit: Option<&str>) {
+         let layout = &mut self.layout;
+         Self::put(&mut self.completed_at, layout, "completed_at", at);
+-        if let Some(by) = by {
+-            Self::put(
+-                &mut self.completed_by,
+-                layout,
+-                "completed_by",
+-                by.to_string(),
+-            );
++        if let Some(by) = named(by) {
++            Self::put(&mut self.completed_by, layout, "completed_by", by);
+         }
+         if let Some(commit) = commit {
+             Self::put(&mut self.commit, layout, "commit", commit.to_string());
+@@ -331,8 +341,9 @@ impl Task {
+     /// review there): its status there, and who it waits on, its questions and its review's state when the record
+     /// has them. Questions longer than a note are left out (the record reads only those a question may be).
+     pub fn wait_as(&mut self, record: &WaitingEntry) {
+-        if let Some(status) = record.status() {
+-            self.set_status(status);
++        // The status there, as that copy's task file has it: one that is no status ID is none
++        if let Some(status) = record.status().and_then(|s| StatusId::parse(s).ok()) {
++            self.set_status(&status);
+         }
+         let layout = &mut self.layout;
+         if let Some(on) = record.waiting_on().filter(|on| !on.is_empty()) {
+diff --git a/crates/atm-common/src/task/writing/tests.rs b/crates/atm-common/src/task/writing/tests.rs
+index 2f6af288..6d3381e2 100644
+--- a/crates/atm-common/src/task/writing/tests.rs
++++ b/crates/atm-common/src/task/writing/tests.rs
+@@ -29,7 +29,7 @@ fn stored(task: &Task) -> String {
+ #[test]
+ fn a_status_is_set_in_its_place() {
+     let mut t = task(json!({"id": "T-1", "status": "todo", "name": "N"}));
+-    t.set_status("in_progress");
++    t.set_status(&crate::StatusId::parse("in_progress").unwrap());
+     assert_eq!(
+         stored(&t),
+         r#"{"id":"T-1","status":"in_progress","name":"N"}"#
+@@ -116,27 +116,31 @@ fn a_start_begins_a_new_round_of_work() {
+     let mut t = task(json!({
+         "id": "T-1", "review_requested_at": EARLIER, "completed_at": EARLIER, "completed_by": "a", "agent": "old"
+     }));
+-    t.start(at(AT), Some("bob"));
++    t.start(at(AT), Some(&Actor::named("claude:1")));
+     assert_eq!(
+         json!(t),
+-        json!({"id": "T-1", "started_at": AT, "started_by": "bob"})
++        json!({"id": "T-1", "started_at": AT, "started_by": "claude:1"})
+     );
+-    let mut unnamed = task(json!({}));
+-    unnamed.start(at(AT), None);
+-    assert_eq!(json!(unnamed), json!({"started_at": AT}));
++    for no_one in [None, Some(Actor::named(""))] {
++        let mut unnamed = task(json!({}));
++        unnamed.start(at(AT), no_one.as_ref());
++        assert_eq!(json!(unnamed), json!({"started_at": AT}));
++    }
+ }
+ 
+ #[test]
+ fn a_completion_records_who_and_the_commit_when_given() {
+     let mut t = task(json!({}));
+-    t.complete(at(AT), Some("bob"), Some("abc"));
++    t.complete(at(AT), Some(&Actor::named("bob")), Some("abc"));
+     assert_eq!(
+         stored(&t),
+         format!(r#"{{"completed_at":"{AT}","completed_by":"bob","commit":"abc"}}"#)
+     );
+-    let mut bare = task(json!({}));
+-    bare.complete(at(AT), None, None);
+-    assert_eq!(json!(bare), json!({"completed_at": AT}));
++    for no_one in [None, Some(Actor::named(""))] {
++        let mut bare = task(json!({}));
++        bare.complete(at(AT), no_one.as_ref(), None);
++        assert_eq!(json!(bare), json!({"completed_at": AT}));
++    }
+ }
+ 
+ #[test]
+diff --git a/crates/atm-common/src/vocabulary.rs b/crates/atm-common/src/vocabulary.rs
+index b2075430..b9b68280 100644
+--- a/crates/atm-common/src/vocabulary.rs
++++ b/crates/atm-common/src/vocabulary.rs
+@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
+ use serde_json::Value;
+ 
+ use crate::error::{Error, Result};
+-use crate::ids::{ComponentId, ReleaseId, SprintId, valid_branch};
++use crate::ids::{ComponentId, ReleaseId, SprintId, StatusId, valid_branch};
+ use crate::json_record::MalformedField;
+ use crate::project_info::WorkflowType;
+ use crate::project_record::VocabList;
+@@ -100,7 +100,7 @@ pub struct Term {
+ #[derive(Debug, Clone, PartialEq, Serialize)]
+ pub struct Status {
+     /// Its ID, as tasks name it.
+-    pub id: String,
++    pub id: StatusId,
+     /// Its label (see [`Term::label`]).
+     pub label: String,
+     /// What it means.
+@@ -159,7 +159,8 @@ static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
+         .expect("vocabularies.json lists the statuses")
+         .iter()
+         .map(|s| Status {
+-            id: s["id"].as_str().expect("each status has an id").to_string(),
++            id: StatusId::parse(s["id"].as_str().expect("each status has an id"))
++                .expect("each status's id is an ID"),
+             label: s["label"]
+                 .as_str()
+                 .expect("each status has a label")
+@@ -483,7 +484,7 @@ fn statuses(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Status>> {
+     Ok(found
+         .into_iter()
+         .map(|(term, kind)| Status {
+-            id: term.id,
++            id: StatusId::parse(&term.id).expect("a term's ID is checked as it is read"),
+             label: term.label,
+             kind: kind.expect("statuses are read with their kinds"),
+         })
+@@ -1028,29 +1029,29 @@ impl Vocabulary {
+ 
+     /// The statuses of a kind, in the project's order.
+     #[must_use]
+-    pub fn statuses_of(&self, kind: Kind) -> Vec<&str> {
++    pub fn statuses_of(&self, kind: Kind) -> Vec<&StatusId> {
+         self.statuses
+             .iter()
+             .filter(|s| s.kind == kind)
+-            .map(|s| s.id.as_str())
++            .map(|s| &s.id)
+             .collect()
+     }
+ 
+     /// The status a task moving to `kind` gets: `chosen` (`--status`), which must be of that kind, else the first
+-    /// status of that kind the project lists.
++    /// status of that kind the project lists. `chosen` is the name as given, looked up: one that can't be an ID is no
++    /// status the project has.
+     ///
+     /// # Errors
+-    /// A chosen status of another kind, or none the project has (exit code 2).
+-    pub fn status_for(&self, kind: Kind, chosen: Option<&str>) -> Result<String> {
++    /// A chosen status of another kind, or none the project has; a project with no status of that kind (exit code 2).
++    pub fn status_for(&self, kind: Kind, chosen: Option<&str>) -> Result<StatusId> {
+         let options = self.statuses_of(kind);
+         let Some(chosen) = chosen else {
+-            return Ok(options
+-                .first()
+-                .map(|s| (*s).to_string())
+-                .unwrap_or_default());
++            return options.first().map(|s| (*s).clone()).ok_or_else(|| {
++                Error::Invalid(format!("the project has no {} status", kind.as_str()))
++            });
+         };
+-        if options.contains(&chosen) {
+-            return Ok(chosen.to_string());
++        if let Some(found) = options.iter().find(|s| **s == chosen) {
++            return Ok((*found).clone());
+         }
+         let what = match self.kind_of_name(chosen) {
+             Some(known) => format!("its kind is {}", known.as_str()),
+@@ -1059,7 +1060,11 @@ impl Vocabulary {
+         Err(Error::Invalid(format!(
+             "--status {chosen} is not one of the {} statuses ({what}); use {}",
+             kind.as_str(),
+-            options.join(" or ")
++            options
++                .iter()
++                .map(|s| s.as_str())
++                .collect::<Vec<_>>()
++                .join(" or ")
+         )))
+     }
+ }
+diff --git a/crates/atm-common/src/vocabulary/tests.rs b/crates/atm-common/src/vocabulary/tests.rs
+index b67a6391..f2fddc99 100644
+--- a/crates/atm-common/src/vocabulary/tests.rs
++++ b/crates/atm-common/src/vocabulary/tests.rs
+@@ -435,7 +435,7 @@ fn the_statuses_of_a_kind_are_in_the_projects_order() {
+     ]})))
+     .unwrap();
+     assert_eq!(own.statuses_of(Kind::Todo), ["backlog", "ready"]);
+-    assert_eq!(own.statuses_of(Kind::Review), Vec::<&str>::new());
++    assert_eq!(own.statuses_of(Kind::Review), [] as [&crate::StatusId; 0]);
+ }
+ 
+ #[test]
+@@ -457,12 +457,21 @@ fn the_status_of_a_kind_is_the_first_or_the_one_chosen() {
+             .to_string(),
+         "--status x is not one of the done statuses (the project has no such status); use done"
+     );
+-    // A kind the project has no status of: none
++    // A kind the project has no status of: refused
+     let own = Vocabulary::of_info(&info(json!({"statuses": [
+         {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "shipped", "kind": "done"}
+     ]})))
+     .unwrap();
+-    assert_eq!(own.status_for(Kind::Review, None).unwrap(), "");
++    assert_eq!(
++        own.status_for(Kind::Review, None).unwrap_err().to_string(),
++        "the project has no review status"
++    );
++    assert_eq!(
++        own.status_for(Kind::Review, Some("doing"))
++            .unwrap_err()
++            .to_string(),
++        "--status doing is not one of the review statuses (its kind is active); use "
++    );
+ }
+ 
+ /// Each field the lenient read listed, by its record, its name and what it holds
+diff --git a/crates/atm-lib/src/components/rename.rs b/crates/atm-lib/src/components/rename.rs
+index 9cf2251a..019f5281 100644
+--- a/crates/atm-lib/src/components/rename.rs
++++ b/crates/atm-lib/src/components/rename.rs
+@@ -11,9 +11,9 @@ use crate::project::Project;
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct RenamedComponent {
+     /// Its ID before.
+-    pub from: String,
++    pub from: ComponentId,
+     /// Its ID now.
+-    pub to: String,
++    pub to: ComponentId,
+     /// The tasks in tasks.json that list it.
+     pub tasks: usize,
+     /// The archived tasks that list it.
+@@ -21,11 +21,15 @@ pub struct RenamedComponent {
+ }
+ 
+ /// The tasks in `list` whose `components` hold `from` hold `to` in its place; how many.
+-fn rename_component_in(list: &mut [Task], from: &str, to: &str) -> usize {
++fn rename_component_in(list: &mut [Task], from: &ComponentId, to: &ComponentId) -> usize {
+     let mut n = 0;
+     for task in list {
+         // A task that listed both keeps one
+-        if task.rename_in(atm_common::task::ListField::Components, from, to) {
++        if task.rename_in(
++            atm_common::task::ListField::Components,
++            from.as_str(),
++            to.as_str(),
++        ) {
+             n += 1;
+         }
+     }
+@@ -36,9 +40,12 @@ fn rename_component_in(list: &mut [Task], from: &str, to: &str) -> usize {
+ /// label, globs and review mode stay; a task's `updated_at` too, as the rename is the component's.
+ ///
+ /// # Errors
+-/// An unknown component, a new ID that isn't one or is another component's.
+-pub fn rename_component(project: &mut Project, id: &str, new: &str) -> Result<RenamedComponent> {
+-    let new_id = ComponentId::parse(new)?;
++/// An unknown component, a new ID that is another component's.
++pub fn rename_component(
++    project: &mut Project,
++    id: &str,
++    new: &ComponentId,
++) -> Result<RenamedComponent> {
+     project.change(|work: &mut ChangeData| {
+         let vocab = Vocabulary::of_record(&work.record)?;
+         let at = component_place(&vocab, id)?;
+@@ -48,21 +55,22 @@ pub fn rename_component(project: &mut Project, id: &str, new: &str) -> Result<Re
+                 repr_str(id)
+             )));
+         }
+-        if vocab.find_component(new).is_some() {
++        if vocab.find_component(new.as_str()).is_some() {
+             return Err(invalid(format!(
+                 "there is already a component {}",
+-                repr_str(new)
++                repr_str(new.as_str())
+             )));
+         }
+         let mut components = vocab.components.clone();
+-        components[at].rename(new_id.clone());
++        let from = components[at].id().clone();
++        components[at].rename(new.clone());
+         work.record.set_components(&components);
+         let (tasks, archived) =
+-            crate::lookup::in_both(work, |list| rename_component_in(list, id, new))?;
++            crate::lookup::in_both(work, |list| rename_component_in(list, &from, new))?;
+         Vocabulary::of_record(&work.record)?;
+         Ok(RenamedComponent {
+-            from: id.to_string(),
+-            to: new.to_string(),
++            from,
++            to: new.clone(),
+             tasks,
+             archived,
+         })
+diff --git a/crates/atm-lib/src/components/rename/tests.rs b/crates/atm-lib/src/components/rename/tests.rs
+index a2899f90..ee26fff2 100644
+--- a/crates/atm-lib/src/components/rename/tests.rs
++++ b/crates/atm-lib/src/components/rename/tests.rs
+@@ -1,5 +1,6 @@
+ //! A component renamed: the tasks of both files follow, a task listing both IDs keeps one, and what is refused.
+ 
++use atm_common::ComponentId;
+ use serde_json::json;
+ 
+ use super::super::test_support::{archived, document, project};
+@@ -22,14 +23,18 @@ fn two_components() -> Project {
+     )
+ }
+ 
++fn id(text: &str) -> ComponentId {
++    ComponentId::parse(text).unwrap()
++}
++
+ #[test]
+ fn the_tasks_of_both_files_follow_and_the_rest_of_the_component_stays() {
+     let mut p = two_components();
+     assert_eq!(
+-        rename_component(&mut p, "ui", "dashboard").unwrap(),
++        rename_component(&mut p, "ui", &id("dashboard")).unwrap(),
+         RenamedComponent {
+-            from: "ui".into(),
+-            to: "dashboard".into(),
++            from: id("ui"),
++            to: id("dashboard"),
+             tasks: 2,
+             archived: 1,
+         }
+@@ -56,7 +61,7 @@ fn a_task_listing_both_ids_keeps_one() {
+         &json!([]),
+         &json!({"components": [{"id": "ui", "paths": []}]}),
+     );
+-    rename_component(&mut p, "ui", "dashboard").unwrap();
++    rename_component(&mut p, "ui", &id("dashboard")).unwrap();
+     assert_eq!(
+         document(&p)["tasks"][0]["components"],
+         json!(["dashboard", "web"])
+@@ -64,10 +69,10 @@ fn a_task_listing_both_ids_keeps_one() {
+ }
+ 
+ #[test]
+-fn an_unknown_component_the_same_id_another_components_or_one_that_isnt_an_id_is_refused() {
++fn an_unknown_component_the_same_id_or_another_components_is_refused() {
+     let mut p = two_components();
+-    let refused = |p: &mut Project, id: &str, new: &str| {
+-        rename_component(p, id, new).unwrap_err().to_string()
++    let refused = |p: &mut Project, from: &str, new: &str| {
++        rename_component(p, from, &id(new)).unwrap_err().to_string()
+     };
+     assert_eq!(
+         refused(&mut p, "nope", "x"),
+@@ -78,10 +83,6 @@ fn an_unknown_component_the_same_id_another_components_or_one_that_isnt_an_id_is
+         refused(&mut p, "ui", "cli"),
+         "there is already a component 'cli'"
+     );
+-    assert_eq!(
+-        refused(&mut p, "ui", "a b"),
+-        "'a b': a component ID is letters, digits, '.', '-' and '_' (at most 64)"
+-    );
+     assert_eq!(document(&p)["meta"]["components"][0]["id"], json!("ui"));
+     assert_eq!(document(&p)["tasks"][0]["components"], json!(["ui"]));
+ }
+diff --git a/crates/atm-lib/src/edit.rs b/crates/atm-lib/src/edit.rs
+index 57bca440..49423208 100644
+--- a/crates/atm-lib/src/edit.rs
++++ b/crates/atm-lib/src/edit.rs
+@@ -6,13 +6,13 @@ use std::collections::{HashMap, HashSet};
+ 
+ use atm_common::components::{check_components, suggest_components};
+ use atm_common::ids::{new_task_uuid, task_key};
+-use atm_common::keys::{key_of, keys_format, next_task_number, project_key, resolve};
++use atm_common::keys::{key_of, keys_format, next_task_number, resolve};
+ use atm_common::py::repr_str;
+ use atm_common::task::{ListField, TextField};
+ use atm_common::vocabulary::REVIEW_MODES;
+ use atm_common::{
+-    ComponentId, Error, Instant, Kind, ProjectRecord, ReleaseId, Result, Sprint, SprintId,
+-    SprintState, Task, Vocabulary,
++    Actor, ComponentId, Error, Instant, Kind, ProjectKey, ProjectRecord, ReleaseId, Result, Sprint,
++    SprintId, SprintState, Task, Vocabulary,
+ };
+ use atm_db::working::ChangeData;
+ 
+@@ -164,7 +164,7 @@ fn check_known<'a>(what: &str, value: &str, known: impl Iterator<Item = &'a str>
+ fn new_task(
+     vocab: &Vocabulary,
+     given: &NewTask,
+-    actor: Option<&str>,
++    actor: Option<&Actor>,
+     stamp: Instant,
+ ) -> Result<Task> {
+     // Tasks go into sprints (or the backlog): phases became sprints (SR-5.5, SR-8.3); a "phase" given is ignored
+@@ -208,7 +208,7 @@ fn new_task(
+     // (add_tasks); here they take their place in the task's order
+     task.set_list(ListField::Dependencies, Vec::new());
+     task.set_list(ListField::Files, given.files.clone());
+-    task.mark_created(stamp, actor.filter(|a| !a.is_empty()));
++    task.mark_created(stamp, actor);
+     if let Some(sprint) = &given.sprint {
+         task.set_sprint(Some(&open_sprint(vocab, sprint.as_str())?), stamp);
+     }
+@@ -325,7 +325,7 @@ fn placeholder_of(entries: &[NewTask], reference: &TaskReference) -> Option<usiz
+ fn add_tasks(
+     work: &mut ChangeData,
+     entries: &[NewTask],
+-    actor: Option<&str>,
++    actor: Option<&Actor>,
+     stamp: Instant,
+ ) -> Result<Vec<Task>> {
+     let vocab = Vocabulary::of_record(&work.record)?;
+@@ -425,7 +425,12 @@ fn add_keyed_tasks(
+         .checked_add(tasks.len() as u64)
+         .ok_or_else(|| Error::Invalid("no task numbers are left for these tasks".into()))?;
+     let uuids: Vec<String> = tasks.iter().map(|_| new_task_uuid()).collect();
+-    let prefix = project_key(&work.record).unwrap_or_default().to_string();
++    let prefix = work
++        .record
++        .key()
++        .map(ProjectKey::as_str)
++        .unwrap_or_default()
++        .to_string();
+     let label = |n: usize| task_key(&prefix, first + n as u64);
+     // A placeholder's UUID, or the UUID of the task a reference names; None when it names none
+     let target = |reference: &TaskReference| -> Option<String> {
+@@ -513,10 +518,10 @@ pub struct NewTasks {
+ /// The first entry that can't be added (no name or type, an unknown type, priority, sprint, release or component, a bad
+ /// label, review mode or `with`, a dependency that doesn't exist, a cycle): nothing is written then.
+ pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTasks> {
+-    let actor = project.actor().map(ToString::to_string);
++    let actor = project.actor().cloned();
+     let stamp = project.now();
+     project.change(|work: &mut ChangeData| {
+-        let tasks = add_tasks(work, entries, actor.as_deref(), stamp)?;
++        let tasks = add_tasks(work, entries, actor.as_ref(), stamp)?;
+         let vocab = Vocabulary::of_record(&work.record)?;
+         Ok(NewTasks { tasks, vocab })
+     })
+diff --git a/crates/atm-lib/src/foreign.rs b/crates/atm-lib/src/foreign.rs
+index 3456fabd..6021d9bd 100644
+--- a/crates/atm-lib/src/foreign.rs
++++ b/crates/atm-lib/src/foreign.rs
+@@ -24,11 +24,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+ use std::time::{Duration, Instant};
+ 
+-use atm_common::keys::{key_of, keys_format, project_key, resolve};
++use atm_common::keys::{key_of, keys_format, resolve};
+ use atm_common::rules::ForeignDependency;
+ use atm_common::{
+-    Error, ForeignReference, Kind, ProjectAddress, ProjectRecord, Result, Revision, Task,
+-    Vocabulary,
++    Error, ForeignReference, Kind, ProjectAddress, ProjectId, ProjectKey, ProjectRecord,
++    ProjectUid, Result, Revision, Task, Vocabulary, WorkspaceId,
+ };
+ use serde::Serialize;
+ 
+@@ -48,14 +48,14 @@ struct ProjectRegistration {
+ /// The projects the workspaces list, and what they were read for.
+ struct Registry {
+     /// Each workspace's ID and its stamp
+-    stamp: Vec<(String, Option<Revision>)>,
++    stamp: Vec<(WorkspaceId, Option<Revision>)>,
+     at: Instant,
+     projects: Arc<Vec<ProjectRegistration>>,
+ }
+ 
+ /// A listed project's task data, as read.
+ struct Snapshot {
+-    meta_id: Option<String>,
++    meta_id: Option<ProjectUid>,
+     record: ProjectRecord,
+     archive: Vec<Task>,
+     vocabulary: Option<Vocabulary>,
+@@ -64,8 +64,8 @@ struct Snapshot {
+ }
+ 
+ impl Snapshot {
+-    fn key(&self) -> Option<&str> {
+-        project_key(&self.record)
++    fn key(&self) -> Option<&ProjectKey> {
++        self.record.key()
+     }
+ 
+     fn same_data(&self, other: &Self) -> bool {
+@@ -92,9 +92,9 @@ struct CacheState {
+     /// By the address the workspaces list them at.
+     projects: HashMap<ProjectAddress, Entry>,
+     /// Where a project ID was found last, to look there first.
+-    ids: HashMap<String, ProjectAddress>,
++    ids: HashMap<ProjectUid, ProjectAddress>,
+     /// The other projects' IDs each project's tasks name ([`named_by`]), by its address, with its stamp when worked out.
+-    named: HashMap<ProjectAddress, (TaskDataStamp, Vec<String>)>,
++    named: HashMap<ProjectAddress, (TaskDataStamp, Vec<ProjectUid>)>,
+ }
+ 
+ /// What an atm has read of the projects its workspaces list, to answer for other projects' tasks (see the module): the
+@@ -141,9 +141,9 @@ impl ForeignProjectCache {
+     /// them now.
+     fn registry(&self, runtime: &dyn ProjectRuntime) -> Arc<Vec<ProjectRegistration>> {
+         let listed = runtime.listed_workspaces();
+-        let stamp: Vec<(String, Option<Revision>)> = listed
++        let stamp: Vec<(WorkspaceId, Option<Revision>)> = listed
+             .iter()
+-            .map(|w| (w.id.to_string(), w.stamp.clone()))
++            .map(|w| (w.id.clone(), w.stamp.clone()))
+             .collect();
+         if let Some(known) = &self.lock().registry
+             && known.stamp == stamp
+@@ -159,8 +159,8 @@ impl ForeignProjectCache {
+                 };
+                 let real = same_place(address.clone());
+                 let place = ProjectPlace {
+-                    workspace: workspace.id.to_string(),
+-                    project: entry.id().map(ToString::to_string),
++                    workspace: workspace.id.clone(),
++                    project: entry.id().cloned(),
+                 };
+                 match projects.iter_mut().find(|p| p.real == real) {
+                     Some(known) => known.places.push(place),
+@@ -241,11 +241,15 @@ impl ForeignProjectCache {
+     }
+ 
+     /// The listed project whose `meta.id` is `id`: where it was found last first, else each in turn.
+-    fn project_by_id(&self, runtime: &dyn ProjectRuntime, id: &str) -> Option<ForeignProject> {
++    fn project_by_id(
++        &self,
++        runtime: &dyn ProjectRuntime,
++        id: &ProjectUid,
++    ) -> Option<ForeignProject> {
+         let projects = self.registry(runtime);
+         let found = |p: &ProjectRegistration| {
+             let snapshot = self.snapshot(runtime, &p.address)?;
+-            (snapshot.meta_id.as_deref() == Some(id)).then(|| ForeignProject {
++            (snapshot.meta_id.as_ref() == Some(id)).then(|| ForeignProject {
+                 address: p.address.clone(),
+                 places: p.places.clone(),
+                 snapshot,
+@@ -258,9 +262,7 @@ impl ForeignProjectCache {
+             return Some(other);
+         }
+         let other = projects.iter().find_map(found)?;
+-        self.lock()
+-            .ids
+-            .insert(id.to_string(), other.address.clone());
++        self.lock().ids.insert(id.clone(), other.address.clone());
+         Some(other)
+     }
+ 
+@@ -268,16 +270,12 @@ impl ForeignProjectCache {
+     fn with_key(
+         &self,
+         runtime: &dyn ProjectRuntime,
+-        key: &str,
++        key: &ProjectKey,
+         except: Option<&ProjectAddress>,
+     ) -> Vec<ForeignProject> {
+         self.registered(runtime, except)
+             .into_iter()
+-            .filter(|o| {
+-                o.snapshot
+-                    .key()
+-                    .is_some_and(|k| k.eq_ignore_ascii_case(key))
+-            })
++            .filter(|o| o.snapshot.key().is_some_and(|k| k.is_named(key.as_str())))
+             .collect()
+     }
+ }
+@@ -291,7 +289,7 @@ fn read(project: &Project) -> Option<Snapshot> {
+     static GENERATION: AtomicU64 = AtomicU64::new(0);
+     let store = project.store();
+     let record = store.record().ok()?.clone();
+-    let meta_id = record.project_id().map(ToString::to_string);
++    let meta_id = record.project_id().cloned();
+     Some(Snapshot {
+         meta_id,
+         archive: store
+@@ -324,15 +322,14 @@ fn own_place(project: &Project) -> Option<ProjectAddress> {
+ /// `NotFound` for none, naming the registered ones; `Invalid` when its key names several (name one by its ID); as
+ /// [`ProjectRuntime::open_project`] for the one found.
+ pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
++    // Text: a key or an ID as typed, which of the two only the projects found tell
+     let name = name.trim();
+     let others = listed_others(project);
+     let found: Vec<&OtherProject> = others
+         .iter()
+         .filter(|o| {
+-            o.key
+-                .as_deref()
+-                .is_some_and(|k| k.eq_ignore_ascii_case(name))
+-                || o.id.as_deref() == Some(name)
++            o.key.as_ref().is_some_and(|k| k.is_named(name))
++                || o.id.as_ref().is_some_and(|id| id == name)
+         })
+         .collect();
+     match found.as_slice() {
+@@ -340,8 +337,12 @@ pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
+         [] => {
+             let mut names: Vec<&str> = others
+                 .iter()
+-                .filter_map(|o| o.key.as_deref().or(o.id.as_deref()))
+-                .filter(|n| !n.is_empty())
++                .filter_map(|o| {
++                    o.key
++                        .as_ref()
++                        .map(ProjectKey::as_str)
++                        .or(o.id.as_ref().map(ProjectUid::as_str))
++                })
+                 .collect();
+             names.sort_unstable();
+             Err(Error::NotFound(format!(
+@@ -359,7 +360,7 @@ pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
+             several.len(),
+             several
+                 .iter()
+-                .filter_map(|o| o.id.as_deref())
++                .filter_map(|o| o.id.as_ref().map(ProjectUid::as_str))
+                 .collect::<Vec<_>>()
+                 .join(", ")
+         ))),
+@@ -381,8 +382,8 @@ pub fn other_projects(project: &Project) -> Vec<Project> {
+ /// Another project as [`other_projects`] finds it: where, its key and ID, and the project.
+ struct OtherProject {
+     address: ProjectAddress,
+-    key: Option<String>,
+-    id: Option<String>,
++    key: Option<ProjectKey>,
++    id: Option<ProjectUid>,
+     project: Project,
+ }
+ 
+@@ -406,8 +407,8 @@ fn listed_others(project: &Project) -> Vec<OtherProject> {
+             let Ok(record) = other.store().record() else {
+                 continue;
+             };
+-            let key = project_key(record).map(String::from);
+-            let id = record.project_id().map(ToString::to_string);
++            let key = record.key().cloned();
++            let id = record.project_id().cloned();
+             others.push(OtherProject {
+                 address,
+                 key,
+@@ -489,15 +490,15 @@ pub fn label(runtime: &dyn ProjectRuntime, reference: &ForeignReference) -> Opti
+ /// The project IDs the working tasks of `project` depend on (`<project id>:<UUID>` in `dependencies`), each once: what
+ /// its rules read of other projects.
+ #[must_use]
+-pub fn referenced(project: &Project) -> Vec<String> {
+-    let mut ids: Vec<String> = project
++pub fn referenced(project: &Project) -> Vec<ProjectUid> {
++    let mut ids: Vec<ProjectUid> = project
+         .store()
+         .list_tasks()
+         .unwrap_or_default()
+         .into_iter()
+         .flat_map(Task::dependencies)
+         .filter_map(ForeignReference::parse)
+-        .map(|r| r.project().to_string())
++        .map(|r| r.project().clone())
+         .collect();
+     ids.sort();
+     ids.dedup();
+@@ -510,7 +511,7 @@ pub fn referenced(project: &Project) -> Vec<String> {
+ /// unchanged, so asking costs a stamp (docs/cross-project-freshness-design.md §5.3 D: a new reference changes the
+ /// stamp, so it is never missed).
+ #[must_use]
+-pub fn named_by(project: &Project) -> Vec<String> {
++pub fn named_by(project: &Project) -> Vec<ProjectUid> {
+     let cache = project.runtime().foreign_cache();
+     let address = project.address();
+     let stamp = data_stamp(project);
+@@ -535,11 +536,11 @@ pub fn named_by(project: &Project) -> Vec<String> {
+                 .cloned(),
+         )
+         .collect();
+-    let mut ids: Vec<String> = tasks
++    let mut ids: Vec<ProjectUid> = tasks
+         .iter()
+         .flat_map(|t| t.dependencies().chain(t.related()).chain(t.duplicate_of()))
+         .filter_map(ForeignReference::parse)
+-        .map(|r| r.project().to_string())
++        .map(|r| r.project().clone())
+         .collect();
+     ids.sort();
+     ids.dedup();
+@@ -564,7 +565,7 @@ pub fn named_version(project: &Project) -> ProjectVersions {
+ /// What the projects with these IDs, among those `runtime`'s workspaces list, are now: for a cache of what was worked
+ /// out from them (a project's summary).
+ #[must_use]
+-pub fn version(runtime: &dyn ProjectRuntime, ids: &[String]) -> ProjectVersions {
++pub fn version(runtime: &dyn ProjectRuntime, ids: &[ProjectUid]) -> ProjectVersions {
+     let cache = runtime.foreign_cache();
+     ProjectVersions(
+         ids.iter()
+@@ -581,10 +582,8 @@ pub fn version(runtime: &dyn ProjectRuntime, ids: &[String]) -> ProjectVersions
+ /// these; none when the workspace's file gives it none).
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct ProjectPlace {
+-    /// The workspace's ID.
+-    pub workspace: String,
+-    /// The project's ID in it.
+-    pub project: Option<String>,
++    pub workspace: WorkspaceId,
++    pub project: Option<ProjectId>,
+ }
+ 
+ /// A registered project, as a view of one of its tasks shows it.
+@@ -629,7 +628,7 @@ pub enum ForeignTaskState {
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct ForeignTask {
+     /// The project ID the reference names.
+-    pub project: String,
++    pub project: ProjectUid,
+     /// What was found.
+     pub state: ForeignTaskState,
+ }
+@@ -754,12 +753,12 @@ impl<'a> Lookup<'a> {
+ /// [`Lookup::view`], among the listed `projects`.
+ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> ForeignTask {
+     let answer = |state| ForeignTask {
+-        project: reference.project().to_string(),
++        project: reference.project().clone(),
+         state,
+     };
+     let Some(other) = projects
+         .iter()
+-        .find(|o| o.snapshot.meta_id.as_deref() == Some(reference.project()))
++        .find(|o| o.snapshot.meta_id.as_ref() == Some(reference.project()))
+     else {
+         return answer(ForeignTaskState::Unregistered);
+     };
+@@ -779,15 +778,16 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
+         snapshot.vocabulary.as_ref().and_then(|v| task.kind(v))
+     };
+     let key = key_of(record, task).map(|key| {
+-        let prefix = snapshot.key().unwrap_or_default();
+-        let sharing = projects
+-            .iter()
+-            .filter(|o| {
+-                o.snapshot
+-                    .key()
+-                    .is_some_and(|k| k.eq_ignore_ascii_case(prefix))
+-            })
+-            .count();
++        let sharing = snapshot.key().map_or(0, |prefix| {
++            projects
++                .iter()
++                .filter(|o| {
++                    o.snapshot
++                        .key()
++                        .is_some_and(|k| k.is_named(prefix.as_str()))
++                })
++                .count()
++        });
+         (key, sharing > 1)
+     });
+     answer(ForeignTaskState::Found(
+@@ -813,7 +813,7 @@ pub fn find_uuid(project: &Project, uuid: &str) -> Option<ForeignReference> {
+         .find_map(|other| {
+             let snapshot = &other.snapshot;
+             resolve(&snapshot.record, &snapshot.archive, uuid).ok()?;
+-            ForeignReference::of(snapshot.meta_id.as_deref()?, uuid)
++            ForeignReference::of(snapshot.meta_id.as_ref()?, uuid)
+         })
+ }
+ 
+@@ -826,13 +826,18 @@ pub fn resolve_in_other_project(
+     project: &Project,
+     reference: &str,
+ ) -> Result<Option<ForeignReference>> {
+-    let Some((prefix, _)) = reference.trim().rsplit_once('-') else {
++    // A prefix that can't be a key is no project's
++    let Some(prefix) = reference
++        .trim()
++        .rsplit_once('-')
++        .and_then(|(prefix, _)| ProjectKey::parse(prefix).ok())
++    else {
+         return Ok(None);
+     };
+     let runtime = project.runtime();
+     let projects = runtime
+         .foreign_cache()
+-        .with_key(runtime, prefix, own_place(project).as_ref());
++        .with_key(runtime, &prefix, own_place(project).as_ref());
+     let other = match projects.as_slice() {
+         [] => return Ok(None),
+         [one] => one,
+@@ -848,7 +853,7 @@ pub fn resolve_in_other_project(
+         return Ok(None);
+     }
+     let found = resolve(&snapshot.record, &snapshot.archive, reference)?;
+-    let id = snapshot.meta_id.as_deref().ok_or_else(|| {
++    let id = snapshot.meta_id.as_ref().ok_or_else(|| {
+         Error::failed(format!(
+             "the project with the key {prefix} has no meta.id (atm db init gives it one)"
+         ))
+diff --git a/crates/atm-lib/src/foreign/tests.rs b/crates/atm-lib/src/foreign/tests.rs
+index 58243f63..0463967b 100644
+--- a/crates/atm-lib/src/foreign/tests.rs
++++ b/crates/atm-lib/src/foreign/tests.rs
+@@ -64,9 +64,14 @@ fn scene() -> MemoryRuntime {
+     MemoryRuntime::of(a()).listing("default", "atm", b())
+ }
+ 
++/// The project whose `meta.id` is `id`
++fn uid(id: &str) -> ProjectUid {
++    ProjectUid::parse(id).unwrap()
++}
++
+ /// B's ATM-1, as A names it
+ fn reference() -> ForeignReference {
+-    ForeignReference::of("b-id", API).unwrap()
++    ForeignReference::of(&uid("b-id"), API).unwrap()
+ }
+ 
+ fn address(name: &str) -> ProjectAddress {
+@@ -120,13 +125,13 @@ fn another_projects_task_is_served_as_found_missing_or_unregistered_in_its_order
+     let registration = ForeignRegistration {
+         name: Some("atm".into()),
+         places: vec![ProjectPlace {
+-            workspace: "default".into(),
+-            project: Some("atm".into()),
++            workspace: WorkspaceId::parse("default").unwrap(),
++            project: Some(ProjectId::parse("atm").unwrap()),
+         }],
+     };
+     let shown = |state| {
+         serde_json::to_string(&ForeignTask {
+-            project: "p1".into(),
++            project: uid("p1"),
+             state,
+         })
+         .unwrap()
+@@ -172,12 +177,12 @@ fn another_projects_task_is_served_as_found_missing_or_unregistered_in_its_order
+ #[test]
+ fn the_tasks_a_task_names_keep_the_order_and_first_answer_of_each_reference() {
+     let unregistered = |project: &str| ForeignTask {
+-        project: project.into(),
++        project: uid(project),
+         state: ForeignTaskState::Unregistered,
+     };
+     let (b1, a1) = (
+-        ForeignReference::of("b", API).unwrap(),
+-        ForeignReference::of("a", API).unwrap(),
++        ForeignReference::of(&uid("b"), API).unwrap(),
++        ForeignReference::of(&uid("a"), API).unwrap(),
+     );
+     let mut named = ForeignTasks::default();
+     assert!(named.is_empty());
+@@ -185,7 +190,10 @@ fn the_tasks_a_task_names_keep_the_order_and_first_answer_of_each_reference() {
+     named.insert(a1, unregistered("a"));
+     named.insert(b1.clone(), unregistered("other"));
+     assert_eq!(named.get(&b1).map(|t| t.project.as_str()), Some("b"));
+-    assert_eq!(named.get(&ForeignReference::of("c", API).unwrap()), None);
++    assert_eq!(
++        named.get(&ForeignReference::of(&uid("c"), API).unwrap()),
++        None
++    );
+     assert_eq!(
+         json!(named).as_object().unwrap().keys().collect::<Vec<_>>(),
+         [&format!("b:{API}"), &format!("a:{API}")]
+@@ -250,7 +258,7 @@ fn another_projects_archived_or_skipped_task_meets_a_dependency_as_it_would_ther
+             "duplicate_of": API})));
+     });
+     assert_eq!(
+-        status(&runtime, &ForeignReference::of("b-id", dup).unwrap()).map(|d| d.met),
++        status(&runtime, &ForeignReference::of(&uid("b-id"), dup).unwrap()).map(|d| d.met),
+         Some(true)
+     );
+     // Archived skipped: not met
+@@ -275,7 +283,7 @@ fn an_unchanged_project_is_not_read_again_until_it_expires() {
+         );
+     }
+     assert_eq!(reads(runtime.foreign_cache(), &b), 1);
+-    let version = version(&runtime, &["b-id".into()]);
++    let version = version(&runtime, &[uid("b-id")]);
+ 
+     // Fresh, unchanged: the same snapshot
+     let fresh = ForeignProjectCache::new(FRESH_FOR);
+@@ -298,7 +306,7 @@ fn an_unchanged_project_is_not_read_again_until_it_expires() {
+     assert!(!Arc::ptr_eq(&first, &changed));
+     assert_ne!(changed.generation, first.generation);
+     assert_eq!(reads(&fresh, &b), 2);
+-    assert_ne!(super::version(&runtime, &["b-id".into()]), version);
++    assert_ne!(super::version(&runtime, &[uid("b-id")]), version);
+ }
+ 
+ #[test]
+@@ -314,7 +322,7 @@ fn a_project_removed_from_the_workspaces_is_unregistered_on_the_next_use() {
+         ForeignTaskState::Unregistered
+     );
+     assert_eq!(
+-        version(&runtime, &["b-id".into()]),
++        version(&runtime, &[uid("b-id")]),
+         ProjectVersions(vec![None])
+     );
+ }
+@@ -383,7 +391,7 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
+         json!({"id": "ATM-1", "status": "done, archived", "name": "the API", "reference": shown})
+     );
+     // The project hasn't the task
+-    let other = ForeignReference::of("b-id", NONE).unwrap();
++    let other = ForeignReference::of(&uid("b-id"), NONE).unwrap();
+     let mut lookup = Lookup::of(&a);
+     assert_eq!(
+         json!(crate::query::foreign_dependency(
+@@ -464,7 +472,9 @@ fn the_projects_a_projects_tasks_name_are_worked_out_again_when_it_changes() {
+     let before = named_version(&a);
+     assert_eq!(before.0.len(), 1);
+     assert!(before.0[0].is_some());
+-    let c = ForeignReference::of("c-id", NONE).unwrap().to_string();
++    let c = ForeignReference::of(&uid("c-id"), NONE)
++        .unwrap()
++        .to_string();
+     a.change(|work| {
+         let mut post = json!(work.tasks()[0]);
+         post["related"] = json!([c]);
+diff --git a/crates/atm-lib/src/inbox.rs b/crates/atm-lib/src/inbox.rs
+index 2fc8406a..e47db518 100644
+--- a/crates/atm-lib/src/inbox.rs
++++ b/crates/atm-lib/src/inbox.rs
+@@ -24,12 +24,11 @@
+ use atm_common::Task;
+ use atm_common::archive::recent_since;
+ use atm_common::inbox::{
+-    ChangedItem, Inbox, InboxItem, InboxReply, InboxState, MAX_REPLIES, NewReply, ReplyKind,
+-    ShownItem, TaskState, checked_body, checked_reason, checked_text, item_id, item_key,
+-    item_reference,
++    ChangedItem, Inbox, InboxItem, InboxReply, InboxState, ItemReference, MAX_REPLIES, NewReply,
++    ReplyKind, ShownItem, TaskState, checked_body, checked_reason, checked_text, item_id, item_key,
+ };
+ use atm_common::vocabulary::Kind;
+-use atm_common::{Error, ProjectUid, Result};
++use atm_common::{Error, ProjectKey, ProjectUid, Result};
+ use atm_db::working::ChangeData;
+ use serde::{Deserialize, Serialize};
+ 
+@@ -128,10 +127,10 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
+ 
+ /// An item as the project lists and shows it: named with `key`, with what its tasks are now and where its thread
+ /// stands.
+-fn shown(project: &Project, key: Option<&str>, item: &InboxItem) -> Result<ShownItem> {
++fn shown(project: &Project, key: Option<&ProjectKey>, item: &InboxItem) -> Result<ShownItem> {
+     Ok(ShownItem {
+         item: item.clone(),
+-        project_key: key.map(String::from),
++        project_key: key.cloned(),
+         task_states: task_states(project, item)?,
+     })
+ }
+@@ -159,7 +158,7 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<InboxPa
+             Listing::Open => i.state() == InboxState::Created,
+             Listing::In(state) => i.state() == state,
+         })
+-        .map(|i| shown(project, key.as_deref(), i))
++        .map(|i| shown(project, key.as_ref(), i))
+         .collect::<Result<_>>()?;
+     Ok(InboxPage {
+         items,
+@@ -192,7 +191,7 @@ pub fn show(project: &Project, id: &str) -> Result<ShownItem> {
+     for archived in [false, true] {
+         let inbox = project.store().inbox(archived)?;
+         if let Some(item) = inbox.items().iter().find(|i| i.number() == number) {
+-            return shown(project, key.as_deref(), item);
++            return shown(project, key.as_ref(), item);
+         }
+     }
+     Err(no_item(&name))
+@@ -202,11 +201,8 @@ pub fn show(project: &Project, id: &str) -> Result<ShownItem> {
+ ///
+ /// # Errors
+ /// Task data that can't be read.
+-pub fn key_of(project: &Project) -> Result<Option<String>> {
+-    Ok(atm_common::keys::project_key(project.store().record()?)
+-        .map(str::trim)
+-        .filter(|k| !k.is_empty())
+-        .map(String::from))
++pub fn key_of(project: &Project) -> Result<Option<ProjectKey>> {
++    Ok(project.store().record()?.key().cloned())
+ }
+ 
+ /// An item given out by `project`, with its name
+@@ -220,20 +216,20 @@ fn named(project: &Project, item: InboxItem) -> Result<ChangedItem> {
+ /// The item `id` names in `project` (`ATM-IN-3` or `IN-3`, any case) and its name; another project's key is refused,
+ /// naming that project
+ fn parsed(project: &Project, id: &str) -> Result<(u64, String)> {
+-    let (key, number) = item_reference(id).ok_or_else(|| {
++    let ItemReference { key, number } = ItemReference::parse(id).ok_or_else(|| {
+         Error::Invalid(format!("{id:?} is no inbox item (KEY-IN-<n>, or IN-<n>)"))
+     })?;
+     let own = key_of(project)?;
+     if let Some(key) = key
+-        && !own.as_deref().is_some_and(|o| o.eq_ignore_ascii_case(key))
++        && !own.as_ref().is_some_and(|o| o.is_named(key.as_str()))
+     {
+         return Err(Error::Invalid(format!(
+             "{} is an item of {key}'s inbox, not {}'s",
+             id.trim(),
+-            own.as_deref().unwrap_or("this project")
++            own.as_ref().map_or("this project", ProjectKey::as_str)
+         )));
+     }
+-    Ok((number, item_key(own.as_deref(), number)))
++    Ok((number, item_key(own.as_ref(), number)))
+ }
+ 
+ fn no_item(name: &str) -> Error {
+@@ -286,8 +282,9 @@ fn item_in<'w>(
+ /// `Invalid` for a project with neither; task data that can't be read.
+ pub fn project_name(project: &Project) -> Result<String> {
+     let record = project.store().record()?;
+-    atm_common::keys::project_key(record)
+-        .filter(|k| !k.is_empty())
++    record
++        .key()
++        .map(ProjectKey::as_str)
+         .or_else(|| record.project_id().map(ProjectUid::as_str))
+         .map(String::from)
+         .ok_or_else(|| Error::Invalid("this project has no key or ID to name it by".into()))
+@@ -790,7 +787,7 @@ pub struct AskedItem {
+ pub fn asked_in(
+     name: &str,
+     there: (&str, &str),
+-    there_key: Option<&str>,
++    there_key: Option<&ProjectKey>,
+     inbox: &Inbox,
+ ) -> Vec<AskedItem> {
+     inbox
+@@ -802,7 +799,7 @@ pub fn asked_in(
+             project_name: there.1.to_string(),
+             item: ShownItem {
+                 item: i.clone(),
+-                project_key: there_key.map(String::from),
++                project_key: there_key.cloned(),
+                 task_states: None,
+             },
+         })
+@@ -830,7 +827,7 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
+             let shown = project_name(other).unwrap_or_else(|_| id.clone());
+             let key = key_of(other).ok().flatten();
+             match other.store().inbox(false) {
+-                Ok(inbox) => asked_in(&name, (&id, &shown), key.as_deref(), &inbox),
++                Ok(inbox) => asked_in(&name, (&id, &shown), key.as_ref(), &inbox),
+                 Err(_) => Vec::new(),
+             }
+         })
+diff --git a/crates/atm-lib/src/inbox/tests.rs b/crates/atm-lib/src/inbox/tests.rs
+index 97624779..c0ca111e 100644
+--- a/crates/atm-lib/src/inbox/tests.rs
++++ b/crates/atm-lib/src/inbox/tests.rs
+@@ -112,7 +112,8 @@ fn show(project: &Project, id: &str) -> Result<Value> {
+ }
+ 
+ fn asked_in(name: &str, there: (&str, &str), there_key: Option<&str>, inbox: &Inbox) -> Vec<Value> {
+-    super::asked_in(name, there, there_key, inbox)
++    let there_key = there_key.map(|k| atm_common::ProjectKey::parse(k).unwrap());
++    super::asked_in(name, there, there_key.as_ref(), inbox)
+         .iter()
+         .map(|asked| json!(asked))
+         .collect()
+diff --git a/crates/atm-lib/src/lookup/tests.rs b/crates/atm-lib/src/lookup/tests.rs
+index 5f861a86..913267ef 100644
+--- a/crates/atm-lib/src/lookup/tests.rs
++++ b/crates/atm-lib/src/lookup/tests.rs
+@@ -26,12 +26,13 @@ fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
+         &[json!({"id": "T-0", "status": "old"})],
+     );
+     let mut seen = Vec::new();
++    let new = atm_common::StatusId::parse("new").unwrap();
+     let counts = p
+         .change(|work| {
+             in_both(work, |list| {
+                 seen.push(list.len());
+                 list.iter_mut()
+-                    .filter_map(|t| t.rename_status("old", "new").then_some(()))
++                    .filter_map(|t| t.rename_status("old", &new).then_some(()))
+                     .count()
+             })
+         })
+diff --git a/crates/atm-lib/src/query/view/tests.rs b/crates/atm-lib/src/query/view/tests.rs
+index 1db05fd9..feaf2ad5 100644
+--- a/crates/atm-lib/src/query/view/tests.rs
++++ b/crates/atm-lib/src/query/view/tests.rs
+@@ -57,10 +57,11 @@ fn every_fact_is_served_in_its_order() {
+     let mut statuses = CodeReviewStatuses::default();
+     statuses.insert("r1", "waiting");
+     let mut foreign = ForeignTasks::default();
++    let p = atm_common::ProjectUid::parse("p").unwrap();
+     foreign.insert(
+-        atm_common::ForeignReference::of("p", "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01").unwrap(),
++        atm_common::ForeignReference::of(&p, "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01").unwrap(),
+         ForeignTask {
+-            project: "p".into(),
++            project: p,
+             state: ForeignTaskState::Unregistered,
+         },
+     );
+diff --git a/crates/atm-lib/src/releases.rs b/crates/atm-lib/src/releases.rs
+index b2907a56..aeb34aab 100644
+--- a/crates/atm-lib/src/releases.rs
++++ b/crates/atm-lib/src/releases.rs
+@@ -236,24 +236,23 @@ fn take_pr_tasks(
+ /// task of those PRs, in both files, goes into it; with `released_at` it shipped already.
+ ///
+ /// # Errors
+-/// A malformed ID or PR number, a release already there, a PR with no tasks.
++/// A malformed PR number, a release already there, a PR with no tasks.
+ pub fn add_release(
+     project: &mut Project,
+-    id: &str,
++    new_id: &ReleaseId,
+     edit: &ReleaseEdit,
+     prs: &[i64],
+     released_at: Option<Instant>,
+ ) -> Result<AddedRelease> {
+-    let new_id = ReleaseId::parse(id)?;
+     if prs.iter().any(|n| *n <= 0) {
+         return Err(invalid("--pr needs a pull request number"));
+     }
+     project.change(|work: &mut ChangeData| {
+         let vocab = Vocabulary::of_record(&work.record)?;
+-        if find_release(&vocab, id).is_some() {
++        if find_release(&vocab, new_id.as_str()).is_some() {
+             return Err(invalid(format!(
+                 "there is already a release {}",
+-                repr_str(id)
++                repr_str(new_id.as_str())
+             )));
+         }
+         let mut release = Release::planned(new_id.clone());
+@@ -263,11 +262,11 @@ pub fn add_release(
+         // the last PR given (the one that shipped it)
+         for number in prs {
+             let mut own = Vec::new();
+-            own.extend(take_pr_tasks(work.tasks(), *number, &new_id, &mut release));
++            own.extend(take_pr_tasks(work.tasks(), *number, new_id, &mut release));
+             own.extend(take_pr_tasks(
+                 work.archive()?.tasks_mut(),
+                 *number,
+-                &new_id,
++                new_id,
+                 &mut release,
+             ));
+             if own.is_empty() {
+@@ -409,9 +408,9 @@ pub fn mark_release(
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct RenamedRelease {
+     /// Its ID before.
+-    pub from: String,
++    pub from: ReleaseId,
+     /// Its ID now.
+-    pub to: String,
++    pub to: ReleaseId,
+     /// The tasks in tasks.json whose own release it is.
+     pub tasks: usize,
+     /// The archived tasks whose own release it is.
+@@ -448,9 +447,13 @@ fn rename_sprints_release(sprints: &mut [Sprint], from: &str, to: &ReleaseId) ->
+ /// follow. Its name, state and dates stay; a task's `updated_at` too, as the rename is the release's.
+ ///
+ /// # Errors
+-/// An unknown release, a new ID that isn't one or is another release's.
+-pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<RenamedRelease> {
+-    let new_id = ReleaseId::parse(new)?;
++/// An unknown release, a new ID that is another release's.
++pub fn rename_release(
++    project: &mut Project,
++    id: &str,
++    new_id: &ReleaseId,
++) -> Result<RenamedRelease> {
++    let new = new_id.as_str();
+     project.change(|work: &mut ChangeData| {
+         let vocab = Vocabulary::of_record(&work.record)?;
+         let at = release_place(&vocab, id)?;
+@@ -467,16 +470,16 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
+         let old_id = releases[at].id().clone();
+         releases[at].rename(new_id.clone());
+         let (tasks, archived) =
+-            crate::lookup::in_both(work, |list| rename_tasks_release(list, &old_id, &new_id))?;
++            crate::lookup::in_both(work, |list| rename_tasks_release(list, &old_id, new_id))?;
+         let mut delivering = vocab.sprints.clone();
+-        let sprints = rename_sprints_release(&mut delivering, id, &new_id);
++        let sprints = rename_sprints_release(&mut delivering, id, new_id);
+         if sprints > 0 {
+             work.record.set_sprints(&delivering);
+         }
+         store_releases(work, &releases)?;
+         Ok(RenamedRelease {
+-            from: id.to_string(),
+-            to: new.to_string(),
++            from: old_id,
++            to: new_id.clone(),
+             tasks,
+             archived,
+             sprints,
+diff --git a/crates/atm-lib/src/releases/tests.rs b/crates/atm-lib/src/releases/tests.rs
+index 43bc1203..ab77f8ff 100644
+--- a/crates/atm-lib/src/releases/tests.rs
++++ b/crates/atm-lib/src/releases/tests.rs
+@@ -18,6 +18,10 @@ fn date(text: &str) -> Date {
+     Date::parse(text).unwrap()
+ }
+ 
++fn id(text: &str) -> ReleaseId {
++    ReleaseId::parse(text).unwrap()
++}
++
+ fn list(tasks: Value) -> Vec<Task> {
+     match tasks {
+         Value::Array(items) => items.into_iter().map(task).collect(),
+@@ -56,17 +60,12 @@ fn refused<T: std::fmt::Debug>(
+ }
+ 
+ #[test]
+-fn a_release_id_is_a_short_id() {
+-    let mut p = project(json!([]), json!({}));
+-    for bad in ["", "1 0", "a/b", &"x".repeat(65)] {
+-        assert!(
+-            refused(&mut p, |p| add_release(p, bad, &kept(), &[], None))
+-                .ends_with(": a release ID is letters, digits, '.', '-' and '_' (at most 64)"),
+-            "{bad}"
+-        );
+-    }
+-    add_release(&mut p, &"x".repeat(64), &kept(), &[], None).unwrap();
+-    add_release(&mut p, "v1.0_rc-1", &kept(), &[], None).unwrap();
++fn a_release_already_there_is_refused() {
++    let mut p = project(json!([]), json!({"releases": [{"id": "1.0"}]}));
++    assert_eq!(
++        refused(&mut p, |p| add_release(p, &id("1.0"), &kept(), &[], None)),
++        "there is already a release '1.0'"
++    );
+ }
+ 
+ #[test]
+@@ -74,7 +73,7 @@ fn a_new_release_checks_its_pr_numbers_and_takes_its_target() {
+     let mut p = project(json!([]), json!({}));
+     for n in [0, -3] {
+         assert_eq!(
+-            refused(&mut p, |p| add_release(p, "1.0", &kept(), &[n], None)),
++            refused(&mut p, |p| add_release(p, &id("1.0"), &kept(), &[n], None)),
+             "--pr needs a pull request number"
+         );
+     }
+@@ -84,7 +83,7 @@ fn a_new_release_checks_its_pr_numbers_and_takes_its_target() {
+     };
+     let added = add_release(
+         &mut p,
+-        "1.0",
++        &id("1.0"),
+         &target,
+         &[],
+         atm_common::Instant::parse("2026-10-24T18:00:00Z"),
+@@ -109,10 +108,16 @@ fn a_release_from_pull_requests_takes_their_tasks_in_both_files() {
+         json!({}),
+     );
+     assert_eq!(
+-        refused(&mut p, |p| add_release(p, "1.0", &kept(), &[7, 5], None)),
++        refused(&mut p, |p| add_release(
++            p,
++            &id("1.0"),
++            &kept(),
++            &[7, 5],
++            None
++        )),
+         "no task is in pull request #5"
+     );
+-    let added = add_release(&mut p, "1.0", &kept(), &[7, 8], None).unwrap();
++    let added = add_release(&mut p, &id("1.0"), &kept(), &[7, 8], None).unwrap();
+     assert_eq!(added.tasks, ["T-1", "T-0", "T-2"]);
+     // the PR recorded is the last one with an address
+     assert_eq!(
+@@ -258,12 +263,12 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
+             "sprints": [{"id": "S", "release": "1.0"}]
+         }),
+     );
+-    let renamed = rename_release(&mut p, "1.0", "1.1").unwrap();
++    let renamed = rename_release(&mut p, "1.0", &id("1.1")).unwrap();
+     assert_eq!(
+         renamed,
+         RenamedRelease {
+-            from: "1.0".into(),
+-            to: "1.1".into(),
++            from: id("1.0"),
++            to: id("1.1"),
+             tasks: 1,
+             archived: 1,
+             sprints: 1
+@@ -286,22 +291,21 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
+ }
+ 
+ #[test]
+-fn a_release_is_renamed_only_to_a_free_valid_id() {
++fn a_release_is_renamed_only_to_a_free_id() {
+     let mut p = project(
+         json!([]),
+         json!({"releases": [{"id": "1.0"}, {"id": "2.0"}]}),
+     );
+-    assert!(refused(&mut p, |p| rename_release(p, "1.0", "a b")).ends_with("(at most 64)"));
+     assert_eq!(
+-        refused(&mut p, |p| rename_release(p, "1.0", "1.0")),
++        refused(&mut p, |p| rename_release(p, "1.0", &id("1.0"))),
+         "the release is already '1.0'"
+     );
+     assert_eq!(
+-        refused(&mut p, |p| rename_release(p, "1.0", "2.0")),
++        refused(&mut p, |p| rename_release(p, "1.0", &id("2.0"))),
+         "there is already a release '2.0'"
+     );
+     assert_eq!(
+-        refused(&mut p, |p| rename_release(p, "3.0", "4.0")),
++        refused(&mut p, |p| rename_release(p, "3.0", &id("4.0"))),
+         "no release '3.0'; the releases: 1.0, 2.0"
+     );
+ }
+@@ -426,19 +430,18 @@ fn a_release_takes_the_tasks_of_its_pull_requests() {
+         ]),
+         json!({}),
+     );
+-    assert!(add_release(&mut p, "1 0", &kept(), &[], None).is_err());
+-    assert!(add_release(&mut p, "1.0", &kept(), &[9], None).is_err());
++    assert!(add_release(&mut p, &id("1.0"), &kept(), &[9], None).is_err());
+     let one = ReleaseEdit {
+         name: FieldChange::Set("One".into()),
+         ..kept()
+     };
+-    let added = add_release(&mut p, "1.0", &one, &[7], None).unwrap();
++    let added = add_release(&mut p, &id("1.0"), &one, &[7], None).unwrap();
+     assert_eq!(added.tasks, ["T-1"]);
+     assert_eq!(
+         added.release.pull_request(),
+         Some(&PullRequestRef::new(7, Some("https://x/7")))
+     );
+-    assert!(add_release(&mut p, "1.0", &kept(), &[], None).is_err());
++    assert!(add_release(&mut p, &id("1.0"), &kept(), &[], None).is_err());
+     let (listed, any) = list_releases(&p, false).unwrap();
+     assert!(any);
+     assert_eq!(
+diff --git a/crates/atm-lib/src/settings/init.rs b/crates/atm-lib/src/settings/init.rs
+index 83e58695..0ebb17d9 100644
+--- a/crates/atm-lib/src/settings/init.rs
++++ b/crates/atm-lib/src/settings/init.rs
+@@ -117,7 +117,7 @@ fn random_id() -> ProjectUid {
+ ///
+ /// # Errors
+ /// A store error.
+-pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
++pub fn ensure_project_id(project: &mut Project) -> Result<Option<ProjectUid>> {
+     if !project.store().exists() {
+         return Ok(None);
+     }
+@@ -127,7 +127,7 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
+         }
+         let id = random_id();
+         work.record.set_project_id(id.clone());
+-        Ok(Some(id.to_string()))
++        Ok(Some(id))
+     })
+ }
+ 
+@@ -137,7 +137,7 @@ pub struct ProjectSetup {
+     /// The meta keys given: whether that made the task data, and the keys set (sorted); none when none were given.
+     pub meta: Option<(bool, Vec<String>)>,
+     /// The `meta.id` it gave the project, if it had none.
+-    pub project_id: Option<String>,
++    pub project_id: Option<ProjectUid>,
+     /// The repository's web address it recorded, if it found one.
+     pub repository: Option<String>,
+     /// Whether the project is in a git repository.
+diff --git a/crates/atm-lib/src/settings/init/tests.rs b/crates/atm-lib/src/settings/init/tests.rs
+index 8ea46bba..8ca1b662 100644
+--- a/crates/atm-lib/src/settings/init/tests.rs
++++ b/crates/atm-lib/src/settings/init/tests.rs
+@@ -112,8 +112,8 @@ fn an_existing_projects_settings_are_set_and_nothing_else() {
+ fn a_project_is_given_an_id_once_and_one_without_data_none() {
+     let mut p = project_with(&json!([]), &json!([]), &json!({}));
+     let id = ensure_project_id(&mut p).unwrap().unwrap();
+-    assert_eq!(id.len(), 8);
+-    assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
++    assert_eq!(id.as_str().len(), 8);
++    assert!(id.as_str().chars().all(|c| c.is_ascii_hexdigit()));
+     assert_eq!(meta(&p)["id"], json!(id));
+     assert_eq!(ensure_project_id(&mut p).unwrap(), None, "it has one");
+     assert_eq!(ensure_project_id(&mut without_data()).unwrap(), None);
+diff --git a/crates/atm-lib/src/settings/key.rs b/crates/atm-lib/src/settings/key.rs
+index d8c98533..d45a95a2 100644
+--- a/crates/atm-lib/src/settings/key.rs
++++ b/crates/atm-lib/src/settings/key.rs
+@@ -9,26 +9,26 @@ use crate::project::Project;
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct KeySet {
+     /// The key before (none for a project without one).
+-    pub from: Option<String>,
++    pub from: Option<ProjectKey>,
+     /// The key now.
+-    pub to: String,
+-    /// The earlier keys, oldest first, that still find tasks (`meta.key_history`).
++    pub to: ProjectKey,
++    /// The earlier keys, oldest first, that still find tasks (`meta.key_history`): text, as a legacy prefix (`T`) is
++    /// no key.
+     pub history: Vec<String>,
+ }
+ 
+-/// `atm project key set` (ADR-007 §6): the project's short name, its tasks' key prefix, becomes `key` (3 to 6
+-/// letters and digits). In a keys-format file the old key moves onto `meta.key_history`, so its keys still find their
+-/// tasks; numbers and references don't change, only how keys read. A key going back to one in the history leaves it.
+-/// A legacy file just records it, for its migration to use.
++/// `atm project key set` (ADR-007 §6): the project's short name, its tasks' key prefix, becomes `key`. In a
++/// keys-format file the old key moves onto `meta.key_history`, so its keys still find their tasks; numbers and
++/// references don't change, only how keys read. A key going back to one in the history leaves it. A legacy file just
++/// records it, for its migration to use.
+ ///
+ /// # Errors
+-/// A key that isn't 3 to 6 letters and digits; the same key it has.
+-pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
+-    let key = ProjectKey::parse(atm_common::py::strip(key))?;
++/// The same key it has.
++pub fn set_project_key(project: &mut Project, key: &ProjectKey) -> Result<KeySet> {
+     project.change(|work: &mut ChangeData| {
+         let keyed = atm_common::keys::keys_format(&work.record);
+-        let from = work.record.key().map(ToString::to_string);
+-        if from.as_deref() == Some(key.as_str()) {
++        let from = work.record.key().cloned();
++        if from.as_ref() == Some(key) {
+             return Err(Error::Invalid(format!(
+                 "the project's key is {key} already"
+             )));
+@@ -41,15 +41,15 @@ pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
+             .collect();
+         if keyed
+             && let Some(old) = &from
+-            && !old.eq_ignore_ascii_case(key.as_str())
+-            && !history.iter().any(|h| h.eq_ignore_ascii_case(old))
++            && !old.is_named(key.as_str())
++            && !history.iter().any(|h| old.is_named(h))
+         {
+-            history.push(old.clone());
++            history.push(old.to_string());
+         }
+         work.record.set_key(key.clone(), &history);
+         Ok(KeySet {
+             from: from.clone(),
+-            to: key.to_string(),
++            to: key.clone(),
+             history: history.clone(),
+         })
+     })
+diff --git a/crates/atm-lib/src/settings/key/tests.rs b/crates/atm-lib/src/settings/key/tests.rs
+index c1dc1b9e..4b0454e1 100644
+--- a/crates/atm-lib/src/settings/key/tests.rs
++++ b/crates/atm-lib/src/settings/key/tests.rs
+@@ -1,6 +1,7 @@
+ //! The project's short name changed (ADR-007 §6): the old one kept in its history in a keys file, a key going back
+-//! leaving the history, a legacy file only recording it, and what isn't a key or is the same refused.
++//! leaving the history, a legacy file only recording it, and the same key refused.
+ 
++use atm_common::ProjectKey;
+ use serde_json::json;
+ 
+ use super::super::test_support::{meta, project_with};
+@@ -14,14 +15,18 @@ fn keyed(meta_fields: &serde_json::Value) -> crate::project::Project {
+     project_with(&json!([]), &json!([]), &meta)
+ }
+ 
++fn key(text: &str) -> ProjectKey {
++    ProjectKey::parse(text).unwrap()
++}
++
+ #[test]
+ fn in_a_keys_file_the_old_key_is_kept_in_its_history() {
+     let mut p = keyed(&json!({"key": "OLD"}));
+     assert_eq!(
+-        set_project_key(&mut p, " NEW ").unwrap(),
++        set_project_key(&mut p, &key("NEW")).unwrap(),
+         KeySet {
+-            from: Some("OLD".into()),
+-            to: "NEW".into(),
++            from: Some(key("OLD")),
++            to: key("NEW"),
+             history: vec!["OLD".into()],
+         }
+     );
+@@ -30,7 +35,7 @@ fn in_a_keys_file_the_old_key_is_kept_in_its_history() {
+         (&json!("NEW"), &json!(["OLD"]))
+     );
+     // Another: both kept, oldest first
+-    set_project_key(&mut p, "THIRD").unwrap();
++    set_project_key(&mut p, &key("THIRD")).unwrap();
+     assert_eq!(meta(&p)["key_history"], json!(["OLD", "NEW"]));
+ }
+ 
+@@ -38,7 +43,7 @@ fn in_a_keys_file_the_old_key_is_kept_in_its_history() {
+ fn a_key_going_back_to_one_in_the_history_leaves_it() {
+     // In any case: OLD leaves the history as it becomes the key again, NEW joins it
+     let mut p = keyed(&json!({"key": "NEW", "key_history": ["OLD"]}));
+-    let back = set_project_key(&mut p, "old").unwrap();
++    let back = set_project_key(&mut p, &key("old")).unwrap();
+     assert_eq!(back.history, ["NEW"]);
+     assert_eq!(
+         (&meta(&p)["key"], &meta(&p)["key_history"]),
+@@ -54,34 +59,27 @@ fn a_history_left_empty_is_removed() {
+         &json!([]),
+         &json!({"key": "NEW", "key_history": ["OLD"]}),
+     );
+-    set_project_key(&mut p, "OLD").unwrap();
++    set_project_key(&mut p, &key("OLD")).unwrap();
+     assert_eq!(meta(&p).get("key_history"), None);
+ }
+ 
+ #[test]
+ fn a_legacy_file_or_one_without_a_key_only_records_it() {
+     let mut legacy = project_with(&json!([]), &json!([]), &json!({"key": "OLD"}));
+-    let set = set_project_key(&mut legacy, "NEW").unwrap();
+-    assert_eq!((set.from.as_deref(), set.history.len()), (Some("OLD"), 0));
++    let set = set_project_key(&mut legacy, &key("NEW")).unwrap();
++    assert_eq!((set.from, set.history.len()), (Some(key("OLD")), 0));
+     assert_eq!(meta(&legacy).get("key_history"), None);
+     let mut none = keyed(&json!({}));
+-    assert_eq!(set_project_key(&mut none, "ATM").unwrap().from, None);
++    assert_eq!(set_project_key(&mut none, &key("ATM")).unwrap().from, None);
+ }
+ 
+ #[test]
+-fn a_key_that_isnt_one_or_is_the_same_is_refused() {
++fn the_same_key_is_refused() {
+     let mut p = keyed(&json!({"key": "ATM"}));
+-    for bad in ["A", "TOOLONG1", "A-B", ""] {
+-        assert!(
+-            set_project_key(&mut p, bad)
+-                .unwrap_err()
+-                .to_string()
+-                .contains("isn't a project key"),
+-            "{bad}"
+-        );
+-    }
+     assert_eq!(
+-        set_project_key(&mut p, "ATM").unwrap_err().to_string(),
++        set_project_key(&mut p, &key("ATM"))
++            .unwrap_err()
++            .to_string(),
+         "the project's key is ATM already"
+     );
+ }
+diff --git a/crates/atm-lib/src/settings/vocab.rs b/crates/atm-lib/src/settings/vocab.rs
+index e8110bf1..ad29b6a8 100644
+--- a/crates/atm-lib/src/settings/vocab.rs
++++ b/crates/atm-lib/src/settings/vocab.rs
+@@ -2,7 +2,7 @@
+ //! follows, in both files.
+ 
+ use atm_common::project_info::TermEntry;
+-use atm_common::{Error, Result, Task};
++use atm_common::{Error, Result, StatusId, Task};
+ use atm_db::working::ChangeData;
+ 
+ pub use atm_common::project_record::VocabList;
+@@ -30,7 +30,10 @@ fn rename_field(list: &mut [Task], field: VocabList, from: &str, to: &str) -> us
+     list.iter_mut()
+         .filter_map(|task| {
+             match field {
+-                VocabList::Status => task.rename_status(from, to),
++                // A new ID that is no status ID renames nothing: the vocabulary's check refuses the change after
++                VocabList::Status => {
++                    StatusId::parse(to).is_ok_and(|to| task.rename_status(from, &to))
++                }
+                 VocabList::Type => task.rename(TextField::Type, from, to),
+                 VocabList::Priority => task.rename(TextField::Priority, from, to),
+             }
+@@ -46,7 +49,7 @@ fn entries_in_effect(vocab: &atm_common::Vocabulary, list: VocabList) -> Vec<Ter
+         VocabList::Status => vocab
+             .statuses
+             .iter()
+-            .map(|s| TermEntry::new(&s.id, &s.label, Some(s.kind)))
++            .map(|s| TermEntry::new(s.id.as_str(), &s.label, Some(s.kind)))
+             .collect(),
+         VocabList::Type => vocab
+             .types
+diff --git a/crates/atm-lib/src/sprints.rs b/crates/atm-lib/src/sprints.rs
+index 9c0c4ef7..b2eaa1e8 100644
+--- a/crates/atm-lib/src/sprints.rs
++++ b/crates/atm-lib/src/sprints.rs
+@@ -200,7 +200,8 @@ pub fn backlog_tasks(project: &Project, finished: bool) -> Result<(Vec<Task>, Vo
+ }
+ 
+ /// The place among the project's sprints of the one called `name`, or an error naming the sprints.
+-fn sprint_place(vocab: &Vocabulary, name: &str) -> Result<usize> {
++fn sprint_place(vocab: &Vocabulary, name: &SprintId) -> Result<usize> {
++    let name = name.as_str();
+     vocab
+         .sprints
+         .iter()
+@@ -226,17 +227,17 @@ fn store_sprints(work: &mut ChangeData, sprints: &[Sprint]) -> Result<()> {
+     Ok(())
+ }
+ 
+-/// A name for a new sprint: the one given (trimmed), else one generated at `now` ([`new_name`], with `seed`); refused
+-/// when taken or too long.
++/// A name for a new sprint: the one given, else one generated at `now` ([`new_name`], with `seed`); refused when
++/// taken or not one a sprint may have.
+ fn checked_name(
+     vocab: &Vocabulary,
+-    given: Option<&str>,
++    given: Option<&SprintId>,
+     taken: impl FnOnce() -> Vec<String>,
+     now: Instant,
+     seed: Option<&str>,
+-) -> Result<String> {
+-    let name = match given.map(atm_common::py::strip).filter(|n| !n.is_empty()) {
+-        Some(name) => name.to_string(),
++) -> Result<SprintId> {
++    let name = match given {
++        Some(name) => name.as_str().to_string(),
+         None => new_name(vocab, &taken(), now, seed),
+     };
+     if let Some(existing) = vocab.find_sprint(&name) {
+@@ -246,7 +247,20 @@ fn checked_name(
+         )));
+     }
+     usable_name(&name)?;
+-    Ok(name)
++    SprintId::parse(&name)
++}
++
++/// A name a person gave a sprint (`atm sprint add`, `rename`, `close --name`), trimmed and checked: the edge's parser.
++///
++/// # Errors
++/// An empty name, one too long or not shell-safe, or a word atm takes for itself.
++pub fn sprint_name(text: &str) -> Result<SprintId> {
++    let name = atm_common::py::strip(text);
++    if name.is_empty() {
++        return Err(invalid("a sprint needs a name"));
++    }
++    usable_name(name)?;
++    SprintId::parse(name)
+ }
+ 
+ /// A new name for a sprint, checked (ATM-665): at most [`MAX_SPRINT_NAME`] characters, shell-safe, and none of the
+@@ -278,9 +292,9 @@ fn usable_name(name: &str) -> Result<()> {
+ /// A name taken or too long, an unknown release or `after`.
+ pub fn add_sprint(
+     project: &mut Project,
+-    name: Option<&str>,
++    name: Option<&SprintId>,
+     edit: &SprintEdit,
+-    after: Option<&str>,
++    after: Option<&SprintId>,
+ ) -> Result<Sprint> {
+     let now = project.now();
+     let seed = project.var("ATM_SEED");
+@@ -294,15 +308,15 @@ pub fn add_sprint(
+             now,
+             seed.as_deref(),
+         )?;
+-        let mut sprint = Sprint::planned(SprintId::parse(&sprint_name)?);
++        let mut sprint = Sprint::planned(sprint_name);
+         edit.clone().apply(&mut sprint, &vocab)?;
+         let mut sprints = vocab.sprints.clone();
+         let mut position = sprints.len();
+-        if let Some(after) = after.filter(|a| !a.is_empty()) {
+-            let Some(previous) = sprints.iter().position(|s| s.is_named(after)) else {
++        if let Some(after) = after {
++            let Some(previous) = sprints.iter().position(|s| s.is_named(after.as_str())) else {
+                 return Err(not_found(format!(
+                     "no sprint {} to add it after",
+-                    repr_str(after)
++                    repr_str(after.as_str())
+                 )));
+             };
+             position = previous + 1;
+@@ -320,7 +334,7 @@ pub fn add_sprint(
+ /// An unknown sprint or release.
+ pub fn edit_sprint(
+     project: &mut Project,
+-    name: &str,
++    name: &SprintId,
+     edit: &SprintEdit,
+ ) -> Result<(Sprint, Vec<String>)> {
+     project.change(|work: &mut ChangeData| {
+@@ -339,9 +353,9 @@ pub fn edit_sprint(
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct SprintRename {
+     /// Its name before.
+-    pub from: String,
++    pub from: SprintId,
+     /// Its name now.
+-    pub to: String,
++    pub to: SprintId,
+     /// The tasks in tasks.json that name it (their sprint or their history).
+     pub tasks: usize,
+     /// The archived tasks that name it.
+@@ -360,18 +374,21 @@ fn rename_in_task(task: &mut Task, from: &str, to: &SprintId) -> bool {
+ /// the rename is the sprint's, not a change to the task.
+ ///
+ /// # Errors
+-/// An unknown sprint; an empty or too long name, or one another sprint has or had (a task's history names it).
+-pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<SprintRename> {
++/// An unknown sprint; a name a sprint can't have (a word atm takes), or one another sprint has or had (a task's history
++/// names it).
++pub fn rename_sprint(
++    project: &mut Project,
++    name: &SprintId,
++    new: &SprintId,
++) -> Result<SprintRename> {
+     project.change(|work: &mut ChangeData| {
+         let vocab = Vocabulary::of_record(&work.record)?;
+         let at = sprint_place(&vocab, name)?;
+         let mut sprints = vocab.sprints.clone();
++        let from_id = sprints[at].id().clone();
+         let from = sprint_id(&sprints[at]);
+-        let to = atm_common::py::strip(new).to_string();
+-        if to.is_empty() {
+-            return Err(invalid("a sprint needs a name"));
+-        }
+-        usable_name(&to)?;
++        let to = new.as_str();
++        usable_name(to)?;
+         if to == from {
+             return Err(invalid(format!(
+                 "the sprint is already called {}",
+@@ -390,18 +407,17 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
+                 repr_str(&taken)
+             )));
+         }
+-        let to_id = SprintId::parse(&to)?;
+-        sprints[at].rename(to_id.clone());
++        sprints[at].rename(new.clone());
+         let tasks = work
+             .tasks()
+             .iter_mut()
+-            .map(|t| rename_in_task(t, &from, &to_id))
++            .map(|t| rename_in_task(t, &from, new))
+             .filter(|changed| *changed)
+             .count();
+         let mut reports = 0;
+         for sprint in &mut sprints {
+             if sprint.carried_to().is_some_and(same_sprint) {
+-                sprint.rename_carried_to(&to);
++                sprint.rename_carried_to(to);
+                 reports += 1;
+             }
+         }
+@@ -409,13 +425,13 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
+             .archive()?
+             .tasks_mut()
+             .iter_mut()
+-            .map(|t| rename_in_task(t, &from, &to_id))
++            .map(|t| rename_in_task(t, &from, new))
+             .filter(|changed| *changed)
+             .count();
+         store_sprints(work, &sprints)?;
+         Ok(SprintRename {
+-            from: from.clone(),
+-            to: to.clone(),
++            from: from_id,
++            to: new.clone(),
+             tasks,
+             archived,
+             reports,
+@@ -427,7 +443,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
+ ///
+ /// # Errors
+ /// An unknown sprint, a closed or active one, another sprint active.
+-pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
++pub fn start_sprint(project: &mut Project, name: &SprintId) -> Result<Sprint> {
+     let stamp = project.now();
+     project.change(|work: &mut ChangeData| {
+         let vocab = Vocabulary::of_record(&work.record)?;
+@@ -494,7 +510,7 @@ pub struct SprintClosure {
+     /// The new sprint the unfinished tasks went to, with `--carry-to new`.
+     pub created: Option<Sprint>,
+     /// Where the unfinished tasks went; none for the backlog.
+-    pub target: Option<String>,
++    pub target: Option<SprintId>,
+     /// Whether the sprint was the active one.
+     pub was_active: bool,
+ }
+@@ -542,9 +558,9 @@ fn move_task(
+ #[allow(clippy::too_many_lines)] // reason: one step per rule, in the order the Python close_sprint checks them
+ pub fn close_sprint(
+     project: &mut Project,
+-    name: &str,
++    name: &SprintId,
+     carry_to: Option<&str>,
+-    new_sprint: Option<&str>,
++    new_sprint: Option<&SprintId>,
+     reviewed: bool,
+ ) -> Result<SprintClosure> {
+     let actor = project.actor().cloned();
+@@ -622,7 +638,7 @@ pub fn close_sprint(
+         let mut report = SprintReport::new(done, task_ids_of(&unfinished, record), added, None);
+         let (mut target, mut created) = (None, None);
+         if let Some(to) = carry_to.filter(|_| !unfinished.is_empty()) {
+-            if new_sprint.is_some_and(|n| !n.is_empty()) && to != "new" {
++            if new_sprint.is_some() && to != "new" {
+                 return Err(invalid("--name names a new sprint: use it with --carry-to new"));
+             }
+             match to {
+@@ -631,7 +647,6 @@ pub fn close_sprint(
+                     let taken = taken_names(&vocab, record, &archived);
+                     let fresh =
+                         checked_name(&vocab, new_sprint, || taken, when, seed.as_deref())?;
+-                    let fresh = SprintId::parse(&fresh)?;
+                     let new = Sprint::planned(fresh.clone());
+                     created = Some(new.clone());
+                     sprints.insert(at + 1, new);
+@@ -653,7 +668,6 @@ pub fn close_sprint(
+         for i in &unfinished {
+             move_task(&mut work.record, *i, target.as_ref(), actor.as_ref(), when, true);
+         }
+-        let target = target.as_ref().map(ToString::to_string);
+         for i in &pending {
+             let task = &mut work.tasks()[*i];
+             task.pass_sprint_review();
+@@ -678,7 +692,7 @@ pub struct SprintDeletion {
+     /// The tasks moved out of it.
+     pub moved: Vec<String>,
+     /// Where they went; none for the backlog.
+-    pub target: Option<String>,
++    pub target: Option<SprintId>,
+ }
+ 
+ /// `atm sprint delete` (T-339): a sprint created by mistake. An empty one (no task in it, none ever) goes at once,
+@@ -690,7 +704,7 @@ pub struct SprintDeletion {
+ /// take its tasks.
+ pub fn delete_sprint(
+     project: &mut Project,
+-    name: &str,
++    name: &SprintId,
+     move_to: Option<&str>,
+     force: bool,
+ ) -> Result<SprintDeletion> {
+@@ -761,7 +775,6 @@ pub fn delete_sprint(
+         for i in &moving {
+             move_task(&mut work.record, *i, target.as_ref(), actor.as_ref(), when, true);
+         }
+-        let target = target.as_ref().map(ToString::to_string);
+         sprints.remove(at);
+         store_sprints(work, &sprints)?;
+         Ok(SprintDeletion { sprint, state, moved, target })
+@@ -823,8 +836,8 @@ fn worked_on(
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct TaskMove {
+     pub id: Option<String>,
+-    pub from: Option<String>,
+-    pub to: Option<String>,
++    pub from: Option<SprintId>,
++    pub to: Option<SprintId>,
+ }
+ 
+ /// `atm sprint move`: to-do, blocked or in-review tasks into a sprint, the next planned one, the active one, or the
+@@ -858,7 +871,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
+         Ok(plans
+             .into_iter()
+             .map(|(at, target)| {
+-                let from = work.record.tasks()[at].sprint().map(ToString::to_string);
++                let from = work.record.tasks()[at].sprint().cloned();
+                 move_task(
+                     &mut work.record,
+                     at,
+@@ -871,7 +884,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
+                 TaskMove {
+                     id,
+                     from,
+-                    to: target.as_ref().map(ToString::to_string),
++                    to: target,
+                 }
+             })
+             .collect())
+diff --git a/crates/atm-lib/src/sprints/tests.rs b/crates/atm-lib/src/sprints/tests.rs
+index 1d7ba730..af4f0d70 100644
+--- a/crates/atm-lib/src/sprints/tests.rs
++++ b/crates/atm-lib/src/sprints/tests.rs
+@@ -18,6 +18,11 @@ fn date(text: &str) -> Date {
+     Date::parse(text).unwrap()
+ }
+ 
++/// A sprint's name, as the CLI's edge parses it.
++fn named(name: &str) -> SprintId {
++    SprintId::parse(name).unwrap()
++}
++
+ fn list(tasks: Value) -> Vec<Task> {
+     match tasks {
+         Value::Array(items) => items.into_iter().map(task).collect(),
+@@ -68,7 +73,7 @@ fn refused<T: std::fmt::Debug>(
+ #[test]
+ fn a_new_sprint_without_a_name_gets_one_no_sprint_has() {
+     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}]}));
+-    let added = add_sprint(&mut p, Some("  "), &kept(), None).unwrap();
++    let added = add_sprint(&mut p, None, &kept(), None).unwrap();
+     let name = added.id().as_str();
+     assert!(!name.is_empty() && name != "A", "{name}");
+ }
+@@ -77,25 +82,63 @@ fn a_new_sprint_without_a_name_gets_one_no_sprint_has() {
+ fn a_new_sprints_name_is_unique_and_at_most_the_limit() {
+     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}]}));
+     assert_eq!(
+-        refused(&mut p, |p| add_sprint(p, Some("a"), &kept(), None)),
++        refused(&mut p, |p| add_sprint(p, Some(&named("a")), &kept(), None)),
+         "there is already a sprint 'A'"
+     );
+-    let long = "x".repeat(MAX_SPRINT_NAME + 1);
+     assert_eq!(
+-        refused(&mut p, |p| add_sprint(p, Some(&long), &kept(), None)),
+-        "a sprint name is at most 48 characters"
++        refused(&mut p, |p| add_sprint(
++            p,
++            Some(&named("next")),
++            &kept(),
++            None
++        )),
++        "'next' is a word atm takes for itself (backlog, new, active, next): name the sprint otherwise"
+     );
+-    add_sprint(&mut p, Some(&"x".repeat(MAX_SPRINT_NAME)), &kept(), None).unwrap();
++    add_sprint(
++        &mut p,
++        Some(&named(&"x".repeat(MAX_SPRINT_NAME))),
++        &kept(),
++        None,
++    )
++    .unwrap();
++}
++
++/// The name a person gives a sprint, as the CLI's edge reads it
++#[test]
++fn a_sprint_name_given_is_trimmed_and_checked() {
++    assert_eq!(sprint_name(" One ").unwrap(), "One");
++    for (text, message) in [
++        ("  ", "a sprint needs a name".to_string()),
++        (
++            &"x".repeat(MAX_SPRINT_NAME + 1)[..],
++            "a sprint name is at most 48 characters".to_string(),
++        ),
++        (
++            "s1;x",
++            "'s1;x' is not a sprint name: ';' not allowed (letters, digits, spaces and ._-&,:()/+#)".to_string(),
++        ),
++        (
++            "BACKLOG",
++            "'BACKLOG' is a word atm takes for itself (backlog, new, active, next): name the sprint otherwise".to_string(),
++        ),
++    ] {
++        assert_eq!(sprint_name(text).unwrap_err().to_string(), message);
++    }
+ }
+ 
+ #[test]
+ fn a_new_sprint_goes_after_the_one_named_else_last() {
+     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}, {"id": "B"}]}));
+-    add_sprint(&mut p, Some("C"), &kept(), None).unwrap();
+-    add_sprint(&mut p, Some("A2"), &kept(), Some("a")).unwrap();
++    add_sprint(&mut p, Some(&named("C")), &kept(), None).unwrap();
++    add_sprint(&mut p, Some(&named("A2")), &kept(), Some(&named("a"))).unwrap();
+     assert_eq!(sprint_ids(&p), ["A", "A2", "B", "C"]);
+     assert_eq!(
+-        refused(&mut p, |p| add_sprint(p, Some("D"), &kept(), Some("Z"))),
++        refused(&mut p, |p| add_sprint(
++            p,
++            Some(&named("D")),
++            &kept(),
++            Some(&named("Z"))
++        )),
+         "no sprint 'Z' to add it after"
+     );
+ }
+@@ -110,20 +153,20 @@ fn a_sprints_release_must_be_one_the_project_has() {
+     assert_eq!(
+         refused(&mut p, |p| add_sprint(
+             p,
+-            Some("A"),
++            Some(&named("A")),
+             &delivering("2.0"),
+             None
+         )),
+         "no release '2.0'; the releases: 1.0"
+     );
+     assert_eq!(
+-        refused(&mut p, |p| edit_sprint(p, "A", &delivering("2.0"))),
++        refused(&mut p, |p| edit_sprint(p, &named("A"), &delivering("2.0"))),
+         "no sprint 'A'; the sprints: none yet: atm sprint add"
+     );
+-    let added = add_sprint(&mut p, Some("A"), &delivering("1.0"), None).unwrap();
++    let added = add_sprint(&mut p, Some(&named("A")), &delivering("1.0"), None).unwrap();
+     assert_eq!(added.release().map(ReleaseId::as_str), Some("1.0"));
+     assert_eq!(
+-        refused(&mut p, |p| edit_sprint(p, "A", &delivering("2.0"))),
++        refused(&mut p, |p| edit_sprint(p, &named("A"), &delivering("2.0"))),
+         "no release '2.0'; the releases: 1.0"
+     );
+ }
+@@ -139,7 +182,7 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
+         due: FieldChange::Remove,
+         ..kept()
+     };
+-    let (sprint, changed) = edit_sprint(&mut p, "a", &edit).unwrap();
++    let (sprint, changed) = edit_sprint(&mut p, &named("a"), &edit).unwrap();
+     assert_eq!(changed, ["goal", "due"]);
+     assert_eq!(
+         json!(SprintDetails::of(sprint)),
+@@ -151,13 +194,13 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
+         json!({"id": "A", "goal": "new"}),
+         "stored as the file had it, but for what changed"
+     );
+-    let (_, changed) = edit_sprint(&mut p, "A", &edit).unwrap();
++    let (_, changed) = edit_sprint(&mut p, &named("A"), &edit).unwrap();
+     assert!(changed.is_empty(), "the same values change nothing");
+     let due = SprintEdit {
+         due: FieldChange::Set(date("2026-02-01")),
+         ..kept()
+     };
+-    let (sprint, changed) = edit_sprint(&mut p, "A", &due).unwrap();
++    let (sprint, changed) = edit_sprint(&mut p, &named("A"), &due).unwrap();
+     assert_eq!(
+         (changed, sprint.due().map(Date::as_str)),
+         (vec!["due".to_string()], Some("2026-02-01"))
+@@ -168,15 +211,16 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
+ fn an_unknown_sprint_is_refused_with_the_sprints_named() {
+     let mut empty = project(json!([]), json!({}));
+     assert_eq!(
+-        refused(&mut empty, |p| edit_sprint(p, "X", &kept())),
++        refused(&mut empty, |p| edit_sprint(p, &named("X"), &kept())),
+         "no sprint 'X'; the sprints: none yet: atm sprint add"
+     );
+     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}, {"id": "B"}]}));
++    let x = named("X");
+     for message in [
+-        refused(&mut p, |p| start_sprint(p, "X")),
+-        refused(&mut p, |p| close_sprint(p, "X", None, None, false)),
+-        refused(&mut p, |p| delete_sprint(p, "X", None, false)),
+-        refused(&mut p, |p| rename_sprint(p, "X", "Y")),
++        refused(&mut p, |p| start_sprint(p, &x)),
++        refused(&mut p, |p| close_sprint(p, &x, None, None, false)),
++        refused(&mut p, |p| delete_sprint(p, &x, None, false)),
++        refused(&mut p, |p| rename_sprint(p, &x, &named("Y"))),
+     ] {
+         assert_eq!(message, "no sprint 'X'; the sprints: A, B");
+     }
+@@ -196,12 +240,12 @@ fn renaming_a_sprint_renames_it_everywhere_it_is_named() {
+             {"id": "Old"}, {"id": "B"}
+         ]}),
+     );
+-    let renamed = rename_sprint(&mut p, "old", " Renamed ").unwrap();
++    let renamed = rename_sprint(&mut p, &named("old"), &named("Renamed")).unwrap();
+     assert_eq!(
+         renamed,
+         SprintRename {
+-            from: "Old".into(),
+-            to: "Renamed".into(),
++            from: named("Old"),
++            to: named("Renamed"),
+             tasks: 2,
+             archived: 1,
+             reports: 1
+@@ -233,44 +277,33 @@ fn a_rename_needs_a_new_free_name_that_fits() {
+         json!([{"id": "T-1", "status": "todo", "sprint_history": [{"sprint": "Gone"}]}]),
+         json!({"sprints": [{"id": "A"}, {"id": "B"}]}),
+     );
++    // A name no sprint may have is the edge's to refuse (a_sprint_name_given_is_trimmed_and_checked); a word atm takes
++    // is refused here too
+     for (new, message) in [
+-        ("  ", "a sprint needs a name".to_string()),
+-        (
+-            &"x".repeat(MAX_SPRINT_NAME + 1)[..],
+-            "a sprint name is at most 48 characters".to_string(),
+-        ),
+-        ("A", "the sprint is already called 'A'".to_string()),
++        ("A", "the sprint is already called 'A'"),
+         (
+             "b",
+-            "there is already a sprint 'B' (or tasks' history names one)".to_string(),
++            "there is already a sprint 'B' (or tasks' history names one)",
+         ),
+         (
+             "gone",
+-            "there is already a sprint 'Gone' (or tasks' history names one)".to_string(),
+-        ),
+-        // Shell-safe, and none of the words atm takes for itself (ATM-665)
+-        (
+-            "s1;x",
+-            "'s1;x' is not a sprint name: ';' not allowed (letters, digits, spaces and ._-&,:()/+#)".to_string(),
+-        ),
+-        (
+-            "a $(rm) `b`",
+-            "'a $(rm) `b`' is not a sprint name: '$', '`' not allowed (letters, digits, spaces and ._-&,:()/+#)"
+-                .to_string(),
+-        ),
+-        (
+-            "BACKLOG",
+-            "'BACKLOG' is a word atm takes for itself (backlog, new, active, next): name the sprint otherwise".to_string(),
++            "there is already a sprint 'Gone' (or tasks' history names one)",
+         ),
+         (
+             "next",
+-            "'next' is a word atm takes for itself (backlog, new, active, next): name the sprint otherwise".to_string(),
++            "'next' is a word atm takes for itself (backlog, new, active, next): name the sprint otherwise",
+         ),
+     ] {
+-        assert_eq!(refused(&mut p, |p| rename_sprint(p, "A", new)), message);
++        assert_eq!(
++            refused(&mut p, |p| rename_sprint(p, &named("A"), &named(new))),
++            message
++        );
+     }
+     // its own name in another case is its own; what names have is fine
+-    assert_eq!(rename_sprint(&mut p, "A", "a").unwrap().to, "a");
++    assert_eq!(
++        rename_sprint(&mut p, &named("A"), &named("a")).unwrap().to,
++        "a"
++    );
+     for fine in [
+         "Task&review state machine",
+         "Code reviews: records and CLI",
+@@ -278,8 +311,13 @@ fn a_rename_needs_a_new_free_name_that_fits() {
+         "Nov 20-3:05pm",
+         "Café (v2) / #3+",
+     ] {
+-        assert_eq!(rename_sprint(&mut p, "B", fine).unwrap().to, fine);
+-        rename_sprint(&mut p, fine, "B").unwrap();
++        assert_eq!(
++            rename_sprint(&mut p, &named("B"), &sprint_name(fine).unwrap())
++                .unwrap()
++                .to,
++            fine
++        );
++        rename_sprint(&mut p, &named(fine), &named("B")).unwrap();
+     }
+ }
+ 
+@@ -290,19 +328,19 @@ fn only_a_planned_sprint_starts_and_one_at_a_time() {
+         json!({"sprints": [{"id": "Done", "state": "closed"}, {"id": "Now", "state": "active"}, {"id": "Next"}]}),
+     );
+     assert_eq!(
+-        refused(&mut p, |p| start_sprint(p, "Done")),
++        refused(&mut p, |p| start_sprint(p, &named("Done"))),
+         "the sprint 'Done' is closed; closed sprints aren't started again"
+     );
+     assert_eq!(
+-        refused(&mut p, |p| start_sprint(p, "Now")),
++        refused(&mut p, |p| start_sprint(p, &named("Now"))),
+         "the sprint 'Now' is already active"
+     );
+     assert_eq!(
+-        refused(&mut p, |p| start_sprint(p, "Next")),
++        refused(&mut p, |p| start_sprint(p, &named("Next"))),
+         "the sprint 'Now' is active; close it first (one active sprint at a time)"
+     );
+-    close_sprint(&mut p, "Now", None, None, false).unwrap();
+-    let started = start_sprint(&mut p, "Next").unwrap();
++    close_sprint(&mut p, &named("Now"), None, None, false).unwrap();
++    let started = start_sprint(&mut p, &named("Next")).unwrap();
+     // Started now, by the project's clock
+     assert_eq!(started.started_at(), Some(p.now()));
+ }
+@@ -319,7 +357,7 @@ fn a_sprint_with_work_in_progress_is_neither_closed_nor_deleted() {
+     assert_eq!(
+         refused(&mut p, |p| close_sprint(
+             p,
+-            "S",
++            &named("S"),
+             Some("backlog"),
+             None,
+             false
+@@ -327,7 +365,7 @@ fn a_sprint_with_work_in_progress_is_neither_closed_nor_deleted() {
+         "T-1, T-2 are in progress: finish or release them before closing the sprint"
+     );
+     assert_eq!(
+-        refused(&mut p, |p| delete_sprint(p, "S", None, true)),
++        refused(&mut p, |p| delete_sprint(p, &named("S"), None, true)),
+         "T-1, T-2 are in progress: finish or release them before deleting the sprint"
+     );
+ }
+@@ -339,10 +377,10 @@ fn batch_tasks_wait_for_the_end_of_sprint_review_before_the_close() {
+         json!({"sprints": [{"id": "S", "state": "active"}]}),
+     );
+     assert_eq!(
+-        refused(&mut p, |p| close_sprint(p, "S", None, None, false)),
++        refused(&mut p, |p| close_sprint(p, &named("S"), None, None, false)),
+         "T-1 waits for the end-of-sprint review: review it with the user (/atm-close-sprint), then close with --reviewed"
+     );
+-    close_sprint(&mut p, "S", None, None, true).unwrap();
++    close_sprint(&mut p, &named("S"), None, None, true).unwrap();
+     let doc = document(&p);
+     assert_eq!(doc["tasks"][0]["sprint_review"], json!("reviewed"));
+     assert_eq!(doc["tasks"][0]["updated_by"], json!("alice"));
+@@ -355,7 +393,7 @@ fn a_closed_sprint_isnt_closed_again() {
+         json!({"sprints": [{"id": "S", "state": "closed"}]}),
+     );
+     assert_eq!(
+-        refused(&mut p, |p| close_sprint(p, "S", None, None, false)),
++        refused(&mut p, |p| close_sprint(p, &named("S"), None, None, false)),
+         "the sprint 'S' is already closed"
+     );
+ }
+@@ -371,30 +409,31 @@ fn closing_carries_to_the_backlog_or_an_open_sprint_but_not_to_itself_or_a_close
+         {"id": "T-3", "status": "skipped", "sprint": "S"}
+     ]);
+     let mut p = project(tasks.clone(), meta.clone());
++    let s = named("S");
+     assert_eq!(
+-        refused(&mut p, |p| close_sprint(p, "S", None, None, false)),
++        refused(&mut p, |p| close_sprint(p, &s, None, None, false)),
+         "T-1, T-2 aren't finished: say where they go with --carry-to <sprint>, new or backlog"
+     );
+     assert_eq!(
+-        refused(&mut p, |p| close_sprint(p, "S", Some("s"), None, false)),
++        refused(&mut p, |p| close_sprint(p, &s, Some("s"), None, false)),
+         "the tasks can't be carried to the sprint that is closing ('S')"
+     );
+     assert_eq!(
+-        refused(&mut p, |p| close_sprint(p, "S", Some("Old"), None, false)),
++        refused(&mut p, |p| close_sprint(p, &s, Some("Old"), None, false)),
+         "the sprint 'Old' is closed; a task can only go into a planned or active sprint"
+     );
+     assert_eq!(
+         refused(&mut p, |p| close_sprint(
+             p,
+-            "S",
++            &s,
+             Some("Next"),
+-            Some("N"),
++            Some(&named("N")),
+             false
+         )),
+         "--name names a new sprint: use it with --carry-to new"
+     );
+-    let closed = close_sprint(&mut p, "S", Some("next"), None, false).unwrap();
+-    assert_eq!(closed.target.as_deref(), Some("Next"));
++    let closed = close_sprint(&mut p, &s, Some("next"), None, false).unwrap();
++    assert_eq!(closed.target, Some(named("Next")));
+     assert_eq!(
+         closed.report,
+         SprintReport::new(
+@@ -420,7 +459,7 @@ fn closing_carries_to_the_backlog_or_an_open_sprint_but_not_to_itself_or_a_close
+     );
+     assert_eq!(doc["tasks"][2]["sprint"], json!("S"), "finished work stays");
+     let mut p = project(tasks, meta);
+-    let closed = close_sprint(&mut p, "S", Some("backlog"), None, false).unwrap();
++    let closed = close_sprint(&mut p, &s, Some("backlog"), None, false).unwrap();
+     assert_eq!(closed.target, None);
+     assert_eq!(closed.sprint.carried_to(), Some("backlog"));
+     assert!(document(&p)["tasks"][0].get("sprint").is_none());
+@@ -438,7 +477,7 @@ fn a_finished_sprints_report_counts_the_archive_and_the_tasks_added_mid_sprint()
+         json!([{"id": "T-0", "status": "done", "sprint": "S"}]),
+         json!({"sprints": [{"id": "S", "state": "active", "start": "2026-01-01T00:00:00Z"}]}),
+     );
+-    let closed = close_sprint(&mut p, "S", Some("backlog"), None, false).unwrap();
++    let closed = close_sprint(&mut p, &named("S"), Some("backlog"), None, false).unwrap();
+     // nothing carried: no "to"
+     assert_eq!(
+         closed.report,
+@@ -466,16 +505,16 @@ fn a_closed_sprint_with_tasks_stays_and_an_open_one_needs_force() {
+         json!({"sprints": [{"id": "A"}, {"id": "B"}, {"id": "C", "state": "closed"}, {"id": "E", "state": "closed"}]}),
+     );
+     assert_eq!(
+-        refused(&mut p, |p| delete_sprint(p, "C", None, true)),
++        refused(&mut p, |p| delete_sprint(p, &named("C"), None, true)),
+         "the sprint 'C' is closed and had tasks (T-1): its record and report stay; only an empty sprint can be deleted"
+     );
+     assert_eq!(
+-        refused(&mut p, |p| delete_sprint(p, "A", None, false)),
++        refused(&mut p, |p| delete_sprint(p, &named("A"), None, false)),
+         "tasks finished in the sprint 'A' or moved on from it (T-2): delete it with --force to drop that record (its tasks go to --move-to, the backlog by default)"
+     );
+-    let gone = delete_sprint(&mut p, "E", None, false).unwrap();
++    let gone = delete_sprint(&mut p, &named("E"), None, false).unwrap();
+     assert_eq!(gone.state, "closed", "an empty closed sprint goes");
+-    delete_sprint(&mut p, "A", None, true).unwrap();
++    delete_sprint(&mut p, &named("A"), None, true).unwrap();
+     assert_eq!(sprint_ids(&p), ["B", "C"]);
+ }
+ 
+@@ -488,27 +527,25 @@ fn a_deleted_sprints_unfinished_tasks_move_where_asked() {
+         {"id": "T-3", "status": "todo", "sprint": "T"}
+     ]);
+     let mut p = project(tasks.clone(), meta.clone());
++    let s = named("S");
+     assert_eq!(
+-        refused(&mut p, |p| delete_sprint(p, "S", Some("S"), false)),
++        refused(&mut p, |p| delete_sprint(p, &s, Some("S"), false)),
+         "the tasks can't move to the sprint being deleted ('S')"
+     );
+     assert_eq!(
+-        refused(&mut p, |p| delete_sprint(p, "S", Some("Old"), false)),
++        refused(&mut p, |p| delete_sprint(p, &s, Some("Old"), false)),
+         "the sprint 'Old' is closed; a task can only go into a planned or active sprint"
+     );
+-    let deleted = delete_sprint(&mut p, "S", Some("t"), false).unwrap();
++    let deleted = delete_sprint(&mut p, &s, Some("t"), false).unwrap();
+     assert_eq!(
+         (deleted.moved.clone(), deleted.target.clone()),
+-        (
+-            vec!["T-1".to_string(), "T-2".to_string()],
+-            Some("T".to_string())
+-        )
++        (vec!["T-1".to_string(), "T-2".to_string()], Some(named("T")))
+     );
+     let doc = document(&p);
+     assert_eq!(doc["tasks"][0]["sprint"], json!("T"));
+     assert_eq!(doc["tasks"][0]["updated_by"], json!("alice"));
+     let mut p = project(tasks, meta);
+-    let deleted = delete_sprint(&mut p, "S", None, false).unwrap();
++    let deleted = delete_sprint(&mut p, &s, None, false).unwrap();
+     assert_eq!(deleted.target, None);
+     assert!(document(&p)["tasks"][1].get("sprint").is_none());
+ }
+@@ -577,7 +614,10 @@ fn next_is_the_first_planned_sprint_after_the_tasks_own() {
+     );
+     let ids: Vec<String> = ["T-1", "T-2", "T-3", "T-4"].map(String::from).to_vec();
+     let moved = move_tasks(&mut p, &ids, "next").unwrap();
+-    let to: Vec<Option<&str>> = moved.iter().map(|m| m.to.as_deref()).collect();
++    let to: Vec<Option<&str>> = moved
++        .iter()
++        .map(|m| m.to.as_ref().map(SprintId::as_str))
++        .collect();
+     // from the backlog, a closed sprint or the active one: the first planned after it; from P1: P2
+     assert_eq!(to, [Some("P1"), Some("P1"), Some("P1"), Some("P2")]);
+     let mut none = project(json!([{"id": "T-1", "status": "todo"}]), json!({}));
+@@ -656,16 +696,16 @@ fn a_sprint_is_added_started_and_listed_with_its_counts() {
+         due: FieldChange::Set(date("2026-06-01")),
+         ..kept()
+     };
+-    let added = add_sprint(&mut p, Some(" One "), &edit, None).unwrap();
++    let added = add_sprint(&mut p, Some(&named("One")), &edit, None).unwrap();
+     assert_eq!(
+         json!(added),
+         json!({"id": "One", "state": "planned", "goal": "goal", "due": "2026-06-01"})
+     );
+-    assert!(add_sprint(&mut p, Some("one"), &kept(), None).is_err());
++    assert!(add_sprint(&mut p, Some(&named("one")), &kept(), None).is_err());
+     move_tasks(&mut p, &["T-1".into()], "One").unwrap();
+-    let started = start_sprint(&mut p, "one").unwrap();
++    let started = start_sprint(&mut p, &named("one")).unwrap();
+     assert_eq!(started.state(), SprintState::Active);
+-    assert!(start_sprint(&mut p, "One").is_err());
++    assert!(start_sprint(&mut p, &named("One")).is_err());
+     let listed = list_sprints(&p, false).unwrap();
+     assert_eq!(listed.sprints[0].tasks, 1);
+     assert_eq!(listed.sprints[0].by_kind.of(Kind::Todo), 1);
+@@ -681,9 +721,16 @@ fn closing_carries_the_unfinished_tasks_and_records_the_report() {
+         ]),
+         json!({"sprints": [{"id": "S", "state": "active"}]}),
+     );
+-    let err = close_sprint(&mut p, "S", None, None, false).unwrap_err();
++    let err = close_sprint(&mut p, &named("S"), None, None, false).unwrap_err();
+     assert!(err.to_string().starts_with("T-2 isn't finished"), "{err}");
+-    let closed = close_sprint(&mut p, "S", Some("new"), Some("Later"), false).unwrap();
++    let closed = close_sprint(
++        &mut p,
++        &named("S"),
++        Some("new"),
++        Some(&named("Later")),
++        false,
++    )
++    .unwrap();
+     assert_eq!(
+         json!(closed.sprint)["report"],
+         json!({"done": ["T-1"], "carried": ["T-2"], "added": [], "to": "Later"})
+@@ -705,10 +752,10 @@ fn a_sprint_with_a_history_is_deleted_only_with_force() {
+         json!([{"id": "T-1", "status": "done", "sprint": "S"}]),
+         json!({"sprints": [{"id": "S"}, {"id": "Empty"}]}),
+     );
+-    assert!(delete_sprint(&mut p, "S", None, false).is_err());
+-    let gone = delete_sprint(&mut p, "Empty", None, false).unwrap();
++    assert!(delete_sprint(&mut p, &named("S"), None, false).is_err());
++    let gone = delete_sprint(&mut p, &named("Empty"), None, false).unwrap();
+     assert_eq!(gone.moved.len(), 0);
+-    let forced = delete_sprint(&mut p, "S", None, true).unwrap();
++    let forced = delete_sprint(&mut p, &named("S"), None, true).unwrap();
+     assert_eq!(forced.moved, ["T-1"]);
+     assert_eq!(
+         serde_json::to_value(p.store().record().unwrap()).unwrap()["meta"]["sprints"],
+@@ -732,7 +779,7 @@ fn moving_refuses_claimed_and_finished_tasks_and_knows_next_and_active() {
+         [TaskMove {
+             id: Some("T-1".into()),
+             from: None,
+-            to: Some("B".into())
++            to: Some(named("B"))
+         }]
+     );
+     let err = move_tasks(&mut p, &["T-1".into()], "next").unwrap_err();
+@@ -742,7 +789,7 @@ fn moving_refuses_claimed_and_finished_tasks_and_knows_next_and_active() {
+         "{err}"
+     );
+     let moved = move_tasks(&mut p, &["T-1".into()], "active").unwrap();
+-    assert_eq!(moved[0].to.as_deref(), Some("A"));
++    assert_eq!(moved[0].to, Some(named("A")));
+     // T-2, in progress in no sprint, is the backlog's
+     let (backlog, _) = backlog_tasks(&p, false).unwrap();
+     assert_eq!(backlog[0].id(), Some("T-2"));
+diff --git a/crates/atm-lib/src/state.rs b/crates/atm-lib/src/state.rs
+index 4372b06f..a4f8d8d7 100644
+--- a/crates/atm-lib/src/state.rs
++++ b/crates/atm-lib/src/state.rs
+@@ -8,7 +8,9 @@
+ 
+ use atm_common::rules::{ForeignDependency, unfinished_dependencies};
+ use atm_common::task::{Answer, NoteKind, NoteText, Question};
+-use atm_common::{Actor, Error, ForeignReference, Instant, Kind, Result, Task, TaskId, Vocabulary};
++use atm_common::{
++    Actor, Error, ForeignReference, Instant, Kind, Result, StatusId, Task, TaskId, Vocabulary,
++};
+ 
+ /// A status command.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -527,6 +529,7 @@ pub fn change_status(
+             .sources()
+             .iter()
+             .flat_map(|k| vocab.statuses_of(*k))
++            .map(StatusId::as_str)
+             .collect();
+         return Err(fail(format!(
+             "can't {} {id}: it is {}, not {}",
+@@ -608,15 +611,13 @@ fn apply(
+     }
+ 
+     let status = if command.decision().is_some() && status.is_none() {
+-        // It stays in its review status (a project may have several)
+-        current.unwrap_or_default().to_string()
++        // It stays in its review status (a project may have several): one the vocabulary knows, so an ID
++        StatusId::parse(current.unwrap_or_default())?
+     } else {
+         vocab.status_for(new, status)?
+     };
+     task.set_status(&status);
+     task.touch(agent, stamp);
+-    let name = agent.map(ToString::to_string);
+-    let named = name.as_deref().filter(|a| !a.is_empty());
+ 
+     match change {
+         StatusCommand::Block { on, cause } => {
+@@ -663,10 +664,10 @@ fn apply(
+             task.add_note(NoteKind::Note, &text, agent, stamp);
+         }
+         StatusCommand::Start => {
+-            task.start(stamp, named);
++            task.start(stamp, agent);
+         }
+         StatusCommand::Done { commit, .. } => {
+-            task.complete(stamp, named, commit.as_ref().map(Commit::as_str));
++            task.complete(stamp, agent, commit.as_ref().map(Commit::as_str));
+             // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
+             let batch = old == Kind::Active
+                 && agent.is_some_and(Actor::is_agent)
+diff --git a/crates/atm-lib/src/status.rs b/crates/atm-lib/src/status.rs
+index 609087b0..b9d3be48 100644
+--- a/crates/atm-lib/src/status.rs
++++ b/crates/atm-lib/src/status.rs
+@@ -108,8 +108,8 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
+     let found = counts(&tasks, |t| or_none(t.status()));
+     let mut by_status = Tally::default();
+     for s in &vocab.statuses {
+-        if let Some(n) = found.get(&s.id) {
+-            by_status.0.push((s.id.clone(), n));
++        if let Some(n) = found.get(s.id.as_str()) {
++            by_status.0.push((s.id.to_string(), n));
+         }
+     }
+     for (s, n) in &found.0 {
+diff --git a/crates/atm-lib/src/summary.rs b/crates/atm-lib/src/summary.rs
+index 2f26938f..e7a02dd1 100644
+--- a/crates/atm-lib/src/summary.rs
++++ b/crates/atm-lib/src/summary.rs
+@@ -7,7 +7,7 @@ use std::collections::HashMap;
+ use std::time::Duration;
+ 
+ use atm_common::actor::is_agent;
+-use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, with_key};
++use atm_common::keys::{key_of, keys_format, label_of, number_of, with_key};
+ use atm_common::py::strip;
+ use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
+ use atm_common::task::{CodeReviewLink, Note};
+@@ -79,10 +79,10 @@ fn count(kinds: &[Option<Kind>], kind: Kind) -> usize {
+ /// and in the sprints atm serves with the tasks.
+ pub(crate) fn sprint_numbers(sprint: &Sprint, own: &[Option<Kind>], now: Instant) -> SprintNumbers {
+     SprintNumbers {
+-        id: sprint.id().to_string(),
+-        state: sprint.state().name(),
+-        due: sprint.due().map(ToString::to_string),
+-        release: sprint.release().map(ToString::to_string),
++        id: sprint.id().clone(),
++        state: sprint.state(),
++        due: sprint.due().cloned(),
++        release: sprint.release().cloned(),
+         progress: crate::sprints::SprintProgress::of(own),
+         // Days to its due date, by the one rule (ATM-720)
+         deadline: crate::sprints::SprintDeadline::of(sprint, now),
+@@ -768,9 +768,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
+         git: git_summary(project, &tasks),
+         description: description(record.description()),
+         // Null without one
+-        key: project_key(record)
+-            .filter(|k| !k.is_empty())
+-            .map(String::from),
++        key: record.key().cloned(),
+         last_activity: last,
+         completions_14d: completions,
+         board: board(&shown, &tasks, &kinds, &todo_refs, current, &live, true),
+diff --git a/crates/atm-lib/src/summary/tests.rs b/crates/atm-lib/src/summary/tests.rs
+index 8cfaa124..c68f22df 100644
+--- a/crates/atm-lib/src/summary/tests.rs
++++ b/crates/atm-lib/src/summary/tests.rs
+@@ -353,7 +353,7 @@ fn the_recent_sprints_are_the_open_ones_with_tasks_then_the_latest_closed_up_to_
+     let ids: Vec<String> = recent_sprints(&v, &refs, &kinds, NOW)
+         .unwrap()
+         .into_iter()
+-        .map(|s| s.id)
++        .map(|s| s.id.to_string())
+         .collect();
+     // in the project's order; an empty sprint is left out; C1 ended first and has no room
+     assert_eq!(ids, ["C2", "C3", "Now", "P1"]);
+diff --git a/crates/atm-lib/src/summary/view.rs b/crates/atm-lib/src/summary/view.rs
+index 3429f970..e8370c90 100644
+--- a/crates/atm-lib/src/summary/view.rs
++++ b/crates/atm-lib/src/summary/view.rs
+@@ -1,8 +1,8 @@
+ //! The summary as it is served (docs/multi-project-api.md §3.2): each struct's fields in the order the dashboard has
+ //! always had them, a task's `key` last and only in a keys-format project.
+ 
+-use atm_common::Instant;
+ use atm_common::review::ReviewRef;
++use atm_common::{Date, Instant, ProjectKey, ReleaseId, SprintId, SprintState};
+ use serde::Serialize;
+ 
+ use crate::sprints::{SprintDeadline, SprintProgress};
+@@ -12,10 +12,10 @@ use crate::waiting::ReviewLink;
+ /// A sprint on the overview's rings and cards: its progress by the one rule, and its deadline while open.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct SprintNumbers {
+-    pub id: String,
+-    pub state: &'static str,
+-    pub due: Option<String>,
+-    pub release: Option<String>,
++    pub id: SprintId,
++    pub state: SprintState,
++    pub due: Option<Date>,
++    pub release: Option<ReleaseId>,
+     #[serde(flatten)]
+     pub progress: SprintProgress,
+     #[serde(flatten)]
+@@ -229,7 +229,7 @@ pub struct ProjectSummary {
+     /// `meta.description`, capped.
+     pub description: Option<String>,
+     /// Its short name (`meta.key`), which the app's tabs are titled by (ATM-754).
+-    pub key: Option<String>,
++    pub key: Option<ProjectKey>,
+     pub last_activity: Option<Instant>,
+     pub completions_14d: [u64; super::SUMMARY_DAYS],
+     pub board: Board,
+diff --git a/crates/atm-lib/src/timeline.rs b/crates/atm-lib/src/timeline.rs
+index f65f13c1..576c0738 100644
+--- a/crates/atm-lib/src/timeline.rs
++++ b/crates/atm-lib/src/timeline.rs
+@@ -15,7 +15,9 @@ use std::time::Duration;
+ 
+ use atm_common::inbox::{InboxItem, item_key};
+ use atm_common::vocabulary::Kind;
+-use atm_common::{Date, Error, Instant, Release, Result, Sprint, SprintState, Task};
++use atm_common::{
++    Date, Error, Instant, ProjectId, ProjectKey, Release, Result, Sprint, SprintState, Task,
++};
+ use serde::Serialize;
+ 
+ use crate::project::Project;
+@@ -117,7 +119,7 @@ pub struct Sources<'a> {
+     /// The inbox's items, the archive's too.
+     pub inbox: Vec<InboxItem>,
+     /// The project's key, which its inbox's items are named with (`ATM-IN-3`, ATM-831).
+-    pub project_key: Option<String>,
++    pub project_key: Option<ProjectKey>,
+ }
+ 
+ /// A day (a sprint's due or a release's target) as its start, UTC; none for one the calendar doesn't have
+@@ -254,7 +256,7 @@ impl Default for Timeline {
+ /// A project on all projects' timeline: its sprints and releases only.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct ProjectPlan {
+-    pub id: String,
++    pub id: ProjectId,
+     pub name: String,
+     pub sprints: Vec<SprintSpan>,
+     pub releases: Vec<ReleaseMark>,
+@@ -287,7 +289,7 @@ pub fn events_in(
+         releases: releases_in(&sources.releases, window),
+         tasks: tasks_in(&sources.tasks, kind_of, key_of, window, bucket),
+         reviews: reviews_in(&sources.reviews, window, now),
+-        inbox: inbox_in(&sources.inbox, sources.project_key.as_deref(), window),
++        inbox: inbox_in(&sources.inbox, sources.project_key.as_ref(), window),
+     }
+ }
+ 
+@@ -456,7 +458,11 @@ fn reviews_in(reviews: &[ReviewDates], window: Window, now: Instant) -> Vec<Revi
+ }
+ 
+ /// The inbox's items added, injected and discarded in `window`, oldest first
+-fn inbox_in(items: &[InboxItem], project_key: Option<&str>, window: Window) -> Vec<InboxEvent> {
++fn inbox_in(
++    items: &[InboxItem],
++    project_key: Option<&ProjectKey>,
++    window: Window,
++) -> Vec<InboxEvent> {
+     let mut inbox: Vec<InboxEvent> = Vec::new();
+     // Each event with the item's ID and its name (`ATM-IN-3`, ATM-831)
+     let event = |at: Instant, kind: &'static str, item: &InboxItem| InboxEvent {
+@@ -572,7 +578,7 @@ pub fn window_of(from: Option<&str>, to: Option<&str>, now: Instant) -> Result<W
+ /// All projects' timeline (ATM-816, docs/timeline-design.md §3): each project's sprints and releases only (no tasks,
+ /// reviews or inbox there), from each one's timeline, `(id, name, timeline)`, in the order given.
+ #[must_use]
+-pub fn across(window: Window, projects: Vec<(String, String, Timeline)>) -> ProjectsTimeline {
++pub fn across(window: Window, projects: Vec<(ProjectId, String, Timeline)>) -> ProjectsTimeline {
+     ProjectsTimeline {
+         from: window.from,
+         to: window.to,
+diff --git a/crates/atm-lib/src/timeline/tests.rs b/crates/atm-lib/src/timeline/tests.rs
+index b06f05b7..f8321bb5 100644
+--- a/crates/atm-lib/src/timeline/tests.rs
++++ b/crates/atm-lib/src/timeline/tests.rs
+@@ -373,7 +373,7 @@ fn inbox_items_added_and_decided_in_the_window_the_archives_too() {
+         ])
+     );
+     // In a project with a key, each is named with it (ATM-831)
+-    sources.project_key = Some("ATM".into());
++    sources.project_key = Some(atm_common::ProjectKey::parse("ATM").unwrap());
+     let named = events(&sources, november(), None);
+     assert_eq!(
+         (&named["inbox"][0]["id"], &named["inbox"][0]["key"]),
+@@ -507,8 +507,16 @@ fn all_projects_have_their_sprints_and_releases_only_each_named() {
+     let all = json!(across(
+         november(),
+         vec![
+-            ("a".into(), "ATM".into(), one.clone()),
+-            ("b".into(), "LFB".into(), Timeline::default()),
++            (
++                atm_common::ProjectId::parse("a").unwrap(),
++                "ATM".into(),
++                one.clone(),
++            ),
++            (
++                atm_common::ProjectId::parse("b").unwrap(),
++                "LFB".into(),
++                Timeline::default(),
++            ),
+         ],
+     ));
+     assert_eq!(all["from"], "2026-11-01T00:00:00Z");
+diff --git a/crates/atm-lib/src/workspaces/listing.rs b/crates/atm-lib/src/workspaces/listing.rs
+index 34654cd5..fa18ac6d 100644
+--- a/crates/atm-lib/src/workspaces/listing.rs
++++ b/crates/atm-lib/src/workspaces/listing.rs
+@@ -3,7 +3,9 @@
+ 
+ use std::path::PathBuf;
+ 
+-use atm_common::{FileStamp, FolderStamp, Instant, ProjectEntry, Revision};
++use atm_common::{
++    FileStamp, FolderStamp, Instant, ProjectEntry, ProjectId, ProjectKey, ProjectUid, Revision,
++};
+ use serde::{Serialize, Serializer};
+ 
+ use super::workspace::{ProjectStamp, too_large};
+@@ -16,7 +18,7 @@ use crate::worktrees::{WorkingCopy, working_copies};
+ /// depend on, by ID, with their [`foreign::version`].
+ pub(super) struct SummaryRecord {
+     stamp: SummaryStamp,
+-    others: Vec<String>,
++    others: Vec<ProjectUid>,
+     version: ProjectVersions,
+     /// None: the project couldn't be read.
+     summary: Option<ProjectSummary>,
+@@ -25,7 +27,7 @@ pub(super) struct SummaryRecord {
+ /// A project as the dashboard's project list shows it.
+ #[derive(Debug, Clone, PartialEq, Serialize)]
+ pub struct ProjectListEntry {
+-    pub id: Option<String>,
++    pub id: Option<ProjectId>,
+     pub name: Option<String>,
+     pub path: String,
+     /// Whether it can't be read (its folder gone, its task data broken): then it has no summary, worktrees or logo.
+@@ -42,10 +44,9 @@ impl ProjectListEntry {
+     pub fn shown_name(&self) -> &str {
+         self.summary
+             .as_ref()
+-            .and_then(|s| s.key.as_deref())
+-            .filter(|k| !k.is_empty())
++            .and_then(|s| s.key.as_ref().map(ProjectKey::as_str))
+             .or(self.name.as_deref())
+-            .or(self.id.as_deref())
++            .or(self.id.as_ref().map(ProjectId::as_str))
+             .unwrap_or_default()
+     }
+ }
+@@ -98,7 +99,7 @@ impl Listing<'_> {
+             .map(|((entry, summary), (tree, logo))| {
+                 let shown = summary.is_some();
+                 ProjectListEntry {
+-                    id: entry.id().map(ToString::to_string),
++                    id: entry.id().cloned(),
+                     name: entry.name().map(String::from),
+                     path: entry.path().to_string(),
+                     missing: !shown,
+diff --git a/crates/atm-lib/src/workspaces/listing/tests.rs b/crates/atm-lib/src/workspaces/listing/tests.rs
+index 08dcb11a..dc414c91 100644
+--- a/crates/atm-lib/src/workspaces/listing/tests.rs
++++ b/crates/atm-lib/src/workspaces/listing/tests.rs
+@@ -88,7 +88,7 @@ fn a_listing_of_several_projects_read_side_by_side_keeps_each_ones_parts_with_it
+         .iter()
+         .map(|p| {
+             (
+-                p.id.as_deref().unwrap(),
++                p.id.as_ref().unwrap().as_str(),
+                 p.missing,
+                 p.summary.as_ref().map(|s| s.total),
+             )
+diff --git a/crates/atm-lib/src/workspaces/membership.rs b/crates/atm-lib/src/workspaces/membership.rs
+index 872e6a9e..d68cec7f 100644
+--- a/crates/atm-lib/src/workspaces/membership.rs
++++ b/crates/atm-lib/src/workspaces/membership.rs
+@@ -146,6 +146,7 @@ impl Workspaces {
+     /// The registered projects, in any workspace, whose short name (`meta.key`, ADR-007 §2) is `key` in any case, other
+     /// than the one at `except` (the project asking, by where its runtime found it; a folder's however it is spelled):
+     /// `(workspace, project's name)`, for `atm project key set`'s warning. A project that can't be read is left out.
++    /// `key` is text: doctor also asks with the text a `meta.key` that is no key holds.
+     #[must_use]
+     pub fn key_users(
+         &self,
+@@ -169,9 +170,7 @@ impl Workspaces {
+                 let Ok(record) = project.store().record() else {
+                     continue;
+                 };
+-                if atm_common::keys::project_key(record)
+-                    .is_some_and(|k| k.eq_ignore_ascii_case(key))
+-                {
++                if record.key().is_some_and(|k| k.is_named(key)) {
+                     let name = entry
+                         .name()
+                         .or(entry.id().map(ProjectId::as_str))
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 65551738..0f660307 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -100,7 +100,7 @@ flowchart TB
+     TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records, kept typed in the coordination records and what is served; a status change's input one StatusCommand of each command's typed arguments, a new task's one NewTask read by serde (ATM-932, CR-295)"]:::done
+     TypedSettings["the project's settings a ProjectInfo (atm-common): its meta's typed fields read and written by serde only through its Layout, ProjectUid, ProjectKey, the vocabularies' TermEntry, Workflow (WorkflowType, TrailerRule), the sprints, releases and components (each written as its file has it, served through atm-lib's SprintDetails, ReleaseDetails and ComponentDetails, CR-297), its archive settings, logo and counters; the REST snapshot serves it as before, the merge driver still reads the raw JSON (ATM-934)"]:::done
+     MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries (ATM-936); the one route for a wrongly typed field (CR-298): an error in every record, the settings the vocabulary can't use first (MalformedSetting, SettingsPlace, from Vocabulary::of_info_lenient, which reads on without it), the task list's strays (ProjectRecord::malformed_task_entries); an optional field's empty text none; a required field missing or empty an error too (check/required.rs: a task's id, name, type, status; an inbox item's text; a decision's command)"]:::done
+-    TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
++    TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925): StatusId, ProjectKey through every keyed lookup, ProjectUid for meta.id and other projects, ProjectId and WorkspaceId in the lists and the timeline, an Actor for who started, finished or made a task, a renamed release's and component's new ID, a new release's ID, the sprints' SprintId (lookups, new names, what a rename, close, delete or move gives) and SprintNumbers, an inbox item's ItemReference; a name to look up where the lookup lists what there is, and a sprint destination, stay text"]:::done
+   end
+ 
+   subgraph finish["closing ATM-918"]
+@@ -217,8 +217,16 @@ flowchart TB
+   lists it as a `MalformedSetting` and reads on, where `of_info` refuses the project) is named first. Round 3, three
+   rules: a required field missing or empty is an error (`check/required.rs`); an optional one missing or empty is
+   fine; a field atm can't read is an error, in every record (atm itself still reads it as missing).
+-  **Next:** ATM-925, the typed-strings audit; then ATM-918's final steps: the unit coverage of the front ends, the
+-  report and the code review.
++- **ATM-925 done (in review):** the typed-strings audit of atm-lib's public API and the front ends' calls into it. A
++  status's ID is a `StatusId` (`Status.id`, `status_for`, `set_status`); `ProjectKey` runs through every keyed lookup
++  (`keys::project_key` gone); `meta.id` is a `ProjectUid` in `ForeignReference` and the other projects' lookups;
++  `ProjectId`/`WorkspaceId` in the project lists and the timeline; `Task::start`/`complete`/`mark_created` take an
++  `Actor`; a renamed release's and component's new ID is parsed at the CLI's edge. A name to look up stays text (not
++  found when it can't be one). Second round: the sprints take and give `SprintId` (parsed at the
++  CLI's edge, a new name by `sprints::sprint_name`), `SprintNumbers` is typed, `add_release` takes a `ReleaseId`, and
++  an inbox item's reference is an `ItemReference`. Left (the handoff's ATM-925 section): `RenamedTerm`'s IDs, and
++  atm-lib's inbox commands still parse the reference inside.
++  **Next:** ATM-918's final steps: the unit coverage of the front ends, the report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
+   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 5fa1cc95..d73ad34a 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -920,6 +920,65 @@ those this atm doesn't know, and `atm db doctor` names each.
+   (id, &Task), ..)`. The CLI suite's `edit.json` "check: errors and warnings" expects `error: T-2: 'phase' holds
+   'zero', …` among the errors; `archive.json` "check covers both files" gives its archived tasks a name and type.
+ 
++## ATM-925: typed strings, the audit
++
++Every `str`/`String` of atm-lib's public API (atm-common's re-exported types too) and of the front ends' calls into it
++was looked at; what names something got its type, the existing ones reused, and one added.
++- New: `StatusId` (`ids.rs`, a short ID): `Status.id`, `Vocabulary::statuses_of -> Vec<&StatusId>`, `status_for ->
++  Result<StatusId>`, `Task::set_status(&StatusId)`, `rename_status(from: &str, to: &StatusId)` (`from` is the file's
++  text). A waiting copy's status that is no status ID is none (`wait_as`). A task's `status` field stays text (ATM-932).
++  `ProjectKey::is_named(&str)`: a key matched as typed, case ignored.
++- `ProjectKey` through every keyed lookup: `keys::project_key()` went (`record.key()`); `inbox::item_key(Option<&ProjectKey>,
++  n)`, `ChangedItem`/`ShownItem.project_key`, `ProjectSummary.key`, `Snapshot::key()`, `OtherProject.key`,
++  `timeline::Sources.project_key`, `inbox_in`, `asked_in`, the CLI's `item_and_project`; `set_project_key(project,
++  &ProjectKey)` and `KeySet { from: Option<ProjectKey>, to: ProjectKey }`, parsed at the CLI's edge (after the dry run).
++- `ProjectUid` for `meta.id`: `ForeignReference { project: ProjectUid, task: String }` (`of(&ProjectUid, task)`,
++  `project() -> &ProjectUid`), `foreign::referenced`/`named_by -> Vec<ProjectUid>`, `version(runtime, &[ProjectUid])`,
++  `project_by_id`, `ForeignTask.project`, `OtherProject.id`, `SummaryRecord.others`, `Snapshot.meta_id`, the foreign
++  cache's maps; `ensure_project_id -> Option<ProjectUid>`, `ProjectSetup.project_id`.
++- `ProjectId`/`WorkspaceId`: `ProjectListEntry.id`, `ProjectPlan.id`, `timeline::across`, `ProjectPlace`, the
++  registry's stamp. The front ends (`routes/timeline.rs`, the app's timeline and badge) take them as they are.
++- `Actor`: `Task::start(at, Option<&Actor>)`, `complete(at, Option<&Actor>, commit)`, `mark_created(at, Option<&Actor>)`,
++  `edit::new_task`/`add_tasks(.., Option<&Actor>)`, one rule for the name (`writing::named`: an empty name is no one).
++- `ReleaseId`/`ComponentId` for a new ID: `rename_release(project, id, &ReleaseId)`, `rename_component(project, id,
++  &ComponentId)`, their `RenamedRelease`/`RenamedComponent { from, to }` typed; parsed at the CLI's edge.
++- Second round (the leftovers): the sprints take `SprintId`: `add_sprint(project, Option<&SprintId>, edit,
++  after: Option<&SprintId>)`, `edit_sprint`/`start_sprint`/`close_sprint`/`delete_sprint(project, &SprintId, ..)`,
++  `close_sprint`'s new sprint's name `Option<&SprintId>`, `rename_sprint(project, &SprintId, &SprintId)`;
++  `SprintRename { from, to }`, `SprintClosure.target`, `SprintDeletion.target` and `TaskMove { from, to }` typed. The
++  CLI parses each at its edge: a sprint to find with `SprintId::parse`, a name given to a sprint with
++  `sprints::sprint_name` (trimmed; refuses an empty name, one too long or not shell-safe, a word atm takes), blank
++  `--name`/`add` names still made up. `SprintNumbers { id: SprintId, state: SprintState, due: Option<Date>, release:
++  Option<ReleaseId> }`. `add_release(project, &ReleaseId, ..)`, parsed at the CLI's edge (`ReleaseId`'s own test moved
++  to `ids.rs`). The inbox item's reference is an `ItemReference { key: Option<ProjectKey>, number }`
++  (`ItemReference::parse`, in place of `item_reference -> Option<(Option<&str>, u64)>`), used by atm-lib's `inbox`, the
++  CLI's `item_and_project` (which gives the other project's name as a `String`) and `atm db unarchive`.
++- Kept as text, each with its reason: a task's ID, references and fields (ATM-932); a name to look up where the
++  lookup lists what there is (`--status`, a release's or component's ID given to find one: one that can't be one is not
++  found, with the list, as before); a sprint destination (`--carry-to`, `--move-to`, `sprint move --to`: a sprint's
++  name or one of the words `backlog`, `new`, `active`, `next`); the project before `KEY:IN-3`'s colon (a key or an ID);
++  `key_users` and `shared_key_warning` (doctor asks with a malformed `meta.key`'s text); `registered_project`'s name (a
++  key or an ID as typed); `KeySet.history` (a legacy prefix is no key); `SearchResults` and `AskedItem.project` (served
++  as `""` for a project without an ID); `window_of` (it is the edge's parser); messages, notes, labels and lines.
++- The REST JSON, the CLI's `--json` and the files written are unchanged (every type serializes as its text).
++- Behavior (for the changelog): a status change to a kind the project has no status of (`atm task state review` with
++  no review status) is refused, `the project has no review status` (it wrote an empty status). A task's `started_by`,
++  `completed_by` and `created_by` skip an actor with an empty name, as `updated_by` did. `atm project key set`, `atm
++  release rename` and `atm component rename` check the new ID before opening the project (the same messages; a run
++  outside a project now names the bad ID first). A waiting copy's status that is no status ID is left out (`wait_as`).
++  Second round: a sprint named on the command line that can't be a sprint's name (`atm sprint start 's1;x'`) is
++  refused with why (`'s1;x' is not a sprint name: …`) where it was `no sprint 's1;x'; the sprints: …` (same exit
++  code); `atm sprint rename`'s new name is checked before the sprint is looked up, so an unknown sprint renamed to a
++  blank name says `a sprint needs a name`; `atm sprint close --name` is checked before the close, so a bad `--name`
++  with `--carry-to` other than `new` names the bad name rather than `--name names a new sprint`; `atm sprint add`,
++  `release add` check the name or ID before opening the project. An inbox reference whose key can't be a project's
++  (`AB-IN-3`, 2 or 7 characters) is no item reference: `atm inbox show` says `"AB-IN-3" is no inbox item` (it said
++  it was an item of AB's inbox), and `atm db unarchive AB-IN-3` looks for a task of that ID.
++- Left: `RenamedTerm`'s IDs (a type or priority ID has no type of its own); atm-lib's inbox commands (`show`, `edit`,
++  `discard`, `restore`, `reply`, `inject`, `decide`, `reply_to`, `unarchive`) take the reference as text and parse it
++  with `ItemReference` inside (the CLI, the REST routes and the app pass the text through): moving that parse to the
++  three front ends is a change of their error mapping, not done here.
++
+ ## ATM-933: time typed
+ 
+ From CR-283 (ATM-920's review): "i64 -> Instant, and used as such everywhere".

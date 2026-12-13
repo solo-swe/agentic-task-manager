@@ -7,7 +7,7 @@ import { getContext, setContext } from 'svelte';
 import type { Chain, ReviewComment } from './types';
 
 /** What the reader has seen of the review: comment IDs, and the last round */
-export interface Seen {
+export interface ReadState {
   comments: ReadonlySet<string>;
   round: number;
 }
@@ -22,7 +22,7 @@ function everyComment(chains: readonly Chain[]): { comment: ReviewComment; gener
 }
 
 /** What the page showed when it opened: all of it seen */
-export function seenAtFirst(chains: readonly Chain[], rounds: readonly number[]): Seen {
+export function seenAtFirst(chains: readonly Chain[], rounds: readonly number[]): ReadState {
   return {
     comments: new Set(everyComment(chains).map(({ comment }) => comment.id)),
     round: Math.max(0, ...rounds),
@@ -31,7 +31,7 @@ export function seenAtFirst(chains: readonly Chain[], rounds: readonly number[])
 
 /** What is new: the comments the reader hasn't seen (not their own, not a draft), by where they are, and the newest
  * round when it is past the one seen */
-export interface Unseen {
+export interface UnseenSummary {
   comments: ReadonlySet<string>;
   /** On the review as a whole: the Overview's conversation */
   general: number;
@@ -41,7 +41,12 @@ export interface Unseen {
   round: number | null;
 }
 
-export function unseenOf(seen: Seen, chains: readonly Chain[], rounds: readonly number[], you: string): Unseen {
+export function unseenOf(
+  seen: ReadState,
+  chains: readonly Chain[],
+  rounds: readonly number[],
+  you: string,
+): UnseenSummary {
   const fresh = everyComment(chains).filter(
     ({ comment }) => !seen.comments.has(comment.id) && !comment.draft && comment.author !== you,
   );
@@ -55,7 +60,7 @@ export function unseenOf(seen: Seen, chains: readonly Chain[], rounds: readonly 
 }
 
 /** `seen` with these comments seen too */
-export function withSeen(seen: Seen, ids: Iterable<string>): Seen {
+export function withSeen(seen: ReadState, ids: Iterable<string>): ReadState {
   return { ...seen, comments: new Set([...seen.comments, ...ids]) };
 }
 

@@ -1,0 +1,1225 @@
+diff --git a/crates/atm-lib/src/check.rs b/crates/atm-lib/src/check.rs
+index e59d5586..f06bd807 100644
+--- a/crates/atm-lib/src/check.rs
++++ b/crates/atm-lib/src/check.rs
+@@ -1,11 +1,13 @@
+ //! `atm doctor` (the Python atm's `lib/edit.py` `check_data` and `check_project`): what is wrong with the task data
+-//! as stored, as errors (exit code 1) and warnings. The records are read typed, once: the fields atm couldn't read in
+-//! them are [`malformed`]'s to name, the only place a field of the wrong type is named (CR-298); the other checks are
+-//! of what the values mean. A task's own checks are [`task`]'s, its resolution's [`resolution`]'s, the releases'
+-//! [`releases`]'; this module checks the record as a whole.
++//! as stored, as errors (exit code 1) and warnings. The records are read typed, once, and judged by three rules
++//! (CR-298): a required field missing or empty is an error ([`required`]); an optional one missing or empty is fine;
++//! a field of a value atm can't read is an error, in every record ([`malformed`], the only place one is named). The
++//! other checks are of what the values mean. A task's own checks are [`task`]'s, its resolution's [`resolution`]'s,
++//! the releases' [`releases`]'; this module checks the record as a whole.
+ 
+ mod malformed;
+ mod releases;
++mod required;
+ mod resolution;
+ mod task;
+ 
+@@ -36,8 +38,8 @@ pub struct DoctorReport {
+ /// on them are fine, and an ID in both files is an error. A dependency on another project's task (ADR-007 §7) is
+ /// looked up by `foreign`, and warned about when it can't be found. With `files`, also a warning for each file a
+ /// finished task lists that doesn't exist under `root` (often just history: files get renamed and deleted later). A
+-/// field atm can't read is named once, by the typed report ([`malformed`]); the other checks are of what the values
+-/// mean.
++/// required field missing or empty is an error ([`required`]), and so is a field atm can't read, named once by the
++/// typed report ([`malformed`]); the other checks are of what the values mean.
+ #[must_use]
+ pub fn check_data(
+     record: &ProjectRecord,
+@@ -53,8 +55,8 @@ pub fn check_data(
+         errors.push(e.to_string());
+         Vocabulary::default()
+     });
+-    malformed::check_settings(record.info(), &vocab, &unusable, &mut warnings);
+-    malformed::check_task_list(record, &mut warnings);
++    malformed::check_settings(record.info(), &vocab, &unusable, &mut errors);
++    malformed::check_task_list(record, &mut errors);
+     let tasks = record.tasks();
+     let mut ids: Vec<&str> = tasks.iter().filter_map(Task::id).collect();
+     ids.sort_unstable();
+@@ -86,29 +88,32 @@ pub fn check_data(
+         .collect();
+     let places = (1..).filter(|place| !strays.contains(place));
+     for (task, place) in tasks.iter().zip(places) {
+-        let malformed = task.malformed_fields();
+-        let Some(id) = task.id().filter(|id| !id.is_empty()) else {
+-            let record = format!("task #{place}");
+-            // An ID atm can't read is the typed report's
+-            if !malformed.iter().any(|field| field.name() == "id") {
+-                errors.push(format!("{record}: needs an \"id\" (a non-empty string)"));
+-            }
+-            malformed::check_task(&record, task, &task::REQUIRED, &mut errors, &mut warnings);
+-            continue;
++        let id = task.id().filter(|id| !id.is_empty());
++        let record = id.map_or_else(|| format!("task #{place}"), String::from);
++        required::check_task(&record, task, &mut errors);
++        if let Some(id) = id {
++            task::check_task(
++                &vocab,
++                (id, task),
++                &known,
++                foreign,
++                root,
++                files,
++                &mut errors,
++                &mut warnings,
++            );
++        }
++        malformed::check_task(&record, task, &mut errors);
++    }
++    // The archived tasks, whole: no other check reads them
++    for (at, task) in archived.iter().enumerate() {
++        let record = match task.id().filter(|id| !id.is_empty()) {
++            Some(id) => format!("{id} in the archive"),
++            None => format!("task #{} in the archive", at + 1),
+         };
+-        task::check_task(
+-            &vocab,
+-            (id, task, &malformed),
+-            &known,
+-            foreign,
+-            root,
+-            files,
+-            &mut errors,
+-            &mut warnings,
+-        );
+-        malformed::check_task(id, task, &task::REQUIRED, &mut errors, &mut warnings);
++        required::check_task(&record, task, &mut errors);
++        malformed::check_task(&record, task, &mut errors);
+     }
+-    malformed::check_archive(archived, &mut warnings);
+     for t in open_in_closed_sprints(&vocab, record) {
+         let Some(id) = t.id.as_deref() else {
+             continue;
+@@ -171,7 +176,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
+         });
+     };
+     let runtime = project.runtime();
+-    let (found, mut warnings) = check_data(
++    let (mut found, mut warnings) = check_data(
+         &record,
+         project.store().working_copy(),
+         files,
+@@ -198,18 +203,19 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
+     warnings.extend(crate::config::config_file_warnings(
+         project.environment().as_ref(),
+     ));
+-    let inbox_error = match project.store().inbox(false) {
++    match project.store().inbox(false) {
+         Ok(inbox) => {
+-            malformed::check_inbox(&inbox, &mut warnings);
+-            None
++            required::check_inbox(&inbox, &mut found);
++            malformed::check_inbox(&inbox, &mut found);
+         }
+-        Err(e) => Some(e.to_string()),
+-    };
+-    malformed::check_coordination(&project.store().read_coordination(), &mut warnings);
+-    malformed::check_workspace_entries(project, &mut warnings);
++        Err(e) => found.push(e.to_string()),
++    }
++    let coordination = project.store().read_coordination();
++    required::check_coordination(&coordination, &mut found);
++    malformed::check_coordination(&coordination, &mut found);
++    malformed::check_workspace_entries(project, &mut found);
+     let mut errors: Vec<String> = raw.archive_error.into_iter().collect();
+     errors.extend(found);
+-    errors.extend(inbox_error);
+     let (review_errors, review_warnings) = crate::reviews::check(project, &document);
+     errors.extend(review_errors);
+     warnings.extend(review_warnings);
+diff --git a/crates/atm-lib/src/check/malformed.rs b/crates/atm-lib/src/check/malformed.rs
+index e29766b0..932c75f0 100644
+--- a/crates/atm-lib/src/check/malformed.rs
++++ b/crates/atm-lib/src/check/malformed.rs
+@@ -1,8 +1,8 @@
+ //! The fields atm couldn't read in the records it keeps (ATM-936): a field of the wrong type, read as absent and kept
+ //! as the file has it, or a list's element left out. This is the one place `atm db doctor` names one (CR-298): each
+-//! names its record, the field and what it holds. A warning where atm works on without it; an error where it can't: a
+-//! setting the vocabulary can't use (atm refuses the project, [`atm_common::Vocabulary::of_info`]) and a task's
+-//! required field.
++//! names its record, the field and what it holds, and each is an error, in every record, whether atm works on without
++//! it or not (atm's own reading still reads it as absent). An optional field that holds an empty text has no value,
++//! which is fine, so it isn't named; a required field missing or empty is [`super::required`]'s.
+ 
+ use atm_common::inbox::Inbox;
+ use atm_common::py::repr_str;
+@@ -22,13 +22,23 @@ fn said(record: &str, field: &MalformedField) -> String {
+     )
+ }
+ 
+-/// What doctor says of each of `fields`, named as `record`'s, into `into`.
++/// Whether `field` holds a value: an empty text in an optional field is none (CR-298).
++fn holds_a_value(field: &MalformedField) -> bool {
++    field.held_text() != Some("")
++}
++
++/// What doctor says of each of a record's `fields` that holds a value, the record named `record`, into `errors`.
+ fn report<'f>(
+     record: &str,
+     fields: impl IntoIterator<Item = &'f MalformedField>,
+-    into: &mut Vec<String>,
++    errors: &mut Vec<String>,
+ ) {
+-    into.extend(fields.into_iter().map(|field| said(record, field)));
++    errors.extend(
++        fields
++            .into_iter()
++            .filter(|field| holds_a_value(field))
++            .map(|field| said(record, field)),
++    );
+ }
+ 
+ /// How doctor names a record of the settings.
+@@ -48,8 +58,8 @@ fn settings_record(place: &SettingsPlace) -> String {
+     }
+ }
+ 
+-/// The settings' fields the vocabulary can't use (`unusable`, from its lenient read): errors, as atm refuses the
+-/// project for each.
++/// The settings' fields the vocabulary can't use (`unusable`, from its lenient read), an empty text too: atm refuses
++/// the project for each.
+ pub(super) fn check_unusable_settings(unusable: &[MalformedSetting], errors: &mut Vec<String>) {
+     for setting in unusable {
+         errors.push(said(&settings_record(&setting.place), &setting.field));
+@@ -57,23 +67,24 @@ pub(super) fn check_unusable_settings(unusable: &[MalformedSetting], errors: &mu
+ }
+ 
+ /// The other fields atm can't read in the settings (`info`) and in the sprints, releases and components the
+-/// vocabulary (`vocab`) read: warnings. Those the vocabulary can't use (`unusable`) are its errors.
++/// vocabulary (`vocab`) read. Those the vocabulary can't use (`unusable`) are [`check_unusable_settings`]'s, so each is
++/// named once.
+ pub(super) fn check_settings(
+     info: &ProjectInfo,
+     vocab: &Vocabulary,
+     unusable: &[MalformedSetting],
+-    warnings: &mut Vec<String>,
++    errors: &mut Vec<String>,
+ ) {
+     let mut report_of = |place: &SettingsPlace, fields: Vec<MalformedField>| {
+-        let record = settings_record(place);
+-        for field in fields {
+-            let named = unusable
+-                .iter()
+-                .any(|setting| setting.place == *place && setting.field == field);
+-            if !named {
+-                warnings.push(said(&record, &field));
+-            }
+-        }
++        let others: Vec<MalformedField> = fields
++            .into_iter()
++            .filter(|field| {
++                !unusable
++                    .iter()
++                    .any(|setting| setting.place == *place && setting.field == *field)
++            })
++            .collect();
++        report(&settings_record(place), &others, errors);
+     };
+     report_of(&SettingsPlace::Settings, info.malformed_fields());
+     for sprint in &vocab.sprints {
+@@ -96,76 +107,50 @@ pub(super) fn check_settings(
+     }
+ }
+ 
+-/// What the task list holds that is no task: warnings (each is kept where it is).
+-pub(super) fn check_task_list(record: &ProjectRecord, warnings: &mut Vec<String>) {
+-    let entries = record.malformed_task_entries();
+-    report(
+-        "the task file",
+-        entries.iter().map(|(_, field)| field),
+-        warnings,
+-    );
+-}
+-
+-/// A working task's fields, named as `record`'s: an error for one of its `required` fields, a warning for the rest.
+-pub(super) fn check_task(
+-    record: &str,
+-    task: &Task,
+-    required: &[&str],
+-    errors: &mut Vec<String>,
+-    warnings: &mut Vec<String>,
+-) {
+-    for field in task.malformed_fields() {
+-        let into = if required.contains(&field.name()) {
+-            &mut *errors
+-        } else {
+-            &mut *warnings
+-        };
+-        into.push(said(record, &field));
++/// What the task list holds that is no task, an empty text too (each is kept where it is).
++pub(super) fn check_task_list(record: &ProjectRecord, errors: &mut Vec<String>) {
++    for (_, field) in record.malformed_task_entries() {
++        errors.push(said("the task file", &field));
+     }
+ }
+ 
+-/// The archived tasks, whole: no other check reads them.
+-pub(super) fn check_archive(archived: &[Task], warnings: &mut Vec<String>) {
+-    for (at, task) in archived.iter().enumerate() {
+-        let record = match task.id() {
+-            Some(id) => format!("{id} in the archive"),
+-            None => format!("task #{} in the archive", at + 1),
+-        };
+-        report(&record, &task.malformed_fields(), warnings);
+-    }
++/// A task's fields, the task named `record`: a working task's or an archived one's.
++pub(super) fn check_task(record: &str, task: &Task, errors: &mut Vec<String>) {
++    report(record, &task.malformed_fields(), errors);
+ }
+ 
+ /// The inbox, its items and their replies.
+-pub(super) fn check_inbox(inbox: &Inbox, warnings: &mut Vec<String>) {
+-    report("the inbox", &inbox.malformed_fields(), warnings);
++pub(super) fn check_inbox(inbox: &Inbox, errors: &mut Vec<String>) {
++    report("the inbox", &inbox.malformed_fields(), errors);
+     for item in inbox.items() {
+         let record = format!("the inbox's {}", item.id());
+-        report(&record, &item.malformed_fields(), warnings);
++        report(&record, &item.malformed_fields(), errors);
+         for (at, field) in item.malformed_reply_fields() {
+-            report(&format!("{record}, reply {at}"), [&field], warnings);
++            report(&format!("{record}, reply {at}"), [&field], errors);
+         }
+     }
+ }
+ 
++/// How doctor names the coordination record's entry in `section` (as the file names it) on `task`.
++pub(super) fn coordination_entry(section: &str, task: &str) -> String {
++    let entry = match section {
++        "claims" => "claim on",
++        "completed" => "completion of",
++        "waiting" => "wait of",
++        _ => "decision on",
++    };
++    format!("the coordination record's {entry} {task}")
++}
++
+ /// The coordination record's entries: the claims, completions, waits and decisions.
+-pub(super) fn check_coordination(record: &CoordinationRecord, warnings: &mut Vec<String>) {
++pub(super) fn check_coordination(record: &CoordinationRecord, errors: &mut Vec<String>) {
+     for (section, task, field) in record.malformed_fields() {
+-        let entry = match section {
+-            "claims" => "claim on",
+-            "completed" => "completion of",
+-            "waiting" => "wait of",
+-            _ => "decision on",
+-        };
+-        report(
+-            &format!("the coordination record's {entry} {task}"),
+-            [&field],
+-            warnings,
+-        );
++        report(&coordination_entry(section, task), [&field], errors);
+     }
+ }
+ 
+ /// The entries that list `project` in the workspaces its runtime has.
+-pub(super) fn check_workspace_entries(project: &Project, warnings: &mut Vec<String>) {
++pub(super) fn check_workspace_entries(project: &Project, errors: &mut Vec<String>) {
+     let Some(here) = project.address().map(crate::foreign::same_place) else {
+         return;
+     };
+@@ -173,7 +158,7 @@ pub(super) fn check_workspace_entries(project: &Project, warnings: &mut Vec<Stri
+         for entry in &workspace.entries {
+             if entry.address().ok().map(crate::foreign::same_place) == Some(here.clone()) {
+                 let record = format!("the workspace {}'s entry of this project", workspace.id);
+-                report(&record, &entry.malformed_fields(), warnings);
++                report(&record, &entry.malformed_fields(), errors);
+             }
+         }
+     }
+diff --git a/crates/atm-lib/src/check/malformed/tests.rs b/crates/atm-lib/src/check/malformed/tests.rs
+index 76de31f0..450b6334 100644
+--- a/crates/atm-lib/src/check/malformed/tests.rs
++++ b/crates/atm-lib/src/check/malformed/tests.rs
+@@ -1,6 +1,6 @@
+-//! The fields atm couldn't read, named by record: the settings (an error for one the vocabulary can't use), sprints,
+-//! releases and components, the task list, a working task (an error for a required field), the archive, the inbox, the
+-//! coordination record and this project's workspace entries.
++//! The fields atm couldn't read, named by record, each an error: the settings (once, whether the vocabulary can use
++//! them or not), sprints, releases and components, the task list, a task, the inbox, the coordination record and this
++//! project's workspace entries. An optional field that holds an empty text has no value, and isn't named.
+ 
+ use atm_common::inbox::Inbox;
+ use atm_common::test_dir::TestDir;
+@@ -9,7 +9,7 @@ use serde_json::{Value, json};
+ 
+ use super::super::test_support::{record, typed_task};
+ use super::{
+-    check_archive, check_coordination, check_inbox, check_settings, check_task, check_task_list,
++    check_coordination, check_inbox, check_settings, check_task, check_task_list,
+     check_unusable_settings, check_workspace_entries,
+ };
+ use crate::runtime::MemoryRuntime;
+@@ -19,23 +19,24 @@ fn said(record: &str, field: &str, held: &str) -> String {
+     format!("{record}: '{field}' holds {held}, which atm can't read and leaves as it is")
+ }
+ 
+-fn warnings_of(check: impl FnOnce(&mut Vec<String>)) -> Vec<String> {
+-    let mut warnings = Vec::new();
+-    check(&mut warnings);
+-    warnings
++fn errors_of(check: impl FnOnce(&mut Vec<String>)) -> Vec<String> {
++    let mut errors = Vec::new();
++    check(&mut errors);
++    errors
+ }
+ 
+-/// What doctor says of the settings `meta`: (errors, warnings), the vocabulary read leniently (the defaults when
+-/// what it means is refused)
+-fn settings_said(meta: &Value) -> (Vec<String>, Vec<String>) {
++/// What doctor says of the settings `meta`, the vocabulary read leniently (the defaults when what it means is
++/// refused): what the vocabulary can't use first
++fn settings_said(meta: &Value) -> Vec<String> {
+     let info: ProjectInfo = serde_json::from_value(meta.clone()).unwrap();
+     let (vocab, unusable) = Vocabulary::of_info_lenient(&info);
+-    let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+-    check_unusable_settings(&unusable, &mut errors);
+-    check_settings(&info, &vocab.unwrap_or_default(), &unusable, &mut warnings);
+-    (errors, warnings)
++    errors_of(|errors| {
++        check_unusable_settings(&unusable, errors);
++        check_settings(&info, &vocab.unwrap_or_default(), &unusable, errors);
++    })
+ }
+ 
++/// Each field is named once: those the vocabulary can't use first, then the rest
+ #[test]
+ fn the_settings_name_each_malformed_field_once() {
+     let meta = json!({
+@@ -43,17 +44,18 @@ fn the_settings_name_each_malformed_field_once() {
+     });
+     assert_eq!(
+         settings_said(&meta),
+-        (
+-            vec![said("meta", "review", "5")],
+-            vec![said("meta", "next_id", "'x'"), said("meta", "key", "'x y'")]
+-        )
++        [
++            said("meta", "review", "5"),
++            said("meta", "next_id", "'x'"),
++            said("meta", "key", "'x y'"),
++        ]
+     );
+-    assert_eq!(settings_said(&json!({})), (Vec::new(), Vec::new()));
++    assert_eq!(settings_said(&json!({})), Vec::<String>::new());
+ }
+ 
+-/// Each entry, list or setting the vocabulary can't use is an error, named as the typed report names it
++/// Each entry, list or setting the vocabulary can't use is named as the typed report names it, the rest after
+ #[test]
+-fn what_the_vocabulary_cant_use_is_an_error_named_by_its_record() {
++fn what_the_vocabulary_cant_use_is_named_by_its_record() {
+     let cases = [
+         (
+             json!({"types": 5, "priorities": [5, {"id": "P1"}, "x"]}),
+@@ -107,18 +109,13 @@ fn what_the_vocabulary_cant_use_is_an_error_named_by_its_record() {
+                 said("the component 'api'", "paths", "5"),
+                 said("the component 'api'", "review", "5"),
+                 said("the component 'api'", "label", "1"),
++                // A sprint's start that is a text but no time, which the vocabulary can do without
++                said("the sprint 'S1'", "start", "'soon'"),
+             ],
+         ),
+     ];
+     for (meta, errors) in cases {
+-        let (found, warnings) = settings_said(&meta);
+-        assert_eq!(found, errors, "{meta}");
+-        // A sprint's start that is a text but no time, the vocabulary can do without
+-        let expected: Vec<String> = meta["sprints"]
+-            .as_array()
+-            .map(|_| vec![said("the sprint 'S1'", "start", "'soon'")])
+-            .unwrap_or_default();
+-        assert_eq!(warnings, expected, "{meta}");
++        assert_eq!(settings_said(&meta), errors, "{meta}");
+     }
+ }
+ 
+@@ -131,67 +128,66 @@ fn sprints_releases_and_components_name_their_malformed_fields() {
+     });
+     assert_eq!(
+         settings_said(&meta),
+-        (
+-            Vec::new(),
+-            vec![
+-                said("the sprint 'S1'", "start", "'soon'"),
+-                said("the sprint 'S1'", "release", "'x y'"),
+-                said("the sprint 'S1'", "report", "5"),
+-                said("the release '1.0'", "pr", "{'number': 'x'}"),
+-                said("the release '1.0'", "released_at", "'soon'"),
+-            ]
+-        )
++        [
++            said("the sprint 'S1'", "start", "'soon'"),
++            said("the sprint 'S1'", "release", "'x y'"),
++            said("the sprint 'S1'", "report", "5"),
++            said("the release '1.0'", "pr", "{'number': 'x'}"),
++            said("the release '1.0'", "released_at", "'soon'"),
++        ]
+     );
+ }
+ 
++/// An optional field that holds an empty text has no value; a setting the vocabulary can't do with empty is still
++/// named, as atm refuses the project for it
++#[test]
++fn an_empty_text_is_named_only_where_the_vocabulary_cant_use_it() {
++    let meta = json!({
++        "next_id": "", "key": "",
++        "sprints": [{"id": "S1", "start": "", "release": "", "due": ""}],
++        "releases": [{"id": "1.0", "released_at": ""}]
++    });
++    assert_eq!(settings_said(&meta), [said("the sprint 'S1'", "due", "''")]);
++}
++
+ #[test]
+ fn what_the_task_list_holds_that_is_no_task_is_named() {
+-    let tasks = record(&json!({}), &json!([{"id": "T-1"}, 5, "x", null]));
++    let tasks = record(&json!({}), &json!([{"id": "T-1"}, 5, "x", null, ""]));
+     assert_eq!(
+-        warnings_of(|w| check_task_list(&tasks, w)),
++        errors_of(|errors| check_task_list(&tasks, errors)),
+         [
+             said("the task file", "tasks", "5"),
+             said("the task file", "tasks", "'x'"),
+             said("the task file", "tasks", "None"),
++            said("the task file", "tasks", "''"),
+         ]
+     );
+ }
+ 
++/// Every one, required or not
+ #[test]
+-fn a_task_names_its_malformed_fields_its_required_ones_as_errors() {
++fn a_task_names_every_malformed_field_but_an_empty_text() {
+     let task = typed_task(
+         "T-1",
+-        &json!({"created_at": 5, "status": 5, "custom": 1, "pr": {"url": "u"}, "labels": "a", "number": "7"}),
++        &json!({
++            "created_at": 5, "status": 5, "custom": 1, "pr": {"url": "u"}, "labels": "a", "number": "7",
++            "updated_at": "", "sprint": "", "related": ["T-2", ""]
++        }),
+     );
+-    let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+-    check_task("T-1", &task, &["status"], &mut errors, &mut warnings);
+-    assert_eq!(errors, [said("T-1", "status", "5")]);
+     assert_eq!(
+-        warnings,
++        errors_of(|errors| check_task("T-1", &task, errors)),
+         [
++            said("T-1", "status", "5"),
+             said("T-1", "created_at", "5"),
+             said("T-1", "pr", "{'url': 'u'}"),
+             said("T-1", "labels", "'a'"),
+             said("T-1", "number", "'7'"),
+         ]
+     );
+-}
+-
+-#[test]
+-fn an_archived_task_names_every_malformed_field_by_its_id_or_place() {
+-    let task = |stored: Value| serde_json::from_value::<Task>(stored).unwrap();
+-    let archived = [
+-        task(json!({"id": "T-0", "created_at": 5, "status": 5})),
+-        task(json!({"updated_at": "x"})),
+-        task(json!({"id": "T-2"})),
+-    ];
++    let archived = serde_json::from_value::<Task>(json!({"updated_at": "x"})).unwrap();
+     assert_eq!(
+-        warnings_of(|w| check_archive(&archived, w)),
+-        [
+-            said("T-0 in the archive", "created_at", "5"),
+-            said("T-0 in the archive", "status", "5"),
+-            said("task #2 in the archive", "updated_at", "'x'"),
+-        ]
++        errors_of(|errors| check_task("task #2 in the archive", &archived, errors)),
++        [said("task #2 in the archive", "updated_at", "'x'")]
+     );
+ }
+ 
+@@ -199,11 +195,11 @@ fn an_archived_task_names_every_malformed_field_by_its_id_or_place() {
+ fn the_inbox_its_items_and_their_replies_name_their_malformed_fields() {
+     let inbox = Inbox::read(json!({"version": 1, "next": "x", "items": [
+         {"id": "IN-1", "state": "created", "text": "a", "created_at": 5, "replies": [{"id": "r1", "at": "soon"}, 7]},
+-        {"id": "IN-2", "state": "created", "text": "b", "tasks": ["T-1", 2]}
++        {"id": "IN-2", "state": "created", "text": "b", "tasks": ["T-1", 2], "decided_at": ""}
+     ]}))
+     .unwrap();
+     assert_eq!(
+-        warnings_of(|w| check_inbox(&inbox, w)),
++        errors_of(|errors| check_inbox(&inbox, errors)),
+         [
+             said("the inbox", "next", "'x'"),
+             said("the inbox's IN-1", "created_at", "5"),
+@@ -213,7 +209,7 @@ fn the_inbox_its_items_and_their_replies_name_their_malformed_fields() {
+         ]
+     );
+     assert_eq!(
+-        warnings_of(|w| check_inbox(&Inbox::empty(), w)),
++        errors_of(|errors| check_inbox(&Inbox::empty(), errors)),
+         Vec::<String>::new()
+     );
+ }
+@@ -221,7 +217,7 @@ fn the_inbox_its_items_and_their_replies_name_their_malformed_fields() {
+ #[test]
+ fn the_coordination_records_entries_name_their_malformed_fields_by_section_and_task() {
+     let record: CoordinationRecord = serde_json::from_value(json!({
+-        "claims": {"T-1": {"agent": 5, "custom": 1}},
++        "claims": {"T-1": {"agent": 5, "custom": 1, "renewed_at": ""}},
+         "completed": {"T-2": {"completed_at": "soon"}},
+         "waiting": {"T-3": {"questions": ["ok?", 5]}},
+         "resolved": {"T-4": {"answers": 5}},
+@@ -230,7 +226,7 @@ fn the_coordination_records_entries_name_their_malformed_fields_by_section_and_t
+     .unwrap();
+     let entry = |what: &str| format!("the coordination record's {what}");
+     assert_eq!(
+-        warnings_of(|w| check_coordination(&record, w)),
++        errors_of(|errors| check_coordination(&record, errors)),
+         [
+             said(&entry("claim on T-1"), "agent", "5"),
+             said(&entry("completion of T-2"), "completed_at", "'soon'"),
+@@ -262,7 +258,7 @@ fn only_the_entries_of_this_project_in_the_workspaces_are_named() {
+         .open_project(&ProjectAddress::of_folder(dir.path()), false)
+         .unwrap();
+     assert_eq!(
+-        warnings_of(|w| check_workspace_entries(&project, w)),
++        errors_of(|errors| check_workspace_entries(&project, errors)),
+         [said(
+             "the workspace default's entry of this project",
+             "added_at",
+@@ -272,7 +268,7 @@ fn only_the_entries_of_this_project_in_the_workspaces_are_named() {
+     // A copy of the project on another working copy's data is found nowhere
+     let copy = project.on_store(Box::new(atm_db::MemoryStore::without_data()));
+     assert_eq!(
+-        warnings_of(|w| check_workspace_entries(&copy, w)),
++        errors_of(|errors| check_workspace_entries(&copy, errors)),
+         Vec::<String>::new()
+     );
+ }
+diff --git a/crates/atm-lib/src/check/required.rs b/crates/atm-lib/src/check/required.rs
+new file mode 100644
+index 00000000..e2331ea1
+--- /dev/null
++++ b/crates/atm-lib/src/check/required.rs
+@@ -0,0 +1,64 @@
++//! The fields a record can't do without (CR-298): one missing or empty (an empty text) is an error. One that holds a
++//! value atm can't read is named by the typed report ([`super::malformed`]), so it isn't named again here. The other
++//! records' required fields are checked where they are read: the vocabularies' entries, sprints, releases and
++//! components need their IDs ([`atm_common::Vocabulary::of_info_lenient`]), an inbox item its ID and state
++//! ([`atm_common::inbox::Inbox::read`]) and a workspace's entry its address.
++
++use atm_common::inbox::Inbox;
++use atm_common::{CoordinationRecord, MalformedField, Task};
++
++use super::malformed::coordination_entry;
++
++/// What a task can't do without, each a non-empty text: its ID (what everything names it by), its name (what people
++/// read), its type and its status (what the rules act on). Each with how doctor names it.
++const TASK_FIELDS: [(&str, &str); 4] = [
++    ("id", "an \"id\""),
++    ("name", "a 'name'"),
++    ("type", "a 'type'"),
++    ("status", "a 'status'"),
++];
++
++/// Whether `value`, the field `name` of a record whose fields atm couldn't read are `malformed`, is one doctor names as
++/// missing: none or empty, and not one atm couldn't read.
++fn lacks(value: Option<&str>, name: &str, malformed: &[MalformedField]) -> bool {
++    value.is_none_or(str::is_empty) && !malformed.iter().any(|field| field.name() == name)
++}
++
++/// A task's required fields, the task named `record`: a working task's or an archived one's.
++pub(super) fn check_task(record: &str, task: &Task, errors: &mut Vec<String>) {
++    let malformed = task.malformed_fields();
++    let given = [task.id(), task.name(), task.task_type(), task.status()];
++    for ((name, named), value) in TASK_FIELDS.into_iter().zip(given) {
++        if lacks(value, name, &malformed) {
++            errors.push(format!("{record}: needs {named} (a non-empty string)"));
++        }
++    }
++}
++
++/// Each inbox item's text: what was noted, which the item is. Its ID and state are the inbox's to refuse.
++pub(super) fn check_inbox(inbox: &Inbox, errors: &mut Vec<String>) {
++    for item in inbox.items() {
++        if lacks(Some(item.text()), "text", &item.malformed_fields()) {
++            errors.push(format!(
++                "the inbox's {}: needs a 'text' (a non-empty string)",
++                item.id()
++            ));
++        }
++    }
++}
++
++/// Each decision's command: without one it decides nothing, and stays where it is. A claim, a completion and a wait
++/// are kept under their task and need nothing else (a claim without a lease has run out).
++pub(super) fn check_coordination(record: &CoordinationRecord, errors: &mut Vec<String>) {
++    for (task, decision) in record.resolutions() {
++        if lacks(decision.command(), "command", &decision.malformed_fields()) {
++            errors.push(format!(
++                "{}: needs a 'command' (a non-empty string)",
++                coordination_entry("resolved", &task)
++            ));
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-lib/src/check/required/tests.rs b/crates/atm-lib/src/check/required/tests.rs
+new file mode 100644
+index 00000000..091df28a
+--- /dev/null
++++ b/crates/atm-lib/src/check/required/tests.rs
+@@ -0,0 +1,98 @@
++//! The fields a record can't do without: a task's ID, name, type and status, an inbox item's text and a decision's
++//! command, each an error when missing or empty, and left to the typed report when atm can't read it.
++
++use atm_common::inbox::Inbox;
++use atm_common::{CoordinationRecord, Task};
++use serde_json::{Value, json};
++
++use super::{check_coordination, check_inbox, check_task};
++
++fn errors_of(check: impl FnOnce(&mut Vec<String>)) -> Vec<String> {
++    let mut errors = Vec::new();
++    check(&mut errors);
++    errors
++}
++
++/// What doctor says of a task stored as `stored`, named `T-1`
++fn task_said(stored: &Value) -> Vec<String> {
++    let task: Task = serde_json::from_value(stored.clone()).unwrap();
++    errors_of(|errors| check_task("T-1", &task, errors))
++}
++
++#[test]
++fn a_task_needs_a_non_empty_id_name_type_and_status() {
++    let all = [
++        "T-1: needs an \"id\" (a non-empty string)",
++        "T-1: needs a 'name' (a non-empty string)",
++        "T-1: needs a 'type' (a non-empty string)",
++        "T-1: needs a 'status' (a non-empty string)",
++    ];
++    let cases = [
++        (json!({}), all.to_vec()),
++        (
++            json!({"id": null, "name": null, "type": null, "status": null}),
++            all.to_vec(),
++        ),
++        (
++            json!({"id": "", "name": "", "type": "", "status": ""}),
++            all.to_vec(),
++        ),
++        (
++            json!({"id": "T-1", "name": "n", "type": "feature", "status": "todo"}),
++            Vec::new(),
++        ),
++        // One atm can't read is the typed report's to name
++        (
++            json!({"id": 1, "name": 3, "type": [], "status": ["todo"]}),
++            Vec::new(),
++        ),
++        (
++            json!({"id": "T-1", "name": "n", "type": "feature"}),
++            vec![all[3]],
++        ),
++    ];
++    for (stored, expected) in cases {
++        assert_eq!(task_said(&stored), expected, "{stored}");
++    }
++}
++
++#[test]
++fn an_inbox_item_needs_a_non_empty_text() {
++    let inbox = Inbox::read(json!({"version": 1, "next": 5, "items": [
++        {"id": "IN-1", "state": "created", "text": "a"},
++        {"id": "IN-2", "state": "created"},
++        {"id": "IN-3", "state": "discarded", "text": ""},
++        {"id": "IN-4", "state": "created", "text": 5}
++    ]}))
++    .unwrap();
++    assert_eq!(
++        errors_of(|errors| check_inbox(&inbox, errors)),
++        [
++            "the inbox's IN-2: needs a 'text' (a non-empty string)",
++            "the inbox's IN-3: needs a 'text' (a non-empty string)",
++        ]
++    );
++}
++
++/// A claim, completion or wait needs nothing but its task, which keys it
++#[test]
++fn a_decision_needs_a_non_empty_command() {
++    let record: CoordinationRecord = serde_json::from_value(json!({
++        "claims": {"T-1": {}},
++        "completed": {"T-2": {}},
++        "waiting": {"T-3": {}},
++        "resolved": {
++            "T-4": {"command": "approve"}, "T-5": {}, "T-6": {"command": ""}, "T-7": 5, "T-8": {"command": 5}
++        }
++    }))
++    .unwrap();
++    let needs = |task: &str| {
++        format!(
++            "the coordination record's decision on {task}: needs a 'command' (a non-empty string)"
++        )
++    };
++    assert_eq!(
++        errors_of(|errors| check_coordination(&record, errors)),
++        [needs("T-5"), needs("T-6"), needs("T-7")]
++    );
++}
+diff --git a/crates/atm-lib/src/check/task.rs b/crates/atm-lib/src/check/task.rs
+index c8907b9a..b0855232 100644
+--- a/crates/atm-lib/src/check/task.rs
++++ b/crates/atm-lib/src/check/task.rs
+@@ -1,6 +1,7 @@
+-//! The checks of one task, read typed: its ID and required fields, the project's vocabularies, its sprint and
++//! The checks of one task with an ID, read typed: its ID's characters, the project's vocabularies, its sprint and
+ //! release, its dependencies and labels, and (asked for) the files a finished task lists. What they say is about what
+-//! the task means; a field atm can't read is the typed report's ([`super::malformed`]).
++//! the task means; a required field missing or empty is [`super::required`]'s, a field atm can't read the typed
++//! report's ([`super::malformed`]).
+ 
+ use std::collections::HashSet;
+ use std::path::Path;
+@@ -9,24 +10,20 @@ use atm_common::components::suggest_components;
+ use atm_common::ids::valid_task_id;
+ use atm_common::py::repr_str;
+ use atm_common::rules::ForeignDependency;
+-use atm_common::{ForeignReference, Kind, MalformedField, Task, Vocabulary, valid_label};
++use atm_common::{ForeignReference, Kind, Task, Vocabulary, valid_label};
+ 
+ use super::resolution::check_resolution;
+ 
+-/// The fields a task needs: one it lacks is an error, and so is one atm can't read. Its ID first, which the document's
+-/// check asks for.
+-pub(super) const REQUIRED: [&str; 4] = ["id", "name", "type", "status"];
+-
+-/// The checks of `task` (its ID `task_id`, its fields atm can't read `malformed`), `known` the IDs of the project's
+-/// tasks in both files, `foreign` how another project's task it depends on is found. With `files` and a `root`, a
+-/// finished task's files missing under it are warned about.
++/// The checks of `task` (its ID `task_id`), `known` the IDs of the project's tasks in both files, `foreign` how
++/// another project's task it depends on is found. With `files` and a `root`, a finished task's files missing under it
++/// are warned about. An empty status, type or priority is none here: the first two are required, the last optional.
+ #[expect(
+     clippy::too_many_arguments,
+     reason = "what the task is checked against, then where its problems go"
+ )]
+ pub(super) fn check_task(
+     vocab: &Vocabulary,
+-    (task_id, task, malformed): (&str, &Task, &[MalformedField]),
++    (task_id, task): (&str, &Task),
+     known: &HashSet<String>,
+     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
+     root: Option<&Path>,
+@@ -40,14 +37,7 @@ pub(super) fn check_task(
+             repr_str(task_id)
+         ));
+     }
+-    let given = [task.name(), task.task_type(), task.status()];
+-    for (key, value) in REQUIRED.into_iter().skip(1).zip(given) {
+-        // One atm can't read is named by the typed report
+-        if value.is_none() && !malformed.iter().any(|field| field.name() == key) {
+-            errors.push(format!("{task_id}: needs a {} (a string)", repr_str(key)));
+-        }
+-    }
+-    if let Some(status) = task.status()
++    if let Some(status) = given(task.status())
+         && vocab.kind_of_name(status).is_none()
+     {
+         errors.push(format!(
+@@ -55,7 +45,7 @@ pub(super) fn check_task(
+             repr_str(status)
+         ));
+     }
+-    if let Some(type_) = task.task_type()
++    if let Some(type_) = given(task.task_type())
+         && !vocab.types.iter().any(|t| t.id == type_)
+     {
+         warnings.push(format!(
+@@ -63,7 +53,7 @@ pub(super) fn check_task(
+             repr_str(type_)
+         ));
+     }
+-    if let Some(priority) = task.priority()
++    if let Some(priority) = given(task.priority())
+         && !vocab.priorities.iter().any(|p| p.id == priority)
+     {
+         warnings.push(format!(
+@@ -137,5 +127,10 @@ pub(super) fn check_task(
+     }
+ }
+ 
++/// A text field's value, none when it is empty.
++fn given(value: Option<&str>) -> Option<&str> {
++    value.filter(|value| !value.is_empty())
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/atm-lib/src/check/task/tests.rs b/crates/atm-lib/src/check/task/tests.rs
+index b9aa0cdb..fc381c5d 100644
+--- a/crates/atm-lib/src/check/task/tests.rs
++++ b/crates/atm-lib/src/check/task/tests.rs
+@@ -1,5 +1,5 @@
+-//! One task's checks: its ID and required fields, the vocabularies, its lists, sprint and release, its dependencies,
+-//! labels and components, each problem as the error or warning it is named by.
++//! One task's checks: its ID's characters, the vocabularies, its lists, sprint and release, its dependencies, labels
++//! and components, each problem as the error or warning it is named by.
+ 
+ use std::collections::HashSet;
+ 
+@@ -27,7 +27,7 @@ fn checked(meta: &Value, id: &str, fields: &Value, known: &[&str]) -> (Vec<Strin
+     let task = typed_task(id, fields);
+     check_task(
+         &vocabulary(meta),
+-        (id, &task, &task.malformed_fields()),
++        (id, &task),
+         &known,
+         &foreign,
+         None,
+@@ -67,20 +67,17 @@ fn an_id_is_checked_for_its_characters() {
+     }
+ }
+ 
+-/// One atm can't read is the typed report's to name
++/// A missing or empty one is the required fields' check's to name; an empty priority is none, the project's default
+ #[test]
+-fn it_needs_a_name_type_and_status() {
++fn an_empty_status_type_or_priority_is_none() {
+     assert_eq!(
+-        errors(&json!({"name": null, "type": null, "status": null})),
+-        [
+-            "T-1: needs a 'name' (a string)",
+-            "T-1: needs a 'type' (a string)",
+-            "T-1: needs a 'status' (a string)",
+-        ]
+-    );
+-    assert_eq!(
+-        errors(&json!({"name": 3, "type": [], "status": ["todo"]})),
+-        Vec::<String>::new()
++        checked(
++            &json!({}),
++            "T-1",
++            &json!({"name": null, "type": "", "status": "", "priority": ""}),
++            &["T-1"]
++        ),
++        (Vec::new(), Vec::new())
+     );
+ }
+ 
+diff --git a/crates/atm-lib/src/check/tests.rs b/crates/atm-lib/src/check/tests.rs
+index 1ca4c8cc..6022ea9c 100644
+--- a/crates/atm-lib/src/check/tests.rs
++++ b/crates/atm-lib/src/check/tests.rs
+@@ -5,7 +5,7 @@ use atm_common::ForeignReference;
+ use atm_common::rules::ForeignDependency;
+ use serde_json::{Map, Value, json};
+ 
+-use super::test_support::{record, task};
++use super::test_support::{record, task, typed_task};
+ use super::{DoctorReport, check_data, check_project};
+ 
+ /// The errors and warnings for a record with these tasks (and `meta`), nothing archived
+@@ -24,7 +24,7 @@ fn a_good_file_has_nothing_to_say() {
+         task("T-1", &json!({"status": "done"})),
+         task("T-2", &json!({"dependencies": ["T-1", "T-0"]}))
+     ]);
+-    let archived = [serde_json::from_value::<atm_common::Task>(json!({"id": "T-0"})).unwrap()];
++    let archived = [typed_task("T-0", &json!({"status": "done"}))];
+     assert_eq!(
+         check_data(
+             &record(&json!({}), &tasks),
+@@ -55,6 +55,8 @@ fn errors_and_warnings_are_named_in_order_across_the_tasks() {
+             "T-1: the label 'Bad' isn't lowercase letters, digits, - and _",
+             "T-2: has a resolution (done) but isn't done or skipped",
+             "task #4: needs an \"id\" (a non-empty string)",
++            "task #4: needs a 'type' (a non-empty string)",
++            "task #4: needs a 'status' (a non-empty string)",
+             "dependency cycle: T-1 -> T-2 -> T-1",
+         ]
+     );
+@@ -82,23 +84,27 @@ fn an_unusable_vocabulary_is_an_error_and_the_defaults_check_the_rest() {
+     );
+ }
+ 
+-/// An ID atm can't read is an error named once, as a field atm can't read; what isn't a task is kept, a warning
++/// A field atm can't read is named once, as one; what isn't a task is kept, and counted in the places
+ #[test]
+ fn a_task_without_a_non_empty_text_id_is_named_by_its_place() {
+     let (errors, warnings) = checked(
+         &json!({}),
+         &json!([task("T-1", &json!({})), {"id": ""}, "not a task", {"id": 3, "name": 4}, {}]),
+     );
+-    assert_eq!(
+-        errors,
+-        [
+-            "task #2: needs an \"id\" (a non-empty string)".to_owned(),
+-            unread("task #4", "id", "3"),
+-            unread("task #4", "name", "4"),
+-            "task #5: needs an \"id\" (a non-empty string)".to_owned(),
+-        ]
+-    );
+-    assert_eq!(warnings, [unread("the task file", "tasks", "'not a task'")]);
++    let needs = |place: usize, fields: &[&str]| -> Vec<String> {
++        fields
++            .iter()
++            .map(|named| format!("task #{place}: needs {named} (a non-empty string)"))
++            .collect()
++    };
++    let every = ["an \"id\"", "a 'name'", "a 'type'", "a 'status'"];
++    let mut expected = vec![unread("the task file", "tasks", "'not a task'")];
++    expected.extend(needs(2, &every));
++    expected.extend(needs(4, &every[2..]));
++    expected.extend([unread("task #4", "id", "3"), unread("task #4", "name", "4")]);
++    expected.extend(needs(5, &every));
++    assert_eq!(errors, expected);
++    assert_eq!(warnings, Vec::<String>::new());
+ }
+ 
+ #[test]
+@@ -117,7 +123,7 @@ fn a_repeated_id_is_named_once_with_its_count() {
+ 
+ #[test]
+ fn an_id_in_both_the_task_file_and_the_archive_is_an_error() {
+-    let archived = [serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap()];
++    let archived = [typed_task("T-1", &json!({"status": "done"}))];
+     let tasks = record(&json!({}), &json!([task("T-1", &json!({}))]));
+     let (errors, _) = check_data(&tasks, None, false, &archived, &no_other);
+     assert_eq!(
+@@ -170,9 +176,9 @@ fn unread(record: &str, field: &str, held: &str) -> String {
+     format!("{record}: '{field}' holds {held}, which atm can't read and leaves as it is")
+ }
+ 
+-/// Each is named once, as a field atm can't read: a warning, as atm works on without it
++/// Each is named once, as a field atm can't read: an error, in every record, even where atm works on without it
+ #[test]
+-fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
++fn the_fields_atm_cant_read_are_errors_named_with_their_records() {
+     let meta = json!({
+         "next_id": "x",
+         "releases": [{"id": "1.0", "released_at": "soon"}],
+@@ -182,12 +188,10 @@ fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
+         "T-1",
+         &json!({"created_at": 5, "labels": "a", "sprint": 5})
+     )]);
+-    let archived =
+-        [serde_json::from_value::<atm_common::Task>(json!({"id": "T-0", "status": 5})).unwrap()];
++    let archived = [typed_task("T-0", &json!({"status": 5}))];
+     assert_eq!(
+         check_data(&record(&meta, &tasks), None, false, &archived, &no_other),
+         (
+-            Vec::new(),
+             vec![
+                 unread("meta", "next_id", "'x'"),
+                 unread("the sprint 'S1'", "release", "'x y'"),
+@@ -197,15 +201,42 @@ fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
+                 unread("T-1", "labels", "'a'"),
+                 unread("T-1", "sprint", "5"),
+                 unread("T-0 in the archive", "status", "5"),
+-            ]
++            ],
++            Vec::new()
+         )
+     );
+ }
+ 
+-/// A task's required field, and a setting the vocabulary can't use (atm refuses the project), are errors, each named
+-/// once: what the rest of the settings means is still checked
++/// An archived task needs what a working one needs, named by its ID or its place in the archive
+ #[test]
+-fn the_fields_atm_cant_do_without_are_errors() {
++fn an_archived_task_needs_its_required_fields() {
++    let archived = [
++        serde_json::from_value::<atm_common::Task>(json!({"id": "T-0", "status": "done"})).unwrap(),
++        serde_json::from_value::<atm_common::Task>(
++            json!({"id": "", "name": "n", "type": "feature", "status": "done"}),
++        )
++        .unwrap(),
++    ];
++    let (errors, _) = check_data(
++        &record(&json!({}), &json!([])),
++        None,
++        false,
++        &archived,
++        &no_other,
++    );
++    assert_eq!(
++        errors,
++        [
++            "T-0 in the archive: needs a 'name' (a non-empty string)",
++            "T-0 in the archive: needs a 'type' (a non-empty string)",
++            "task #2 in the archive: needs an \"id\" (a non-empty string)",
++        ]
++    );
++}
++
++/// A setting the vocabulary can't use (atm refuses the project) is named once, before what it makes of the rest
++#[test]
++fn the_settings_the_vocabulary_cant_use_are_named_first() {
+     let meta = json!({"statuses": [
+         {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "done", "kind": 5}
+     ]});
+@@ -221,8 +252,7 @@ fn the_fields_atm_cant_do_without_are_errors() {
+             Vec::new()
+         )
+     );
+-    // Without a refusal of what they mean, the rest is read: a sprint's field atm can't read is an error when the
+-    // vocabulary can't use it, a warning when it can
++    // Without a refusal of what they mean, the rest is read: what the vocabulary can't use first, then the rest
+     let meta = json!({"sprints": [{"id": "S1", "goal": 5, "start": "soon"}], "review": 5});
+     assert_eq!(
+         checked(&meta, &json!([])),
+@@ -230,19 +260,21 @@ fn the_fields_atm_cant_do_without_are_errors() {
+             vec![
+                 unread("the sprint 'S1'", "goal", "5"),
+                 unread("meta", "review", "5"),
++                unread("the sprint 'S1'", "start", "'soon'"),
+             ],
+-            vec![unread("the sprint 'S1'", "start", "'soon'")]
++            Vec::new()
+         )
+     );
+ }
+ 
+ #[test]
+ fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
+-    let inbox = atm_common::inbox::Inbox::read(json!({"version": 1, "next": 2, "items": [
+-        {"id": "IN-1", "state": "created", "text": "a", "created_at": 5}
++    let inbox = atm_common::inbox::Inbox::read(json!({"version": 1, "next": 3, "items": [
++        {"id": "IN-1", "state": "created", "text": "a", "created_at": 5},
++        {"id": "IN-2", "state": "created"}
+     ]}))
+     .unwrap();
+-    let claims = json!({"claims": {"T-1": {"agent": 5}}});
++    let claims = json!({"claims": {"T-1": {"agent": 5}}, "resolved": {"T-2": {"by": "x"}}});
+     let store = atm_db::MemoryStore::new(vec![], vec![], &Map::new())
+         .unwrap()
+         .with_inbox(inbox, atm_common::inbox::Inbox::empty())
+@@ -250,13 +282,16 @@ fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
+     let project = crate::runtime::MemoryRuntime::of(store).open("p1");
+     let report = check_project(&project, false).unwrap();
+     assert_eq!(
+-        report.warnings,
++        report.errors,
+         [
++            "the inbox's IN-2: needs a 'text' (a non-empty string)".to_owned(),
+             unread("the inbox's IN-1", "created_at", "5"),
++            "the coordination record's decision on T-2: needs a 'command' (a non-empty string)"
++                .to_owned(),
+             unread("the coordination record's claim on T-1", "agent", "5"),
+         ]
+     );
+-    assert_eq!(report.errors, Vec::<String>::new());
++    assert_eq!(report.warnings, Vec::<String>::new());
+ }
+ 
+ #[test]
+@@ -295,8 +330,14 @@ fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
+             task("T-4", &json!({"dependencies": "T-1"}))
+         ]),
+     );
+-    assert_eq!(errors, ["dependency cycle: T-1 -> T-2 -> T-3 -> T-1"]);
+-    assert_eq!(warnings, [unread("T-4", "dependencies", "'T-1'")]);
++    assert_eq!(
++        errors,
++        [
++            unread("T-4", "dependencies", "'T-1'"),
++            "dependency cycle: T-1 -> T-2 -> T-3 -> T-1".to_owned()
++        ]
++    );
++    assert_eq!(warnings, Vec::<String>::new());
+ }
+ 
+ #[test]
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 59505be2..65551738 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -99,7 +99,7 @@ flowchart TB
+     StoredRecords["atm-common's JSON records of typed fields (json_record), read and written with serde through one lenient reading and a Layout that writes a file back as it was, no serde_json::Value taken or given; ReleaseId, ComponentId, SprintId, Date; sprints, releases and components changed by typed setters from an edit of FieldChanges (ATM-935, CR-294)"]:::done
+     TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records, kept typed in the coordination records and what is served; a status change's input one StatusCommand of each command's typed arguments, a new task's one NewTask read by serde (ATM-932, CR-295)"]:::done
+     TypedSettings["the project's settings a ProjectInfo (atm-common): its meta's typed fields read and written by serde only through its Layout, ProjectUid, ProjectKey, the vocabularies' TermEntry, Workflow (WorkflowType, TrailerRule), the sprints, releases and components (each written as its file has it, served through atm-lib's SprintDetails, ReleaseDetails and ComponentDetails, CR-297), its archive settings, logo and counters; the REST snapshot serves it as before, the merge driver still reads the raw JSON (ATM-934)"]:::done
+-    MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries (ATM-936); the one route for a wrongly typed field (CR-298): a warning, an error for a task's required field or a setting the vocabulary can't use (MalformedSetting, SettingsPlace, from Vocabulary::of_info_lenient, which reads on without it), the task list's strays (ProjectRecord::malformed_task_entries)"]:::done
++    MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries (ATM-936); the one route for a wrongly typed field (CR-298): an error in every record, the settings the vocabulary can't use first (MalformedSetting, SettingsPlace, from Vocabulary::of_info_lenient, which reads on without it), the task list's strays (ProjectRecord::malformed_task_entries); an optional field's empty text none; a required field missing or empty an error too (check/required.rs: a task's id, name, type, status; an inbox item's text; a decision's command)"]:::done
+     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
+   end
+ 
+@@ -210,12 +210,13 @@ flowchart TB
+   (doctor reads it typed since CR-298).
+ - **ATM-936 done (in review):** every `json_record` gives its `malformed_fields()`: the fields its declaration names
+   (serde's `FIELDS`, read by a `FieldNameProbe`) that its file has but it couldn't read, never one atm doesn't know.
+-  `atm db doctor` warns of each with its record (the settings, sprints, releases, tasks, the archive, the inbox and its
++  `atm db doctor` names each with its record (the settings, sprints, releases, tasks, the archive, the inbox and its
+   replies, the coordination record's entries, this project's workspace entries); an inbox atm can't read is an error.
+   CR-298: that report is the one place a wrongly typed field is named. Doctor reads the task file's record typed,
+-  once; its other checks are of what the values mean. A task's required field (`id`, `name`, `type`, `status`) and a
+-  setting the vocabulary can't use (`Vocabulary::of_info_lenient` lists it as a `MalformedSetting` and reads on,
+-  where `of_info` refuses the project) are errors; the rest are warnings.
++  once; its other checks are of what the values mean. A setting the vocabulary can't use (`Vocabulary::of_info_lenient`
++  lists it as a `MalformedSetting` and reads on, where `of_info` refuses the project) is named first. Round 3, three
++  rules: a required field missing or empty is an error (`check/required.rs`); an optional one missing or empty is
++  fine; a field atm can't read is an error, in every record (atm itself still reads it as missing).
+   **Next:** ATM-925, the typed-strings audit; then ATM-918's final steps: the unit coverage of the front ends, the
+   report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 654ccd40..5fa1cc95 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -905,6 +905,20 @@ those this atm doesn't know, and `atm db doctor` names each.
+     …` for `meta.sprints: 'Themes' has the state 'finished'; use one of …`), and doctor reads on to check the rest. An
+     empty resolution or `duplicate_of` is none (it was `the resolution '' is not one of …`). The CLI suite's
+     `sprints.json` "an unknown sprint state is an error" and "a due date must be YYYY-MM-DD" expect the typed words.
++- CR-298 round 3: doctor judges the file by three rules. (1) A required field missing or empty is an error
++  (`check/required.rs`): a task's `id`, `name`, `type` and `status`, in the task file and the archive (`needs a 'name'
++  (a non-empty string)`, an empty text too now), an inbox item's `text`, a decision's `command`; the vocabularies'
++  entries, sprints, releases and components need their IDs, an inbox item its ID and state and a workspace's entry its
++  address where they are read, as before. (2) An optional field missing or empty is fine: nothing names it (an empty
++  text atm can't read, `'sprint' holds ''`, isn't named; an empty status, type or priority isn't checked against the
++  vocabularies). (3) A field holding a value atm can't read is an error, required or optional, in every record: each
++  line of `check/malformed.rs` (the settings, sprints, releases and components, the task list, the working and
++  archived tasks, the inbox, the coordination record, this project's workspace entries), so `atm db doctor` exits 1.
++  atm's own reading is unchanged: it still reads such a value as missing and works on. API: `malformed::check_task(record,
++  &Task, errors)` (no `required`, no warnings), every `malformed::check_*` takes `errors`, `check_archive` went (the
++  archive's tasks are named in `check_data`), `task::REQUIRED` went (`required::check_task`), `task::check_task(vocab,
++  (id, &Task), ..)`. The CLI suite's `edit.json` "check: errors and warnings" expects `error: T-2: 'phase' holds
++  'zero', …` among the errors; `archive.json` "check covers both files" gives its archived tasks a name and type.
+ 
+ ## ATM-933: time typed
+ 
+diff --git a/tests/scripts/scenarios/archive.json b/tests/scripts/scenarios/archive.json
+index 614b6529..fccdcb88 100644
+--- a/tests/scripts/scenarios/archive.json
++++ b/tests/scripts/scenarios/archive.json
+@@ -626,8 +626,8 @@
+         },
+         ".agentic-task-manager/tasks-archive.json": {
+           "tasks": [
+-            { "id": "T-1", "status": "done" },
+-            { "id": "T-2", "status": "done" }
++            { "id": "T-1", "name": "A", "type": "feature", "status": "done" },
++            { "id": "T-2", "name": "B", "type": "feature", "status": "done" }
+           ]
+         }
+       }
+diff --git a/tests/scripts/scenarios/edit.json b/tests/scripts/scenarios/edit.json
+index 0855a0de..6839bafb 100644
+--- a/tests/scripts/scenarios/edit.json
++++ b/tests/scripts/scenarios/edit.json
+@@ -305,7 +305,7 @@
+     "args": ["doctor"],
+     "expect": {
+       "exit": 1,
+-      "stdout": "error: T-4: the ID is used by 2 tasks\nerror: T-2: the status 'waiting' is not one of the project's statuses\nerror: T-2: the label 'Bad Label' isn't lowercase letters, digits, - and _\nerror: T-3: depends on T-404, which doesn't exist\nerror: dependency cycle: T-1 -> T-3 -> T-1\nwarning: T-2: the type 'spike' is not one of the project's types\nwarning: T-2: the priority 'P9' is not one of the project's priorities\nwarning: T-2: 'phase' holds 'zero', which atm can't read and leaves as it is\n"
++      "stdout": "error: T-4: the ID is used by 2 tasks\nerror: T-2: the status 'waiting' is not one of the project's statuses\nerror: T-2: the label 'Bad Label' isn't lowercase letters, digits, - and _\nerror: T-2: 'phase' holds 'zero', which atm can't read and leaves as it is\nerror: T-3: depends on T-404, which doesn't exist\nerror: dependency cycle: T-1 -> T-3 -> T-1\nwarning: T-2: the type 'spike' is not one of the project's types\nwarning: T-2: the priority 'P9' is not one of the project's priorities\n"
+     }
+   },
+   {

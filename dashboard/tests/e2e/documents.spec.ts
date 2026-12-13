@@ -1,5 +1,18 @@
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
-import { expect, openDashboard, openMenu, projectDocument, test, type TasksServer, follow, addressOf } from './helpers';
+import {
+  expect,
+  openDashboard,
+  openMenu,
+  openSettingsSection,
+  leaveSettings,
+  projectDocument,
+  test,
+  type TasksServer,
+  follow,
+  addressOf,
+} from './helpers';
 
 // The document viewer (T-393, docs/compmd-viewer-design.md §2, §6): a window over the details panel that shows a
 // file of the project through the documents route, rendered by CompMD. Opened here by its address (?doc=), as a
@@ -18,6 +31,14 @@ async function openWithDocument(page: Page, tasksServer: TasksServer, query = 'd
   tasksServer.setDocument(projectDocument('docs/design.md', DESIGN));
   await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
   await follow(page, `${addressOf(page)}?${query}`);
+  await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+}
+
+/** `choose` done in Settings ▸ Documents (ATM-964), then Back to the document, open again as it was */
+async function chooseDocuments(page: Page, choose: (page: Page) => Promise<unknown>) {
+  await openSettingsSection(page, 'documents');
+  await choose(page);
+  await leaveSettings(page);
   await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
 }
 
@@ -154,6 +175,55 @@ test.describe('the document viewer', () => {
     expect([Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]).toEqual([0, 0, 600, 700]);
   });
 
+  // ATM-909: the print styles show the document alone, in light mode, as wide as the paper and at its own size; the
+  // dialog itself is the browser's (stubbed here: what the page was when it opened is recorded)
+  test(
+    'Print / Save as PDF: the document alone, light, unzoomed; after printing the page is as it was',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await openWithDocument(page, tasksServer);
+      await page.evaluate(() => {
+        document.documentElement.dataset.mode = 'dark';
+        window.print = () => {
+          (window as unknown as { printedAs: unknown }).printedAs = {
+            mode: document.documentElement.dataset.mode,
+            marked: !!document.querySelector('#doc-viewer[data-print-root]'),
+          };
+        };
+      });
+      await page.locator('#doc-zoom-in').click();
+      await page.getByRole('button', { name: 'Print / Save as PDF' }).click();
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { printedAs: unknown }).printedAs))
+        .toEqual({ mode: 'light', marked: true });
+
+      await page.emulateMedia({ media: 'print' });
+      // The document's text, nothing of the shell, the task list or the viewer's toolbar
+      await expect(viewer(page).locator('.compmd-page h2')).toBeVisible();
+      for (const hidden of ['header.topbar', '#graph-section', '#doc-titlebar, .doc-titlebar', '#doc-grip'])
+        await expect(page.locator(hidden).first(), hidden).toBeHidden();
+      const shown = await page.evaluate(() => {
+        const viewer = document.querySelector<HTMLElement>('#doc-viewer')!;
+        const paper = viewer.querySelector<HTMLElement>('.doc-zoom-paper')!;
+        return {
+          position: getComputedStyle(viewer).position,
+          overflow: getComputedStyle(viewer.querySelector('.doc-body')!).overflowY,
+          transform: getComputedStyle(paper).transform,
+          // Its height its own: not the window's
+          tall:
+            viewer.getBoundingClientRect().height >= viewer.querySelector('.doc-page')!.getBoundingClientRect().height,
+        };
+      });
+      expect(shown).toEqual({ position: 'static', overflow: 'visible', transform: 'none', tall: true });
+
+      // Printed: the page as it was
+      await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+      await expect(viewer(page)).not.toHaveAttribute('data-print-root');
+      expect(await page.evaluate(() => document.documentElement.dataset.mode)).toBe('dark');
+      await expect(page.locator('header.topbar')).toBeVisible();
+    },
+  );
+
   test('Copy path copies the path, with the lines from the link', async ({ page, tasksServer, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openWithDocument(page, tasksServer, 'doc=docs/design.md:L3-L5');
@@ -276,7 +346,7 @@ test.describe('the document viewer', () => {
       (sel ? page_.locator(sel) : page_).evaluate((el, p) => getComputedStyle(el)[p], prop);
     // A reader who never chose one gets GitHub (ATM-706)
     await expect(viewer(page)).toHaveAttribute('data-doc-style', 'github');
-    await openMenu(page, '#settings-btn');
+    await openSettingsSection(page, 'documents');
     await expect(page.locator('#doc-style-select')).toHaveValue('github');
     await expect(page.locator('#doc-style-select option')).toHaveText([
       'GitHub',
@@ -284,13 +354,15 @@ test.describe('the document viewer', () => {
       'Magazine',
       'Theme (the theme’s page)',
     ]);
-    // Every style's page is GitHub's width, its type its own
+    await leaveSettings(page);
+    // Every style's page is GitHub's width, its type its own: each chosen in Settings ▸ Documents, then Back to the
+    // document, open as it was (ATM-964)
     for (const [id, font, size, width] of [
       ['docs', 'Charter', '18px', '980px'],
       ['magazine', 'Bodoni', '17px', '980px'],
       ['github', 'Segoe UI', '16px', '980px'],
     ]) {
-      await page.locator('#doc-style-select').selectOption(id);
+      await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption(id));
       await expect(viewer(page)).toHaveAttribute('data-doc-style', id);
       expect(await style('fontSize')).toBe(size);
       expect(await style('maxWidth', '')).toBe(width);
@@ -299,12 +371,11 @@ test.describe('the document viewer', () => {
       const heading = await page_.locator('h1').evaluate((el) => getComputedStyle(el).fontFamily);
       expect(id === 'magazine' ? heading : await style('fontFamily')).toContain(font);
     }
-    await page.locator('#doc-style-select').selectOption('magazine');
+    await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption('magazine'));
     await page.reload();
     await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
     await expect(viewer(page)).toHaveAttribute('data-doc-style', 'magazine');
-    await openMenu(page, '#settings-btn');
-    await page.locator('#doc-style-select').selectOption('auto');
+    await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption('auto'));
     await expect(viewer(page)).not.toHaveAttribute('data-doc-style');
     expect(await style('backgroundImage', '')).toContain('repeating-linear-gradient');
   });
@@ -318,17 +389,24 @@ test.describe('the document viewer', () => {
     const page_ = viewer(page).locator('.doc-page');
     const size = () => page_.locator('.compmd').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     const medium = await size();
-    await openMenu(page, '#settings-btn');
-    await expect(page.locator('#doc-size-select')).toHaveValue('medium');
-    await expect(page.locator('#doc-size-select option')).toHaveText(['Tiny', 'Small', 'Medium', 'Large', 'Huge']);
+    // A slider over the sizes, Tiny to Huge (ATM-964: Settings ▸ Documents), Medium by default
+    const slider = (p: Page) => p.locator('#doc-size-slider');
+    await openSettingsSection(page, 'documents');
+    await expect(slider(page)).toHaveValue('2');
+    await expect(slider(page)).toHaveAttribute('aria-valuetext', 'Medium');
+    await expect(page.locator('#doc-size-stops option').first()).toHaveAttribute('label', 'Tiny');
+    await expect(page.locator('#doc-size-stops option').last()).toHaveAttribute('label', 'Huge');
+    await leaveSettings(page);
     // The theme's page: its own size, scaled
-    await page.locator('#doc-size-select').selectOption('huge');
+    await chooseDocuments(page, (p) => slider(p).fill('4'));
     await expect.poll(size).toBeCloseTo(medium * 1.3, 1);
-    await page.locator('#doc-size-select').selectOption('tiny');
+    await chooseDocuments(page, (p) => slider(p).fill('0'));
     await expect.poll(size).toBeCloseTo(medium * 0.8, 1);
     // A style's page: the style's size, scaled; the heading with it
-    await page.locator('#doc-style-select').selectOption('github');
-    await page.locator('#doc-size-select').selectOption('large');
+    await chooseDocuments(page, async (p) => {
+      await p.locator('#doc-style-select').selectOption('github');
+      await slider(p).fill('3');
+    });
     await expect.poll(size).toBeCloseTo(16 * 1.15, 1);
     const heading = page_.locator('.compmd-page h1');
     expect(await heading.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo(16 * 1.15 * 2, 1);
@@ -600,29 +678,99 @@ test.describe('the document viewer: lines, images, refreshing', () => {
     expect(await page.locator('#doc-body').evaluate((el) => el.scrollTop)).toBe(before);
   });
 
-  test('a relative image loads from this server’s files route; one from elsewhere shows its alt text', async ({
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+    'base64',
+  );
+  /** Another origin's image (another port: the e2e guard refuses hosts other than localhost), as a site serves it */
+  const REMOTE = 'http://localhost:9/badge.png';
+
+  test('a relative image loads from this server’s files route', async ({ page, tasksServer }) => {
+    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
+    tasksServer.setDocument(projectDocument('docs/design.md', '# Design\n\n![the flow](img/flow.png)\n'));
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/design.md');
+    const img = viewer(page).locator('.compmd-page img');
+    await expect(img).toHaveAttribute('src', /api\/v1\/projects\/[^/]+\/files\?path=docs%2Fimg%2Fflow\.png$/);
+    await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
+    expect(tasksServer.fileRequests).toEqual(['docs/img/flow.png']);
+  });
+
+  // ATM-898: the view resolves every relative image from the document's folder, not only Markdown's own
+  test('a relative image by reference and in raw HTML loads too; one leaving the project loads nothing', async ({
     page,
     tasksServer,
   }) => {
-    const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-      'base64',
-    );
-    tasksServer.setImage('docs/img/flow.png', 'image/png', png);
+    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
+    tasksServer.setImage('logo.png', 'image/png', PNG);
     tasksServer.setDocument(
       projectDocument(
         'docs/design.md',
-        '# Design\n\n![the flow](img/flow.png)\n\n![a badge](https://example.com/b.svg)\n',
+        '# Design\n\n![by reference][flow]\n\n<img src="../logo.png" alt="raw">\n\n![outside](../../x.png)\n\n' +
+          '[flow]: img/flow.png\n',
       ),
     );
     await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
     await follow(page, '/projects/fixture/list?doc=docs/design.md');
-    const img = viewer(page).locator('.compmd-page img');
-    await expect(img).toHaveCount(1);
-    await expect(img).toHaveAttribute('src', /api\/v1\/projects\/[^/]+\/files\?path=docs%2Fimg%2Fflow\.png$/);
+    const img = (alt: string) => viewer(page).locator(`.compmd-page img[alt="${alt}"]`);
+    for (const alt of ['by reference', 'raw'])
+      await expect.poll(() => img(alt).evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
+    expect(tasksServer.fileRequests.sort()).toEqual(['docs/img/flow.png', 'logo.png']);
+    // Outside the project: nothing asked for, its alt text in its place
+    await expect(viewer(page).locator('.compmd-page')).toContainText('outside');
+    await expect(img('outside')).toHaveCount(0);
+  });
+
+  // ATM-898: task text's relative images too, resolved from the project's root as its links are
+  test('a relative image in a task’s description loads from the project’s root', async ({ page, tasksServer }) => {
+    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
+    const project = {
+      ...PROJECT,
+      tasks: [{ ...PROJECT.tasks[0], description: 'The flow:\n\n![the flow](docs/img/flow.png)\n' }],
+    };
+    await openDashboard(page, tasksServer, project, { tab: 'list' });
+    await page.locator('.task-card[data-id="T-1"] .task-name').click();
+    const img = page.locator('#detail-overlay .compmd-page img[alt="the flow"]');
     await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
     expect(tasksServer.fileRequests).toEqual(['docs/img/flow.png']);
+  });
+
+  // ATM-898: the app has no server: the page reads the image through the app's commands, and CompMD shows it from a blob
+  test('in the app, a relative image loads through the app’s commands', async ({ page, tasksServer }) => {
+    await tasksServer.asApp();
+    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
+    tasksServer.setDocument(projectDocument('docs/design.md', '# Design\n\n![the flow](img/flow.png)\n'));
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    const img = page.locator('#doc-page .compmd-page img[alt="the flow"]');
+    await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
+    await expect(img).toHaveAttribute('src', /^blob:/);
+    expect(tasksServer.fileRequests).toEqual(['docs/img/flow.png']);
+    expect(tasksServer.httpRequests.filter((p) => p.includes('/files'))).toEqual([]);
+  });
+
+  // ATM-896: atm lets CompMD decide; its image gate asks the reader about an origin the first time
+  test('an image from elsewhere: CompMD asks the reader about its origin, and shows it once allowed', async ({
+    page,
+    tasksServer,
+  }) => {
+    let requested = 0;
+    await page.route(REMOTE, (route) => {
+      requested += 1;
+      return route.fulfill({ contentType: 'image/png', body: PNG });
+    });
+    tasksServer.setDocument(projectDocument('docs/design.md', `# Design\n\n![a badge](${REMOTE})\n`));
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/design.md');
+    // Asked, and nothing fetched until the reader says so
+    const question = page.getByRole('dialog').filter({ hasText: 'show images from localhost:9' });
+    await expect(question).toBeVisible();
     await expect(viewer(page).locator('.compmd-page')).toContainText('a badge');
+    expect(requested).toBe(0);
+    await question.getByRole('button', { name: 'Allow', exact: true }).click();
+    const img = viewer(page).locator('.compmd-page img');
+    await expect(img).toHaveAttribute('src', REMOTE);
+    await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
   });
 
   test('a link to the dashboard itself opens here, not in a new tab', async ({ page, tasksServer }) => {
@@ -698,7 +846,7 @@ test.describe('the document viewer: links that open it', () => {
     await expect(page.locator('#doc-title')).toHaveText('app.ts');
   });
 
-  test('a link out of the project stays text; one to another site opens in a new tab', async ({
+  test('a link out of the project opens no document; one to another site opens in a new tab', async ({
     page,
     tasksServer,
   }) => {
@@ -708,9 +856,10 @@ test.describe('the document viewer: links that open it', () => {
       withDescription('[secrets](../../etc/passwd) and [the site](https://example.com).'),
     );
     const description = page.locator('#detail-description');
-    await expect(description.locator('a')).toHaveCount(1);
-    await expect(description.locator('a')).toHaveAttribute('target', '_blank');
-    await expect(description).toContainText('secrets');
+    // Both are CompMD's links (ATM-896); neither is a document of the project's
+    await expect(description.locator('a[href="https://example.com"]')).toHaveAttribute('target', '_blank');
+    await expect(description.locator('a[href^="#doc="]')).toHaveCount(0);
+    await expect(page.locator('#doc-viewer')).toHaveCount(0);
     expect(tasksServer.documentRequests).toEqual([]);
   });
 
@@ -801,11 +950,7 @@ test.describe('the document viewer: contents', () => {
     async ({ page, tasksServer }) => {
       await open(page, tasksServer);
       for (const id of ['github', 'docs', 'magazine', 'auto']) {
-        await openMenu(page, '#settings-btn');
-        await page.locator('#doc-style-select').selectOption(id);
-        // The settings closed by their button again (Escape would close the viewer under them)
-        await page.locator('#settings-btn').click();
-        await expect(page.locator('#settings-menu')).toHaveCount(0);
+        await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption(id));
         expect(await fromCorner(page), id).toEqual({ left: 6, top: 6 });
         // Left of where the text starts, never over it
         const text = await viewer(page).locator('.compmd-page').first().boundingBox();
@@ -913,6 +1058,127 @@ test.describe('the document viewer: contents', () => {
     await open(page, tasksServer, '# Only one\n\nText.\n');
     await expect(page.locator('#doc-toc-button')).toHaveCount(0);
   });
+});
+
+// ATM-896: CompMD's basics, which every document has without importing them, drawn by the sandbox's own code in the
+// page (trusted), not in a frame
+test.describe('the document viewer: CompMD’s basics', () => {
+  const TABS =
+    '# Install\n\n::: tabs\n::: tab {label=macOS}\nWith Homebrew.\n::: /tab\n' +
+    '::: tab {label=Linux}\nFrom the archive.\n::: /tab\n::: /tabs\n';
+
+  test('tabs render without an import: a tab per label, each showing its own content', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setDocument(projectDocument('docs/install.md', TABS));
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/install.md');
+    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    const page_ = viewer(page).locator('.compmd-page');
+    await expect(page_.getByRole('tab', { name: 'macOS' })).toBeVisible();
+    await expect(page_.getByText('With Homebrew.')).toBeVisible();
+    await expect(page_.getByText('From the archive.')).toBeHidden();
+    await page_.getByRole('tab', { name: 'Linux' }).click();
+    await expect(page_.getByText('From the archive.')).toBeVisible();
+    await expect(page_.getByText('With Homebrew.')).toBeHidden();
+    await expect(page_.getByRole('note')).toHaveCount(0);
+  });
+});
+
+// ATM-897: a pack a document imports that atm doesn't bundle comes from the registry, through atm's proxy under the
+// bundle (`compmd/registry/`), which this test plays (atm-api's own tests cover the proxy itself)
+test.describe('the document viewer: packs from the registry', () => {
+  /** `files` as npm publishes a pack: a tar of them under `package/`, gzipped */
+  function tarball(files: Record<string, string>): Buffer {
+    const blocks: Buffer[] = [];
+    for (const [path, text] of Object.entries(files)) {
+      const content = Buffer.from(text);
+      const header = Buffer.alloc(512);
+      header.write(`package/${path}`, 0);
+      header.write('0000644\0', 100);
+      header.write('0000000\0', 108);
+      header.write('0000000\0', 116);
+      header.write(content.length.toString(8).padStart(11, '0') + '\0', 124);
+      header.write('00000000000\0', 136);
+      header.write('        ', 148);
+      header.write('0', 156);
+      header.write('ustar\0' + '00', 257);
+      const sum = header.reduce((total, byte) => total + byte, 0);
+      header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+      blocks.push(header, content, Buffer.alloc((512 - (content.length % 512)) % 512));
+    }
+    blocks.push(Buffer.alloc(1024));
+    return gzipSync(Buffer.concat(blocks));
+  }
+
+  const NOTE = {
+    'package.json': JSON.stringify({ name: '@e2e/note', version: '1.0.0', compmd: { document: './index.comp.md' } }),
+    'index.comp.md':
+      '---\nmd:\n  export:\n    pack: "@e2e/note"\n    version: "1.0.0"\n    names: [note]\n---\n\n' +
+      '```compmd component=note\ndoc: A note.\nslots:\n  default:\n    doc: What the note says.\n---\n' +
+      '**Note from the registry**\n\n{{md.slot}}\n```\n',
+  };
+  const DOC =
+    '---\nmd:\n  import:\n    - from: "@e2e/note@1"\n      names: [note]\n---\n# Quay\n\n::: note\nThe boats come in at dusk.\n::: /note\n';
+
+  /** atm's proxy, played: the pack's metadata with its tarball on the proxy, and the tarball; `asked` records it */
+  async function proxy(page: Page, answer: 'pack' | 'none' | 'down', asked: string[]) {
+    const tgz = tarball(NOTE);
+    const integrity = `sha512-${createHash('sha512').update(tgz).digest('base64')}`;
+    await page.route(/\/compmd\/registry\//, (route) => {
+      const url = route.request().url();
+      asked.push(url.slice(url.indexOf('/compmd/registry/') + '/compmd/registry/'.length));
+      if (answer === 'down') return route.fulfill({ status: 502, body: 'Bad gateway' });
+      if (answer === 'none') return route.fulfill({ status: 404, body: 'Not found' });
+      if (url.includes('/-/tarball/')) return route.fulfill({ contentType: 'application/octet-stream', body: tgz });
+      const base = url.slice(0, url.indexOf('/compmd/registry/') + '/compmd/registry/'.length);
+      return route.fulfill({
+        contentType: 'application/vnd.npm.install-v1+json',
+        body: JSON.stringify({
+          name: '@e2e/note',
+          'dist-tags': { latest: '1.0.0' },
+          versions: {
+            '1.0.0': {
+              name: '@e2e/note',
+              version: '1.0.0',
+              dist: { tarball: `${base}-/tarball/@e2e/note/1.0.0`, integrity, unpackedSize: 400 },
+            },
+          },
+        }),
+      });
+    });
+  }
+
+  async function open(page: Page, tasksServer: TasksServer) {
+    tasksServer.setDocument(projectDocument('docs/quay.md', DOC));
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/quay.md');
+    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+  }
+
+  test('a pack atm doesn’t bundle renders, fetched through atm’s proxy', async ({ page, tasksServer }) => {
+    const asked: string[] = [];
+    await proxy(page, 'pack', asked);
+    await open(page, tasksServer);
+    const shown = viewer(page).locator('.compmd-page');
+    await expect(shown.locator('strong', { hasText: 'Note from the registry' })).toBeVisible();
+    await expect(shown).toContainText('The boats come in at dusk.');
+    await expect(shown).not.toContainText('{{');
+    expect(asked.some((path) => path.includes('-/tarball/@e2e/note/1.0.0'))).toBe(true);
+  });
+
+  for (const [answer, why] of [
+    ['none', 'the registry hasn’t it'],
+    ['down', 'the registry can’t be reached'],
+  ] as const) {
+    test(`when ${why}, its uses show their fallback text`, async ({ page, tasksServer }) => {
+      await proxy(page, answer, []);
+      await open(page, tasksServer);
+      await expect(viewer(page).locator('.compmd-page')).toContainText('The boats come in at dusk.');
+      await expect(viewer(page).locator('.compmd-page')).not.toContainText('Note from the registry');
+    });
+  }
 });
 
 // ATM-618: a table's columns as wide as their words, never squeezed to a letter a line while another takes the space
@@ -1034,7 +1300,7 @@ test.describe('a document’s page', () => {
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp({ layout: 'tab' });
+    await tasksServer.asApp();
     tasksServer.setDocument(projectDocument('docs/design.md', DESIGN));
     tasksServer.use(PROJECT);
     await page.goto('/projects/fixture/documents/docs/design.md');

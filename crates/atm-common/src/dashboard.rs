@@ -1,13 +1,10 @@
-//! What the CLI and the REST API's server both know about the dashboard server (the Python atm's
-//! `common/dashboard.py`): the dashboard page, embedded in the binary, with the version and build tags at its top; the
+//! What the CLI and the REST API's server both know about the dashboard server: the dashboard page, embedded in the binary, with the version and build tags at its top; the
 //! server's record and log in the user's atm folder; how to ask a server who it is; and the page's
 //! Content-Security-Policy.
 
 use std::path::Path;
 
-use serde_json::{Map, Value};
-
-use crate::py::truthy;
+use crate::ServerIdentity;
 use crate::sha256::{base64, sha256, sha256_hex};
 
 /// The dashboard (`dashboard/dist/tasks-dashboard.html`, built from `dashboard/` before atm, never committed: T-477),
@@ -35,7 +32,7 @@ pub const COMPMD_ASSETS: &str = "/assets/compmd/";
 /// going over HTTP.
 #[must_use]
 pub fn home_id(home: &Path) -> String {
-    use crate::pathtext::Shown;
+    use crate::pathtext::PathText;
     let real = crate::pathtext::canonical(home).unwrap_or_else(|_| home.to_path_buf());
     sha256_hex(real.shown().as_bytes())[..16].to_string()
 }
@@ -59,7 +56,7 @@ pub fn page_tags(page: &[u8]) -> (String, String) {
     )
 }
 
-/// A version as numbers, as the Python atm compares them: `0.32.1` is `[0, 32, 1]`, a part without digits 0.
+/// A version as numbers, to compare: `0.32.1` is `[0, 32, 1]`, a part without digits 0.
 #[must_use]
 pub fn parse_version(text: &str) -> Vec<u64> {
     text.split('.')
@@ -70,34 +67,23 @@ pub fn parse_version(text: &str) -> Vec<u64> {
         .collect()
 }
 
-/// Ask the atm server on this port (on localhost) who it is: none if nothing, or not an atm server, answers in
-/// `timeout`. On `127.0.0.1` only: an atm server always listens there (its `[::1]` listener only keeps that address
-/// from anyone else), and each address tried costs the whole timeout on a port nothing listens on where connecting
-/// to it isn't refused at once (Windows tries again for about two seconds: ATM-482).
+/// What atm asks the server on local `port` to learn who it is (ATM-954: the system's processes send it, atm-fs's
+/// `processes/whoami.rs`, and read the answer with [`identity_answered`]).
 #[must_use]
-pub fn whoami(port: u64, timeout: std::time::Duration) -> Option<Map<String, Value>> {
-    use std::io::{Read, Write};
-    use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-    let port = u16::try_from(port).ok()?;
-    let mut stream =
-        TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), timeout).ok()?;
-    stream.set_read_timeout(Some(timeout)).ok()?;
-    stream.set_write_timeout(Some(timeout)).ok()?;
-    write!(
-        stream,
-        "GET {WHOAMI} HTTP/1.0\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n"
-    )
-    .ok()?;
-    let mut response = Vec::new();
-    stream.take(1 << 20).read_to_end(&mut response).ok()?;
+pub fn whoami_request(port: u16) -> String {
+    format!("GET {WHOAMI} HTTP/1.0\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n")
+}
+
+/// The server's identity from its whoami answer (`response`, the HTTP response whole, as it answered on `port`): none
+/// unless it is text, a 200, and an atm server's identity.
+#[must_use]
+pub fn identity_answered(response: Vec<u8>, port: u16) -> Option<ServerIdentity> {
     let text = String::from_utf8(response).ok()?;
     let (head, body) = text.split_once("\r\n\r\n")?;
     if head.split(' ').nth(1).is_none_or(|code| code != "200") {
         return None;
     }
-    let info: Value = serde_json::from_str(body).ok()?;
-    let info = info.as_object()?;
-    info.get("atm").is_some_and(truthy).then(|| info.clone())
+    ServerIdentity::parse(body, port)
 }
 
 /// Where `needle` starts in `haystack` at or after `from`, ASCII case ignored.
@@ -149,7 +135,8 @@ pub fn script_hashes(page: &[u8]) -> Vec<String> {
 /// checked Host header): only its own inline scripts run (by `hashes`), and the `CompMD` runtime from the server's asset
 /// folder, which may compile `WebAssembly`; its only frames are the `CompMD` sandbox's frames from there, it talks only to
 /// this server, and no page may frame it (docs/security-architecture.md I12–I13; `dashboard/tests/e2e/csp.mjs`
-/// builds the same policy).
+/// builds the same policy). A document's images load from wherever they are, the web's and the `blob:` URLs `CompMD`
+/// shows the images it fetches as (ATM-896): `CompMD`'s image gate, not this policy, decides which show.
 #[must_use]
 pub fn page_csp(hashes: &[String], origin: &str) -> String {
     let assets = format!("{origin}{COMPMD_ASSETS}");
@@ -161,7 +148,7 @@ pub fn page_csp(hashes: &[String], origin: &str) -> String {
         format!("script-src {}", scripts.join(" ")),
         format!("frame-src {assets}"),
         "style-src 'unsafe-inline'".into(),
-        "img-src 'self' data:".into(),
+        "img-src 'self' data: blob: https: http:".into(),
         "connect-src 'self'".into(),
         "base-uri 'none'".into(),
         "form-action 'none'".into(),
@@ -185,11 +172,41 @@ mod tests {
     fn inline_scripts_are_found_and_those_with_a_source_skipped() {
         let page = b"<SCRIPT>a()</script><scripts></scripts><script src=x.js></script><script type=module>b</SCRIPT>";
         assert_eq!(inline_scripts(page), [&b"a()"[..], &b"b"[..]]);
+        // A tag never closed, or a script never ended: what came before it
+        assert_eq!(inline_scripts(b"<script>a</script><script"), [&b"a"[..]]);
+        assert_eq!(inline_scripts(b"<script>a</script><script>b"), [&b"a"[..]]);
         let policy = page_csp(&script_hashes(b"<script></script>"), "http://localhost:1");
         assert!(policy.starts_with(
             "default-src 'none'; script-src 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' 'wasm-unsafe-eval' \
              http://localhost:1/assets/compmd/; frame-src http://localhost:1/assets/compmd/;"
         ));
+    }
+
+    /// Whoami's answer is an identity only as text, a 200, with an atm server's body
+    #[test]
+    fn whoamis_answer_is_an_identity_only_from_an_atm_server_answering_200() {
+        let body = r#"{"atm": true, "pid": 7, "port": 7781}"#;
+        let answer = |head: &str, body: &str| format!("{head}\r\n\r\n{body}").into_bytes();
+        let identity = identity_answered(answer("HTTP/1.0 200 OK", body), 1).unwrap();
+        assert_eq!((identity.pid, identity.port), (7, 7781));
+        for not_one in [
+            answer("HTTP/1.0 404 Not Found", body),
+            answer("HTTP/1.0", body),
+            b"HTTP/1.0 200 OK".to_vec(),
+            answer("HTTP/1.0 200 OK", r#"{"atm": false, "pid": 7}"#),
+            vec![0xff, 0xfe],
+        ] {
+            assert!(identity_answered(not_one, 1).is_none());
+        }
+    }
+
+    /// Whoami is asked with a plain HTTP/1.0 GET of its route, naming the local port, the connection closed after
+    #[test]
+    fn whoami_is_asked_of_localhost_on_its_port() {
+        assert_eq!(
+            whoami_request(7781),
+            "GET /__atm/whoami HTTP/1.0\r\nHost: localhost:7781\r\nConnection: close\r\n\r\n"
+        );
     }
 
     #[test]

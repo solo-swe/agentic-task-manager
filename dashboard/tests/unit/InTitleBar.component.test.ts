@@ -11,8 +11,8 @@ import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// A page's bar in the app's title bar (ATM-830, shell/title-bar.svelte.ts): tab-focused, InTitleBar hands its content
-// to AppTitleBar; elsewhere it stays where it is. The app's, so `inApp`
+// A page's bar in the app's title bar (ATM-830, shell/title-bar.svelte.ts): in the app, InTitleBar hands its content
+// to AppTitleBar; on the web app's page it stays where it is
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
@@ -27,14 +27,13 @@ describe('InTitleBar (ATM-830)', () => {
     mockIPC((command) => (command === 'shell' ? { system_menu_bar: true, system_window_buttons: true } : null));
     loadIntoDashboard(standard);
     appTabs.start('/projects/fixture/kanban');
-    dashboard.layoutChoice = 'tab';
   });
   afterEach(() => {
     clearMocks();
-    dashboard.layoutChoice = 'project';
+    dashboard.layout = 'tab';
   });
 
-  it('tab-focused: its content in the title bar, after the tab’s title, in the order given; gone with the page', () => {
+  it('in the app: its content in the title bar, after the tab’s title, in the order given; gone with the page', () => {
     const bar = render(AppTitleBar, { title: 'Standard Project' });
     const first = render(InTitleBar, { children: part('first-part', 'Board · List') });
     const second = render(InTitleBar, { children: part('second-part', 'Search') });
@@ -80,8 +79,8 @@ describe('InTitleBar (ATM-830)', () => {
     expect(bar.container.querySelector('#app-titlebar-title')).not.toBeNull();
   });
 
-  it('project-focused: in place, nothing handed to the title bar', () => {
-    dashboard.layoutChoice = 'project';
+  it('on the web app’s page: in place, nothing handed to the title bar', () => {
+    dashboard.layout = 'project';
     const { container } = render(InTitleBar, { children: part('in-place', 'Board · List') });
     flushSync();
     expect(container.querySelector('#in-place')).toHaveTextContent('Board · List');

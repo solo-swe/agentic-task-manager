@@ -1,11 +1,18 @@
+use serde_json::{Value, json};
+
 use super::*;
 use crate::reviews::{Actor, Anchor, CommentId, ReviewId};
+use atm_common::Instant;
 use atm_review::model::ChainId;
+/// A time as the tests write it
+fn at(text: &str) -> Instant {
+    Instant::parse(text).expect("a time")
+}
 fn comment(id: &str, author: &str, body: &str, replies: Vec<Comment>) -> Comment {
     Comment {
         id: CommentId(id.into()),
         author: Actor::from(author),
-        at: "2026-11-17T10:00:00Z".into(),
+        at: at("2026-11-17T10:00:00Z"),
         body: body.into(),
         resolved: None,
         poke: false,
@@ -32,11 +39,14 @@ fn review(status: Status, tasks: &[&str]) -> Review {
             number: 1,
             title: "T".into(),
             status,
-            tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
+            tasks: tasks
+                .iter()
+                .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+                .collect(),
             author: Some(Actor::from("claude:me")),
             reviewers: Vec::new(),
-            created: String::new(),
-            updated: String::new(),
+            created: Instant::EPOCH,
+            updated: Instant::EPOCH,
         },
         summary: String::new(),
         chains: Vec::new(),
@@ -50,12 +60,21 @@ fn files(list: &[&str]) -> Vec<String> {
 /// and src/b.rs are changed in its working copy.
 fn work() -> Work {
     Work {
-        held: Some("ATM-1".into()),
+        held: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
         tasks: vec![
-            ("ATM-1".into(), files(&["src/a.rs"])),
-            ("ATM-2".into(), files(&["docs/"])),
+            (
+                atm_common::TaskHandle::parse("ATM-1").unwrap(),
+                files(&["src/a.rs"]),
+            ),
+            (
+                atm_common::TaskHandle::parse("ATM-2").unwrap(),
+                files(&["docs/"]),
+            ),
         ],
-        others: vec![("ATM-3".into(), files(&["src/b.rs"]))],
+        others: vec![(
+            atm_common::TaskHandle::parse("ATM-3").unwrap(),
+            files(&["src/b.rs"]),
+        )],
         uncommitted: files(&["src/c.rs", "src/b.rs"]),
     }
 }
@@ -63,9 +82,9 @@ fn work() -> Work {
 /// its tasks), or the task's key.
 fn about(review: &Review, chain: &Chain) -> String {
     let c = &chain.comments[0];
-    match about_my_work(&work(), "claude:me", review, chain, c) {
-        Mine::No => NOT_MINE.into(),
-        Mine::About(task) => task.unwrap_or_else(|| NO_TASK.into()),
+    match about_my_work(&work(), &Actor::from("claude:me"), review, chain, c) {
+        Ownership::No => NOT_MINE.into(),
+        Ownership::About(task) => task.map_or_else(|| NO_TASK.into(), |t| t.to_string()),
     }
 }
 const NOT_MINE: &str = "not mine";
@@ -81,7 +100,7 @@ fn header(n: u32, status: Status, author: &str, tasks: &[&str], updated: &str) -
     h.number = n;
     h.reference = ReviewRef(format!("CR-{n}"));
     h.author = Some(Actor::from(author));
-    h.updated = updated.into();
+    h.updated = at(updated);
     h
 }
 
@@ -89,4 +108,5 @@ mod cursor;
 mod heard;
 mod inbox;
 mod lease;
+mod listening;
 mod work;

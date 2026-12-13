@@ -71,7 +71,7 @@ pub fn may_edit(review: &Review, comment: &Comment, by: &Actor) -> Result<()> {
     if &comment.author != by {
         return Err(refused(format!(
             "{} is {}'s to edit",
-            comment.id, comment.author.0
+            comment.id, comment.author
         )));
     }
     Ok(())
@@ -129,7 +129,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     }
 
     /// What `next` says of the review's status, written.
-    fn apply(&mut self, review: &Review, next: &Next, by: &Actor) -> Result<()> {
+    fn apply(&mut self, review: &Review, next: &Transition, by: &Actor) -> Result<()> {
         match next.status {
             Some(status) => self.store.set_status(&review.header.id, status, by),
             None => Ok(()),
@@ -366,7 +366,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
             };
             let record = format!(
                 "**The review's rules were overridden** to decide it: {} is {}. Why: {}",
-                by.0,
+                by,
                 not_a_decider(&review.header, by),
                 reason.trim()
             );
@@ -422,7 +422,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     pub fn set_tasks(
         &mut self,
         reference: &ReviewRef,
-        tasks: Vec<String>,
+        tasks: Vec<atm_common::TaskHandle>,
         by: &Actor,
     ) -> Result<()> {
         let review = self.open(reference)?;

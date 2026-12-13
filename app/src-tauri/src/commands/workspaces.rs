@@ -7,14 +7,14 @@
 
 use std::path::Path;
 
+use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
-use atm_lib::workspaces::{NewWorkspace, WorkspaceChange};
+use atm_lib::workspaces::{NewWorkspace, ProjectPlace, WorkspaceChange};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use specta::Type;
 use tauri::{AppHandle, Runtime, State};
 
-use super::reads::workspace;
 use super::state::{AppError, AppState, Json};
 
 /// How a workspace looks (`atm workspace edit`'s `--name`, `--icon`, `--tint`): each given is set, an empty one cleared,
@@ -35,7 +35,7 @@ pub struct WorkspaceLook {
 #[serde(default, deny_unknown_fields)]
 pub struct WorkspaceOrder {
     /// The workspace it goes before; the end when none.
-    pub before: Option<String>,
+    pub before: Option<WorkspaceId>,
 }
 
 /// A workspace's change: its look, its place in the order, or both.
@@ -60,9 +60,9 @@ pub enum ProjectSource {
     /// A project of another workspace.
     Known {
         /// The workspace it is in.
-        workspace: String,
+        workspace: WorkspaceId,
         /// Its ID there.
-        project: String,
+        project: ProjectId,
     },
     /// A folder the user picked.
     Folder {
@@ -72,7 +72,7 @@ pub enum ProjectSource {
 }
 
 /// Make workspace `id`, with `look`, and no projects: `{workspace, created, name?, icon?, color?}`. Nothing is left
-/// behind when the look is refused.
+/// behind when the look is refused. `id` is the text the user typed, parsed here so its refusal says what an ID is.
 ///
 /// # Errors
 /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder's lock or the file.
@@ -81,12 +81,12 @@ pub fn create_workspace_in(
     id: &str,
     look: &WorkspaceLook,
 ) -> Result<Value, AppError> {
-    Ok(workspaces.create_with(&NewWorkspace {
-        id: id.to_string(),
+    Ok(json!(workspaces.create_with(&NewWorkspace {
+        id: WorkspaceId::parse(id)?,
         name: look.name.clone(),
         icon: look.icon.clone(),
         color: look.color.clone(),
-    })?)
+    })?))
 }
 
 /// Change workspace `id`'s look, its place, or both: `{workspace, name?, icon?, color?, order?: the order after}`.
@@ -96,31 +96,29 @@ pub fn create_workspace_in(
 /// folder's lock or the files.
 pub fn edit_workspace_in(
     workspaces: &Workspaces,
-    id: &str,
+    id: &WorkspaceId,
     edit: &WorkspaceEdit,
 ) -> Result<Value, AppError> {
-    Ok(workspaces.change(
-        id,
-        &WorkspaceChange {
-            name: edit.name.clone(),
-            icon: edit.icon.clone(),
-            color: edit.color.clone(),
-            order: edit
-                .order
-                .as_ref()
-                .map(|o| atm_lib::workspaces::WorkspaceOrder {
-                    before: o.before.clone(),
-                }),
-        },
-    )?)
+    let change = WorkspaceChange {
+        name: edit.name.clone(),
+        icon: edit.icon.clone(),
+        color: edit.color.clone(),
+        order: edit
+            .order
+            .as_ref()
+            .map(|o| atm_lib::workspaces::WorkspaceOrder {
+                before: o.before.clone(),
+            }),
+    };
+    Ok(json!(workspaces.change(id, &change)?))
 }
 
 /// Delete workspace `id`; its projects stay on disk and in the other workspaces: `{workspace, deleted}`.
 ///
 /// # Errors
 /// `default`, no such workspace, the state folder's lock or the file.
-pub fn delete_workspace_in(workspaces: &Workspaces, id: &str) -> Result<Value, AppError> {
-    workspace(workspaces, id)?;
+pub fn delete_workspace_in(workspaces: &Workspaces, id: &WorkspaceId) -> Result<Value, AppError> {
+    workspaces.workspace(id)?;
     workspaces.delete(id)?;
     Ok(json!({"workspace": id, "deleted": true}))
 }
@@ -133,14 +131,14 @@ pub fn delete_workspace_in(workspaces: &Workspaces, id: &str) -> Result<Value, A
 /// a project that opted out of the dashboard; the state folder's lock or the file.
 pub fn add_project_in(
     workspaces: &Workspaces,
-    id: &str,
+    id: &WorkspaceId,
     from: &ProjectSource,
 ) -> Result<Value, AppError> {
     Ok(match from {
         ProjectSource::Known { workspace, project } => {
-            workspaces.add_known_project(id, workspace, project)?
+            json!(workspaces.add_known_project(id, workspace, project)?)
         }
-        ProjectSource::Folder { path } => workspaces.add_folder(id, Path::new(path))?,
+        ProjectSource::Folder { path } => json!(workspaces.add_folder(id, Path::new(path))?),
     })
 }
 
@@ -149,8 +147,12 @@ pub fn add_project_in(
 ///
 /// # Errors
 /// As [`add_project_in`] for a folder, and what setting it up refuses.
-pub fn set_up_project_in(workspaces: &Workspaces, id: &str, path: &str) -> Result<Value, AppError> {
-    Ok(workspaces.set_up_folder(id, Path::new(path))?)
+pub fn set_up_project_in(
+    workspaces: &Workspaces,
+    id: &WorkspaceId,
+    path: &str,
+) -> Result<Value, AppError> {
+    Ok(json!(workspaces.set_up_folder(id, Path::new(path))?))
 }
 
 /// Remove project `project` (its ID) from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
@@ -159,18 +161,18 @@ pub fn set_up_project_in(workspaces: &Workspaces, id: &str, path: &str) -> Resul
 /// No such workspace or project, the state folder's lock or the file.
 pub fn remove_project_in(
     workspaces: &Workspaces,
-    id: &str,
-    project: &str,
+    id: &WorkspaceId,
+    project: &ProjectId,
 ) -> Result<Value, AppError> {
-    Ok(workspaces.remove_listed_project(id, project)?)
+    Ok(json!(workspaces.remove_listed_project(id, project)?))
 }
 
 /// Remove from workspace `id` the projects whose folder is gone (`atm workspace prune`): `{removed, damaged}`.
 ///
 /// # Errors
 /// No such workspace, the state folder's lock or the file.
-pub fn prune_in(workspaces: &Workspaces, id: &str) -> Result<Value, AppError> {
-    Ok(workspace(workspaces, id)?.prune()?)
+pub fn prune_in(workspaces: &Workspaces, id: &WorkspaceId) -> Result<Value, AppError> {
+    Ok(json!(workspaces.workspace(id)?.prune()?))
 }
 
 /// A change made: the menus list the workspaces and the shown one's projects (ATM-846), so they are made again.
@@ -179,12 +181,7 @@ fn changed<R: Runtime>(
     made: Result<Value, AppError>,
 ) -> Result<Json, AppError> {
     let value = made?;
-    // Made again where there is one (the app sets it as it starts), on the main thread, where menus are made; the
-    // answer doesn't wait for it
-    if app.menu().is_some() {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || crate::menu::refresh(&handle));
-    }
+    crate::menu::remake(app);
     Ok(Json(value))
 }
 
@@ -215,7 +212,7 @@ pub async fn create_workspace<R: Runtime>(
 pub async fn edit_workspace<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
     edit: WorkspaceEdit,
 ) -> Result<Json, AppError> {
     changed(
@@ -233,7 +230,7 @@ pub async fn edit_workspace<R: Runtime>(
 pub async fn delete_workspace<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
 ) -> Result<Json, AppError> {
     changed(&app, delete_workspace_in(&state.workspaces, &workspace))
 }
@@ -247,7 +244,7 @@ pub async fn delete_workspace<R: Runtime>(
 pub async fn add_workspace_project<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
     from: ProjectSource,
 ) -> Result<Json, AppError> {
     changed(&app, add_project_in(&state.workspaces, &workspace, &from))
@@ -263,7 +260,7 @@ pub async fn add_workspace_project<R: Runtime>(
 pub async fn set_up_workspace_project<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
     path: String,
 ) -> Result<Json, AppError> {
     changed(
@@ -281,13 +278,35 @@ pub async fn set_up_workspace_project<R: Runtime>(
 pub async fn remove_workspace_project<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
 ) -> Result<Json, AppError> {
     changed(
         &app,
         remove_project_in(&state.workspaces, &workspace, &project),
     )
+}
+
+/// A project moved in a workspace's order (ATM-904: the sidebar's Projects section): just before `before`, or last
+/// without one. `{workspace, projects}`, the order after.
+///
+/// # Errors
+/// No such workspace or project, `before` the project itself, the state folder's lock or the file.
+#[tauri::command]
+#[specta::specta]
+pub async fn move_workspace_project<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    before: Option<ProjectId>,
+) -> Result<Json, AppError> {
+    let moved = state
+        .workspaces
+        .move_listed_project(&workspace, &project, &ProjectPlace { before })
+        .map(|order| json!(order))
+        .map_err(AppError::from);
+    changed(&app, moved)
 }
 
 /// The projects whose folder is gone removed from a workspace (`atm workspace prune`).
@@ -299,36 +318,13 @@ pub async fn remove_workspace_project<R: Runtime>(
 pub async fn prune_workspace<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
 ) -> Result<Json, AppError> {
     changed(&app, prune_in(&state.workspaces, &workspace))
 }
 
-/// The folder the user picks in the system's folder dialog, over the window that asks, for Add project: its path, or
-/// none when they cancel. It only reads the user's choice: the page hands the path to `add_workspace_project`, which
-/// checks it. The dialog plugin is used from Rust only; the page has no permission of its own (I25).
-///
-/// # Errors
-/// A pick that isn't a path on disk.
-#[tauri::command]
-#[specta::specta]
-pub async fn choose_folder<R: Runtime>(
-    window: tauri::WebviewWindow<R>,
-) -> Result<Option<String>, AppError> {
-    use tauri_plugin_dialog::DialogExt;
-    // An async command runs off the main thread, where the dialog's blocking call may wait for the user
-    let picked = window
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .set_title("Add a folder")
-        .blocking_pick_folder();
-    picked
-        .map(|folder| {
-            folder
-                .into_path()
-                .map(|path| path.to_string_lossy().into_owned())
-                .map_err(|e| AppError::Failed(e.to_string()))
-        })
-        .transpose()
-}
+/// The system's folder dialog (`choose_folder`).
+pub mod folder_dialog;
+
+#[cfg(test)]
+mod tests;

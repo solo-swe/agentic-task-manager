@@ -4,6 +4,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n",
         ".agentic-task-manager/tasks.json": {
           "tasks": [
             {
@@ -111,6 +112,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n",
         ".agentic-task-manager/tasks.json": {
           "tasks": [
             {

@@ -1,0 +1,1860 @@
+diff --git a/crates/atm-cli/src/commands/project/settings.rs b/crates/atm-cli/src/commands/project/settings.rs
+index d96d915f..53c743c0 100644
+--- a/crates/atm-cli/src/commands/project/settings.rs
++++ b/crates/atm-cli/src/commands/project/settings.rs
+@@ -69,6 +69,9 @@ pub struct WorkflowArgs {
+     /// A required trailer line
+     #[arg(long, value_name = "LINE")]
+     pub(super) trailer: Vec<String>,
++    /// Several people work on one shared branch: the loops pull before a task and push its start (true|false)
++    #[arg(long)]
++    pub(super) shared: Option<String>,
+ }
+ 
+ fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
+@@ -105,6 +108,14 @@ fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
+             w.commit_template().unwrap_or_default()
+         ),
+         format!("  trailers: {trailers}"),
++        format!(
++            "  shared branch: {}",
++            if w.shared() == Some(true) {
++                "yes"
++            } else {
++                "no"
++            }
++        ),
+     ]
+     .join("\n")
+ }
+@@ -116,6 +127,7 @@ fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
+ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+     choice("action", args.action.as_deref(), &["set"])?;
+     choice("--verify", args.verify.as_deref(), &["true", "false"])?;
++    choice("--shared", args.shared.as_deref(), &["true", "false"])?;
+     choice(
+         "--trailers",
+         args.trailers.as_deref(),
+@@ -149,6 +161,7 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
+             commit_template: args.commit_template,
+             trailers: args.trailers,
+             trailer: args.trailer,
++            shared: args.shared.as_deref().map(|s| s == "true"),
+         };
+         Some(set_workflow(project, args.wf_type.as_deref(), &change)?)
+     };
+diff --git a/crates/atm-cli/src/commands/project/tests.rs b/crates/atm-cli/src/commands/project/tests.rs
+index d6bc5e31..441f156c 100644
+--- a/crates/atm-cli/src/commands/project/tests.rs
++++ b/crates/atm-cli/src/commands/project/tests.rs
+@@ -38,6 +38,7 @@ fn workflow(action: Option<&str>, wf_type: Option<&str>) -> WorkflowArgs {
+         commit_template: None,
+         trailers: None,
+         trailer: vec![],
++        shared: None,
+     }
+ }
+ 
+@@ -662,7 +663,7 @@ fn the_workflow_says_none_is_set_or_describes_it() {
+     assert_eq!(
+         printed(),
+         "workflow: pull-request\n  base: dev\n  verify before pushing: yes\n  CI fix rounds: 3\n  \
+-         commit message: feat({id}): {name}\n  trailers: required: A: b\n"
++         commit message: feat({id}): {name}\n  trailers: required: A: b\n  shared branch: no\n"
+     );
+ }
+ 
+@@ -696,7 +697,7 @@ fn a_workflows_trailers_and_base_are_checked() {
+         json!({"workflow": {"type": "direct"}}),
+     );
+     run(ProjectCommand::Workflow(workflow(None, None)), TEXT, &mut f).unwrap();
+-    assert!(printed().ends_with("  trailers: as the agent writes them\n"));
++    assert!(printed().contains("  trailers: as the agent writes them\n"));
+     let trailers = WorkflowArgs {
+         trailers: Some("sometimes".into()),
+         ..workflow(Some("set"), Some("direct"))
+@@ -739,6 +740,24 @@ fn setting_the_workflow_writes_it_and_a_bad_choice_is_refused_first() {
+             .to_string(),
+         "--verify: invalid choice 'maybe' (choose from true, false)"
+     );
++    // ATM-900: a shared branch
++    let shared = WorkflowArgs {
++        shared: Some("true".into()),
++        ..workflow(Some("set"), Some("direct"))
++    };
++    run(ProjectCommand::Workflow(shared), TEXT, &mut f).unwrap();
++    assert!(printed().ends_with("  shared branch: yes\n"));
++    assert_eq!(meta_now(&mut f)["workflow"]["shared"], json!(true));
++    let odd = WorkflowArgs {
++        shared: Some("often".into()),
++        ..workflow(Some("set"), Some("direct"))
++    };
++    assert_eq!(
++        run(ProjectCommand::Workflow(odd), TEXT, &mut nowhere())
++            .unwrap_err()
++            .to_string(),
++        "--shared: invalid choice 'often' (choose from true, false)"
++    );
+     let mut g = folder(json!([]), json!([]), json!({}));
+     run(
+         ProjectCommand::Workflow(workflow(Some("set"), Some("direct"))),
+diff --git a/crates/atm-cli/src/commands/task.rs b/crates/atm-cli/src/commands/task.rs
+index d83427bb..78bc07dd 100644
+--- a/crates/atm-cli/src/commands/task.rs
++++ b/crates/atm-cli/src/commands/task.rs
+@@ -494,23 +494,40 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String>
+     ]
+ }
+ 
+-/// When it was created, started, sent for review and completed, and by whom: a field each.
++/// When it was created, started, sent for review and completed, and by whom: a field each. A start and a done name
++/// the person too (ATM-900), by name, when it isn't who ran it.
+ fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
+     let task = &view.task;
+     let started_by = view.started_by.as_ref();
+     [
+-        ("created", task.created_at(), task.created_by()),
+-        ("started", task.started_at(), started_by),
+-        ("review requested", task.review_requested_at(), None),
+-        ("completed", task.completed_at(), task.completed_by()),
++        ("created", task.created_at(), task.created_by(), None),
++        (
++            "started",
++            task.started_at(),
++            started_by,
++            task.started_by_person(),
++        ),
++        ("review requested", task.review_requested_at(), None, None),
++        (
++            "completed",
++            task.completed_at(),
++            task.completed_by(),
++            task.completed_by_person(),
++        ),
+     ]
+     .into_iter()
+-    .filter_map(|(what, at, by)| {
++    .filter_map(|(what, at, by, person)| {
+         let at = at?;
+-        let by = by
+-            .map(ToString::to_string)
+-            .filter(|by| !by.is_empty())
+-            .map_or_else(String::new, |by| format!(" by {by}"));
++        let by = by.map(ToString::to_string).filter(|by| !by.is_empty());
++        let person = person
++            .map(atm_common::Person::name)
++            .filter(|name| by.as_deref() != Some(*name));
++        let by = match (by, person) {
++            (Some(by), Some(person)) => format!(" by {by} ({person})"),
++            (Some(by), None) => format!(" by {by}"),
++            (None, Some(person)) => format!(" by {person}"),
++            (None, None) => String::new(),
++        };
+         Some((what, vec![format!("{at}{by}")]))
+     })
+     .collect()
+diff --git a/crates/atm-cli/src/commands/task/tests.rs b/crates/atm-cli/src/commands/task/tests.rs
+index 615b0285..d22fa66e 100644
+--- a/crates/atm-cli/src/commands/task/tests.rs
++++ b/crates/atm-cli/src/commands/task/tests.rs
+@@ -240,6 +240,38 @@ fn a_task_in_full_its_facts_in_a_column_then_its_description_and_notes() {
+     );
+ }
+ 
++/// ATM-900: a start and a done name the person by name after an agent, alone when no one else is named, and not
++/// twice when it is who ran it
++#[test]
++fn a_start_and_a_done_name_the_person_when_it_isnt_who_ran_it() {
++    let ana = json!({"name": "Ana Lima", "email": "ana@example.com"});
++    let mut v = view(json!({
++        "id": "T-1", "name": "One", "status": "done", "created_at": "2026-05-01T07:00:00Z",
++        "started_at": "2026-05-01T08:00:00Z",
++        "started_by_person": ana, "completed_at": "2026-05-01T08:30:00Z", "completed_by": "Ana Lima",
++        "completed_by_person": ana
++    }));
++    v.started_by = Some("claude:a".into());
++    let shown = render(&v);
++    // No one named: the time alone
++    assert!(
++        shown.contains("created    2026-05-01T07:00:00Z\n"),
++        "{shown}"
++    );
++    assert!(
++        shown.contains("started    2026-05-01T08:00:00Z by claude:a (Ana Lima)\n"),
++        "{shown}"
++    );
++    assert!(
++        shown.contains("completed  2026-05-01T08:30:00Z by Ana Lima"),
++        "{shown}"
++    );
++    assert!(!shown.contains("Ana Lima (Ana Lima)"), "{shown}");
++    assert!(!shown.contains("ana@example.com"), "{shown}");
++    v.started_by = None;
++    assert!(render(&v).contains("started    2026-05-01T08:00:00Z by Ana Lima\n"));
++}
++
+ #[test]
+ fn dependencies_resolution_and_relations_one_per_line() {
+     let mut v = view(
+diff --git a/crates/atm-common/schema/api.schema.json b/crates/atm-common/schema/api.schema.json
+index 4bf32b7e..dd0f4353 100644
+--- a/crates/atm-common/schema/api.schema.json
++++ b/crates/atm-common/schema/api.schema.json
+@@ -230,7 +230,8 @@
+         "verify": {},
+         "max_rounds": { "type": "integer" },
+         "commit_template": { "type": "string" },
+-        "trailers": { "$ref": "#/$defs/ServedTrailers" }
++        "trailers": { "$ref": "#/$defs/ServedTrailers" },
++        "shared": {}
+       }
+     },
+     "ArchiveHint": {
+diff --git a/crates/atm-common/schema/meta.schema.json b/crates/atm-common/schema/meta.schema.json
+index 7bfbf022..15833517 100644
+--- a/crates/atm-common/schema/meta.schema.json
++++ b/crates/atm-common/schema/meta.schema.json
+@@ -117,6 +117,10 @@
+         "commit_template": { "type": "string" },
+         "trailers": {
+           "description": "\"forbid\" or \"none\", or {\"require\": [the lines]}: what commit messages end with"
++        },
++        "shared": {
++          "type": "boolean",
++          "description": "Several people work on one shared branch (ATM-900, ADR-014): the loops pull before taking a task and push its start"
+         }
+       }
+     },
+diff --git a/crates/atm-common/schema/task.schema.json b/crates/atm-common/schema/task.schema.json
+index 33f9b6ef..4e1c868d 100644
+--- a/crates/atm-common/schema/task.schema.json
++++ b/crates/atm-common/schema/task.schema.json
+@@ -55,6 +55,11 @@
+     "updated_by": { "type": "string", "description": "Who changed it last" },
+     "started_by": { "type": "string", "description": "Who started it: the claim's owner" },
+     "completed_by": { "type": "string", "description": "Who finished it" },
++    "started_by_person": {
++      "$ref": "#/$defs/Person",
++      "description": "The person whose agent (or who, in a terminal) started it: the working copy's version-control user (ATM-900)"
++    },
++    "completed_by_person": { "$ref": "#/$defs/Person", "description": "The person whose agent (or who) finished it" },
+     "commit": { "type": "string", "description": "The SHA of the task's commit" },
+     "pr": { "$ref": "#/$defs/PullRequest" },
+     "merged_at": { "type": "string", "description": "ISO 8601 UTC; when that PR was merged (atm merged)" },
+@@ -137,6 +142,15 @@
+         "text": { "type": "string", "description": "Markdown, at most 500 characters" }
+       }
+     },
++    "Person": {
++      "type": "object",
++      "description": "A person as version control knows them (ATM-900): the dashboard shows the name; the email is personal data, what identities match on later (ADR-012)",
++      "required": ["name"],
++      "properties": {
++        "name": { "type": "string" },
++        "email": { "type": "string" }
++      }
++    },
+     "PullRequest": {
+       "type": "object",
+       "description": "The PR that contains the task (atm pr): the task is In PR until merged_at (DM-4.3)",
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 88a0aff5..0f88d3ed 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -26,6 +26,7 @@ pub mod json_text;
+ pub mod keys;
+ pub mod kind_counts;
+ pub mod pathtext;
++pub mod person;
+ pub mod processes;
+ pub mod project_address;
+ pub mod project_config;
+@@ -77,6 +78,7 @@ pub use instant::{Instant, InvalidInstant};
+ pub use json_record::{MalformedField, lenient};
+ pub use kind_counts::KindCounts;
+ pub use pathtext::PathText;
++pub use person::Person;
+ pub use processes::{CommandLine, FakeProcesses, ProcessIdentity, Processes};
+ pub use project_address::ProjectAddress;
+ pub use project_config::ProjectConfig;
+diff --git a/crates/atm-common/src/person.rs b/crates/atm-common/src/person.rs
+new file mode 100644
+index 00000000..75e153cb
+--- /dev/null
++++ b/crates/atm-common/src/person.rs
+@@ -0,0 +1,82 @@
++//! A person as version control knows them (ATM-900): the user a working copy commits as, recorded on a task at its
++//! start and its done beside the agent session ([`crate::Actor`]). The dashboard shows the name; the email is what
++//! identities match on later (ADR-012 §4), and is personal data in the repository (docs/security-architecture.md).
++
++use serde::{Deserialize, Serialize};
++
++/// A person's name, never empty, and their email when version control has one.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct Person {
++    name: String,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    email: Option<String>,
++}
++
++impl Person {
++    /// The person named `name`, with `email` when it says one; none for an empty or blank name. Each is trimmed.
++    #[must_use]
++    pub fn of(name: &str, email: Option<&str>) -> Option<Self> {
++        let name = name.trim();
++        (!name.is_empty()).then(|| Self {
++            name: name.to_owned(),
++            email: email
++                .map(str::trim)
++                .filter(|email| !email.is_empty())
++                .map(str::to_owned),
++        })
++    }
++
++    /// The name, as the dashboard shows it.
++    #[must_use]
++    pub fn name(&self) -> &str {
++        &self.name
++    }
++
++    /// The email, when there is one.
++    #[must_use]
++    pub fn email(&self) -> Option<&str> {
++        self.email.as_deref()
++    }
++}
++
++impl std::fmt::Display for Person {
++    /// `Name <email>`, as git writes an author; the name alone without one.
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        match &self.email {
++            Some(email) => write!(f, "{} <{email}>", self.name),
++            None => f.write_str(&self.name),
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_person_needs_a_name_and_keeps_an_email_given() {
++        let ana = Person::of(" Ana Lima ", Some(" ana@example.com ")).unwrap();
++        assert_eq!(ana.name(), "Ana Lima");
++        assert_eq!(ana.email(), Some("ana@example.com"));
++        assert_eq!(ana.to_string(), "Ana Lima <ana@example.com>");
++        let nameless_email = Person::of("Ana", Some("  ")).unwrap();
++        assert_eq!(nameless_email.email(), None);
++        assert_eq!(nameless_email.to_string(), "Ana");
++        assert_eq!(Person::of("Ana", None).unwrap().email(), None);
++        assert_eq!(Person::of("", Some("ana@example.com")), None);
++        assert_eq!(Person::of("   ", None), None);
++    }
++
++    #[test]
++    fn a_person_is_written_as_name_and_email() {
++        let ana = Person::of("Ana", Some("ana@example.com")).unwrap();
++        let json = serde_json::to_string(&ana).unwrap();
++        assert_eq!(json, r#"{"name":"Ana","email":"ana@example.com"}"#);
++        assert_eq!(serde_json::from_str::<Person>(&json).unwrap(), ana);
++        let no_email = Person::of("Ana", None).unwrap();
++        assert_eq!(
++            serde_json::to_string(&no_email).unwrap(),
++            r#"{"name":"Ana"}"#
++        );
++    }
++}
+diff --git a/crates/atm-common/src/project_info/workflow.rs b/crates/atm-common/src/project_info/workflow.rs
+index 78048813..41e9d2de 100644
+--- a/crates/atm-common/src/project_info/workflow.rs
++++ b/crates/atm-common/src/project_info/workflow.rs
+@@ -163,6 +163,12 @@ pub struct Workflow {
+         skip_serializing_if = "Option::is_none"
+     )]
+     trailers: Option<TrailerRule>,
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    shared: Option<bool>,
+     #[serde(skip)]
+     layout: Layout,
+ }
+@@ -206,6 +212,20 @@ impl Workflow {
+         self.trailers.as_ref()
+     }
+ 
++    /// Whether several people work on one shared branch (ATM-900, ADR-014): the loops pull before taking a task, push
++    /// its start at once and push its done status with their work.
++    #[must_use]
++    pub fn shared(&self) -> Option<bool> {
++        self.shared
++    }
++
++    /// Whether the branch is shared is `shared`.
++    pub fn set_shared(&mut self, shared: bool) {
++        self.layout.forget("shared");
++        self.layout.place("shared");
++        self.shared = Some(shared);
++    }
++
+     /// Its type is `kind`.
+     pub fn set_kind(&mut self, kind: WorkflowType) {
+         self.layout.forget("type");
+diff --git a/crates/atm-common/src/project_info/workflow/tests.rs b/crates/atm-common/src/project_info/workflow/tests.rs
+index 563f1501..ab2fb7f0 100644
+--- a/crates/atm-common/src/project_info/workflow/tests.rs
++++ b/crates/atm-common/src/project_info/workflow/tests.rs
+@@ -64,7 +64,8 @@ fn a_workflow_is_written_back_as_the_file_had_it() {
+ #[test]
+ fn what_isnt_its_type_reads_as_absent() {
+     let read = workflow(json!({
+-        "type": "rebase", "base": 3, "verify": "yes", "max_rounds": -1, "commit_template": [], "trailers": "allow"
++        "type": "rebase", "base": 3, "verify": "yes", "max_rounds": -1, "commit_template": [], "trailers": "allow",
++        "shared": "yes"
+     }));
+     assert_eq!(
+         (
+@@ -77,6 +78,7 @@ fn what_isnt_its_type_reads_as_absent() {
+         ),
+         (None, None, None, None, None, None)
+     );
++    assert_eq!(read.shared(), None);
+ }
+ 
+ #[test]
+@@ -106,6 +108,9 @@ fn a_setting_changed_keeps_its_place_and_a_new_one_comes_last() {
+         text(&read),
+         r#"{"base":"dev","type":"pull-request","trailers":"forbid","own":1,"verify":false,"max_rounds":4,"commit_template":"fix({id})"}"#
+     );
++    read.set_shared(true);
++    assert_eq!(read.shared(), Some(true));
++    assert!(text(&read).ends_with(r#""shared":true}"#));
+     read.set_trailers(None);
+     assert_eq!(read.trailers(), None);
+     assert!(!text(&read).contains("trailers"));
+diff --git a/crates/atm-common/src/task.rs b/crates/atm-common/src/task.rs
+index 1575461d..272388a9 100644
+--- a/crates/atm-common/src/task.rs
++++ b/crates/atm-common/src/task.rs
+@@ -30,7 +30,7 @@ use crate::ids::{
+     TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
+ };
+ use crate::json_record::{Layout, json_record, lenient, lenient_list, lenient_object};
+-use crate::{Actor, Instant, PullRequestRef};
++use crate::{Actor, Instant, Person, PullRequestRef};
+ 
+ /// A task as the project holds it.
+ #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+@@ -191,6 +191,20 @@ pub struct Task {
+         skip_serializing_if = "Option::is_none"
+     )]
+     completed_by: Option<Actor>,
++    /// The person whose agent (or who, in a terminal) started its work: the working copy's user (ATM-900).
++    #[serde(
++        default,
++        deserialize_with = "lenient_object",
++        skip_serializing_if = "Option::is_none"
++    )]
++    started_by_person: Option<Person>,
++    /// The person whose agent (or who) finished it.
++    #[serde(
++        default,
++        deserialize_with = "lenient_object",
++        skip_serializing_if = "Option::is_none"
++    )]
++    completed_by_person: Option<Person>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+diff --git a/crates/atm-common/src/task/reading.rs b/crates/atm-common/src/task/reading.rs
+index b8048fcf..1fb6c91b 100644
+--- a/crates/atm-common/src/task/reading.rs
++++ b/crates/atm-common/src/task/reading.rs
+@@ -11,7 +11,7 @@ use crate::ids::{
+     TaskReference, TypeId,
+ };
+ use crate::vocabulary::{Kind, Vocabulary};
+-use crate::{Actor, Instant, PullRequestRef};
++use crate::{Actor, Instant, Person, PullRequestRef};
+ 
+ /// A list field's entries, none when the task has none.
+ fn entries<T>(list: Option<&Vec<T>>) -> std::slice::Iter<'_, T> {
+@@ -164,6 +164,19 @@ impl Task {
+         self.completed_by.as_ref()
+     }
+ 
++    /// The person whose agent (or who) started this round of its work (ATM-900): none before atm recorded one, or
++    /// where the working copy had no user.
++    #[must_use]
++    pub fn started_by_person(&self) -> Option<&Person> {
++        self.started_by_person.as_ref()
++    }
++
++    /// The person whose agent (or who) finished it.
++    #[must_use]
++    pub fn completed_by_person(&self) -> Option<&Person> {
++        self.completed_by_person.as_ref()
++    }
++
+     /// Who works or worked on it: who started it, or the `agent` of a file written before v4.
+     #[must_use]
+     pub fn worker(&self) -> Option<&Actor> {
+diff --git a/crates/atm-common/src/task/writing.rs b/crates/atm-common/src/task/writing.rs
+index 6d17ea13..3824f5fa 100644
+--- a/crates/atm-common/src/task/writing.rs
++++ b/crates/atm-common/src/task/writing.rs
+@@ -10,7 +10,7 @@ use crate::coordination::WaitingEntry;
+ use crate::ids::{CommitSha, ItemId, TaskReference};
+ use crate::json_record::Layout;
+ use crate::vocabulary::{Kind, Vocabulary};
+-use crate::{Actor, Instant, PullRequestRef, StatusId};
++use crate::{Actor, Instant, Person, PullRequestRef, StatusId};
+ 
+ /// Who the task records as having acted: none when no one is, or one with an empty name.
+ pub(super) fn named(by: Option<&Actor>) -> Option<Actor> {
+@@ -72,6 +72,8 @@ impl Task {
+         Self::take(&mut self.skipped_at, layout, "skipped_at");
+         Self::take(&mut self.started_by, layout, "started_by");
+         Self::take(&mut self.completed_by, layout, "completed_by");
++        Self::take(&mut self.started_by_person, layout, "started_by_person");
++        Self::take(&mut self.completed_by_person, layout, "completed_by_person");
+         Self::take(&mut self.agent, layout, "agent");
+         Self::take(&mut self.review_requested_at, layout, "review_requested_at");
+         Self::take(&mut self.waiting_on, layout, "waiting_on");
+@@ -191,12 +193,35 @@ impl Task {
+         Self::take(&mut self.review_requested_at, layout, "review_requested_at");
+         Self::take(&mut self.completed_at, layout, "completed_at");
+         Self::take(&mut self.completed_by, layout, "completed_by");
++        Self::take(&mut self.completed_by_person, layout, "completed_by_person");
+         Self::take(&mut self.agent, layout, "agent");
+         if let Some(by) = named(by) {
+             Self::put(&mut self.started_by, layout, "started_by", by);
+         }
+     }
+ 
++    /// `person` started its work (ATM-900): the person whose agent, or who in a terminal, it was.
++    pub fn record_person_at_start(&mut self, person: &Person) {
++        let person = person.clone();
++        Self::put(
++            &mut self.started_by_person,
++            &mut self.layout,
++            "started_by_person",
++            person,
++        );
++    }
++
++    /// `person` finished it.
++    pub fn record_person_at_done(&mut self, person: &Person) {
++        let person = person.clone();
++        Self::put(
++            &mut self.completed_by_person,
++            &mut self.layout,
++            "completed_by_person",
++            person,
++        );
++    }
++
+     /// Done at `at`, by `by` when someone is named, with its `commit` when one is given.
+     pub fn complete(&mut self, at: Instant, by: Option<&Actor>, commit: Option<&CommitSha>) {
+         let layout = &mut self.layout;
+diff --git a/crates/atm-common/src/task/writing/tests.rs b/crates/atm-common/src/task/writing/tests.rs
+index 7ca42f0c..3eb981d0 100644
+--- a/crates/atm-common/src/task/writing/tests.rs
++++ b/crates/atm-common/src/task/writing/tests.rs
+@@ -159,6 +159,39 @@ fn a_completion_records_who_and_the_commit_when_given() {
+     }
+ }
+ 
++/// ATM-900: the person at start and at done, each replacing the one before; a new start takes the done's away, and
++/// going back to to do both; one that isn't an object reads as none
++#[test]
++fn the_person_at_start_and_done_is_recorded_and_goes_with_the_attempt() {
++    let ana = crate::Person::of("Ana", Some("ana@example.com")).unwrap();
++    let bob = crate::Person::of("Bob", None).unwrap();
++    let mut t = task(json!({"id": "T-1", "status": "todo"}));
++    t.record_person_at_start(&bob);
++    t.record_person_at_start(&ana);
++    t.record_person_at_done(&bob);
++    assert_eq!(t.started_by_person(), Some(&ana));
++    assert_eq!(t.completed_by_person(), Some(&bob));
++    assert_eq!(
++        stored(&t),
++        r#"{"id":"T-1","status":"todo","started_by_person":{"name":"Ana","email":"ana@example.com"},"completed_by_person":{"name":"Bob"}}"#
++    );
++    let mut again = t.clone();
++    again.start(at(AT), None);
++    assert_eq!(again.started_by_person(), Some(&ana));
++    assert_eq!(again.completed_by_person(), None);
++    t.back_to_todo(&Vocabulary::default(), None, at(AT), true);
++    assert_eq!(t.started_by_person(), None);
++    assert_eq!(t.completed_by_person(), None);
++    let odd = task(json!({"started_by_person": "Ana", "completed_by_person": {"email": 1}}));
++    assert_eq!(odd.started_by_person(), None);
++    assert_eq!(odd.completed_by_person(), None);
++    assert_eq!(
++        stored(&odd),
++        r#"{"started_by_person":"Ana","completed_by_person":{"email":1}}"#,
++        "kept as the file has them"
++    );
++}
++
+ #[test]
+ fn a_commit_recorded_replaces_the_one_before() {
+     let mut t = task(json!({"id": "T-1", "commit": "abc"}));
+diff --git a/crates/atm-common/src/vocabulary.rs b/crates/atm-common/src/vocabulary.rs
+index 20ee5ace..560f4114 100644
+--- a/crates/atm-common/src/vocabulary.rs
++++ b/crates/atm-common/src/vocabulary.rs
+@@ -611,6 +611,7 @@ fn workflow_checked(info: &ProjectInfo, reading: &mut Reading) -> Result<()> {
+             true,
+             "\"forbid\" or {\"require\": [\"Co-Authored-By: ...\"]}",
+         ),
++        ("shared", true, "true or false"),
+     ];
+     for (key, valid, expected) in checks {
+         let refusal = || fail(format!("meta.workflow.{key} must be {expected}"));
+diff --git a/crates/atm-common/src/vocabulary/tests.rs b/crates/atm-common/src/vocabulary/tests.rs
+index eb4f275b..df1c2365 100644
+--- a/crates/atm-common/src/vocabulary/tests.rs
++++ b/crates/atm-common/src/vocabulary/tests.rs
+@@ -267,13 +267,17 @@ fn the_workflow_is_checked_when_set() {
+             json!({"type": "direct", "trailers": "allow"}),
+             "meta.workflow.trailers must be \"forbid\" or {\"require\": [\"Co-Authored-By: ...\"]}",
+         ),
++        (
++            json!({"type": "direct", "shared": "yes"}),
++            "meta.workflow.shared must be true or false",
++        ),
+     ] {
+         assert_eq!(error(json!({"workflow": workflow})), message, "{workflow}");
+     }
+     assert!(
+         Vocabulary::of_info(&info(json!({"workflow": {
+             "type": "pull-request", "base": "main", "verify": false, "max_rounds": 3,
+-            "commit_template": "x", "trailers": "forbid"
++            "commit_template": "x", "trailers": "forbid", "shared": true
+         }})))
+         .is_ok()
+     );
+diff --git a/crates/atm-db/src/jsongit/merge.rs b/crates/atm-db/src/jsongit/merge.rs
+index 9d523b8b..e46be5fe 100644
+--- a/crates/atm-db/src/jsongit/merge.rs
++++ b/crates/atm-db/src/jsongit/merge.rs
+@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
+ use crate::jsongit::files::read_json;
+ 
+ /// Fields that move with the status: they come from the side whose progress wins.
+-const PROGRESS_FIELDS: [&str; 18] = [
++const PROGRESS_FIELDS: [&str; 20] = [
+     "status",
+     "updated_at",
+     "started_at",
+@@ -27,6 +27,8 @@ const PROGRESS_FIELDS: [&str; 18] = [
+     "agent",
+     "started_by",
+     "completed_by",
++    "started_by_person",
++    "completed_by_person",
+     "updated_by",
+     "commit",
+     "review_requested_at",
+diff --git a/crates/atm-lib/src/actor.rs b/crates/atm-lib/src/actor.rs
+index 0a8dfc92..74ba2463 100644
+--- a/crates/atm-lib/src/actor.rs
++++ b/crates/atm-lib/src/actor.rs
+@@ -9,6 +9,7 @@ use std::path::Path;
+ use atm_common::{Actor, AgentId, Environment, Harness};
+ use atm_db::jsongit::paths::{main_worktree, project_root};
+ use atm_fs::git::Git;
++use atm_vcs::GitVcs;
+ 
+ use crate::project::ProjectRuntime;
+ 
+@@ -140,20 +141,25 @@ fn account_on(host: &str, env: &dyn Environment) -> String {
+     format!("{user}@{host}")
+ }
+ 
+-/// The person at the machine, whatever agent's environment atm runs in: their git name, else `user@host`. What the
+-/// app and the browser act as (docs/code-review-design.md §3.12): a server an agent's shell started must still write
+-/// as the user, never as that agent.
++/// The person at the machine, whatever agent's environment atm runs in: the name of the user their version control
++/// commits as (ATM-900); outside a repository, git's name for the machine's user; else `user@host`. What the app and
++/// the browser act as (docs/code-review-design.md §3.12): a server an agent's shell started must still write as the
++/// user, never as that agent.
+ #[must_use]
+ pub fn user_identity(runtime: &dyn ProjectRuntime, cwd: &Path) -> Actor {
+     let git = runtime.git();
+     let root = project_root(cwd, git);
+-    if let Some(name) = git
+-        .ask(&["config", "user.name"], &root)
+-        .filter(|n| !n.is_empty())
+-    {
+-        return Actor::from(name);
++    let name = GitVcs::with_git(&root, git.clone())
++        .user()
++        .map(|person| person.name().to_owned())
++        .or_else(|| {
++            git.ask(&["config", "user.name"], &root)
++                .filter(|n| !n.trim().is_empty())
++        });
++    match name {
++        Some(name) => Actor::from(name),
++        None => machine_user(runtime.environment().as_ref()),
+     }
+-    machine_user(runtime.environment().as_ref())
+ }
+ 
+ /// The person at the machine as their account names them, `user@host` (`USER`, else `USERNAME`, else `user`, in
+@@ -248,6 +254,13 @@ mod tests {
+         }
+         let in_session = runtime(&session, git());
+         assert_eq!(user_identity(&in_session, cwd).to_string(), "Ana Lima");
++        // In a repository, the user its version control commits as (ATM-900)
++        let repository =
++            placing(cwd, ".git", "Bo Reis").answers(&["rev-parse", "--git-dir"], ".git");
++        assert_eq!(
++            user_identity(&runtime(&[], repository), cwd).to_string(),
++            "Bo Reis"
++        );
+         // No name from git, or an empty one: the account on the machine
+         for nameless in [ScriptedGit::new(), placing(cwd, ".git", "")] {
+             let atm = runtime(&[("USER", "ana")], nameless);
+diff --git a/crates/atm-lib/src/changes.rs b/crates/atm-lib/src/changes.rs
+index 410dc0dd..9f3f8e34 100644
+--- a/crates/atm-lib/src/changes.rs
++++ b/crates/atm-lib/src/changes.rs
+@@ -15,13 +15,14 @@ pub use note::add_task_note;
+ pub use todo::todo_command;
+ 
+ use atm_common::{
+-    Claim, Error, ForeignReference, ProjectRecord, Result, StatusId, Task, TaskId, Vocabulary,
++    Claim, Error, ForeignReference, Person, ProjectRecord, Result, StatusId, Task, TaskId,
++    Vocabulary,
+ };
+ use atm_db::working::ChangeData;
+ 
+ use follow_ups::{archive_hint_once, newly_ready, stranded};
+ 
+-use crate::leases::{check_holder, expire, own_lease_expired};
++use crate::leases::{check_holder, expire, overtaken, own_lease_expired};
+ use crate::project::Project;
+ use crate::state::{Command, StatusCommand, change_status};
+ use crate::tasks::{TaskDetails, view_task};
+@@ -71,6 +72,16 @@ pub struct StatusChange {
+     pub view: Option<TaskDetails>,
+ }
+ 
++/// The person a start or a done records on the task (ATM-900): the working copy's user, beside the actor; nothing for
++/// another command, or without a user.
++fn record_person(task: &mut Task, command: Command, person: Option<&Person>) {
++    match (command, person) {
++        (Command::Start, Some(person)) => task.record_person_at_start(person),
++        (Command::Done, Some(person)) => task.record_person_at_done(person),
++        _ => {}
++    }
++}
++
+ /// The tasks as a list to read, and the index of the one with this ID (the first, as `find_task` takes it).
+ fn snapshot(record: &ProjectRecord, task_id: &TaskId) -> (Vec<Task>, Option<usize>) {
+     let tasks = record.tasks().to_vec();
+@@ -130,6 +141,9 @@ pub(crate) fn move_task_status(
+     let actor = project.actor().cloned();
+     let agent = actor.as_ref();
+     let now = project.now();
++    let person = matches!(command, Command::Start | Command::Done)
++        .then(|| project.vcs().and_then(|vcs| vcs.user()))
++        .flatten();
+     let runtime = project.shared_runtime();
+     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
+     // None where the change deferred its error: the store returns that error instead
+@@ -155,6 +169,15 @@ pub(crate) fn move_task_status(
+             return Ok(None);
+         }
+         check_holder(&work.coordination, task_id, agent, command.name())?;
++        // Its own work, which another working copy's start took over (ATM-900): the dropped claim is written first. A
++        // review's moves aren't: a review covers its tasks as they are, whoever started them
++        if command != Command::Review
++            && on_own_claim(command, task_id).is_some()
++            && let Some(theirs) = overtaken(&work.record, &vocab, task_id, agent)
++        {
++            work.defer(theirs);
++            return Ok(None);
++        }
+         if let Some(dup) = change.duplicate_of()
+             && !tasks.iter().any(|t| t.id() == Some(dup))
+             && !in_archive(dup)?
+@@ -183,6 +206,7 @@ pub(crate) fn move_task_status(
+             &archived_of,
+             &foreign,
+         )?;
++        record_person(&mut task, command, person.as_ref());
+         work.tasks()[at] = task.clone();
+         let record = work.record.clone();
+         records::record_change(
+diff --git a/crates/atm-lib/src/changes/next.rs b/crates/atm-lib/src/changes/next.rs
+index 0c843b52..ba418294 100644
+--- a/crates/atm-lib/src/changes/next.rs
++++ b/crates/atm-lib/src/changes/next.rs
+@@ -5,11 +5,11 @@ use atm_db::working::ChangeData;
+ 
+ use super::records::record_start;
+ use super::worktrees::apply_resolutions;
+-use super::{archived_tasks, last_archived};
++use super::{archived_tasks, last_archived, record_person};
+ use crate::leases::expire;
+ use crate::loop_rules::{Selection, next_task};
+ use crate::project::Project;
+-use crate::state::{StatusCommand, change_status};
++use crate::state::{Command, StatusCommand, change_status};
+ 
+ /// What `atm loop next` found: the task (after its start, with `--claim`), its new claim, why there is none, and the
+ /// claims that expired on the way.
+@@ -41,6 +41,9 @@ pub fn next_task_for(
+     let actor = project.actor().cloned();
+     let agent = actor.as_ref();
+     let now = project.now();
++    let person = claim
++        .then(|| project.vcs().and_then(|vcs| vcs.user()))
++        .flatten();
+     let runtime = project.shared_runtime();
+     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
+     project.change(|work: &mut ChangeData| {
+@@ -83,6 +86,7 @@ pub fn next_task_for(
+                 &in_archive,
+                 &foreign,
+             )?;
++            record_person(t, Command::Start, person.as_ref());
+             if let Some(at) = work
+                 .record
+                 .tasks()
+diff --git a/crates/atm-lib/src/changes/next/tests.rs b/crates/atm-lib/src/changes/next/tests.rs
+index f29e92a8..609760e1 100644
+--- a/crates/atm-lib/src/changes/next/tests.rs
++++ b/crates/atm-lib/src/changes/next/tests.rs
+@@ -45,6 +45,27 @@ fn next_shows_or_claims_the_loops_next_task_and_says_why_there_is_none() {
+     assert_eq!(refused.to_string(), "--tasks: no task T-9");
+ }
+ 
++/// ATM-900: the loop's start records the working copy's user as the person; a task only shown records no one
++#[test]
++fn a_claim_records_the_working_copys_user_as_the_person_who_started_it() {
++    use super::super::test_support::{field, project_of_user};
++    let ana = atm_common::Person::of("Ana Lima", Some("ana@example.com"));
++    let tasks = json!([{"id": "T-1", "status": "todo"}]);
++    let mut p = project_of_user(&tasks, "claude:a", ana.clone());
++    let sel = Selection::default();
++    let shown = next_task_for(&mut p, &sel, false, false, None).unwrap();
++    assert_eq!(shown.task.unwrap().started_by_person(), None);
++    let claimed = next_task_for(&mut p, &sel, false, true, None).unwrap();
++    assert_eq!(claimed.task.unwrap().started_by_person(), ana.as_ref());
++    assert_eq!(
++        field(&p, "T-1", "started_by_person"),
++        json!({"name": "Ana Lima", "email": "ana@example.com"})
++    );
++    let mut nobody = project_of_user(&tasks, "claude:a", None);
++    let claimed = next_task_for(&mut nobody, &sel, false, true, None).unwrap();
++    assert_eq!(claimed.task.unwrap().started_by_person(), None);
++}
++
+ #[test]
+ fn a_claim_starts_the_task_in_the_status_asked_for() {
+     let meta = json!({"statuses": [
+diff --git a/crates/atm-lib/src/changes/test_support.rs b/crates/atm-lib/src/changes/test_support.rs
+index 54ba645f..7064636d 100644
+--- a/crates/atm-lib/src/changes/test_support.rs
++++ b/crates/atm-lib/src/changes/test_support.rs
+@@ -1,8 +1,9 @@
+ //! What the status changes' tests share: a project on the in-memory store at a fixed time, in a worktree of its own
+ //! sharing the clone's records with the others, and a claim held there.
+ 
+-use atm_common::{Instant, StatusId, Task, TaskId};
++use atm_common::{Instant, Person, StatusId, Task, TaskId};
+ use atm_db::MemoryStore;
++use atm_vcs::fake::FakeRepository;
+ use serde_json::{Map, Value, json};
+ 
+ use crate::project::Project;
+@@ -64,6 +65,24 @@ pub(super) fn project(tasks: &Value, actor: &str) -> Project {
+     project_with(tasks, &json!([]), &json!({}), &json!({}), actor, "main")
+ }
+ 
++/// A project with `tasks`, worked on by `actor` in a working copy whose version control commits as `user` (none: it
++/// has no user)
++pub(super) fn project_of_user(tasks: &Value, actor: &str, user: Option<Person>) -> Project {
++    let records =
++        json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {}, "hints": {}});
++    let store = MemoryStore::new(tasks_of(tasks), Vec::new(), &Map::new())
++        .unwrap()
++        .with_claims(records.as_object().unwrap())
++        .with_here("/wt/main", "main");
++    let mut repository = FakeRepository::default();
++    repository.user = user;
++    MemoryRuntime::of(store)
++        .with_vcs("p1", repository.handle())
++        .at(NOW)
++        .open("p1")
++        .with_actor(Some(actor.into()))
++}
++
+ /// A project in the worktree of `branch`, sharing `claims` (the clone's claims) with the others
+ pub(super) fn project_in(tasks: &Value, actor: &str, branch: &str, claims: &Value) -> Project {
+     project_with(
+diff --git a/crates/atm-lib/src/changes/tests.rs b/crates/atm-lib/src/changes/tests.rs
+index 7d618864..4209407a 100644
+--- a/crates/atm-lib/src/changes/tests.rs
++++ b/crates/atm-lib/src/changes/tests.rs
+@@ -49,6 +49,51 @@ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
+     assert_eq!(field(&p, "T-1", "status"), json!("done"));
+ }
+ 
++/// ATM-900: a start and a done record the person the working copy commits as, beside who ran them (an agent's
++/// session, or the person in a terminal); none without a user, and no other change records one
++#[test]
++fn start_and_done_record_the_working_copys_user_as_the_person() {
++    use super::test_support::project_of_user;
++    use atm_common::Person;
++    let ana = Person::of("Ana Lima", Some("ana@example.com"));
++    let tasks = json!([{"id": "T-1", "status": "todo"}, {"id": "T-2", "status": "todo"}]);
++    let ok = StatusCommand::Done {
++        note: None,
++        commit: None,
++    };
++    for actor in ["claude:a", "Ana Lima"] {
++        let mut p = project_of_user(&tasks, actor, ana.clone());
++        let started =
++            change_task_status(&mut p, &plain(Command::Start), &tid("T-1"), None).unwrap();
++        assert_eq!(started.task.started_by_person(), ana.as_ref(), "{actor}");
++        assert_eq!(started.task.started_by().unwrap().to_string(), actor);
++        assert_eq!(started.task.completed_by_person(), None);
++        let done = change_task_status(&mut p, &ok, &tid("T-1"), None).unwrap();
++        assert_eq!(done.task.completed_by_person(), ana.as_ref(), "{actor}");
++        assert_eq!(
++            field(&p, "T-1", "completed_by_person"),
++            json!({"name": "Ana Lima", "email": "ana@example.com"})
++        );
++        // Another command records no one
++        change_task_status(&mut p, &plain(Command::Start), &tid("T-2"), None).unwrap();
++        let released = change_task_status(&mut p, &plain(Command::Release), &tid("T-2"), None);
++        let released = released.unwrap().task;
++        assert_eq!(
++            released.started_by_person(),
++            None,
++            "the attempt's person goes with it"
++        );
++    }
++    let mut nobody = project_of_user(&tasks, "claude:a", None);
++    let started = change_task_status(&mut nobody, &plain(Command::Start), &tid("T-1"), None);
++    let started = started.unwrap().task;
++    assert_eq!(started.started_by_person(), None);
++    assert_eq!(started.started_by().unwrap().to_string(), "claude:a");
++    let done = change_task_status(&mut nobody, &ok, &tid("T-1"), None).unwrap();
++    assert_eq!(done.task.completed_by_person(), None);
++    assert_eq!(field(&nobody, "T-1", "completed_by_person"), json!(null));
++}
++
+ /// ATM-770, in a project in memory (ATM-929: it keeps its reviews in a store of its own): an agent's move to review
+ /// waits on a code review; a person's doesn't
+ #[test]
+diff --git a/crates/atm-lib/src/changes/tests/claims.rs b/crates/atm-lib/src/changes/tests/claims.rs
+index 6f68efb9..91f875a3 100644
+--- a/crates/atm-lib/src/changes/tests/claims.rs
++++ b/crates/atm-lib/src/changes/tests/claims.rs
+@@ -49,6 +49,78 @@ fn a_free_task_is_claimed_with_this_working_copys_branch_and_worktree_and_a_leas
+     assert_eq!(started.task.started_at(), Some(NOW));
+ }
+ 
++/// ATM-900: a pull merged another working copy's start of a task claimed here (the newer start wins). The claim here is
++/// dropped, the task left theirs, and its agent told when it acts on it as its own; a person may still finish it, and a
++/// claim taken in another worktree of this clone is that worktree's to judge
++#[test]
++fn a_claim_another_working_copys_start_overtook_is_dropped_and_its_agent_told() {
++    let tasks = json!([
++        {"id": "T-1", "status": "in_progress", "started_by": "claude:b"},
++        {"id": "T-2", "status": "todo"}
++    ]);
++    let claims = json!({"T-1": held("T-1", "claude:a", "main", 600)});
++    for change in [plain(Command::Done), plain(Command::Release), block()] {
++        let command = change.command();
++        let mut a = project_in(&tasks, "claude:a", "main", &claims);
++        let error = change_task_status(&mut a, &change, &tid("T-1"), None).unwrap_err();
++        assert_eq!(error.code(), 4, "{command:?}");
++        assert!(
++            error.to_string().starts_with(
++                "T-1 is in progress by claude:b, who started it in another working copy"
++            ),
++            "{command:?}: {error}"
++        );
++        assert!(records(&a, "claims").is_empty(), "{command:?}: dropped");
++        assert_eq!(field(&a, "T-1", "status"), json!("in_progress"));
++        assert_eq!(field(&a, "T-1", "started_by"), json!("claude:b"));
++    }
++    // A review's move into review isn't refused: a review covers its tasks whoever started them
++    let mut reviewing = project_in(&tasks, "claude:a", "main", &claims);
++    let review = StatusCommand::Review { note: None };
++    super::super::move_task_status(&mut reviewing, &review, &tid("T-1"), None).unwrap();
++    assert_eq!(field(&reviewing, "T-1", "status"), json!("in_review"));
++    // Any change drops it, a heartbeat says why
++    let mut a = project_in(&tasks, "claude:a", "main", &claims);
++    change_task_status(&mut a, &plain(Command::Start), &tid("T-2"), None).unwrap();
++    assert!(!records(&a, "claims").contains_key("T-1"));
++    let mut beat = project_in(&tasks, "claude:a", "main", &claims);
++    let error = crate::claims::renew_lease(&mut beat, &tid("T-1"), true).unwrap_err();
++    assert!(
++        error.to_string().contains("is in progress by claude:b"),
++        "{error}"
++    );
++    // A person finishes it
++    let mut ana = project_in(&tasks, "Ana", "main", &claims);
++    change_task_status(&mut ana, &plain(Command::Done), &tid("T-1"), None).unwrap();
++    assert_eq!(field(&ana, "T-1", "status"), json!("done"));
++    // Taken in another worktree: kept
++    let elsewhere = json!({"T-1": held("T-1", "claude:a", "feature", 600)});
++    let mut here = project_in(&tasks, "claude:c", "main", &elsewhere);
++    change_task_status(&mut here, &plain(Command::Start), &tid("T-2"), None).unwrap();
++    assert!(records(&here, "claims").contains_key("T-1"));
++}
++
++/// The claim's own agent, or a task started by no one named: nothing overtook it
++#[test]
++fn a_claim_whose_task_its_own_agent_or_no_one_started_is_kept() {
++    let claims = json!({"T-1": held("T-1", "claude:a", "main", 600)});
++    for task in [
++        json!({"id": "T-1", "status": "in_progress", "started_by": "claude:a"}),
++        json!({"id": "T-1", "status": "in_progress"}),
++        json!({"id": "T-1", "status": "in_progress", "started_by": ""}),
++        json!({"id": "T-1", "status": "in_review", "started_by": "claude:b"}),
++    ] {
++        let tasks = json!([task, {"id": "T-2", "status": "todo"}]);
++        let mut a = project_in(&tasks, "claude:a", "main", &claims);
++        change_task_status(&mut a, &plain(Command::Start), &tid("T-2"), None).unwrap();
++        assert!(records(&a, "claims").contains_key("T-1"), "{task}");
++    }
++    let tasks = json!([{"id": "T-1", "status": "in_progress", "started_by": "claude:a"}]);
++    let mut a = project_in(&tasks, "claude:a", "main", &claims);
++    change_task_status(&mut a, &plain(Command::Done), &tid("T-1"), None).unwrap();
++    assert_eq!(field(&a, "T-1", "status"), json!("done"));
++}
++
+ #[test]
+ fn a_task_another_agent_holds_is_refused_to_every_command_that_changes_it() {
+     let tasks = json!([{"id": "T-1", "status": "in_progress"}]);
+diff --git a/crates/atm-lib/src/claims.rs b/crates/atm-lib/src/claims.rs
+index aac475eb..cccb9060 100644
+--- a/crates/atm-lib/src/claims.rs
++++ b/crates/atm-lib/src/claims.rs
+@@ -9,7 +9,7 @@ use atm_common::{
+ };
+ use atm_db::working::ChangeData;
+ 
+-use crate::leases::{check_holder, expire, lease_until, own_lease_expired};
++use crate::leases::{check_holder, expire, lease_until, overtaken, own_lease_expired};
+ use crate::project::Project;
+ 
+ /// `heartbeat --auto`, and every command, renew a claim once its last renewal is this old (CLI-6.2).
+@@ -77,7 +77,8 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
+         let vocab = Vocabulary::of_record(&work.record)?;
+         let expired = crate::leases::expire(work, &vocab, now);
+         if work.coordination.claim(task_id).is_none() {
+-            let own = own_lease_expired(&expired, &work.record, &vocab, id, agent, None);
++            let own = own_lease_expired(&expired, &work.record, &vocab, id, agent, None)
++                .or_else(|| overtaken(&work.record, &vocab, id, agent));
+             let gone = expired.iter().any(|c| c.task() == Some(task_id));
+             // The expiry is written first, so `atm task details` agrees with the error
+             work.defer(own.unwrap_or_else(|| no_live_claim(task_id, gone)));
+diff --git a/crates/atm-lib/src/leases.rs b/crates/atm-lib/src/leases.rs
+index 8a19db15..b7b64827 100644
+--- a/crates/atm-lib/src/leases.rs
++++ b/crates/atm-lib/src/leases.rs
+@@ -30,11 +30,66 @@ fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &TaskId) -> Option<&'a mu
+ }
+ 
+ /// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out by `now`
+-/// are dropped, their tasks back to to do. Returns the expired claims.
++/// are dropped, their tasks back to to do; so are the claims here another working copy's start overtook (ATM-900,
++/// [`drop_overtaken_claims`]). Returns the expired claims.
+ pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: Instant) -> Vec<Claim> {
++    let here = work.here().clone();
++    drop_overtaken_claims(&work.record, &mut work.coordination, &here, vocab);
+     drop_expired_claims(&mut work.record, &mut work.coordination, vocab, now)
+ }
+ 
++/// Drop the claims taken in this working copy whose task someone else has started since (ATM-900): on a shared
++/// branch, a pull merged another clone's start of the same task over this one's (the merge driver keeps the newer
++/// start), so the task is theirs. The task stays as the merge left it; the claim's agent hears of it when it next acts
++/// on it ([`overtaken`]). Returns the claims dropped.
++pub fn drop_overtaken_claims(
++    record: &ProjectRecord,
++    store: &mut CoordinationRecord,
++    here: &WorkLocation,
++    vocab: &Vocabulary,
++) -> Vec<Claim> {
++    let dropped: Vec<(TaskId, Claim)> = store
++        .claims()
++        .into_iter()
++        .filter_map(|claim| {
++            let task_id = claim.task()?.clone();
++            let task = record.task(&task_id)?;
++            let starter = task.started_by().filter(|by| **by != "")?;
++            let theirs = claim.worktree() == here.worktree.as_ref()
++                && task.kind(vocab) == Some(Kind::Active)
++                && claim.agent() != Some(starter);
++            theirs.then_some((task_id, claim))
++        })
++        .collect();
++    for (task_id, _) in &dropped {
++        store.remove_claim(task_id);
++    }
++    dropped.into_iter().map(|(_, claim)| claim).collect()
++}
++
++/// When `agent`, an agent, acts on `task_id` as its own work and the task is in progress by someone else: started in
++/// another working copy since this agent took it, its claim dropped ([`drop_overtaken_claims`]). An error that says
++/// so and how to go on (exit code 4); none for a person, who may finish anyone's task.
++#[must_use]
++pub fn overtaken(
++    record: &ProjectRecord,
++    vocab: &Vocabulary,
++    task_id: &TaskId,
++    agent: Option<&Actor>,
++) -> Option<Error> {
++    let agent = agent.filter(|agent| agent.is_agent())?;
++    let task = record.task(task_id)?;
++    let starter = task.started_by().filter(|by| **by != "")?;
++    if task.kind(vocab) != Some(Kind::Active) || starter == agent {
++        return None;
++    }
++    Some(Error::Conflict(format!(
++        "{task_id} is in progress by {starter}, who started it in another working copy (a pull merged their start): \
++         it is theirs, and your claim on it is dropped. Keep your commits, tell the user, and take the next task \
++         (`atm loop next --claim`)"
++    )))
++}
++
+ /// Drop the claims whose lease ran out by `now`; their tasks in this working copy go back to to do, with a failure
+ /// note. Returns the expired claims, in the order they were taken.
+ pub fn drop_expired_claims(
+diff --git a/crates/atm-lib/src/settings/workflow.rs b/crates/atm-lib/src/settings/workflow.rs
+index 2f20899c..973380e1 100644
+--- a/crates/atm-lib/src/settings/workflow.rs
++++ b/crates/atm-lib/src/settings/workflow.rs
+@@ -1,5 +1,5 @@
+ //! The project's workflow (docs/v4/skills-and-workflows.md §1): direct or pull-request, its base, verify, CI rounds,
+-//! commit template and trailer rule.
++//! commit template, trailer rule, and whether its branch is shared (ATM-900).
+ 
+ use atm_common::project_info::{TrailerRule, Workflow, WorkflowType};
+ use atm_common::{BranchName, Error, Result};
+@@ -30,6 +30,8 @@ pub struct WorkflowChange {
+     pub trailers: Option<String>,
+     /// The trailer lines `require` asks for.
+     pub trailer: Vec<String>,
++    /// Several people on one shared branch (ATM-900).
++    pub shared: Option<bool>,
+ }
+ 
+ /// `atm project workflow set`: its type, and what is given of the rest. Returns the workflow with its defaults.
+@@ -87,6 +89,9 @@ pub fn set_workflow(
+         if let Some(rule) = trailers.clone() {
+             workflow.set_trailers(rule);
+         }
++        if let Some(shared) = change.shared {
++            workflow.set_shared(shared);
++        }
+         work.record.set_workflow(workflow);
+         // Checked before anything is written
+         Ok(work.record.info().workflow()?.unwrap_or_default())
+diff --git a/crates/atm-lib/src/settings/workflow/tests.rs b/crates/atm-lib/src/settings/workflow/tests.rs
+index 464e8ad5..e55bc1fe 100644
+--- a/crates/atm-lib/src/settings/workflow/tests.rs
++++ b/crates/atm-lib/src/settings/workflow/tests.rs
+@@ -35,12 +35,13 @@ fn what_is_given_is_set_and_the_rest_kept() {
+         verify: Some(false),
+         max_rounds: Some(5),
+         commit_template: Some("{id}: {name}".into()),
++        shared: Some(true),
+         ..WorkflowChange::default()
+     };
+     set_workflow(&mut p, Some("pull-request"), &change).unwrap();
+     assert_eq!(
+         meta(&p)["workflow"],
+-        json!({"type": "pull-request", "base": "main", "verify": false, "max_rounds": 5, "commit_template": "{id}: {name}"})
++        json!({"type": "pull-request", "base": "main", "verify": false, "max_rounds": 5, "commit_template": "{id}: {name}", "shared": true})
+     );
+     let based = WorkflowChange {
+         base: Some(atm_common::BranchName::parse("dev").unwrap()),
+diff --git a/crates/atm-vcs/src/fake.rs b/crates/atm-vcs/src/fake.rs
+index 4b1ddb7e..3b5f0e2a 100644
+--- a/crates/atm-vcs/src/fake.rs
++++ b/crates/atm-vcs/src/fake.rs
+@@ -85,6 +85,8 @@ pub struct FakeRepository {
+     pub shown_folder: Option<String>,
+     /// The `origin` remote's address
+     pub remote: Option<String>,
++    /// The person the working copy commits as
++    pub user: Option<atm_common::Person>,
+     /// A hook refusing every commit, with what it says
+     pub refusing_hook: Option<String>,
+     /// git can't list the commits between two (`commits_between` fails), though it has them
+diff --git a/crates/atm-vcs/src/fake/tests.rs b/crates/atm-vcs/src/fake/tests.rs
+index a0374a38..a7726a9d 100644
+--- a/crates/atm-vcs/src/fake/tests.rs
++++ b/crates/atm-vcs/src/fake/tests.rs
+@@ -314,6 +314,10 @@ fn a_working_copy_answers_whether_a_burst_counts_and_which_base_a_branch_has() {
+     assert!(vcs.any_not_ignored(&[path("cache.log"), path("a.md")]));
+     assert!(!vcs.any_not_ignored(&[path("cache.log")]));
+     assert_eq!(vcs.default_base(), atm_common::BranchName::main());
++    assert_eq!(vcs.user(), None, "no user set");
++    let ana = atm_common::Person::of("Ana", Some("ana@example.com"));
++    repo.user.clone_from(&ana);
++    assert_eq!(repo.handle().user(), ana);
+     let outside = FakeRepository {
+         not_a_repository: true,
+         ..FakeRepository::default()
+diff --git a/crates/atm-vcs/src/fake/version_control.rs b/crates/atm-vcs/src/fake/version_control.rs
+index e8bdfbde..ec680759 100644
+--- a/crates/atm-vcs/src/fake/version_control.rs
++++ b/crates/atm-vcs/src/fake/version_control.rs
+@@ -346,6 +346,9 @@ impl VersionControl for FakeGit {
+     fn default_base(&self) -> atm_common::BranchName {
+         atm_common::BranchName::main()
+     }
++    fn user(&self) -> Option<atm_common::Person> {
++        self.repo().user.clone()
++    }
+     fn head(&self) -> Option<ObjectId> {
+         self.repo().head.clone()
+     }
+diff --git a/crates/atm-vcs/src/handle.rs b/crates/atm-vcs/src/handle.rs
+index 6fc1a420..596fb2a3 100644
+--- a/crates/atm-vcs/src/handle.rs
++++ b/crates/atm-vcs/src/handle.rs
+@@ -42,6 +42,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
+     fn commit(&self, files: &[ProjectPath], message: &str) -> Result<ObjectId>;
+     fn remote_url(&self) -> Option<String>;
+     fn default_base(&self) -> atm_common::BranchName;
++    fn user(&self) -> Option<atm_common::Person>;
+     // History and objects
+     fn head(&self) -> Option<ObjectId>;
+     fn resolve(&self, rev: &Rev) -> Option<ObjectId>;
+@@ -173,6 +174,9 @@ impl VersionControl for GitVcs {
+     fn default_base(&self) -> atm_common::BranchName {
+         GitVcs::default_base(self)
+     }
++    fn user(&self) -> Option<atm_common::Person> {
++        GitVcs::user(self)
++    }
+     fn head(&self) -> Option<ObjectId> {
+         GitVcs::head(self)
+     }
+diff --git a/crates/atm-vcs/src/handle/tests.rs b/crates/atm-vcs/src/handle/tests.rs
+index 71e9c82e..bccca261 100644
+--- a/crates/atm-vcs/src/handle/tests.rs
++++ b/crates/atm-vcs/src/handle/tests.rs
+@@ -43,6 +43,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
+     assert!(handle.commit(&files, "m").is_err());
+     assert_eq!(handle.remote_url(), None);
+     assert_eq!(handle.default_base(), atm_common::BranchName::main());
++    assert_eq!(handle.user(), None);
+     assert_eq!(handle.head(), None);
+     assert_eq!(handle.resolve(&rev), None);
+     assert_eq!(handle.resolve_tree(&rev), None);
+diff --git a/crates/atm-vcs/src/lib.rs b/crates/atm-vcs/src/lib.rs
+index 7f234d88..6a507b51 100644
+--- a/crates/atm-vcs/src/lib.rs
++++ b/crates/atm-vcs/src/lib.rs
+@@ -117,8 +117,10 @@ impl GitVcs {
+         Self::with_git(root, Git::system())
+     }
+ 
+-    /// The version control of the working copy at `root`, running `git`.
+-    pub(crate) fn with_git(root: &Path, git: Git) -> Self {
++    /// The version control of the working copy at `root`, running `git`: the runtime's, as atm asks who runs it
++    /// before a project is open (`atm_lib::actor`).
++    #[must_use]
++    pub fn with_git(root: &Path, git: Git) -> Self {
+         Self {
+             root: root.to_path_buf(),
+             shown: String::new(),
+diff --git a/crates/atm-vcs/src/remote.rs b/crates/atm-vcs/src/remote.rs
+index 43fc1078..feebcd80 100644
+--- a/crates/atm-vcs/src/remote.rs
++++ b/crates/atm-vcs/src/remote.rs
+@@ -1,6 +1,6 @@
+-//! The remote: the base branch, the origin's address, a file as the remote has it.
++//! The remote: the base branch, the origin's address, a file as the remote has it; and who the working copy commits as.
+ 
+-use atm_common::BranchName;
++use atm_common::{BranchName, Person};
+ 
+ use crate::GitVcs;
+ 
+@@ -35,6 +35,18 @@ impl GitVcs {
+     pub fn remote_url(&self) -> Option<String> {
+         self.ask(&["remote", "get-url", "origin"])
+     }
++
++    /// The person the working copy commits as (`user.name`, with `user.email` when set): none without a name, and none
++    /// outside a repository, where git would answer with the machine's own settings and there is no working copy to
++    /// commit from (ATM-900).
++    #[must_use]
++    pub fn user(&self) -> Option<Person> {
++        if !self.in_repository() {
++            return None;
++        }
++        let name = self.ask(&["config", "user.name"])?;
++        Person::of(&name, self.ask(&["config", "user.email"]).as_deref())
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/atm-vcs/src/remote/tests.rs b/crates/atm-vcs/src/remote/tests.rs
+index d98a84fb..37384c6d 100644
+--- a/crates/atm-vcs/src/remote/tests.rs
++++ b/crates/atm-vcs/src/remote/tests.rs
+@@ -71,3 +71,27 @@ fn the_origins_address_is_gits() {
+     );
+     assert_eq!(vcs(&Arc::new(ScriptedGit::new())).remote_url(), None);
+ }
++
++/// The working copy's user: its name with its email, the name alone, none without a name (or an empty one); none
++/// outside a repository, whatever git's own settings say
++#[test]
++fn the_user_is_gits_name_and_email_in_a_repository() {
++    let name = ["config", "user.name"];
++    let email = ["config", "user.email"];
++    let repository = || ScriptedGit::new().answers(&["rev-parse", "--git-dir"], ".git\n");
++    let both = repository()
++        .answers(&name, "Ana Lima\n")
++        .answers(&email, "ana@example.com\n");
++    let user = vcs(&Arc::new(both)).user().unwrap();
++    assert_eq!(user.to_string(), "Ana Lima <ana@example.com>");
++    let no_email = repository().answers(&name, "Ana Lima\n");
++    assert_eq!(vcs(&Arc::new(no_email)).user().unwrap().email(), None);
++    let no_name = repository().answers(&email, "ana@example.com\n");
++    assert_eq!(vcs(&Arc::new(no_name)).user(), None);
++    let empty = repository().answers(&name, "\n");
++    assert_eq!(vcs(&Arc::new(empty)).user(), None);
++    let outside = ScriptedGit::new()
++        .answers(&name, "Ana Lima\n")
++        .answers(&email, "ana@example.com\n");
++    assert_eq!(vcs(&Arc::new(outside)).user(), None);
++}
+diff --git a/dashboard/src/lib/actors.ts b/dashboard/src/lib/actors.ts
+index 7109aa3f..b36379b8 100644
+--- a/dashboard/src/lib/actors.ts
++++ b/dashboard/src/lib/actors.ts
+@@ -18,13 +18,24 @@ export function approvedBy(task: Task): string | undefined {
+   return completed && started && completed !== started ? completed : undefined;
+ }
+ 
++/**
++ * Who acted, with the person behind it (ATM-900) by name when it isn't the same: "claude:a (Ana Lima)", "Ana Lima";
++ * the email is never shown.
++ */
++function withPerson(actor: string | undefined, person: { name: string } | undefined): string | undefined {
++  const name = person?.name || undefined;
++  if (actor && name && name !== actor) return `${actor} (${name})`;
++  return actor || name;
++}
++
+ /** "Created by X · started by Y · completed by Z", with what the task records; empty when it records none. */
+ export function actorsLine(task: Task): string {
+   const parts: string[] = [];
+   if (task.created_by) parts.push(`created by ${task.created_by}`);
+-  const started = startedBy(task);
++  const started = withPerson(startedBy(task), task.started_by_person);
+   if (started) parts.push(`started by ${started}`);
+-  if (task.completed_by) parts.push(`completed by ${task.completed_by}`);
++  const completed = withPerson(task.completed_by, task.completed_by_person);
++  if (completed) parts.push(`completed by ${completed}`);
+   const line = parts.join(' · ');
+   return line.charAt(0).toUpperCase() + line.slice(1);
+ }
+diff --git a/dashboard/tests/unit/actors.test.ts b/dashboard/tests/unit/actors.test.ts
+index ff2cd224..869b18b9 100644
+--- a/dashboard/tests/unit/actors.test.ts
++++ b/dashboard/tests/unit/actors.test.ts
+@@ -39,6 +39,19 @@ describe('actors', () => {
+     expect(actorsLine(task())).toBe('');
+   });
+ 
++  it('actorsLine names the person behind a start and a done by name, once, never by email (ATM-900)', () => {
++    const ana = { name: 'Ana Lima', email: 'ana@example.com' };
++    expect(
++      actorsLine(
++        task({ started_by: 'claude:a', started_by_person: ana, completed_by: 'Ana Lima', completed_by_person: ana }),
++      ),
++    ).toBe('Started by claude:a (Ana Lima) · completed by Ana Lima');
++    expect(actorsLine(task({ started_by_person: ana }))).toBe('Started by Ana Lima');
++    expect(actorsLine(task({ completed_by: 'claude:b', completed_by_person: { name: '' } }))).toBe(
++      'Completed by claude:b',
++    );
++  });
++
+   it('earlierAttempts: authors of handoff and failure notes, oldest first, once each, not the current one', () => {
+     const t = task({
+       started_by: 'claude:c',
+diff --git a/docs/adr/ADR-014-simple-multi-user.md b/docs/adr/ADR-014-simple-multi-user.md
+new file mode 100644
+index 00000000..7b58fb1f
+--- /dev/null
++++ b/docs/adr/ADR-014-simple-multi-user.md
+@@ -0,0 +1,83 @@
++# ADR-014: Simple multi-user, several people on one shared branch
++
++- **Status:** accepted, 2026-12-11 (ATM-900); a first step before [ADR-011](ADR-011-supported-multi-user-workflows.md)
++  and [ADR-012](ADR-012-atm-changes-for-multi-user-workflows.md), which stay the advanced design (sprint *Advanced
++  Multi-user*, ATM-838)
++- **Context:** a few people, each with their own agents, work on one project and one sprint. atm records who acts as
++  an agent session (`claude:0f56a916`) or a person's git name, keeps claims per clone (in the git common dir), and
++  merges `tasks.json` task by task with its merge driver (the side whose status is further along wins a task's
++  progress fields, else the newer `updated_at`)
++
++## Decision
++
++### 1. The workflow
++
++1. The team works on **one shared branch** for the sprint, named outside CI's `dev/**` (for example `team/<sprint>`),
++   so a push runs no CI. The project says so: `atm project workflow set <type> --shared true`
++   (`meta.workflow.shared`), which the skills read.
++2. Each person's loop **pulls before taking a task and pushes its start at once** (`tasks.json` alone, committed), and
++   **pushes its done status with its work**: `tasks.json` is committed once more before each push, so the others'
++   dependents become ready after their next pull. Conflicts stay small and are resolved locally as they come:
++   `tasks.json` by atm's merge driver, which every clone registers with `atm db init`.
++3. At the end, one person pulls once more and merges the branch into the release branch (pull-request workflow:
++   push, PR, CI, merge) or into `main` locally (direct workflow), resolves conflicts and pushes.
++
++### 2. The person, recorded at start and at done
++
++From now on (no backfill), a start (`atm task state … in_progress`, `atm loop next --claim`) records
++`started_by_person`, and a done `completed_by_person`: `{name, email}`, the working copy's version-control user, beside
++the actor (`started_by`, `completed_by`) atm records today. An agent's start records its session and the person whose
++agent it is; a person in a terminal is both. Without a configured user nothing is recorded (the actor still is).
++
++- It comes from the **`Vcs` abstraction** (`VersionControl::user`, git's `user.name` and `user.email`), not from git
++  directly; `atm_lib::actor::user_identity` asks it too.
++- A new start keeps the start's person and drops the done's; going back to to do drops both, with the rest of the
++  attempt. The merge driver moves them with the status (they are progress fields).
++- `atm task details` shows the person by name after the actor (`by claude:0f56a916 (Ana Lima)`), its `--json` the
++  whole field; the dashboard's details panel shows the name. The email is what identities match on later
++  (ADR-012 §4): it is **personal data in the repository** ([security-architecture.md](../security-architecture.md)),
++  as it already is in every commit's author.
++- A start's person is the first step towards assignment: ADR-011's W4.1 (starting a task makes it yours) and
++  ADR-012's `assignee` start from it.
++
++### 3. The problems it solves
++
++1. **Two loops starting the same task.** `atm loop next` picks deterministically, and a start lives only in the local
++   `tasks.json` until it is pushed. The loop pulls before taking a task and pushes the start at once. A rejected push
++   means pull: if the merge gave the task to the other start (the newer one wins its progress fields), atm drops the
++   local claim the next time it reads the claims (`drop_overtaken_claims`), so its lease can't later send the other's
++   task back to to do, and refuses the overtaken agent's own commands on it (done, block, release, fail, heartbeat;
++   a review's moves cover their tasks whoever started them) with a message saying whose it is now; the loop
++   takes the next task. Its commits stay; the user decides what becomes of them.
++2. **Done pushed a task late.** The done status goes into `tasks.json` after the task's commit, so it would wait for
++   the next task's commit: the loop commits `tasks.json` once more before each push.
++3. **Code reviews of a range on a shared branch** include the others' commits. What works: `batch` (the end-of-sprint
++   review, of the sprint's tasks), `none`, and `async` or `blocker` reviews of a document (`--file`) or of a range a
++   task's commits alone make (`BASE..HEAD` with no one else's commit in between, which a person checks before
++   opening it). A review of a task's own commits among others' (a list of commits instead of a range) is left for
++   later (ADR-012 §7).
++4. **Claims on another clone.** Checked in the code: atm never sends back to to do a task in progress whose claim is
++   another clone's. Expiry (`drop_expired_claims`) acts only on the local store's claims, and a task with no local
++   claim passes the holder check (`check_holder`). The gap was the other way round (problem 1): a local claim whose
++   task a merge gave to another start, now dropped.
++5. **Smaller points.**
++   - *Archiving* (`atm db archive`) is done by one person only, at the end of the sprint, so two archives don't move
++     the same tasks twice; the others leave `meta.archive.auto` false or relay the hint.
++   - *`blocked --on user`* means any of the people: whoever answers first answers (`atm task state … todo --answer`),
++     after a pull.
++   - *Shared files* (the changelog, `WHATS-NEW.md`, the version) are written once, in the release task, not by every
++     task, so they don't conflict on every merge.
++
++### 4. Left out, for ADR-011 and ADR-012
++
++A people roster and pods (ADR-012 §1), task ownership and assignment (§2, §3.2), several active sprints (§3.1), "the
++user" meaning a given person (§3.3), reviews asked of a given person (§7), a sync interface in atm (§5.3: the skills
++run git here), and the claims shared over git (§5.2).
++
++## Consequences
++
++- A team can share a sprint today with no new concepts: one flag, the skills' steps, and the person on each task.
++- `tasks.json` holds people's names and emails; the security document says so.
++- Two starts of one task are caught at the first pull, not prevented: the loser's agent may have done some work. The
++  start pushed at once keeps that window to the time between a pull and a push.
++- The skills, not atm, pull and push: a harness without git access can't follow the workflow.
+diff --git a/docs/agent/shared.md b/docs/agent/shared.md
+new file mode 100644
+index 00000000..e3cf52ea
+--- /dev/null
++++ b/docs/agent/shared.md
+@@ -0,0 +1,30 @@
++# Shared: several people on one shared branch, each with their agents
++
++A project whose workflow says `"shared": true` (`atm project workflow --json`; set with `atm project workflow set
++<type> --shared true`) has a few people, each with their own agents, working on **one branch** for the sprint
++(ADR-014). Every clone has `tasks.json`, and a start or a done lives only in yours until you push it. So, on a shared
++branch, around each task:
++
++1. **Before taking a task, pull:** `git pull --no-rebase` (the branch's own upstream; never another remote).
++   `tasks.json` merges task by task through atm's merge driver (`atm db init` registers it). Resolve any other conflict
++   as you would your own, and stop if you can't.
++2. **Take the task** (`atm loop next --claim`, or `atm task state <id> in_progress`), then **push the start at once:**
++   `git commit -m 'chore: start <id>' -- .agentic-task-manager/tasks.json`, then `git push`. If the push is
++   rejected, pull and push again. If the merge gave the task to someone else (their start was newer), atm drops your
++   claim and says so the next time it reads the claims; your commands on the task are refused (exit code 4, "in
++   progress by …"). Leave it to them: take the next task.
++3. **Do the task** as usual: commit its work with `atm vcs commit`.
++4. **After done** (or in review, or blocked), **push its status with the work:** `atm task state <id> done` writes
++   `tasks.json` after your commit, so commit it once more, `git commit -m 'chore: <id> done' --
++   .agentic-task-manager/tasks.json`, then pull and push, so the others' tasks waiting on it become ready.
++
++What else changes:
++
++- **Who did it:** a start and a done record the person, their version-control user's name and email
++  (`started_by_person`, `completed_by_person`), beside your agent session. `atm task details` shows the name.
++- **Questions on the user** (`blocked --on user`) are for any of the people: whoever answers first answers.
++- **Reviews of a range** include the others' commits on a shared branch: open one only over a range your task's
++  commits alone make, or review a document with `--file`. `batch` and `none` work as usual.
++- **Archive** only when the user asks: one person archives, at the end of the sprint.
++- **Shared files** (the changelog, what's new, the version) are written once, in the release task.
++- Never force-push, rebase pushed commits, or push to a remote or branch the workflow doesn't name.
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 98c55c63..ec02253a 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -12,6 +12,11 @@ this document is what changes with the code.
+    cloud credentials in the environment.
+ 2. **The user's repositories**: code, history, the right to push and open PRs.
+ 3. **Task data**: `tasks.json`, the archive, claims, notes. Its _integrity_ matters most, because it steers agents.
++   It also holds **personal data** (ATM-900, [ADR-014](adr/ADR-014-simple-multi-user.md)): a task's
++   `started_by_person` and `completed_by_person` are the name and email of the version-control user who started and
++   finished it, committed with the task file, readable by anyone who can read the repository and kept in its history,
++   as every commit's author already is. atm records them only from the working copy's own configuration, never sends
++   them anywhere, and shows the name only (the dashboard, `atm task details`; the email only in `--json`).
+ 4. **Other local projects' data**, through the one dashboard server.
+ 5. **atm's distribution**: the release binaries, the Homebrew formula and the public skills repo, what users install
+    and run on update (until 0.32.0, the Claude Code plugin from `main`).
+@@ -1800,6 +1805,22 @@ Tests: atm-api's `a_workspaces_members_are_listed_without_opening_it`, the app's
+ `each_command_answers_what_its_rest_route_does` (the same answer, and `recent.json` unmoved), `pages.rs` and `links.rs`
+ tests, `WorkspacesPage.component.test.ts`, `workspaces-screen.spec.ts`.
+ 
++**Simple multi-user (ATM-900, [ADR-014](adr/ADR-014-simple-multi-user.md)).** Several people on one shared branch:
++
++- **New fields:** a task's `started_by_person` and `completed_by_person`, `{name, email}`, the working copy's
++  version-control user (atm-vcs's `VersionControl::user`, git's `user.name` and `user.email`), written at a start and a
++  done. **Personal data** in the repository (§1, asset 3): only from the working copy's own configuration, never sent
++  anywhere, the name alone shown (the dashboard as text, I15; `atm task details`). A collaborator can write any name
++  and email there, as in a commit's author: atm identifies, it doesn't authenticate (ADR-012 §9), and nothing decides
++  on them. `meta.workflow.shared` (a boolean) tells the skills to pull and push around each task.
++- **Claims:** a claim here whose task a merged start of another working copy took over is dropped, the task left as
++  the merge did, and its agent's own commands on it refused (exit code 4). A person may still finish it.
++- **Skills and `docs/agent/`:** with `shared`, `/atm-loop-tasks` and `/atm-do-task` pull (`git pull --no-rebase`, the
++  branch's own remote) before taking a task, commit `tasks.json` and push the start at once, and push the done status
++  with the work; `/atm-push` commits `tasks.json` once more before pushing. The same remote and branch the workflow
++  already pushes to: no new remote, no force push, no command from task text. The agent sandbox runs before the
++  release PR (§3.3).
++
+ **Release 0.48.0 (the sprint UX Improvements, released by ATM-895).** The sprint's changes record their invariants
+ in the entries above as they landed. Together:
+ 
+diff --git a/skills/atm-do-task/SKILL.md b/skills/atm-do-task/SKILL.md
+index b0e02122..25962a33 100644
+--- a/skills/atm-do-task/SKILL.md
++++ b/skills/atm-do-task/SKILL.md
+@@ -74,6 +74,13 @@ by another agent; the most urgent priority first — `P0` before `P3`, a task wi
+ `P2` — then lowest task ID. It starts and claims it in one step. The JSON has the task under `"task"`. If the user
+ named a sprint or asked for the backlog, pass `--sprint '<name>'` or `--backlog`.
+ 
++**On a shared branch** (`atm project workflow --json` says `"shared": true`): several people's agents work on one
++branch, so pull (`git pull --no-rebase`) before taking the task, and once it is started push the start at once:
++`git commit -m 'chore: start $TASK_ID' -- .agentic-task-manager/tasks.json`, then `git push` (rejected: pull and push
++again). If the merge gave the task to someone else, atm refuses your commands on it from then on ("in progress by …",
++exit code 4): leave it to them and tell the user. After Step 7b, commit `tasks.json` once more and push it with the
++work. `atm docs shared` has the detail.
++
+ If the task has notes (`"notes"`), read them first: a `rejection` says what a reviewer wants changed, a `handoff` what
+ the previous agent left unfinished, a `failure` why an earlier attempt failed. A task with `code_reviews` has had
+ reviews (`atm review comments <CR> --open` lists what is still open in one).
+@@ -210,7 +217,8 @@ what it waits for, and tell the user.
+ 
+ The same goes for a task you are about to send for review or block (Step 5): commit what is worth keeping first.
+ 
+-This is the default behavior. Do NOT push — only commit locally (`/atm-push` pushes, when the user asks for it).
++This is the default behavior. Do NOT push — only commit locally (`/atm-push` pushes, when the user asks for it); on a
++shared branch, push as Step 2 says.
+ 
+ ## Step 7b: Mark as done, or ask for a review
+ 
+diff --git a/skills/atm-loop-tasks/SKILL.md b/skills/atm-loop-tasks/SKILL.md
+index e95764c3..793b484b 100644
+--- a/skills/atm-loop-tasks/SKILL.md
++++ b/skills/atm-loop-tasks/SKILL.md
+@@ -65,6 +65,11 @@ task tell the user once: the branch it will push to, the commits already waiting
+ with pushing, go on without pushing (as if no push flag was given), or stop. In `pull-request` projects the PR is the
+ review, so there is nothing to ask.
+ 
++**On a shared branch** (`atm project workflow --json` says `"shared": true`; `atm docs shared` has the detail), several
++people's loops work on one branch, so the loop syncs around each task whatever its push flags: it pulls
++(`git pull --no-rebase`) before taking a task, commits `tasks.json` and pushes the start at once, and after finishing a
++task commits `tasks.json` once more and pushes it with the work (step 7). With `--no-commit` it can't: say so and stop.
++
+ ## Locate tasks.json
+ 
+ Before anything else (also for `--dry-run`):
+@@ -159,6 +164,10 @@ while true:
+     1. If --max is set and completed_count >= max → EXIT the loop
+ 
+     2. GET the next task:
++       - On a shared branch, first `git pull --no-rebase`; after the claim below, push the start at once
++         (`git commit -m 'chore: start $TASK_ID' -- .agentic-task-manager/tasks.json`, `git push`; rejected: pull
++         and push again). A start the merge gave to someone else is refused from then on ("in progress by …", exit
++         code 4): leave it to them and continue with the next iteration (`atm docs shared`)
+        - Without --pause: `atm loop next --claim --json [selection] [--type T]`
+          This picks the next task of the selection by the loop's rule (to do, all dependencies done, not claimed
+          by another agent; with --all the active sprint first, then the planned sprints in order, then the
+@@ -247,6 +256,9 @@ while true:
+        (The status change goes in with the next commit, like the commit's SHA.)
+ 
+     7. BETWEEN TASKS:
++        - On a shared branch: commit the status the task ended in
++          (`git commit -m 'chore: $TASK_ID done' -- .agentic-task-manager/tasks.json`, or `in review`, `blocked`),
++          then `git pull --no-rebase` and `git push`, so the others' tasks waiting on it become ready
+         - Whenever the watch ends (in a task too, not only here) and whenever atm says you have unread review events
+           (`atm review inbox` shows them), answer each comment where it was made
+           (`atm review reply CR-7 c9 --body '…'`; a fix is committed on its task, or on its own when `task` is
+diff --git a/skills/atm-push/SKILL.md b/skills/atm-push/SKILL.md
+index 9fd6be36..ef1c39bc 100644
+--- a/skills/atm-push/SKILL.md
++++ b/skills/atm-push/SKILL.md
+@@ -44,7 +44,12 @@ atm project workflow --json
+   the answer: `atm project workflow set <direct|pull-request>` (add `--base <branch>` if it isn't the remote's default
+   branch), and commit the change on its own (`git commit -m "chore: set the atm workflow" -- .agentic-task-manager/tasks.json`).
+ - Otherwise it has `type`, `base` (if missing, the remote's default branch: `git symbolic-ref --short
+-  refs/remotes/origin/HEAD`, else `main`), `verify`, `max_rounds`, `commit_template` and `trailers`.
++  refs/remotes/origin/HEAD`, else `main`), `verify`, `max_rounds`, `commit_template`, `trailers` and `shared`.
++- **`"shared": true`:** several people work on one shared branch (`atm docs shared`). While the sprint goes on, a push
++  is of that branch, not the base, so Step 2's branch checks and Step 4 wait for the end of the sprint, when one person
++  merges it into the base as the workflow says. Before every push, commit `tasks.json` if it changed
++  (`git commit -m 'chore: task statuses' -- .agentic-task-manager/tasks.json`), then `git pull --no-rebase` (atm's merge
++  driver merges `tasks.json`), then push.
+ 
+ If its instructions and `meta.workflow` disagree, follow the instructions and offer to update `meta` with `atm project workflow set`.
+ 
+diff --git a/tests/scripts/scenarios/block.json b/tests/scripts/scenarios/block.json
+index 745786fb..11ff98a5 100644
+--- a/tests/scripts/scenarios/block.json
++++ b/tests/scripts/scenarios/block.json
+@@ -28,6 +28,7 @@
+         "updated_by": "alice",
+         "started_at": "2026-05-01T10:00:00Z",
+         "started_by": "alice",
++        "started_by_person": { "name": "atm test", "email": "test@example.com" },
+         "waiting_on": "user",
+         "questions": ["Which API?", "Keep v1?"],
+         "blocked_at": "2026-05-01T10:10:00Z",
+diff --git a/tests/scripts/scenarios/docs.json b/tests/scripts/scenarios/docs.json
+index 60284034..fb2f4a91 100644
+--- a/tests/scripts/scenarios/docs.json
++++ b/tests/scripts/scenarios/docs.json
+@@ -40,7 +40,7 @@
+     "expect": {
+       "exit": 2,
+       "stderrIncludes": [
+-        "no topic 'nope' (atm docs lists them: claims, commands, compmd, packs, reviews, rules, states, tasks)"
++        "no topic 'nope' (atm docs lists them: claims, commands, compmd, packs, reviews, rules, shared, states, tasks)"
+       ]
+     }
+   }
+diff --git a/tests/scripts/scenarios/review.json b/tests/scripts/scenarios/review.json
+index 5d99cfd8..1c432cf0 100644
+--- a/tests/scripts/scenarios/review.json
++++ b/tests/scripts/scenarios/review.json
+@@ -20,6 +20,7 @@
+         "updated_by": "alice",
+         "started_at": "2026-05-01T10:00:00Z",
+         "started_by": "alice",
++        "started_by_person": { "name": "atm test", "email": "test@example.com" },
+         "review_requested_at": "2026-05-01T10:10:00Z",
+         "review_state": "waiting",
+         "notes": [
+diff --git a/tests/scripts/scenarios/skip.json b/tests/scripts/scenarios/skip.json
+index caa29750..c0245d9d 100644
+--- a/tests/scripts/scenarios/skip.json
++++ b/tests/scripts/scenarios/skip.json
+@@ -112,6 +112,7 @@
+               "updated_by": "alice",
+               "started_at": "2026-05-01T10:00:00Z",
+               "started_by": "alice",
++              "started_by_person": { "name": "atm test", "email": "test@example.com" },
+               "skipped_at": "2026-05-01T10:10:00Z",
+               "notes": [{ "at": "2026-05-01T10:10:00Z", "kind": "note", "text": "Skipped: Not needed", "by": "alice" }]
+             },
+diff --git a/tests/scripts/scenarios/workflow.json b/tests/scripts/scenarios/workflow.json
+index f1afa452..d112c49b 100644
+--- a/tests/scripts/scenarios/workflow.json
++++ b/tests/scripts/scenarios/workflow.json
+@@ -45,7 +45,7 @@
+     },
+     "args": ["project", "workflow", "set", "direct", "--verify", "false", "--max-rounds", "5"],
+     "expect": {
+-      "stdout": "workflow: direct\n  base: dev\n  verify before pushing: no\n  CI fix rounds: 5\n  commit message: feat({id}): {name}\n  trailers: none (Co-Authored-By lines are removed)\n",
++      "stdout": "workflow: direct\n  base: dev\n  verify before pushing: no\n  CI fix rounds: 5\n  commit message: feat({id}): {name}\n  trailers: none (Co-Authored-By lines are removed)\n  shared branch: no\n",
+       "files": {
+         ".agentic-task-manager/tasks.json": {
+           "meta": {
+diff --git a/tests/scripts/shared-branch.test.mjs b/tests/scripts/shared-branch.test.mjs
+new file mode 100644
+index 00000000..02f6a32a
+--- /dev/null
++++ b/tests/scripts/shared-branch.test.mjs
+@@ -0,0 +1,146 @@
++// Several people on one shared branch (ATM-900, ADR-014): two clones of one repository, each a person with an agent,
++// following `atm docs shared` (pull before a task, push its start at once, push its done with the work), with real
++// git pushes and pulls through a bare repository and atm's merge driver.
++import assert from 'node:assert/strict';
++import { spawnSync } from 'node:child_process';
++import fs from 'node:fs';
++import path from 'node:path';
++import { test } from 'node:test';
++import { git, makeProject, removeDir, runAtm, tempDir } from './helpers.mjs';
++
++const FILE = '.agentic-task-manager/tasks.json';
++const BRANCH = 'team/sprint-1';
++const task = (id, dependencies = []) => ({
++  id,
++  name: `Task ${id}`,
++  type: 'feature',
++  description: `Do ${id}.`,
++  status: 'todo',
++  dependencies,
++  created_at: '2026-04-01T00:00:00Z',
++  updated_at: '2026-04-01T00:00:00Z',
++});
++const BASE = {
++  meta: { project: 'Shared', workflow: { type: 'direct', shared: true } },
++  tasks: [task('T-1'), task('T-2'), task('T-3', ['T-1'])],
++};
++
++/** The time `minutes` after 10:00 on the test's day, as atm is told it */
++const at = (minutes) => new Date(Date.UTC(2026, 4, 1, 10, minutes)).toISOString().replace('.000Z', 'Z');
++
++/** A bare repository holding the shared branch, and two clones of it, each a person with their agent */
++function team() {
++  const seed = makeProject({ files: { [FILE]: BASE }, commit: true });
++  assert.equal(runAtm(['db', 'init'], seed).code, 0);
++  git(['add', '-A'], seed);
++  git(['commit', '-q', '-m', 'atm init'], seed);
++  git(['switch', '-q', '-c', BRANCH], seed);
++  const origin = tempDir('atm-origin-');
++  git(['init', '-q', '--bare', origin], seed);
++  git(['push', '-q', origin, BRANCH], seed);
++  const person = (name, email, agent) => {
++    const root = tempDir('atm-clone-');
++    git(['clone', '-q', '--branch', BRANCH, origin, root], seed);
++    git(['config', 'user.name', name], root);
++    git(['config', 'user.email', email], root);
++    git(['config', 'commit.gpgsign', 'false'], root);
++    // Every clone registers the merge driver
++    assert.equal(runAtm(['db', 'init'], root).code, 0);
++    return { root, agent };
++  };
++  return {
++    seed,
++    origin,
++    ana: person('Ana Lima', 'ana@example.com', 'claude:aaaaaaaa'),
++    bob: person('Bob Reis', 'bob@example.com', 'claude:bbbbbbbb'),
++  };
++}
++
++const atm = (who, minutes, args) => runAtm(args, who.root, { ATM_AGENT: who.agent, ATM_NOW: at(minutes) });
++const pull = (who) => git(['pull', '-q', '--no-rebase', '--no-edit'], who.root);
++const push = (who) => spawnSync('git', ['push', '-q'], { cwd: who.root, encoding: 'utf8' });
++const commitTasks = (who, message) => git(['commit', '-q', '-m', message, '--', FILE], who.root);
++const read = (who) => JSON.parse(fs.readFileSync(path.join(who.root, FILE), 'utf8'));
++const find = (who, id) => read(who).tasks.find((t) => t.id === id);
++
++/** The loop's start on a shared branch: pull, take the next task, push the start. The task taken. */
++function start(who, minutes) {
++  pull(who);
++  const next = atm(who, minutes, ['loop', 'next', '--claim', '--json']);
++  assert.equal(next.code, 0, next.stderr);
++  const id = JSON.parse(next.stdout).task.id;
++  commitTasks(who, `chore: start ${id}`);
++  assert.equal(push(who).status, 0);
++  return id;
++}
++
++function cleanup({ seed, origin, ana, bob }) {
++  for (const dir of [seed, origin, ana.root, bob.root]) removeDir(dir);
++}
++
++test('two loops on one shared branch never start one task twice; a done task, with its person, reaches the other after a push and a pull', () => {
++  const t = team();
++  const { ana, bob } = t;
++  try {
++    assert.equal(start(ana, 0), 'T-1');
++    // Bob pulls Ana's start first: his loop takes the next task, not hers
++    assert.equal(start(bob, 1), 'T-2');
++    assert.deepEqual(find(bob, 'T-1').started_by_person, { name: 'Ana Lima', email: 'ana@example.com' });
++    assert.equal(find(bob, 'T-1').started_by, 'claude:aaaaaaaa');
++    // Ana finishes: her work, then the done status, pushed with it
++    fs.writeFileSync(path.join(ana.root, 'one.txt'), 'one\n');
++    assert.equal(atm(ana, 5, ['vcs', 'commit', 'T-1', '--file', 'one.txt']).code, 0);
++    const done = atm(ana, 6, ['task', 'state', 'T-1', 'done', '--note', 'one']);
++    assert.equal(done.code, 0, done.stderr);
++    commitTasks(ana, 'chore: T-1 done');
++    pull(ana);
++    assert.equal(push(ana).status, 0);
++    // One pull later, Bob sees it done by Ana, and what waited on it is ready
++    pull(bob);
++    const t1 = find(bob, 'T-1');
++    assert.equal(t1.status, 'done');
++    assert.equal(t1.completed_by, 'claude:aaaaaaaa');
++    assert.deepEqual(t1.completed_by_person, { name: 'Ana Lima', email: 'ana@example.com' });
++    assert.equal(find(bob, 'T-2').status, 'in_progress', 'his own task is untouched');
++    const details = atm(bob, 7, ['task', 'details', 'T-1']);
++    assert.match(details.stdout, /completed +\S+ by claude:aaaaaaaa \(Ana Lima\)/);
++    assert.doesNotMatch(details.stdout, /ana@example\.com/, 'the email only in --json');
++    const ready = atm(bob, 7, ['task', 'list', '--ready', '--json']);
++    assert.ok(JSON.parse(ready.stdout).some((row) => row.id === 'T-3'), ready.stdout);
++  } finally {
++    cleanup(t);
++  }
++});
++
++test('two starts of one task in the same minute: the merge keeps the newer, and the other agent’s claim is dropped and told', () => {
++  const t = team();
++  const { ana, bob } = t;
++  try {
++    // Both pull, both take T-1 before either push lands
++    pull(ana);
++    pull(bob);
++    assert.equal(JSON.parse(atm(ana, 0, ['loop', 'next', '--claim', '--json']).stdout).task.id, 'T-1');
++    assert.equal(JSON.parse(atm(bob, 1, ['loop', 'next', '--claim', '--json']).stdout).task.id, 'T-1');
++    commitTasks(ana, 'chore: start T-1');
++    assert.equal(push(ana).status, 0);
++    commitTasks(bob, 'chore: start T-1');
++    assert.notEqual(push(bob).status, 0, 'rejected: Ana pushed first');
++    // Bob pulls: his start is the newer, so the merge keeps it, and his push goes through
++    pull(bob);
++    assert.equal(find(bob, 'T-1').started_by, 'claude:bbbbbbbb');
++    assert.equal(push(bob).status, 0);
++    // Ana pulls: T-1 is Bob's; her claim is dropped, and her own command says why
++    pull(ana);
++    assert.equal(find(ana, 'T-1').started_by, 'claude:bbbbbbbb');
++    assert.equal(find(ana, 'T-1').started_by_person.name, 'Bob Reis');
++    const refused = atm(ana, 3, ['task', 'state', 'T-1', 'done']);
++    assert.equal(refused.code, 4, refused.stderr);
++    assert.match(refused.stderr, /T-1 is in progress by claude:bbbbbbbb, who started it in another working copy/);
++    const claims = JSON.parse(atm(ana, 3, ['claim', 'list', '--json']).stdout);
++    assert.ok(!JSON.stringify(claims).includes('"T-1"'), JSON.stringify(claims));
++    // Her loop takes the next task
++    assert.equal(JSON.parse(atm(ana, 4, ['loop', 'next', '--claim', '--json']).stdout).task.id, 'T-2');
++  } finally {
++    cleanup(t);
++  }
++});

@@ -4,7 +4,7 @@
   import { loadCompmd, processText, topBlocks, type Block, type DrawnLine, type GutterRow } from '../compmd';
   import DocumentPage from '../documents/DocumentPage.svelte';
   import { CONTEXT, linesUnder, renderedParts, type RenderedPart } from './diff';
-  import type { Chain, Picked, Side } from './types';
+  import type { Chain, LineSelection, Side } from './types';
 
   // One side of a Markdown file in the diff viewer's rendered view (docs/code-review-design.md §3.7, ATM-574): the
   // document viewer's own page (ATM-645: `DocumentPage`, the same paper, width, height and margin numbers), on its
@@ -29,6 +29,7 @@
     chains = [],
     chainBox,
     composer,
+    imageUrl,
     onpick,
   }: {
     /** The whole document, nothing folded: the final view (ATM-731) */
@@ -51,8 +52,10 @@
     picking?: [number, number] | null;
     label: string;
     docStyle?: string | null;
+    /** A project file's address at this side's revision: the document's relative images load from it (ATM-898) */
+    imageUrl?: (path: string) => string | null;
     /** Lines picked, and the bottom of their text on screen (a client y), where the comment box goes */
-    onpick?: (picked: Picked, below: number) => void;
+    onpick?: (picked: LineSelection, below: number) => void;
   } = $props();
 
   let pageEl = $state<HTMLElement>();
@@ -271,6 +274,7 @@
       <DocumentPage
         {text}
         path={doc.path}
+        {imageUrl}
         kind="markdown"
         lines={doc.lines}
         {parts}
@@ -329,12 +333,8 @@
 </div>
 
 <style>
-  /* Without a document style: a white page (the theme's background) on a gray desk */
-  .doc-sheet:not([data-doc-style]) {
-    --doc-desk: var(--surface2);
-    --doc-page: var(--bg);
-  }
-  /* The desk the page lies on */
+  /* The desk the page lies on: the viewer's, in the document style or the theme's page (Auto) as the viewer draws it
+     (app.css, doc-styles.css, themes/*.css), so the two never differ */
   .diff-pane {
     min-width: 0;
     padding: var(--space-6) var(--space-8) var(--space-9);

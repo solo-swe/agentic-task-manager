@@ -1,0 +1,84 @@
+diff --git a/crates/atm-common/src/task/mentions.rs b/crates/atm-common/src/task/mentions.rs
+index 16c269e6..496926e8 100644
+--- a/crates/atm-common/src/task/mentions.rs
++++ b/crates/atm-common/src/task/mentions.rs
+@@ -1,5 +1,6 @@
+ //! The paths of the project a task's text mentions, as task text links files (`atm docs tasks`): in inline code
+-//! (`` `docs/x.md` ``) or as a Markdown link's target (`[routes](docs/x.md#routes)`). Fenced code blocks are left
++//! (`` `docs/x.md` ``) or as a Markdown link's target, inline (`[routes](docs/x.md#routes)`) or in a reference's
++//! definition (`[routes]: docs/x.md#routes`). Fenced code blocks are left
+ //! out: they hold commands, output and diagrams, not references to the task's files.
+ 
+ use crate::ids::ProjectPath;
+@@ -15,7 +16,11 @@ pub(super) fn mentioned_paths(text: &str) -> Vec<ProjectPath> {
+         match (fence, marker) {
+             (None, Some(opening)) => fence = Some(opening),
+             (Some(open), Some(closing)) if open == closing => fence = None,
+-            (None, None) => paths.extend(candidates(line).into_iter().filter_map(as_project_path)),
++            (None, None) => {
++                let found =
++                    definition(line).map_or_else(|| candidates(line), |target| vec![target]);
++                paths.extend(found.into_iter().filter_map(as_project_path));
++            }
+             // A line inside a block, or another marker there
+             _ => {}
+         }
+@@ -23,6 +28,16 @@ pub(super) fn mentioned_paths(text: &str) -> Vec<ProjectPath> {
+     paths
+ }
+ 
++/// The target a reference link's definition gives (`[routes]: docs/x.md#routes "Title"`), its title left off; none
++/// for any other line.
++fn definition(line: &str) -> Option<&str> {
++    let label_and_target = line.trim_start().strip_prefix('[')?;
++    let (label, after) = label_and_target.split_once("]:")?;
++    let target = after.split_whitespace().next();
++    let written = target.map(|t| t.trim_start_matches('<').trim_end_matches('>'));
++    written.filter(|_| !label.is_empty() && !label.contains(['[', ']']))
++}
++
+ /// What one line's inline code spans hold, and its links' targets, in order: a link written inside code is code.
+ fn candidates(line: &str) -> Vec<&str> {
+     let mut found = Vec::new();
+diff --git a/crates/atm-common/src/task/mentions/tests.rs b/crates/atm-common/src/task/mentions/tests.rs
+index f16c672b..a9a78fe6 100644
+--- a/crates/atm-common/src/task/mentions/tests.rs
++++ b/crates/atm-common/src/task/mentions/tests.rs
+@@ -93,6 +93,22 @@ fn backticks_close_on_a_run_as_long_and_without_one_are_text() {
+     assert_eq!(mentioned("[unclosed](docs/u.md"), ["docs/u.md"]);
+ }
+ 
++#[test]
++fn a_reference_links_definition_is_a_mention_of_its_target() {
++    let text = "See [the routes][r] and [x] [i] here.\n\
++                [r]: docs/x.md#routes \"The routes\"\n  \
++                [b]: <docs/b.md>\n\
++                [c]:\n\
++                []: docs/e.md\n\
++                [a [b]: docs/f.md\n\
++                [g]: https://example.com/g.md\n\
++                See [h]: docs/h.md\n\
++                ```\n\
++                [k]: docs/k.md\n\
++                ```";
++    assert_eq!(mentioned(text), ["docs/x.md", "docs/b.md"]);
++}
++
+ #[test]
+ fn a_link_in_code_is_code() {
+     assert_eq!(mentioned("`[x](a.rs)`"), Vec::<String>::new());
+diff --git a/docs/agent/tasks.md b/docs/agent/tasks.md
+index f60d1428..8a11db43 100644
+--- a/docs/agent/tasks.md
++++ b/docs/agent/tasks.md
+@@ -34,6 +34,7 @@ diagrams, ` ```wireframe ` screen sketches, cards and columns (`atm docs packs`)
+ own data as `md.data.task`; never write a frontmatter of your own. Link a file of the project
+ with a relative link from its root (`docs/x.md#routes`, `src/app.ts#L40`), and a requirement or a place in a document
+ with a text fragment (`docs/x.md#:~:text=SR%2D2.1`, with `-`, `,` and `&` in the text as `%2D`, `%2C`, `%26`); the
+-dashboard opens them in its document viewer. A path of the project written in inline code or as a link's target (not in
+-a fenced code block) counts among the task's files: `atm task details` lists it after its `files`, and atm suggests
+-components and tells whose a file is in a review by it; `--json`'s `files` stays the list as written.
++dashboard opens them in its document viewer. A path of the project written in inline code or as a link's target, inline
++or in a reference's definition (not in a fenced code block), counts among the task's files: `atm task details` lists
++it after its `files`, and atm suggests components and tells whose a file is in a review by it; `--json`'s `files`
++stays the list as written.

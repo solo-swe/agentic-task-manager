@@ -335,7 +335,7 @@ As written in T-284:
   for an unchanged file, HEAD, and 405 for POST; it 404s a missing file, a symlinked file, a file through a symlinked
   folder, another extension, `..`, percent-encoded `..`, a hidden file, an empty segment and the folder itself. The
   page's CSP has exactly the new sources, with the origin of the Host the page was asked for.
-- **Unit, the real processor** (`compmd-processor.test.ts`, Node, the shipped WebAssembly): GFM with no
+- **Integration, the real processor** (`compmd-processor.integration.test.ts`, Node, the shipped WebAssembly): GFM with no
   diagnostics; `md.data.task` with atm's derived values, `each` over its lists; a frontmatter written in the text is
   only text; only `host:task` is given; an unknown component shows its fallback; `safeTree` on the real tree;
   diagnostics' lines.

@@ -1,15 +1,13 @@
-//! `atm agents` (T-442): atm's skills, installed where the agent harnesses read them. The Python atm's
-//! `cli/commands/agents.py`.
+//! `atm agents` (T-442): atm's skills, installed where the agent harnesses read them.
 
 use std::path::{Path, PathBuf};
 
 use atm_common::Result;
-use atm_lib::Project;
-use atm_lib::agents::{install_skills, project_folder, skills_status, uninstall_skills};
+use atm_lib::agents::{FolderSkills, SkillAction, project_folder};
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
+use serde::Serialize;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// Where the skills go: the user's folder, or this project's.
 #[derive(Debug, Args)]
@@ -78,26 +76,29 @@ pub enum HooksAction {
     },
 }
 
-/// The project's root for `atm agents hooks --project`: Claude Code reads `.claude/` there.
-fn hooks_dir(scope: &Scope, cwd: &Path) -> Result<Option<PathBuf>> {
-    if !scope.project {
-        return Ok(None);
-    }
-    let project = Project::open(cwd)?;
-    Ok(Some(
-        project
-            .root()
-            .map_or_else(|| cwd.to_path_buf(), Path::to_path_buf),
-    ))
+/// Claude Code's settings file for `atm agents hooks`: with `--project`, the one at the project's root (Claude Code
+/// reads `.claude/` there), else the user's.
+fn hooks_file(scope: &Scope, folder: &mut WorkingFolder) -> Result<PathBuf> {
+    let cwd = folder.path();
+    let project = if scope.project {
+        let root = folder.project()?.root();
+        Some(root.map_or_else(|| cwd.to_path_buf(), Path::to_path_buf))
+    } else {
+        None
+    };
+    Ok(folder.runtime()?.harnesses().hooks_file(project.as_deref()))
 }
 
-fn run_hooks(action: HooksAction, ctx: Context, cwd: &Path) -> Result<u8> {
+fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     use atm_lib::agent_hooks::{HOOK_EVENTS, hooks_status, install_hooks, uninstall_hooks};
     let (change, verb) = match action {
         HooksAction::Status { scope } => {
-            let (file, on) = hooks_status(hooks_dir(&scope, cwd)?.as_deref())?;
+            let (file, on) = hooks_status(&hooks_file(&scope, folder)?);
             if ctx.json {
-                print_json(&json!({"file": file, "events": on}));
+                print_json(&HooksStatus {
+                    file: &file,
+                    events: &on,
+                });
             } else if on.is_empty() {
                 println!("atm's hook isn't in {file}");
             } else {
@@ -118,17 +119,16 @@ fn run_hooks(action: HooksAction, ctx: Context, cwd: &Path) -> Result<u8> {
             }
             return Ok(0);
         }
-        HooksAction::Install { scope } => (
-            install_hooks(hooks_dir(&scope, cwd)?.as_deref())?,
-            "added to",
-        ),
+        HooksAction::Install { scope } => {
+            (install_hooks(&hooks_file(&scope, folder)?)?, "added to")
+        }
         HooksAction::Uninstall { scope } => (
-            uninstall_hooks(hooks_dir(&scope, cwd)?.as_deref())?,
+            uninstall_hooks(&hooks_file(&scope, folder)?)?,
             "removed from",
         ),
     };
     if ctx.json {
-        print_json(&json!({"file": change.file, "changed": change.changed}));
+        print_json(&change);
     } else if change.changed.is_empty() {
         println!("{}: nothing to change", change.file);
     } else {
@@ -142,101 +142,93 @@ fn run_hooks(action: HooksAction, ctx: Context, cwd: &Path) -> Result<u8> {
 }
 
 /// The project's folder for `--project`: where the task folder is (the working copy), else `cwd`.
-fn project_dir(scope: &Scope, cwd: &Path) -> Result<Option<PathBuf>> {
+fn project_dir(scope: &Scope, folder: &mut WorkingFolder) -> Result<Option<PathBuf>> {
     if !scope.project {
         return Ok(None);
     }
+    let cwd = folder.path();
     Ok(Some(
-        project_folder(&Project::open(cwd)?).unwrap_or_else(|| cwd.to_path_buf()),
+        project_folder(folder.project()?).unwrap_or_else(|| cwd.to_path_buf()),
     ))
 }
 
-/// One harness's report of `atm agents status`, for people: where it reads skills, the tools found here that read a
+/// One skill folder's report of `atm agents status`, for people: where it is, the harnesses found here that read a
 /// folder several share, those that list atm's skills twice, and each skill's state.
-fn status_lines(h: &Value) -> Vec<String> {
-    let here = if h["detected"] == true {
+fn status_lines(f: &FolderSkills) -> Vec<String> {
+    let here = if f.detected {
         "installed here"
     } else {
         "not found here"
     };
-    let text = |key: &str| h[key].as_str().unwrap_or_default().to_string();
     let mut lines = vec![format!(
         "{} ({here}), {}: {}",
-        text("label"),
-        text("scope"),
-        text("folder")
+        f.folder.label,
+        f.scope.name(),
+        f.path
     )];
-    let list = |key: &str| h[key].as_array().cloned().unwrap_or_default();
-    let tools = list("tools");
-    let found: Vec<&str> = tools
+    let found: Vec<&str> = f
+        .harnesses
         .iter()
-        .filter(|t| t["detected"] == true)
-        .filter_map(|t| t["label"].as_str())
+        .filter(|p| p.detected)
+        .map(|p| p.harness.label)
         .collect();
-    if tools.len() > 1 && !found.is_empty() {
+    if f.harnesses.len() > 1 && !found.is_empty() {
         lines.push(format!("  read by {} here", found.join(", ")));
     }
-    let twice: Vec<String> = list("duplicates")
-        .iter()
-        .filter_map(|d| d.as_str().map(str::to_string))
-        .collect();
-    if !twice.is_empty() {
+    if !f.duplicates.is_empty() {
+        let twice: Vec<&str> = f.duplicates.iter().map(|h| h.label).collect();
         lines.push(format!(
             "  listed twice in {} (it reads another folder atm is in too; --harness installs into fewer)",
             twice.join(", ")
         ));
     }
-    let skills = list("skills");
-    let width = skills
+    let width = f
+        .skills
         .iter()
-        .map(|s| s["skill"].as_str().unwrap_or_default().chars().count())
+        .map(|s| s.skill.name.chars().count())
         .max()
         .unwrap_or(0);
-    for s in &skills {
-        let skill = s["skill"].as_str().unwrap_or_default();
-        lines.push(format!(
-            "  {skill:<width$}  {}",
-            s["state"].as_str().unwrap_or_default()
-        ));
+    for s in &f.skills {
+        lines.push(format!("  {:<width$}  {}", s.skill.name, s.state.name()));
     }
     lines
 }
 
-/// Run an `atm agents` command in `cwd`. Returns the exit code: 1 when install left a folder alone.
+/// Run an `atm agents` command in `folder`. Returns the exit code: 1 when install left a folder alone.
 ///
 /// # Errors
 /// An unknown harness; a folder or file that can't be written or removed.
-pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     let version = atm_common::VERSION;
     match command {
-        AgentsCommand::Hooks { action } => run_hooks(action, ctx, cwd),
+        AgentsCommand::Hooks { action } => run_hooks(action, ctx, folder),
         AgentsCommand::Install {
             harness,
             scope,
             copy,
         } => {
-            let project = project_dir(&scope, cwd)?;
-            let result = install_skills(harness.as_deref(), project.as_deref(), copy, version)?;
+            let project = project_dir(&scope, folder)?;
+            let result = folder.runtime()?.harnesses().install(
+                harness.as_deref(),
+                project.as_deref(),
+                copy,
+                version,
+            )?;
             if ctx.json {
-                print_json(&json!({"written": result.written, "refused": result.refused}));
+                print_json(&SkillsInstall {
+                    written: &result.written,
+                    refused: &result.refused,
+                });
             } else {
-                let field = |w: &Value, key: &str| w[key].as_str().unwrap_or_default().to_string();
                 let mut lines: Vec<String> = result
                     .written
                     .iter()
-                    .map(|w| {
-                        format!(
-                            "{}: {} ({})",
-                            field(w, "action"),
-                            field(w, "path"),
-                            field(w, "how")
-                        )
-                    })
+                    .map(|w| format!("{}: {} ({})", w.action.name(), w.path, w.how.name()))
                     .collect();
                 let changed = result
                     .written
                     .iter()
-                    .filter(|w| w["action"] != "unchanged")
+                    .filter(|w| w.action != SkillAction::Unchanged)
                     .count();
                 lines.push(format!(
                     "{changed} written, {} unchanged",
@@ -245,18 +237,18 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
                 println!("{}", lines.join("\n"));
             }
             for r in &result.refused {
-                eprintln!(
-                    "atm: left alone: {} {}",
-                    r["path"].as_str().unwrap_or_default(),
-                    r["reason"].as_str().unwrap_or_default()
-                );
+                eprintln!("atm: left alone: {} {}", r.path, r.reason);
             }
             Ok(u8::from(!result.refused.is_empty()))
         }
         AgentsCommand::Status { scope } => {
-            let report = skills_status(project_dir(&scope, cwd)?.as_deref(), version);
+            let project = project_dir(&scope, folder)?;
+            let report = folder
+                .runtime()?
+                .harnesses()
+                .status(project.as_deref(), version);
             if ctx.json {
-                print_json(&Value::Array(report));
+                print_json(&report);
                 return Ok(0);
             }
             let lines: Vec<String> = report.iter().flat_map(status_lines).collect();
@@ -264,10 +256,13 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
             Ok(0)
         }
         AgentsCommand::Uninstall { harness, scope } => {
-            let removed =
-                uninstall_skills(harness.as_deref(), project_dir(&scope, cwd)?.as_deref())?;
+            let project = project_dir(&scope, folder)?;
+            let removed = folder
+                .runtime()?
+                .harnesses()
+                .uninstall(harness.as_deref(), project.as_deref())?;
             if ctx.json {
-                print_json(&json!({"removed": removed}));
+                print_json(&SkillsRemoval { removed: &removed });
             } else if removed.is_empty() {
                 println!("nothing atm installed to remove");
             } else {
@@ -278,3 +273,26 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
         }
     }
 }
+
+/// `atm agents hooks status --json`: the settings file, and the events atm's hook is on there.
+#[derive(Serialize)]
+struct HooksStatus<'a> {
+    file: &'a str,
+    events: &'a [String],
+}
+
+/// `atm agents install --json`: what was written, and what was refused.
+#[derive(Serialize)]
+struct SkillsInstall<'a, W, R> {
+    written: &'a W,
+    refused: &'a R,
+}
+
+/// `atm agents uninstall --json`: what was removed.
+#[derive(Serialize)]
+struct SkillsRemoval<'a, R> {
+    removed: &'a R,
+}
+
+#[cfg(test)]
+mod tests;

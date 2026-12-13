@@ -1,18 +1,18 @@
-//! `atm db`: the task files' maintenance (the Python atm's `cli/commands/db.py`): migrate, the merge driver, archive,
+//! `atm db`: the task files' maintenance: migrate, the merge driver, archive,
 //! unarchive and init.
 
 use std::path::Path;
 
-use atm_common::py::py_str;
-use atm_common::{Error, Result};
+use atm_common::{Error, Result, SprintId, TaskId};
 use atm_lib::Project;
-use atm_lib::archive::{ArchiveRequest, archive_finished, unarchive_tasks};
+use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tasks};
 use atm_lib::maintenance::{StoreMaintenance, merge_versions};
-use atm_lib::settings::{ProjectSetUp, set_up_project};
+use atm_lib::settings::{ProjectSetup, set_up_project};
 use clap::Subcommand;
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, joined, print_json};
 
 /// The task files' maintenance commands.
 #[derive(Debug, Subcommand)]
@@ -57,35 +57,43 @@ pub enum DbCommand {
     },
 }
 
-/// The store operations of the project at or above `cwd` (`project.store_maintenance()`).
+/// The store operations of `project` (`project.store_maintenance()`).
 ///
 /// # Errors
-/// The project can't be opened, or its store has no such operations.
-pub(crate) fn maintenance(cwd: &Path) -> Result<StoreMaintenance> {
-    Project::open(cwd)?
+/// Its store has no such operations (it keeps no task files).
+pub(crate) fn maintenance(project: &Project) -> Result<StoreMaintenance> {
+    project
         .store_maintenance()
         .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))
 }
 
 /// "T-1, T-2 and 3 more": the first `limit` IDs.
-fn describe_ids(ids: &[Value], limit: usize) -> String {
-    let shown: Vec<String> = ids.iter().take(limit).map(py_str).collect();
-    let mut text = shown.join(", ");
+fn describe_ids<T: std::fmt::Display>(ids: &[T], limit: usize) -> String {
+    let mut text = joined(&ids[..ids.len().min(limit)], ", ");
     if ids.len() > limit {
         text = format!("{text} and {} more", ids.len() - limit);
     }
     text
 }
 
+/// The archive's IDs as said: a task stored without one is `None`, as it always was.
+fn said(ids: &[Option<TaskId>]) -> Vec<String> {
+    ids.iter().map(|id| said_one(id.as_ref())).collect()
+}
+
+/// One of the archive's IDs as said.
+fn said_one(id: Option<&TaskId>) -> String {
+    id.map_or_else(|| "None".to_owned(), ToString::to_string)
+}
+
 /// "T-010 (in open PR #1); T-011, T-012 (finished in the last 14 days)": grouped by reason, in first-seen order.
-fn describe_kept(kept: &[Value]) -> String {
-    let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
+fn describe_kept(kept: &[KeptTask]) -> String {
+    let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
     for k in kept {
-        let reason = py_str(&k["reason"]);
-        let id = k["id"].clone();
-        match groups.iter_mut().find(|(r, _)| *r == reason) {
+        let id = said_one(k.id.as_ref());
+        match groups.iter_mut().find(|(r, _)| *r == k.reason) {
             Some((_, ids)) => ids.push(id),
-            None => groups.push((reason, vec![id])),
+            None => groups.push((&k.reason, vec![id])),
         }
     }
     groups
@@ -97,11 +105,20 @@ fn describe_kept(kept: &[Value]) -> String {
 
 fn archive(
     ctx: Context,
-    cwd: &Path,
-    sprints: Vec<String>,
+    folder: &mut WorkingFolder,
+    sprints: &[String],
     before: Option<String>,
     keep_days: Option<f64>,
 ) -> Result<()> {
+    // A sprint to find: one that can't be a sprint's name is none
+    let sprints = sprints
+        .iter()
+        .map(|name| {
+            SprintId::parse(name).map_err(|_| {
+                Error::Invalid(format!("no sprint {}", atm_common::quote::quoted(name)))
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let request = ArchiveRequest {
         sprints,
         before,
@@ -109,62 +126,64 @@ fn archive(
         dry_run: ctx.dry_run,
     };
     let whole = request.sprints.is_empty() && request.before.is_none();
-    let mut project = Project::open(cwd)?;
-    let result = archive_finished(&mut project, &request)?;
+    let project = folder.project()?;
+    let result = archive_finished(project, &request)?;
     // The inbox's decided items too (ATM-760, docs/inbox-design.md §4), by the same keep-days, when the archive isn't
     // limited to a sprint or a date (those are the tasks')
     let inbox_moved = if whole && !ctx.dry_run {
-        atm_lib::inbox::archive(&mut project, keep_days)?
+        atm_lib::inbox::archive(project, keep_days)?
     } else {
         Vec::new()
     };
     let (ids, dropped, kept) = (&result.moved, &result.duplicates_dropped, &result.kept);
     let (tasks_kb, archive_kb) = (result.sizes.0 / 1024, result.sizes.1 / 1024);
     if ctx.json {
-        let mut out = json!({
-            "moved": ids,
-            "dry_run": ctx.dry_run,
-            "tasks_kb": tasks_kb,
-            "archive_kb": archive_kb,
-            "duplicates_dropped": dropped,
-            "kept": kept,
+        print_json(&ArchiveAnswer {
+            moved: ids,
+            dry_run: ctx.dry_run,
+            tasks_kb,
+            archive_kb,
+            duplicates_dropped: dropped,
+            kept,
+            inbox_moved: &inbox_moved,
         });
-        if !inbox_moved.is_empty() {
-            out["inbox_moved"] = json!(inbox_moved);
-        }
-        print_json(&out);
         return Ok(());
     }
     if !inbox_moved.is_empty() {
-        println!(
+        say!(
+            project,
             "Archived {} inbox item(s): {}.",
             inbox_moved.len(),
-            inbox_moved.join(", ")
+            joined(&inbox_moved, ", ")
         );
     }
     if !dropped.is_empty() && !ctx.dry_run {
-        println!(
+        say!(
+            project,
             "Kept {} in tasks.json and dropped the archive's copy (an interrupted move).",
-            describe_ids(dropped, 12)
+            describe_ids(&said(dropped), 12)
         );
     }
     if ids.is_empty() {
-        println!("Nothing to archive.");
+        say!(project, "Nothing to archive.");
     } else if ctx.dry_run {
-        println!(
+        say!(
+            project,
             "Would archive {} task(s): {}.",
             ids.len(),
-            describe_ids(ids, 12)
+            describe_ids(&said(ids), 12)
         );
     } else {
-        println!(
+        say!(
+            project,
             "Archived {} task(s): {}. tasks.json is now {tasks_kb} KB, tasks-archive.json {archive_kb} KB.",
             ids.len(),
-            describe_ids(ids, 12)
+            describe_ids(&said(ids), 12)
         );
     }
     if !kept.is_empty() {
-        println!(
+        say!(
+            project,
             "{} {} finished: {}.",
             if ctx.dry_run { "Would keep" } else { "Kept" },
             kept.len(),
@@ -174,43 +193,96 @@ fn archive(
     Ok(())
 }
 
-fn unarchive(ctx: Context, cwd: &Path, ids: &[String]) -> Result<()> {
+/// `atm db archive --json`: the tasks moved (or that would be), the files' sizes after, the copies dropped, the
+/// finished tasks kept, and the inbox items moved (left out when none).
+#[derive(Serialize)]
+struct ArchiveAnswer<'a, T, D, K, I> {
+    moved: &'a T,
+    dry_run: bool,
+    tasks_kb: u64,
+    archive_kb: u64,
+    duplicates_dropped: &'a D,
+    kept: &'a K,
+    #[serde(skip_serializing_if = "<[I]>::is_empty")]
+    inbox_moved: &'a [I],
+}
+
+/// `atm db unarchive --json`: the tasks brought back, those the next archive moves back, and the inbox items (left
+/// out when none).
+#[derive(Serialize)]
+struct UnarchiveAnswer<'a, T, I> {
+    restored: &'a [T],
+    moves_back: &'a [T],
+    #[serde(skip_serializing_if = "<[I]>::is_empty")]
+    inbox_restored: &'a [I],
+}
+
+/// What `atm db init --meta-file` did to the meta: whether it made tasks.json, and the keys it set.
+#[derive(Serialize)]
+struct MetaWritten<'a, K> {
+    created: &'a bool,
+    keys: &'a K,
+}
+
+/// `atm db init --json`: the meta file's work (none without one), the project's new ID and repository address (none
+/// when it had them), whether it is in git, and whether .gitattributes was added.
+#[derive(Serialize)]
+struct InitAnswer<'a, K, P, R> {
+    meta: Option<MetaWritten<'a, K>>,
+    project_id: &'a P,
+    repository: &'a R,
+    git: bool,
+    gitattributes_added: bool,
+}
+
+/// `atm db merge-driver --json`: the conflicting edits kept as this branch had them.
+#[derive(Serialize)]
+struct MergeAnswer<'a, C> {
+    conflicts: &'a C,
+}
+
+fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result<()> {
     if ctx.dry_run {
-        println!("[dry-run] would unarchive {}", ids.join(", "));
+        say!(folder, "[dry-run] would unarchive {}", ids.join(", "));
         return Ok(());
     }
-    let mut project = Project::open(cwd)?;
+    let project = folder.project()?;
     // Inbox items (ATM-IN-3 or IN-3, ATM-831) come back into the inbox (ATM-760); the rest are tasks
     let (items, tasks): (Vec<String>, Vec<String>) = ids
         .iter()
         .cloned()
-        .partition(|id| atm_common::inbox::item_reference(id).is_some());
+        .partition(|id| atm_common::inbox::ItemReference::parse(id).is_some());
+    let items: Vec<atm_common::inbox::ItemReference> = items
+        .iter()
+        .filter_map(|id| atm_common::inbox::ItemReference::parse(id))
+        .collect();
     let back = if items.is_empty() {
         Vec::new()
     } else {
-        atm_lib::inbox::unarchive(&mut project, &items)?
+        atm_lib::inbox::unarchive(project, &items)?
     };
     let result = if tasks.is_empty() {
         None
     } else {
         let stored = project.resolve_tasks(&tasks)?;
-        Some(unarchive_tasks(&mut project, &stored)?)
+        Some(unarchive_tasks(project, &stored)?)
     };
     let (restored, moves_back) =
         result.map_or_else(|| (Vec::new(), Vec::new()), |r| (r.restored, r.moves_back));
     if ctx.json {
-        let mut out = json!({"restored": restored, "moves_back": moves_back});
-        if !back.is_empty() {
-            out["inbox_restored"] = json!(back);
-        }
-        print_json(&out);
+        print_json(&UnarchiveAnswer {
+            restored: &restored,
+            moves_back: &moves_back,
+            inbox_restored: &back,
+        });
         return Ok(());
     }
-    println!("Brought back {} from the archive.", ids.join(", "));
+    say!(project, "Brought back {} from the archive.", ids.join(", "));
     let again = &moves_back;
     if !again.is_empty() {
         let one = again.len() == 1;
-        println!(
+        say!(
+            project,
             "{} {} finished: the next `atm db archive` moves {} back, unless reopened (`atm task state <id> todo --reason …`).",
             describe_ids(again, 12),
             if one { "is" } else { "are" },
@@ -220,9 +292,17 @@ fn unarchive(ctx: Context, cwd: &Path, ids: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn init(ctx: Context, cwd: &Path, meta_file: Option<&str>) -> Result<()> {
+fn init(
+    ctx: Context,
+    folder: &mut WorkingFolder,
+    cwd: &Path,
+    meta_file: Option<&str>,
+) -> Result<()> {
     if ctx.dry_run {
-        println!("[dry-run] would give tasks.json a meta.id and register the merge driver");
+        say!(
+            folder,
+            "[dry-run] would give tasks.json a meta.id and register the merge driver"
+        );
         return Ok(());
     }
     let new = match meta_file.filter(|m| !m.is_empty()) {
@@ -237,87 +317,93 @@ fn init(ctx: Context, cwd: &Path, meta_file: Option<&str>) -> Result<()> {
         }
         None => None,
     };
-    let ProjectSetUp {
-        meta,
-        project_id,
-        repository,
-        git,
-        gitattributes_added,
-    } = set_up_project(cwd, new.as_ref())?;
+    let setup = set_up_project(folder.runtime()?, cwd, new.as_ref())?;
     // The dashboard lists every project atm runs in
-    Project::open(cwd)?.join_default_workspace()?;
+    folder.open(cwd, false)?.join_default_workspace()?;
     if ctx.json {
         // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
-        let meta = meta.map_or(
-            Value::Null,
-            |(created, keys)| json!({ "created": created, "keys": keys }),
-        );
-        print_json(&json!({
-            "meta": meta,
-            "project_id": project_id,
-            "repository": repository,
-            "git": git,
-            "gitattributes_added": gitattributes_added,
-        }));
+        print_json(&InitAnswer {
+            meta: setup
+                .meta
+                .as_ref()
+                .map(|(created, keys)| MetaWritten { created, keys }),
+            project_id: &setup.project_id,
+            repository: &setup.repository,
+            git: setup.git,
+            gitattributes_added: setup.gitattributes_added,
+        });
         return Ok(());
     }
-    if let Some((created, keys)) = meta {
+    for line in init_lines(&setup) {
+        say!(folder, "{line}");
+    }
+    Ok(())
+}
+
+/// What `atm db init` says it did.
+fn init_lines(setup: &ProjectSetup) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some((created, keys)) = &setup.meta {
         let keys = if keys.is_empty() {
             "-".to_string()
         } else {
             keys.join(", ")
         };
-        let start = if created {
+        let start = if *created {
             "Created tasks.json; meta: "
         } else {
             "Updated tasks.json meta: "
         };
-        println!("{start}{keys}");
+        lines.push(format!("{start}{keys}"));
     }
-    if let Some(id) = project_id {
-        println!(
+    if let Some(id) = &setup.project_id {
+        lines.push(format!(
             "Gave this project an id ({id}) in tasks.json meta, for the dashboard's saved view."
-        );
+        ));
     }
-    if let Some(repository) = repository {
-        println!(
+    if let Some(repository) = &setup.repository {
+        lines.push(format!(
             "Recorded the repository address ({repository}), for commit and PR links on the dashboard."
-        );
+        ));
     }
-    if !git {
-        println!("Not in a git repository: there is no merge driver to set up.");
-        return Ok(());
+    if !setup.git {
+        lines.push("Not in a git repository: there is no merge driver to set up.".to_owned());
+        return lines;
     }
-    println!(
+    lines.push(format!(
         "Registered the tasks.json merge driver (git config merge.atm){}",
-        if gitattributes_added {
+        if setup.gitattributes_added {
             " and added .agentic-task-manager/.gitattributes (staged)."
         } else {
             "; .gitattributes already set."
         }
-    );
-    Ok(())
+    ));
+    lines
 }
 
-/// Run a `db` command in `cwd`; its exit code (1 when a merge kept conflicting edits).
+/// Run a `db` command in `folder`; its exit code (1 when a merge kept conflicting edits).
 ///
 /// # Errors
 /// What the store refuses.
-pub fn run(command: DbCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+    let cwd = folder.path();
     match command {
         DbCommand::Migrate => {
             if ctx.dry_run {
-                println!(
+                say!(
+                    folder,
                     "[dry-run] would move tasks.json into .agentic-task-manager/ and set up the folder"
                 );
                 return Ok(0);
             }
-            let migration = maintenance(cwd)?.migrate(true)?;
+            let project = folder.project()?;
+            let migration =
+                maintenance(project)?.migrate(Some(project.runtime().workspace_store()))?;
             if ctx.json {
                 print_json(&Value::Object(migration.result));
             } else {
                 for line in &migration.lines {
-                    println!("{line}");
+                    say!(project, "{line}");
                 }
             }
             Ok(0)
@@ -333,17 +419,24 @@ pub fn run(command: DbCommand, ctx: Context, cwd: &Path) -> Result<u8> {
                 &cwd.join(ours),
                 &cwd.join(theirs),
                 path.as_deref(),
+                cwd,
+                folder.runtime()?,
             )?;
             if ctx.json {
-                print_json(&json!({"conflicts": conflicts}));
+                print_json(&MergeAnswer {
+                    conflicts: &conflicts,
+                });
             }
             if conflicts.is_empty() {
                 return Ok(0);
             }
             let file = path.as_deref().unwrap_or("tasks.json");
-            eprintln!("atm: {file} has conflicting edits (this branch's version was kept):");
+            esay!(
+                folder,
+                "atm: {file} has conflicting edits (this branch's version was kept):"
+            );
             for conflict in &conflicts {
-                eprintln!("  {conflict}");
+                esay!(folder, "  {conflict}");
             }
             Ok(1)
         }
@@ -351,8 +444,11 @@ pub fn run(command: DbCommand, ctx: Context, cwd: &Path) -> Result<u8> {
             sprint,
             before,
             keep_days,
-        } => archive(ctx, cwd, sprint, before, keep_days).map(|()| 0),
-        DbCommand::Unarchive { ids } => unarchive(ctx, cwd, &ids).map(|()| 0),
-        DbCommand::Init { meta_file } => init(ctx, cwd, meta_file.as_deref()).map(|()| 0),
+        } => archive(ctx, folder, &sprint, before, keep_days).map(|()| 0),
+        DbCommand::Unarchive { ids } => unarchive(ctx, folder, &ids).map(|()| 0),
+        DbCommand::Init { meta_file } => init(ctx, folder, cwd, meta_file.as_deref()).map(|()| 0),
     }
 }
+
+#[cfg(test)]
+mod tests;

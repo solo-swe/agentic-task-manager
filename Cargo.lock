@@ -259,20 +259,22 @@ dependencies = [
 
 [[package]]
 name = "atm-api"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "atm-common",
  "atm-lib",
  "axum",
  "compmd-host",
+ "serde",
  "serde_json",
+ "signal-hook",
  "tokio",
  "uuid",
 ]
 
 [[package]]
 name = "atm-app"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "atm-api",
  "atm-common",
@@ -296,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "atm-cli"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -305,65 +307,71 @@ dependencies = [
  "atm-lib",
  "clap",
  "clap_complete",
+ "serde",
  "serde_json",
- "sysinfo",
  "terminal_size",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "atm-common"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "dirs",
  "jiff",
+ "serde",
  "serde_json",
+ "specta",
  "thiserror 2.0.21",
  "uuid",
 ]
 
 [[package]]
 name = "atm-db"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "atm-common",
  "atm-fs",
+ "serde",
  "serde_json",
- "sysinfo",
  "uuid",
 ]
 
 [[package]]
 name = "atm-docs"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "atm-common",
  "atm-fs",
  "atm-vcs",
+ "mockall",
  "serde_json",
 ]
 
 [[package]]
 name = "atm-fs"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "atm-common",
  "notify",
  "notify-debouncer-full",
+ "serde",
  "serde_json",
  "signal-hook",
  "sysinfo",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "atm-lib"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "atm-common",
  "atm-db",
  "atm-docs",
+ "atm-fs",
  "atm-review",
  "atm-vcs",
+ "mockall",
  "serde",
  "serde_json",
  "sysinfo",
@@ -371,11 +379,12 @@ dependencies = [
 
 [[package]]
 name = "atm-review"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "atm-common",
  "atm-fs",
  "atm-vcs",
+ "mockall",
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
@@ -384,9 +393,11 @@ dependencies = [
 
 [[package]]
 name = "atm-vcs"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "atm-common",
+ "atm-fs",
+ "mockall",
  "serde_json",
 ]
 
@@ -803,9 +814,9 @@ dependencies = [
 
 [[package]]
 name = "compmd-host"
-version = "0.14.0"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "186e38bec7b00c7446ebcc8396137ad9d6fbf72303561cb0fea43e1cd9c13337"
+checksum = "b3423a5b0d4d3b78c7f55e58dcf883415487f766fb70802f300ba3c6944fa4f7"
 dependencies = [
  "base64 0.22.1",
  "compmd-pack",
@@ -823,9 +834,9 @@ dependencies = [
 
 [[package]]
 name = "compmd-pack"
-version = "0.14.0"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4d55f6618c8b7de9ecfda50a419d65c39905f04d798978f1126aee1b9c3f2ee"
+checksum = "efe62f35cd5ce1567b57c4f26908369070e2e07b886e156fe8943ac990e93504"
 dependencies = [
  "semver",
  "serde",
@@ -1216,6 +1227,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "downcast"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1435fa1053d8b2fbbe9be7e97eca7f33d37b28409959813daefc1446a14247f1"
+
+[[package]]
 name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1467,6 +1484,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
+]
+
+[[package]]
+name = "fragile"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
+dependencies = [
+ "futures-core",
 ]
 
 [[package]]
@@ -2611,6 +2637,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "mockall"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1a6ceddfe3ce334925e96bf420fdb2dcee5bed6c632a168ece622676dadeaf8a"
+dependencies = [
+ "cfg-if",
+ "downcast",
+ "fragile",
+ "mockall_derive",
+ "predicates",
+ "predicates-tree",
+]
+
+[[package]]
+name = "mockall_derive"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cfe16fbe8a314aeec0b861ac24e60b1e123e97634bab045475b9d6a18416fd8"
+dependencies = [
+ "cfg-if",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "muda"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3341,6 +3393,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
+name = "predicates"
+version = "3.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ada8f2932f28a27ee7b70dd6c1c39ea0675c55a36879ab92f3a715eaa1e63cfe"
+dependencies = [
+ "anstyle",
+ "predicates-core",
+]
+
+[[package]]
+name = "predicates-core"
+version = "1.0.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cad38746f3166b4031b1a0d39ad9f954dd291e7854fcc0eed52ee41a0b50d144"
+
+[[package]]
+name = "predicates-tree"
+version = "1.0.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0de1b847b39c8131db0467e9df1ff60e6d0562ab8e9a16e568ad0fdb372e2f2"
+dependencies = [
+ "predicates-core",
+ "termtree",
+]
+
+[[package]]
 name = "proc-macro-crate"
 version = "1.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3799,9 +3877,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -3821,18 +3899,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3852,9 +3930,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash",
  "indexmap 2.14.2",
@@ -4500,9 +4578,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-compmd"
-version = "0.14.0"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "39135840c3f57d02b14722556546177fabdbe471e90eb3581a45b08b9c4c1f86"
+checksum = "8ff34e42c2ab2d4ebb82361a952bd3563eef1f850bcb354aa4388a120c805635"
 dependencies = [
  "compmd-host",
  "serde_json",
@@ -4816,6 +4894,12 @@ dependencies = [
  "rustix",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "termtree"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f50febec83f5ee1df3015341d8bd429f2d1cc62bcba7ea2076759d315084683"
 
 [[package]]
 name = "thiserror"

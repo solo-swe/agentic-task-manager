@@ -1,88 +1,134 @@
-//! Releases (the Python atm's `lib/releases.py`; docs/sprints-and-releases-design.md §3.3, SR-2.2): list them with
+//! Releases (docs/sprints-and-releases-design.md §3.3, SR-2.2): list them with
 //! their tasks by kind and stage, add one (with pull requests, giving it their tasks, archived ones too), edit and
 //! archive one, and draft its notes. A task's release is its own, else its sprint's.
 
-use atm_common::ids::valid_short_id;
-use atm_common::py::{py_str, repr_str};
-use atm_common::time::{now_iso, parse_iso};
-use atm_common::vocabulary::is_date;
-use atm_common::{Error, Kind, Result, Task, Vocabulary};
-use atm_db::working::Working;
-use serde_json::{Map, Value, json};
+use atm_common::quote::quoted;
+use atm_common::task::{Note, NoteKind};
+use atm_common::{
+    Date, Error, FieldChange, Instant, Kind, KindCounts, Release, ReleaseId, ReleaseState, Result,
+    Sprint, SprintId, StatusId, Task, TaskId, TaskKey, TypeId, Vocabulary,
+};
+use atm_db::working::ChangeData;
+use serde::Serialize;
 
 use crate::project::Project;
 
-/// A done task's stages, in order (DM-4.3).
-const STAGES: [&str; 3] = ["done", "in_pr", "merged"];
+/// How many of a release's done tasks are at each stage of delivery (DM-4.3), in order; a stage no task is at is left
+/// out where it is served.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct StageCounts {
+    /// Done, in no pull request yet.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub done: usize,
+    /// In a pull request not merged yet.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub in_pr: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub merged: usize,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's `skip_serializing_if` passes a reference
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+impl StageCounts {
+    /// One more task at `stage`, as [`crate::query::task_stage`] names it: `in_pr`, `merged`, or `done`.
+    fn add(&mut self, stage: &str) {
+        match stage {
+            "in_pr" => self.in_pr += 1,
+            "merged" => self.merged += 1,
+            _ => self.done += 1,
+        }
+    }
+}
+
+/// A release as atm serves and prints it: its entry as the task file has it, then its state when the file leaves it to
+/// the default (planned).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReleaseDetails {
+    #[serde(flatten)]
+    release: Release,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<ReleaseState>,
+}
+
+impl ReleaseDetails {
+    /// What atm serves of `release`.
+    #[must_use]
+    pub fn of(release: Release) -> Self {
+        let state = (!release.stores_state()).then(|| release.state());
+        Self { release, state }
+    }
+
+    /// The release served.
+    #[must_use]
+    pub fn release(&self) -> &Release {
+        &self.release
+    }
+}
+
+/// A release as `atm release list` gives it: the release and its tasks (by effective release, both files), counted
+/// by kind and, the done ones, by stage. `tasks` counts those whose status has a kind, as `by_kind` does.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReleaseOverview {
+    #[serde(flatten)]
+    pub release: ReleaseDetails,
+    pub tasks: usize,
+    pub by_kind: KindCounts,
+    pub by_stage: StageCounts,
+}
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-fn release_id(release: &Map<String, Value>) -> String {
-    release.get("id").map(py_str).unwrap_or_default()
-}
-
-fn find_release<'v>(vocab: &'v Vocabulary, id: &str) -> Option<&'v Map<String, Value>> {
-    vocab.find_release(&Value::from(id))
+fn find_release<'v>(vocab: &'v Vocabulary, id: &ReleaseId) -> Option<&'v Release> {
+    vocab.find_release(id)
 }
 
 /// No such release, naming the releases (exit code 2).
-fn unknown_release(vocab: &Vocabulary, id: &str) -> Error {
-    let ids: Vec<String> = vocab.releases.iter().map(release_id).collect();
+fn unknown_release(vocab: &Vocabulary, id: &ReleaseId) -> Error {
+    let id = id.as_str();
+    let ids: Vec<&str> = vocab.releases.iter().map(|r| r.id().as_str()).collect();
     let known = if ids.is_empty() {
         "none yet: atm release add <R>".to_string()
     } else {
         ids.join(", ")
     };
-    Error::Invalid(format!(
-        "no release {}; the releases: {known}",
-        repr_str(id)
-    ))
+    Error::Invalid(format!("no release {}; the releases: {known}", quoted(id)))
 }
 
-/// The releases in order, each with its tasks (by effective release, both files) by kind and by stage.
-fn release_overview(vocab: &Vocabulary, tasks: &[&Task], include_archived: bool) -> Vec<Value> {
+/// The releases in order, each with its tasks counted.
+fn release_overview(
+    vocab: &Vocabulary,
+    tasks: &[&Task],
+    include_archived: bool,
+) -> Vec<ReleaseOverview> {
     vocab
         .releases
         .iter()
-        .filter(|r| include_archived || r.get("state").and_then(Value::as_str) != Some("archived"))
+        .filter(|r| include_archived || r.state() != ReleaseState::Archived)
         .map(|r| {
-            let id = json!(release_id(r));
-            let (mut by_kind, mut by_stage) = ([0usize; 6], [0usize; 3]);
+            let (mut by_kind, mut by_stage) = (KindCounts::default(), StageCounts::default());
             for task in tasks
                 .iter()
-                .filter(|t| vocab.effective_release(t).as_ref() == Some(&id))
+                .filter(|t| vocab.effective_release(t) == Some(r.id()))
             {
-                if let Some(kind) = vocab.kind_of(task.get("status"))
-                    && let Some(at) = Kind::ALL.iter().position(|k| *k == kind)
-                {
-                    by_kind[at] += 1;
+                if let Some(kind) = task.kind(vocab) {
+                    by_kind.add(kind);
                 }
                 // The one stage rule, the task views' (ATM-667, audit L11): merged once pushed or its PR merged
-                if let Some(stage) = crate::query::task_stage(vocab, task)
-                    && let Some(at) = STAGES.iter().position(|s| *s == stage)
-                {
-                    by_stage[at] += 1;
+                if let Some(stage) = crate::query::task_stage(vocab, task) {
+                    by_stage.add(stage);
                 }
             }
-            let mut out = r.clone();
-            out.insert("tasks".into(), json!(by_kind.iter().sum::<usize>()));
-            let kinds: Map<String, Value> = Kind::ALL
-                .iter()
-                .zip(by_kind)
-                .filter(|(_, n)| *n > 0)
-                .map(|(k, n)| (k.as_str().to_string(), json!(n)))
-                .collect();
-            let stages: Map<String, Value> = STAGES
-                .iter()
-                .zip(by_stage)
-                .filter(|(_, n)| *n > 0)
-                .map(|(s, n)| ((*s).to_string(), json!(n)))
-                .collect();
-            out.insert("by_kind".into(), Value::Object(kinds));
-            out.insert("by_stage".into(), Value::Object(stages));
-            Value::Object(out)
+            ReleaseOverview {
+                release: ReleaseDetails::of(r.clone()),
+                tasks: by_kind.total(),
+                by_kind,
+                by_stage,
+            }
         })
         .collect()
 }
@@ -91,7 +137,10 @@ fn release_overview(vocab: &Vocabulary, tasks: &[&Task], include_archived: bool)
 ///
 /// # Errors
 /// A task file that can't be read.
-pub fn list_releases(project: &Project, include_archived: bool) -> Result<(Vec<Value>, bool)> {
+pub fn list_releases(
+    project: &Project,
+    include_archived: bool,
+) -> Result<(Vec<ReleaseOverview>, bool)> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let mut tasks = store.list_tasks()?;
@@ -102,193 +151,160 @@ pub fn list_releases(project: &Project, include_archived: bool) -> Result<(Vec<V
     ))
 }
 
-/// `name` and `target` on a release (`None` leaves one as it is); an empty value removes the field. Returns the names
-/// changed.
-fn release_fields(
-    release: &mut Map<String, Value>,
-    name: Option<&str>,
-    target: Option<&str>,
-) -> Result<Vec<String>> {
-    if let Some(target) = target.filter(|t| !t.is_empty())
-        && !is_date(&json!(target))
-    {
-        return Err(invalid(format!(
-            "--target {}: use a date, YYYY-MM-DD",
-            repr_str(target)
-        )));
-    }
-    let mut changed = Vec::new();
-    for (key, value) in [("name", name), ("target", target)] {
-        let Some(value) = value else { continue };
-        if value.is_empty() {
-            if release.shift_remove(key).is_some() {
-                changed.push(key.to_string());
-            }
-        } else if release.get(key).and_then(Value::as_str) != Some(value) {
-            release.insert(key.into(), json!(value));
-            changed.push(key.to_string());
-        }
-    }
-    Ok(changed)
+/// What a person changes on a release, beside its ID: each field kept, set or removed (`atm release add` and `edit`'s
+/// options).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReleaseEdit {
+    /// What people call it.
+    pub name: FieldChange<String>,
+    /// The day it is planned for.
+    pub target: FieldChange<Date>,
 }
 
-/// The position in `meta.releases` of the release `id`, or an error naming the releases.
-fn stored_release(document: &Value, vocab: &Vocabulary, id: &str) -> Result<usize> {
-    if find_release(vocab, id).is_none() {
-        return Err(unknown_release(vocab, id));
+impl ReleaseEdit {
+    /// The edit made on `release`. Returns the names of the fields changed, in the task file's words.
+    fn apply(self, release: &mut Release) -> Vec<String> {
+        let changes = [
+            ("name", self.name.apply(|name| release.set_name(name))),
+            (
+                "target",
+                self.target.apply(|target| release.set_target(target)),
+            ),
+        ];
+        changes
+            .into_iter()
+            .filter(|(_, changed)| *changed)
+            .map(|(name, _)| name.to_string())
+            .collect()
     }
-    document["meta"]["releases"]
-        .as_array()
-        .and_then(|list| {
-            list.iter()
-                .position(|r| r.get("id").and_then(Value::as_str) == Some(id))
-        })
+}
+
+/// The place among the project's releases of the release `id`, or an error naming the releases.
+fn release_place(vocab: &Vocabulary, id: &ReleaseId) -> Result<usize> {
+    vocab
+        .releases
+        .iter()
+        .position(|r| r.id() == id)
         .ok_or_else(|| unknown_release(vocab, id))
 }
 
-fn release_at(document: &mut Value, at: usize) -> &mut Map<String, Value> {
-    let entry = &mut document["meta"]["releases"][at];
-    if !entry.is_object() {
-        *entry = json!({});
-    }
-    entry.as_object_mut().expect("made an object just above")
+/// Store the change's releases, and check the project's settings as they are now.
+fn store_releases(work: &mut ChangeData, releases: &[Release]) -> Result<()> {
+    work.record.set_releases(releases);
+    Vocabulary::of_record(&work.record)?;
+    Ok(())
 }
 
 /// What `atm release add` added: the release, and the tasks its pull requests gave it.
 #[derive(Debug, Clone)]
 pub struct AddedRelease {
     /// The new release.
-    pub release: Value,
-    /// The tasks given to it, by ID.
-    pub tasks: Vec<String>,
+    pub release: Release,
+    /// The tasks given to it, by ID (those with one).
+    pub tasks: Vec<TaskId>,
 }
 
-/// Give the release `id` every task of pull request `number` in `tasks`; the release records the PR's address.
+/// Give the release `id` every task of pull request `number` in `tasks`; the release records the PR's address. The
+/// tasks given it: none, when the PR has none.
 fn take_pr_tasks(
-    tasks: &mut [Value],
+    tasks: &mut [Task],
     number: i64,
-    id: &str,
-    release: &mut Map<String, Value>,
-) -> Vec<String> {
+    id: &ReleaseId,
+    release: &mut Release,
+) -> Vec<Option<TaskId>> {
     let mut own = Vec::new();
-    for task in tasks.iter_mut().filter_map(Value::as_object_mut) {
-        let Some(pr) = task.get("pr").and_then(Value::as_object).cloned() else {
+    for task in tasks {
+        let Some(pr) = task
+            .pull_request()
+            .filter(|pr| pr.number() == number)
+            .cloned()
+        else {
             continue;
         };
-        if pr.get("number").and_then(Value::as_i64) != Some(number) {
-            continue;
-        }
-        task.insert("release".into(), json!(id));
-        own.push(task.get("id").map(py_str).unwrap_or_default());
-        if let Some(url) = pr.get("url").filter(|u| u.is_string()) {
-            release.insert("pr".into(), json!({"number": number, "url": url}));
+        task.set_release(id);
+        own.push(task.id().cloned());
+        if let Some(url) = pr.url() {
+            release.record_pull_request(number, Some(url));
         }
     }
     own
 }
 
-/// `atm release add`: a planned release; with `prs` (pull request numbers) every task of those PRs, in both files, goes
-/// into it; with `released_at` it shipped already.
+/// `atm release add`: a planned release, with its name and target (`edit`); with `prs` (pull request numbers) every
+/// task of those PRs, in both files, goes into it; with `released_at` it shipped already.
 ///
 /// # Errors
-/// A malformed ID, PR number or time, a release already there, a PR with no tasks, a bad target date.
+/// A malformed PR number, a release already there, a PR with no tasks.
 pub fn add_release(
     project: &mut Project,
-    id: &str,
-    name: Option<&str>,
-    target: Option<&str>,
+    new_id: &ReleaseId,
+    edit: &ReleaseEdit,
     prs: &[i64],
-    released_at: Option<&str>,
+    released_at: Option<Instant>,
 ) -> Result<AddedRelease> {
-    if !valid_short_id(id) {
-        return Err(invalid(format!(
-            "{}: a release ID is letters, digits, '.', '-' and '_' (at most 64)",
-            repr_str(id)
-        )));
-    }
     if prs.iter().any(|n| *n <= 0) {
         return Err(invalid("--pr needs a pull request number"));
     }
-    if let Some(at) = released_at
-        && parse_iso(at).is_none()
-    {
-        return Err(invalid(format!(
-            "--released-at needs a time like 2026-10-24T18:00:00Z, not {}",
-            repr_str(at)
-        )));
-    }
-    project.change(|work: &mut Working| {
-        let vocab = Vocabulary::of_document(&work.document)?;
-        if find_release(&vocab, id).is_some() {
+    project.change(|work: &mut ChangeData| {
+        let vocab = Vocabulary::of_record(&work.record)?;
+        if find_release(&vocab, new_id).is_some() {
             return Err(invalid(format!(
                 "there is already a release {}",
-                repr_str(id)
+                quoted(new_id.as_str())
             )));
         }
-        let mut release = Map::new();
-        release.insert("id".into(), json!(id));
-        release.insert("state".into(), json!("planned"));
-        release_fields(&mut release, name, target)?;
+        let mut release = Release::planned(new_id.clone());
+        edit.clone().apply(&mut release);
         let mut given = Vec::new();
         // A release recovered from pull requests (SR-8.2): their tasks, in both files, go into it; the release records
         // the last PR given (the one that shipped it)
         for number in prs {
             let mut own = Vec::new();
-            if let Some(tasks) = work.document["tasks"].as_array_mut() {
-                own.extend(take_pr_tasks(tasks, *number, id, &mut release));
-            }
-            if let Some(tasks) = work.archive()?["tasks"].as_array_mut() {
-                own.extend(take_pr_tasks(tasks, *number, id, &mut release));
-            }
+            own.extend(take_pr_tasks(work.tasks(), *number, new_id, &mut release));
+            own.extend(take_pr_tasks(
+                work.archive()?.tasks_mut(),
+                *number,
+                new_id,
+                &mut release,
+            ));
             if own.is_empty() {
                 return Err(invalid(format!("no task is in pull request #{number}")));
             }
-            given.extend(own);
+            given.extend(own.into_iter().flatten());
         }
         if let Some(at) = released_at {
             // One that shipped already: released at that time (its PR's merge, for one recovered from PRs)
-            release.insert("state".into(), json!("released"));
-            release.insert("released_at".into(), json!(at));
+            release.release(at);
         }
-        if !work.document.get("meta").is_some_and(Value::is_object) {
-            work.document["meta"] = json!({});
-        }
-        let meta = &mut work.document["meta"];
-        if !meta.get("releases").is_some_and(Value::is_array) {
-            meta["releases"] = json!([]);
-        }
-        if let Some(list) = meta["releases"].as_array_mut() {
-            list.push(Value::Object(release.clone()));
-        }
-        Vocabulary::of_document(&work.document)?;
+        let mut releases = vocab.releases.clone();
+        releases.push(release.clone());
+        store_releases(work, &releases)?;
         Ok(AddedRelease {
-            release: Value::Object(release),
+            release,
             tasks: given,
         })
     })
 }
 
-/// `atm release edit`: a release's name or target (`None` leaves it, an empty value removes it). Returns the release
-/// and the fields changed.
+/// `atm release edit`: a release's name or target, each kept, set or removed (`edit`). Returns the release and the
+/// fields changed.
 ///
 /// # Errors
-/// An unknown release, a bad target date.
+/// An unknown release.
 pub fn edit_release(
     project: &mut Project,
-    id: &str,
-    name: Option<&str>,
-    target: Option<&str>,
-) -> Result<(Value, Vec<String>)> {
-    project.change(|work: &mut Working| {
-        let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_release(&work.document, &vocab, id)?;
-        let mut release = release_at(&mut work.document, at).clone();
-        let changed = release_fields(&mut release, name, target)?;
+    id: &ReleaseId,
+    edit: &ReleaseEdit,
+) -> Result<(Release, Vec<String>)> {
+    project.change(|work: &mut ChangeData| {
+        let vocab = Vocabulary::of_record(&work.record)?;
+        let at = release_place(&vocab, id)?;
+        let mut releases = vocab.releases.clone();
+        let changed = edit.clone().apply(&mut releases[at]);
         if !changed.is_empty() {
-            release_at(&mut work.document, at).clone_from(&release);
-            Vocabulary::of_document(&work.document)?;
+            store_releases(work, &releases)?;
         }
-        Ok((Value::Object(release), changed))
+        Ok((releases.swap_remove(at), changed))
     })
 }
 
@@ -296,18 +312,18 @@ pub fn edit_release(
 #[derive(Debug, Clone)]
 pub struct MarkedRelease {
     /// The release, released or planned.
-    pub release: Value,
+    pub release: Release,
     /// Its tasks still open (to do, in progress, in review, blocked): marked released only with `force`.
-    pub open: Vec<String>,
+    pub open: Vec<TaskId>,
     /// Its tasks done but not merged in a PR (a check with the user has no commit).
-    pub unmerged: Vec<String>,
+    pub unmerged: Vec<TaskId>,
 }
 
 /// How marking a release by hand changes it (T-527).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Mark<'a> {
-    /// Released on this date (YYYY-MM-DD), or now.
-    Released(Option<&'a str>),
+pub enum Mark {
+    /// Released on this day, or now.
+    Released(Option<Date>),
     /// Planned again: its release date goes.
     Planned,
 }
@@ -317,71 +333,69 @@ pub enum Mark<'a> {
 /// still open refuse the mark unless `force`; those done but not merged are only reported.
 ///
 /// # Errors
-/// An unknown release, a date that isn't YYYY-MM-DD, open tasks without `force`.
+/// An unknown release, a day that is no time (month 13), open tasks without `force`.
 pub fn mark_release(
     project: &mut Project,
-    id: &str,
+    id: &ReleaseId,
     mark: &Mark,
     force: bool,
 ) -> Result<MarkedRelease> {
-    if let Mark::Released(Some(date)) = mark
-        && !is_date(&json!(date))
-    {
-        return Err(invalid(format!(
-            "--released {}: use a date, YYYY-MM-DD",
-            repr_str(date)
-        )));
-    }
-    project.change(|work: &mut Working| {
-        let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_release(&work.document, &vocab, id)?;
-        let mut tasks: Vec<Value> = work.document["tasks"].as_array().cloned().unwrap_or_default();
-        tasks.extend(work.archive()?["tasks"].as_array().cloned().unwrap_or_default());
-        let rid = json!(id);
+    // Released on the date given (its midnight, UTC), else now
+    let when = match mark {
+        Mark::Released(Some(date)) => {
+            Some(Instant::parse(&format!("{date}T00:00:00Z")).ok_or_else(|| {
+                invalid(format!(
+                    "--released {}: use a date, YYYY-MM-DD",
+                    quoted(date.as_str())
+                ))
+            })?)
+        }
+        Mark::Released(None) => Some(project.now()),
+        Mark::Planned => None,
+    };
+    project.change(|work: &mut ChangeData| {
+        let vocab = Vocabulary::of_record(&work.record)?;
+        let at = release_place(&vocab, id)?;
+        let mut releases = vocab.releases.clone();
+        let mut tasks: Vec<Task> = work.record.tasks().to_vec();
+        tasks.extend(work.archive()?.tasks().iter().cloned());
         let mine: Vec<&Task> = tasks
             .iter()
-            .filter_map(Value::as_object)
-            .filter(|t| vocab.effective_release(t).as_ref() == Some(&rid))
+            .filter(|t| vocab.effective_release(t) == Some(id))
             .collect();
-        let id_of = |t: &&Task| t.get("id").map(py_str).unwrap_or_default();
-        let open: Vec<String> = mine
+        let open_tasks: Vec<&&Task> = mine.iter().filter(|t| !t.is_finished(&vocab)).collect();
+        let open: Vec<TaskId> = open_tasks.iter().filter_map(|t| t.id().cloned()).collect();
+        let unmerged: Vec<TaskId> = mine
             .iter()
-            .filter(|t| !matches!(vocab.kind_of(t.get("status")), Some(Kind::Done | Kind::Skipped)))
-            .map(id_of)
+            .filter(|t| t.kind(&vocab) == Some(Kind::Done))
+            .filter(|t| !t.is_merged())
+            .filter_map(|t| t.id().cloned())
             .collect();
-        let unmerged: Vec<String> = mine
-            .iter()
-            .filter(|t| vocab.kind_of(t.get("status")) == Some(Kind::Done))
-            .filter(|t| !t.get("merged_at").is_some_and(atm_common::py::truthy))
-            .map(id_of)
-            .collect();
-        let release = release_at(&mut work.document, at);
-        match mark {
-            Mark::Released(date) => {
-                if !open.is_empty() && !force {
-                    let n = open.len();
+        let release = &mut releases[at];
+        match when {
+            Some(when) => {
+                if !open_tasks.is_empty() && !force {
+                    let n = open_tasks.len();
+                    let shown: Vec<String> = open_tasks
+                        .iter()
+                        .map(|t| t.id().map(ToString::to_string).unwrap_or_default())
+                        .collect();
                     return Err(invalid(format!(
                         "{} {} still open in the release {}: finish {}, move {} to another release, or mark it with --force",
-                        open.join(", "),
+                        shown.join(", "),
                         if n == 1 { "is" } else { "are" },
-                        repr_str(id),
+                        quoted(id.as_str()),
                         if n == 1 { "it" } else { "them" },
                         if n == 1 { "it" } else { "them" },
                     )));
                 }
-                let when = date.map_or_else(now_iso, |d| format!("{d}T00:00:00Z"));
-                release.insert("state".into(), json!("released"));
-                release.insert("released_at".into(), json!(when));
+                release.release(when);
             }
-            Mark::Planned => {
-                release.insert("state".into(), json!("planned"));
-                release.shift_remove("released_at");
-            }
+            None => release.plan_again(),
         }
-        let release = Value::Object(release.clone());
-        Vocabulary::of_document(&work.document)?;
+        store_releases(work, &releases)?;
         Ok(MarkedRelease {
-            release,
+            release: releases.swap_remove(at),
             open: open.clone(),
             unmerged: unmerged.clone(),
         })
@@ -392,9 +406,9 @@ pub fn mark_release(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenamedRelease {
     /// Its ID before.
-    pub from: String,
+    pub from: ReleaseId,
     /// Its ID now.
-    pub to: String,
+    pub to: ReleaseId,
     /// The tasks in tasks.json whose own release it is.
     pub tasks: usize,
     /// The archived tasks whose own release it is.
@@ -403,14 +417,26 @@ pub struct RenamedRelease {
     pub sprints: usize,
 }
 
-/// The objects in `list` whose `release` is `from` take `to`; how many.
-fn rename_release_in(list: Option<&mut Vec<Value>>, from: &str, to: &str) -> usize {
+/// The tasks in `list` whose own release is `from` take `to`; how many.
+fn rename_tasks_release(list: &mut [Task], from: &ReleaseId, to: &ReleaseId) -> usize {
     let mut n = 0;
-    for entry in list.into_iter().flatten().filter_map(Value::as_object_mut) {
-        if entry.get("release").and_then(Value::as_str) == Some(from) {
-            entry.insert("release".into(), json!(to));
+    for task in list {
+        if task.rename_release(from, to) {
             n += 1;
         }
+    }
+    n
+}
+
+/// The sprints delivering to `from` deliver to `to`; how many.
+fn rename_sprints_release(sprints: &mut [Sprint], from: &ReleaseId, to: &ReleaseId) -> usize {
+    let mut n = 0;
+    for sprint in sprints
+        .iter_mut()
+        .filter(|s| s.release().is_some_and(|r| r == from))
+    {
+        sprint.set_release(Some(to.clone()));
+        n += 1;
     }
     n
 }
@@ -419,40 +445,41 @@ fn rename_release_in(list: Option<&mut Vec<Value>>, from: &str, to: &str) -> usi
 /// follow. Its name, state and dates stay; a task's `updated_at` too, as the rename is the release's.
 ///
 /// # Errors
-/// An unknown release, a new ID that isn't one or is another release's.
-pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<RenamedRelease> {
-    if !valid_short_id(new) {
-        return Err(invalid(format!(
-            "{}: a release ID is letters, digits, '.', '-' and '_' (at most 64)",
-            repr_str(new)
-        )));
-    }
-    project.change(|work: &mut Working| {
-        let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_release(&work.document, &vocab, id)?;
-        if new == id {
-            return Err(invalid(format!("the release is already {}", repr_str(id))));
-        }
-        if find_release(&vocab, new).is_some() {
+/// An unknown release, a new ID that is another release's.
+pub fn rename_release(
+    project: &mut Project,
+    id: &ReleaseId,
+    new_id: &ReleaseId,
+) -> Result<RenamedRelease> {
+    project.change(|work: &mut ChangeData| {
+        let vocab = Vocabulary::of_record(&work.record)?;
+        let at = release_place(&vocab, id)?;
+        if new_id == id {
             return Err(invalid(format!(
-                "there is already a release {}",
-                repr_str(new)
+                "the release is already {}",
+                quoted(id.as_str())
             )));
         }
-        release_at(&mut work.document, at).insert("id".into(), json!(new));
+        if find_release(&vocab, new_id).is_some() {
+            return Err(invalid(format!(
+                "there is already a release {}",
+                quoted(new_id.as_str())
+            )));
+        }
+        let mut releases = vocab.releases.clone();
+        let old_id = releases[at].id().clone();
+        releases[at].rename(new_id.clone());
         let (tasks, archived) =
-            crate::lookup::in_both(work, |list| rename_release_in(list, id, new))?;
-        let sprints = rename_release_in(
-            work.document["meta"]
-                .get_mut("sprints")
-                .and_then(Value::as_array_mut),
-            id,
-            new,
-        );
-        Vocabulary::of_document(&work.document)?;
+            crate::lookup::in_both(work, |list| rename_tasks_release(list, &old_id, new_id))?;
+        let mut delivering = vocab.sprints.clone();
+        let sprints = rename_sprints_release(&mut delivering, id, new_id);
+        if sprints > 0 {
+            work.record.set_sprints(&delivering);
+        }
+        store_releases(work, &releases)?;
         Ok(RenamedRelease {
-            from: id.to_string(),
-            to: new.to_string(),
+            from: old_id,
+            to: new_id.clone(),
             tasks,
             archived,
             sprints,
@@ -464,121 +491,177 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
 ///
 /// # Errors
 /// An unknown release, or one archived already.
-pub fn archive_release(project: &mut Project, id: &str) -> Result<Value> {
-    project.change(|work: &mut Working| {
-        let vocab = Vocabulary::of_document(&work.document)?;
-        let at = stored_release(&work.document, &vocab, id)?;
-        let release = release_at(&mut work.document, at);
-        if release.get("state").and_then(Value::as_str) == Some("archived") {
+pub fn archive_release(project: &mut Project, id: &ReleaseId) -> Result<Release> {
+    project.change(|work: &mut ChangeData| {
+        let vocab = Vocabulary::of_record(&work.record)?;
+        let at = release_place(&vocab, id)?;
+        let mut releases = vocab.releases.clone();
+        let release = &mut releases[at];
+        if release.state() == ReleaseState::Archived {
             return Err(invalid(format!(
                 "the release {} is already archived",
-                repr_str(&release_id(release))
+                quoted(release.id().as_str())
             )));
         }
-        release.insert("state".into(), json!("archived"));
-        Ok(Value::Object(release.clone()))
+        release.archive();
+        work.record.set_releases(&releases);
+        Ok(releases.swap_remove(at))
     })
 }
 
 /// The task's last outcome note (what `atm task state done --note` said).
-fn outcome_of(task: &Task) -> Value {
-    task.get("notes")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .rfind(|n| n.get("kind").and_then(Value::as_str) == Some("outcome"))
-        .map_or(Value::Null, |n| {
-            n.get("text").cloned().unwrap_or(Value::Null)
-        })
+fn outcome_of(task: &Task) -> Option<String> {
+    task.notes()
+        .rfind(|n| n.kind() == Some(NoteKind::Outcome))
+        .and_then(Note::text)
+        .map(String::from)
 }
 
-/// `atm release notes`: a draft of the release's changes (§3.3): its done tasks (by effective release, both files)
-/// grouped by type in the project's order, each with its ID, name and outcome note; and its tasks not done yet.
-/// Returns `{release, groups, open}`.
+/// A done task in a release's notes. With task keys, its key too (ADR-007): the dashboard shows tasks by it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteTask {
+    pub id: Option<TaskId>,
+    pub name: Option<String>,
+    /// Its last outcome note.
+    pub outcome: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<TaskKey>,
+}
+
+/// A task of a release not finished yet, as its notes list it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UnfinishedTask {
+    pub id: Option<TaskId>,
+    pub name: Option<String>,
+    pub status: Option<StatusId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<TaskKey>,
+}
+
+/// A release's done tasks of one type.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NoteGroup {
+    #[serde(rename = "type")]
+    pub task_type: Option<TypeId>,
+    /// The type's label: the project's, else its ID; none for the tasks without a type.
+    pub label: Option<String>,
+    pub tasks: Vec<NoteTask>,
+}
+
+/// A draft of a release's notes (§3.3): its done tasks grouped by type, in the project's order of types (types the
+/// project doesn't define after them), and its tasks not finished yet.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NoteDraft {
+    pub groups: Vec<NoteGroup>,
+    pub open: Vec<UnfinishedTask>,
+}
+
+/// What `atm release notes` gives: the release and the draft of its notes.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReleaseNotes {
+    pub release: ReleaseDetails,
+    #[serde(flatten)]
+    pub draft: NoteDraft,
+}
+
+/// `atm release notes`: a draft of the release's changes from its tasks (by effective release, both files).
 ///
 /// # Errors
 /// An unknown release, a task file that can't be read.
-pub fn release_notes(project: &Project, id: &str) -> Result<Value> {
+pub fn release_notes(project: &Project, id: &ReleaseId) -> Result<ReleaseNotes> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let release = find_release(vocab, id).ok_or_else(|| unknown_release(vocab, id))?;
     let mut tasks = store.list_tasks()?;
     tasks.extend(store.list_archived()?);
-    let (groups, open) = notes_of(vocab, &own_tasks(vocab, &tasks, id));
-    Ok(json!({"release": release, "groups": groups, "open": open}))
+    Ok(ReleaseNotes {
+        release: ReleaseDetails::of(release.clone()),
+        draft: notes_of(vocab, &own_tasks(vocab, &tasks, id)),
+    })
 }
 
 /// The tasks whose effective release is `id`.
-fn own_tasks<'t>(vocab: &Vocabulary, tasks: &[&'t Task], id: &str) -> Vec<&'t Task> {
-    let wanted = json!(id);
+fn own_tasks<'t>(vocab: &Vocabulary, tasks: &[&'t Task], id: &ReleaseId) -> Vec<&'t Task> {
     tasks
         .iter()
         .copied()
-        .filter(|t| vocab.effective_release(t).as_ref() == Some(&wanted))
+        .filter(|t| vocab.effective_release(t) == Some(id))
         .collect()
 }
 
-/// A release's notes from its tasks (`own`): its done tasks grouped by type in the project's order, each `{id, key?,
-/// name, outcome}`; and those not done yet, `{id, key?, name, status}`.
-fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> (Vec<Value>, Vec<Value>) {
+/// A release's notes from its tasks (`own`).
+fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> NoteDraft {
+    let owned = |text: Option<&str>| text.map(String::from);
     let done: Vec<&Task> = own
         .iter()
         .copied()
-        .filter(|t| vocab.kind_of(t.get("status")) == Some(Kind::Done))
+        .filter(|t| t.kind(vocab) == Some(Kind::Done))
         .collect();
-    let mut types: Vec<(Value, Value)> = vocab
+    let mut types: Vec<(Option<TypeId>, Option<String>)> = vocab
         .types
         .iter()
-        .map(|t| (json!(t.id), t.label.clone()))
+        .map(|t| (Some(t.id.clone()), Some(t.label.clone())))
         .collect();
     for task in &done {
-        let own_type = task.get("type").cloned().unwrap_or(Value::Null);
+        let own_type = task.task_type().cloned();
         if !types.iter().any(|(id, _)| *id == own_type) {
-            types.push((own_type.clone(), own_type));
+            let label = own_type.as_ref().map(ToString::to_string);
+            types.push((own_type, label));
         }
     }
-    let field = |t: &Task, key: &str| t.get(key).cloned().unwrap_or(Value::Null);
-    // With task keys, the key too (ADR-007): the dashboard shows tasks by it
-    let item = |t: &Task, extra: (&str, Value)| {
-        let mut item = json!({"id": field(t, "id"), "name": field(t, "name"), extra.0: extra.1});
-        if let Some(key) = t.get("key").filter(|k| k.is_string()) {
-            item["key"] = key.clone();
-        }
-        item
-    };
-    let groups: Vec<Value> = types
-        .iter()
-        .filter_map(|(type_id, label)| {
-            let items: Vec<Value> = done
+    let groups = types
+        .into_iter()
+        .filter_map(|(task_type, label)| {
+            let tasks: Vec<NoteTask> = done
                 .iter()
-                .filter(|t| t.get("type").unwrap_or(&Value::Null) == type_id)
-                .map(|t| item(t, ("outcome", outcome_of(t))))
+                .filter(|t| t.task_type() == task_type.as_ref())
+                .map(|t| NoteTask {
+                    id: t.id().cloned(),
+                    name: owned(t.name()),
+                    outcome: outcome_of(t),
+                    key: t.key().cloned(),
+                })
                 .collect();
-            (!items.is_empty()).then(|| json!({"type": type_id, "label": label, "tasks": items}))
+            (!tasks.is_empty()).then_some(NoteGroup {
+                task_type,
+                label,
+                tasks,
+            })
         })
         .collect();
-    let open: Vec<Value> = own
+    let open = own
         .iter()
-        .filter(|t| {
-            !matches!(
-                vocab.kind_of(t.get("status")),
-                Some(Kind::Done | Kind::Skipped)
-            )
+        .filter(|t| !t.is_finished(vocab))
+        .map(|t| UnfinishedTask {
+            id: t.id().cloned(),
+            name: owned(t.name()),
+            status: t.status().cloned(),
+            key: t.key().cloned(),
         })
-        .map(|t| item(t, ("status", field(t, "status"))))
         .collect();
-    (groups, open)
+    NoteDraft { groups, open }
 }
 
-/// The releases for the dashboard (ATM-720), every one in the project's order (archived ones too), each with its
-/// stored fields and:
-/// - `sprints`: the sprints that deliver to it;
-/// - `total` (its tasks but the skipped), `done`, `in_pr` and `merged` (by the task views' stage rule);
-/// - `notes`: `{groups, open}`, as `atm release notes` drafts them.
+/// A release as the dashboard shows it (ATM-720): its stored fields, the sprints that deliver to it, its tasks but the
+/// skipped (`total`), how many of them are done and of those in a pull request and merged (by the task views' stage
+/// rule), and its notes as `atm release notes` drafts them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReleaseView {
+    #[serde(flatten)]
+    pub release: ReleaseDetails,
+    pub sprints: Vec<SprintId>,
+    pub total: usize,
+    pub done: usize,
+    pub in_pr: usize,
+    pub merged: usize,
+    pub notes: NoteDraft,
+}
+
+/// The releases for the dashboard, every one in the project's order (archived ones too).
 ///
 /// # Errors
 /// A task file that can't be read.
-pub fn release_views(project: &Project) -> Result<Vec<Value>> {
+pub fn release_views(project: &Project) -> Result<Vec<ReleaseView>> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let mut tasks = store.list_tasks()?;
@@ -587,37 +670,30 @@ pub fn release_views(project: &Project) -> Result<Vec<Value>> {
         .releases
         .iter()
         .map(|r| {
-            let id = r.get("id").map(py_str).unwrap_or_default();
-            let own = own_tasks(vocab, &tasks, &id);
+            let id = r.id();
+            let own = own_tasks(vocab, &tasks, id);
             let counted: Vec<&&Task> = own
                 .iter()
-                .filter(|t| vocab.kind_of(t.get("status")) != Some(Kind::Skipped))
+                .filter(|t| t.kind(vocab) != Some(Kind::Skipped))
                 .collect();
             let stages: Vec<&str> = counted
                 .iter()
                 .filter_map(|t| crate::query::task_stage(vocab, t))
                 .collect();
-            let sprints: Vec<Value> = vocab
-                .sprints
-                .iter()
-                .filter(|s| s.get("release").and_then(Value::as_str) == Some(id.as_str()))
-                .filter_map(|s| s.get("id").cloned())
-                .collect();
-            let (groups, open) = notes_of(vocab, &own);
-            let mut view = r.clone();
-            view.insert("sprints".into(), json!(sprints));
-            view.insert("total".into(), json!(counted.len()));
-            view.insert("done".into(), json!(stages.len()));
-            view.insert(
-                "in_pr".into(),
-                json!(stages.iter().filter(|s| **s == "in_pr").count()),
-            );
-            view.insert(
-                "merged".into(),
-                json!(stages.iter().filter(|s| **s == "merged").count()),
-            );
-            view.insert("notes".into(), json!({"groups": groups, "open": open}));
-            Value::Object(view)
+            ReleaseView {
+                release: ReleaseDetails::of(r.clone()),
+                sprints: vocab
+                    .sprints
+                    .iter()
+                    .filter(|s| s.release() == Some(id))
+                    .map(|s| s.id().clone())
+                    .collect(),
+                total: counted.len(),
+                done: stages.len(),
+                in_pr: stages.iter().filter(|s| **s == "in_pr").count(),
+                merged: stages.iter().filter(|s| **s == "merged").count(),
+                notes: notes_of(vocab, &own),
+            }
         })
         .collect())
 }

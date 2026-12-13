@@ -4,7 +4,7 @@
   // puts this version's skills where it reads the user's, the same code as `atm agents install`, and says what it wrote
   // where, and what it left alone. It runs only when clicked: opening the dialog only reads the status. In the browser
   // (atm serve never writes into the user's folders) it gives the command to run instead.
-  import { agentsStatus, connectAgents, connected, type Connected, type HarnessStatus } from '../api/agents';
+  import { agentsStatus, connectAgents, connected, type ConnectReport, type HarnessStatus } from '../api/agents';
   import { inApp } from '../api/http';
   import { dashboard } from '../state.svelte';
   import Dialog from '../ui/Dialog.svelte';
@@ -13,7 +13,7 @@
   let harnesses = $state.raw<HarnessStatus[] | null>(null);
   let error = $state<string | null>(null);
   let busy = $state<string | null>(null);
-  let result = $state.raw<{ harness: string; connected: Connected } | null>(null);
+  let result = $state.raw<{ harness: string; connected: ConnectReport } | null>(null);
 
   const message = (e: unknown) => (e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e));
 

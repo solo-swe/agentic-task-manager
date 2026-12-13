@@ -130,3 +130,6 @@ pub fn median(values: &[f64]) -> Option<f64> {
         f64::midpoint(sorted[mid - 1], sorted[mid])
     })
 }
+
+#[cfg(test)]
+mod tests;

@@ -24,23 +24,20 @@ test.describe('Projects Overview: the Agents tab', () => {
     await expect(page.locator('#detail-overlay.open')).toContainText('T-001');
   });
 
-  test('the tab is remembered; the arrow keys move between the items, round from the last to the first, and between Analysis’ sub-tabs (ATM-752)', async ({
+  test('the tab is remembered; the arrow keys move between the tabs, round from the last to the first (ATM-902)', async ({
     page,
   }) => {
     await openView(page, 'agents', { overview: true });
     await expect(page.locator('#overview-agents .agent-info').first()).toBeVisible();
     await page.reload();
-    await expect(page.locator('#item-analysis')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#overview-tab-agents')).toHaveAttribute('aria-selected', 'true');
-    // Analysis' sub-tabs: Progress and Agents, round (the Timeline is an item of its own, ATM-827)
+    // Agents is the last tab: round to Overview, and back
     await page.locator('#overview-tab-agents').press('ArrowRight');
-    await expect(page.locator('#overview-tab-progress')).toHaveAttribute('aria-selected', 'true');
-    // The items: Analysis is the last, then round to Overview, and back; an item opens on its first view
-    await page.locator('#item-analysis').press('ArrowRight');
-    await expect(page.locator('#item-overview')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#overview-tab-projects')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#projects-grid')).toBeVisible();
-    await page.locator('#item-overview').press('ArrowLeft');
-    await expect(page.locator('#item-analysis')).toHaveAttribute('aria-selected', 'true');
+    await page.locator('#overview-tab-projects').press('ArrowLeft');
+    await expect(page.locator('#overview-tab-agents')).toHaveAttribute('aria-selected', 'true');
+    await page.locator('#overview-tab-agents').press('ArrowLeft');
     await expect(page.locator('#overview-tab-progress')).toHaveAttribute('aria-selected', 'true');
   });
 

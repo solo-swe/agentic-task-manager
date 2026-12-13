@@ -1,82 +1,133 @@
-//! Unit tests of the reviews' private parts; the rest, through the real store and git, are the integration tests
-//! in `tests/reviews/` (ATM-711).
+//! Where a project's reviews are kept: its review store, shared by every reader and writer; a project in memory has one
+//! of its own unless it was given one.
 
-use std::path::Path;
+use std::sync::{Arc, Mutex};
 
-use serde_json::{Value, json};
+use atm_review::memory::MemoryStore as Reviews;
 
-use crate::project::Project;
+use super::{
+    Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, RoundKind, Status,
+    awaited_reviews, store,
+};
+use crate::reviews::ReviewRef;
+use crate::reviews::test_support::tid;
+use crate::runtime::MemoryRuntime;
 
-struct Dir(std::path::PathBuf);
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+mod folders;
+mod listing;
+
+fn tasks() -> atm_db::MemoryStore {
+    let task =
+        serde_json::json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_review"});
+    atm_db::MemoryStore::new(
+        vec![serde_json::from_value::<atm_common::Task>(task.clone()).unwrap()],
+        Vec::new(),
+        &serde_json::Map::new(),
+    )
+    .unwrap()
+}
+
+fn review_of(tasks: &[&str], status: Status) -> NewReview {
+    NewReview {
+        title: "T".into(),
+        summary: String::new(),
+        tasks: tasks
+            .iter()
+            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+            .collect(),
+        author: Some(Actor::from("claude:a")),
+        reviewers: Vec::new(),
+        status,
+        first: NewRound {
+            kind: RoundKind::Files,
+            submodule: None,
+            files: Vec::new(),
+            patch: Patch::default(),
+            by: Actor::from("claude:a"),
+        },
     }
 }
-fn dir() -> Dir {
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("atm-lib-reviews-{}-{count}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    // Without Windows' `\\?\` prefix, as atm and git name the folder
-    Dir(atm_common::pathtext::canonical(&path).unwrap())
-}
-/// A project in git with tasks T-1 and T-2 (in progress, `blocker`), as `actor`.
-fn project(root: &Path, actor: &str) -> Project {
-    let tasks = json!({
-        "meta": { "project": "Reviews", "review": "blocker" },
-        "tasks": [
-            { "id": "T-1", "name": "One", "type": "feature", "status": "in_progress", "started_by": "claude:1" },
-            { "id": "T-2", "name": "Two", "type": "feature", "status": "in_progress" },
-        ]
-    });
-    std::fs::create_dir_all(root.join(".agentic-task-manager")).unwrap();
-    std::fs::write(
-        root.join(".agentic-task-manager/tasks.json"),
-        tasks.to_string(),
-    )
-    .unwrap();
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
-}
-fn reopen(root: &Path, actor: &str) -> Project {
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
+
+#[test]
+fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
+    let own: Arc<Mutex<dyn ReviewStore + Send>> = Arc::new(Mutex::new(Reviews::new()));
+    let project = MemoryRuntime::of(tasks())
+        .with_reviews("p1", Arc::clone(&own))
+        .open("p1");
+    let header = store(&project)
+        .unwrap()
+        .create_review(review_of(&["T-1"], Status::Waiting))
+        .unwrap();
+    // Another read, and the store itself, see it
+    assert_eq!(
+        store(&project)
+            .unwrap()
+            .get_review(&header.reference)
+            .unwrap()
+            .header
+            .id,
+        header.id
+    );
+    assert_eq!(own.list_reviews(&ReviewFilter::default()).unwrap().len(), 1);
 }
 
-/// ATM-670 (audit R7): a decision is checked against every task it changes before the review records it
+/// ATM-929: a project in memory given no review store has one of its own, empty at first, shared by every open of it
+/// and by no other project
 #[test]
-fn a_decision_is_checked_on_every_task_before_anything_is_written() {
-    use crate::state::{Command, Options};
-    let dir = dir();
-    project(&dir.0, "Hakan");
-    let file = dir.0.join(".agentic-task-manager/tasks.json");
-    let mut tasks: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    tasks["tasks"][1]["status"] = json!("in_review");
-    tasks["tasks"][1]["review_state"] = json!("waiting");
-    std::fs::write(&file, tasks.to_string()).unwrap();
-    let before = std::fs::read_to_string(&file).unwrap();
-    let p = reopen(&dir.0, "Hakan");
-    let ids = ["T-1".to_string(), "T-2".to_string()];
-    // A request for changes without its reason: refused, naming the task in review it can't reach
-    let refused =
-        super::check_decision(&p, &ids, Command::RequestChanges, &Options::default()).unwrap_err();
-    assert!(
-        refused
-            .to_string()
-            .starts_with("the decision can't reach T-2, so it isn't recorded"),
-        "{refused}"
+fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
+    let atm = MemoryRuntime::of(tasks()).listing("default", "p2", tasks());
+    let project = atm.open("p1");
+    assert_eq!(
+        awaited_reviews(&project, &tid("T-1")).unwrap(),
+        Vec::<ReviewRef>::new()
     );
-    // With it, fine; T-1, in progress, is left as it is
-    let options = Options {
-        reason: Some("CR-1 round 1: 1 open comment".into()),
-        ..Options::default()
-    };
-    super::check_decision(&p, &ids, Command::RequestChanges, &options).unwrap();
-    super::check_decision(&p, &ids, Command::Approve, &options).unwrap();
-    // Checking writes nothing
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
-    // An unknown task is named
-    let missing =
-        super::check_decision(&p, &["T-9".to_string()], Command::Approve, &options).unwrap_err();
-    assert_eq!(missing.to_string(), "no task T-9");
+    let header = store(&project)
+        .unwrap()
+        .create_review(review_of(&["T-1"], Status::Waiting))
+        .unwrap();
+    let again = atm.open("p1");
+    assert_eq!(
+        store(&again)
+            .unwrap()
+            .get_review(&header.reference)
+            .unwrap()
+            .header
+            .id,
+        header.id
+    );
+    assert_eq!(
+        store(&atm.open("p2"))
+            .unwrap()
+            .list_reviews(&ReviewFilter::default())
+            .unwrap()
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it() {
+    let project = MemoryRuntime::of(tasks()).open("p1");
+    assert_eq!(
+        awaited_reviews(&project, &tid("T-1")).unwrap(),
+        Vec::<ReviewRef>::new()
+    );
+    let mut reviews = store(&project).unwrap();
+    for status in [
+        Status::Waiting,
+        Status::Live,
+        Status::ChangesRequested,
+        Status::Draft,
+        Status::Approved,
+        Status::Closed,
+    ] {
+        reviews.create_review(review_of(&["T-1"], status)).unwrap();
+    }
+    reviews
+        .create_review(review_of(&["T-9"], Status::Waiting))
+        .unwrap();
+    assert_eq!(
+        awaited_reviews(&project, &tid("T-1")).unwrap(),
+        ["CR-3", "CR-2", "CR-1"].map(|r| ReviewRef(r.to_string()))
+    );
 }

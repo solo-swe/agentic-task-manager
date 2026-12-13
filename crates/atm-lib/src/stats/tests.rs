@@ -4,26 +4,32 @@ use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
 
-/// 2026-11-01T00:00:00Z in ms, and n minutes after it as ISO text
+/// 2026-11-01T00:00:00Z in ms (the stats' unit), and n minutes after it
 const T0: i64 = 1_793_491_200_000;
-fn at(minutes: i64) -> String {
-    atm_common::time::format_iso((T0 + minutes * 60_000) / 1000)
+fn at(minutes: i64) -> atm_common::Instant {
+    atm_common::Instant::from_unix_millis(T0 + minutes * 60_000)
+}
+
+#[test]
+fn the_tests_start_is_the_one_written() {
+    assert_eq!(at(0).to_string(), "2026-11-01T00:00:00Z");
+    assert_eq!(millis(at(1)), T0 + 60_000);
 }
 
 fn task(v: &Value) -> atm_common::Task {
-    v.as_object().unwrap().clone()
+    serde_json::from_value::<Task>(v.clone()).unwrap()
 }
 
 fn project(meta: &Value, tasks: &[Value], archive: &[Value]) -> Project {
-    Project::new(Box::new(
-        MemoryStore::new(
-            tasks.iter().map(task).collect(),
-            archive.iter().map(task).collect(),
-            meta.as_object().unwrap(),
-        )
-        .unwrap(),
-    ))
+    let store = MemoryStore::new(
+        tasks.iter().map(task).collect(),
+        archive.iter().map(task).collect(),
+        meta.as_object().unwrap(),
+    )
+    .unwrap();
+    MemoryRuntime::of(store).open("p1")
 }
 
 /// A done task with `minutes` of work, finished at minute `end`, by `by`
@@ -32,8 +38,93 @@ fn done(id: &str, end: i64, minutes: i64, by: &str) -> Value {
            "started_at": at(end - minutes), "completed_at": at(end), "completed_by": by})
 }
 
+/// The stats as served
 fn stats(p: &Project, query: &StatsQuery, now_minutes: i64) -> Value {
-    project_stats(p, query, T0 + now_minutes * 60_000).unwrap()
+    json!(project_stats(p, query, at(now_minutes)).unwrap())
+}
+
+/// What the dashboard reads, in the order it has always come: a project without tasks, and a sprint's forecast row with
+/// and without its completion and estimate
+/// An archive that can't be read: no figures, said so, rather than figures without it
+#[test]
+fn an_archive_that_cant_be_read_gives_no_figures() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let folder = atm_common::TASK_DIR;
+    dir.with_file(
+        &format!("{folder}/{}", atm_common::TASKS_FILE),
+        json!({"tasks": []}).to_string(),
+    );
+    dir.with_file(
+        &format!("{folder}/{}", atm_common::ARCHIVE_FILE),
+        "not json",
+    );
+    let p = MemoryRuntime::default()
+        .listing_folder("default", "p1", dir.path())
+        .open("p1");
+    assert!(overview(&p, at(0)).is_err());
+    assert!(project_stats(&p, &StatsQuery::default(), at(0)).is_err());
+}
+
+#[test]
+fn the_stats_are_served_in_their_order() {
+    let empty = project(&json!({}), &[], &[]);
+    let served = stats(&empty, &StatsQuery::default(), 0);
+    assert_eq!(
+        served.as_object().unwrap().keys().collect::<Vec<_>>(),
+        [
+            "progress",
+            "forecast",
+            "time_use",
+            "stats",
+            "histogram",
+            "actors"
+        ]
+    );
+    assert_eq!(
+        served["forecast"],
+        json!({"pace": null, "sprints": [], "next": null})
+    );
+    assert_eq!(
+        served["stats"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        [
+            "started",
+            "duration",
+            "tasks",
+            "sprints",
+            "task_commits",
+            "pull_requests",
+            "agent_ms",
+            "alone_ms",
+            "with_you_ms",
+            "max_agents",
+            "parallelism"
+        ]
+    );
+    let mut row = SprintRow {
+        sprint: Some(atm_common::SprintId::parse("S1").unwrap()),
+        total: 3,
+        done: 3,
+        skipped: 0,
+        remaining: 0,
+        blocked: 0,
+        in_review: 0,
+        state: RowProgress::Done,
+        completed_at: Some(5),
+        estimate: None,
+    };
+    assert_eq!(
+        serde_json::to_string(&row).unwrap(),
+        r#"{"sprint":"S1","total":3,"done":3,"skipped":0,"remaining":0,"blocked":0,"in_review":0,"state":"done","completed_at":5}"#
+    );
+    row.completed_at = None;
+    row.estimate = Some(([10.0, 5.0, 20.0], [1, 2, 3]));
+    assert!(serde_json::to_string(&row).unwrap().ends_with(
+        r#""state":"done","estimate":{"minutes":{"likely":10.0,"low":5.0,"high":20.0},"finish_at":{"likely":1,"low":2,"high":3}}}"#
+    ));
 }
 
 const SPRINTS: &str = r#"{"sprints": [
@@ -61,7 +152,7 @@ fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work
     let mut archived = done("A-1", 30, 10, "claude:a");
     archived["created_at"] = json!(at(0));
     let p = project(&meta, &tasks, &[archived]);
-    let o = overview(&p, T0 + 1700 * 60_000).unwrap();
+    let o = json!(overview(&p, at(1700)).unwrap());
     assert_eq!(
         (o["done"].clone(), o["total"].clone()),
         (json!(4), json!(6))
@@ -84,7 +175,7 @@ fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work
         &[json!({"id": "T-1", "name": "1", "type": "x", "status": "todo"})],
         &[],
     );
-    let fresh = overview(&new, T0).unwrap();
+    let fresh = json!(overview(&new, at(0)).unwrap());
     assert_eq!(fresh["forecast"], Value::Null);
     assert_eq!(
         fresh["burndown"],
@@ -375,6 +466,40 @@ fn time_is_split_into_working_waiting_on_you_and_idle_and_parallel_agents_add_up
     assert_eq!(
         stats(&empty, &StatsQuery::default(), 10)["time_use"],
         Value::Null
+    );
+}
+
+/// Waiting on you: a past block on the user (not one on an agent), and a review waiting on its reviewer until now; a
+/// period before any work, or one the work doesn't reach, has none
+#[test]
+fn time_waiting_on_you_counts_blocks_on_the_user_and_a_review_waiting_now() {
+    let tasks = vec![
+        json!({"id": "B-1", "name": "b", "type": "feature", "status": "done", "started_by": "claude:a",
+               "started_at": at(0), "completed_at": at(10),
+               "blocks": [{"from": at(10), "to": at(20), "on": "user"}, {"from": at(20), "to": at(30), "on": "agent"}]}),
+        json!({"id": "R-1", "name": "r", "type": "feature", "status": "in_review", "started_by": "claude:a",
+               "started_at": at(30), "review_requested_at": at(40)}),
+    ];
+    let p = project(&json!({}), &tasks, &[]);
+    let u = &stats(&p, &StatsQuery::default(), 60)["time_use"];
+    // Work 0–10 and 30–40; waiting on you 10–20 and 40–60
+    assert_eq!(u["working_ms"], json!(20 * 60_000));
+    assert_eq!(u["waiting_ms"], json!(30 * 60_000));
+    assert_eq!(u["idle_ms"], json!(10 * 60_000));
+    let period = |from: i64, to: i64| StatsQuery {
+        from: Some(T0 + from * 60_000),
+        to: Some(T0 + to * 60_000),
+        ..StatsQuery::default()
+    };
+    assert_eq!(
+        stats(&p, &period(-30, -10), 60)["time_use"],
+        Value::Null,
+        "over before the work began"
+    );
+    assert_eq!(
+        stats(&p, &period(12, 18), 60)["time_use"],
+        Value::Null,
+        "no work in it"
     );
 }
 

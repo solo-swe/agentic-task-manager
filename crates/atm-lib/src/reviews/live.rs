@@ -1,19 +1,23 @@
 //! Live reviews (§3.5): the working copy as a round, checkpoints, and an approval that covers a task.
 
 use super::{
-    Command, Error, Kind, NewRound, Options, Project, Result, Review, ReviewFilter, ReviewHeader,
-    ReviewRef, ReviewStore, Reviews, RoundKind, Status, TASK_DIR, change_task_status, key_of_id,
-    kind_of, naming, rounds, store, vcs,
+    Error, Kind, NewRound, Project, Result, Review, ReviewFilter, ReviewHeader, ReviewRef,
+    ReviewStore, Reviews, RoundKind, Status, TASK_DIR, change_task_status, key_of_id, kind_of,
+    naming, rounds, store, vcs,
 };
+use atm_common::TaskId;
+use atm_common::task::NoteText;
+use atm_vcs::Vcs;
+
+mod watch;
 
 /// Whether an approved live review covers a task's change now (§3.5): the review named the task, and the working
 /// tree's diff against the review's base is the approved checkpoint's. The review, when one does.
 ///
 /// # Errors
 /// The reviews can't be read, or git fails.
-pub fn live_approval_for(project: &Project, task: &str) -> Result<Option<ReviewHeader>> {
-    let id = project.resolve_task(task)?;
-    let key = key_of_id(project, &id);
+pub fn live_approval_for(project: &Project, id: &TaskId) -> Result<Option<ReviewHeader>> {
+    let key = key_of_id(project, id);
     let Some(vcs) = project.vcs() else {
         return Ok(None);
     };
@@ -26,15 +30,16 @@ pub fn live_approval_for(project: &Project, task: &str) -> Result<Option<ReviewH
     };
     for header in naming(
         project,
-        &reviews,
+        &*reviews,
         reviews.list_reviews(&filter)?,
         Some(&key),
     ) {
         let review = reviews.get_review(&header.reference)?;
-        let Some(last) = review.rounds.last() else {
-            continue;
-        };
-        let RoundKind::Working { base } = &last.kind else {
+        // Only a review whose last round is the working copy's covers it as it is now
+        let Some((last, base)) = review.rounds.last().and_then(|last| match &last.kind {
+            RoundKind::Working { base } => Some((last, base)),
+            _ => None,
+        }) else {
             continue;
         };
         let approved = reviews.round_diff(&header.id, last.number)?;
@@ -96,25 +101,40 @@ pub fn subscribe_working_copy(
     on_change: atm_db::subscription::OnChange,
 ) -> Result<atm_db::subscription::Subscription> {
     let vcs = vcs(project)?;
-    let root = project
+    // Watched by the adapter, run by the integration tests on a real repository
+    project
         .root()
-        .ok_or_else(|| Error::failed("this project has no folder to watch"))?;
-    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let inside = root.clone();
-    let keep: atm_db::subscription::Keep =
-        std::sync::Arc::new(move |paths: &[std::path::PathBuf]| {
-            let relative: Vec<String> = paths
-                .iter()
-                .filter_map(|path| {
-                    let rel = path.strip_prefix(&inside).ok()?;
-                    let first = rel.components().next()?.as_os_str();
-                    (first != ".git" && first != TASK_DIR)
-                        .then(|| rel.to_string_lossy().replace('\\', "/"))
-                })
-                .collect();
-            vcs.any_not_ignored(&relative)
-        });
-    atm_db::subscription::watch_tree_where(&[root], keep, on_change)
+        .ok_or_else(|| Error::failed("this project has no folder to watch"))
+        .and_then(|root| watch::working_copy(vcs, root, on_change))
+}
+
+/// Whether a burst of changes to `paths` in the working copy at `root` is one a live review shows: a file git doesn't
+/// ignore among those it could show ([`reviewable`]).
+pub(super) fn shows_change(
+    vcs: &Vcs,
+    root: &std::path::Path,
+    paths: &[std::path::PathBuf],
+) -> bool {
+    vcs.any_not_ignored(&reviewable(root, paths))
+}
+
+/// The paths among `paths` (changed in the working copy at `root`) a review could show, as the project names them:
+/// none outside `root`, in `.git/` or in atm's task folder.
+pub(super) fn reviewable(
+    root: &std::path::Path,
+    paths: &[std::path::PathBuf],
+) -> Vec<atm_common::ProjectPath> {
+    paths
+        .iter()
+        .filter_map(|path| {
+            let rel = path.strip_prefix(root).ok()?;
+            let first = rel.components().next()?.as_os_str();
+            if first == ".git" || first == TASK_DIR {
+                return None;
+            }
+            atm_common::ProjectPath::parse(&rel.to_string_lossy().replace('\\', "/")).ok()
+        })
+        .collect()
 }
 
 /// A task in progress whose change an approved live review covers: put in review and approved, its note naming the
@@ -122,21 +142,21 @@ pub fn subscribe_working_copy(
 ///
 /// # Errors
 /// The reviews can't be read, git fails, or the task can't change status.
-pub fn apply_live_approval(project: &mut Project, task: &str) -> Result<Option<ReviewHeader>> {
-    let Some(header) = live_approval_for(project, task)? else {
+pub fn apply_live_approval(project: &mut Project, id: &TaskId) -> Result<Option<ReviewHeader>> {
+    let Some(header) = live_approval_for(project, id)? else {
         return Ok(None);
     };
-    let id = project.resolve_task(task)?;
-    if kind_of(project, &id)?.is_some_and(|(kind, _)| kind == Kind::Active) {
-        let note = format!("approved in the live review {}", header.reference);
-        let options = Options {
-            note: Some(note),
-            ..Options::default()
-        };
+    if kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Active) {
+        let note = NoteText::try_from(format!("approved in the live review {}", header.reference))?;
+        let moves = crate::lifecycle::live_approval(&note);
         // Both moves tried first (ATM-712): never in review without the approval
-        crate::lifecycle::check_live_approval(project, &id, &options)?;
-        change_task_status(project, Command::Review, &id, &options)?;
-        change_task_status(project, Command::Approve, &id, &options)?;
+        crate::lifecycle::check_live_approval(project, id, &moves)?;
+        for change in &moves {
+            change_task_status(project, change, id, None)?;
+        }
     }
     Ok(Some(header))
 }
+
+#[cfg(test)]
+mod tests;

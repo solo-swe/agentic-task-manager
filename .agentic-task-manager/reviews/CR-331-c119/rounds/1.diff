@@ -1,0 +1,1255 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2920f246..3bb8d028 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -40,6 +40,12 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+   is a choice too. A new user's cards show their priority only; _Show everything_ shows every chip as text, as cards
+   were. Kept with the rest as `card_chips` (`{chip, shown, look}`), read leniently: a chip this atm doesn't know is
+   left out, one missing added hidden.
++- **The Progress and Activity pills, hidden, basic or advanced** (ATM-906, §5.3): Customization's _Progress and
++  activity pills_ chooses how the two at the right of the header show: _Hidden_, not at all; _Basic_, the ring and its
++  share, and the sparkline, as plain information, not buttons, each named for screen readers and its tooltip saying
++  what it is (without _click for details_), opening nothing; _Advanced_, the buttons that open their details, as
++  before. A new user's are basic; _Show everything_ makes them advanced. Kept with the rest as `pills`, read
++  leniently: a style this atm doesn't name is basic.
+ 
+ ### Changed
+ 
+diff --git a/WHATS-NEW.md b/WHATS-NEW.md
+index 760c15cc..28468418 100644
+--- a/WHATS-NEW.md
++++ b/WHATS-NEW.md
+@@ -4,8 +4,8 @@ The short version, for people using atm. The full list of changes, for developer
+ 
+ ## [0.49.0] - 2026-12-13
+ 
+-- Choose what you see: Customize… in the ⋯ menu picks the tabs projects and All Projects show, in your order, and the
+-  chips on task cards, as text or color.
++- Choose what you see: Customize… in the ⋯ menu picks the tabs projects and All Projects show, in your order, the
++  chips on task cards, and the header's progress and activity pills.
+ - A link to a tab you don't show still opens it, with Add to my tabs beside it.
+ - Your choice follows you: the same in the app and every browser.
+ - Your projects are always at the top of the app's sidebar, in your order: drag one, or use ⌥↑ and ⌥↓, to move it.
+diff --git a/crates/atm-api/src/routes/customization/tests.rs b/crates/atm-api/src/routes/customization/tests.rs
+index 75ba917e..59ffad50 100644
+--- a/crates/atm-api/src/routes/customization/tests.rs
++++ b/crates/atm-api/src/routes/customization/tests.rs
+@@ -120,7 +120,7 @@ fn a_body_that_isnt_a_customization_is_a_400_and_nothing_is_kept() {
+     let mut none_shown = with_list();
+     none_shown["all_projects_view"][0]["shown"] = json!(false);
+     let mut unknown_field = with_list();
+-    unknown_field["pills"] = json!("advanced");
++    unknown_field["layout"] = json!("compact");
+     let mut missing = with_list();
+     missing.as_object_mut().unwrap().remove("project_view");
+     let mut project_views = with_list();
+diff --git a/crates/atm-common/src/customization.rs b/crates/atm-common/src/customization.rs
+index d06cdb3d..3977c38a 100644
+--- a/crates/atm-common/src/customization.rs
++++ b/crates/atm-common/src/customization.rs
+@@ -1,5 +1,6 @@
+ //! What a user chose of how atm shows itself to them (docs/ui-simplification-design.md §5, §6; ATM-903): which tabs
+-//! each view shows, in which order, and which chips task cards show, in which order and how (ATM-905). Everyone has their own, the same in the app and every browser, and none of it is
++//! each view shows, in which order, which chips task cards show, in which order and how (ATM-905), and how the
++//! headers' Progress and Activity pills show (ATM-906). Everyone has their own, the same in the app and every browser, and none of it is
+ //! in a project's files: atm keeps it per user (atm-db's `CustomizationStore`).
+ //!
+ //! What is kept is a [`CustomizationRecord`], read leniently: a field of the wrong type reads as not set, and the
+@@ -109,6 +110,19 @@ fn check_card_chips(chips: &[CardChip]) -> Result<()> {
+     Ok(())
+ }
+ 
++/// How the Progress and Activity pills at the right of a page's header show (§5.3).
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
++#[serde(rename_all = "snake_case")]
++pub enum PillStyle {
++    /// Not at all.
++    Hidden,
++    /// What they show as plain information, its tooltip saying what it is: not a button, no popup. A new user's.
++    #[default]
++    Basic,
++    /// Buttons that open their popups.
++    Advanced,
++}
++
+ /// A tab of a view, and whether the view shows it.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct ViewTab {
+@@ -210,17 +224,20 @@ pub struct Customization {
+     pub timeline_strip: bool,
+     /// The chips task cards show, in their order, each as text or color: every chip this atm has, shown or not.
+     pub card_chips: Vec<CardChip>,
++    /// How the headers' Progress and Activity pills show.
++    pub pills: PillStyle,
+ }
+ 
+ impl Default for Customization {
+-    /// A new user's (§5.1, §5.2): projects show Kanban only, All Projects its Overview only, without the timeline
+-    /// strip; cards their priority only, as text.
++    /// A new user's (§5.1 to §5.3): projects show Kanban only, All Projects its Overview only, without the timeline
++    /// strip; cards their priority only, as text; the pills basic.
+     fn default() -> Self {
+         Self {
+             project_view: Page::Project.default_view(),
+             all_projects_view: Page::AllProjects.default_view(),
+             timeline_strip: false,
+             card_chips: default_card_chips(),
++            pills: PillStyle::default(),
+         }
+     }
+ }
+@@ -267,6 +284,12 @@ pub struct CustomizationRecord {
+         skip_serializing_if = "Option::is_none"
+     )]
+     card_chips: Option<Vec<CardChip>>,
++    #[serde(
++        default,
++        deserialize_with = "lenient",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pills: Option<PillStyle>,
+     #[serde(skip)]
+     layout: Layout,
+ }
+@@ -295,6 +318,7 @@ impl CustomizationRecord {
+                 .card_chips
+                 .as_deref()
+                 .map_or_else(default_card_chips, card_chips_from),
++            pills: self.pills.unwrap_or_default(),
+         }
+     }
+ 
+@@ -309,6 +333,7 @@ impl CustomizationRecord {
+             "all_projects_view",
+             "timeline_strip",
+             "card_chips",
++            "pills",
+         ] {
+             self.layout.forget(name);
+         }
+@@ -316,6 +341,7 @@ impl CustomizationRecord {
+         self.all_projects_view = Some(customization.all_projects_view.clone());
+         self.timeline_strip = Some(customization.timeline_strip);
+         self.card_chips = Some(customization.card_chips.clone());
++        self.pills = Some(customization.pills);
+         Ok(())
+     }
+ }
+diff --git a/crates/atm-common/src/customization/tests.rs b/crates/atm-common/src/customization/tests.rs
+index bfe85f87..2be49bd0 100644
+--- a/crates/atm-common/src/customization/tests.rs
++++ b/crates/atm-common/src/customization/tests.rs
+@@ -59,6 +59,7 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
+             ("components", false, ChipLook::Text),
+         ]
+     );
++    assert_eq!(customization.pills, PillStyle::Basic);
+ }
+ 
+ #[test]
+@@ -72,6 +73,7 @@ fn a_saved_customization_reads_back_as_it_was_set() {
+             chip("priority", false, ChipLook::Text),
+             chip("kind", true, ChipLook::Text),
+         ],
++        pills: PillStyle::Hidden,
+     };
+     let mut record = CustomizationRecord::default();
+     record.set(&chosen).unwrap();
+@@ -100,6 +102,22 @@ fn a_saved_customization_reads_back_as_it_was_set() {
+     );
+ }
+ 
++#[test]
++fn the_pills_are_read_by_name_a_name_this_atm_doesnt_have_basic() {
++    for (kept, expected) in [
++        (json!("hidden"), PillStyle::Hidden),
++        (json!("basic"), PillStyle::Basic),
++        (json!("advanced"), PillStyle::Advanced),
++        (json!("floating"), PillStyle::Basic),
++        (json!(true), PillStyle::Basic),
++    ] {
++        let customization = record(json!({"pills": kept})).customization();
++        assert_eq!(customization.pills, expected, "{kept}");
++    }
++    let written = serde_json::to_value(Customization::default()).unwrap();
++    assert_eq!(written["pills"], json!("basic"));
++}
++
+ #[test]
+ fn the_cards_chips_are_read_as_the_views_are_and_may_show_none() {
+     let cases = [
+@@ -300,7 +318,7 @@ fn a_chip_is_written_with_its_look_by_name() {
+ 
+ #[test]
+ fn a_customization_with_a_field_it_doesnt_have_isnt_one() {
+-    for field in ["pills", "project_views"] {
++    for field in ["layout", "project_views"] {
+         let mut value = serde_json::to_value(Customization::default()).unwrap();
+         value[field] = json!({});
+         assert!(
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 793bb1f8..204f4661 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -67,7 +67,9 @@ pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
+ pub use component::Component;
+ pub use config::{ConfigFile, ConfigValues};
+ pub use coordination::{Claim, CoordinationRecord};
+-pub use customization::{CardChip, ChipLook, Customization, CustomizationRecord, ViewTab};
++pub use customization::{
++    CardChip, ChipLook, Customization, CustomizationRecord, PillStyle, ViewTab,
++};
+ pub use date::Date;
+ pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
+ pub use error::{Error, Result};
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 42aaccee..7d67d01a 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -764,6 +764,15 @@ h1 {
+   border-color: var(--accent);
+   color: var(--text);
+ }
++/* Basic (ATM-906, §5.3): plain information, drawn as text and not as a button: no border, no hover, no chevron */
++.widget-card.widget-basic,
++.widget-card.widget-basic:hover {
++  background: none;
++  border-color: transparent;
++  color: var(--text-muted);
++  padding: 0 var(--space-3);
++  cursor: default;
++}
+ .widget-body {
+   display: flex;
+   align-items: center;
+diff --git a/dashboard/src/lib/customization.ts b/dashboard/src/lib/customization.ts
+index d6d71460..803648a5 100644
+--- a/dashboard/src/lib/customization.ts
++++ b/dashboard/src/lib/customization.ts
+@@ -1,5 +1,6 @@
+ // The user's customization (docs/ui-simplification-design.md §5.1, ATM-903): which tabs each view shows, in which
+-// order, and which chips task cards show, in which order, each as text or color (§5.2, ATM-905). A view is every tab it can have, each shown or not, in the user's order: the project view, which every project
++// order, which chips task cards show, in which order, each as text or color (§5.2, ATM-905), and how the headers'
++// Progress and Activity pills show (§5.3, ATM-906). A view is every tab it can have, each shown or not, in the user's order: the project view, which every project
+ // shows, and the All Projects view. One at least is always shown. atm keeps it (api/customization.ts); what it answers,
+ // or the page's own copy, is read here as atm reads it: a tab this dashboard doesn't know left out, one it lacks added
+ // hidden at the end, a view showing nothing its default; the chips the same way, though cards may show none.
+@@ -33,6 +34,11 @@ export interface CardChip {
+   look: ChipLook;
+ }
+ 
++/** How the headers' Progress and Activity pills show: not at all; as plain information with its tooltip, not a button
++ * (a new user's); or as buttons that open their popups */
++export const PILL_STYLES = ['hidden', 'basic', 'advanced'] as const;
++export type PillStyle = (typeof PILL_STYLES)[number];
++
+ export type ProjectView = ViewTab<ViewId>[];
+ export type AllProjectsView = ViewTab<OverviewTab>[];
+ 
+@@ -45,6 +51,8 @@ export interface Customization {
+   timeline_strip: boolean;
+   /** The chips task cards show, in their order, each as text or color: every chip, shown or not */
+   card_chips: CardChip[];
++  /** How the headers' Progress and Activity pills show */
++  pills: PillStyle;
+ }
+ 
+ /** The page a view is of: a project's (every project's), or All Projects' */
+@@ -68,6 +76,7 @@ export function defaultCustomization(): Customization {
+     all_projects_view: viewOf(ALL_TABS, ['projects']),
+     timeline_strip: false,
+     card_chips: chipsOf(CARD_CHIPS, ['priority']),
++    pills: 'basic',
+   };
+ }
+ 
+@@ -79,6 +88,7 @@ export function everything(): Customization {
+     all_projects_view: viewOf(ALL_TABS, ALL_TABS),
+     timeline_strip: true,
+     card_chips: chipsOf(CARDS_AS_THEY_WERE, CARDS_AS_THEY_WERE),
++    pills: 'advanced',
+   };
+ }
+ 
+@@ -124,6 +134,7 @@ export function readCustomization(value: unknown): Customization {
+     all_projects_view: viewFrom(record.all_projects_view, ALL_TABS) ?? defaults.all_projects_view,
+     timeline_strip: typeof record.timeline_strip === 'boolean' ? record.timeline_strip : defaults.timeline_strip,
+     card_chips: chipsFrom(record.card_chips) ?? defaults.card_chips,
++    pills: PILL_STYLES.includes(record.pills as PillStyle) ? (record.pills as PillStyle) : defaults.pills,
+   };
+ }
+ 
+diff --git a/dashboard/src/lib/customize/CustomizationSection.svelte b/dashboard/src/lib/customize/CustomizationSection.svelte
+index 4a10d744..8810c3f2 100644
+--- a/dashboard/src/lib/customize/CustomizationSection.svelte
++++ b/dashboard/src/lib/customize/CustomizationSection.svelte
+@@ -2,7 +2,8 @@
+   // Settings ▸ Customization (ATM-903, docs/ui-simplification-design.md §5): which tabs the user's pages show, in which
+   // order. The project view, which every project shows, and the All Projects view with its Overview's timeline strip;
+   // then the chips task cards show, in which order, each as text or color (ATM-905, §5.2). Show everything and Back to
+-  // the defaults each ask first (§5.4). Every change shows at once and is kept by atm (§6).
++  // the defaults each ask first (§5.4); then how the Progress and Activity pills show (ATM-906, §5.3). Every change
++  // shows at once and is kept by atm (§6).
+   import {
+     CHIP_LABELS,
+     chipRows,
+@@ -14,6 +15,7 @@
+     type CardChipName,
+     type ChipLook,
+     type Customization,
++    type PillStyle,
+     type Page,
+     type ViewTab,
+   } from '../customization';
+@@ -29,6 +31,11 @@
+   const change = (next: Customization) => void customization.change(next);
+   const changeView = (page: Page) => (view: ViewTab[]) => change(withView(c, page, view));
+   const changeChips = (rows: ViewTab<CardChipName>[]) => change({ ...c, card_chips: withChipRows(c.card_chips, rows) });
++  const PILLS: { style: PillStyle; label: string }[] = [
++    { style: 'hidden', label: 'Hidden' },
++    { style: 'basic', label: 'Basic: plain information, with its tooltip' },
++    { style: 'advanced', label: 'Advanced: buttons that open their details' },
++  ];
+   const lookOf = (chip: CardChipName) => c.card_chips.find((x) => x.chip === chip)?.look ?? 'text';
+ 
+   function reset() {
+@@ -102,6 +109,26 @@
+     {/snippet}
+   </ViewList>
+ 
++  <section class="customize-view" aria-labelledby="customize-pills-title">
++    <h4 class="menu-label" id="customize-pills-title">Progress and activity pills</h4>
++    <p class="menu-note">The two at the right of a page's header, beside the search.</p>
++    <div class="customize-tabs" id="customize-pills" role="radiogroup" aria-labelledby="customize-pills-title">
++      {#each PILLS as { style, label } (style)}
++        <label class="customize-option"
++          ><input
++            type="radio"
++            name="customize-pills"
++            id="customize-pills-{style}"
++            value={style}
++            checked={c.pills === style}
++            onchange={() => change({ ...c, pills: style })}
++          />
++          {label}</label
++        >
++      {/each}
++    </div>
++  </section>
++
+   {#if customization.problem}
+     <p class="customize-problem" id="customize-problem" role="alert">{customization.problem}</p>
+   {/if}
+@@ -111,8 +138,8 @@
+     <div class="customize-confirm" id="customize-confirm" role="group" aria-label={action}>
+       <p>
+         {asking === 'everything'
+-          ? 'Every tab of both views, the timeline strip, and every chip on cards?'
+-          : 'Kanban only in projects, Overview only in All Projects, the priority only on cards?'}
++          ? 'Every tab of both views, the timeline strip, every chip on cards, and the pills as buttons?'
++          : 'Kanban only in projects, Overview only in All Projects, the priority only on cards, the pills basic?'}
+       </p>
+       <div class="customize-actions">
+         <button
+diff --git a/dashboard/src/lib/insights.ts b/dashboard/src/lib/insights.ts
+index 50e17941..b4555ce6 100644
+--- a/dashboard/src/lib/insights.ts
++++ b/dashboard/src/lib/insights.ts
+@@ -263,9 +263,9 @@ export const ongoing = (bucket: ActivityBucket, now: number) => bucket.end > now
+ /**
+  * The Activity sparkline's tooltip (docs/activity-popup-review.md §1): what the bars and the line are, and what the
+  * current bucket has so far: "Tasks completed per day, all time: 236 · the line is the average of the last 3 days ·
+- * this day so far: 12 · click for details".
++ * this day so far: 12 · click for details". A pill that opens nothing (basic, ATM-906) leaves out the click.
+  */
+-export function sparklineTitle(series: ActivitySeries, now: number, archiveLeftOut = false): string {
++export function sparklineTitle(series: ActivitySeries, now: number, archiveLeftOut = false, opens = true): string {
+   const unit = series.unitLabel;
+   // "day" → "days", "30 days" → "periods of 30 days"
+   const counted = /^\d/.test(unit);
+@@ -277,7 +277,7 @@ export function sparklineTitle(series: ActivitySeries, now: number, archiveLeftO
+   const last = series.buckets.at(-1);
+   if (last && ongoing(last, now))
+     parts.push(`${counted ? `the current ${unit}` : `this ${unit}`} so far: ${last.completed.length}`);
+-  return [...parts, 'click for details'].join(' · ');
++  return [...parts, ...(opens ? ['click for details'] : [])].join(' · ');
+ }
+ 
+ /**
+diff --git a/dashboard/src/lib/progress/ActivityWidget.svelte b/dashboard/src/lib/progress/ActivityWidget.svelte
+index 3feb9982..e0700fee 100644
+--- a/dashboard/src/lib/progress/ActivityWidget.svelte
++++ b/dashboard/src/lib/progress/ActivityWidget.svelte
+@@ -13,8 +13,10 @@
+     STEPPED_PRESETS,
+     type ActivityPreset,
+     type ActivityRange,
++    type ActivitySeries,
+   } from '../insights';
+   import type { ClaimMap } from '../claims';
++  import { customization } from '../customization.svelte';
+   import { dashboard } from '../state.svelte';
+   import { timeUse } from '../timeuse';
+   import type { Task } from '../types';
+@@ -59,6 +61,9 @@
+       : undefined,
+   );
+ 
++  // As the user's customization has the pills (ATM-906, §5.3): hidden, basic (the sparkline as plain information, its
++  // tooltip saying what it is) or advanced (a button that opens the deep dive)
++  const pills = $derived(customization.value.pills);
+   // Compact: completions per period (bars) with their rolling average (line, same scale). Click: the deep dive.
+   // The pill charts the task files' completions alone, never the archive's (ATM-739, Hakan): the same chart every
+   // time, whether a view has loaded the archive or not. The deep dive counts the archive too (D-5.2)
+@@ -143,7 +148,56 @@
+   onkeydown={(e) => e.key === 'Escape' && (open = false)}
+ />
+ 
+-{#if series}
++{#snippet sparkline(shown: ActivitySeries)}
++  <span class="widget-body">
++    <svg class="sparkline" width={W} height={H} viewBox="0 0 {W} {H}" aria-hidden="true">
++      {#each shown.buckets as b, i (b.start)}
++        {#if b.completed.length && group}
++          <!-- On the overview, stacked by project in their colors (T-328 review) -->
++          {#each group.order.filter((p) => b.byType[p]) as p, j (p)}
++            {@const below = group.order
++              .filter((q) => b.byType[q])
++              .slice(0, j)
++              .reduce((n, q) => n + b.byType[q], 0)}
++            <rect
++              class:ongoing={ongoing(b, dashboard.loadedAt)}
++              x={i * step + 1}
++              y={y(below + b.byType[p])}
++              width={Math.max(1, step - 2)}
++              height={y(below) - y(below + b.byType[p])}
++              fill={group.color(p)}
++            />
++          {/each}
++        {:else if b.completed.length}
++          <!-- The current period, not over yet, lighter: it would otherwise look like a drop -->
++          <rect
++            class:ongoing={ongoing(b, dashboard.loadedAt)}
++            x={i * step + 1}
++            y={y(b.completed.length)}
++            width={Math.max(1, step - 2)}
++            height={H - y(b.completed.length)}
++            rx="1.5"
++            fill="var(--series-remaining)"
++          />
++        {/if}
++      {/each}
++      <path d={avgPath} fill="none" stroke="var(--series-scope)" stroke-width="1.5" stroke-linejoin="round" />
++    </svg>
++  </span>
++{/snippet}
++
++{#if series && pills === 'basic'}
++  <div class="widget">
++    <span
++      class="widget-card activity-card widget-basic"
++      id="activity-card"
++      role="img"
++      title={sparklineTitle(series, dashboard.loadedAt, archiveLeftOut, false)}
++      aria-label="Activity: {series.totalCompleted} tasks completed{archiveLeftOut ? ', archived tasks left out' : ''}"
++      >{@render sparkline(series)}</span
++    >
++  </div>
++{:else if series && pills === 'advanced'}
+   <div class="widget" bind:this={root}>
+     <button
+       class="widget-card activity-card"
+@@ -153,41 +207,7 @@
+       aria-label="Activity: {series.totalCompleted} tasks completed{archiveLeftOut ? ', archived tasks left out' : ''}"
+       onclick={() => (open = !open)}
+     >
+-      <span class="widget-body">
+-        <svg class="sparkline" width={W} height={H} viewBox="0 0 {W} {H}" aria-hidden="true">
+-          {#each series.buckets as b, i (b.start)}
+-            {#if b.completed.length && group}
+-              <!-- On the overview, stacked by project in their colors (T-328 review) -->
+-              {#each group.order.filter((p) => b.byType[p]) as p, j (p)}
+-                {@const below = group.order
+-                  .filter((q) => b.byType[q])
+-                  .slice(0, j)
+-                  .reduce((n, q) => n + b.byType[q], 0)}
+-                <rect
+-                  class:ongoing={ongoing(b, dashboard.loadedAt)}
+-                  x={i * step + 1}
+-                  y={y(below + b.byType[p])}
+-                  width={Math.max(1, step - 2)}
+-                  height={y(below) - y(below + b.byType[p])}
+-                  fill={group.color(p)}
+-                />
+-              {/each}
+-            {:else if b.completed.length}
+-              <!-- The current period, not over yet, lighter: it would otherwise look like a drop -->
+-              <rect
+-                class:ongoing={ongoing(b, dashboard.loadedAt)}
+-                x={i * step + 1}
+-                y={y(b.completed.length)}
+-                width={Math.max(1, step - 2)}
+-                height={H - y(b.completed.length)}
+-                rx="1.5"
+-                fill="var(--series-remaining)"
+-              />
+-            {/if}
+-          {/each}
+-          <path d={avgPath} fill="none" stroke="var(--series-scope)" stroke-width="1.5" stroke-linejoin="round" />
+-        </svg>
+-      </span>
++      {@render sparkline(series)}
+       <Icon name="chevron-down" size={14} />
+     </button>
+     {#if open}
+diff --git a/dashboard/src/lib/progress/ProgressWidget.svelte b/dashboard/src/lib/progress/ProgressWidget.svelte
+index 85f892f4..f535fa41 100644
+--- a/dashboard/src/lib/progress/ProgressWidget.svelte
++++ b/dashboard/src/lib/progress/ProgressWidget.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import { customization } from '../customization.svelte';
+   import { BACKLOG } from '../filters';
+   import { fromServed, type SprintForecast } from '../forecast';
+   import { formatWhen } from '../format';
+@@ -14,7 +15,10 @@
+   import Ring from '../ui/Ring.svelte';
+ 
+   // Compact: a progress bar. Click: overall completion, the status split, and completion per sprint and type. atm's
+-  // figures (ATM-722), archived tasks counted as what they are
++  // figures (ATM-722), archived tasks counted as what they are. As the user's customization has the pills (ATM-906,
++  // §5.3): hidden, basic (the ring and the share as plain information, its tooltip saying what it is) or advanced (a
++  // button that opens the details)
++  const pills = $derived(customization.value.pills);
+   const p = $derived(progressOf(dashboard.stats?.progress));
+   const pct = $derived(Math.round(p.overall.ratio * 100));
+   let open = $state(false);
+@@ -23,7 +27,7 @@
+     if (open && dashboard.archivedCount > 0) dashboard.wantArchive();
+   });
+   const archivedNote = $derived(p.archived ? ` (${p.archived} archived)` : '');
+-  let root: HTMLElement;
++  let root = $state<HTMLElement>();
+   const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+   const statusStyle = (status: string) => kindStyle(kindOf(dashboard.vocab, status));
+   const statusLabel = (status: string) => vocabStatusLabel(dashboard.vocab, status);
+@@ -86,187 +90,205 @@
+ </script>
+ 
+ <svelte:window
+-  onclick={(e) => open && !root.contains(e.target as Node) && (open = false)}
++  onclick={(e) => open && !root?.contains(e.target as Node) && (open = false)}
+   onkeydown={(e) => e.key === 'Escape' && (open = false)}
+ />
+ 
+-<div class="widget" bind:this={root}>
+-  <button
+-    class="widget-card progress-card"
+-    id="progress-card"
+-    aria-expanded={open}
+-    title="Progress: {p.overall.done} of {p.overall.total} tasks done{archivedNote} · click for details"
+-    aria-label="Progress {pct}%, {p.overall.done} of {p.overall.total} tasks done"
+-    onclick={() => (open = !open)}
+-  >
+-    <span class="widget-body">
+-      <!-- A small ring like the panel's, without its built-in label: the number sits beside it -->
+-      <svg class="mini-ring" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+-        <circle cx="10" cy="10" r="8" fill="none" stroke="var(--surface2)" stroke-width="3" />
+-        {#if p.overall.ratio > 0}
+-          <circle
+-            cx="10"
+-            cy="10"
+-            r="8"
+-            fill="none"
+-            stroke="var(--green)"
+-            stroke-width="3"
+-            stroke-linecap="round"
+-            stroke-dasharray="{p.overall.ratio * 2 * Math.PI * 8} {2 * Math.PI * 8}"
+-            transform="rotate(-90 10 10)"
+-          />
+-        {/if}
+-      </svg>
+-      <span class="number">{pct}%</span>
+-    </span>
+-    <Icon name="chevron-down" size={14} />
+-  </button>
+-  {#if open}
+-    <div class="insights-panel" id="progress-panel" role="dialog" aria-label="Progress details">
+-      <div class="panel-heading">Progress</div>
+-      <div class="insights-hero">
+-        <Ring
+-          ratio={p.overall.ratio}
+-          color="var(--green)"
+-          size={132}
+-          stroke={12}
+-          label="All tasks"
+-          skipped={p.overall.skipped}
+-          total={p.overall.total}
++{#snippet ring()}
++  <span class="widget-body">
++    <!-- A small ring like the panel's, without its built-in label: the number sits beside it -->
++    <svg class="mini-ring" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
++      <circle cx="10" cy="10" r="8" fill="none" stroke="var(--surface2)" stroke-width="3" />
++      {#if p.overall.ratio > 0}
++        <circle
++          cx="10"
++          cy="10"
++          r="8"
++          fill="none"
++          stroke="var(--green)"
++          stroke-width="3"
++          stroke-linecap="round"
++          stroke-dasharray="{p.overall.ratio * 2 * Math.PI * 8} {2 * Math.PI * 8}"
++          transform="rotate(-90 10 10)"
+         />
+-        <div class="insights-hero-text">
+-          <div class="insights-title">
+-            {p.overall.done} of {p.overall.total} tasks done{#if p.archived}<span
+-                class="skipped-note"
+-                id="overall-archived">&nbsp;· {p.archived} archived</span
+-              >{/if}{#if p.overall.skipped}<span class="skipped-note" id="overall-skipped"
+-                >&nbsp;· {p.overall.skipped} skipped</span
+-              >{/if}
++      {/if}
++    </svg>
++    <span class="number">{pct}%</span>
++  </span>
++{/snippet}
++
++{#if pills === 'basic'}
++  <div class="widget">
++    <span
++      class="widget-card progress-card widget-basic"
++      id="progress-card"
++      role="img"
++      title="Progress: {p.overall.done} of {p.overall.total} tasks done{archivedNote}"
++      aria-label="Progress {pct}%, {p.overall.done} of {p.overall.total} tasks done">{@render ring()}</span
++    >
++  </div>
++{:else if pills === 'advanced'}
++  <div class="widget" bind:this={root}>
++    <button
++      class="widget-card progress-card"
++      id="progress-card"
++      aria-expanded={open}
++      title="Progress: {p.overall.done} of {p.overall.total} tasks done{archivedNote} · click for details"
++      aria-label="Progress {pct}%, {p.overall.done} of {p.overall.total} tasks done"
++      onclick={() => (open = !open)}
++    >
++      {@render ring()}
++      <Icon name="chevron-down" size={14} />
++    </button>
++    {#if open}
++      <div class="insights-panel" id="progress-panel" role="dialog" aria-label="Progress details">
++        <div class="panel-heading">Progress</div>
++        <div class="insights-hero">
++          <Ring
++            ratio={p.overall.ratio}
++            color="var(--green)"
++            size={132}
++            stroke={12}
++            label="All tasks"
++            skipped={p.overall.skipped}
++            total={p.overall.total}
++          />
++          <div class="insights-hero-text">
++            <div class="insights-title">
++              {p.overall.done} of {p.overall.total} tasks done{#if p.archived}<span
++                  class="skipped-note"
++                  id="overall-archived">&nbsp;· {p.archived} archived</span
++                >{/if}{#if p.overall.skipped}<span class="skipped-note" id="overall-skipped"
++                  >&nbsp;· {p.overall.skipped} skipped</span
++                >{/if}
++            </div>
++            <!-- Status split: a stacked bar (part of a whole), labeled in the legend -->
++            <div class="status-bar" aria-hidden="true">
++              {#each p.byStatus as s (s.status)}
++                <span
++                  style="flex:{s.count};background:{statusStyle(s.status).color}"
++                  title="{statusLabel(s.status)}: {s.count}"
++                ></span>
++              {/each}
++            </div>
++            <!-- Each status opens the Kanban filtered to it -->
++            <ul class="status-legend">
++              {#each p.byStatus as s (s.status)}
++                <li>
++                  <a
++                    class="status-legend-link"
++                    data-status={s.status}
++                    href={statusesHref([s.status])}
++                    title="Show {statusLabel(s.status)} tasks on the Kanban"
++                    onclick={(e) => showStatuses(e, [s.status])}
++                    ><span class="legend-dot" style="background:{statusStyle(s.status).color}"></span>{statusLabel(
++                      s.status,
++                    )}<strong>{s.count}</strong></a
++                  >
++                </li>
++              {/each}
++            </ul>
++            {#if ended.length}
++              <!-- Finished without being done, apart from done (SR-2.8): won't do, obsolete, duplicate -->
++              <p class="skipped-note" id="progress-not-done">
++                Not done: {ended
++                  .map((e) => `${e.count} ${RESOLUTION_LABELS[e.resolution] ?? e.resolution}`)
++                  .join(' · ')}
++              </p>
++            {/if}
+           </div>
+-          <!-- Status split: a stacked bar (part of a whole), labeled in the legend -->
++        </div>
++
++        <div class="insights-section ring-group" id="progress-by-sprint">
++          <div class="ring-group-head"><div class="menu-label">By sprint</div></div>
++          {#if openRows.length}
++            <div class="ring-grid">
++              {#each openRows as r (r.key)}
++                <button
++                  class="ring-cell ring-cell-button"
++                  data-sprint={r.key}
++                  title="{rowLabel(r.key)}: {r.done} of {r.total} done{r.skipped
++                    ? `, ${r.skipped} skipped`
++                    : ''} · open on the Progress tab"
++                  onclick={() => openSprint(r.key)}
++                >
++                  <Ring
++                    ratio={ratio(r)}
++                    color={ringColor(r.key)}
++                    label={rowLabel(r.key)}
++                    skipped={r.skipped}
++                    total={r.total}
++                  />
++                  <span class="ring-label">{rowLabel(r.key)}</span>
++                  <span class="ring-count">{r.done}/{r.total}</span>
++                </button>
++              {/each}
++            </div>
++          {/if}
++          {#if closedRows.length}
++            <div class="finished-chips" id="progress-closed-chips">
++              <button class="finished-chip" title={closedTitle} onclick={() => openSprint(closedRows.at(-1)!.key)}
++                >✓ {closedRows.length === 1 ? closedRows[0].key : `${closedRows.length} closed`}</button
++              >
++            </div>
++          {/if}
++        </div>
++
++        <!-- By type: one stacked bar of all tasks, a segment per type, its done part solid and the rest faint -->
++        <div class="insights-section" id="progress-by-type">
++          <div class="menu-label">By type</div>
+           <div class="status-bar" aria-hidden="true">
+-            {#each p.byStatus as s (s.status)}
++            {#each p.byType as s (s.key)}
++              {@const color = typeStyle(s.key).color}
+               <span
+-                style="flex:{s.count};background:{statusStyle(s.status).color}"
+-                title="{statusLabel(s.status)}: {s.count}"
+-              ></span>
++                class="type-bar-segment"
++                style:flex={s.total}
++                title="{capitalize(s.label)}: {s.done} of {s.total} done"
++                style:background="color-mix(in srgb, {color} 28%, transparent)"
++                ><span
++                  class="type-bar-done"
++                  style:width="{s.total ? (s.done / s.total) * 100 : 0}%"
++                  style:background={color}
++                ></span></span
++              >
+             {/each}
+           </div>
+-          <!-- Each status opens the Kanban filtered to it -->
+           <ul class="status-legend">
+-            {#each p.byStatus as s (s.status)}
+-              <li>
+-                <a
+-                  class="status-legend-link"
+-                  data-status={s.status}
+-                  href={statusesHref([s.status])}
+-                  title="Show {statusLabel(s.status)} tasks on the Kanban"
+-                  onclick={(e) => showStatuses(e, [s.status])}
+-                  ><span class="legend-dot" style="background:{statusStyle(s.status).color}"></span>{statusLabel(
+-                    s.status,
+-                  )}<strong>{s.count}</strong></a
+-                >
++            {#each p.byType as s (s.key)}
++              <li data-type={s.key}>
++                <span class="legend-dot" style="background:{typeStyle(s.key).color}"></span>{capitalize(s.label)}
++                <strong>{s.done}/{s.total}</strong>
+               </li>
+             {/each}
+           </ul>
+-          {#if ended.length}
+-            <!-- Finished without being done, apart from done (SR-2.8): won't do, obsolete, duplicate -->
+-            <p class="skipped-note" id="progress-not-done">
+-              Not done: {ended.map((e) => `${e.count} ${RESOLUTION_LABELS[e.resolution] ?? e.resolution}`).join(' · ')}
+-            </p>
+-          {/if}
+         </div>
+-      </div>
+ 
+-      <div class="insights-section ring-group" id="progress-by-sprint">
+-        <div class="ring-group-head"><div class="menu-label">By sprint</div></div>
+-        {#if openRows.length}
+-          <div class="ring-grid">
+-            {#each openRows as r (r.key)}
+-              <button
+-                class="ring-cell ring-cell-button"
+-                data-sprint={r.key}
+-                title="{rowLabel(r.key)}: {r.done} of {r.total} done{r.skipped
+-                  ? `, ${r.skipped} skipped`
+-                  : ''} · open on the Progress tab"
+-                onclick={() => openSprint(r.key)}
+-              >
+-                <Ring
+-                  ratio={ratio(r)}
+-                  color={ringColor(r.key)}
+-                  label={rowLabel(r.key)}
+-                  skipped={r.skipped}
+-                  total={r.total}
+-                />
+-                <span class="ring-label">{rowLabel(r.key)}</span>
+-                <span class="ring-count">{r.done}/{r.total}</span>
+-              </button>
+-            {/each}
+-          </div>
+-        {/if}
+-        {#if closedRows.length}
+-          <div class="finished-chips" id="progress-closed-chips">
+-            <button class="finished-chip" title={closedTitle} onclick={() => openSprint(closedRows.at(-1)!.key)}
+-              >✓ {closedRows.length === 1 ? closedRows[0].key : `${closedRows.length} closed`}</button
++        <div class="insights-section progress-go-to" id="progress-go-to">
++          <div class="menu-label">Go to</div>
++          <div class="go-to-links">
++            <button
++              class="go-to-link"
++              data-go="progress"
++              onclick={() => {
++                dashboard.selectTab('progress');
++                open = false;
++              }}>Progress tab</button
+             >
++            {#each GO_TO as item (item.kind)}
++              {#if countOfKind(item.kind) === 0}
++                <button class="go-to-link" data-go={item.kind} disabled>{item.label} (0)</button>
++              {:else}
++                <a
++                  class="go-to-link"
++                  data-go={item.kind}
++                  href={statusesHref(statusesOfKind(item.kind))}
++                  onclick={(e) => showStatuses(e, statusesOfKind(item.kind))}>{item.label} ({countOfKind(item.kind)})</a
++                >
++              {/if}
++            {/each}
+           </div>
+-        {/if}
+-      </div>
+-
+-      <!-- By type: one stacked bar of all tasks, a segment per type, its done part solid and the rest faint -->
+-      <div class="insights-section" id="progress-by-type">
+-        <div class="menu-label">By type</div>
+-        <div class="status-bar" aria-hidden="true">
+-          {#each p.byType as s (s.key)}
+-            {@const color = typeStyle(s.key).color}
+-            <span
+-              class="type-bar-segment"
+-              style:flex={s.total}
+-              title="{capitalize(s.label)}: {s.done} of {s.total} done"
+-              style:background="color-mix(in srgb, {color} 28%, transparent)"
+-              ><span
+-                class="type-bar-done"
+-                style:width="{s.total ? (s.done / s.total) * 100 : 0}%"
+-                style:background={color}
+-              ></span></span
+-            >
+-          {/each}
+-        </div>
+-        <ul class="status-legend">
+-          {#each p.byType as s (s.key)}
+-            <li data-type={s.key}>
+-              <span class="legend-dot" style="background:{typeStyle(s.key).color}"></span>{capitalize(s.label)}
+-              <strong>{s.done}/{s.total}</strong>
+-            </li>
+-          {/each}
+-        </ul>
+-      </div>
+-
+-      <div class="insights-section progress-go-to" id="progress-go-to">
+-        <div class="menu-label">Go to</div>
+-        <div class="go-to-links">
+-          <button
+-            class="go-to-link"
+-            data-go="progress"
+-            onclick={() => {
+-              dashboard.selectTab('progress');
+-              open = false;
+-            }}>Progress tab</button
+-          >
+-          {#each GO_TO as item (item.kind)}
+-            {#if countOfKind(item.kind) === 0}
+-              <button class="go-to-link" data-go={item.kind} disabled>{item.label} (0)</button>
+-            {:else}
+-              <a
+-                class="go-to-link"
+-                data-go={item.kind}
+-                href={statusesHref(statusesOfKind(item.kind))}
+-                onclick={(e) => showStatuses(e, statusesOfKind(item.kind))}>{item.label} ({countOfKind(item.kind)})</a
+-              >
+-            {/if}
+-          {/each}
+         </div>
+       </div>
+-    </div>
+-  {/if}
+-</div>
++    {/if}
++  </div>
++{/if}
+diff --git a/dashboard/tests/e2e/customization.spec.ts b/dashboard/tests/e2e/customization.spec.ts
+index e793ec94..53529e28 100644
+--- a/dashboard/tests/e2e/customization.spec.ts
++++ b/dashboard/tests/e2e/customization.spec.ts
+@@ -1,17 +1,11 @@
+ import type { Page } from '@playwright/test';
+-import { DEFAULTS, EVERYTHING, expect, openDashboard, openMenu, test } from './helpers';
++import { DEFAULTS, EVERYTHING, expect, openCustomization, openDashboard, test } from './helpers';
+ 
+ // Customization (ATM-903, docs/ui-simplification-design.md §5): which tabs a project and All Projects show, in which
+ // order, kept by atm (the fixture's route) and the same in every window
+ 
+ const tabNames = (page: Page, list = '#graph-section [role=tablist]') =>
+   page.locator(`${list} [role=tab]`).allTextContents();
+-/** Settings' Customize…, from the ⋯ popup */
+-async function openCustomization(page: Page) {
+-  await openMenu(page, '#settings-btn');
+-  await page.locator('#customize-open').click();
+-  await expect(page.locator('#customize-overlay')).toHaveClass(/open/);
+-}
+ 
+ test.describe('customization', () => {
+   test('a new user’s defaults: a project shows its Kanban alone, no tab row; All projects its Overview, no strip', async ({
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 7998bf12..47e700fb 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -46,6 +46,13 @@ const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/revi
+ /** A project's inbox (ATM-761, ATM-762), v1's and v2's: its items, and on v2 the page's changes */
+ const INBOX = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox(\/[^?]*)?(?:\?.*)?$/;
+ 
++/** Settings' Customize…, from the ⋯ popup (ATM-903) */
++export async function openCustomization(page: Page) {
++  await openMenu(page, '#settings-btn');
++  await page.locator('#customize-open').click();
++  await expect(page.locator('#customize-overlay')).toHaveClass(/open/);
++}
++
+ /** The user's customization (ATM-903), read and replaced whole */
+ const CUSTOMIZATION = /\/api\/v1\/customization(\?.*)?$/;
+ /** The page's copy of it (customization.svelte.ts CUSTOMIZATION_COPY_KEY) */
+@@ -70,21 +77,23 @@ const ALL_TABS = ['projects', 'board', 'list', 'reviews', 'timeline', 'progress'
+ const chipsOf = (order: string[], shown = order) =>
+   order.map((chip) => ({ chip, shown: shown.includes(chip), look: 'text' }));
+ 
+-/** Every tab of every view, the timeline strip, and every chip on the cards as they were: the dashboard as it was
++/** Every tab of every view, the timeline strip, every chip on the cards as they were, and the pills as buttons: the dashboard as it was
+  * before customization, which the specs written before it expect */
+ export const EVERYTHING = {
+   project_view: viewOf(PROJECT_TABS),
+   all_projects_view: viewOf(ALL_TABS),
+   timeline_strip: true,
+   card_chips: chipsOf(['kind', 'priority', 'components', 'labels']),
++  pills: 'advanced',
+ };
+ 
+-/** A new user's: Kanban only, Overview only, no strip, the priority only on cards */
++/** A new user's: Kanban only, Overview only, no strip, the priority only on cards, the pills basic */
+ export const DEFAULTS = {
+   project_view: viewOf(PROJECT_TABS, ['kanban']),
+   all_projects_view: viewOf(ALL_TABS, ['projects']),
+   timeline_strip: false,
+   card_chips: chipsOf(['priority', 'kind', 'labels', 'components'], ['priority']),
++  pills: 'basic',
+ };
+ 
+ /** An inbox item, as atm keeps it */
+diff --git a/dashboard/tests/e2e/widgets.spec.ts b/dashboard/tests/e2e/widgets.spec.ts
+index 3a56e519..c1936b45 100644
+--- a/dashboard/tests/e2e/widgets.spec.ts
++++ b/dashboard/tests/e2e/widgets.spec.ts
+@@ -1,5 +1,5 @@
+ import type { Page } from '@playwright/test';
+-import { expect, follow, loadFixture, openDashboard, sparkline, test } from './helpers';
++import { EVERYTHING, expect, follow, loadFixture, openCustomization, openDashboard, sparkline, test } from './helpers';
+ 
+ // The top bar: compact Progress and Activity pills between the title and the controls; a click opens the details.
+ // Numbers from fixtures/agents.md: 6 of 8 tasks done, completions between 08:00 and 11:00 UTC.
+@@ -473,6 +473,49 @@ test.describe('Activity widget', () => {
+   });
+ });
+ 
++// As the user's customization has them (ATM-906, §5.3): hidden, basic (plain information with its tooltip, a new
++// user's) or advanced (the buttons above)
++test.describe('the pills as customized', () => {
++  test('basic: the ring and the sparkline, each named, its tooltip saying what it is; a click opens nothing', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.customize({ ...EVERYTHING, pills: 'basic' });
++    await page.reload();
++    for (const [pill, panel, title] of [
++      [progressPill(page), '#progress-panel', 'Progress: 6 of 8 tasks done'],
++      [activityPill(page), '#activity-panel', 'Tasks completed per hour, all time: 6'],
++    ] as const) {
++      await expect(pill).toHaveAttribute('role', 'img');
++      await expect(pill).toHaveAttribute('title', new RegExp(`^${title}`));
++      await expect(pill).not.toHaveAttribute('title', /click/);
++      await expect(pill.locator('svg')).toBeVisible();
++      await pill.click();
++      await expect(page.locator(panel)).toHaveCount(0);
++    }
++    await expect(progressPill(page)).toHaveAccessibleName('Progress 75%, 6 of 8 tasks done');
++    await expect(page.locator('header.topbar .widget button')).toHaveCount(0);
++  });
++
++  test('hidden: neither is drawn; chosen in Customize… they go at once, and advanced brings the buttons back', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.customize({ ...EVERYTHING, pills: 'hidden' });
++    await page.reload();
++    await expect(page.locator('header.topbar')).toBeVisible();
++    await expect(progressPill(page)).toHaveCount(0);
++    await expect(activityPill(page)).toHaveCount(0);
++    await openCustomization(page);
++    await page.locator('#customize-pills-advanced').check();
++    await page.keyboard.press('Escape');
++    await expect(progressPill(page)).toHaveRole('button');
++    await progressPill(page).click();
++    await expect(page.locator('#progress-panel')).toBeVisible();
++    expect(tasksServer.customizationChanges.at(-1)!.body).toMatchObject({ pills: 'advanced' });
++  });
++});
++
+ test('the header stays at the top while scrolling', async ({ page }) => {
+   await page.addStyleTag({ content: 'body { min-height: 3000px }' });
+   const header = page.locator('header.topbar');
+diff --git a/dashboard/tests/unit/CustomizationSection.component.test.ts b/dashboard/tests/unit/CustomizationSection.component.test.ts
+index 0b2cf219..c133cb75 100644
+--- a/dashboard/tests/unit/CustomizationSection.component.test.ts
++++ b/dashboard/tests/unit/CustomizationSection.component.test.ts
+@@ -160,6 +160,26 @@ describe('CustomizationSection', () => {
+     expect(api.saved).toHaveLength(6);
+   });
+ 
++  it('the pills: one of hidden, basic and advanced, basic for a new user; another chosen at once and sent', async () => {
++    const { container } = render(CustomizationSection);
++    const chosen = () =>
++      [...container.querySelectorAll<HTMLInputElement>('#customize-pills input[type=radio]')]
++        .filter((r) => r.checked)
++        .map((r) => r.value);
++    expect(
++      [...container.querySelectorAll('#customize-pills label')].map((l) => l.textContent!.trim().split(':')[0]),
++    ).toEqual(['Hidden', 'Basic', 'Advanced']);
++    expect(chosen()).toEqual(['basic']);
++    await fireEvent.click(container.querySelector('#customize-pills-advanced')!);
++    await settle();
++    expect(customization.value.pills).toBe('advanced');
++    expect(chosen()).toEqual(['advanced']);
++    await fireEvent.click(container.querySelector('#customize-pills-hidden')!);
++    await settle();
++    expect(customization.value.pills).toBe('hidden');
++    expect(api.saved).toHaveLength(2);
++  });
++
+   it('Show everything asks first: Cancel (or Escape) changes nothing, confirmed it shows every tab', async () => {
+     const { container } = render(CustomizationSection);
+     await fireEvent.click(container.querySelector('#customize-everything')!);
+diff --git a/dashboard/tests/unit/Pills.component.test.ts b/dashboard/tests/unit/Pills.component.test.ts
+new file mode 100644
+index 00000000..938e1a9a
+--- /dev/null
++++ b/dashboard/tests/unit/Pills.component.test.ts
+@@ -0,0 +1,83 @@
++import { fireEvent, render } from '@testing-library/svelte';
++import { beforeEach, describe, expect, it } from 'vitest';
++import { defaultCustomization, type PillStyle } from '../../src/lib/customization';
++import { customization } from '../../src/lib/customization.svelte';
++import ActivityWidget from '../../src/lib/progress/ActivityWidget.svelte';
++import ProgressWidget from '../../src/lib/progress/ProgressWidget.svelte';
++import { dashboard } from '../../src/lib/state.svelte';
++import type { Task } from '../../src/lib/types';
++import { loadIntoDashboard } from './components.helpers';
++
++// The headers' Progress and Activity pills as the user's customization has them (ATM-906, docs/ui-simplification-
++// design.md §5.3): hidden, not drawn; basic, plain information with its tooltip, no button and no popup; advanced,
++// buttons that open their popups
++
++const NOW = Date.parse('2026-04-01T12:00:00Z');
++const done = (id: string, at: string): Task => ({
++  id,
++  name: id,
++  phase: 1,
++  description: '',
++  type: 'feature',
++  status: 'done',
++  started_at: at,
++  completed_at: at.replace(':00:00', ':30:00'),
++});
++
++const PILLS = [
++  { name: 'Progress', card: '#progress-card', panel: '#progress-panel', label: /^Progress / },
++  { name: 'Activity', card: '#activity-card', panel: '#activity-panel', label: /^Activity: / },
++] as const;
++
++function show(pill: (typeof PILLS)[number], pills: PillStyle) {
++  customization.value = { ...defaultCustomization(), pills };
++  // Each as the header draws it, without props
++  return pill.name === 'Progress' ? render(ProgressWidget) : render(ActivityWidget);
++}
++
++beforeEach(() => {
++  loadIntoDashboard({ tasks: [done('T-1', '2026-04-01T08:00:00Z'), done('T-2', '2026-04-01T10:00:00Z')] });
++  dashboard.loadedAt = NOW;
++});
++
++describe.each(PILLS)('the $name pill', (pill) => {
++  it('hidden: not drawn', () => {
++    const { container } = show(pill, 'hidden');
++    expect(container.querySelector(pill.card)).toBeNull();
++    expect(container.querySelector('.widget')).toBeNull();
++  });
++
++  it('basic: what it shows as plain information, named, its tooltip saying what it is; not a button, no popup', async () => {
++    const { container } = show(pill, 'basic');
++    const card = container.querySelector<HTMLElement>(pill.card)!;
++    expect(card.tagName).toBe('SPAN');
++    expect(card).toHaveClass('widget-basic');
++    expect(card).toHaveAttribute('role', 'img');
++    expect(card.getAttribute('aria-label')).toMatch(pill.label);
++    expect(card.getAttribute('title')).toMatch(
++      new RegExp(`^${pill.name === 'Progress' ? 'Progress: ' : 'Tasks completed'}`),
++    );
++    expect(card.getAttribute('title')).not.toContain('click');
++    expect(card.querySelector('svg')).not.toBeNull();
++    expect(container.querySelector('button')).toBeNull();
++    await fireEvent.click(card);
++    expect(container.querySelector(pill.panel)).toBeNull();
++  });
++
++  it('advanced: a button that opens its popup', async () => {
++    const { container } = show(pill, 'advanced');
++    const card = container.querySelector<HTMLElement>(pill.card)!;
++    expect(card.tagName).toBe('BUTTON');
++    expect(card.getAttribute('title')).toContain('click for details');
++    await fireEvent.click(card);
++    expect(card).toHaveAttribute('aria-expanded', 'true');
++    expect(container.querySelector(pill.panel)).not.toBeNull();
++  });
++
++  it('a change to the customization shows at once', async () => {
++    const { container } = show(pill, 'advanced');
++    customization.value = { ...customization.value, pills: 'hidden' };
++    await Promise.resolve();
++    expect(container.querySelector(pill.card)).toBeNull();
++  });
++});
+diff --git a/dashboard/tests/unit/customization.test.ts b/dashboard/tests/unit/customization.test.ts
+index d1f87549..4fddc9d2 100644
+--- a/dashboard/tests/unit/customization.test.ts
++++ b/dashboard/tests/unit/customization.test.ts
+@@ -8,6 +8,7 @@ import {
+   isLastShown,
+   move,
+   moveBefore,
++  PILL_STYLES,
+   readCustomization,
+   rowOf,
+   setShown,
+@@ -45,6 +46,8 @@ describe('the defaults and Show everything', () => {
+     // Cards: the priority only, as text; every chip listed in its order
+     expect(showing(c.card_chips)).toEqual(['priority:text']);
+     expect(c.card_chips.map((x) => x.chip)).toEqual(CARD_CHIPS);
++    // The pills plain information, not buttons
++    expect(c.pills).toBe('basic');
+   });
+ 
+   it('everything: every tab of both views, the strip, every chip as text in the order cards had them', () => {
+@@ -53,6 +56,7 @@ describe('the defaults and Show everything', () => {
+     expect(shownTabs(c.all_projects_view)).toEqual(ALL_TABS);
+     expect(c.timeline_strip).toBe(true);
+     expect(showing(c.card_chips)).toEqual(['kind:text', 'priority:text', 'components:text', 'labels:text']);
++    expect(c.pills).toBe('advanced');
+   });
+ });
+ 
+@@ -120,6 +124,12 @@ describe('readCustomization', () => {
+     );
+   });
+ 
++  it('the pills by name; a name this build doesn’t have, or not a name, basic', () => {
++    for (const pills of PILL_STYLES) expect(readCustomization({ pills }).pills).toBe(pills);
++    for (const pills of ['floating', true, null, { style: 'hidden' }])
++      expect(readCustomization({ pills }).pills).toBe('basic');
++  });
++
+   it('a view showing nothing, or not a view, is its default; a strip that isn’t a boolean is off', () => {
+     const read = readCustomization({
+       project_view: [{ tab: 'kanban', shown: false }],
+diff --git a/dashboard/tests/unit/insights.test.ts b/dashboard/tests/unit/insights.test.ts
+index af30ead5..dc15bd38 100644
+--- a/dashboard/tests/unit/insights.test.ts
++++ b/dashboard/tests/unit/insights.test.ts
+@@ -181,6 +181,10 @@ describe('the sparkline tooltip (T-249)', () => {
+       'Tasks completed per hour, all time: 3 (archived tasks left out) · the line is the average of the last 3 hours · ' +
+         'click for details',
+     );
++    // A basic pill opens nothing (ATM-906): no click
++    expect(sparklineTitle(s, T0 + 5 * H, false, false)).toBe(
++      'Tasks completed per hour, all time: 3 · the line is the average of the last 3 hours',
++    );
+     const months = series([worked('a', 0, 1), worked('b', 0, 24 * 365 * 5)])!;
+     expect(sparklineTitle(months, Date.parse('2040-01-01'))).toContain('the average of the last 3 periods of 30 days');
+   });
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index 1967418f..0a60a850 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -539,7 +539,8 @@ Which tabs the user's pages show, in which order, and which chips task cards sho
+   "project_view": [{"tab": "kanban", "shown": true}, {"tab": "list", "shown": false}, …],
+   "all_projects_view": [{"tab": "projects", "shown": true}, {"tab": "board", "shown": false}, …],
+   "timeline_strip": false,
+-  "card_chips": [{"chip": "priority", "shown": true, "look": "text"}, {"chip": "kind", "shown": false, "look": "text"}, …]
++  "card_chips": [{"chip": "priority", "shown": true, "look": "text"}, {"chip": "kind", "shown": false, "look": "text"}, …],
++  "pills": "basic"
+ }
+ ```
+ 
+@@ -551,10 +552,14 @@ Which tabs the user's pages show, in which order, and which chips task cards sho
+ - **`card_chips`** (ATM-905) is every chip a task card can show, in the user's order, each `shown` or not and its
+   `look`, `text` (its name) or `color` (a swatch): `priority`, `kind`, `labels` and `components`. Showing none is
+   allowed. By default, the priority only, as text.
++- **`pills`** (ATM-906) is how the headers' Progress and Activity pills show: `hidden`, `basic` (what they show as
++  plain information, its tooltip saying what it is, opening nothing; the default) or `advanced` (buttons that open
++  their details).
+ - **A PUT is checked** before anything is kept: exactly these fields, every tab one its view has, none twice, one at
+-  least shown; every chip one of the four, none twice, its look `text` or `color`. Behind the review routes' checks (§2.9): the server's own `Origin`, the session token, JSON.
++  least shown; every chip one of the four, none twice, its look `text` or `color`; the pills one of the three. Behind the review routes' checks (§2.9): the server's own `Origin`, the session token, JSON.
+ - **Read leniently:** a tab or chip this atm doesn't know (a newer atm's) is left out of the answer, one missing is
+-  added hidden at the end (a chip as text), and a view showing nothing is its default; what a newer atm keeps beside these fields stays through a
++  added hidden at the end (a chip as text), a view showing nothing is its default, and pills this atm doesn't name
++  are basic; what a newer atm keeps beside these fields stays through a
+   change.
+ - **`If-Match`** names the revision a change was made from: another window's change since is a `409`, never written
+   over. Without it (or with `*`), the change is kept whatever the revision.
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index ea0d01e9..ca548f18 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -88,7 +88,7 @@ with the task that adds it.
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                                             |
+ | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I10 | **Loopback only, matching Host**: the server binds 127.0.0.1 and refuses any other Host header (DNS rebinding)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `serve.test.mjs` "a request for another Host is refused"                                                                                                |
+-| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces and customization, from atm's own page** (the customization, ATM-903: `PUT /api/v1/customization` `{project_view, all_projects_view, timeline_strip, card_chips}` (ATM-905: the cards' chips, each one of four names, its look `text` or `color`), at most 64 KB, read with `deny_unknown_fields` and every view and the chips checked before atm-db's `CustomizationStore` keeps it, with `If-Match` its revision, a stale one a 409; the user's own, never a project's; its read `GET /api/v1/customization` with its revision as the `ETag`; the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, `PATCH …/<w>/projects/<p>` `{before}` (ATM-904: its place in the workspace’s order, before another project by its ID, or last for null) and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, and ATM-883's `unfinished` ones, what a comment or reply box held as it was typed, never sent with a decision nor in an approval's way; written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672; and under the bundle CompMD's registry proxy, `/assets/compmd/<version>/compmd/registry/`, GET and HEAD only, a pack's metadata and tarballs from the configured registries alone, nothing of the reader's request passed on, `compmd-host`'s `Proxy`, ATM-897), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
++| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces and customization, from atm's own page** (the customization, ATM-903: `PUT /api/v1/customization` `{project_view, all_projects_view, timeline_strip, card_chips, pills}` (ATM-905: the cards' chips, each one of four names, its look `text` or `color`; ATM-906: the pills one of `hidden`, `basic` and `advanced`), at most 64 KB, read with `deny_unknown_fields` and every view and the chips checked before atm-db's `CustomizationStore` keeps it, with `If-Match` its revision, a stale one a 409; the user's own, never a project's; its read `GET /api/v1/customization` with its revision as the `ETag`; the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, `PATCH …/<w>/projects/<p>` `{before}` (ATM-904: its place in the workspace’s order, before another project by its ID, or last for null) and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, and ATM-883's `unfinished` ones, what a comment or reply box held as it was typed, never sent with a decision nor in an approval's way; written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672; and under the bundle CompMD's registry proxy, `/assets/compmd/<version>/compmd/registry/`, GET and HEAD only, a pack's metadata and tarballs from the configured registries alone, nothing of the reader's request passed on, `compmd-host`'s `Proxy`, ATM-897), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
+ | I12 | **Only the registered projects' data is served**; never git's or atm's own folders, in any case (`.GIT`, and Windows' `.git.`), a logo neither, nor one through a symbolic link, and a logo that can't be read is a 404; a file at a revision is named by a full object ID only (ATM-671): their task data, read from regular files only, never through a symlink (a task folder with a linked file is refused whole, checked on every request), and, for the document viewer, files of their working copy under the checks of I11, never a hidden, ignored or key file, nothing outside the project (a git submodule's checkout is inside it; a file in it is ignored by the submodule's own rules)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `serve.test.mjs` "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "a project's files for the document viewer…" |
+ | I13 | **Every response has `nosniff` and CORP same-origin, but `/assets/`'s, which are `nosniff`, CORP cross-origin and readable from anywhere, each one, a refusal too (I11, ATM-672); a response that can't be built is a bare 500 with them, never a 200 without; the page has the strict CSP** (own scripts by hash, and the CompMD runtime from the asset folder only, `http://<the page's host>/assets/compmd/`, which may compile WebAssembly, `'wasm-unsafe-eval'`; never `'self'`, `'unsafe-eval'` or inline scripts; frames only CompMD's sandbox frames from the same folder, `frame-src`; `connect-src 'self'`, `frame-ancestors 'none'`; images `'self' data: blob: https: http:`, which CompMD's image gate decides on, ATM-896)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `serve.test.mjs` "security headers"; `dashboard/tests/e2e/security.spec.ts`; `security-headers.test.ts`                                                 |
+ 

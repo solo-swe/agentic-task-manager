@@ -21,7 +21,7 @@ export interface HarnessStatus {
 }
 
 /** What connecting wrote, and what it left alone */
-export interface Connected {
+export interface ConnectReport {
   written: { harness: string; skill: string; path: string; how: string; action: string }[];
   refused: { path: string; reason: string }[];
 }
@@ -32,8 +32,8 @@ export function agentsStatus(): Promise<HarnessStatus[]> {
 }
 
 /** Put this version's skills where `harness` reads the user's: only on the user's click */
-export function connectAgents(harness: string): Promise<Connected> {
-  return invoke<Connected>('connect_agents', { harness });
+export function connectAgents(harness: string): Promise<ConnectReport> {
+  return invoke<ConnectReport>('connect_agents', { harness });
 }
 
 /** Whether every one of atm's skills is there for this harness, as this version has them */

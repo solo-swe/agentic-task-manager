@@ -1,0 +1,3706 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 0641e5c4..d6e79d1a 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -396,6 +396,7 @@ name = "atm-vcs"
+ version = "0.48.0"
+ dependencies = [
+  "atm-common",
++ "atm-fs",
+  "mockall",
+  "serde_json",
+ ]
+diff --git a/crates/atm-db/Cargo.toml b/crates/atm-db/Cargo.toml
+index 29fad77d..16efb163 100644
+--- a/crates/atm-db/Cargo.toml
++++ b/crates/atm-db/Cargo.toml
+@@ -19,6 +19,8 @@ uuid.workspace = true
+ [dev-dependencies]
+ # A folder of a test's own (ATM-922)
+ atm-common = { workspace = true, features = ["test-dir"] }
++# git answering from a script (ATM-949)
++atm-fs = { workspace = true, features = ["scripted-git"] }
+ 
+ [lints]
+ workspace = true
+diff --git a/crates/atm-db/src/interface.rs b/crates/atm-db/src/interface.rs
+index ffd160e5..a3bda25b 100644
+--- a/crates/atm-db/src/interface.rs
++++ b/crates/atm-db/src/interface.rs
+@@ -65,10 +65,7 @@ pub trait Store {
+     ///
+     /// # Errors
+     /// When it exists but can't be read.
+-    fn inbox(&self, archived: bool) -> Result<Inbox> {
+-        let _ = archived;
+-        Ok(Inbox::empty())
+-    }
++    fn inbox(&self, archived: bool) -> Result<Inbox>;
+ 
+     /// Run `change` on the task data under the store's isolation, and write what it changed; nothing when it fails.
+     /// The store's snapshot is read again afterwards.
+@@ -78,17 +75,13 @@ pub trait Store {
+     fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()>;
+ 
+     /// Whether the project has task data yet.
+-    fn exists(&self) -> bool {
+-        true
+-    }
++    fn exists(&self) -> bool;
+ 
+     /// Write the project's first task data (`atm db init`).
+     ///
+     /// # Errors
+     /// When it has some already, or it can't be written.
+-    fn create(&mut self, _document: &Value) -> Result<()> {
+-        Err(Error::failed("the project has task data already"))
+-    }
++    fn create(&mut self, document: &Value) -> Result<()>;
+ 
+     /// The task data as stored, unchecked, for `atm doctor` to report on.
+     ///
+@@ -119,9 +112,7 @@ pub trait Store {
+ 
+     /// What the data is made of now, for the REST API's `ETag`s and the caches: per part, what changes with it. A
+     /// store without files has none.
+-    fn stamp(&self) -> StoreStamp {
+-        StoreStamp::default()
+-    }
++    fn stamp(&self) -> StoreStamp;
+ 
+     /// Be told when the project's data changes (its tasks, claims or working copies), until the [`Subscription`] is
+     /// dropped. How is the store's own business, and every store must do one or the other: push (the JSON store
+@@ -134,23 +125,17 @@ pub trait Store {
+     fn subscribe(&self, on_change: OnChange) -> Result<Subscription>;
+ 
+     /// The project's working copies, main first; none for a store without them.
+-    fn working_copies(&self) -> Vec<WorkingCopy> {
+-        Vec::new()
+-    }
++    fn working_copies(&self) -> Vec<WorkingCopy>;
+ 
+     /// The tasks in the working copy at `folder`, as its task file has them (entries that aren't tasks, or have no
+     /// ID, left out).
+-    fn copy_tasks(&self, _folder: &str) -> Vec<Task> {
+-        Vec::new()
+-    }
++    fn copy_tasks(&self, folder: &str) -> Vec<Task>;
+ 
+     /// The working copy at `folder` as a store of its own, read tolerantly, for its tasks' derived values.
+     ///
+     /// # Errors
+     /// For a store without working copies, or a copy whose task folder fails its checks.
+-    fn copy_store(&self, _folder: &str) -> Result<Box<dyn Store>> {
+-        Err(Error::failed("this store has no working copies"))
+-    }
++    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>>;
+ }
+ 
+ /// What a tolerant read found wrong ([`Store::problems`]), in `atm doctor`'s words.
+diff --git a/crates/atm-db/src/interface/tests.rs b/crates/atm-db/src/interface/tests.rs
+index 1d765e56..d8e66558 100644
+--- a/crates/atm-db/src/interface/tests.rs
++++ b/crates/atm-db/src/interface/tests.rs
+@@ -10,6 +10,7 @@ use serde_json::{Value, json};
+ 
+ use super::Store;
+ use crate::jsongit::paths;
++use crate::test_support::outside_git;
+ use crate::{JsonGitStore, MemoryStore};
+ use atm_common::test_dir::TestDir;
+ 
+@@ -40,7 +41,7 @@ fn in_files(dir: &TestDir) -> JsonGitStore {
+ 
+ /// The JSON store in `dir`, which has no task data yet.
+ fn without_files(dir: &TestDir) -> JsonGitStore {
+-    JsonGitStore::new(paths::find_paths(dir.path()).unwrap())
++    JsonGitStore::new(paths::find_paths(dir.path(), &outside_git()).unwrap())
+ }
+ 
+ fn in_memory() -> MemoryStore {
+diff --git a/crates/atm-db/src/jsongit.rs b/crates/atm-db/src/jsongit.rs
+index b7a2fde9..fd4bce44 100644
+--- a/crates/atm-db/src/jsongit.rs
++++ b/crates/atm-db/src/jsongit.rs
+@@ -372,7 +372,7 @@ impl Store for JsonGitStore {
+     }
+ 
+     fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
+-        let paths = paths::find_paths(std::path::Path::new(folder))?;
++        let paths = paths::find_paths(std::path::Path::new(folder), &self.paths.git)?;
+         Ok(Box::new(JsonGitStore::tolerant(paths)))
+     }
+ }
+diff --git a/crates/atm-db/src/jsongit/claims.rs b/crates/atm-db/src/jsongit/claims.rs
+index 7436eb55..8919ad9e 100644
+--- a/crates/atm-db/src/jsongit/claims.rs
++++ b/crates/atm-db/src/jsongit/claims.rs
+@@ -24,7 +24,7 @@ pub const CLAIMS_SNAPSHOT: &str = "claims.json";
+ /// Where the claims store is: `<git common dir>/atm/`, or the task folder outside git.
+ #[must_use]
+ pub fn claims_dir(paths: &Paths) -> PathBuf {
+-    match crate::git::where_in_git("--git-common-dir", &paths.root) {
++    match paths.git.where_in("--git-common-dir", &paths.root) {
+         Some(common) => normalize(&paths.root.join(common)).join("atm"),
+         None => paths.dir.clone(),
+     }
+diff --git a/crates/atm-db/src/jsongit/claims/tests.rs b/crates/atm-db/src/jsongit/claims/tests.rs
+index 12aa19d3..fb7226aa 100644
+--- a/crates/atm-db/src/jsongit/claims/tests.rs
++++ b/crates/atm-db/src/jsongit/claims/tests.rs
+@@ -12,6 +12,7 @@ use super::{
+ };
+ use crate::jsongit::files::read_json;
+ use crate::jsongit::paths::{Paths, find_paths};
++use crate::test_support::outside_git;
+ use atm_common::test_dir::TestDir;
+ 
+ fn claim_of(stored: serde_json::Value) -> Claim {
+@@ -20,7 +21,7 @@ fn claim_of(stored: serde_json::Value) -> Claim {
+ 
+ fn task_folder(dir: &TestDir) -> Paths {
+     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
+-    find_paths(dir.path()).unwrap()
++    find_paths(dir.path(), &outside_git()).unwrap()
+ }
+ 
+ #[test]
+@@ -101,6 +102,7 @@ fn without_a_task_folder_there_is_no_snapshot_to_write() {
+         root: dir.path().to_path_buf(),
+         dir: dir.path().join(TASK_DIR),
+         tasks: dir.path().join(TASK_DIR).join("tasks.json"),
++        git: outside_git(),
+     };
+     let mut store = CoordinationRecord::default();
+     store.set_claim(
+diff --git a/crates/atm-db/src/jsongit/files/tests.rs b/crates/atm-db/src/jsongit/files/tests.rs
+index 61ca9470..bd573f03 100644
+--- a/crates/atm-db/src/jsongit/files/tests.rs
++++ b/crates/atm-db/src/jsongit/files/tests.rs
+@@ -65,6 +65,42 @@ fn a_malformed_task_stops_every_command() {
+     );
+ }
+ 
++/// Read tolerantly, those tasks are shown with what is wrong with each: an ID atm doesn't allow, and dependencies that
++/// aren't a list of IDs, shown with those that can be read (none when they aren't a list at all)
++#[test]
++fn a_malformed_task_is_shown_tolerantly_with_what_is_wrong() {
++    let (file, problems) = tolerant(
++        r#"{"tasks": [
++            {"id": "T 1"},
++            {"id": "T-2", "dependencies": ["T-1", 3]},
++            {"id": "T-3", "dependencies": "T-2"}
++        ]}"#,
++    )
++    .unwrap();
++    let deps: Vec<Value> = file
++        .tasks()
++        .map(|t| json!(t).get("dependencies").cloned().unwrap_or(Value::Null))
++        .collect();
++    assert_eq!(deps, [Value::Null, json!(["T-1"]), json!([])]);
++    let lists = "its dependencies aren't a list of task IDs (shown with the IDs that can be read)";
++    assert_eq!(
++        problems.tasks,
++        [
++            (
++                "T 1".to_owned(),
++                vec![
++                    "the ID 'T 1' has characters atm doesn't allow (letters, digits, '.', '_' and '-')"
++                        .to_owned()
++                ]
++            ),
++            ("T-2".to_owned(), vec![lists.to_owned()]),
++            ("T-3".to_owned(), vec![lists.to_owned()]),
++        ]
++        .into_iter()
++        .collect()
++    );
++}
++
+ #[test]
+ fn a_newer_format_is_refused_saying_to_upgrade() {
+     let message = error(r#"{"meta": {"format": 3}, "tasks": []}"#);
+diff --git a/crates/atm-db/src/jsongit/files/tests/folders.rs b/crates/atm-db/src/jsongit/files/tests/folders.rs
+index cc29cd7b..d5fdf260 100644
+--- a/crates/atm-db/src/jsongit/files/tests/folders.rs
++++ b/crates/atm-db/src/jsongit/files/tests/folders.rs
+@@ -6,13 +6,14 @@ use serde_json::json;
+ 
+ use super::super::{last_with_id, load_archive, load_tasks, load_tasks_tolerant};
+ use crate::jsongit::paths::{Paths, find_paths};
++use crate::test_support::outside_git;
+ use atm_common::test_dir::TestDir;
+ 
+ fn project(tasks: &str) -> (TestDir, Paths) {
+     let dir = TestDir::new();
+     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
+     std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
+-    let paths = find_paths(dir.path()).unwrap();
++    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+     (dir, paths)
+ }
+ 
+@@ -34,7 +35,7 @@ fn a_task_file_is_read_and_checked_strictly_or_tolerantly() {
+ #[test]
+ fn no_task_file_says_how_to_make_one_and_one_not_json_isnt_a_task_file() {
+     let dir = TestDir::new();
+-    let paths = find_paths(dir.path()).unwrap();
++    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+     assert!(
+         load_tasks(&paths)
+             .unwrap_err()
+diff --git a/crates/atm-db/src/jsongit/integration_tests.rs b/crates/atm-db/src/jsongit/integration_tests.rs
+index 1aa1dba6..10528114 100644
+--- a/crates/atm-db/src/jsongit/integration_tests.rs
++++ b/crates/atm-db/src/jsongit/integration_tests.rs
+@@ -17,8 +17,11 @@ fn a_subscription_tells_a_change_in_the_task_file_and_the_claims_store_until_dro
+     let folder = dir.path().join(TASK_DIR);
+     std::fs::create_dir(&folder).unwrap();
+     std::fs::write(folder.join("tasks.json"), "{\"tasks\": []}").unwrap();
+-    crate::git::git(&["init", "-q"], dir.path()).expect("git");
+-    let store = JsonGitStore::new(paths::find_paths(dir.path()).unwrap());
++    crate::git::Git::system()
++        .ask(&["init", "-q"], dir.path())
++        .expect("git");
++    let store =
++        JsonGitStore::new(paths::find_paths(dir.path(), &crate::git::Git::system()).unwrap());
+     let claims = claims::claims_store_path(store.paths());
+     let claims_folder = claims.parent().expect("a folder").to_path_buf();
+     assert_ne!(
+diff --git a/crates/atm-db/src/jsongit/migrate.rs b/crates/atm-db/src/jsongit/migrate.rs
+index 847343a1..eb276365 100644
+--- a/crates/atm-db/src/jsongit/migrate.rs
++++ b/crates/atm-db/src/jsongit/migrate.rs
+@@ -21,7 +21,6 @@ use super::files::{archive_document, load_stored};
+ use super::lock::lock;
+ use super::paths::{DASHBOARD_FILE, Paths, legacy_files};
+ use super::setup::{ensure_merge_driver, in_git, is_tracked, rel, stage};
+-use crate::git::git;
+ 
+ pub use keys::{KeysReport, migrated_uuid, suggested_key, to_keys_format};
+ pub use phases::{describe_sprints_from_phases, phases_to_sprints};
+@@ -58,13 +57,13 @@ pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
+         }
+         report
+     };
+-    if in_git(&paths.root) {
++    if in_git(paths) {
+         let archive = paths.archive();
+         let mut files: Vec<&Path> = vec![&paths.tasks];
+         if archive.is_file() {
+             files.push(&archive);
+         }
+-        stage(&paths.root, &files);
++        stage(paths, &files);
+     }
+     Ok(Some(report))
+ }
+@@ -146,8 +145,8 @@ fn owned_by_user(_path: &Path) -> bool {
+ /// Whether an old server record is one atm wrote here: owned by this user and not tracked by git (atm always kept it
+ /// out of git). A record that came with the repository is only deleted: atm never contacts its port or signals its
+ /// pid (docs/security-review.md F14).
+-fn written_by_atm(root: &Path, path: &Path) -> bool {
+-    owned_by_user(path) && !is_tracked(root, path)
++fn written_by_atm(paths: &Paths, path: &Path) -> bool {
++    owned_by_user(path) && !is_tracked(paths, path)
+ }
+ 
+ /// Ask the atm server on this port who it is (on localhost); none if nothing, or not an atm server, answers.
+@@ -183,7 +182,7 @@ fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
+     }
+     let mut stopped = None;
+     let record_path = task_dir.join(OLD_SERVER_RECORD);
+-    let record = if written_by_atm(&paths.root, &record_path) {
++    let record = if written_by_atm(paths, &record_path) {
+         std::fs::read_to_string(&record_path).ok()
+     } else {
+         None
+@@ -353,9 +352,9 @@ fn migrate_phases(paths: &Paths, now: Instant) -> Result<Option<Vec<Value>>> {
+         }
+         (written, added)
+     };
+-    if in_git(&paths.root) {
++    if in_git(paths) {
+         let files: Vec<&Path> = written.0.iter().map(std::path::PathBuf::as_path).collect();
+-        stage(&paths.root, &files);
++        stage(paths, &files);
+     }
+     Ok(Some(written.1))
+ }
+@@ -384,8 +383,8 @@ fn take_renumbered(paths: &Paths) -> Result<Vec<Value>> {
+         write_json(&paths.tasks, &document)?;
+         moved
+     };
+-    if in_git(&paths.root) {
+-        stage(&paths.root, &[&paths.tasks]);
++    if in_git(paths) {
++        stage(paths, &[&paths.tasks]);
+     }
+     Ok(moved)
+ }
+@@ -433,9 +432,9 @@ fn drop_key_final(paths: &Paths) -> Result<usize> {
+         }
+         (written, dropped)
+     };
+-    if in_git(&paths.root) {
++    if in_git(paths) {
+         let files: Vec<&Path> = written.iter().map(std::path::PathBuf::as_path).collect();
+-        stage(&paths.root, &files);
++        stage(paths, &files);
+     }
+     Ok(dropped)
+ }
+@@ -502,8 +501,8 @@ fn migrate_interactive(paths: &Paths) -> Result<usize> {
+         write_json(&paths.tasks, &document)?;
+         found.len()
+     };
+-    if in_git(&paths.root) {
+-        stage(&paths.root, &[&paths.tasks]);
++    if in_git(paths) {
++        stage(paths, &[&paths.tasks]);
+     }
+     Ok(count)
+ }
+@@ -587,9 +586,9 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
+         }
+         (written, moved)
+     };
+-    if in_git(&paths.root) {
++    if in_git(paths) {
+         let files: Vec<&Path> = written.iter().map(std::path::PathBuf::as_path).collect();
+-        stage(&paths.root, &files);
++        stage(paths, &files);
+     }
+     Ok(moved)
+ }
+@@ -597,17 +596,16 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
+ /// The task folder's own files, each made or brought up to date: its `.gitignore`, its config file, git's merge driver
+ /// and the claims snapshot. What changed goes in `result`.
+ fn set_up_folder(paths: &Paths, result: &mut Map<String, Value>) -> Result<()> {
+-    let root = &paths.root;
+     if ensure_gitignore(&paths.dir)? {
+         result.insert("gitignore_updated".into(), json!(true));
+-        if in_git(root) {
+-            stage(root, &[&paths.dir.join(".gitignore")]);
++        if in_git(paths) {
++            stage(paths, &[&paths.dir.join(".gitignore")]);
+         }
+     }
+     if ensure_project_config(&paths.dir)? {
+-        let staged = in_git(root);
++        let staged = in_git(paths);
+         if staged {
+-            stage(root, &[&paths.dir.join(crate::open::CONFIG_FILE)]);
++            stage(paths, &[&paths.dir.join(crate::open::CONFIG_FILE)]);
+         }
+         result.insert("config_created".into(), json!({"staged": staged}));
+     }
+@@ -696,9 +694,9 @@ pub fn migrate(paths: &Paths, now: Instant) -> Result<Map<String, Value>> {
+             );
+         } else {
+             std::fs::create_dir_all(&paths.dir).map_err(|e| failed(&paths.dir, &e))?;
+-            let tracked = is_tracked(root, &legacy.tasks);
++            let tracked = is_tracked(paths, &legacy.tasks);
+             if tracked {
+-                if git(&["mv", "--", &old, &new], root).is_none() {
++                if paths.git.ask(&["mv", "--", &old, &new], root).is_none() {
+                     return Err(Error::failed(format!("git mv {old} failed")));
+                 }
+             } else {
+@@ -710,8 +708,10 @@ pub fn migrate(paths: &Paths, now: Instant) -> Result<Map<String, Value>> {
+                 json!({"from": old, "to": new, "git": tracked}),
+             );
+             if let Some(dashboard) = &legacy.dashboard {
+-                if is_tracked(root, dashboard) {
+-                    let _ = git(&["rm", "--cached", "-q", "--", &rel(root, dashboard)], root);
++                if is_tracked(paths, dashboard) {
++                    let _ = paths
++                        .git
++                        .ask(&["rm", "--cached", "-q", "--", &rel(root, dashboard)], root);
+                 }
+                 std::fs::remove_file(dashboard).map_err(|e| failed(dashboard, &e))?;
+                 result.insert("removed_dashboard".into(), json!(rel(root, dashboard)));
+diff --git a/crates/atm-db/src/jsongit/migrate/tests.rs b/crates/atm-db/src/jsongit/migrate/tests.rs
+index 458c79bf..e792a89e 100644
+--- a/crates/atm-db/src/jsongit/migrate/tests.rs
++++ b/crates/atm-db/src/jsongit/migrate/tests.rs
+@@ -142,6 +142,51 @@ fn the_label_move_ran_when_meta_migrations_says_so() {
+     }
+ }
+ 
++/// The odd cases: a file without meta, a phase whose ID isn't a number (left out) and one that isn't whole, a phase
++/// whose sprint exists already (SR-8.5: its tasks join it), an entry that isn't a task, a phase with no sprint to go
++/// to; and nothing at all to convert
++#[test]
++fn odd_phases_and_sprints_there_already_are_converted_as_they_can_be() {
++    let now = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
++    let mut nothing = json!({"tasks": [{"id": "T-1"}]});
++    assert_eq!(
++        phases_to_sprints(&mut nothing, &mut [], &vocabulary(), now),
++        Vec::<Value>::new()
++    );
++    assert_eq!(nothing["meta"], json!({}), "a meta to hold sprints");
++    let mut document = json!({
++        "meta": {
++            "phases": [{"id": "one", "name": "Not a number"}, {"id": 1, "name": "Setup"}],
++            "sprints": [{"id": "setup", "state": "active"}]
++        },
++        "tasks": [
++            {"id": "T-1", "phase": 1, "status": "todo"},
++            {"id": "T-2", "phase": 1.5, "status": "todo"},
++            {"id": "T-3", "phase": "two", "status": "todo"},
++            "not a task"
++        ]
++    });
++    let added = phases_to_sprints(&mut document, &mut [], &vocabulary(), now);
++    let ids: Vec<&Value> = added.iter().map(|s| &s["id"]).collect();
++    assert_eq!(ids, [&json!("Phase 1.5")], "Setup is there already");
++    assert_eq!(
++        document["tasks"][0]["sprint"],
++        json!("setup"),
++        "its ID as written"
++    );
++    assert_eq!(document["tasks"][1]["sprint"], json!("Phase 1.5"));
++    assert!(
++        document["tasks"][2].get("sprint").is_none() && document["tasks"][2].get("phase").is_none(),
++        "a phase that isn't a number goes, to no sprint"
++    );
++    assert_eq!(document["tasks"][3], json!("not a task"));
++    // Leftover phases only (SR-8.5): their tasks moved, no sprint added, said so
++    assert_eq!(
++        describe_sprints_from_phases(&[]),
++        ["Moved the tasks' phases to their sprints (staged, not committed)."]
++    );
++}
++
+ #[test]
+ fn phases_become_sprints_named_after_them() {
+     let mut document = json!({
+diff --git a/crates/atm-db/src/jsongit/migrate/tests/files.rs b/crates/atm-db/src/jsongit/migrate/tests/files.rs
+index 489855e2..68dde351 100644
+--- a/crates/atm-db/src/jsongit/migrate/tests/files.rs
++++ b/crates/atm-db/src/jsongit/migrate/tests/files.rs
+@@ -4,6 +4,7 @@
+ use super::*;
+ use crate::jsongit::files::read_json;
+ use crate::jsongit::paths::find_paths;
++use crate::test_support::outside_git;
+ use atm_common::TASK_DIR;
+ use atm_common::test_dir::TestDir;
+ 
+@@ -11,7 +12,7 @@ fn project(tasks: &str) -> (TestDir, Paths) {
+     let dir = TestDir::new();
+     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
+     std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
+-    let paths = find_paths(dir.path()).unwrap();
++    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+     (dir, paths)
+ }
+ 
+@@ -21,7 +22,7 @@ fn a_legacy_task_file_is_moved_and_the_folder_set_up() {
+     std::fs::create_dir(dir.path().join("docs")).unwrap();
+     std::fs::write(dir.path().join("docs/tasks.json"), r#"{"tasks": []}"#).unwrap();
+     std::fs::write(dir.path().join("docs/tasks-dashboard.html"), "old").unwrap();
+-    let paths = find_paths(dir.path()).unwrap();
++    let paths = find_paths(dir.path(), &outside_git()).unwrap();
+     let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+     assert_eq!(
+         result["moved"],
+@@ -353,6 +354,154 @@ fn the_keys_migration_rewrites_the_files_once() {
+     assert!(migrate_to_keys(&paths).unwrap().is_none());
+ }
+ 
++/// git in a repository: `rev-parse --git-dir` answers, staging and moving succeed, and the files named tracked
++fn repository(tracked: &[&str]) -> std::sync::Arc<atm_fs::git::scripted::ScriptedGit> {
++    let mut git = atm_fs::git::scripted::ScriptedGit::new()
++        .answers(&["rev-parse", "--git-dir"], ".git")
++        .answers_starting(&["add", "--"], "")
++        .answers_starting(&["mv", "--"], "")
++        .answers_starting(&["rm", "--cached"], "");
++    for file in tracked {
++        git = git.answers(&["ls-files", "--error-unmatch", "--", file], file);
++    }
++    std::sync::Arc::new(git)
++}
++
++/// The commands git was asked that change the index (staging, moving, removing), each as one line
++fn index_changes(git: &atm_fs::git::scripted::ScriptedGit) -> Vec<String> {
++    git.asked_args()
++        .into_iter()
++        .filter(|a| ["add", "mv", "rm"].contains(&a[0].as_str()))
++        .map(|a| a.join(" "))
++        .collect()
++}
++
++/// In git, a tracked legacy task file moves with `git mv` and its tracked dashboard copy leaves the index; the folder's
++/// new files are staged
++#[test]
++fn in_git_a_tracked_legacy_task_file_moves_with_git_mv() {
++    let dir = TestDir::new();
++    std::fs::write(dir.path().join("tasks.json"), r#"{"tasks": []}"#).unwrap();
++    std::fs::write(dir.path().join("tasks-dashboard.html"), "old").unwrap();
++    let git = repository(&["tasks.json", "tasks-dashboard.html"]);
++    let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
++    // The move is git's (the script moves nothing, so the migration ends there, with no task file to set up)
++    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
++    assert_eq!(
++        result["moved"],
++        json!({"from": "tasks.json", "to": ".agentic-task-manager/tasks.json", "git": true})
++    );
++    assert_eq!(result["removed_dashboard"], json!("tasks-dashboard.html"));
++    let changes = index_changes(&git);
++    assert_eq!(
++        changes[..2],
++        [
++            "mv -- tasks.json .agentic-task-manager/tasks.json",
++            "rm --cached -q -- tasks-dashboard.html"
++        ]
++    );
++    assert!(!dir.path().join("tasks-dashboard.html").exists());
++}
++
++/// A `git mv` that fails is said, and nothing moves
++#[test]
++fn a_git_mv_that_fails_is_an_error() {
++    let dir = TestDir::new();
++    std::fs::write(dir.path().join("tasks.json"), r#"{"tasks": []}"#).unwrap();
++    let git = std::sync::Arc::new(
++        atm_fs::git::scripted::ScriptedGit::new()
++            .answers(&["rev-parse", "--git-dir"], ".git")
++            .answers(
++                &["ls-files", "--error-unmatch", "--", "tasks.json"],
++                "tasks.json",
++            ),
++    );
++    let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
++    let refused = migrate(&paths, atm_common::Instant::now()).unwrap_err();
++    assert_eq!(refused.to_string(), "git mv tasks.json failed");
++    assert!(dir.path().join("tasks.json").is_file());
++}
++
++/// In git, what a migration writes is staged: the folder's `.gitignore` and config (said staged), the task file and
++/// archive a data migration rewrote, the files the keys migration rewrote
++#[test]
++fn in_git_what_a_migration_writes_is_staged() {
++    let dir = TestDir::new();
++    std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
++    std::fs::write(
++        dir.path().join(TASK_DIR).join("tasks.json"),
++        r#"{"meta": {"id": "p1", "project": "P"}, "tasks": [
++            {"id": "T-1", "status": "done", "updated_at": "2026-01-01T00:00:00Z", "labels": ["interactive"]}
++        ]}"#,
++    )
++    .unwrap();
++    std::fs::write(
++        dir.path().join(TASK_DIR).join("tasks-archive.json"),
++        r#"{"meta": {}, "tasks": [{"id": "T-0", "status": "done", "completed_at": "2026-01-01T00:00:00Z", "labels": ["interactive"]}]}"#,
++    )
++    .unwrap();
++    let git = repository(&[]);
++    let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
++    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
++    assert_eq!(result["config_created"], json!({"staged": true}));
++    let staged = index_changes(&git);
++    for file in [
++        "add -- .agentic-task-manager/.gitignore",
++        "add -- .agentic-task-manager/config",
++        "add -- .agentic-task-manager/.gitattributes",
++        "add -- .agentic-task-manager/tasks.json .agentic-task-manager/tasks-archive.json",
++    ] {
++        assert!(staged.iter().any(|s| s == file), "{file} in {staged:?}");
++    }
++    let before = index_changes(&git).len();
++    migrate_to_keys(&paths).unwrap().expect("migrated");
++    assert_eq!(
++        index_changes(&git)[before..],
++        ["add -- .agentic-task-manager/tasks.json .agentic-task-manager/tasks-archive.json"]
++    );
++}
++
++/// In git, each data migration that says it stages the task file it rewrote does: phases to sprints, what a merge
++/// renumbered, `key_final`, the `interactive` label to `with: user` (finish times are filled in unstaged, and say so)
++#[test]
++fn in_git_each_data_migration_stages_its_task_file() {
++    let cases = [
++        (
++            "phases",
++            r#"{"meta": {"phases": [{"id": 1, "name": "Setup"}]}, "tasks": [{"id": "T-1", "phase": 1, "status": "todo"}]}"#,
++        ),
++        (
++            "renumbered",
++            r#"{"meta": {"format": 2, "key": "ATM", "renumbered": [{"from": "ATM-5", "to": "ATM-9"}]}, "tasks": [
++                {"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8009", "number": 9, "status": "todo"}]}"#,
++        ),
++        (
++            "key_final",
++            r#"{"meta": {"format": 2, "key": "ATM"}, "tasks": [
++                {"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001", "number": 1, "key_final": true, "status": "todo"}]}"#,
++        ),
++        (
++            "with: user",
++            r#"{"tasks": [{"id": "T-1", "status": "todo", "labels": ["interactive"]}]}"#,
++        ),
++    ];
++    for (migration, tasks) in cases {
++        let dir = TestDir::new();
++        std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
++        std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
++        let git = repository(&[]);
++        let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
++        migrate(&paths, atm_common::Instant::now()).unwrap();
++        assert!(
++            index_changes(&git)
++                .iter()
++                .any(|c| c == "add -- .agentic-task-manager/tasks.json"),
++            "{migration}: {:?}",
++            index_changes(&git)
++        );
++    }
++}
++
+ /// ADR-009 (ATM-636): what a merge renumbered is said once by the next migrate, then forgotten
+ #[test]
+ fn what_a_merge_renumbered_is_said_once() {
+diff --git a/crates/atm-db/src/jsongit/paths.rs b/crates/atm-db/src/jsongit/paths.rs
+index 426fd29b..06bd229f 100644
+--- a/crates/atm-db/src/jsongit/paths.rs
++++ b/crates/atm-db/src/jsongit/paths.rs
+@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
+ use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
+ use atm_common::{ARCHIVE_FILE, Error, Result, TASK_DIR, TASKS_FILE};
+ 
+-use crate::git::where_in_git;
++use crate::git::Git;
+ 
+ /// The files atm reads and writes in the task folder; a repository can commit any of them as a symlink.
+ const FOLDER_FILES: [&str; 6] = [
+@@ -21,8 +21,9 @@ const FOLDER_FILES: [&str; 6] = [
+     ".gitattributes",
+ ];
+ 
+-/// Where a project's task files are.
+-#[derive(Debug, Clone, PartialEq, Eq)]
++/// Where a project's task files are, and the git its working copy runs (to find its claims store, stage what changed,
++/// set up the merge driver).
++#[derive(Debug, Clone)]
+ pub struct Paths {
+     /// The project's root: git's top level, else the folder with the task folder.
+     pub root: PathBuf,
+@@ -30,6 +31,8 @@ pub struct Paths {
+     pub dir: PathBuf,
+     /// The task file, `<dir>/tasks.json`.
+     pub tasks: PathBuf,
++    /// The git the working copy runs: the machine's, or a test's script.
++    pub git: Git,
+ }
+ 
+ impl Paths {
+@@ -98,10 +101,10 @@ pub fn check_task_folder(root: &Path, task_dir: &Path) -> Result<()> {
+ /// Windows its real, long form (atm-common's `pathtext::real`), as the working folder is, so that paths under one
+ /// compare with paths under the other.
+ #[must_use]
+-pub fn project_root(cwd: &Path) -> PathBuf {
+-    if let Some(top) = where_in_git("--show-toplevel", cwd) {
++pub fn project_root(cwd: &Path, git: &Git) -> PathBuf {
++    if let Some(top) = git.where_in("--show-toplevel", cwd) {
+         let top = atm_common::pathtext::real(Path::new(&top));
+-        return superproject_with_tasks(&top).unwrap_or(top);
++        return superproject_with_tasks(&top, git).unwrap_or(top);
+     }
+     let mut d = cwd;
+     loop {
+@@ -117,7 +120,7 @@ pub fn project_root(cwd: &Path) -> PathBuf {
+ 
+ /// For a repository's top level `top` with no task folder that is a submodule: the nearest superproject's top level
+ /// that has one (or `docs/tasks.json`); none otherwise.
+-fn superproject_with_tasks(top: &Path) -> Option<PathBuf> {
++fn superproject_with_tasks(top: &Path, git: &Git) -> Option<PathBuf> {
+     let has_tasks =
+         |d: &Path| d.join(TASK_DIR).is_dir() || d.join("docs").join(TASKS_FILE).is_file();
+     let mut current = top.to_path_buf();
+@@ -126,8 +129,9 @@ fn superproject_with_tasks(top: &Path) -> Option<PathBuf> {
+         if has_tasks(&current) {
+             return (current != top).then_some(current);
+         }
+-        let outer =
+-            where_in_git("--show-superproject-working-tree", &current).filter(|s| !s.is_empty())?;
++        let outer = git
++            .where_in("--show-superproject-working-tree", &current)
++            .filter(|s| !s.is_empty())?;
+         current = atm_common::pathtext::real(Path::new(&outer));
+     }
+     None
+@@ -136,8 +140,8 @@ fn superproject_with_tasks(top: &Path) -> Option<PathBuf> {
+ /// The main worktree's folder for a project root: itself, unless it is a linked git worktree (the registry lists a
+ /// repository once, by its main worktree).
+ #[must_use]
+-pub fn main_worktree(root: &Path) -> PathBuf {
+-    if let Some(common) = where_in_git("--git-common-dir", root) {
++pub fn main_worktree(root: &Path, git: &Git) -> PathBuf {
++    if let Some(common) = git.where_in("--git-common-dir", root) {
+         let normal =
+             crate::jsongit::logo::normalize(&atm_common::home::absolute(&root.join(common)));
+         if normal.file_name().is_some_and(|n| n == ".git") {
+@@ -183,16 +187,22 @@ pub fn legacy_files(root: &Path) -> Option<LegacyTaskFile> {
+     })
+ }
+ 
+-/// Where the task files of the project at or above `cwd` are, after the task folder's checks.
++/// Where the task files of the project at or above `cwd` are, after the task folder's checks, its working copy
++/// running `git`.
+ ///
+ /// # Errors
+ /// When the task folder fails [`check_task_folder`].
+-pub fn find_paths(cwd: &Path) -> Result<Paths> {
+-    let root = project_root(cwd);
++pub fn find_paths(cwd: &Path, git: &Git) -> Result<Paths> {
++    let root = project_root(cwd, git);
+     let dir = root.join(TASK_DIR);
+     check_task_folder(&root, &dir)?;
+     let tasks = dir.join(TASKS_FILE);
+-    Ok(Paths { root, dir, tasks })
++    Ok(Paths {
++        root,
++        dir,
++        tasks,
++        git: git.clone(),
++    })
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/atm-db/src/jsongit/paths/integration_tests.rs b/crates/atm-db/src/jsongit/paths/integration_tests.rs
+index 3b942336..8e4b8ec9 100644
+--- a/crates/atm-db/src/jsongit/paths/integration_tests.rs
++++ b/crates/atm-db/src/jsongit/paths/integration_tests.rs
+@@ -14,7 +14,10 @@ fn in_a_submodule_the_root_is_the_superprojects_unless_it_has_its_own_tasks() {
+     let run = |args: &[&str], cwd: &Path| {
+         let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+         all.extend_from_slice(args);
+-        assert!(atm_fs::git::git(&all, cwd).is_some(), "git {args:?}");
++        assert!(
++            atm_fs::git::Git::system().ask(&all, cwd).is_some(),
++            "git {args:?}"
++        );
+     };
+     let sub = TestDir::new();
+     run(&["init", "-q"], sub.path());
+@@ -40,15 +43,24 @@ fn in_a_submodule_the_root_is_the_superprojects_unless_it_has_its_own_tasks() {
+         &root,
+     );
+     fs::create_dir(root.join("lib/deeper")).unwrap();
+-    assert_eq!(project_root(&root.join("lib")), root);
+-    assert_eq!(project_root(&root.join("lib/deeper")), root);
+-    assert_eq!(project_root(&root), root);
++    assert_eq!(
++        project_root(&root.join("lib"), &crate::git::Git::system()),
++        root
++    );
++    assert_eq!(
++        project_root(&root.join("lib/deeper"), &crate::git::Git::system()),
++        root
++    );
++    assert_eq!(project_root(&root, &crate::git::Git::system()), root);
+     // A submodule with a task folder of its own is a project of its own
+     fs::create_dir(root.join("lib").join(TASK_DIR)).unwrap();
+-    assert_eq!(project_root(&root.join("lib/deeper")), root.join("lib"));
++    assert_eq!(
++        project_root(&root.join("lib/deeper"), &crate::git::Git::system()),
++        root.join("lib")
++    );
+     // A repository nobody includes stays its own root, task folder or not
+     assert_eq!(
+-        project_root(sub.path()),
++        project_root(sub.path(), &crate::git::Git::system()),
+         atm_common::pathtext::real(sub.path())
+     );
+ }
+diff --git a/crates/atm-db/src/jsongit/paths/tests.rs b/crates/atm-db/src/jsongit/paths/tests.rs
+index 6c39b9d4..b9746b97 100644
+--- a/crates/atm-db/src/jsongit/paths/tests.rs
++++ b/crates/atm-db/src/jsongit/paths/tests.rs
+@@ -9,6 +9,7 @@ use atm_common::{ARCHIVE_FILE, TASK_DIR, TASKS_FILE};
+ use super::{
+     LegacyTaskFile, check_task_folder, find_paths, legacy_files, main_worktree, project_root,
+ };
++use crate::test_support::outside_git;
+ use atm_common::test_dir::TestDir;
+ 
+ #[test]
+@@ -17,7 +18,7 @@ fn outside_git_the_root_is_the_nearest_folder_with_a_task_folder() {
+     fs::create_dir_all(project.path().join(TASK_DIR)).unwrap();
+     let deep = project.path().join("a/b");
+     fs::create_dir_all(&deep).unwrap();
+-    let paths = find_paths(&deep).unwrap();
++    let paths = find_paths(&deep, &outside_git()).unwrap();
+     assert_eq!(
+         fs::canonicalize(&paths.root).unwrap(),
+         fs::canonicalize(project.path()).unwrap()
+@@ -28,21 +29,94 @@ fn outside_git_the_root_is_the_nearest_folder_with_a_task_folder() {
+     assert_eq!(paths.inbox_archive(), paths.dir.join(INBOX_ARCHIVE_FILE));
+ }
+ 
++/// git answering `rev-parse` with each `(query, answer)`, in whatever folder it is asked
++fn git_answering(answers: &[(&str, &str)]) -> crate::git::Git {
++    let mut script = atm_fs::git::scripted::ScriptedGit::new();
++    for (query, answer) in answers {
++        script = script.answers(&["rev-parse", query], answer);
++    }
++    crate::test_support::scripted(&std::sync::Arc::new(script))
++}
++
++/// In git, the root is git's top level, however deep atm runs, a task folder there or not
++#[test]
++fn in_git_the_root_is_gits_top_level() {
++    let repo = TestDir::new();
++    let deep = repo.path().join("src/lib");
++    fs::create_dir_all(&deep).unwrap();
++    let top = repo.path().display().to_string();
++    let git = git_answering(&[("--show-toplevel", &top)]);
++    assert_eq!(project_root(&deep, &git), repo.path());
++}
++
++/// A submodule without a task folder of its own works on its superproject's tasks (ATM-583): the nearest one up the
++/// chain that has a task folder; none on the chain has one, the submodule itself
++#[test]
++fn a_submodule_without_tasks_uses_the_nearest_superproject_with_them() {
++    let outer = TestDir::new();
++    let lib = outer.path().join("lib");
++    fs::create_dir_all(&lib).unwrap();
++    let outer_text = outer.path().display().to_string();
++    let lib_text = lib.display().to_string();
++    let git = git_answering(&[
++        ("--show-toplevel", &lib_text),
++        ("--show-superproject-working-tree", &outer_text),
++    ]);
++    // No task folder anywhere: the chain is followed to the bound, then the submodule is its own root
++    assert_eq!(project_root(&lib, &git), lib);
++    fs::create_dir_all(outer.path().join(TASK_DIR)).unwrap();
++    let git = git_answering(&[
++        ("--show-toplevel", &lib_text),
++        ("--show-superproject-working-tree", &outer_text),
++    ]);
++    assert_eq!(project_root(&lib, &git), outer.path());
++    // With a task folder of its own, the submodule is the project
++    fs::create_dir_all(lib.join(TASK_DIR)).unwrap();
++    assert_eq!(project_root(&lib, &git), lib);
++    // Not a submodule (git answers nothing, or an empty line): itself
++    let alone = TestDir::new();
++    let alone_text = alone.path().display().to_string();
++    let git = git_answering(&[
++        ("--show-toplevel", &alone_text),
++        ("--show-superproject-working-tree", ""),
++    ]);
++    assert_eq!(project_root(alone.path(), &git), alone.path());
++}
++
++/// The main worktree is the folder of the clone's `.git` (its common folder); a linked worktree's is the main one's,
++/// and a common folder not named `.git` (a bare clone's) leaves the root as it is
++#[test]
++fn the_main_worktree_is_the_folder_of_the_clones_git_folder() {
++    let root = std::path::Path::new("/work/linked");
++    let git = git_answering(&[("--git-common-dir", "../main/.git")]);
++    assert_eq!(
++        main_worktree(root, &git),
++        std::path::Path::new("/work/main")
++    );
++    let git = git_answering(&[("--git-common-dir", ".git")]);
++    assert_eq!(main_worktree(root, &git), root);
++    let git = git_answering(&[("--git-common-dir", "/srv/repo.git")]);
++    assert_eq!(main_worktree(root, &git), root);
++}
++
+ #[test]
+ fn an_old_projects_root_is_the_folder_with_docs_tasks_json() {
+     let project = TestDir::new();
+     fs::create_dir_all(project.path().join("docs")).unwrap();
+     fs::write(project.path().join("docs").join(TASKS_FILE), "{}").unwrap();
+     fs::create_dir_all(project.path().join("src")).unwrap();
+-    assert_eq!(project_root(&project.path().join("src")), project.path());
++    assert_eq!(
++        project_root(&project.path().join("src"), &outside_git()),
++        project.path()
++    );
+ }
+ 
+ #[test]
+ fn without_a_task_folder_the_root_is_where_atm_runs() {
+     let folder = TestDir::new();
+-    assert_eq!(project_root(folder.path()), folder.path());
++    assert_eq!(project_root(folder.path(), &outside_git()), folder.path());
+     assert_eq!(
+-        main_worktree(folder.path()),
++        main_worktree(folder.path(), &outside_git()),
+         folder.path(),
+         "outside git: itself"
+     );
+diff --git a/crates/atm-db/src/jsongit/setup.rs b/crates/atm-db/src/jsongit/setup.rs
+index 090f599a..92674d9b 100644
+--- a/crates/atm-db/src/jsongit/setup.rs
++++ b/crates/atm-db/src/jsongit/setup.rs
+@@ -8,7 +8,6 @@ use atm_common::PathText;
+ use atm_common::{Error, Result};
+ 
+ use super::paths::Paths;
+-use crate::git::git;
+ 
+ /// What `.gitattributes` gets: `atm` itself is defined in each clone's git config, which can't be committed.
+ const GITATTRIBUTES_LINES: &str = "# 'atm' is defined in each clone's git config (merge.atm.driver), registered by the atm plugin on every run.\n\
+@@ -24,10 +23,13 @@ const REVIEW_ATTRIBUTES_LINES: [&str; 2] = [
+ /// The inbox and its archive (docs/inbox-design.md §8, ATM-759), merged item by item.
+ const INBOX_ATTRIBUTES_LINES: [&str; 2] = ["inbox.json merge=atm", "inbox-archive.json merge=atm"];
+ 
+-/// Whether `folder` is in a git repository: the one way atm asks.
++/// Whether the project at `paths` is in a git repository: the one way atm asks.
+ #[must_use]
+-pub fn in_git(folder: &Path) -> bool {
+-    git(&["rev-parse", "--git-dir"], folder).is_some()
++pub fn in_git(paths: &Paths) -> bool {
++    paths
++        .git
++        .ask(&["rev-parse", "--git-dir"], &paths.root)
++        .is_some()
+ }
+ 
+ /// `path` relative to `root`, as git is given it (the path itself when it isn't under `root`), with `/` between its
+@@ -44,23 +46,27 @@ pub fn rel(root: &Path, path: &Path) -> String {
+     }
+ }
+ 
+-/// Whether git tracks `path` in the repository at `root`.
++/// Whether git tracks `path` in the project's repository.
+ #[must_use]
+-pub fn is_tracked(root: &Path, path: &Path) -> bool {
+-    git(
+-        &["ls-files", "--error-unmatch", "--", &rel(root, path)],
+-        root,
+-    )
+-    .is_some()
++pub fn is_tracked(paths: &Paths, path: &Path) -> bool {
++    let root = &paths.root;
++    paths
++        .git
++        .ask(
++            &["ls-files", "--error-unmatch", "--", &rel(root, path)],
++            root,
++        )
++        .is_some()
+ }
+ 
+-/// Stage `paths` in the repository at `root` (when it is one).
+-pub fn stage(root: &Path, paths: &[&Path]) {
+-    let relative: Vec<String> = paths.iter().map(|p| rel(root, p)).collect();
++/// Stage `files` in the project's repository (when it is one).
++pub fn stage(paths: &Paths, files: &[&Path]) {
++    let root = &paths.root;
++    let relative: Vec<String> = files.iter().map(|p| rel(root, p)).collect();
+     let mut args = vec!["add", "--"];
+     args.extend(relative.iter().map(String::as_str));
+     // Staging is a courtesy: the change is in the file either way
+-    let _ = git(&args, root);
++    let _ = paths.git.ask(&args, root);
+ }
+ 
+ /// The command git runs to merge the task files: this atm, quoted for the shell, given the three versions and the
+@@ -84,17 +90,17 @@ fn write(path: &Path, text: &str) -> Result<()> {
+ /// # Errors
+ /// When `.gitattributes` can't be written.
+ pub fn ensure_merge_driver(paths: &Paths) -> Result<bool> {
+-    let root = &paths.root;
+-    if !in_git(root) {
++    if !in_git(paths) {
+         return Ok(false);
+     }
++    let (git, root) = (&paths.git, &paths.root);
+     let driver = launcher_command();
+     for (key, value) in [
+         ("merge.atm.name", "atm: merge tasks.json task by task"),
+         ("merge.atm.driver", driver.as_str()),
+     ] {
+-        if git(&["config", "--get", key], root).as_deref() != Some(value) {
+-            let _ = git(&["config", key, value], root);
++        if git.ask(&["config", "--get", key], root).as_deref() != Some(value) {
++            let _ = git.ask(&["config", key, value], root);
+         }
+     }
+     let attributes = paths.dir.join(".gitattributes");
+@@ -113,14 +119,13 @@ pub fn ensure_merge_driver(paths: &Paths) -> Result<bool> {
+         &attributes,
+         &format!("{text}{separator}{GITATTRIBUTES_LINES}"),
+     )?;
+-    stage(root, &[&attributes]);
++    stage(paths, &[&attributes]);
+     Ok(true)
+ }
+ 
+ /// In git: the driver set up, and `lines` in `.gitattributes`, those missing added (staged). Returns whether it changed.
+ fn ensure_lines(paths: &Paths, lines: &[&str]) -> Result<bool> {
+-    let root = &paths.root;
+-    if !in_git(root) {
++    if !in_git(paths) {
+         return Ok(false);
+     }
+     ensure_merge_driver(paths)?;
+@@ -140,7 +145,7 @@ fn ensure_lines(paths: &Paths, lines: &[&str]) -> Result<bool> {
+         &attributes,
+         &format!("{text}{separator}{}\n", missing.join("\n")),
+     )?;
+-    stage(root, &[&attributes]);
++    stage(paths, &[&attributes]);
+     Ok(true)
+ }
+ 
+diff --git a/crates/atm-db/src/jsongit/setup/integration_tests.rs b/crates/atm-db/src/jsongit/setup/integration_tests.rs
+index a95169c3..23591762 100644
+--- a/crates/atm-db/src/jsongit/setup/integration_tests.rs
++++ b/crates/atm-db/src/jsongit/setup/integration_tests.rs
+@@ -5,8 +5,8 @@ use super::{ensure_archive_merge, ensure_merge_driver, in_git};
+ #[test]
+ fn outside_git_there_is_nothing_to_set_up() {
+     let dir = atm_common::test_dir::TestDir::new();
+-    let paths = super::super::paths::find_paths(dir.path()).unwrap();
+-    if !in_git(dir.path()) {
++    let paths = super::super::paths::find_paths(dir.path(), &crate::git::Git::system()).unwrap();
++    if !in_git(&paths) {
+         assert!(!ensure_merge_driver(&paths).unwrap());
+         assert!(!ensure_archive_merge(&paths).unwrap());
+     }
+diff --git a/crates/atm-db/src/jsongit/setup/tests.rs b/crates/atm-db/src/jsongit/setup/tests.rs
+index a1029ce0..2e65b709 100644
+--- a/crates/atm-db/src/jsongit/setup/tests.rs
++++ b/crates/atm-db/src/jsongit/setup/tests.rs
+@@ -1,8 +1,20 @@
+-//! The merge driver's command and the paths git is given, worked out without git.
++//! The merge driver's command and the paths git is given, worked out without git; the task folder set up in git on a
++//! scripted git (the driver registered once, `.gitattributes`' lines added and staged, nothing outside git), and what
++//! git is asked of a file.
+ 
+ use std::path::Path;
++use std::sync::Arc;
+ 
+-use super::{launcher_command, rel};
++use atm_common::TASK_DIR;
++use atm_common::test_dir::TestDir;
++use atm_fs::git::scripted::ScriptedGit;
++
++use super::{
++    ensure_archive_merge, ensure_inbox_merge, ensure_merge_driver, ensure_review_merge, in_git,
++    is_tracked, launcher_command, rel, stage,
++};
++use crate::jsongit::paths::{Paths, find_paths};
++use crate::test_support::{outside_git, scripted};
+ 
+ #[test]
+ fn the_launcher_is_quoted_for_the_shell() {
+@@ -16,3 +28,161 @@ fn a_path_is_given_to_git_from_the_root_with_slashes() {
+     assert_eq!(rel(Path::new("/p"), Path::new("/p")), "");
+     assert_eq!(rel(Path::new("/p"), Path::new("/q")), "/q");
+ }
++
++/// git in a repository: `rev-parse --git-dir` answers, the driver's config not set yet (its writes' answers aren't
++/// read), staging succeeding
++fn in_a_repository() -> ScriptedGit {
++    ScriptedGit::new()
++        .answers(&["rev-parse", "--git-dir"], ".git")
++        .answers_starting(&["add", "--"], "")
++}
++
++fn paths_on(dir: &TestDir, script: &Arc<ScriptedGit>) -> Paths {
++    std::fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
++    find_paths(dir.path(), &scripted(script)).unwrap()
++}
++
++fn attributes(dir: &TestDir) -> String {
++    std::fs::read_to_string(dir.path().join(TASK_DIR).join(".gitattributes")).unwrap_or_default()
++}
++
++#[test]
++fn outside_git_nothing_is_set_up() {
++    let dir = TestDir::new();
++    let paths = find_paths(dir.path(), &outside_git()).unwrap();
++    assert!(!in_git(&paths));
++    for ensure in [
++        ensure_merge_driver,
++        ensure_archive_merge,
++        ensure_review_merge,
++        ensure_inbox_merge,
++    ] {
++        assert!(!ensure(&paths).unwrap());
++    }
++    assert_eq!(attributes(&dir), "");
++}
++
++/// In git: the driver registered in the clone's config, pointing at this atm, and `tasks.json merge=atm` written and
++/// staged; once there, neither is done again
++#[test]
++fn in_git_the_driver_is_registered_and_the_task_files_line_written_and_staged_once() {
++    let dir = TestDir::new();
++    let script = Arc::new(in_a_repository());
++    let paths = paths_on(&dir, &script);
++    assert!(ensure_merge_driver(&paths).unwrap());
++    let asked = script.asked_args();
++    let driver = launcher_command();
++    assert!(asked.contains(&vec![
++        "config".to_owned(),
++        "merge.atm.driver".to_owned(),
++        driver
++    ]));
++    assert!(asked.contains(&vec![
++        "add".to_owned(),
++        "--".to_owned(),
++        ".agentic-task-manager/.gitattributes".to_owned()
++    ]));
++    assert!(attributes(&dir).ends_with("tasks.json merge=atm\n"));
++    assert!(!ensure_merge_driver(&paths).unwrap(), "already there");
++}
++
++/// A driver registered as this atm's already: its config isn't written again
++#[test]
++fn a_driver_already_registered_is_left_as_it_is() {
++    let dir = TestDir::new();
++    let script = Arc::new(
++        ScriptedGit::new()
++            .answers(&["rev-parse", "--git-dir"], ".git")
++            .answers(
++                &["config", "--get", "merge.atm.name"],
++                "atm: merge tasks.json task by task",
++            )
++            .answers(
++                &["config", "--get", "merge.atm.driver"],
++                &launcher_command(),
++            )
++            .answers_starting(&["add", "--"], ""),
++    );
++    let paths = paths_on(&dir, &script);
++    ensure_merge_driver(&paths).unwrap();
++    let writes = script
++        .asked_args()
++        .into_iter()
++        .filter(|a| a[0] == "config" && a[1] != "--get")
++        .count();
++    assert_eq!(writes, 0);
++}
++
++/// The archive, the reviews and the inbox each add their lines when first needed, after the task files', keeping what
++/// is there (a last line without a newline too), and only those missing
++#[test]
++fn each_kind_of_file_adds_its_lines_once_keeping_the_users() {
++    let dir = TestDir::new();
++    let script = Arc::new(in_a_repository());
++    let paths = paths_on(&dir, &script);
++    std::fs::write(
++        dir.path().join(TASK_DIR).join(".gitattributes"),
++        "*.md text",
++    )
++    .unwrap();
++    assert!(ensure_archive_merge(&paths).unwrap());
++    assert!(ensure_review_merge(&paths).unwrap());
++    assert!(ensure_inbox_merge(&paths).unwrap());
++    for again in [
++        ensure_archive_merge,
++        ensure_review_merge,
++        ensure_inbox_merge,
++    ] {
++        assert!(!again(&paths).unwrap());
++    }
++    let text = attributes(&dir);
++    assert!(text.starts_with("*.md text\n# 'atm'"), "{text}");
++    assert!(text.ends_with(
++        "tasks.json merge=atm\ntasks-archive.json merge=atm\nreviews/*/review.md merge=atm\nreviews/*/comments.md \
++         merge=atm\ninbox.json merge=atm\ninbox-archive.json merge=atm\n"
++    ));
++    // A file whose last line has no newline gets one before the lines added
++    std::fs::write(
++        dir.path().join(TASK_DIR).join(".gitattributes"),
++        "tasks.json merge=atm",
++    )
++    .unwrap();
++    assert!(ensure_inbox_merge(&paths).unwrap());
++    assert_eq!(
++        attributes(&dir),
++        "tasks.json merge=atm\ninbox.json merge=atm\ninbox-archive.json merge=atm\n"
++    );
++}
++
++/// A `.gitattributes` that is a folder can't be read or written: said
++#[test]
++fn a_gitattributes_that_cant_be_written_is_an_error() {
++    let dir = TestDir::new();
++    let script = Arc::new(in_a_repository());
++    let paths = paths_on(&dir, &script);
++    std::fs::create_dir(dir.path().join(TASK_DIR).join(".gitattributes")).unwrap();
++    assert!(ensure_merge_driver(&paths).is_err());
++    assert!(ensure_archive_merge(&paths).is_err());
++}
++
++/// Whether git tracks a file is `ls-files --error-unmatch` from the root; staging names each file from the root
++#[test]
++fn a_file_is_tracked_when_git_lists_it_and_staged_by_its_path_from_the_root() {
++    let dir = TestDir::new();
++    let script = Arc::new(
++        ScriptedGit::new()
++            .answers(
++                &["ls-files", "--error-unmatch", "--", "kept.json"],
++                "kept.json",
++            )
++            .answers_starting(&["add"], ""),
++    );
++    let paths = paths_on(&dir, &script);
++    assert!(is_tracked(&paths, &dir.path().join("kept.json")));
++    assert!(!is_tracked(&paths, &dir.path().join("new.json")));
++    stage(&paths, &[&dir.path().join("a/b.json"), &paths.tasks]);
++    assert_eq!(
++        script.asked_args().last().unwrap(),
++        &["add", "--", "a/b.json", ".agentic-task-manager/tasks.json"]
++    );
++}
+diff --git a/crates/atm-db/src/jsongit/tests.rs b/crates/atm-db/src/jsongit/tests.rs
+index 826a5bcd..af8ad8e5 100644
+--- a/crates/atm-db/src/jsongit/tests.rs
++++ b/crates/atm-db/src/jsongit/tests.rs
+@@ -8,6 +8,7 @@ use serde_json::json;
+ 
+ use super::{JsonGitStore, claims, paths};
+ use crate::Store;
++use crate::test_support::outside_git;
+ use atm_common::test_dir::TestDir;
+ 
+ fn tid(id: &str) -> atm_common::TaskId {
+@@ -23,7 +24,7 @@ fn project_with(tasks: &str) -> (TestDir, JsonGitStore) {
+     let folder = dir.path().join(TASK_DIR);
+     std::fs::create_dir(&folder).unwrap();
+     std::fs::write(folder.join("tasks.json"), tasks).unwrap();
+-    let store = JsonGitStore::new(paths::find_paths(dir.path()).unwrap());
++    let store = JsonGitStore::new(paths::find_paths(dir.path(), &outside_git()).unwrap());
+     (dir, store)
+ }
+ 
+@@ -252,7 +253,7 @@ fn an_inbox_that_isnt_one_is_refused_and_a_change_that_asks_for_it_writes_nothin
+ #[test]
+ fn an_error_reading_is_the_same_on_every_ask() {
+     let dir = TestDir::new();
+-    let store = JsonGitStore::new(paths::find_paths(dir.path()).unwrap());
++    let store = JsonGitStore::new(paths::find_paths(dir.path(), &outside_git()).unwrap());
+     let first = store.list_tasks().unwrap_err();
+     assert_eq!(store.get_task(&tid("T-1")).unwrap_err(), first);
+ }
+diff --git a/crates/atm-db/src/lib.rs b/crates/atm-db/src/lib.rs
+index 03fbaaee..5a2743af 100644
+--- a/crates/atm-db/src/lib.rs
++++ b/crates/atm-db/src/lib.rs
+@@ -24,3 +24,21 @@ pub use subscription::{OnChange, Subscription, poll_stamp};
+ pub use workspace_store::{
+     FileWorkspaceStore, LookEdit, MemoryWorkspaceStore, WorkspaceChangeReport, WorkspaceStore,
+ };
++
++#[cfg(test)]
++pub(crate) mod test_support {
++    use std::sync::Arc;
++
++    use atm_fs::git::scripted::ScriptedGit;
++    use atm_fs::git::{Git, GitCommands};
++
++    /// The git of a folder outside any repository: every question fails, as git's does there, and nothing is started.
++    pub(crate) fn outside_git() -> Git {
++        Git::of(Arc::new(ScriptedGit::new()) as Arc<dyn GitCommands>)
++    }
++
++    /// The git that answers from `script`.
++    pub(crate) fn scripted(script: &Arc<ScriptedGit>) -> Git {
++        Git::of(Arc::clone(script) as Arc<dyn GitCommands>)
++    }
++}
+diff --git a/crates/atm-db/src/open.rs b/crates/atm-db/src/open.rs
+index d55874e4..830ed3c8 100644
+--- a/crates/atm-db/src/open.rs
++++ b/crates/atm-db/src/open.rs
+@@ -9,6 +9,7 @@ use atm_common::project_config::{REVIEWS_KEY, STORE_KEY, VCS_KEY};
+ use atm_common::{ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
+ 
+ use crate::Store;
++use crate::git::Git;
+ use crate::jsongit::JsonGitStore;
+ use crate::jsongit::paths::{check_task_folder, find_paths};
+ 
+@@ -96,13 +97,13 @@ pub fn read_config(dir: &Path) -> Result<ProjectConfig> {
+ 
+ /// The configuration of the project at or above `folder`: its config file's (the defaults without one), and its root.
+ /// The task folder's checks run here, so a project in a symlinked task folder is refused before anything of it is
+-/// built; and a store its file names that atm doesn't know is refused naming the file.
++/// built; and a store its file names that atm doesn't know is refused naming the file. Its working copy runs `git`.
+ ///
+ /// # Errors
+ /// No project there, the task folder's checks (a symlink, or one leading outside the project), an unusable config
+ /// file, a store atm doesn't know.
+-pub fn folder_config(folder: &Path) -> Result<ProjectConfig> {
+-    let paths = find_paths(folder)?;
++pub fn folder_config(folder: &Path, git: &Git) -> Result<ProjectConfig> {
++    let paths = find_paths(folder, git)?;
+     check_task_folder(&paths.root, &paths.dir)?;
+     let config = read_config(&paths.dir)?;
+     StoreKind::of(&config)
+@@ -112,17 +113,18 @@ pub fn folder_config(folder: &Path) -> Result<ProjectConfig> {
+ 
+ /// The store `config` names, of the project at its root; with `tolerant`, a malformed task file is read as far as it
+ /// can be, saying what is wrong instead of refusing it (T-377). Nothing is read until the project's data is asked for.
++/// Its working copy runs `git`.
+ ///
+ /// # Errors
+ /// A store atm doesn't know; a configuration that says no root; the task folder's checks (run on every open, so a file
+ /// linked after the configuration was read is refused too).
+-pub fn open_store(config: &ProjectConfig, tolerant: bool) -> Result<Box<dyn Store>> {
++pub fn open_store(config: &ProjectConfig, tolerant: bool, git: &Git) -> Result<Box<dyn Store>> {
+     match StoreKind::of(config)? {
+         StoreKind::JsonGit => {
+             let root = config.root().ok_or_else(|| {
+                 Error::Invalid("a json-git store's configuration says no root".into())
+             })?;
+-            let paths = find_paths(&root)?;
++            let paths = find_paths(&root, git)?;
+             check_task_folder(&paths.root, &paths.dir)?;
+             Ok(if tolerant {
+                 Box::new(JsonGitStore::tolerant(paths))
+diff --git a/crates/atm-db/src/open/tests.rs b/crates/atm-db/src/open/tests.rs
+index 25082166..48239edd 100644
+--- a/crates/atm-db/src/open/tests.rs
++++ b/crates/atm-db/src/open/tests.rs
+@@ -9,6 +9,7 @@ use super::{
+     CONFIG_FILE, StoreKind, config_path, default_config_text, folder_config, open_store,
+     read_config,
+ };
++use crate::test_support::outside_git;
+ use atm_common::test_dir::TestDir;
+ 
+ /// A project folder in `dir` whose config file says `text`; its task folder
+@@ -27,15 +28,15 @@ fn of(pairs: &[(&str, &str)]) -> ProjectConfig {
+ fn without_a_config_file_a_project_in_a_folder_is_json_git_at_its_root() {
+     let dir = TestDir::new();
+     std::fs::create_dir_all(dir.path().join(TASK_DIR).join("sub")).unwrap();
+-    let config = folder_config(&dir.path().join(TASK_DIR).join("sub")).unwrap();
++    let config = folder_config(&dir.path().join(TASK_DIR).join("sub"), &outside_git()).unwrap();
+     assert_eq!(config, ProjectConfig::default().at(dir.path()));
+     assert_eq!(StoreKind::of(&config).unwrap(), StoreKind::JsonGit);
+     assert_eq!(
+         config_path(dir.path()),
+         dir.path().join(TASK_DIR).join(CONFIG_FILE)
+     );
+-    assert!(open_store(&config, false).is_ok());
+-    assert!(open_store(&config, true).is_ok());
++    assert!(open_store(&config, false, &outside_git()).is_ok());
++    assert!(open_store(&config, true, &outside_git()).is_ok());
+ }
+ 
+ #[test]
+@@ -52,7 +53,7 @@ fn the_default_config_file_says_the_defaults() {
+ fn the_config_file_names_the_store_and_one_atm_doesnt_know_is_refused() {
+     let dir = TestDir::new();
+     let task_dir = with_config(&dir, "store = json-git\nvcs = git\n");
+-    assert!(folder_config(dir.path()).is_ok());
++    assert!(folder_config(dir.path(), &outside_git()).is_ok());
+     with_config(&dir, "store =\nvcs = svn\nfuture.key = x\nstor = typo\n");
+     let config = read_config(&task_dir).unwrap();
+     assert_eq!(
+@@ -69,7 +70,9 @@ fn the_config_file_names_the_store_and_one_atm_doesnt_know_is_refused() {
+         "an empty value is the default; the vcs is atm-vcs's to judge; the keys atm doesn't know kept by name"
+     );
+     with_config(&dir, "store = cloud\n");
+-    let refused = folder_config(dir.path()).unwrap_err().to_string();
++    let refused = folder_config(dir.path(), &outside_git())
++        .unwrap_err()
++        .to_string();
+     assert!(
+         refused.contains("config: the store \"cloud\" isn't one atm knows (json-git)"),
+         "{refused}"
+@@ -108,22 +111,24 @@ fn a_settings_json_is_no_longer_read() {
+ /// no project is configured by the defaults, at the folder, and its store opens, finding no task file when it is read
+ #[test]
+ fn a_store_is_built_of_its_configuration_or_refused() {
+-    let unknown = open_store(&of(&[(STORE_KEY, "cloud")]), false)
++    let unknown = open_store(&of(&[(STORE_KEY, "cloud")]), false, &outside_git())
+         .err()
+         .unwrap();
+     assert_eq!(
+         unknown.to_string(),
+         "the store \"cloud\" isn't one atm knows (json-git)"
+     );
+-    let nowhere = open_store(&ProjectConfig::default(), false).err().unwrap();
++    let nowhere = open_store(&ProjectConfig::default(), false, &outside_git())
++        .err()
++        .unwrap();
+     assert_eq!(
+         nowhere.to_string(),
+         "a json-git store's configuration says no root"
+     );
+     let dir = TestDir::new();
+-    let config = folder_config(dir.path()).unwrap();
++    let config = folder_config(dir.path(), &outside_git()).unwrap();
+     assert_eq!(config, ProjectConfig::default().at(dir.path()));
+-    let store = open_store(&config, false).unwrap();
++    let store = open_store(&config, false, &outside_git()).unwrap();
+     assert!(store.record().is_err(), "no task file there");
+     assert_eq!(
+         StoreKind::ALL.map(StoreKind::name),
+diff --git a/crates/atm-db/src/registry.rs b/crates/atm-db/src/registry.rs
+index 75e1c667..0716ddfd 100644
+--- a/crates/atm-db/src/registry.rs
++++ b/crates/atm-db/src/registry.rs
+@@ -18,6 +18,7 @@ use atm_common::{
+ };
+ use serde_json::Value;
+ 
++use crate::git::Git;
+ use crate::jsongit::files::read_json;
+ use crate::jsongit::lock::lock;
+ use crate::jsongit::paths::{Paths, find_paths, main_worktree};
+@@ -211,7 +212,7 @@ fn update_entry(
+ 
+ /// The project of `paths`, by its main worktree, and what it stores of itself; none without a tasks.json.
+ fn registered_folder(paths: &Paths) -> Option<(PathBuf, ProjectRecord)> {
+-    let path = main_worktree(&paths.root);
++    let path = main_worktree(&paths.root, &paths.git);
+     let project = stored_project(&path).or_else(|| stored_project(&paths.root))?;
+     Some((path, project))
+ }
+@@ -255,7 +256,7 @@ pub fn register(
+ /// (`meta.id`, or another when that one is taken), and whether it is listed on the dashboard.
+ #[must_use]
+ pub fn registered_id(store: &dyn WorkspaceStore, paths: &Paths) -> (String, bool) {
+-    let path = main_worktree(&paths.root);
++    let path = main_worktree(&paths.root, &paths.git);
+     let project = stored_project(&path)
+         .or_else(|| stored_project(&paths.root))
+         .unwrap_or_default();
+@@ -280,7 +281,7 @@ pub fn register_if_needed(
+     store: &dyn WorkspaceStore,
+     paths: &Paths,
+ ) -> Result<Option<&'static str>> {
+-    let path = text(&main_worktree(&paths.root));
++    let path = text(&main_worktree(&paths.root, &paths.git));
+     let entry = store
+         .projects(&WorkspaceId::default_workspace(), Order::Display)
+         .into_iter()
+@@ -293,7 +294,11 @@ pub fn register_if_needed(
+ 
+ /// The main worktree folder of the project at `target` (a folder in it; here when none), and what it stores of
+ /// itself.
+-fn resolve_project(target: Option<&str>, cwd: &Path) -> Result<(PathBuf, ProjectRecord)> {
++fn resolve_project(
++    target: Option<&str>,
++    cwd: &Path,
++    git: &Git,
++) -> Result<(PathBuf, ProjectRecord)> {
+     let folder = match target.filter(|t| !t.is_empty()) {
+         Some(t) => crate::jsongit::logo::normalize(&cwd.join(expand_home(t))),
+         None => cwd.to_path_buf(),
+@@ -304,8 +309,8 @@ fn resolve_project(target: Option<&str>, cwd: &Path) -> Result<(PathBuf, Project
+             target.unwrap_or_default()
+         )));
+     }
+-    let paths = find_paths(&folder)?;
+-    let path = main_worktree(&paths.root);
++    let paths = find_paths(&folder, git)?;
++    let path = main_worktree(&paths.root, &paths.git);
+     let project = stored_project(&path)
+         .or_else(|| stored_project(&paths.root))
+         .ok_or_else(|| {
+@@ -357,8 +362,9 @@ pub fn add_project(
+     workspace: &WorkspaceId,
+     target: Option<&str>,
+     cwd: &Path,
++    git: &Git,
+ ) -> Result<AddedProject> {
+-    let (path, stored) = resolve_project(target, cwd)?;
++    let (path, stored) = resolve_project(target, cwd, git)?;
+     if !stored.on_dashboard() {
+         return Err(Error::failed(format!(
+             "{} opts out of the dashboard (meta.dashboard.listed is false)",
+@@ -391,6 +397,7 @@ pub fn remove_project(
+     workspace: &WorkspaceId,
+     target: &str,
+     cwd: &Path,
++    git: &Git,
+ ) -> Result<RemovedProject> {
+     if target.is_empty() {
+         return Err(Error::Invalid(
+@@ -405,9 +412,9 @@ pub fn remove_project(
+     ];
+     let folder = cwd.join(target);
+     if folder.is_dir()
+-        && let Ok(paths) = find_paths(&atm_common::home::absolute(&folder))
++        && let Ok(paths) = find_paths(&atm_common::home::absolute(&folder), git)
+     {
+-        candidates.push(text(&main_worktree(&paths.root)));
++        candidates.push(text(&main_worktree(&paths.root, &paths.git)));
+     }
+     let named = |value: &str| candidates.iter().any(|c| c == value);
+     let mut removed = None;
+diff --git a/crates/atm-db/src/registry/tests/folders.rs b/crates/atm-db/src/registry/tests/folders.rs
+index 4a1f0cf2..56a00377 100644
+--- a/crates/atm-db/src/registry/tests/folders.rs
++++ b/crates/atm-db/src/registry/tests/folders.rs
+@@ -6,6 +6,7 @@ use serde_json::json;
+ 
+ use super::super::*;
+ use crate::MemoryWorkspaceStore;
++use crate::test_support::outside_git;
+ use crate::workspace_store::files::FileWorkspaceStore;
+ use atm_common::test_dir::TestDir;
+ 
+@@ -82,7 +83,8 @@ fn adding_a_project_lists_it_once_by_its_folder_relative_to_here() {
+     let dir = TestDir::new();
+     let store = work_listing(&[]);
+     let path = a_project(dir.path(), "one");
+-    let added = json!(add_project(&store, &w("work"), Some("one"), dir.path()).unwrap());
++    let added =
++        json!(add_project(&store, &w("work"), Some("one"), dir.path(), &outside_git()).unwrap());
+     assert_eq!(
+         added.get("set_up"),
+         None,
+@@ -98,6 +100,7 @@ fn adding_a_project_lists_it_once_by_its_folder_relative_to_here() {
+         &w("work"),
+         None,
+         &dir.path().join("one").join(TASK_DIR),
++        &outside_git(),
+     )
+     .unwrap();
+     assert_eq!(again.result, Registration::Unchanged);
+@@ -117,11 +120,13 @@ fn adding_refuses_what_is_not_a_listed_project_and_writes_nothing() {
+         ("empty", "no tasks.json in ", 1),
+         ("out", "", 1),
+     ] {
+-        let error = add_project(&store, &w("work"), Some(target), dir.path()).unwrap_err();
++        let error =
++            add_project(&store, &w("work"), Some(target), dir.path(), &outside_git()).unwrap_err();
+         assert!(error.to_string().starts_with(message), "{target}: {error}");
+         assert_eq!(error.code(), code, "{target}");
+     }
+-    let error = add_project(&store, &w("work"), Some("out"), dir.path()).unwrap_err();
++    let error =
++        add_project(&store, &w("work"), Some("out"), dir.path(), &outside_git()).unwrap_err();
+     assert!(
+         error.to_string().contains("opts out of the dashboard"),
+         "{error}"
+@@ -132,7 +137,7 @@ fn adding_refuses_what_is_not_a_listed_project_and_writes_nothing() {
+         "nothing was written"
+     );
+     assert!(matches!(
+-        add_project(&store, &w("nope"), Some("fine"), dir.path()),
++        add_project(&store, &w("nope"), Some("fine"), dir.path(), &outside_git()),
+         Err(Error::NotFound(_))
+     ));
+ }
+@@ -143,10 +148,10 @@ fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
+     let store = work_listing(&[]);
+     for name in ["one", "two"] {
+         a_project(dir.path(), name);
+-        add_project(&store, &w("work"), Some(name), dir.path()).unwrap();
++        add_project(&store, &w("work"), Some(name), dir.path(), &outside_git()).unwrap();
+     }
+     assert_eq!(
+-        remove_project(&store, &w("work"), "one", Path::new("/"))
++        remove_project(&store, &w("work"), "one", Path::new("/"), &outside_git())
+             .unwrap()
+             .removed
+             .id()
+@@ -154,7 +159,7 @@ fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
+         Some("one")
+     );
+     assert_eq!(
+-        remove_project(&store, &w("work"), "two", dir.path())
++        remove_project(&store, &w("work"), "two", dir.path(), &outside_git())
+             .unwrap()
+             .removed
+             .id()
+@@ -162,13 +167,13 @@ fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
+         Some("two")
+     );
+     assert_eq!(listed(&store, "work"), Vec::<Value>::new());
+-    let error = remove_project(&store, &w("work"), "one", dir.path()).unwrap_err();
++    let error = remove_project(&store, &w("work"), "one", dir.path(), &outside_git()).unwrap_err();
+     assert_eq!(
+         error.to_string(),
+         "no project one in the workspace work (see `atm workspace projects`)"
+     );
+     assert_eq!(
+-        remove_project(&store, &w("work"), "", dir.path())
++        remove_project(&store, &w("work"), "", dir.path(), &outside_git())
+             .unwrap_err()
+             .code(),
+         2
+@@ -181,7 +186,14 @@ fn removing_by_path_finds_the_project_by_a_folder_inside_it() {
+     let path = a_project(dir.path(), "one");
+     // Listed under another ID, so only its path finds it
+     let store = work_listing(&[json!({"id": "x", "path": path})]);
+-    let removed = remove_project(&store, &w("work"), TASK_DIR, &dir.path().join("one")).unwrap();
++    let removed = remove_project(
++        &store,
++        &w("work"),
++        TASK_DIR,
++        &dir.path().join("one"),
++        &outside_git(),
++    )
++    .unwrap();
+     assert_eq!(removed.removed.id().map(ProjectId::as_str), Some("x"));
+ }
+ 
+@@ -207,7 +219,7 @@ fn a_project_atm_meets_is_registered_in_default_once_and_its_id_read_back() {
+     let dir = TestDir::new();
+     let store = MemoryWorkspaceStore::new();
+     let folder = a_project(dir.path(), "web");
+-    let paths = find_paths(Path::new(&folder)).unwrap();
++    let paths = find_paths(Path::new(&folder), &outside_git()).unwrap();
+     assert_eq!(
+         registered_id(&store, &paths),
+         ("web".to_string(), true),
+@@ -222,7 +234,7 @@ fn a_project_atm_meets_is_registered_in_default_once_and_its_id_read_back() {
+     assert_eq!(listed(&store, "default").len(), 1);
+     // Its ID taken by another project in default: it is given another, and read back as that
+     let other = a_project_with(dir.path(), "copy", &json!({"id": "web", "project": "copy"}));
+-    let theirs = find_paths(Path::new(&other)).unwrap();
++    let theirs = find_paths(Path::new(&other), &outside_git()).unwrap();
+     assert_eq!(register(&store, &theirs, true).unwrap(), Some("added"));
+     let (given, listed_on_dashboard) = registered_id(&store, &theirs);
+     assert!(given.starts_with("web-") && listed_on_dashboard, "{given}");
+@@ -233,10 +245,10 @@ fn a_folder_without_a_project_isnt_registered_and_one_that_opted_out_leaves_defa
+     let dir = TestDir::new();
+     let store = MemoryWorkspaceStore::new();
+     std::fs::create_dir_all(dir.path().join("plain").join(TASK_DIR)).unwrap();
+-    let plain = find_paths(&dir.path().join("plain")).unwrap();
++    let plain = find_paths(&dir.path().join("plain"), &outside_git()).unwrap();
+     assert_eq!(register(&store, &plain, true).unwrap(), None);
+     let folder = a_project(dir.path(), "web");
+-    let paths = find_paths(Path::new(&folder)).unwrap();
++    let paths = find_paths(Path::new(&folder), &outside_git()).unwrap();
+     register(&store, &paths, true).unwrap();
+     a_project_with(
+         dir.path(),
+@@ -254,7 +266,7 @@ fn registering_without_waiting_skips_while_another_change_is_under_way() {
+     let home = dir.path().join("state");
+     let store = FileWorkspaceStore::at(&home);
+     let folder = a_project(dir.path(), "web");
+-    let paths = find_paths(Path::new(&folder)).unwrap();
++    let paths = find_paths(Path::new(&folder), &outside_git()).unwrap();
+     std::fs::create_dir_all(&home).unwrap();
+     let held = lock(&home, None).unwrap();
+     assert_eq!(register(&store, &paths, false).unwrap(), Some("busy"));
+@@ -301,7 +313,24 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
+             .map(|e| e.path().to_string())
+             .collect()
+     };
+-    older(&[&kept, &theirs, &gone]);
++    // A folder whose tasks.json holds no list of tasks isn't a project to add
++    let not_tasks = dir.path().join("not-tasks");
++    std::fs::create_dir_all(not_tasks.join(TASK_DIR)).unwrap();
++    std::fs::write(
++        not_tasks.join(TASK_DIR).join(TASKS_FILE),
++        r#"{"tasks": {}}"#,
++    )
++    .unwrap();
++    let not_tasks = not_tasks.shown();
++    older(&[&kept, &theirs, &gone, &not_tasks]);
++    // While another change to the list is under way: left for the next read
++    std::fs::create_dir_all(&home).unwrap();
++    let held = lock(&home, None).unwrap();
++    assert_eq!(
++        adopt_legacy_projects(&legacy, &home).unwrap(),
++        Vec::<String>::new()
++    );
++    drop(held);
+     assert_eq!(
+         adopt_legacy_projects(&legacy, &home).unwrap(),
+         vec![theirs.clone()]
+diff --git a/crates/atm-docs/src/integration_tests.rs b/crates/atm-docs/src/integration_tests.rs
+index 7a81f4dd..5bb8b068 100644
+--- a/crates/atm-docs/src/integration_tests.rs
++++ b/crates/atm-docs/src/integration_tests.rs
+@@ -34,7 +34,10 @@ impl Repo {
+     }
+ 
+     fn git(&self, args: &[&str]) {
+-        assert!(atm_fs::git::git(args, &self.0).is_some(), "git {args:?}");
++        assert!(
++            atm_fs::git::Git::system().ask(args, &self.0).is_some(),
++            "git {args:?}"
++        );
+     }
+ 
+     fn commit(&self, file: &str, text: &str) {
+@@ -74,8 +77,12 @@ fn a_file_in_a_submodule_at_one_of_its_revisions_is_read_from_its_own_repository
+     lib.git(&["config", "user.email", "t@example.invalid"]);
+     lib.git(&["config", "user.name", "t"]);
+     lib.commit("a.md", "# Three, in lib\n");
+-    let head = atm_fs::git::git(&["rev-parse", "HEAD"], &lib.0).unwrap();
+-    let tree = atm_fs::git::git(&["rev-parse", "HEAD^{tree}"], &lib.0).unwrap();
++    let head = atm_fs::git::Git::system()
++        .ask(&["rev-parse", "HEAD"], &lib.0)
++        .unwrap();
++    let tree = atm_fs::git::Git::system()
++        .ask(&["rev-parse", "HEAD^{tree}"], &lib.0)
++        .unwrap();
+     let vcs = project.vcs();
+     let at_commit = read_document_at(Some(&vcs), &head, "lib/a.md").unwrap();
+     assert_eq!(at_commit["text"], json!("# Three, in lib\n"));
+diff --git a/crates/atm-docs/src/listing/integration_tests.rs b/crates/atm-docs/src/listing/integration_tests.rs
+index 179fd848..47c94919 100644
+--- a/crates/atm-docs/src/listing/integration_tests.rs
++++ b/crates/atm-docs/src/listing/integration_tests.rs
+@@ -25,7 +25,10 @@ impl Repo {
+     }
+ 
+     fn git(&self, args: &[&str]) {
+-        assert!(atm_fs::git::git(args, &self.0).is_some(), "git {args:?}");
++        assert!(
++            atm_fs::git::Git::system().ask(args, &self.0).is_some(),
++            "git {args:?}"
++        );
+     }
+ 
+     fn write(&self, file: &str, text: &str) {
+diff --git a/crates/atm-fs/Cargo.toml b/crates/atm-fs/Cargo.toml
+index e65a1f63..c0f67dc8 100644
+--- a/crates/atm-fs/Cargo.toml
++++ b/crates/atm-fs/Cargo.toml
+@@ -9,6 +9,10 @@ publish.workspace = true
+ 
+ # What atm's file stores share (ATM-563): git for a working copy's place, the folder lock, the folder watcher. Below
+ # atm-db and atm-review, so neither depends on the other
++[features]
++# `git::scripted::ScriptedGit`, for other crates' unit tests (ATM-949): never in a build atm ships
++scripted-git = []
++
+ [dependencies]
+ atm-common.workspace = true
+ notify.workspace = true
+diff --git a/crates/atm-fs/src/git.rs b/crates/atm-fs/src/git.rs
+index 5772c9ac..b0f66bc8 100644
+--- a/crates/atm-fs/src/git.rs
++++ b/crates/atm-fs/src/git.rs
+@@ -1,53 +1,123 @@
+-//! Running git, for the questions the store asks of a working copy (where its top level is). Only atm-db and atm-vcs
+-//! run git (docs/porting-to-rust.md §2).
++//! Running git: the one place atm starts it (I24), behind [`GitCommands`], the git a working copy runs. atm-db and the
++//! review store ask it where a working copy is through a [`Git`]; atm-vcs runs its commands through it too
++//! (docs/porting-to-rust.md §2).
+ 
+-use std::path::Path;
+-use std::process::{Command, Stdio};
++use std::collections::HashMap;
++use std::path::{Path, PathBuf};
++use std::sync::{Arc, Mutex, OnceLock};
++use std::time::{Duration, Instant};
+ 
+ use atm_common::BranchName;
+ 
+-/// Run git in `cwd`: its output, trimmed, or None when git fails or isn't installed (a question, not a step).
+-#[must_use]
+-pub fn git(args: &[&str], cwd: &Path) -> Option<String> {
+-    let output = Command::new("git")
+-        .args(args)
+-        .current_dir(cwd)
+-        .stdin(Stdio::null())
+-        .output()
+-        .ok()?;
+-    output
+-        .status
+-        .success()
+-        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
++mod system;
++pub use system::SystemGit;
++
++#[cfg(any(test, feature = "scripted-git"))]
++pub mod scripted;
++
++/// What a git command answered: its exit code (none when a signal ended it) and what it printed.
++#[derive(Debug, Clone, Default, PartialEq, Eq)]
++pub struct GitAnswer {
++    pub code: Option<i32>,
++    pub stdout: Vec<u8>,
++    pub stderr: Vec<u8>,
++}
++
++impl GitAnswer {
++    /// Whether git succeeded.
++    #[must_use]
++    pub fn success(&self) -> bool {
++        self.code == Some(0)
++    }
++}
++
++/// The git a working copy runs: one command, in its folder, with the environment it runs in and what it reads on
++/// stdin (paths for `--stdin`, never as arguments; a patch to apply); none when git can't be started or fed. The
++/// machine's ([`SystemGit`]), or a test's script.
++pub trait GitCommands: std::fmt::Debug + Send + Sync {
++    fn run(
++        &self,
++        args: &[&str],
++        cwd: &Path,
++        env: &[(&str, &Path)],
++        input: Option<&[u8]>,
++    ) -> Option<GitAnswer>;
+ }
+ 
+-/// How long a working copy's place in git is remembered ([`where_in_git`]): long enough for one command, which asks
++/// How long a working copy's place in git is remembered ([`Git::where_in`]): long enough for one command, which asks
+ /// several times, short enough that the server (one long process) sees a folder become a repository soon after.
+-const REMEMBER: std::time::Duration = std::time::Duration::from_secs(5);
++const REMEMBER: Duration = Duration::from_secs(5);
+ 
+-/// What git says of `cwd`'s place in it, remembered for a few seconds: `git rev-parse` with one query
+-/// (`--show-toplevel`, `--git-common-dir`), None outside git. One command asks the same several times, and each git
+-/// process is slow to start where processes are (Windows: a status change ran it seven times, ATM-482).
+-#[must_use]
+-pub fn where_in_git(query: &'static str, cwd: &Path) -> Option<String> {
+-    use std::collections::HashMap;
+-    use std::sync::{Mutex, OnceLock};
+-    use std::time::Instant;
+-    type Answers = HashMap<(&'static str, std::path::PathBuf), (Instant, Option<String>)>;
+-    static ANSWERS: OnceLock<Mutex<Answers>> = OnceLock::new();
+-    let answers = ANSWERS.get_or_init(|| Mutex::new(HashMap::new()));
+-    let key = (query, cwd.to_path_buf());
+-    if let Ok(remembered) = answers.lock()
+-        && let Some((asked, answer)) = remembered.get(&key)
+-        && asked.elapsed() < REMEMBER
+-    {
+-        return answer.clone();
++/// What git said of a folder's place in it (`rev-parse` with one query), by query and folder, and when.
++type PlaceAnswers = HashMap<(&'static str, PathBuf), (Instant, Option<String>)>;
++
++/// The git the file stores ask about a working copy (where its top level is, what it tracks) and stage files with:
++/// its commands, and what it said of each folder's place in git, remembered for a few seconds. One command asks the
++/// same several times, and each git process is slow to start where processes are (Windows: a status change ran it
++/// seven times, ATM-482). Clones share what is remembered.
++#[derive(Debug, Clone)]
++pub struct Git {
++    commands: Arc<dyn GitCommands>,
++    places: Arc<Mutex<PlaceAnswers>>,
++}
++
++impl Git {
++    /// The git installed on the machine, one for the whole process so that what it said is remembered across a
++    /// command's stores.
++    #[must_use]
++    pub fn system() -> Self {
++        static SYSTEM: OnceLock<Git> = OnceLock::new();
++        SYSTEM.get_or_init(|| Self::of(Arc::new(SystemGit))).clone()
+     }
+-    let answer = git(&["rev-parse", query], cwd);
+-    if let Ok(mut answers) = answers.lock() {
+-        answers.insert(key, (Instant::now(), answer.clone()));
++
++    /// The git that runs `commands`, nothing remembered yet.
++    #[must_use]
++    pub fn of(commands: Arc<dyn GitCommands>) -> Self {
++        Self {
++            commands,
++            places: Arc::new(Mutex::new(HashMap::new())),
++        }
++    }
++
++    /// Run one command in `cwd`, with `env` set and `input` on its stdin; none when git can't be started or fed.
++    #[must_use]
++    pub fn run(
++        &self,
++        args: &[&str],
++        cwd: &Path,
++        env: &[(&str, &Path)],
++        input: Option<&[u8]>,
++    ) -> Option<GitAnswer> {
++        self.commands.run(args, cwd, env, input)
++    }
++
++    /// A question for git in `cwd`: its output, trimmed, or none when git fails or can't be started (a question, not
++    /// a step).
++    #[must_use]
++    pub fn ask(&self, args: &[&str], cwd: &Path) -> Option<String> {
++        let answer = self.run(args, cwd, &[], None)?;
++        answer
++            .success()
++            .then(|| String::from_utf8_lossy(&answer.stdout).trim().to_string())
++    }
++
++    /// What git says of `cwd`'s place in it, remembered for a few seconds: `git rev-parse` with one query
++    /// (`--show-toplevel`, `--git-common-dir`, …), none outside git.
++    #[must_use]
++    pub fn where_in(&self, query: &'static str, cwd: &Path) -> Option<String> {
++        let key = (query, cwd.to_path_buf());
++        if let Ok(remembered) = self.places.lock()
++            && let Some((asked, answer)) = remembered.get(&key)
++            && asked.elapsed() < REMEMBER
++        {
++            return answer.clone();
++        }
++        let answer = self.ask(&["rev-parse", query], cwd);
++        if let Ok(mut places) = self.places.lock() {
++            places.insert(key, (Instant::now(), answer.clone()));
++        }
++        answer
+     }
+-    answer
+ }
+ 
+ /// The branch checked out per a git folder's `HEAD`; a detached `HEAD` gives its short SHA, no file (or a `HEAD` that
+diff --git a/crates/atm-fs/src/git/integration_tests.rs b/crates/atm-fs/src/git/integration_tests.rs
+index 93574088..b87c6866 100644
+--- a/crates/atm-fs/src/git/integration_tests.rs
++++ b/crates/atm-fs/src/git/integration_tests.rs
+@@ -1,28 +1,48 @@
+-//! git run for real: its answers, a failing command, and where a folder is in git, remembered.
++//! git run for real: its answers, a failing command, what it reads on stdin and the environment it runs in, and where
++//! a folder is in git.
+ 
+-use super::{git, where_in_git};
++use std::path::Path;
++
++use super::Git;
+ 
+ #[test]
+ fn where_in_git_answers_as_git_does_and_none_outside_it() {
++    let git = Git::system();
+     let dir = atm_common::test_dir::TestDir::new();
+-    assert_eq!(where_in_git("--git-common-dir", dir.path()), None);
++    assert_eq!(git.where_in("--git-common-dir", dir.path()), None);
+     let repo = dir.path().join("repo");
+     std::fs::create_dir(&repo).unwrap();
+-    assert!(git(&["init", "-q"], &repo).is_some());
+-    let asked = where_in_git("--git-common-dir", &repo);
+-    assert_eq!(asked, git(&["rev-parse", "--git-common-dir"], &repo));
+-    // Asked again within the moment it is remembered: the same answer
+-    assert_eq!(where_in_git("--git-common-dir", &repo), asked);
++    assert!(git.ask(&["init", "-q"], &repo).is_some());
++    assert_eq!(
++        git.where_in("--git-common-dir", &repo),
++        git.ask(&["rev-parse", "--git-common-dir"], &repo)
++    );
+ }
+ 
+ #[test]
+-fn a_failing_git_command_is_none() {
+-    assert_eq!(git(&["no-such-command"], &std::env::temp_dir()), None);
++fn a_failing_git_command_is_none_and_one_that_works_its_output() {
++    let git = Git::system();
++    assert_eq!(git.ask(&["no-such-command"], &std::env::temp_dir()), None);
++    assert!(
++        git.ask(&["--version"], &std::env::temp_dir())
++            .is_some_and(|v| v.starts_with("git version"))
++    );
+ }
+ 
+ #[test]
+-fn git_answers_with_its_output() {
+-    assert!(
+-        git(&["--version"], &std::env::temp_dir()).is_some_and(|v| v.starts_with("git version"))
+-    );
++fn git_reads_what_it_is_fed_in_the_environment_it_is_given() {
++    let dir = atm_common::test_dir::TestDir::new();
++    let git = Git::system();
++    assert!(git.ask(&["init", "-q"], dir.path()).is_some());
++    let index = dir.path().join("other-index");
++    let answer = git
++        .run(
++            &["hash-object", "--stdin"],
++            dir.path(),
++            &[("GIT_INDEX_FILE", Path::new(&index))],
++            Some(b"text\n"),
++        )
++        .unwrap();
++    assert!(answer.success());
++    assert_eq!(answer.stdout.len(), 41, "an object ID and a newline");
+ }
+diff --git a/crates/atm-fs/src/git/scripted.rs b/crates/atm-fs/src/git/scripted.rs
+new file mode 100644
+index 00000000..32be7030
+--- /dev/null
++++ b/crates/atm-fs/src/git/scripted.rs
+@@ -0,0 +1,134 @@
++//! A git that answers from a script, for the unit tests of what atm asks git and makes of its answers (its
++//! `scripted-git` feature, in a dev-dependency only): each command's answer by its arguments, and every command asked
++//! recorded with its folder, environment and input.
++
++use std::path::{Path, PathBuf};
++use std::sync::Mutex;
++
++use super::{GitAnswer, GitCommands};
++
++/// A command git was asked: its arguments, the folder it ran in, the environment's names, and what it read on stdin.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct AskedCommand {
++    pub args: Vec<String>,
++    pub cwd: PathBuf,
++    pub env: Vec<String>,
++    pub input: Option<Vec<u8>>,
++}
++
++/// git answering each scripted command (by its arguments, or their start for a command named by the time, the first
++/// that matches); a command not scripted fails as git not starting would, so a test sees what it didn't expect.
++#[derive(Debug, Default)]
++pub struct ScriptedGit {
++    script: Vec<(Vec<String>, Match, GitAnswer)>,
++    asked: Mutex<Vec<AskedCommand>>,
++}
++
++/// How a scripted command is matched.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum Match {
++    /// By all its arguments.
++    Whole,
++    /// By its first arguments.
++    Start,
++}
++
++impl ScriptedGit {
++    /// git with nothing scripted.
++    #[must_use]
++    pub fn new() -> Self {
++        Self::default()
++    }
++
++    /// The same, `args` answered with `stdout`, succeeding.
++    #[must_use]
++    pub fn answers(self, args: &[&str], stdout: &str) -> Self {
++        self.answers_with(
++            args,
++            GitAnswer {
++                code: Some(0),
++                stdout: stdout.as_bytes().to_vec(),
++                stderr: Vec::new(),
++            },
++        )
++    }
++
++    /// The same, `args` failing with exit code `code` and `stderr`.
++    #[must_use]
++    pub fn fails(self, args: &[&str], code: i32, stderr: &str) -> Self {
++        self.answers_with(
++            args,
++            GitAnswer {
++                code: Some(code),
++                stdout: Vec::new(),
++                stderr: stderr.as_bytes().to_vec(),
++            },
++        )
++    }
++
++    /// The same, `args` answered with `answer`.
++    #[must_use]
++    pub fn answers_with(mut self, args: &[&str], answer: GitAnswer) -> Self {
++        self.script.push((
++            args.iter().map(|a| (*a).to_string()).collect(),
++            Match::Whole,
++            answer,
++        ));
++        self
++    }
++
++    /// The same, any command starting with `args` answered with `stdout`, succeeding.
++    #[must_use]
++    pub fn answers_starting(mut self, args: &[&str], stdout: &str) -> Self {
++        self.script.push((
++            args.iter().map(|a| (*a).to_string()).collect(),
++            Match::Start,
++            GitAnswer {
++                code: Some(0),
++                stdout: stdout.as_bytes().to_vec(),
++                stderr: Vec::new(),
++            },
++        ));
++        self
++    }
++
++    /// Every command asked, in order.
++    ///
++    /// # Panics
++    /// When a test panicked while git was being asked.
++    #[must_use]
++    pub fn asked(&self) -> Vec<AskedCommand> {
++        self.asked.lock().expect("not poisoned").clone()
++    }
++
++    /// The arguments of every command asked, in order.
++    #[must_use]
++    pub fn asked_args(&self) -> Vec<Vec<String>> {
++        self.asked().into_iter().map(|c| c.args).collect()
++    }
++}
++
++impl GitCommands for ScriptedGit {
++    fn run(
++        &self,
++        args: &[&str],
++        cwd: &Path,
++        env: &[(&str, &Path)],
++        input: Option<&[u8]>,
++    ) -> Option<GitAnswer> {
++        let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
++        self.asked.lock().expect("not poisoned").push(AskedCommand {
++            args: args.clone(),
++            cwd: cwd.to_path_buf(),
++            env: env.iter().map(|(name, _)| (*name).to_string()).collect(),
++            input: input.map(<[u8]>::to_vec),
++        });
++        self.script
++            .iter()
++            .find(|(scripted, by, _)| match by {
++                Match::Whole => *scripted == args,
++                Match::Start => args.starts_with(scripted),
++            })
++            .map(|(_, _, answer)| answer.clone())
++    }
++}
+diff --git a/crates/atm-vcs/src/git/system.rs b/crates/atm-fs/src/git/system.rs
+similarity index 97%
+rename from crates/atm-vcs/src/git/system.rs
+rename to crates/atm-fs/src/git/system.rs
+index 0c52ccf8..f49098d3 100644
+--- a/crates/atm-vcs/src/git/system.rs
++++ b/crates/atm-fs/src/git/system.rs
+@@ -9,7 +9,7 @@ use super::{GitAnswer, GitCommands};
+ 
+ /// The git program installed on the machine.
+ #[derive(Debug)]
+-pub(crate) struct SystemGit;
++pub struct SystemGit;
+ 
+ impl GitCommands for SystemGit {
+     fn run(
+diff --git a/crates/atm-fs/src/git/tests.rs b/crates/atm-fs/src/git/tests.rs
+index ac396123..c8aa8019 100644
+--- a/crates/atm-fs/src/git/tests.rs
++++ b/crates/atm-fs/src/git/tests.rs
+@@ -1,9 +1,77 @@
+ //! The branch read from a git folder's `HEAD` in a test's own folder, without running git: a branch, a detached head,
+ //! another reference, none, and a linked worktree's.
+ 
++use std::path::Path;
++use std::sync::Arc;
++
+ use atm_common::BranchName;
+ 
+-use super::{checked_out_branch, head_branch};
++use super::scripted::ScriptedGit;
++use super::{Git, GitAnswer, checked_out_branch, head_branch};
++
++/// A question's answer is git's output trimmed, none when it fails or can't be started; a run gives git's whole
++/// answer, with the folder, environment and input it was given
++#[test]
++fn a_question_is_answered_with_gits_output_trimmed_and_none_when_it_fails() {
++    let script = Arc::new(ScriptedGit::new().answers(&["log"], " kept \n").fails(
++        &["merge"],
++        1,
++        "conflict",
++    ));
++    let git = Git::of(Arc::clone(&script) as Arc<dyn super::GitCommands>);
++    let here = Path::new("/repo");
++    assert_eq!(git.ask(&["log"], here).as_deref(), Some("kept"));
++    assert_eq!(git.ask(&["merge"], here), None);
++    assert_eq!(
++        git.ask(&["status"], here),
++        None,
++        "not scripted: can't start"
++    );
++    let answer = git
++        .run(&["log"], here, &[("GIT_INDEX_FILE", here)], Some(b"in"))
++        .unwrap();
++    assert_eq!(answer.stdout, b" kept \n");
++    let asked = script.asked().pop().unwrap();
++    assert_eq!(
++        (asked.cwd.as_path(), asked.env, asked.input),
++        (
++            here,
++            vec!["GIT_INDEX_FILE".to_owned()],
++            Some(b"in".to_vec())
++        )
++    );
++    assert!(!GitAnswer::default().success(), "no exit code: a signal");
++}
++
++/// A folder's place in git is asked once and remembered, per query and folder, and shared by clones; another git
++/// remembers its own
++#[test]
++fn a_folders_place_in_git_is_asked_once_and_remembered_per_git() {
++    let script = Arc::new(
++        ScriptedGit::new()
++            .answers(&["rev-parse", "--show-toplevel"], "/repo\n")
++            .fails(
++                &["rev-parse", "--git-common-dir"],
++                128,
++                "not a git repository",
++            ),
++    );
++    let git = Git::of(Arc::clone(&script) as Arc<dyn super::GitCommands>);
++    let (repo, other) = (Path::new("/repo/src"), Path::new("/elsewhere"));
++    for _ in 0..3 {
++        assert_eq!(
++            git.where_in("--show-toplevel", repo).as_deref(),
++            Some("/repo")
++        );
++        assert_eq!(git.clone().where_in("--git-common-dir", repo), None);
++    }
++    assert_eq!(script.asked_args().len(), 2, "each asked once");
++    let _ = git.where_in("--show-toplevel", other);
++    assert_eq!(script.asked_args().len(), 3, "another folder is asked");
++    let _ = Git::of(Arc::clone(&script) as Arc<dyn super::GitCommands>)
++        .where_in("--show-toplevel", repo);
++    assert_eq!(script.asked_args().len(), 4, "another git asks again");
++}
+ 
+ #[test]
+ fn the_branch_is_read_from_head() {
+diff --git a/crates/atm-fs/src/lock.rs b/crates/atm-fs/src/lock.rs
+index d72748fd..4fce8734 100644
+--- a/crates/atm-fs/src/lock.rs
++++ b/crates/atm-fs/src/lock.rs
+@@ -16,6 +16,9 @@ use atm_common::json_text::to_json;
+ use atm_common::{Error, Result, lenient};
+ use serde::{Deserialize, Serialize};
+ 
++mod system;
++use system::{host_name, pid_alive, release_on_sigterm};
++
+ /// The lock's folder, in the folder it locks.
+ pub const LOCK_DIR: &str = ".lock";
+ const LOCK_OWNER: &str = "owner.json";
+@@ -35,24 +38,6 @@ fn lock_timeout() -> f64 {
+         .unwrap_or(LOCK_TIMEOUT)
+ }
+ 
+-/// This machine's name, as `owner.json` records it.
+-fn host_name() -> String {
+-    sysinfo::System::host_name().unwrap_or_default()
+-}
+-
+-/// Whether a process with this ID runs (a zombie, exited but not reaped, doesn't). When the system can't be asked,
+-/// it counts as running: a lock is broken only on proof that its owner is gone, or by its age.
+-fn pid_alive(pid: u32) -> bool {
+-    let pid = sysinfo::Pid::from_u32(pid);
+-    let Ok(mut system) = sysinfo::System::new() else {
+-        return true;
+-    };
+-    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+-    system
+-        .process(pid)
+-        .is_some_and(|p| p.status() != sysinfo::ProcessStatus::Zombie)
+-}
+-
+ /// `owner.json`: who holds the lock. Each field read leniently: one that isn't what it should be is unknown, and the
+ /// lock then breaks only by its age.
+ #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+@@ -104,11 +89,18 @@ fn lock_age(lock: &Path, owner: Option<&LockOwner>) -> Duration {
+         .unwrap_or(Duration::ZERO)
+ }
+ 
+-fn lock_is_stale(lock: &Path, owner: Option<&LockOwner>) -> bool {
++/// Whether a lock is abandoned: its owner on this machine (`host`) and its process gone (`alive` says which run), or
++/// older than [`LOCK_STALE`].
++fn lock_is_stale(
++    lock: &Path,
++    owner: Option<&LockOwner>,
++    host: &str,
++    alive: impl Fn(u32) -> bool,
++) -> bool {
+     if let Some(o) = owner
+-        && o.host.as_deref() == Some(host_name().as_str())
++        && o.host.as_deref() == Some(host)
+         && let Some(pid) = o.pid
+-        && !pid_alive(pid)
++        && !alive(pid)
+     {
+         return true;
+     }
+@@ -153,28 +145,6 @@ fn describe_owner(owner: Option<&LockOwner>) -> String {
+ /// The locks this process holds, removed if it is stopped with SIGTERM.
+ static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+ 
+-/// Without SIGTERM (Windows) there is nothing to release on.
+-#[cfg(not(unix))]
+-fn release_on_sigterm() {}
+-
+-#[cfg(unix)]
+-fn release_on_sigterm() {
+-    static ON_SIGTERM: std::sync::Once = std::sync::Once::new();
+-    ON_SIGTERM.call_once(|| {
+-        if let Ok(mut signals) = signal_hook::iterator::Signals::new([signal_hook::consts::SIGTERM])
+-        {
+-            std::thread::spawn(move || {
+-                if signals.forever().next().is_some() {
+-                    for lock in HELD.lock().map(|h| h.clone()).unwrap_or_default() {
+-                        let _ = fs::remove_dir_all(lock);
+-                    }
+-                    std::process::exit(128 + signal_hook::consts::SIGTERM);
+-                }
+-            });
+-        }
+-    });
+-}
+-
+ /// The lock of a folder, held until it is dropped.
+ #[derive(Debug)]
+ pub struct Lock {
+@@ -273,7 +243,9 @@ pub fn lock(directory: &Path, timeout: Option<f64>) -> Result<Lock> {
+             Ok(()) => break,
+             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                 let owner = owner_of(&lock);
+-                if lock_is_stale(&lock, owner.as_ref()) && break_lock(&lock, owner.as_ref()) {
++                if lock_is_stale(&lock, owner.as_ref(), &host_name(), pid_alive)
++                    && break_lock(&lock, owner.as_ref())
++                {
+                     continue;
+                 }
+                 // Another holder than the last one seen: the queue moves, so the wait starts again
+diff --git a/crates/atm-fs/src/lock/integration_tests.rs b/crates/atm-fs/src/lock/integration_tests.rs
+index b3194a43..7672d51f 100644
+--- a/crates/atm-fs/src/lock/integration_tests.rs
++++ b/crates/atm-fs/src/lock/integration_tests.rs
+@@ -8,7 +8,8 @@ use std::time::Duration;
+ use atm_common::Instant;
+ use serde_json::json;
+ 
+-use super::{LOCK_DIR, LOCK_OWNER, host_name, lock, owner_of, pid_alive};
++use super::system::{host_name, pid_alive};
++use super::{LOCK_DIR, LOCK_OWNER, lock, owner_of};
+ use atm_common::test_dir::TestDir;
+ 
+ /// Plant a live holding of the lock (this process, now) with this token.
+@@ -74,6 +75,42 @@ fn a_waiter_takes_the_lock_when_its_holder_leaves_and_writes_its_own_token() {
+     assert!(owner.token.is_some_and(|t| t != "holder"));
+ }
+ 
++/// The lock holder [`a_holder_stopped_with_sigterm_releases_its_lock`] starts: this test binary, asked for this test
++/// alone, with the folder to lock in `ATM_TEST_LOCK_HOLDER`; it takes the lock, then is stopped by its own SIGTERM.
++/// Run by itself (without it), it does nothing.
++#[cfg(unix)]
++#[test]
++fn a_holder_waiting_to_be_stopped() {
++    let Some(folder) = std::env::var_os("ATM_TEST_LOCK_HOLDER") else {
++        return;
++    };
++    let _held = lock(Path::new(&folder), Some(0.0)).unwrap();
++    signal_hook::low_level::raise(signal_hook::consts::SIGTERM).unwrap();
++    std::thread::sleep(Duration::from_secs(60));
++}
++
++/// A process stopped with SIGTERM removes the locks it holds, and exits as stopped (128 + 15)
++#[cfg(unix)]
++#[test]
++fn a_holder_stopped_with_sigterm_releases_its_lock() {
++    use std::process::{Command, Stdio};
++    let dir = TestDir::new();
++    let own_binary = std::env::current_exe().unwrap();
++    let status = Command::new(own_binary)
++        .args([
++            "--exact",
++            "lock::integration_tests::a_holder_waiting_to_be_stopped",
++            "--test-threads=1",
++        ])
++        .env("ATM_TEST_LOCK_HOLDER", dir.path())
++        .stdout(Stdio::null())
++        .status()
++        .unwrap();
++    // 143 only once the lock was taken: the SIGTERM is raised after it
++    assert_eq!(status.code(), Some(143));
++    assert!(!dir.path().join(LOCK_DIR).exists(), "the lock released");
++}
++
+ #[test]
+ fn this_process_is_alive_and_a_made_up_one_isnt() {
+     assert!(pid_alive(std::process::id()));
+diff --git a/crates/atm-fs/src/lock/system.rs b/crates/atm-fs/src/lock/system.rs
+new file mode 100644
+index 00000000..6d406f61
+--- /dev/null
++++ b/crates/atm-fs/src/lock/system.rs
+@@ -0,0 +1,48 @@
++//! What the lock asks of the system: this machine's name, whether a process runs, and releasing the locks held when
++//! the process is stopped. The adapter (on the coverage allowlist), run by the lock's integration tests; when a lock is
++//! stale is [`super::lock_is_stale`], unit-tested on the answers given.
++
++use std::fs;
++
++use super::HELD;
++
++/// This machine's name, as `owner.json` records it.
++pub(super) fn host_name() -> String {
++    sysinfo::System::host_name().unwrap_or_default()
++}
++
++/// Whether a process with this ID runs (a zombie, exited but not reaped, doesn't). When the system can't be asked,
++/// it counts as running: a lock is broken only on proof that its owner is gone, or by its age.
++pub(super) fn pid_alive(pid: u32) -> bool {
++    let pid = sysinfo::Pid::from_u32(pid);
++    sysinfo::System::new().map_or(true, |mut system| {
++        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
++        system
++            .process(pid)
++            .is_some_and(|p| p.status() != sysinfo::ProcessStatus::Zombie)
++    })
++}
++
++/// Without SIGTERM (Windows) there is nothing to release on.
++#[cfg(not(unix))]
++pub(super) fn release_on_sigterm() {}
++
++/// Once per process: on SIGTERM, remove the locks this process holds, then exit.
++#[cfg(unix)]
++pub(super) fn release_on_sigterm() {
++    static ON_SIGTERM: std::sync::Once = std::sync::Once::new();
++    // A handler that can't be installed leaves the locks to be broken as stale
++    ON_SIGTERM.call_once(|| {
++        let installed = signal_hook::iterator::Signals::new([signal_hook::consts::SIGTERM]);
++        let _ = installed.map(|mut signals| {
++            std::thread::spawn(move || {
++                if signals.forever().next().is_some() {
++                    for lock in HELD.lock().map(|h| h.clone()).unwrap_or_default() {
++                        let _ = fs::remove_dir_all(lock);
++                    }
++                    std::process::exit(128 + signal_hook::consts::SIGTERM);
++                }
++            })
++        });
++    });
++}
+diff --git a/crates/atm-fs/src/lock/tests.rs b/crates/atm-fs/src/lock/tests.rs
+index 2282354f..387dea78 100644
+--- a/crates/atm-fs/src/lock/tests.rs
++++ b/crates/atm-fs/src/lock/tests.rs
+@@ -117,8 +117,28 @@ fn a_lock_of_another_machine_is_stale_by_its_age_only_and_one_at_an_unreadable_t
+         (json!(now + Duration::from_secs(3600)), false),
+         (json!("yesterday"), false),
+     ] {
+-        assert_eq!(lock_is_stale(&lock, Some(&since(&at))), stale, "{at}");
++        assert_eq!(
++            lock_is_stale(&lock, Some(&since(&at)), "here", |_| false),
++            stale,
++            "{at}"
++        );
+     }
+ }
+ 
++/// A fresh lock of this machine is stale when its process is gone, and not while it runs or without a pid to ask about
++#[test]
++fn a_fresh_lock_of_this_machine_is_stale_once_its_process_is_gone() {
++    let lock = Path::new("never-read").join(LOCK_DIR);
++    let now = atm_common::Instant::real_now();
++    let here = owner(json!({"host": "here", "pid": 7, "acquired_at": now}));
++    assert!(lock_is_stale(&lock, Some(&here), "here", |_| false));
++    assert!(!lock_is_stale(&lock, Some(&here), "here", |pid| pid == 7));
++    assert!(
++        !lock_is_stale(&lock, Some(&here), "elsewhere", |_| false),
++        "another machine's process can't be asked about"
++    );
++    let no_pid = owner(json!({"host": "here", "acquired_at": now}));
++    assert!(!lock_is_stale(&lock, Some(&no_pid), "here", |_| false));
++}
++
+ mod folders;
+diff --git a/crates/atm-fs/src/lock/tests/folders.rs b/crates/atm-fs/src/lock/tests/folders.rs
+index ed9f0eb1..9f38577a 100644
+--- a/crates/atm-fs/src/lock/tests/folders.rs
++++ b/crates/atm-fs/src/lock/tests/folders.rs
+@@ -54,6 +54,20 @@ fn a_fresh_lock_of_another_machine_is_respected_whatever_its_pid() {
+     assert!(planted.exists(), "left in place");
+ }
+ 
++/// An old lock of another machine is broken and taken at once, without waiting
++#[test]
++fn an_abandoned_lock_is_broken_and_taken() {
++    let dir = TestDir::new();
++    let planted = dir.path().join(LOCK_DIR);
++    fs::create_dir(&planted).unwrap();
++    let owner = json!({"host": "elsewhere", "pid": 1, "acquired_at": "2020-01-01T00:00:00Z", "token": "old"});
++    fs::write(planted.join(LOCK_OWNER), owner.to_string()).unwrap();
++    let held = lock(dir.path(), Some(0.0)).unwrap();
++    assert_ne!(owner_of(&planted).unwrap().token.as_deref(), Some("old"));
++    drop(held);
++    assert!(!planted.exists());
++}
++
+ #[test]
+ fn breaking_a_lock_puts_back_one_that_changed_hands_since_it_was_judged() {
+     let dir = TestDir::new();
+diff --git a/crates/atm-fs/src/watch.rs b/crates/atm-fs/src/watch.rs
+index 5c25a800..0c227b02 100644
+--- a/crates/atm-fs/src/watch.rs
++++ b/crates/atm-fs/src/watch.rs
+@@ -1,94 +1,40 @@
+ //! Watching folders for changes, for the stores that keep their data in files (the task store's, ATM-555; the review
+-//! store's, ATM-563).
++//! store's, ATM-563): which settled burst of changes counts ([`burst_counts`], unit-tested), and the watcher that
++//! starts the system's (`watcher`, the adapter).
+ 
+ use std::path::PathBuf;
+ use std::time::Duration;
+ 
+-use atm_common::subscription::{OnChange, Subscription};
+-use atm_common::{Error, Result};
+-use notify::RecursiveMode;
+-use notify_debouncer_full::{DebounceEventResult, new_debouncer};
++use notify_debouncer_full::DebounceEventResult;
++
++mod watcher;
++pub use watcher::{watch, watch_tree, watch_tree_where};
+ 
+ /// How long a file watcher waits for a burst of changes (an atm command writes a file or two, git many) to settle.
+ pub const SETTLE: Duration = Duration::from_millis(300);
+ 
+-/// Watch `folders` (those that are there; not their subfolders), calling `on_change` once each burst of changes in
+-/// them has settled ([`SETTLE`]), on the watcher's thread.
+-///
+-/// # Errors
+-/// The watcher can't be started, or a folder can't be watched.
+-pub fn watch(folders: &[PathBuf], on_change: OnChange) -> Result<Subscription> {
+-    watch_with(folders, RecursiveMode::NonRecursive, on_change)
+-}
+-
+-/// [`watch`], with the folders' subfolders too: a store whose records are folders of files (the reviews').
+-///
+-/// # Errors
+-/// The watcher can't be started, or a folder can't be watched.
+-pub fn watch_tree(folders: &[PathBuf], on_change: OnChange) -> Result<Subscription> {
+-    watch_with(folders, RecursiveMode::Recursive, on_change)
+-}
+-
+ /// Which changed paths count, for [`watch_tree_where`]: called with every path a settled burst touched.
+ pub type PathFilter = std::sync::Arc<dyn Fn(&[PathBuf]) -> bool + Send + Sync>;
+ 
+-/// [`watch_tree`], told only of a burst `keep` says counts (given its paths): a working copy, whose `.git/` and ignored
+-/// files change all the time without changing the work (ATM-607).
+-///
+-/// # Errors
+-/// The watcher can't be started, or a folder can't be watched.
+-pub fn watch_tree_where(
+-    folders: &[PathBuf],
+-    keep: PathFilter,
+-    on_change: OnChange,
+-) -> Result<Subscription> {
+-    let failed = |e: notify::Error| Error::failed(format!("watching for changes: {e}"));
+-    let mut watcher = new_debouncer(SETTLE, None, move |result: DebounceEventResult| {
+-        // Events missed: whatever changed is unknown, so it counts, whatever `keep` would say (ATM-727)
+-        let Ok(events) = result else {
+-            on_change();
+-            return;
+-        };
+-        if events.iter().any(|e| e.need_rescan()) {
+-            on_change();
+-            return;
+-        }
+-        let paths: Vec<PathBuf> = events
+-            .iter()
+-            .filter(|e| is_change(e))
+-            .flat_map(|e| e.paths.iter().cloned())
+-            .collect();
+-        if !paths.is_empty() && keep(&paths) {
+-            on_change();
+-        }
+-    })
+-    .map_err(failed)?;
+-    for folder in folders.iter().filter(|f| f.is_dir()) {
+-        watcher
+-            .watch(folder, RecursiveMode::Recursive)
+-            .map_err(failed)?;
+-    }
+-    Ok(Subscription::new(watcher))
+-}
+-
+-fn watch_with(
+-    folders: &[PathBuf],
+-    mode: RecursiveMode,
+-    on_change: OnChange,
+-) -> Result<Subscription> {
+-    let failed = |e: notify::Error| Error::failed(format!("watching for changes: {e}"));
+-    let mut watcher = new_debouncer(SETTLE, None, move |result: DebounceEventResult| {
+-        // Events missed (an error, or the system's queue overflowed: a rescan) count as a change (ATM-727): a watch
+-        // that looks only when told mustn't miss one
+-        if result.is_err() || result.is_ok_and(|events| events.iter().any(|e| is_change(e))) {
+-            on_change();
+-        }
+-    })
+-    .map_err(failed)?;
+-    for folder in folders.iter().filter(|f| f.is_dir()) {
+-        watcher.watch(folder, mode).map_err(failed)?;
++/// Whether a settled burst (`result`) is told. Events missed (an error, or the system's queue overflowed: a rescan)
++/// count, whatever `keep` would say (ATM-727): a watch that looks only when told mustn't miss one. Otherwise, without
++/// `keep`, any change counts; with it, the paths the changes touched count when `keep` says so.
++fn burst_counts(result: &DebounceEventResult, keep: Option<&PathFilter>) -> bool {
++    let Ok(events) = result else {
++        return true;
++    };
++    let Some(keep) = keep else {
++        return events.iter().any(|e| is_change(e));
++    };
++    if events.iter().any(|e| e.need_rescan()) {
++        return true;
+     }
+-    Ok(Subscription::new(watcher))
++    let paths: Vec<PathBuf> = events
++        .iter()
++        .filter(|e| is_change(e))
++        .flat_map(|e| e.paths.iter().cloned())
++        .collect();
++    !paths.is_empty() && keep(&paths)
+ }
+ 
+ /// Whether an event changed something. Linux reports a file opened, read or closed unwritten as an event too (access),
+diff --git a/crates/atm-fs/src/watch/integration_tests.rs b/crates/atm-fs/src/watch/integration_tests.rs
+index fa432fc8..f016402d 100644
+--- a/crates/atm-fs/src/watch/integration_tests.rs
++++ b/crates/atm-fs/src/watch/integration_tests.rs
+@@ -2,6 +2,7 @@
+ //! a read that is no change.
+ 
+ use super::*;
++use atm_common::subscription::OnChange;
+ use std::sync::{Arc, mpsc};
+ 
+ fn told() -> (OnChange, mpsc::Receiver<()>) {
+diff --git a/crates/atm-fs/src/watch/tests.rs b/crates/atm-fs/src/watch/tests.rs
+index afc81282..3f62bd2c 100644
+--- a/crates/atm-fs/src/watch/tests.rs
++++ b/crates/atm-fs/src/watch/tests.rs
+@@ -1,7 +1,14 @@
+-//! What a watch counts as a change: anything but a read.
++//! What a watch counts as a change (anything but a read), and which settled burst it tells of: events missed always,
++//! else any change, or the changed paths a filter keeps.
++
++use std::path::PathBuf;
++use std::sync::Arc;
++use std::time::Instant;
++
++use notify::event::{AccessKind, CreateKind, DataChange, EventKind, Flag, ModifyKind, RemoveKind};
++use notify_debouncer_full::DebouncedEvent;
+ 
+ use super::*;
+-use notify::event::{AccessKind, CreateKind, DataChange, EventKind, ModifyKind, RemoveKind};
+ 
+ #[test]
+ fn a_file_read_is_no_change_and_anything_written_is() {
+@@ -21,3 +28,64 @@ fn a_file_read_is_no_change_and_anything_written_is() {
+         assert_eq!(is_change(&notify::Event::new(kind)), change, "{kind:?}");
+     }
+ }
++
++fn event(kind: EventKind, path: &str) -> DebouncedEvent {
++    DebouncedEvent::new(
++        notify::Event::new(kind).add_path(PathBuf::from(path)),
++        Instant::now(),
++    )
++}
++
++fn read(path: &str) -> DebouncedEvent {
++    event(EventKind::Access(AccessKind::Read), path)
++}
++
++fn written(path: &str) -> DebouncedEvent {
++    event(
++        EventKind::Modify(ModifyKind::Data(DataChange::Content)),
++        path,
++    )
++}
++
++fn rescan() -> DebouncedEvent {
++    DebouncedEvent::new(
++        notify::Event::new(EventKind::Other).set_flag(Flag::Rescan),
++        Instant::now(),
++    )
++}
++
++/// Keeps a burst only when one of its paths is under `src/`
++fn under_src() -> PathFilter {
++    Arc::new(|paths: &[PathBuf]| paths.iter().any(|p| p.starts_with("src")))
++}
++
++/// Without a filter: a burst with a change counts, one of reads only doesn't, missed events do
++#[test]
++fn without_a_filter_a_burst_counts_when_something_changed_or_was_missed() {
++    assert!(burst_counts(&Ok(vec![read("a"), written("b")]), None));
++    assert!(!burst_counts(&Ok(vec![read("a")]), None));
++    assert!(!burst_counts(&Ok(Vec::new()), None));
++    assert!(burst_counts(
++        &Err(vec![notify::Error::generic("lost")]),
++        None
++    ));
++}
++
++/// With a filter: the changed paths count when it keeps them (a read's paths aren't asked about); missed events
++/// count whatever it would say
++#[test]
++fn with_a_filter_the_changed_paths_it_keeps_count_and_missed_events_always_do() {
++    let keep = under_src();
++    assert!(burst_counts(&Ok(vec![written("src/a.rs")]), Some(&keep)));
++    assert!(!burst_counts(&Ok(vec![written(".git/index")]), Some(&keep)));
++    assert!(
++        !burst_counts(&Ok(vec![read("src/a.rs")]), Some(&keep)),
++        "a read changes nothing"
++    );
++    assert!(!burst_counts(&Ok(Vec::new()), Some(&keep)));
++    assert!(burst_counts(&Ok(vec![rescan()]), Some(&keep)));
++    assert!(burst_counts(
++        &Err(vec![notify::Error::generic("lost")]),
++        Some(&keep)
++    ));
++}
+diff --git a/crates/atm-fs/src/watch/watcher.rs b/crates/atm-fs/src/watch/watcher.rs
+new file mode 100644
+index 00000000..587881cf
+--- /dev/null
++++ b/crates/atm-fs/src/watch/watcher.rs
+@@ -0,0 +1,62 @@
++//! The system's file watcher, debounced: the adapter that starts it (on the coverage allowlist), run by the
++//! integration tests on folders of their own. Which burst it tells of is [`super::burst_counts`], unit-tested.
++
++use std::path::PathBuf;
++
++use atm_common::subscription::{OnChange, Subscription};
++use atm_common::{Error, Result};
++use notify::RecursiveMode;
++use notify_debouncer_full::{DebounceEventResult, new_debouncer};
++
++use super::{PathFilter, SETTLE, burst_counts};
++
++/// Watch `folders` (those that are there; not their subfolders), calling `on_change` once each burst of changes in
++/// them has settled ([`SETTLE`]), on the watcher's thread.
++///
++/// # Errors
++/// The watcher can't be started, or a folder can't be watched.
++pub fn watch(folders: &[PathBuf], on_change: OnChange) -> Result<Subscription> {
++    watch_folders(folders, RecursiveMode::NonRecursive, None, on_change)
++}
++
++/// [`watch`], with the folders' subfolders too: a store whose records are folders of files (the reviews').
++///
++/// # Errors
++/// The watcher can't be started, or a folder can't be watched.
++pub fn watch_tree(folders: &[PathBuf], on_change: OnChange) -> Result<Subscription> {
++    watch_folders(folders, RecursiveMode::Recursive, None, on_change)
++}
++
++/// [`watch_tree`], told only of a burst `keep` says counts (given its paths): a working copy, whose `.git/` and ignored
++/// files change all the time without changing the work (ATM-607).
++///
++/// # Errors
++/// The watcher can't be started, or a folder can't be watched.
++pub fn watch_tree_where(
++    folders: &[PathBuf],
++    keep: PathFilter,
++    on_change: OnChange,
++) -> Result<Subscription> {
++    watch_folders(folders, RecursiveMode::Recursive, Some(keep), on_change)
++}
++
++/// Watch the `folders` that are there (`mode`: with their subfolders or not), calling `on_change` for each settled
++/// burst that counts (`keep`, when given, saying which paths do).
++fn watch_folders(
++    folders: &[PathBuf],
++    mode: RecursiveMode,
++    keep: Option<PathFilter>,
++    on_change: OnChange,
++) -> Result<Subscription> {
++    let failed = |e: notify::Error| Error::failed(format!("watching for changes: {e}"));
++    let mut watcher = new_debouncer(SETTLE, None, move |result: DebounceEventResult| {
++        if burst_counts(&result, keep.as_ref()) {
++            on_change();
++        }
++    })
++    .map_err(failed)?;
++    for folder in folders.iter().filter(|f| f.is_dir()) {
++        watcher.watch(folder, mode).map_err(failed)?;
++    }
++    Ok(Subscription::new(watcher))
++}
+diff --git a/crates/atm-lib/src/actor.rs b/crates/atm-lib/src/actor.rs
+index 898406f1..2b7c4fcf 100644
+--- a/crates/atm-lib/src/actor.rs
++++ b/crates/atm-lib/src/actor.rs
+@@ -29,8 +29,8 @@ fn session_part(session: &str) -> String {
+ /// A harness's session identity: [`session_part`], and `@<worktree folder>` in a linked git worktree.
+ fn harness_session(harness: Harness, session: &str, cwd: &Path) -> Actor {
+     let mut part = session_part(session);
+-    let root = project_root(cwd);
+-    if main_worktree(&root) != root {
++    let root = project_root(cwd, &atm_db::git::Git::system());
++    if main_worktree(&root, &atm_db::git::Git::system()) != root {
+         part.push('@');
+         part.push_str(
+             &root
+@@ -137,8 +137,10 @@ fn account_on(host: &str, env: &dyn Environment) -> String {
+ /// as the user, never as that agent.
+ #[must_use]
+ pub fn user_identity(cwd: &Path) -> Actor {
+-    let root = project_root(cwd);
+-    if let Some(name) = atm_db::git::git(&["config", "user.name"], &root).filter(|n| !n.is_empty())
++    let root = project_root(cwd, &atm_db::git::Git::system());
++    if let Some(name) = atm_db::git::Git::system()
++        .ask(&["config", "user.name"], &root)
++        .filter(|n| !n.is_empty())
+     {
+         return Actor::from(name);
+     }
+diff --git a/crates/atm-lib/src/maintenance.rs b/crates/atm-lib/src/maintenance.rs
+index d93be1dc..f3758b7a 100644
+--- a/crates/atm-lib/src/maintenance.rs
++++ b/crates/atm-lib/src/maintenance.rs
+@@ -129,7 +129,7 @@ impl StoreMaintenance {
+     }
+ 
+     fn paths(&self) -> Result<Paths> {
+-        find_paths(&self.root)
++        find_paths(&self.root, &atm_db::git::Git::system())
+     }
+ 
+     /// `atm project config`: where the task files are.
+diff --git a/crates/atm-lib/src/project.rs b/crates/atm-lib/src/project.rs
+index 7e144d76..6c85ea2e 100644
+--- a/crates/atm-lib/src/project.rs
++++ b/crates/atm-lib/src/project.rs
+@@ -81,7 +81,7 @@ impl Project {
+         tolerant: bool,
+     ) -> Result<Self> {
+         let parts = ProjectParts {
+-            store: atm_db::open_store(&config, tolerant)?,
++            store: atm_db::open_store(&config, tolerant, &atm_db::git::Git::system())?,
+             vcs: Some(atm_vcs::open(&config)?),
+             reviews: atm_review::open::open(&config, Arc::clone(runtime.clock()))?,
+         };
+diff --git a/crates/atm-lib/src/project/folder.rs b/crates/atm-lib/src/project/folder.rs
+index d69b9eb8..c4d4e7e2 100644
+--- a/crates/atm-lib/src/project/folder.rs
++++ b/crates/atm-lib/src/project/folder.rs
+@@ -18,7 +18,7 @@ impl Project {
+         let root = self.root().ok_or_else(|| {
+             atm_common::Error::Invalid("a project without a folder joins no workspace".into())
+         })?;
+-        let paths = atm_db::jsongit::paths::find_paths(root)?;
++        let paths = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())?;
+         let store = self.workspace_store();
+         atm_db::registry::register(&store, &paths, true)?;
+         Ok(atm_db::registry::registered_id(&store, &paths))
+@@ -29,7 +29,7 @@ impl Project {
+     /// Never fails: the hook must not disturb a tool call.
+     pub fn join_default_workspace_if_needed(&self) {
+         if let Some(root) = self.root()
+-            && let Ok(paths) = atm_db::jsongit::paths::find_paths(root)
++            && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())
+         {
+             let _ = atm_db::registry::register_if_needed(&self.workspace_store(), &paths);
+         }
+diff --git a/crates/atm-lib/src/review_drafts/integration_tests.rs b/crates/atm-lib/src/review_drafts/integration_tests.rs
+index 9303cf6b..ba63e33a 100644
+--- a/crates/atm-lib/src/review_drafts/integration_tests.rs
++++ b/crates/atm-lib/src/review_drafts/integration_tests.rs
+@@ -60,7 +60,11 @@ fn setup(status: Status) -> Setup {
+     let dir = dir();
+     let repo = dir.0.join("repo");
+     std::fs::create_dir_all(repo.join(".agentic-task-manager")).unwrap();
+-    assert!(atm_db::git::git(&["init", "-q"], &repo).is_some());
++    assert!(
++        atm_db::git::Git::system()
++            .ask(&["init", "-q"], &repo)
++            .is_some()
++    );
+     let tasks = json!({
+         "meta": { "project": "Drafts", "review": "blocker" },
+         "tasks": [{ "id": "T-1", "name": "One", "type": "feature", "status": "in_progress", "started_by": "claude:1" }]
+diff --git a/crates/atm-lib/src/review_keys/integration_tests.rs b/crates/atm-lib/src/review_keys/integration_tests.rs
+index 9834e6ca..4f893ded 100644
+--- a/crates/atm-lib/src/review_keys/integration_tests.rs
++++ b/crates/atm-lib/src/review_keys/integration_tests.rs
+@@ -32,7 +32,10 @@ fn dir() -> Dir {
+ fn git(args: &[&str], cwd: &Path) {
+     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+     all.extend_from_slice(args);
+-    assert!(atm_db::git::git(&all, cwd).is_some(), "git {args:?}");
++    assert!(
++        atm_db::git::Git::system().ask(&all, cwd).is_some(),
++        "git {args:?}"
++    );
+ }
+ fn write_tasks(root: &Path, tasks: &Value) {
+     let document = json!({ "meta": { "project": "Keys", "format": 2, "key": "ATM", "next_number": 14 }, "tasks": tasks });
+@@ -167,7 +170,9 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
+         );
+     }
+     // The same commit by its SHA is read: A held 12 there
+-    let sha = atm_db::git::git(&["rev-parse", "HEAD"], root).unwrap();
++    let sha = atm_db::git::Git::system()
++        .ask(&["rev-parse", "HEAD"], root)
++        .unwrap();
+     let header = review(
+         &mut store,
+         RoundKind::Range {
+diff --git a/crates/atm-lib/src/reviews/commands.rs b/crates/atm-lib/src/reviews/commands.rs
+index 8e7df5cf..7392e143 100644
+--- a/crates/atm-lib/src/reviews/commands.rs
++++ b/crates/atm-lib/src/reviews/commands.rs
+@@ -46,7 +46,7 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
+     let header = Reviews::new(&mut reviews).create(new)?;
+     // The first review: its files merge by atm on branches too (staged with the review's folder, by whoever commits)
+     if let Some(root) = project.root()
+-        && let Ok(paths) = atm_db::jsongit::paths::find_paths(root)
++        && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())
+     {
+         let _ = atm_db::jsongit::setup::ensure_review_merge(&paths);
+     }
+diff --git a/crates/atm-lib/src/schemes.rs b/crates/atm-lib/src/schemes.rs
+index 438d0ffe..f048eb8d 100644
+--- a/crates/atm-lib/src/schemes.rs
++++ b/crates/atm-lib/src/schemes.rs
+@@ -56,7 +56,7 @@ impl ProjectScheme for FileScheme {
+         let folder = address
+             .folder()
+             .ok_or_else(|| Error::Invalid(format!("{address}: not a folder's address")))?;
+-        let config = atm_db::folder_config(&folder)?;
++        let config = atm_db::folder_config(&folder, &atm_db::git::Git::system())?;
+         let root = config.root().map(|root| ProjectAddress::of_folder(&root));
+         Project::open(config, runtime, root, tolerant)
+     }
+diff --git a/crates/atm-lib/src/workspaces/integration_tests.rs b/crates/atm-lib/src/workspaces/integration_tests.rs
+index 6fedb729..9c9e5cdb 100644
+--- a/crates/atm-lib/src/workspaces/integration_tests.rs
++++ b/crates/atm-lib/src/workspaces/integration_tests.rs
+@@ -70,7 +70,11 @@ fn a_members_documents_are_its_working_copys_markdown_with_a_stamp() {
+     )
+     .unwrap();
+     std::fs::write(project.join("README.md"), "# The project\n").unwrap();
+-    assert!(atm_db::git::git(&["init", "-q"], &project).is_some());
++    assert!(
++        atm_db::git::Git::system()
++            .ask(&["init", "-q"], &project)
++            .is_some()
++    );
+     let workspaces = Workspaces::at(home.path());
+     let workspace = workspaces.default_workspace();
+     workspace
+diff --git a/crates/atm-lib/src/workspaces/membership.rs b/crates/atm-lib/src/workspaces/membership.rs
+index e427cd03..d7022d46 100644
+--- a/crates/atm-lib/src/workspaces/membership.rs
++++ b/crates/atm-lib/src/workspaces/membership.rs
+@@ -55,13 +55,18 @@ fn project_folder(folder: &Path) -> Result<PathBuf> {
+             folder.to_string_lossy()
+         )));
+     }
+-    Ok(atm_db::jsongit::paths::find_paths(folder)?.root)
++    Ok(atm_db::jsongit::paths::find_paths(folder, &atm_db::git::Git::system())?.root)
+ }
+ 
+ /// Whether the project at `root` has its task file, there or in its main worktree.
+ fn has_task_file(root: &Path) -> bool {
+     let tasks = |r: &Path| r.join(atm_common::TASK_DIR).join(atm_common::TASKS_FILE);
+-    tasks(root).is_file() || tasks(&atm_db::jsongit::paths::main_worktree(root)).is_file()
++    tasks(root).is_file()
++        || tasks(&atm_db::jsongit::paths::main_worktree(
++            root,
++            &atm_db::git::Git::system(),
++        ))
++        .is_file()
+ }
+ 
+ impl Workspaces {
+diff --git a/crates/atm-lib/src/workspaces/workspace.rs b/crates/atm-lib/src/workspaces/workspace.rs
+index dd75d9ca..c206c2fd 100644
+--- a/crates/atm-lib/src/workspaces/workspace.rs
++++ b/crates/atm-lib/src/workspaces/workspace.rs
+@@ -240,7 +240,13 @@ impl Workspace {
+     /// # Errors
+     /// Not a folder, no task file there, a project that opted out of the dashboard, the store.
+     pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<AddedProject> {
+-        registry::add_project(self.store(), &self.id, target, cwd)
++        registry::add_project(
++            self.store(),
++            &self.id,
++            target,
++            cwd,
++            &atm_db::git::Git::system(),
++        )
+     }
+ 
+     /// Remove the project with the ID or path `target`.
+@@ -248,7 +254,13 @@ impl Workspace {
+     /// # Errors
+     /// No such project, the store.
+     pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<RemovedProject> {
+-        registry::remove_project(self.store(), &self.id, target, cwd)
++        registry::remove_project(
++            self.store(),
++            &self.id,
++            target,
++            cwd,
++            &atm_db::git::Git::system(),
++        )
+     }
+ 
+     /// Remove the projects whose task folder is gone.
+diff --git a/crates/atm-lib/tests/reviews/fixtures.rs b/crates/atm-lib/tests/reviews/fixtures.rs
+index 9bf902f7..ce8a105f 100644
+--- a/crates/atm-lib/tests/reviews/fixtures.rs
++++ b/crates/atm-lib/tests/reviews/fixtures.rs
+@@ -34,7 +34,10 @@ pub fn dir() -> Dir {
+ pub fn git(args: &[&str], cwd: &Path) {
+     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+     all.extend_from_slice(args);
+-    assert!(atm_db::git::git(&all, cwd).is_some(), "git {args:?}");
++    assert!(
++        atm_db::git::Git::system().ask(&all, cwd).is_some(),
++        "git {args:?}"
++    );
+ }
+ 
+ /// A project in git with tasks T-1 and T-2 (in progress, `blocker`), as `actor`.
+diff --git a/crates/atm-review/src/folder.rs b/crates/atm-review/src/folder.rs
+index 9edcb795..9a030e02 100644
+--- a/crates/atm-review/src/folder.rs
++++ b/crates/atm-review/src/folder.rs
+@@ -181,7 +181,8 @@ impl FileStore {
+     /// outside git: found the first time it is needed.
+     fn counter_dir(&self) -> &Path {
+         self.counter_dir.get_or_init(|| {
+-            let common = atm_fs::git::where_in_git("--git-common-dir", self.project_root());
++            let common =
++                atm_fs::git::Git::system().where_in("--git-common-dir", self.project_root());
+             self.counter_dir_in(common.as_deref())
+         })
+     }
+@@ -710,7 +711,7 @@ pub struct ReviewLocation {
+ /// # Errors
+ /// The main copy's reviews can't be read.
+ pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
+-    let worktrees = atm_fs::git::git(&["worktree", "list", "--porcelain"], root);
++    let worktrees = atm_fs::git::Git::system().ask(&["worktree", "list", "--porcelain"], root);
+     list_in(&working_copies(root, worktrees.as_deref()), filter)
+ }
+ 
+diff --git a/crates/atm-review/src/folder/integration_tests.rs b/crates/atm-review/src/folder/integration_tests.rs
+index a1cc4765..de9d7957 100644
+--- a/crates/atm-review/src/folder/integration_tests.rs
++++ b/crates/atm-review/src/folder/integration_tests.rs
+@@ -39,7 +39,10 @@ fn new_review(title: &str) -> NewReview {
+ fn git(args: &[&str], cwd: &Path) {
+     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+     all.extend_from_slice(args);
+-    assert!(atm_fs::git::git(&all, cwd).is_some(), "git {args:?}");
++    assert!(
++        atm_fs::git::Git::system().ask(&all, cwd).is_some(),
++        "git {args:?}"
++    );
+ }
+ 
+ #[test]
+diff --git a/crates/atm-review/src/rounds/integration_tests.rs b/crates/atm-review/src/rounds/integration_tests.rs
+index 6f172223..9c96ccf4 100644
+--- a/crates/atm-review/src/rounds/integration_tests.rs
++++ b/crates/atm-review/src/rounds/integration_tests.rs
+@@ -21,7 +21,10 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
+     let git = |args: &[&str]| {
+         let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+         all.extend_from_slice(args);
+-        assert!(atm_fs::git::git(&all, root).is_some(), "git {args:?}");
++        assert!(
++            atm_fs::git::Git::system().ask(&all, root).is_some(),
++            "git {args:?}"
++        );
+     };
+     git(&["init", "-q"]);
+     std::fs::write(
+@@ -99,7 +102,9 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
+         }
+     );
+     // The user's index was never touched: the file is still only modified in the working tree
+-    let status = atm_fs::git::git(&["status", "--porcelain"], root).unwrap();
++    let status = atm_fs::git::Git::system()
++        .ask(&["status", "--porcelain"], root)
++        .unwrap();
+     assert_eq!(status, "M a.rs");
+ }
+ 
+@@ -117,7 +122,10 @@ fn repo(files: &[(&str, &[u8])]) -> (atm_common::test_dir::TestDir, atm_vcs::Vcs
+ fn git(root: &std::path::Path, args: &[&str]) {
+     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+     all.extend_from_slice(args);
+-    assert!(atm_fs::git::git(&all, root).is_some(), "git {args:?}");
++    assert!(
++        atm_fs::git::Git::system().ask(&all, root).is_some(),
++        "git {args:?}"
++    );
+ }
+ 
+ fn write(root: &std::path::Path, files: &[(&str, &[u8])]) {
+@@ -252,7 +260,9 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
+         ]
+     );
+     // The files stay as the user left them: new ones untracked
+-    let status = atm_fs::git::git(&["status", "--porcelain"], root).unwrap();
++    let status = atm_fs::git::Git::system()
++        .ask(&["status", "--porcelain"], root)
++        .unwrap();
+     assert!(status.contains("?? src/"), "{status}");
+     // Rebuilt from its base and its diff, the binary file left as the base had it (not at all)
+     let kept = Round {
+diff --git a/crates/atm-review/src/rounds/integration_tests/own_commits.rs b/crates/atm-review/src/rounds/integration_tests/own_commits.rs
+index b191a4ee..1715fefd 100644
+--- a/crates/atm-review/src/rounds/integration_tests/own_commits.rs
++++ b/crates/atm-review/src/rounds/integration_tests/own_commits.rs
+@@ -22,7 +22,9 @@ impl Repo {
+         let git = |args: &[&str]| {
+             let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+             all.extend_from_slice(args);
+-            atm_fs::git::git(&all, &root).unwrap_or_else(|| panic!("git {args:?}"))
++            atm_fs::git::Git::system()
++                .ask(&all, &root)
++                .unwrap_or_else(|| panic!("git {args:?}"))
+         };
+         git(&["init", "-q"]);
+         let mut commits = Vec::new();
+diff --git a/crates/atm-review/src/rounds/integration_tests/views.rs b/crates/atm-review/src/rounds/integration_tests/views.rs
+index e8702fc9..a2ee0322 100644
+--- a/crates/atm-review/src/rounds/integration_tests/views.rs
++++ b/crates/atm-review/src/rounds/integration_tests/views.rs
+@@ -24,7 +24,9 @@ impl Repo {
+         let git = |args: &[&str]| {
+             let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+             all.extend_from_slice(args);
+-            atm_fs::git::git(&all, &root).unwrap_or_else(|| panic!("git {args:?}"))
++            atm_fs::git::Git::system()
++                .ask(&all, &root)
++                .unwrap_or_else(|| panic!("git {args:?}"))
+         };
+         git(&["init", "-q"]);
+         let steps: [&[(&str, &str)]; 4] = [
+diff --git a/crates/atm-vcs/Cargo.toml b/crates/atm-vcs/Cargo.toml
+index 5ac23856..c7040a18 100644
+--- a/crates/atm-vcs/Cargo.toml
++++ b/crates/atm-vcs/Cargo.toml
+@@ -13,12 +13,16 @@ mock = ["dep:mockall"]
+ 
+ [dependencies]
+ atm-common.workspace = true
++# The git it runs (ATM-949: one runner for every store)
++atm-fs.workspace = true
+ serde_json.workspace = true
+ mockall = { workspace = true, optional = true }
+ 
+ [dev-dependencies]
+ # A folder of a test's own (ATM-922)
+ atm-common = { workspace = true, features = ["test-dir"] }
++# git answering from a script (ATM-949)
++atm-fs = { workspace = true, features = ["scripted-git"] }
+ 
+ [lints]
+ workspace = true
+diff --git a/crates/atm-vcs/src/commit/tests.rs b/crates/atm-vcs/src/commit/tests.rs
+index 355073b1..387f0bfd 100644
+--- a/crates/atm-vcs/src/commit/tests.rs
++++ b/crates/atm-vcs/src/commit/tests.rs
+@@ -4,8 +4,8 @@
+ use std::sync::Arc;
+ 
+ use crate::GitVcs;
+-use crate::git::GitCommands;
+-use crate::git::test_support::{ScriptedGit, vcs};
++use crate::git::test_support::vcs;
++use atm_fs::git::scripted::ScriptedGit;
+ 
+ const LITERAL: &str = "--literal-pathspecs";
+ 
+@@ -72,8 +72,10 @@ fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
+     let dir = atm_common::test_dir::TestDir::new();
+     dir.with_file("src/a.rs", "a");
+     let root = dir.path();
+-    let git: Arc<dyn GitCommands> = Arc::new(ScriptedGit::new());
+-    let vcs = GitVcs::with_git(root, git);
++    let vcs = GitVcs::with_git(
++        root,
++        crate::git::test_support::scripted(&Arc::new(ScriptedGit::new())),
++    );
+     let refused = vcs.paths(&["src".into()], None).unwrap_err();
+     assert_eq!(
+         refused.to_string(),
+diff --git a/crates/atm-vcs/src/diff/tests/scripted.rs b/crates/atm-vcs/src/diff/tests/scripted.rs
+index f0887bda..bdadab3d 100644
+--- a/crates/atm-vcs/src/diff/tests/scripted.rs
++++ b/crates/atm-vcs/src/diff/tests/scripted.rs
+@@ -5,9 +5,9 @@
+ use std::path::PathBuf;
+ use std::sync::Arc;
+ 
+-use crate::git::GitCommands;
+-use crate::git::test_support::{ScriptedGit, vcs};
++use crate::git::test_support::vcs;
+ use crate::{ChangedFile, GitVcs, Rev};
++use atm_fs::git::scripted::ScriptedGit;
+ 
+ const BASE: &str = "1111111111111111111111111111111111111111";
+ const HEAD: &str = "2222222222222222222222222222222222222222";
+@@ -349,7 +349,7 @@ fn submodule(git: &Arc<ScriptedGit>) -> GitVcs {
+     GitVcs {
+         root: PathBuf::from("/repo/lib"),
+         shown: "lib/".into(),
+-        git: Arc::clone(git) as Arc<dyn GitCommands>,
++        git: crate::git::test_support::scripted(git),
+     }
+ }
+ 
+diff --git a/crates/atm-vcs/src/files/tests.rs b/crates/atm-vcs/src/files/tests.rs
+index 122040fd..7f00c2af 100644
+--- a/crates/atm-vcs/src/files/tests.rs
++++ b/crates/atm-vcs/src/files/tests.rs
+@@ -7,7 +7,8 @@ use atm_common::ObjectId;
+ 
+ use crate::Rev;
+ use crate::git::GitAnswer;
+-use crate::git::test_support::{ScriptedGit, vcs};
++use crate::git::test_support::vcs;
++use atm_fs::git::scripted::ScriptedGit;
+ 
+ mod disk;
+ 
+diff --git a/crates/atm-vcs/src/files/tests/disk.rs b/crates/atm-vcs/src/files/tests/disk.rs
+index dd5c0ee8..8278355b 100644
+--- a/crates/atm-vcs/src/files/tests/disk.rs
++++ b/crates/atm-vcs/src/files/tests/disk.rs
+@@ -8,14 +8,13 @@ use std::sync::Arc;
+ use atm_common::test_dir::TestDir;
+ 
+ use crate::GitVcs;
+-use crate::git::GitCommands;
+-use crate::git::test_support::ScriptedGit;
++use atm_fs::git::scripted::ScriptedGit;
+ 
+ const IN_REPO: [&str; 2] = ["rev-parse", "--git-dir"];
+ const HEAD: &str = "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1";
+ 
+ fn on(root: &Path, git: &Arc<ScriptedGit>) -> GitVcs {
+-    GitVcs::with_git(root, Arc::clone(git) as Arc<dyn GitCommands>)
++    GitVcs::with_git(root, crate::git::test_support::scripted(git))
+ }
+ 
+ /// `ls-files --stage` of one folder, as the submodule lookup asks it.
+diff --git a/crates/atm-vcs/src/git.rs b/crates/atm-vcs/src/git.rs
+index 2826595c..aa72b5b4 100644
+--- a/crates/atm-vcs/src/git.rs
++++ b/crates/atm-vcs/src/git.rs
+@@ -1,41 +1,12 @@
+-//! Running git: the one place this crate starts it (I24), behind [`GitCommands`], the git a working copy runs.
++//! Running git in the working copy, through atm-fs's [`atm_fs::git::Git`], the one place atm starts it (I24).
+ 
+ use std::path::Path;
+ 
+ use atm_common::{Error, Result};
++pub(crate) use atm_fs::git::GitAnswer;
+ 
+ use crate::GitVcs;
+ 
+-/// What a git command answered: its exit code (none when a signal ended it) and what it printed.
+-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+-pub(crate) struct GitAnswer {
+-    pub(crate) code: Option<i32>,
+-    pub(crate) stdout: Vec<u8>,
+-    pub(crate) stderr: Vec<u8>,
+-}
+-
+-impl GitAnswer {
+-    /// Whether git succeeded.
+-    pub(crate) fn success(&self) -> bool {
+-        self.code == Some(0)
+-    }
+-}
+-
+-/// The git a working copy runs: one command, in its folder, with the environment it runs in and what it reads on
+-/// stdin (paths for `--stdin`, never as arguments; a patch to apply); none when git can't be started or fed.
+-pub(crate) trait GitCommands: std::fmt::Debug + Send + Sync {
+-    fn run(
+-        &self,
+-        args: &[&str],
+-        cwd: &Path,
+-        env: &[(&str, &Path)],
+-        input: Option<&[u8]>,
+-    ) -> Option<GitAnswer>;
+-}
+-
+-mod system;
+-pub(crate) use system::SystemGit;
+-
+ impl GitVcs {
+     /// Run git in the working copy; none when it can't be started.
+     pub(crate) fn run(&self, args: &[&str]) -> Option<GitAnswer> {
+@@ -123,7 +94,8 @@ pub(crate) mod test_support;
+ mod tests {
+     use std::sync::Arc;
+ 
+-    use crate::git::test_support::{ScriptedGit, vcs};
++    use crate::git::test_support::vcs;
++    use atm_fs::git::scripted::ScriptedGit;
+ 
+     /// A step's error is git's message: what it printed on stderr, else on stdout (some commands report there), named
+     /// by its command; and none when git can't be started
+diff --git a/crates/atm-vcs/src/git/test_support.rs b/crates/atm-vcs/src/git/test_support.rs
+index cd5a2108..fed9d9b2 100644
+--- a/crates/atm-vcs/src/git/test_support.rs
++++ b/crates/atm-vcs/src/git/test_support.rs
+@@ -1,134 +1,20 @@
+-//! A git that answers from a script, for the unit tests of what this crate asks git and makes of its answers: each
+-//! command's answer by its arguments, and every command asked recorded with its environment and input.
++//! The version control of a working copy whose git answers from a script (atm-fs's `ScriptedGit`), for the unit tests
++//! of what this crate asks git and makes of its answers.
+ 
+-use std::path::{Path, PathBuf};
+-use std::sync::{Arc, Mutex};
++use std::path::Path;
++use std::sync::Arc;
+ 
+-use super::{GitAnswer, GitCommands};
+-use crate::GitVcs;
+-
+-/// A command git was asked: its arguments, the environment's names, and what it read on stdin.
+-#[derive(Debug, Clone, PartialEq, Eq)]
+-pub(crate) struct AskedCommand {
+-    pub(crate) args: Vec<String>,
+-    pub(crate) env: Vec<String>,
+-    pub(crate) input: Option<Vec<u8>>,
+-}
+-
+-/// git answering each scripted command (by its arguments, or their start for a command named by the time, the first
+-/// that matches); a command not scripted fails as git not starting would, so a test sees what it didn't expect.
+-#[derive(Debug, Default)]
+-pub(crate) struct ScriptedGit {
+-    script: Vec<(Vec<String>, Match, GitAnswer)>,
+-    asked: Mutex<Vec<AskedCommand>>,
+-}
+-
+-/// How a scripted command is matched.
+-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-enum Match {
+-    /// By all its arguments.
+-    Whole,
+-    /// By its first arguments.
+-    Start,
+-}
+-
+-impl ScriptedGit {
+-    /// git with nothing scripted.
+-    pub(crate) fn new() -> Self {
+-        Self::default()
+-    }
++use atm_fs::git::scripted::ScriptedGit;
++use atm_fs::git::{Git, GitCommands};
+ 
+-    /// The same, `args` answered with `stdout`, succeeding.
+-    #[must_use]
+-    pub(crate) fn answers(self, args: &[&str], stdout: &str) -> Self {
+-        self.answers_with(
+-            args,
+-            GitAnswer {
+-                code: Some(0),
+-                stdout: stdout.as_bytes().to_vec(),
+-                stderr: Vec::new(),
+-            },
+-        )
+-    }
+-
+-    /// The same, `args` failing with exit code `code` and `stderr`.
+-    #[must_use]
+-    pub(crate) fn fails(self, args: &[&str], code: i32, stderr: &str) -> Self {
+-        self.answers_with(
+-            args,
+-            GitAnswer {
+-                code: Some(code),
+-                stdout: Vec::new(),
+-                stderr: stderr.as_bytes().to_vec(),
+-            },
+-        )
+-    }
+-
+-    /// The same, `args` answered with `answer`.
+-    #[must_use]
+-    pub(crate) fn answers_with(mut self, args: &[&str], answer: GitAnswer) -> Self {
+-        self.script.push((
+-            args.iter().map(|a| (*a).to_string()).collect(),
+-            Match::Whole,
+-            answer,
+-        ));
+-        self
+-    }
+-
+-    /// The same, any command starting with `args` answered with `stdout`, succeeding.
+-    #[must_use]
+-    pub(crate) fn answers_starting(mut self, args: &[&str], stdout: &str) -> Self {
+-        self.script.push((
+-            args.iter().map(|a| (*a).to_string()).collect(),
+-            Match::Start,
+-            GitAnswer {
+-                code: Some(0),
+-                stdout: stdout.as_bytes().to_vec(),
+-                stderr: Vec::new(),
+-            },
+-        ));
+-        self
+-    }
+-
+-    /// Every command asked, in order.
+-    pub(crate) fn asked(&self) -> Vec<AskedCommand> {
+-        self.asked.lock().expect("not poisoned").clone()
+-    }
+-
+-    /// The arguments of every command asked, in order.
+-    pub(crate) fn asked_args(&self) -> Vec<Vec<String>> {
+-        self.asked().into_iter().map(|c| c.args).collect()
+-    }
+-}
++use crate::GitVcs;
+ 
+-impl GitCommands for ScriptedGit {
+-    fn run(
+-        &self,
+-        args: &[&str],
+-        _cwd: &Path,
+-        env: &[(&str, &Path)],
+-        input: Option<&[u8]>,
+-    ) -> Option<GitAnswer> {
+-        let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+-        self.asked.lock().expect("not poisoned").push(AskedCommand {
+-            args: args.clone(),
+-            env: env.iter().map(|(name, _)| (*name).to_string()).collect(),
+-            input: input.map(<[u8]>::to_vec),
+-        });
+-        self.script
+-            .iter()
+-            .find(|(scripted, by, _)| match by {
+-                Match::Whole => *scripted == args,
+-                Match::Start => args.starts_with(scripted),
+-            })
+-            .map(|(_, _, answer)| answer.clone())
+-    }
++/// The git that runs `script`.
++pub(crate) fn scripted(script: &Arc<ScriptedGit>) -> Git {
++    Git::of(Arc::clone(script) as Arc<dyn GitCommands>)
+ }
+ 
+ /// The version control of a working copy at `/repo`, running `git`.
+ pub(crate) fn vcs(git: &Arc<ScriptedGit>) -> GitVcs {
+-    GitVcs::with_git(
+-        &PathBuf::from("/repo"),
+-        Arc::clone(git) as Arc<dyn GitCommands>,
+-    )
++    GitVcs::with_git(Path::new("/repo"), scripted(git))
+ }
+diff --git a/crates/atm-vcs/src/handle/tests.rs b/crates/atm-vcs/src/handle/tests.rs
+index 67b8871e..71e9c82e 100644
+--- a/crates/atm-vcs/src/handle/tests.rs
++++ b/crates/atm-vcs/src/handle/tests.rs
+@@ -6,7 +6,8 @@ use std::sync::Arc;
+ 
+ use super::Vcs;
+ use crate::Rev;
+-use crate::git::test_support::{ScriptedGit, vcs};
++use crate::git::test_support::vcs;
++use atm_fs::git::scripted::ScriptedGit;
+ 
+ #[test]
+ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
+diff --git a/crates/atm-vcs/src/history/tests.rs b/crates/atm-vcs/src/history/tests.rs
+index 3a4a943e..5e858e8f 100644
+--- a/crates/atm-vcs/src/history/tests.rs
++++ b/crates/atm-vcs/src/history/tests.rs
+@@ -5,7 +5,8 @@ use std::sync::Arc;
+ use atm_common::ObjectId;
+ 
+ use crate::Rev;
+-use crate::git::test_support::{ScriptedGit, vcs};
++use crate::git::test_support::vcs;
++use atm_fs::git::scripted::ScriptedGit;
+ 
+ const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+ const TREE: &str = "1111111111111111111111111111111111111111";
+diff --git a/crates/atm-vcs/src/lib.rs b/crates/atm-vcs/src/lib.rs
+index 69f97709..7f234d88 100644
+--- a/crates/atm-vcs/src/lib.rs
++++ b/crates/atm-vcs/src/lib.rs
+@@ -9,7 +9,6 @@
+ //! (the base branch, the origin). [`git`] runs git; [`paths`] works paths out without it.
+ 
+ use std::path::{Path, PathBuf};
+-use std::sync::Arc;
+ 
+ use atm_common::project_config::VCS_KEY;
+ use atm_common::{Error, ProjectConfig, Result};
+@@ -22,7 +21,7 @@ pub use diff::{ChangedFile, Diff};
+ mod files;
+ pub use files::{ListedFile, ListedSubmodule, Listing};
+ mod git;
+-use git::{GitCommands, SystemGit};
++use atm_fs::git::Git;
+ #[allow(clippy::needless_lifetimes, clippy::ref_option_ref)]
+ // reason: mockall's macro needs a nested reference's lifetime named, and writes `&Option<&T>` in the mock it makes
+ mod handle;
+@@ -108,18 +107,18 @@ pub struct GitVcs {
+     /// trailing `/` (`lib/`), which its diffs show paths under and its patches are applied without; else empty.
+     shown: String,
+     /// The git it runs: the machine's, a scripted one in the unit tests (ATM-918)
+-    git: Arc<dyn GitCommands>,
++    git: Git,
+ }
+ 
+ impl GitVcs {
+     /// The version control of the working copy at `root`, on the machine's git.
+     #[must_use]
+     pub fn new(root: &Path) -> Self {
+-        Self::with_git(root, Arc::new(SystemGit))
++        Self::with_git(root, Git::system())
+     }
+ 
+     /// The version control of the working copy at `root`, running `git`.
+-    pub(crate) fn with_git(root: &Path, git: Arc<dyn GitCommands>) -> Self {
++    pub(crate) fn with_git(root: &Path, git: Git) -> Self {
+         Self {
+             root: root.to_path_buf(),
+             shown: String::new(),
+@@ -129,7 +128,7 @@ impl GitVcs {
+ 
+     /// The version control of another repository on this machine (a submodule's, at `root`), running the same git.
+     fn beside(&self, root: &Path) -> Self {
+-        Self::with_git(root, Arc::clone(&self.git))
++        Self::with_git(root, self.git.clone())
+     }
+ 
+     /// The repository of the submodule at `folder` (from this root, `/`-separated), its diffs showing paths as the
+@@ -142,7 +141,7 @@ impl GitVcs {
+         (found == folder).then(|| GitVcs {
+             root: self.root.join(folder),
+             shown: format!("{}{folder}/", self.shown),
+-            git: Arc::clone(&self.git),
++            git: self.git.clone(),
+         })
+     }
+ 
+diff --git a/crates/atm-vcs/src/remote/tests.rs b/crates/atm-vcs/src/remote/tests.rs
+index 63c3d5b9..d98a84fb 100644
+--- a/crates/atm-vcs/src/remote/tests.rs
++++ b/crates/atm-vcs/src/remote/tests.rs
+@@ -2,7 +2,8 @@
+ 
+ use std::sync::Arc;
+ 
+-use crate::git::test_support::{ScriptedGit, vcs};
++use crate::git::test_support::vcs;
++use atm_fs::git::scripted::ScriptedGit;
+ 
+ #[test]
+ fn the_base_is_the_remotes_default_branch_else_main() {
+diff --git a/dashboard/tests/checks/security-invariants.test.ts b/dashboard/tests/checks/security-invariants.test.ts
+index 6956fd09..f0931d14 100644
+--- a/dashboard/tests/checks/security-invariants.test.ts
++++ b/dashboard/tests/checks/security-invariants.test.ts
+@@ -42,11 +42,11 @@ describe('security invariants (docs/security-architecture.md)', () => {
+         'atm-cli/src/commands/maintenance.rs: opener',
+         // Its integration test's process to stop: the test binary itself (ATM-673; an integration test since ATM-918)
+         'atm-cli/src/commands/maintenance/integration_tests.rs: own_binary',
+-        // atm-db's questions to git, shared with the review store since ATM-563
+-        'atm-fs/src/git.rs: "git"',
+-        // atm-vcs's runner (ATM-711: lib.rs's, moved), a code review's diffs on a temporary index too (ATM-564,
+-        // through it since ATM-918)
+-        'atm-vcs/src/git/system.rs: "git"',
++        // The one git runner (ATM-949): atm-db's and the review store's questions (ATM-563) and atm-vcs's commands
++        // (ATM-711), a code review's diffs on a temporary index too (ATM-564)
++        'atm-fs/src/git/system.rs: "git"',
++        // Its integration test's lock holder, stopped with SIGTERM: the test binary itself (ATM-949)
++        'atm-fs/src/lock/integration_tests.rs: own_binary',
+       ].sort(),
+     );
+     // The watcher and the server are started with atm's own path, never one from the command line or a task; the
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 05f49778..9e1088bd 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -120,8 +120,8 @@ flowchart TB
+   subgraph full["to 100% unit coverage (option A: the adapters on an allowlist)"]
+     Gate["the gate (ATM-946): a floor per crate in tests/coverage/floors.json that only goes up, the files with lines missed, the adapters' allowlist, coverage-combined"]:::done
+     Pure["atm-common, atm-vcs, atm-review, atm-api, atm-docs: their cases tested, dead branches gone, system git the first adapter (ATM-947)"]:::done
+-    LibFull["atm-lib's cases tested, 98.67%, folder projects in unit tests, migrate joining the project's state folder; the rest with ATM-952, 953, 955, 957 and the close (ATM-948)"]:::doing
+-    DbFull["atm-db and atm-fs, the watcher's rules out of its adapter (ATM-949)"]:::todo
++    LibFull["atm-lib's cases tested, 98.67%, folder projects in unit tests, migrate joining the project's state folder; the rest with ATM-952, 953, 955, 957 and the close (ATM-948)"]:::done
++    DbFull["atm-db and atm-fs: one git runner (Git over GitCommands, SystemGit the adapter, ScriptedGit for unit tests) given to every store, the Store trait's dead defaults gone, the watcher's and the lock's rules out of their adapters (ATM-949)"]:::doing
+     AppFull["the app, the menu's what-to-show out of refresh (ATM-950)"]:::todo
+     CliFull["the CLI's ordinary commands (ATM-951)"]:::todo
+     ReviewCli["the CLI's review commands on mocked version control (ATM-952)"]:::todo
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 744562bd..477d25f2 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+ | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
+-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 done; ATM-948 in review (their sections below); the rest to do |
++| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 and ATM-948 done; ATM-949 in review (their sections below); the rest to do |
+ 
+ ## What exists now (atm-common)
+ 
+@@ -1321,6 +1321,34 @@ labels in the summary, task views, the inbox and lifecycle wait on it); the merg
+ (`maintenance.rs`, an adapter for ATM-956); `doctor.rs`'s store that never fails (ATM-925); the single lines the close
+ sweeps up (ATM-956).
+ 
++## ATM-949: atm-db's and atm-fs's cases
++
++atm-db from 94.62% to 97.65% unit line coverage (113 lines missed of 4821), atm-fs from 79.25% to 96.24% (11 of 293), atm-lib's floor to the 98.73% it reached (floors raised to them). What was done:
++
++- **One git runner for every store.** atm-fs's `git` module holds `GitCommands` (what git is asked, the seam),
++  `SystemGit` (the adapter, `git/system.rs`, the only place that starts git: I24) and `Git`, the handle the stores
++  are given, with its own remembered `rev-parse` answers (no longer a process-wide cache). atm-vcs's `GitVcs` and
++  atm-db's `Paths` carry a `Git`; atm-db's folder functions (`find_paths`, `project_root`, `main_worktree`, the
++  registry's add and remove, `open_store`) are given the git they run. Unit tests give them a `ScriptedGit` (feature
++  `scripted-git`), whose answers are scripted and whose asked commands are read back, so no process is started:
++  the merge driver's setup, migrate's `git mv` and staging, the project's root in git (its top level, a submodule
++  using its superproject's tasks, the main worktree from the common folder).
++- **The Store trait's defaults made required.** `inbox`, `exists`, `create`, `stamp`, `working_copies`,
++  `copy_tasks` and `copy_store` had default bodies every store overrode: dead code, gone.
++- **The watcher's rules out of its adapter.** `watch.rs` keeps which settled burst is told (`burst_counts`: missed
++  events always, else any change, or the changed paths a filter keeps), unit-tested; `watch/watcher.rs` starts the
++  system's watcher, an adapter on the allowlist.
++- **The lock's system answers out of it.** `lock/system.rs` (this machine's name, whether a process runs, releasing
++  the held locks on SIGTERM) is an adapter; `lock_is_stale` is given the host and a liveness check, unit-tested for a
++  same-machine lock whose process is gone.
++- Cases: migrations' odd phases and sprints there already, each data migration staging its task file (finish times
++  are filled in unstaged and say so), a malformed task shown tolerantly, the registry's adoption while the list is
++  locked and of a folder whose tasks.json has no task list.
++
++Left, each with its task: migrate's stop of an older atm's dashboard server (`whoami`, `terminate`: processes,
++ATM-954); the lock's poll sleeps and Windows' pending delete (waiting on the clock, ATM-953); the store's
++subscription to the real watcher (ATM-953); the single lines the close sweeps up (ATM-956).
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+index d86598b4..538bfd21 100644
+--- a/tests/coverage/floors.json
++++ b/tests/coverage/floors.json
+@@ -5,18 +5,28 @@
+     "crates/atm-api": 95.83,
+     "crates/atm-cli": 78.47,
+     "crates/atm-common": 99.68,
+-    "crates/atm-db": 94.62,
++    "crates/atm-db": 97.65,
+     "crates/atm-docs": 100,
+-    "crates/atm-fs": 79.25,
+-    "crates/atm-lib": 98.67,
++    "crates/atm-fs": 96.24,
++    "crates/atm-lib": 98.73,
+     "crates/atm-review": 100,
+     "crates/atm-vcs": 100
+   },
+   "adapters": [
+     {
+-      "file": "crates/atm-vcs/src/git/system.rs",
+-      "why": "starts the git installed on the machine; what atm asks it and makes of its answers is unit-tested on ScriptedGit",
+-      "tested_by": "atm-vcs's integration_tests, on throwaway repositories"
++      "file": "crates/atm-fs/src/git/system.rs",
++      "why": "starts the git installed on the machine, for every store (ATM-949); what atm asks it and makes of its answers is unit-tested on ScriptedGit",
++      "tested_by": "atm-fs's, atm-vcs's and atm-db's integration_tests, on throwaway repositories"
++    },
++    {
++      "file": "crates/atm-fs/src/watch/watcher.rs",
++      "why": "starts the system's file watcher, debounced; which settled burst it tells of is burst_counts in watch.rs, unit-tested (ATM-949)",
++      "tested_by": "atm-fs's watch integration_tests, and the stores' subscriptions in atm-db's and atm-review's, on folders of their own"
++    },
++    {
++      "file": "crates/atm-fs/src/lock/system.rs",
++      "why": "asks the system for this machine's name and whether a process runs, and releases the held locks on SIGTERM; when a lock is stale is lock_is_stale in lock.rs, unit-tested on the answers given (ATM-949)",
++      "tested_by": "atm-fs's lock integration_tests: a dead holder broken, a live one timed out, a holder stopped with SIGTERM releasing its lock"
+     }
+   ]
+ }

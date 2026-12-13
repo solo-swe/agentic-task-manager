@@ -7,8 +7,8 @@
 //! moves to a later round through the change between the two: the lines around it move it; inside a changed part its
 //! quote finds it again; else it has **drifted**, shown at its last place, with the round and lines it was made on.
 
-use atm_common::{Error, Result, TASK_DIR};
-use atm_vcs::{ChangedFile, Diff, GitVcs, Rev};
+use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR, TaskHandle};
+use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
 use crate::model::{
     Actor, Anchor, FileChange, FileStatus, Patch, Review, ReviewId, Round, RoundKind,
@@ -34,7 +34,7 @@ impl<T: ReviewStore + ?Sized> RoundDiffs for T {
 /// A review's working copy now as round `number`, after its stored rounds: what a live review shows until a comment
 /// makes it a checkpoint (ATM-576).
 #[must_use]
-pub fn unstored(number: u32, new: NewRound, at: String) -> (Round, Patch) {
+pub fn unstored(number: u32, new: NewRound, at: Instant) -> (Round, Patch) {
     (
         Round {
             number,
@@ -66,11 +66,11 @@ pub fn file_changes(files: Vec<ChangedFile>) -> Vec<FileChange> {
         .collect()
 }
 
-/// A round made with `vcs`: the project's repository, or a submodule's ([`GitVcs::submodule_at`]), which it records.
-fn round(vcs: &GitVcs, kind: RoundKind, diff: Diff, by: &Actor) -> NewRound {
+/// A round made with `vcs`: the project's repository, or a submodule's ([`Vcs::submodule_at`]), which it records.
+fn round(vcs: &Vcs, kind: RoundKind, diff: Diff, by: &Actor) -> NewRound {
     NewRound {
         kind,
-        submodule: vcs.shown_folder().map(String::from),
+        submodule: vcs.shown_folder(),
         files: file_changes(diff.files),
         patch: Patch(diff.patch),
         by: by.clone(),
@@ -81,7 +81,7 @@ fn round(vcs: &GitVcs, kind: RoundKind, diff: Diff, by: &Actor) -> NewRound {
 ///
 /// # Errors
 /// `NotFound` when that submodule isn't checked out in this clone.
-pub fn repository(vcs: &GitVcs, round: &Round) -> Result<GitVcs> {
+pub fn repository(vcs: &Vcs, round: &Round) -> Result<Vcs> {
     match &round.submodule {
         None => Ok(vcs.clone()),
         Some(folder) => vcs.submodule_at(folder).ok_or_else(|| {
@@ -95,7 +95,7 @@ pub fn repository(vcs: &GitVcs, round: &Round) -> Result<GitVcs> {
 
 /// The one repository two rounds are compared in; `Invalid` when they are of different ones (the project's and a
 /// submodule's): their trees are in different repositories.
-fn shared_repository(vcs: &GitVcs, a: &Round, b: &Round) -> Result<GitVcs> {
+fn shared_repository(vcs: &Vcs, a: &Round, b: &Round) -> Result<Vcs> {
     if a.submodule != b.submodule {
         let name = |r: &Round| {
             r.submodule.as_ref().map_or_else(
@@ -118,7 +118,7 @@ fn shared_repository(vcs: &GitVcs, a: &Round, b: &Round) -> Result<GitVcs> {
 ///
 /// # Errors
 /// Either isn't a commit, or git fails.
-pub fn from_range(vcs: &GitVcs, base: &str, head: &str, by: &Actor) -> Result<NewRound> {
+pub fn from_range(vcs: &Vcs, base: &str, head: &str, by: &Actor) -> Result<NewRound> {
     let (base, head) = (commit(vcs, base)?, commit(vcs, head)?);
     let diff = vcs.diff_range(&base, &head, &[TASK_DIR])?;
     let (base, head) = (base.to_string(), head.to_string());
@@ -126,10 +126,10 @@ pub fn from_range(vcs: &GitVcs, base: &str, head: &str, by: &Actor) -> Result<Ne
 }
 
 /// A revision someone named, as its commit's full SHA: what a round records.
-fn commit(vcs: &GitVcs, rev: &str) -> Result<Rev> {
+fn commit(vcs: &Vcs, rev: &str) -> Result<Rev> {
     vcs.resolve(&Rev::new(rev)?)
+        .map(|sha| Rev::of(&sha))
         .ok_or_else(|| Error::Invalid(format!("{rev} isn't a commit here")))
-        .and_then(|sha| Rev::object_id(&sha))
 }
 
 /// A round's commit, as `rounds/N.json` has it: a full object ID (ATM-659; a round's files are read with
@@ -143,7 +143,7 @@ fn recorded(id: &str) -> Result<Rev> {
 ///
 /// # Errors
 /// `base` isn't a commit, or git fails.
-pub fn from_working(vcs: &GitVcs, base: &str, by: &Actor) -> Result<NewRound> {
+pub fn from_working(vcs: &Vcs, base: &str, by: &Actor) -> Result<NewRound> {
     let base = commit(vcs, base)?;
     let diff = vcs.diff_working(&base, &[TASK_DIR])?;
     let base = base.to_string();
@@ -154,7 +154,7 @@ pub fn from_working(vcs: &GitVcs, base: &str, by: &Actor) -> Result<NewRound> {
 ///
 /// # Errors
 /// A file git can't read, or git fails.
-pub fn from_files(vcs: &GitVcs, paths: &[String], by: &Actor) -> Result<NewRound> {
+pub fn from_files(vcs: &Vcs, paths: &[ProjectPath], by: &Actor) -> Result<NewRound> {
     if paths.is_empty() {
         return Err(Error::Invalid("name at least one file to review".into()));
     }
@@ -166,7 +166,7 @@ pub fn from_files(vcs: &GitVcs, paths: &[String], by: &Actor) -> Result<NewRound
 ///
 /// # Errors
 /// The base is gone from this clone, or the diff doesn't apply to it; the round's submodule isn't checked out here.
-pub fn tree(vcs: &GitVcs, round: &Round, patch: &Patch) -> Result<Rev> {
+pub fn tree(vcs: &Vcs, round: &Round, patch: &Patch) -> Result<Rev> {
     let vcs = &repository(vcs, round)?;
     let binary: Vec<String> = round
         .files
@@ -185,7 +185,7 @@ pub fn tree(vcs: &GitVcs, round: &Round, patch: &Patch) -> Result<Rev> {
             )));
         }
     }?;
-    Rev::object_id(&tree)
+    Ok(Rev::of(&tree))
 }
 
 /// Round `number`'s tree, as [`tree`] has it, and for a round of the review's own commits (ATM-786) the round
@@ -194,7 +194,7 @@ pub fn tree(vcs: &GitVcs, round: &Round, patch: &Patch) -> Result<Rev> {
 /// # Errors
 /// No such round, or no round before a round of own commits; a tree can't be had here, as [`tree`]'s.
 pub fn round_tree<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+    vcs: &Vcs,
     store: &S,
     review: &Review,
     number: u32,
@@ -216,7 +216,11 @@ pub fn round_tree<S: RoundDiffs + ?Sized>(
         })?;
     let from = round_tree(vcs, store, review, before.number)?;
     let repo = repository(vcs, round)?;
-    Rev::object_id(&repo.tree_after(Some(&from), &patch.0, &binary_of(round))?)
+    Ok(Rev::of(&repo.tree_after(
+        Some(&from),
+        &patch.0,
+        &binary_of(round),
+    )?))
 }
 
 /// The binary files a round lists, which its patch doesn't carry.
@@ -243,7 +247,7 @@ fn round_of(review: &Review, number: u32) -> Result<&Round> {
 /// review's base to its result, round N's from round N−1's result to its own. A view adds up those between its start
 /// and its round: the whole change of round N from the base, or what changed since round M.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Since {
+pub enum RoundStart {
     /// The review's base: round 1's (its commit; nothing, for files reviewed whole). The whole change.
     Base,
     /// Round M's result: what rounds M+1 … N changed.
@@ -252,7 +256,7 @@ pub enum Since {
 
 /// A view of a review: from `before` (a commit or a tree) to `after` (a tree), its diff and the files it changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Between {
+pub struct RoundView {
     /// Where it starts: the review's base commit, an earlier round's tree, or the empty tree.
     pub before: Rev,
     /// Where it ends: the round's tree.
@@ -271,12 +275,12 @@ pub struct Between {
 /// No such round, a start not before `to`, rounds of different repositories, or a round's tree can't be had here (its
 /// base is gone from this clone).
 pub fn between<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+    vcs: &Vcs,
     store: &S,
     review: &Review,
-    since: Since,
+    since: RoundStart,
     to: u32,
-) -> Result<Between> {
+) -> Result<RoundView> {
     let b = round_of(review, to)?;
     let first = review
         .rounds
@@ -284,30 +288,30 @@ pub fn between<S: RoundDiffs + ?Sized>(
         .min_by_key(|r| r.number)
         .ok_or_else(|| Error::NotFound(format!("{} has no rounds", review.header.reference)))?;
     let from = match since {
-        Since::Base => first,
-        Since::Round(m) if m >= to => {
+        RoundStart::Base => first,
+        RoundStart::Round(m) if m >= to => {
             return Err(Error::Invalid(format!(
                 "round {to} since round {m}: name an earlier round"
             )));
         }
-        Since::Round(m) => round_of(review, m)?,
+        RoundStart::Round(m) => round_of(review, m)?,
     };
     let repo = shared_repository(vcs, from, b)?;
     let after = round_tree(vcs, store, review, to)?;
     let before = match (since, &first.kind) {
         (
-            Since::Base,
+            RoundStart::Base,
             RoundKind::Range { base, .. }
             | RoundKind::Commits { base, .. }
             | RoundKind::Working { base },
         ) => recorded(base)?,
-        (Since::Base, RoundKind::Files) => Rev::object_id(&repo.empty_tree()?)?,
-        (Since::Round(m), _) => round_tree(vcs, store, review, m)?,
+        (RoundStart::Base, RoundKind::Files) => Rev::of(&repo.empty_tree()?),
+        (RoundStart::Round(m), _) => round_tree(vcs, store, review, m)?,
     };
     // The rounds the view spans: from the first (the base) or from round M, to round N
     let start = match since {
-        Since::Base => first.number,
-        Since::Round(m) => m,
+        RoundStart::Base => first.number,
+        RoundStart::Round(m) => m,
     };
     let spanned: Vec<&Round> = review
         .rounds
@@ -330,7 +334,7 @@ pub fn between<S: RoundDiffs + ?Sized>(
         Vec::new()
     };
     let diff = repo.diff_between(&before, &after, &only, &[TASK_DIR])?;
-    Ok(Between {
+    Ok(RoundView {
         before,
         after,
         diff,
@@ -340,11 +344,11 @@ pub fn between<S: RoundDiffs + ?Sized>(
 /// Whether a comment made on round `made_on` is in the view of round `to` since `since` (ATM-725): the view holds
 /// that round's increment. A comment on a round after it, or (since round M) on round M or before, is on another round.
 #[must_use]
-pub fn in_view(since: Since, to: u32, made_on: u32) -> bool {
+pub fn in_view(since: RoundStart, to: u32, made_on: u32) -> bool {
     made_on <= to
         && match since {
-            Since::Base => true,
-            Since::Round(m) => made_on > m,
+            RoundStart::Base => true,
+            RoundStart::Round(m) => made_on > m,
         }
 }
 
@@ -364,7 +368,7 @@ pub fn in_view(since: Since, to: u32, made_on: u32) -> bool {
 /// tell its commits by: its range is kept as above.
 #[must_use]
 pub fn as_increment<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+    vcs: &Vcs,
     store: &S,
     review: &Review,
     new: NewRound,
@@ -417,11 +421,15 @@ pub fn as_increment<S: RoundDiffs + ?Sized>(
     if others.is_empty() && !rebuilt {
         return (increment, moved);
     }
-    let listed = |commits: &[(String, String)]| {
+    let listed = |commits: &[(ObjectId, String)]| {
         commits
             .iter()
             .map(|(sha, message)| {
-                format!("{} ({})", short(sha), message.lines().next().unwrap_or(""))
+                format!(
+                    "{} ({})",
+                    short(sha.as_str()),
+                    message.lines().next().unwrap_or("")
+                )
             })
             .collect::<Vec<_>>()
             .join(", ")
@@ -455,7 +463,7 @@ pub fn as_increment<S: RoundDiffs + ?Sized>(
         RoundKind::Commits {
             base: last.clone(),
             head,
-            commits: mine.into_iter().map(|(sha, _)| sha).collect(),
+            commits: mine.into_iter().map(|(sha, _)| sha.to_string()).collect(),
         },
         diff,
         &new.by,
@@ -466,17 +474,17 @@ pub fn as_increment<S: RoundDiffs + ?Sized>(
 /// The round before's files with `mine` applied, oldest first, each as it changed its first parent (atm's task folder
 /// left out): the diff from the round before to that.
 fn own_commits_applied<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+    vcs: &Vcs,
     store: &S,
     review: &Review,
     previous: &Round,
-    repo: &GitVcs,
-    mine: &[(String, String)],
+    repo: &Vcs,
+    mine: &[(ObjectId, String)],
 ) -> Result<Diff> {
     let start = round_tree(vcs, store, review, previous.number)?;
     let mut tree = start.clone();
     for (sha, _) in mine {
-        let commit = Rev::object_id(sha)?;
+        let commit = Rev::of(sha);
         let parent = Rev::new(&format!("{sha}^"))?;
         let change = repo.diff_range(&parent, &commit, &[TASK_DIR])?;
         let binary: Vec<String> = change
@@ -485,7 +493,7 @@ fn own_commits_applied<S: RoundDiffs + ?Sized>(
             .filter(|f| f.binary)
             .map(|f| f.path.clone())
             .collect();
-        tree = Rev::object_id(&repo.tree_after(Some(&tree), &change.patch, &binary)?)?;
+        tree = Rev::of(&repo.tree_after(Some(&tree), &change.patch, &binary)?);
     }
     repo.diff_between(&start, &tree, &[], &[TASK_DIR])
 }
@@ -495,17 +503,17 @@ fn own_commits_applied<S: RoundDiffs + ?Sized>(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaskNames {
     /// The review's tasks.
-    pub own: Vec<String>,
+    pub own: Vec<TaskHandle>,
     /// Every other task of the project.
-    pub others: Vec<String>,
+    pub others: Vec<TaskHandle>,
 }
 
 impl TaskNames {
     /// Whether a commit with this message is other work: it names another task and none of the review's.
     #[must_use]
     pub fn other_work(&self, message: &str) -> bool {
-        !self.own.iter().any(|name| mentions(message, name))
-            && self.others.iter().any(|name| mentions(message, name))
+        let named = |tasks: &[TaskHandle]| tasks.iter().any(|t| mentions(message, &t.to_string()));
+        !named(&self.own) && named(&self.others)
     }
 }
 
@@ -527,14 +535,14 @@ fn mentions(text: &str, name: &str) -> bool {
 /// # Errors
 /// As [`between`]'s.
 pub fn compare<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+    vcs: &Vcs,
     store: &S,
     review: &Review,
     from: u32,
     to: u32,
 ) -> Result<Patch> {
     Ok(Patch(
-        between(vcs, store, review, Since::Round(from), to)?
+        between(vcs, store, review, RoundStart::Round(from), to)?
             .diff
             .patch,
     ))
@@ -600,14 +608,14 @@ pub fn hunks(patch: &str) -> Vec<Hunk> {
 
 /// Where an old line is in the new text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mapped {
+enum LineMapping {
     /// Kept, at this line.
     Kept(u32),
     /// Removed; the new text goes on at this line.
     Removed(u32),
 }
 
-impl Mapped {
+impl LineMapping {
     fn line(self) -> u32 {
         match self {
             Self::Kept(line) | Self::Removed(line) => line,
@@ -616,7 +624,7 @@ impl Mapped {
 }
 
 /// Where old line `line` went: through the hunk it is in, line by line, or moved by the hunks before it.
-fn map_line(hunks: &[Hunk], line: u32) -> Mapped {
+fn map_line(hunks: &[Hunk], line: u32) -> LineMapping {
     let mut delta: i64 = 0;
     for hunk in hunks {
         let inside =
@@ -625,14 +633,14 @@ fn map_line(hunks: &[Hunk], line: u32) -> Mapped {
             let (mut old, mut new) = (hunk.old_start, hunk.new_start);
             for op in hunk.ops.chars() {
                 match op {
-                    ' ' if old == line => return Mapped::Kept(new),
-                    '-' if old == line => return Mapped::Removed(new),
+                    ' ' if old == line => return LineMapping::Kept(new),
+                    '-' if old == line => return LineMapping::Removed(new),
                     ' ' => (old, new) = (old + 1, new + 1),
                     '-' => old += 1,
                     _ => new += 1,
                 }
             }
-            return Mapped::Removed(new);
+            return LineMapping::Removed(new);
         }
         // A hunk of n old lines covers old_start..old_start + n - 1; one of none inserts after old_start
         let before = if hunk.old_len == 0 {
@@ -644,7 +652,7 @@ fn map_line(hunks: &[Hunk], line: u32) -> Mapped {
             delta += i64::from(hunk.new_len) - i64::from(hunk.old_len);
         }
     }
-    Mapped::Kept(u32::try_from(i64::from(line) + delta).unwrap_or(1).max(1))
+    LineMapping::Kept(u32::try_from(i64::from(line) + delta).unwrap_or(1).max(1))
 }
 
 /// Where a chain shows in a later round.
@@ -708,13 +716,8 @@ pub fn follow(
 ) -> Placement {
     // A reversed range is never written (ATM-670): read as its two ends in order, never an empty list to index
     let (first, last) = (lines.0.min(lines.1), lines.0.max(lines.1));
-    let mapped: Vec<Mapped> = (first..=last).map(|line| map_line(hunks, line)).collect();
-    let (Some(start), Some(end)) = (
-        mapped.first().map(|m| m.line()),
-        mapped.last().map(|m| m.line()),
-    ) else {
-        return Placement::At((first, last));
-    };
+    let mapped: Vec<LineMapping> = (first..=last).map(|line| map_line(hunks, line)).collect();
+    let (start, end) = (map_line(hunks, first).line(), map_line(hunks, last).line());
     let moved = (start, end.max(start));
     let Some(new_text) = new_text else {
         return Placement::Drifted {
@@ -723,7 +726,7 @@ pub fn follow(
             lines,
         };
     };
-    let kept = mapped.iter().all(|m| matches!(m, Mapped::Kept(_)));
+    let kept = mapped.iter().all(|m| matches!(m, LineMapping::Kept(_)));
     if kept && end - start == last - first {
         return Placement::At(moved);
     }
@@ -742,7 +745,7 @@ pub fn follow(
 /// # Errors
 /// No such round, or a round's tree can't be had here.
 pub fn place<S: RoundDiffs + ?Sized>(
-    vcs: &GitVcs,
+    vcs: &Vcs,
     store: &S,
     review: &Review,
     anchor: &Anchor,
@@ -772,3 +775,6 @@ pub fn place<S: RoundDiffs + ?Sized>(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod integration_tests;

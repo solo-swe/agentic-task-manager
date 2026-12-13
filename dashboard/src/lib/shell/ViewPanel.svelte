@@ -1,13 +1,14 @@
 <script lang="ts">
-  // A project's page (ATM-752, docs/sidebar-overhaul-design.md §5): its items as tabs, and the views of the item shown
-  // as sub-tabs under them where it has more than one (Tasks: Board · List · Dependencies; Analysis: Progress · Agents)
-  import { ITEMS, type Item } from '../address';
-  import { itemOfView, PROJECT_ITEM_VIEWS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
+  // A project's page: its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2), Kanban, Task
+  // List, Dependencies, …, with no items above them; the panel of the one shown under them. The tabs are those the
+  // user's project view shows, in their order (ATM-903, §5.1); a link to another shows it last, visiting (§2.3)
+  import { tabEntry, type ViewId } from '../tabs';
+  import { availableView, featureOn, rowOf, tabFeature } from '../customization';
+  import { customization, keepTab as keep } from '../customization.svelte';
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
   import DepGraph from '../graph/DepGraph.svelte';
-  import ItemTabs from './ItemTabs.svelte';
   import KanbanBoard from '../kanban/KanbanBoard.svelte';
   import ProgressTab from '../progress/ProgressTab.svelte';
   import ProjectTab from './ProjectTab.svelte';
@@ -15,19 +16,19 @@
   import DocumentsPage from '../documents-page/DocumentsPage.svelte';
   import InboxPage from '../inbox/InboxPage.svelte';
   import ScopeBar from './ScopeBar.svelte';
-  import SubTabs from './SubTabs.svelte';
+  import ViewTabs from './ViewTabs.svelte';
   import TaskGrid from '../tasks/TaskGrid.svelte';
   import TimelinePage from '../timeline/TimelinePage.svelte';
 
   const view = $derived(dashboard.tab);
-  const item = $derived(itemOfView(view));
-  const subViews = $derived(
-    PROJECT_ITEM_VIEWS[item].map((id) => ({ id, label: VIEW_LABELS[id], icon: VIEW_ICONS[id] })),
-  );
+  // The tabs of features turned off are left out (ATM-964); a link to one still visits it
+  const row = $derived(rowOf(availableView(customization.value, 'project', customization.value.project_view), view));
+  const tabs = $derived(row.tabs.map((id) => tabEntry('project', id)));
+  const keepTab = (tab: ViewId) => keep('project', tab);
   /** The project's code reviews waiting on the user (ATM-606), from its summary: the Code Reviews item's badge */
   const reviewsForYou = $derived(reviewsWaiting(dashboard.projects.find((p) => p.id === dashboard.projectId)));
   const shownProject = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId));
-  const badges = $derived({
+  const badges: Partial<Record<ViewId, { count: number; says: string; id: string }>> = $derived({
     // The Inbox: its items waiting, and the questions waiting on you (ATM-812, docs/inbox-replies-design.md §4)
     inbox: {
       count: inboxBadge(shownProject),
@@ -44,31 +45,26 @@
   });
 
   // The address is the source of truth (FR-2.2): selecting a tab writes it, back/forward and links read it
-  // (state.svelte.ts onNavigate). An item opens on its first view
-  const selectItem = (next: Item) => next !== item && dashboard.selectTab(PROJECT_ITEM_VIEWS[next][0]);
-  const selectView = (next: ViewId) => dashboard.selectTab(next);
-  // The item row is the webapp's and the app's project-focused layout's (ATM-804, docs/tab-focused-layout-design.md §4):
-  // tab-focused, the sidebar's items do its job (ATM-753), and with the sidebar hidden its rail (ATM-771) and the new
-  // tab's chooser (ATM-755) do
+  // (state.svelte.ts onNavigate)
+  const selectView = (next: ViewId) => next !== view && dashboard.selectTab(next);
 </script>
 
 <div class="graph-section" id="graph-section">
-  {#if !dashboard.withSidebar}
-    <div class="view-header">
-      <ItemTabs items={ITEMS} current={item} onselect={selectItem} {badges} label="Project" />
-    </div>
-  {/if}
-  {#if subViews.length > 1}
-    <!-- In the tab's content, whatever the layout (Hakan, CR-228) -->
-    <SubTabs
-      views={subViews}
+  <!-- Every layout: one row, whatever the window (ATM-902) -->
+  <div class="view-header">
+    <ViewTabs
+      views={tabs}
       current={view}
       onselect={selectView}
+      {badges}
+      visiting={row.visiting}
+      onadd={keepTab}
+      visitingOff={row.visiting !== null && !featureOn(customization.value, tabFeature('project', row.visiting))}
       idPrefix="tab-"
       panel={(id) => `panel-${id}`}
-      label={item === 'tasks' ? 'Tasks' : 'Analysis'}
+      label="Project"
     />
-  {/if}
+  </div>
   <div class="view-panels">
     {#if view === 'kanban' || view === 'list' || view === 'graph'}<ScopeBar />{/if}
     <!-- Inactive panels stay mounted (hidden) so each view keeps its state, e.g. the graph's pan/zoom (FR-2.4) -->
@@ -111,7 +107,7 @@
       class="view-panel"
       id="panel-project"
       role="tabpanel"
-      aria-labelledby="item-overview"
+      aria-labelledby="tab-project"
       hidden={view !== 'project'}
     >
       <!-- Mounted only while selected, like the Agents tab: it counts the whole history -->
@@ -121,13 +117,13 @@
       class="view-panel"
       id="panel-reviews"
       role="tabpanel"
-      aria-labelledby="item-reviews"
+      aria-labelledby="tab-reviews"
       hidden={view !== 'reviews'}
     >
       <!-- Mounted only while selected: it asks the server for the reviews, and again now and then -->
       {#if view === 'reviews'}<ReviewsTab />{/if}
     </div>
-    <div class="view-panel" id="panel-inbox" role="tabpanel" aria-labelledby="item-inbox" hidden={view !== 'inbox'}>
+    <div class="view-panel" id="panel-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden={view !== 'inbox'}>
       <!-- Mounted only while selected: it asks the server for the inbox, and again now and then (ATM-762) -->
       {#if view === 'inbox'}<InboxPage />{/if}
     </div>
@@ -135,7 +131,7 @@
       class="view-panel"
       id="panel-documents"
       role="tabpanel"
-      aria-labelledby="item-documents"
+      aria-labelledby="tab-documents"
       hidden={view !== 'documents'}
     >
       <!-- Mounted only while selected: it asks the server for the documents, and again now and then (ATM-766) -->

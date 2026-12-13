@@ -83,26 +83,26 @@ describe('tabTitle', () => {
 
 describe('placeName', () => {
   it.each([
-    // A project without a tab is on its Overview (ATM-751, ATM-752: the Project tab is the Overview item); the Kanban
-    // is the Board, the graph Dependencies, and All's board the Board too
-    ['/projects/abc', 'Overview'],
-    ['/projects/abc/kanban', 'Board'],
-    ['/projects/abc/list', 'List'],
+    // Each as its tab names it: a project without a tab is on its first tab, the Kanban (ATM-902); the graph is
+    // Dependencies; All Projects' board the Omniboard, and All Projects without a tab its Overview
+    ['/projects/abc', 'Kanban'],
+    ['/projects/abc/kanban', 'Kanban'],
+    ['/projects/abc/list', 'Task List'],
     ['/projects/abc/graph', 'Dependencies'],
     ['/projects/abc/progress', 'Progress'],
     ['/projects/abc/agents', 'Agents'],
     ['/projects/abc/project', 'Overview'],
-    ['/projects/abc/reviews', 'Reviews'],
+    ['/projects/abc/reviews', 'Code Reviews'],
     ['/projects/abc/inbox', 'Inbox'],
     ['/projects/abc/documents', 'Documents'],
-    ['/projects', 'Projects'],
-    ['/board', 'Board'],
-    ['/list', 'List'],
-    ['/reviews', 'All reviews'],
+    ['/projects', 'Overview'],
+    ['/board', 'Omniboard'],
+    ['/list', 'Task List'],
+    ['/reviews', 'Code Reviews'],
     ['/progress', 'Progress'],
     ['/agents', 'Agents'],
-    ['/w/work/board', 'Board'],
-    ['/', 'Projects'],
+    ['/w/work/board', 'Omniboard'],
+    ['/', 'Overview'],
   ])('a page: %s is %s', (address, name) => {
     expect(placeName(address)).toBe(name);
   });

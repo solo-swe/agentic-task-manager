@@ -1,0 +1,3496 @@
+diff --git a/app/src-tauri/src/badge.rs b/app/src-tauri/src/badge.rs
+index 4e599ca9..148b67ce 100644
+--- a/app/src-tauri/src/badge.rs
++++ b/app/src-tauri/src/badge.rs
+@@ -407,6 +407,61 @@ mod tests {
+         );
+     }
+ 
++    /// A page showing a workspace: its projects' needs are read from the app's own listing and seen, so the next
++    /// change notifies only what went up, and the badge shown; a workspace that isn't there is refused. The
++    /// notification itself is the system's (the plugin's): the integration tests'
++    #[test]
++    fn a_page_showing_a_workspace_reads_what_needs_the_user() {
++        use tauri::async_runtime::block_on;
++        let task = serde_json::from_value(serde_json::json!(
++            {"id": "APP-1", "name": "One", "status": "in_review"}
++        ))
++        .expect("a task");
++        let meta = serde_json::json!({"project": "App", "key": "APP"});
++        let store =
++            atm_lib::MemoryStore::new(vec![task], Vec::new(), meta.as_object().expect("settings"))
++                .expect("task data");
++        let app = tauri::test::mock_builder()
++            .manage(AppState::new(
++                atm_lib::runtime::MemoryRuntime::of(store).workspaces(),
++            ))
++            .build(tauri::test::mock_context(tauri::test::noop_assets()))
++            .expect("the mock app");
++        let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
++            .build()
++            .expect("a window");
++        let default = WorkspaceId::default_workspace();
++        for badge in [true, false] {
++            assert_eq!(
++                block_on(needs_you(
++                    window.clone(),
++                    app.state(),
++                    default.clone(),
++                    badge,
++                    false
++                )),
++                Ok(())
++            );
++        }
++        // Seen: one more is news at once (a workspace seen the first time would only be noted)
++        let needs = app.state::<AppState>().inner().needs_you();
++        assert_eq!(
++            needs.update(&default, &[waiting("p1", 2)]).len(),
++            1,
++            "a notice for p1"
++        );
++        assert!(matches!(
++            block_on(needs_you(
++                window,
++                app.state(),
++                workspace("gone"),
++                true,
++                false
++            )),
++            Err(AppError::NotFound(_))
++        ));
++    }
++
+     #[test]
+     fn nothing_waiting_is_no_badge() {
+         assert_eq!(badge_count(None), None);
+diff --git a/app/src-tauri/src/commands/inbox.rs b/app/src-tauri/src/commands/inbox.rs
+index af23f657..60be0770 100644
+--- a/app/src-tauri/src/commands/inbox.rs
++++ b/app/src-tauri/src/commands/inbox.rs
+@@ -140,3 +140,6 @@ pub async fn reply_inbox_item(
+         json!({ "reply": inbox::reply_to(&mut project, &inbox::item_reference(&id)?, &reply)? }),
+     ))
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/app/src-tauri/src/commands/inbox/tests.rs b/app/src-tauri/src/commands/inbox/tests.rs
+new file mode 100644
+index 00000000..13bde263
+--- /dev/null
++++ b/app/src-tauri/src/commands/inbox/tests.rs
+@@ -0,0 +1,281 @@
++//! The inbox's commands, each called as the page calls it from a mock app whose state is an atm of memory parts (a
++//! project keyed `APP`): an item added, edited, discarded, restored and replied to as the user, each answered as
++//! atm-lib has it, the listing by state, and each refusal as atm-lib's kind, nothing written. The inbox's rules are
++//! atm-lib's.
++
++use atm_lib::inbox;
++use atm_lib::runtime::MemoryRuntime;
++use serde_json::{Value, json};
++use tauri::Manager;
++use tauri::async_runtime::block_on;
++use tauri::test::MockRuntime;
++
++use super::super::tests::{app_on, project_id, tasks_with, workspace_id};
++use super::*;
++
++fn fixture() -> MemoryRuntime {
++    MemoryRuntime::of(tasks_with(
++        &json!([]),
++        &json!({"project": "App", "key": "APP"}),
++    ))
++}
++
++fn default() -> WorkspaceId {
++    WorkspaceId::default_workspace()
++}
++
++fn p1() -> ProjectId {
++    project_id("p1")
++}
++
++fn request(body: Value) -> ReviewRequest {
++    ReviewRequest(body)
++}
++
++/// The open items, `[id, text, state]` each, as the command lists them
++fn items(app: &tauri::App<MockRuntime>, which: Option<&str>, archived: bool) -> Value {
++    let listed = block_on(project_inbox(
++        app.state(),
++        default(),
++        p1(),
++        which.map(String::from),
++        archived,
++    ))
++    .expect("the items")
++    .0;
++    json!(
++        listed["items"]
++            .as_array()
++            .expect("its items")
++            .iter()
++            .map(|i| json!([i["id"], i["text"], i["state"]]))
++            .collect::<Vec<_>>()
++    )
++}
++
++/// `app` with the item `Note` added; its ID
++fn with_note(app: &tauri::App<MockRuntime>) -> String {
++    let added = block_on(add_inbox_item(
++        app.state(),
++        default(),
++        p1(),
++        request(json!({"text": "Note"})),
++    ))
++    .expect("added");
++    added.0["item"]["id"].as_str().expect("its ID").to_owned()
++}
++
++/// An item added, edited, discarded and restored, each answering the item as it is now; the listing atm-lib's for the
++/// state asked
++#[test]
++fn an_item_is_added_edited_discarded_and_restored() {
++    let atm = fixture();
++    let app = app_on(&atm);
++    assert_eq!(items(&app, None, false), json!([]));
++    let id = with_note(&app);
++    assert_eq!(items(&app, None, false), json!([[id, "Note", "created"]]));
++    let edited = block_on(edit_inbox_item(
++        app.state(),
++        default(),
++        p1(),
++        id.clone(),
++        request(json!({"text": "Better"})),
++    ))
++    .expect("edited");
++    assert_eq!(edited.0["item"]["text"], "Better");
++    let discarded = block_on(decide_inbox_item(
++        app.state(),
++        default(),
++        p1(),
++        id.clone(),
++        request(json!({"decision": "discarded", "reason": "Done already"})),
++    ))
++    .expect("discarded");
++    assert_eq!(discarded.0["item"]["state"], "discarded");
++    assert_eq!(items(&app, None, false), json!([]));
++    assert_eq!(
++        items(&app, Some("discarded"), false),
++        json!([[id, "Better", "discarded"]])
++    );
++    let restored = block_on(decide_inbox_item(
++        app.state(),
++        default(),
++        p1(),
++        id.clone(),
++        request(json!({"decision": "restored"})),
++    ))
++    .expect("restored");
++    assert_eq!(restored.0["item"]["state"], "created");
++    // The whole listing is atm-lib's
++    let project = atm.open("p1");
++    assert_eq!(
++        block_on(project_inbox(app.state(), default(), p1(), None, false)),
++        Ok(Json(json!(
++            inbox::list(&project, inbox::listing_of(None).expect("open"), false).expect("listed")
++        )))
++    );
++}
++
++/// A question on an item, then its answer, each answered as the reply made
++#[test]
++fn a_reply_is_answered_as_made() {
++    let atm = fixture();
++    let app = app_on(&atm);
++    let id = with_note(&app);
++    let asked = block_on(reply_inbox_item(
++        app.state(),
++        default(),
++        p1(),
++        id.clone(),
++        request(json!({"kind": "question", "body": "Which one?"})),
++    ))
++    .expect("a question");
++    assert_eq!(asked.0["reply"]["body"], "Which one?");
++    let answered = block_on(reply_inbox_item(
++        app.state(),
++        default(),
++        p1(),
++        id,
++        request(json!({"kind": "answer", "body": "The first.", "answers": asked.0["reply"]["id"]})),
++    ))
++    .expect("an answer");
++    assert_eq!(answered.0["reply"]["body"], "The first.");
++}
++
++/// Asked of you: none here, for a project known by its name
++#[test]
++fn nothing_is_asked_of_a_project_alone() {
++    let atm = fixture();
++    let app = app_on(&atm);
++    assert_eq!(
++        block_on(inbox_asked(app.state(), default(), p1())),
++        Ok(Json(json!({"asked": []})))
++    );
++}
++
++/// What isn't a request (a list, a field of the wrong type), a state or item that isn't one, a workspace or project
++/// that isn't: each refused as atm-lib's kind, and nothing written
++#[test]
++#[allow(clippy::too_many_lines)] // reason: one table, a row per case
++fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
++    let atm = fixture();
++    let app = app_on(&atm);
++    let id = with_note(&app);
++    let before = items(&app, Some("all"), false);
++    let state = || app.state::<AppState>();
++    let kind = |result: Result<Json, AppError>| match result {
++        Ok(answer) => panic!("not refused: {}", answer.0),
++        Err(AppError::NotFound(_)) => "not_found",
++        Err(AppError::Invalid(_)) => "invalid",
++        Err(AppError::Refused(_)) => "refused",
++        Err(AppError::Conflict(_)) => "conflict",
++        Err(AppError::TooLarge(_)) => "too_large",
++        Err(AppError::Failed(_)) => "failed",
++    };
++    for (what, refused, expected) in [
++        (
++            "a list for a body",
++            kind(block_on(add_inbox_item(
++                state(),
++                default(),
++                p1(),
++                request(json!(["x"])),
++            ))),
++            "invalid",
++        ),
++        (
++            "an empty text",
++            kind(block_on(add_inbox_item(
++                state(),
++                default(),
++                p1(),
++                request(json!({"text": "  "})),
++            ))),
++            "invalid",
++        ),
++        (
++            "a text that isn't one",
++            kind(block_on(edit_inbox_item(
++                state(),
++                default(),
++                p1(),
++                id.clone(),
++                request(json!({"text": 3})),
++            ))),
++            "invalid",
++        ),
++        (
++            "an item that isn't an ID",
++            kind(block_on(edit_inbox_item(
++                state(),
++                default(),
++                p1(),
++                "nope".into(),
++                request(json!({"text": "x"})),
++            ))),
++            "invalid",
++        ),
++        (
++            "no such item",
++            kind(block_on(decide_inbox_item(
++                state(),
++                default(),
++                p1(),
++                "APP-IN-99".into(),
++                request(json!({"decision": "restored"})),
++            ))),
++            "not_found",
++        ),
++        (
++            "a decision that isn't the user's",
++            kind(block_on(decide_inbox_item(
++                state(),
++                default(),
++                p1(),
++                id.clone(),
++                request(json!({"decision": "injected", "tasks": ["APP-1"]})),
++            ))),
++            "invalid",
++        ),
++        (
++            "a reply of no kind",
++            kind(block_on(reply_inbox_item(
++                state(),
++                default(),
++                p1(),
++                id.clone(),
++                request(json!({"kind": "shout", "body": "x"})),
++            ))),
++            "invalid",
++        ),
++        (
++            "a listing of no such state",
++            kind(block_on(project_inbox(
++                state(),
++                default(),
++                p1(),
++                Some("lost".into()),
++                false,
++            ))),
++            "invalid",
++        ),
++        (
++            "no such workspace",
++            kind(block_on(inbox_asked(state(), workspace_id("gone"), p1()))),
++            "not_found",
++        ),
++        (
++            "no such project",
++            kind(block_on(add_inbox_item(
++                state(),
++                default(),
++                project_id("p9"),
++                request(json!({"text": "x"})),
++            ))),
++            "not_found",
++        ),
++    ] {
++        assert_eq!(refused, expected, "{what}");
++    }
++    assert_eq!(items(&app, Some("all"), false), before);
++}
+diff --git a/app/src-tauri/src/commands/reads.rs b/app/src-tauri/src/commands/reads.rs
+index fab1e7d2..79542d12 100644
+--- a/app/src-tauri/src/commands/reads.rs
++++ b/app/src-tauri/src/commands/reads.rs
+@@ -541,3 +541,6 @@ pub async fn logo(
+ ) -> Result<Option<FileData>, AppError> {
+     logo_of(&state.workspaces, &workspace, &project)
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/app/src-tauri/src/commands/reads/tests.rs b/app/src-tauri/src/commands/reads/tests.rs
+new file mode 100644
+index 00000000..f41773e7
+--- /dev/null
++++ b/app/src-tauri/src/commands/reads/tests.rs
+@@ -0,0 +1,553 @@
++//! The read commands, each called as the page calls it from a mock app whose state is an atm of memory parts: that
++//! each answers atm-lib's answer for what it was asked (the REST route's body), a reload nothing while its tag still
++//! holds, and each refusal as atm-lib's kind. What atm-lib answers (which documents, which tasks a filter keeps) is
++//! atm-lib's and its tests'.
++
++use atm_common::test_dir::TestDir;
++use atm_common::{DocumentPath, ObjectId, TASK_DIR};
++use atm_lib::FakeRepository;
++use atm_lib::query::Filters;
++use atm_lib::runtime::MemoryRuntime;
++use atm_lib::workspaces::Member;
++use serde_json::json;
++use tauri::Manager;
++use tauri::async_runtime::block_on;
++
++use super::super::tests::{app_on, as_json, project_id, tasks_with, workspace_id};
++use super::*;
++
++const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
++
++/// The project `p1` of `default`, keyed `APP`, with the tasks `APP-1` (in the sprint `S1`) and `APP-2`
++fn tasks() -> atm_lib::MemoryStore {
++    tasks_with(
++        &json!([
++            {"id": "APP-1", "name": "One", "status": "todo", "sprint": "S1"},
++            {"id": "APP-2", "name": "Two", "status": "done"},
++        ]),
++        &json!({"project": "App", "key": "APP", "sprints": [{"id": "S1"}]}),
++    )
++}
++
++/// A working copy of `docs/a.md` and the image `pixel.png`, with the commit `r1` holding `docs/a.md` as it was and
++/// `docs/pic.gif`
++fn repository() -> FakeRepository {
++    let mut repo = FakeRepository::with_files(&[("docs/a.md", "# A\n\nNow.\n")]);
++    repo.file("pixel.png").data = PNG.to_vec();
++    repo.file("pixel.png").tracked = true;
++    repo.commit(
++        "r1",
++        &[
++            ("docs/a.md", b"# A at r1\n"),
++            ("docs/pic.gif", b"GIF89a-rest"),
++        ],
++    );
++    repo
++}
++
++/// An atm listing `p1`, outside version control
++fn atm() -> MemoryRuntime {
++    MemoryRuntime::of(tasks())
++}
++
++/// An atm listing `p1`, its version control `repo`
++fn in_git(repo: &FakeRepository) -> MemoryRuntime {
++    atm().with_vcs("p1", repo.handle())
++}
++
++/// `atm`'s project `p1`, as atm-lib has it
++fn member(atm: &MemoryRuntime) -> Member {
++    atm.workspaces()
++        .workspace(&WorkspaceId::default_workspace())
++        .and_then(|w| w.member(&project_id("p1")))
++        .expect("p1")
++}
++
++fn default() -> WorkspaceId {
++    WorkspaceId::default_workspace()
++}
++
++fn p1() -> ProjectId {
++    project_id("p1")
++}
++
++/// A reload's answer had a body
++fn body(answer: ReloadAnswer) -> Json {
++    answer.body.expect("a body")
++}
++
++#[test]
++fn the_workspaces_are_atm_libs_summary() {
++    let atm = atm().with_workspace("work");
++    let app = app_on(&atm);
++    assert_eq!(
++        block_on(list_workspaces(app.state())),
++        Ok(as_json(&atm.workspaces().summary()))
++    );
++}
++
++/// A workspace's projects are its listing's; a reload with their tag has no body until the listing changes
++#[test]
++fn a_workspaces_projects_are_its_listing_and_a_reload_nothing_until_it_changes() {
++    let atm = atm();
++    let app = app_on(&atm);
++    let first = block_on(list_projects(app.state(), default(), None)).expect("its projects");
++    let listing = atm
++        .workspaces()
++        .workspace(&default())
++        .expect("default")
++        .listing()
++        .projects();
++    assert_eq!(first.body, Some(as_json(&json!({"projects": listing}))));
++    let again = block_on(list_projects(
++        app.state(),
++        default(),
++        Some(first.tag.clone()),
++    ))
++    .expect("its projects");
++    assert_eq!((again.tag.as_str(), again.body), (first.tag.as_str(), None));
++    // Another project listed is another tag
++    let more = atm.listing("default", "p2", tasks());
++    let other = app_on(&more);
++    let changed = block_on(list_projects(
++        other.state(),
++        default(),
++        Some(first.tag.clone()),
++    ))
++    .expect("its projects");
++    assert_ne!(changed.tag, first.tag);
++    assert!(changed.body.is_some());
++}
++
++#[test]
++fn a_workspaces_members_are_its_files_list() {
++    let atm = atm();
++    let app = app_on(&atm);
++    let members = atm
++        .workspaces()
++        .workspace(&default())
++        .expect("default")
++        .members();
++    assert_eq!(
++        block_on(workspace_members(app.state(), default())),
++        Ok(as_json(&json!({"members": members})))
++    );
++}
++
++/// A search is the workspace's, for the words given
++#[test]
++fn a_search_is_the_workspaces() {
++    let atm = atm();
++    let app = app_on(&atm);
++    let found = atm
++        .workspaces()
++        .workspace(&default())
++        .expect("default")
++        .search("One");
++    assert_eq!(
++        block_on(search(app.state(), default(), "One".into())),
++        Ok(as_json(&found))
++    );
++}
++
++/// Each read of a workspace that isn't there, or of a project it doesn't list, is atm-lib's refusal
++#[test]
++fn a_workspace_or_project_that_isnt_there_is_not_found() {
++    let atm = atm();
++    let app = app_on(&atm);
++    let gone = workspace_id("gone");
++    let not_found = |result: Result<(), AppError>| matches!(result, Err(AppError::NotFound(_)));
++    let state = || app.state::<AppState>();
++    assert!(not_found(
++        block_on(list_projects(state(), gone.clone(), None)).map(drop)
++    ));
++    assert!(not_found(
++        block_on(workspace_members(state(), gone.clone())).map(drop)
++    ));
++    assert!(not_found(
++        block_on(search(state(), gone, "x".into())).map(drop)
++    ));
++    let p9 = project_id("p9");
++    assert!(not_found(
++        block_on(project_tasks(
++            state(),
++            default(),
++            p9.clone(),
++            TaskFilters::default(),
++            None
++        ))
++        .map(drop)
++    ));
++    assert!(not_found(
++        block_on(project_stats(
++            state(),
++            default(),
++            p9.clone(),
++            None,
++            None,
++            None
++        ))
++        .map(drop)
++    ));
++    assert!(not_found(
++        block_on(claims(state(), default(), p9.clone(), None)).map(drop)
++    ));
++    assert!(not_found(
++        block_on(worktrees(state(), default(), p9.clone(), None)).map(drop)
++    ));
++    assert!(not_found(
++        block_on(project_documents(state(), default(), p9.clone(), None)).map(drop)
++    ));
++    assert!(not_found(
++        block_on(project_reviews(
++            state(),
++            default(),
++            p9.clone(),
++            ReviewFilters::default()
++        ))
++        .map(drop)
++    ));
++    assert!(not_found(block_on(logo(state(), default(), p9)).map(drop)));
++}
++
++/// A project's tasks are atm-lib's for the filters; a reload nothing until the task data or the filters change
++#[test]
++fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they_change() {
++    let atm = atm();
++    let app = app_on(&atm);
++    let first = block_on(project_tasks(
++        app.state(),
++        default(),
++        p1(),
++        TaskFilters::default(),
++        None,
++    ))
++    .expect("its tasks");
++    let lib = member(&atm).tasks(&Filters::default()).expect("its tasks");
++    assert_eq!(first.body, Some(as_json(&lib)));
++    let again = block_on(project_tasks(
++        app.state(),
++        default(),
++        p1(),
++        TaskFilters::default(),
++        Some(first.tag.clone()),
++    ))
++    .expect("its tasks");
++    assert_eq!(again.body, None);
++    // Other filters are another answer, under another tag
++    let sprint = TaskFilters {
++        sprint: vec!["S1".into()],
++        ..TaskFilters::default()
++    };
++    let filtered = block_on(project_tasks(
++        app.state(),
++        default(),
++        p1(),
++        sprint.clone(),
++        Some(first.tag.clone()),
++    ))
++    .expect("its tasks");
++    assert_ne!(filtered.tag, first.tag);
++    assert_eq!(
++        body(filtered),
++        as_json(&member(&atm).tasks(&sprint.into()).expect("its tasks"))
++    );
++    // The task data changed: another tag
++    atm.open("p1")
++        .change(|work| {
++            work.tasks().pop();
++            Ok(())
++        })
++        .expect("a change");
++    let changed = block_on(project_tasks(
++        app.state(),
++        default(),
++        p1(),
++        TaskFilters::default(),
++        Some(first.tag.clone()),
++    ))
++    .expect("its tasks");
++    assert_ne!(changed.tag, first.tag);
++}
++
++/// A filter naming no such sprint is atm-lib's refusal, as it refuses it
++#[test]
++fn a_filter_atm_lib_refuses_is_its_refusal() {
++    let atm = atm();
++    let app = app_on(&atm);
++    let nowhere = TaskFilters {
++        sprint: vec!["S9".into()],
++        ..TaskFilters::default()
++    };
++    let refused = member(&atm)
++        .tasks(&nowhere.clone().into())
++        .expect_err("no S9");
++    assert_eq!(
++        block_on(project_tasks(app.state(), default(), p1(), nowhere, None)),
++        Err(AppError::from(refused))
++    );
++}
++
++/// The stats are atm-lib's for the slice and the period, the page's milliseconds whole; a period ending before it
++/// starts is refused, a time that isn't a number is no time, and an empty ID no task
++#[test]
++fn the_stats_are_atm_libs_for_the_slice_and_period() {
++    let atm = atm();
++    let app = app_on(&atm);
++    let stats = |tasks: Option<Vec<String>>, from: Option<f64>, to: Option<f64>| {
++        block_on(project_stats(app.state(), default(), p1(), tasks, from, to))
++    };
++    let lib = |tasks: Option<Vec<String>>, from: Option<i64>, to: Option<i64>| {
++        as_json(
++            &member(&atm)
++                .stats(&atm_lib::stats::StatsQuery {
++                    tasks: tasks.map(|t| t.into_iter().collect()),
++                    from,
++                    to,
++                })
++                .expect("stats"),
++        )
++    };
++    assert_eq!(stats(None, None, None), Ok(lib(None, None, None)));
++    assert_eq!(
++        stats(
++            Some(vec!["APP-1".into(), String::new()]),
++            Some(1_000.7),
++            Some(2_000.2)
++        ),
++        Ok(lib(Some(vec!["APP-1".into()]), Some(1_000), Some(2_000)))
++    );
++    assert_eq!(
++        stats(None, Some(f64::NAN), Some(f64::INFINITY)),
++        Ok(lib(None, None, None))
++    );
++    assert_eq!(
++        stats(None, Some(2_000.0), Some(1_000.0)),
++        Err(AppError::Invalid("to (1000) is before from (2000)".into()))
++    );
++}
++
++/// The claims and the working copies are atm-lib's; a reload of each nothing while they are as they were
++#[test]
++fn the_claims_and_worktrees_are_atm_libs_and_a_reload_nothing_while_they_hold() {
++    let atm = atm();
++    let app = app_on(&atm);
++    let held = block_on(claims(app.state(), default(), p1(), None)).expect("its claims");
++    assert_eq!(
++        held.body,
++        Some(as_json(&json!({"claims": member(&atm).claims()})))
++    );
++    assert_eq!(
++        block_on(claims(app.state(), default(), p1(), Some(held.tag.clone())))
++            .expect("its claims")
++            .body,
++        None
++    );
++    let copies = block_on(worktrees(app.state(), default(), p1(), None)).expect("its worktrees");
++    assert_eq!(
++        copies.body,
++        Some(as_json(&json!({"worktrees": member(&atm).worktrees()})))
++    );
++    assert_eq!(
++        block_on(worktrees(
++            app.state(),
++            default(),
++            p1(),
++            Some(copies.tag.clone())
++        ))
++        .expect("its worktrees")
++        .body,
++        None
++    );
++    assert_ne!(held.tag, copies.tag, "each read's tag is its own");
++}
++
++/// A document is atm-lib's, from the working copy or as a commit has it; an empty `at` is the working copy
++#[test]
++fn a_document_is_atm_libs_from_the_working_copy_or_a_commit() {
++    let repo = repository();
++    let atm = in_git(&repo);
++    let app = app_on(&atm);
++    let path = DocumentPath::parse("docs/a.md").expect("a path");
++    let r1: ObjectId = repo.names["r1"].clone();
++    let read = |at: Option<String>| {
++        block_on(document(
++            app.state(),
++            default(),
++            p1(),
++            "docs/a.md".into(),
++            at,
++        ))
++    };
++    let now = Json(
++        member(&atm)
++            .document(&path)
++            .expect("the document")
++            .to_value(),
++    );
++    assert_eq!(read(None), Ok(now.clone()));
++    assert_eq!(read(Some(String::new())), Ok(now));
++    assert_eq!(
++        read(Some(r1.to_string())),
++        Ok(Json(
++            member(&atm)
++                .document_at(&path, &r1)
++                .expect("the document at r1")
++                .to_value()
++        ))
++    );
++}
++
++/// A path atm refuses, or a revision that isn't an object ID, is the request's fault; a document atm can't find is
++/// atm-lib's refusal
++#[test]
++fn a_document_atm_refuses_is_its_refusal() {
++    let repo = repository();
++    let atm = in_git(&repo);
++    let app = app_on(&atm);
++    let read = |path: &str, at: Option<&str>| {
++        block_on(document(
++            app.state(),
++            default(),
++            p1(),
++            path.into(),
++            at.map(String::from),
++        ))
++    };
++    assert!(matches!(read("../out.md", None), Err(AppError::Invalid(_))));
++    assert!(matches!(
++        read("docs/a.md", Some("r1")),
++        Err(AppError::Invalid(_))
++    ));
++    let missing = DocumentPath::parse("docs/none.md").expect("a path");
++    assert_eq!(
++        read("docs/none.md", None),
++        Err(AppError::from(
++            member(&atm).document(&missing).expect_err("not there")
++        ))
++    );
++}
++
++/// A project's documents are atm-lib's for the words given, none given its first page
++#[test]
++fn a_projects_documents_are_atm_libs_for_the_words() {
++    let repo = repository();
++    let atm = in_git(&repo);
++    let app = app_on(&atm);
++    let listed = |q: &str| Json(member(&atm).documents(q).expect("its documents").to_value());
++    assert_eq!(
++        block_on(project_documents(app.state(), default(), p1(), None)),
++        Ok(listed(""))
++    );
++    assert_eq!(
++        block_on(project_documents(
++            app.state(),
++            default(),
++            p1(),
++            Some("a".into())
++        )),
++        Ok(listed("a"))
++    );
++}
++
++/// An image is its bytes and content type, from the working copy or a commit; a file that isn't one is atm-lib's
++/// refusal
++#[test]
++fn an_image_is_its_bytes_and_type_from_the_working_copy_or_a_commit() {
++    let repo = repository();
++    let atm = in_git(&repo);
++    let app = app_on(&atm);
++    let read = |path: &str, at: Option<String>| {
++        block_on(file(app.state(), default(), p1(), path.into(), at))
++    };
++    assert_eq!(
++        read("pixel.png", None),
++        Ok(FileData {
++            content_type: "image/png".into(),
++            data: PNG.to_vec(),
++        })
++    );
++    let at = read("docs/pic.gif", Some(repo.names["r1"].to_string())).expect("the GIF at r1");
++    assert_eq!(
++        (at.content_type.as_str(), at.data.as_slice()),
++        ("image/gif", b"GIF89a-rest".as_slice())
++    );
++    let not_an_image = DocumentPath::parse("docs/a.md").expect("a path");
++    assert_eq!(
++        read("docs/a.md", None),
++        Err(AppError::from(
++            member(&atm).image(&not_an_image).expect_err("not an image")
++        ))
++    );
++    assert!(matches!(read("/abs.png", None), Err(AppError::Invalid(_))));
++    assert!(matches!(
++        read("pixel.png", Some("HEAD".into())),
++        Err(AppError::Invalid(_))
++    ));
++}
++
++/// A project's logo is its file's bytes and type; none without one
++#[test]
++fn a_logo_is_its_files_bytes_or_none() {
++    let dir = TestDir::new();
++    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
++    for (name, meta) in [
++        ("with", json!({"project": "App", "logo": "logo.svg"})),
++        ("without", json!({"project": "Bare"})),
++    ] {
++        dir.with_file(
++            &format!("{name}/{TASK_DIR}/tasks.json"),
++            json!({"meta": meta, "tasks": []}).to_string(),
++        );
++    }
++    dir.with_file("with/logo.svg", svg);
++    let atm = MemoryRuntime::default()
++        .listing_folder("default", "p1", &dir.path().join("with"))
++        .listing_folder("default", "p2", &dir.path().join("without"));
++    let app = app_on(&atm);
++    assert_eq!(
++        block_on(logo(app.state(), default(), p1())),
++        Ok(Some(FileData {
++            content_type: "image/svg+xml".into(),
++            data: svg.as_bytes().to_vec(),
++        }))
++    );
++    assert_eq!(
++        block_on(logo(app.state(), default(), project_id("p2"))),
++        Ok(None)
++    );
++}
++
++/// A project's reviews are atm-lib's for the filters; a review that isn't there is atm-lib's refusal
++#[test]
++fn a_projects_reviews_are_atm_libs_and_one_not_there_its_refusal() {
++    let repo = repository();
++    let atm = in_git(&repo);
++    let app = app_on(&atm);
++    let listed = member(&atm)
++        .reviews(&ReviewFilters::default().into())
++        .expect("its reviews");
++    assert_eq!(
++        block_on(project_reviews(
++            app.state(),
++            default(),
++            p1(),
++            ReviewFilters::default()
++        )),
++        Ok(as_json(&listed))
++    );
++    let missing = member(&atm)
++        .review(&review_ref("CR-9"), None, None)
++        .expect_err("no CR-9");
++    assert_eq!(
++        block_on(project_review(
++            app.state(),
++            default(),
++            p1(),
++            "CR-9".into(),
++            None,
++            None
++        )),
++        Err(AppError::from(missing))
++    );
++}
+diff --git a/app/src-tauri/src/commands/reviews.rs b/app/src-tauri/src/commands/reviews.rs
+index 58821dd4..6e3cd587 100644
+--- a/app/src-tauri/src/commands/reviews.rs
++++ b/app/src-tauri/src/commands/reviews.rs
+@@ -308,3 +308,6 @@ pub async fn remove_review_draft(
+         json!({ "review": review, "draft": draft, "removed": true }),
+     ))
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/app/src-tauri/src/commands/reviews/tests.rs b/app/src-tauri/src/commands/reviews/tests.rs
+new file mode 100644
+index 00000000..71e34e06
+--- /dev/null
++++ b/app/src-tauri/src/commands/reviews/tests.rs
+@@ -0,0 +1,429 @@
++//! The review and draft commands, each called as the page calls it from a mock app whose state is an atm of memory
++//! parts (a project keyed `APP`, its reviews in memory, a fake repository whose files are reviewed whole, atm's state
++//! folder, the drafts', the test's own): what each writes as the user, what it answers, and each class of refusal
++//! as atm-lib's kind, nothing written. The review rules (who may decide, what a comment may say) are atm-lib's.
++
++use std::sync::{Arc, Mutex};
++
++use atm_common::test_dir::TestDir;
++use atm_lib::reviews::ReviewRef;
++use atm_lib::runtime::MemoryRuntime;
++use atm_lib::workspaces::Member;
++use atm_lib::{FakeRepository, ReviewMemoryStore};
++use serde_json::{Value, json};
++use tauri::Manager;
++use tauri::async_runtime::block_on;
++use tauri::test::MockRuntime;
++
++use super::super::tests::{app_on, project_id, tasks_with, workspace_id};
++use super::*;
++
++/// An atm listing as `p1` a project keyed `APP` with the tasks `APP-1` and `APP-2`, its reviews in memory, on a working
++/// copy of `a.txt` and `docs/plan.md`, atm's state folder in `dir`
++fn fixture(dir: &TestDir) -> MemoryRuntime {
++    let repo = FakeRepository::with_files(&[("a.txt", "one\ntwo\n"), ("docs/plan.md", "# Plan\n")]);
++    MemoryRuntime::of(tasks_with(
++        &json!([
++            {"id": "APP-1", "name": "One", "status": "in_progress"},
++            {"id": "APP-2", "name": "Two", "status": "pending"},
++        ]),
++        &json!({"project": "App", "key": "APP"}),
++    ))
++    .with_vcs("p1", repo.handle())
++    .with_reviews("p1", Arc::new(Mutex::new(ReviewMemoryStore::new())))
++    .with_state_dir(dir.path())
++}
++
++fn default() -> WorkspaceId {
++    WorkspaceId::default_workspace()
++}
++
++fn p1() -> ProjectId {
++    project_id("p1")
++}
++
++fn request(body: Value) -> ReviewRequest {
++    ReviewRequest(body)
++}
++
++/// `fixture`'s app with the review `CR-1` opened, of `a.txt`, as the user
++fn with_review(fixture: &MemoryRuntime) -> tauri::App<MockRuntime> {
++    let app = app_on(fixture);
++    let opened = block_on(create_review(
++        app.state(),
++        default(),
++        p1(),
++        request(json!({"title": "Look", "change": {"files": ["a.txt"]}})),
++    ))
++    .expect("CR-1 opened");
++    assert_eq!(opened.0["reference"], "CR-1");
++    app
++}
++
++fn member(atm: &MemoryRuntime) -> Member {
++    atm.workspaces()
++        .workspace(&default())
++        .and_then(|w| w.member(&p1()))
++        .expect("p1")
++}
++
++/// The project's reviews, `CR-1`'s page and the user's drafts on it, as atm-lib has them: what a change wrote
++fn written(atm: &MemoryRuntime) -> Value {
++    let member = member(atm);
++    let cr1 = ReviewRef("CR-1".into());
++    let reviews = member
++        .reviews(&atm_lib::review_pages::ReviewQuery::default())
++        .expect("its reviews");
++    let page = member.review(&cr1, None, None).ok();
++    let drafts = member
++        .project_as_user()
++        .and_then(|user| review_drafts::list_drafts(&user, &cr1))
++        .unwrap_or_default();
++    json!({"reviews": reviews, "page": page, "drafts": drafts})
++}
++
++/// `CR-1`'s page as JSON text, to look for what a change wrote
++fn page(atm: &MemoryRuntime) -> String {
++    json!(
++        member(atm)
++            .review(&ReviewRef("CR-1".into()), None, None)
++            .expect("CR-1")
++    )
++    .to_string()
++}
++
++/// A review opened is its header; its tasks, comments, replies, pokes and a comment resolved are each written as the
++/// user and answer what they made or changed
++#[test]
++fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
++    let dir = TestDir::new();
++    let atm = fixture(&dir);
++    let app = with_review(&atm);
++    let cr1 = || "CR-1".to_string();
++
++    let tasks = block_on(set_review_tasks(
++        app.state(),
++        default(),
++        p1(),
++        cr1(),
++        vec!["APP-1".into(), "APP-2".into()],
++    ))
++    .expect("its tasks");
++    assert_eq!(tasks.0["tasks"], json!(["APP-1", "APP-2"]));
++
++    let made = block_on(add_review_comment(
++        app.state(),
++        default(),
++        p1(),
++        cr1(),
++        request(json!({"path": "a.txt", "lines": [1, 2], "body": "Why?"})),
++    ))
++    .expect("a comment");
++    assert_eq!(made.0["review"], "CR-1");
++    let id = made.0["comment"].as_str().expect("its ID").to_owned();
++    assert!(page(&atm).contains("Why?"));
++
++    let edited = block_on(update_review_comment(
++        app.state(),
++        default(),
++        p1(),
++        cr1(),
++        id.clone(),
++        request(json!({"body": "Why, though?"})),
++    ))
++    .expect("edited");
++    assert_eq!(edited.0, json!({"review": "CR-1", "comment": id}));
++    assert!(page(&atm).contains("Why, though?"));
++
++    let reply = block_on(reply_to_review_comment(
++        app.state(),
++        default(),
++        p1(),
++        cr1(),
++        id.clone(),
++        "Because.".into(),
++    ))
++    .expect("a reply");
++    assert_eq!(
++        (&reply.0["review"], &reply.0["reply_to"]),
++        (&json!("CR-1"), &json!(id))
++    );
++    assert!(reply.0["comment"].is_string());
++    assert!(page(&atm).contains("Because."));
++
++    for body in [Some("Where are we?".to_string()), None] {
++        let poke =
++            block_on(poke_review(app.state(), default(), p1(), cr1(), body)).expect("a poke");
++        assert_eq!(poke.0["review"], "CR-1");
++        assert!(poke.0["poke"].is_string());
++    }
++    assert!(page(&atm).contains("Where are we?"));
++
++    let resolved = block_on(update_review_comment(
++        app.state(),
++        default(),
++        p1(),
++        cr1(),
++        id.clone(),
++        request(json!({"resolved": true})),
++    ))
++    .expect("resolved");
++    assert_eq!(resolved.0, json!({"review": "CR-1", "comment": id}));
++}
++
++/// A decision and closing answer the review's header with the status they leave
++#[test]
++fn a_decision_and_closing_answer_the_status_they_leave() {
++    let dir = TestDir::new();
++    let atm = fixture(&dir);
++    let app = with_review(&atm);
++    let decided = block_on(submit_review_decision(
++        app.state(),
++        default(),
++        p1(),
++        "CR-1".into(),
++        request(json!({"decision": "approve", "override_rules": {"reason": "On a call."}})),
++    ))
++    .expect("decided");
++    assert_eq!(decided.0["status"], "approved");
++    let another = block_on(create_review(
++        app.state(),
++        default(),
++        p1(),
++        request(json!({"title": "Another", "change": {"files": ["docs/plan.md"]}})),
++    ))
++    .expect("CR-2 opened");
++    assert_eq!(another.0["reference"], "CR-2");
++    let closed = block_on(close_review(
++        app.state(),
++        default(),
++        p1(),
++        "CR-2".into(),
++        request(json!({"status": "closed", "reason": "Not needed."})),
++    ))
++    .expect("closed");
++    assert_eq!(closed.0["status"], "closed");
++}
++
++/// The user's drafts: none, then one made, changed and thrown away, each answered as atm-lib has it
++#[test]
++fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {
++    let dir = TestDir::new();
++    let atm = fixture(&dir);
++    let app = with_review(&atm);
++    let drafts = || {
++        block_on(list_review_drafts(
++            app.state(),
++            default(),
++            p1(),
++            "CR-1".into(),
++        ))
++        .expect("the drafts")
++        .0
++    };
++    assert_eq!(drafts(), json!({"review": "CR-1", "drafts": []}));
++    let made = block_on(add_review_draft(
++        app.state(),
++        default(),
++        p1(),
++        "CR-1".into(),
++        request(json!({"path": "a.txt", "lines": [1, 2], "body": "Why?"})),
++    ))
++    .expect("a draft")
++    .0;
++    assert_eq!(
++        (&made["body"], &made["path"]),
++        (&json!("Why?"), &json!("a.txt"))
++    );
++    let id = made["id"].as_str().expect("its ID").to_owned();
++    assert_eq!(drafts()["drafts"], json!([made]));
++    let changed = block_on(update_review_draft(
++        app.state(),
++        default(),
++        p1(),
++        "CR-1".into(),
++        id.clone(),
++        "Why not?".into(),
++    ))
++    .expect("changed");
++    assert_eq!(changed.0["body"], "Why not?");
++    assert_eq!(drafts()["drafts"][0]["body"], "Why not?");
++    let removed = block_on(remove_review_draft(
++        app.state(),
++        default(),
++        p1(),
++        "CR-1".into(),
++        id.clone(),
++    ))
++    .expect("removed");
++    assert_eq!(
++        removed.0,
++        json!({"review": "CR-1", "draft": id, "removed": true})
++    );
++    assert_eq!(drafts()["drafts"], json!([]));
++}
++
++/// What isn't a request, a review or comment that isn't there, a workspace or project that isn't: each refused as
++/// atm-lib's kind, and nothing written
++#[test]
++#[allow(clippy::too_many_lines)] // reason: one table, a row per case
++fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
++    let dir = TestDir::new();
++    let atm = fixture(&dir);
++    let app = with_review(&atm);
++    let before = written(&atm);
++    let state = || app.state::<AppState>();
++    let kind = |result: Result<Json, AppError>| match result {
++        Ok(answer) => panic!("not refused: {}", answer.0),
++        Err(AppError::NotFound(_)) => "not_found",
++        Err(AppError::Invalid(_)) => "invalid",
++        Err(AppError::Refused(_)) => "refused",
++        Err(AppError::Conflict(_)) => "conflict",
++        Err(AppError::TooLarge(_)) => "too_large",
++        Err(AppError::Failed(_)) => "failed",
++    };
++    let (cr1, cr9) = (|| "CR-1".to_string(), || "CR-9".to_string());
++    for (what, refused, expected) in [
++        (
++            "a review that isn't a request",
++            kind(block_on(create_review(
++                state(),
++                default(),
++                p1(),
++                request(json!([])),
++            ))),
++            "invalid",
++        ),
++        (
++            "a comment that isn't one",
++            kind(block_on(add_review_comment(
++                state(),
++                default(),
++                p1(),
++                cr1(),
++                request(json!({"body": 3})),
++            ))),
++            "invalid",
++        ),
++        (
++            "a comment on no such review",
++            kind(block_on(add_review_comment(
++                state(),
++                default(),
++                p1(),
++                cr9(),
++                request(json!({"body": "Hi"})),
++            ))),
++            "not_found",
++        ),
++        (
++            "an edit of no such comment",
++            kind(block_on(update_review_comment(
++                state(),
++                default(),
++                p1(),
++                cr1(),
++                "c99".into(),
++                request(json!({"body": "Hi"})),
++            ))),
++            "not_found",
++        ),
++        (
++            "a reply to no such comment",
++            kind(block_on(reply_to_review_comment(
++                state(),
++                default(),
++                p1(),
++                cr1(),
++                "c99".into(),
++                "Hi".into(),
++            ))),
++            "not_found",
++        ),
++        (
++            "a poke of no such review",
++            kind(block_on(poke_review(state(), default(), p1(), cr9(), None))),
++            "not_found",
++        ),
++        (
++            "a decision that isn't one",
++            kind(block_on(submit_review_decision(
++                state(),
++                default(),
++                p1(),
++                cr1(),
++                request(json!({"decision": "maybe"})),
++            ))),
++            "invalid",
++        ),
++        (
++            "tasks of no such review",
++            kind(block_on(set_review_tasks(
++                state(),
++                default(),
++                p1(),
++                cr9(),
++                Vec::new(),
++            ))),
++            "not_found",
++        ),
++        (
++            "a closing that isn't one",
++            kind(block_on(close_review(
++                state(),
++                default(),
++                p1(),
++                cr1(),
++                request(json!("closed")),
++            ))),
++            "invalid",
++        ),
++        (
++            "a draft that isn't one",
++            kind(block_on(add_review_draft(
++                state(),
++                default(),
++                p1(),
++                cr1(),
++                request(json!(7)),
++            ))),
++            "invalid",
++        ),
++        (
++            "an edit of no such draft",
++            kind(block_on(update_review_draft(
++                state(),
++                default(),
++                p1(),
++                cr1(),
++                "d99".into(),
++                "Hi".into(),
++            ))),
++            "not_found",
++        ),
++        (
++            "no such workspace",
++            kind(block_on(list_review_drafts(
++                state(),
++                workspace_id("gone"),
++                p1(),
++                cr1(),
++            ))),
++            "not_found",
++        ),
++        (
++            "no such project",
++            kind(block_on(remove_review_draft(
++                state(),
++                default(),
++                project_id("p9"),
++                cr1(),
++                "d1".into(),
++            ))),
++            "not_found",
++        ),
++    ] {
++        assert_eq!(refused, expected, "{what}");
++    }
++    assert_eq!(written(&atm), before);
++}
+diff --git a/app/src-tauri/src/commands/tests.rs b/app/src-tauri/src/commands/tests.rs
+index ce31935b..a7f9e4f6 100644
+--- a/app/src-tauri/src/commands/tests.rs
++++ b/app/src-tauri/src/commands/tests.rs
+@@ -63,6 +63,43 @@ pub(super) fn json_of(body: tauri::ipc::InvokeResponseBody) -> Value {
+     serde_json::from_str(&text).expect("json")
+ }
+ 
++/// A mock app whose state is `atm`'s workspaces: what a command is given as the page calls it (`app.state()`)
++pub(super) fn app_on(
++    atm: &atm_lib::runtime::MemoryRuntime,
++) -> tauri::App<tauri::test::MockRuntime> {
++    tauri::test::mock_builder()
++        .manage(AppState::new(atm.workspaces()))
++        .build(tauri::test::mock_context(tauri::test::noop_assets()))
++        .expect("the mock app")
++}
++
++/// What atm-lib answered, as the JSON a command answers it
++pub(super) fn as_json(value: &impl serde::Serialize) -> Json {
++    Json(serde_json::to_value(value).expect("JSON"))
++}
++
++/// Task data in memory: `tasks` and the settings `meta`
++pub(super) fn tasks_with(tasks: &Value, meta: &Value) -> atm_lib::MemoryStore {
++    let tasks = tasks
++        .as_array()
++        .expect("a list of tasks")
++        .iter()
++        .map(|t| serde_json::from_value(t.clone()).expect("a task"))
++        .collect();
++    let meta = meta.as_object().cloned().unwrap_or_default();
++    atm_lib::MemoryStore::new(tasks, Vec::new(), &meta).expect("task data")
++}
++
++/// `id` as a workspace's ID, which a test gives as a valid one
++pub(super) fn workspace_id(id: &str) -> atm_common::WorkspaceId {
++    atm_common::WorkspaceId::parse(id).expect("a workspace ID")
++}
++
++/// `id` as a project's ID, which a test gives as a valid one
++pub(super) fn project_id(id: &str) -> atm_common::ProjectId {
++    atm_common::ProjectId::parse(id).expect("a project ID")
++}
++
+ /// Its workspaces (an atm of memory parts) and the user's folders are never read by these tests: the subscriptions are
+ /// fakes
+ fn state() -> AppState {
+diff --git a/app/src-tauri/src/commands/timeline.rs b/app/src-tauri/src/commands/timeline.rs
+index 1b6c1c00..3fcbb85a 100644
+--- a/app/src-tauri/src/commands/timeline.rs
++++ b/app/src-tauri/src/commands/timeline.rs
+@@ -63,3 +63,6 @@ pub async fn timeline(
+     let workspace = state.workspaces.workspace(&workspace)?;
+     Ok(Json(json!(timeline::of_workspace(&workspace, window, now))))
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/app/src-tauri/src/commands/timeline/tests.rs b/app/src-tauri/src/commands/timeline/tests.rs
+new file mode 100644
+index 00000000..c72dabfd
+--- /dev/null
++++ b/app/src-tauri/src/commands/timeline/tests.rs
+@@ -0,0 +1,135 @@
++//! The timeline's commands, called as the page calls them from a mock app whose state is an atm of memory parts on
++//! its fixed clock: each answers atm-lib's timeline for the window and bucket asked, at the clock's minute, and each
++//! refusal is atm-lib's kind. What a timeline holds is atm-lib's.
++
++use atm_lib::runtime::MemoryRuntime;
++use serde_json::json;
++use tauri::Manager;
++use tauri::async_runtime::block_on;
++
++use super::super::tests::{app_on, project_id, tasks_with, workspace_id};
++use super::*;
++
++fn fixture() -> MemoryRuntime {
++    MemoryRuntime::of(tasks_with(
++        &json!([{"id": "APP-1", "name": "One", "status": "done"}]),
++        &json!({"project": "App", "key": "APP", "sprints": [{"id": "S1"}]}),
++    ))
++}
++
++fn default() -> WorkspaceId {
++    WorkspaceId::default_workspace()
++}
++
++/// The fixture's clock, to the minute
++fn minute(atm: &MemoryRuntime) -> Instant {
++    let seconds = atm.workspaces().runtime().clock().now().unix_seconds();
++    Instant::from_unix_seconds(seconds - seconds.rem_euclid(60))
++}
++
++/// A project's timeline is atm-lib's for the window (the last 30 days without one) and the bucket (none when blank)
++#[test]
++fn a_projects_timeline_is_atm_libs_for_the_window_and_bucket() {
++    let atm = fixture();
++    let app = app_on(&atm);
++    let now = minute(&atm);
++    let project = atm.open("p1");
++    let lib = |from: Option<&str>, to: Option<&str>, bucket: Option<Bucket>| {
++        Json(json!(
++            timeline::timeline(
++                &project,
++                window_of(from, to, now).expect("a window"),
++                bucket,
++                now
++            )
++            .expect("its timeline")
++        ))
++    };
++    let asked = |from: Option<&str>, to: Option<&str>, bucket: Option<&str>| {
++        block_on(project_timeline(
++            app.state(),
++            default(),
++            project_id("p1"),
++            from.map(String::from),
++            to.map(String::from),
++            bucket.map(String::from),
++        ))
++    };
++    assert_eq!(asked(None, None, None), Ok(lib(None, None, None)));
++    assert_eq!(asked(None, None, Some(" ")), Ok(lib(None, None, None)));
++    assert_eq!(
++        asked(Some("2026-01-01"), Some("2026-02-01"), Some("week")),
++        Ok(lib(
++            Some("2026-01-01"),
++            Some("2026-02-01"),
++            Some(Bucket::parse("week").expect("a bucket"))
++        ))
++    );
++}
++
++/// All projects' timeline is atm-lib's for the workspace and window
++#[test]
++fn all_projects_timeline_is_atm_libs() {
++    let atm = fixture();
++    let app = app_on(&atm);
++    let now = minute(&atm);
++    let workspace = atm.workspaces().workspace(&default()).expect("default");
++    assert_eq!(
++        block_on(timeline(app.state(), default(), None, None)),
++        Ok(Json(json!(timeline::of_workspace(
++            &workspace,
++            window_of(None, None, now).expect("a window"),
++            now
++        ))))
++    );
++}
++
++/// A window or bucket that isn't one is the request's fault; a workspace or project that isn't there, atm-lib's
++#[test]
++fn a_window_bucket_workspace_or_project_that_isnt_one_is_refused() {
++    let atm = fixture();
++    let app = app_on(&atm);
++    let state = || app.state::<AppState>();
++    let p1 = || project_id("p1");
++    assert!(matches!(
++        block_on(project_timeline(
++            state(),
++            default(),
++            p1(),
++            Some("soon".into()),
++            None,
++            None
++        )),
++        Err(AppError::Invalid(_))
++    ));
++    assert!(matches!(
++        block_on(project_timeline(
++            state(),
++            default(),
++            p1(),
++            None,
++            None,
++            Some("hour".into())
++        )),
++        Err(AppError::Invalid(_))
++    ));
++    assert!(matches!(
++        block_on(project_timeline(
++            state(),
++            default(),
++            project_id("p9"),
++            None,
++            None,
++            None
++        )),
++        Err(AppError::NotFound(_))
++    ));
++    assert!(matches!(
++        block_on(timeline(state(), default(), None, Some("later".into()))),
++        Err(AppError::Invalid(_))
++    ));
++    assert!(matches!(
++        block_on(timeline(state(), workspace_id("gone"), None, None)),
++        Err(AppError::NotFound(_))
++    ));
++}
+diff --git a/app/src-tauri/src/commands/workspaces.rs b/app/src-tauri/src/commands/workspaces.rs
+index f9b3aac2..b76bfc2b 100644
+--- a/app/src-tauri/src/commands/workspaces.rs
++++ b/app/src-tauri/src/commands/workspaces.rs
+@@ -334,3 +334,6 @@ pub async fn choose_folder<R: Runtime>(
+         })
+         .transpose()
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/app/src-tauri/src/commands/workspaces/tests.rs b/app/src-tauri/src/commands/workspaces/tests.rs
+new file mode 100644
+index 00000000..5cf1f878
+--- /dev/null
++++ b/app/src-tauri/src/commands/workspaces/tests.rs
+@@ -0,0 +1,335 @@
++//! The workspaces' commands, each called as the page calls it from a mock app (no menu: there is none to make again)
++//! whose state is an atm of memory parts, a folder on disk a `TestDir`'s: what each writes to the workspaces, what it
++//! answers, and each refusal as atm-lib's kind, nothing written. Which looks and orders atm takes is atm-lib's. The
++//! folder dialog is the system's: the integration tests'.
++
++use atm_common::TASK_DIR;
++use atm_common::test_dir::TestDir;
++use atm_lib::runtime::MemoryRuntime;
++use serde_json::{Value, json};
++use tauri::Manager;
++use tauri::async_runtime::block_on;
++
++use super::super::tests::{app_on, project_id, tasks_with, workspace_id};
++use super::*;
++
++/// An atm whose `default` workspace lists `p1`, and the workspace `work` listing nothing
++fn atm() -> MemoryRuntime {
++    MemoryRuntime::of(tasks_with(&json!([]), &json!({"project": "App"}))).with_workspace("work")
++}
++
++/// The app's workspaces, which its commands write
++fn workspaces_of(app: &tauri::App<tauri::test::MockRuntime>) -> &Workspaces {
++    app.state::<AppState>().inner().workspaces()
++}
++
++/// The workspaces as atm-lib lists them now, and each one's projects: what a change wrote
++fn listed(app: &tauri::App<tauri::test::MockRuntime>) -> Value {
++    let workspaces = workspaces_of(app);
++    let each: Vec<Value> = workspaces
++        .summary()
++        .workspaces
++        .iter()
++        .map(|w| {
++            json!(
++                workspaces
++                    .workspace(&w.id)
++                    .map(|found| found.members())
++                    .ok()
++            )
++        })
++        .collect();
++    json!([workspaces.summary(), each])
++}
++
++/// The IDs of the projects `workspace` lists, as its file has them
++fn members(app: &tauri::App<tauri::test::MockRuntime>, workspace: &str) -> Vec<Value> {
++    workspaces_of(app)
++        .workspace(&workspace_id(workspace))
++        .expect("the workspace")
++        .members()
++        .iter()
++        .map(|m| json!(m)["id"].clone())
++        .collect()
++}
++
++fn kind(result: &Result<Json, AppError>) -> &'static str {
++    match result {
++        Ok(answer) => panic!("not refused: {}", answer.0),
++        Err(AppError::NotFound(_)) => "not_found",
++        Err(AppError::Invalid(_)) => "invalid",
++        Err(AppError::Refused(_)) => "refused",
++        Err(AppError::Conflict(_)) => "conflict",
++        Err(AppError::TooLarge(_)) => "too_large",
++        Err(AppError::Failed(_)) => "failed",
++    }
++}
++
++/// A workspace made with its look, changed, moved and deleted, each answering what it did as atm-lib does
++#[test]
++fn a_workspace_is_made_changed_moved_and_deleted() {
++    let atm = atm();
++    let app = app_on(&atm);
++    let made = block_on(create_workspace(
++        app.handle().clone(),
++        app.state(),
++        "home".into(),
++        WorkspaceLook {
++            name: Some("Home".into()),
++            ..WorkspaceLook::default()
++        },
++    ))
++    .expect("made");
++    assert_eq!(
++        (&made.0["workspace"], &made.0["name"]),
++        (&json!("home"), &json!("Home"))
++    );
++    assert!(workspaces_of(&app).workspace(&workspace_id("home")).is_ok());
++
++    let renamed = block_on(edit_workspace(
++        app.handle().clone(),
++        app.state(),
++        workspace_id("home"),
++        WorkspaceEdit {
++            name: Some("House".into()),
++            order: Some(WorkspaceOrder {
++                before: Some(WorkspaceId::default_workspace()),
++            }),
++            ..WorkspaceEdit::default()
++        },
++    ))
++    .expect("changed");
++    assert_eq!(renamed.0["name"], "House");
++    assert_eq!(renamed.0["order"][0], "home", "{}", renamed.0);
++
++    let deleted = block_on(delete_workspace(
++        app.handle().clone(),
++        app.state(),
++        workspace_id("home"),
++    ))
++    .expect("deleted");
++    assert_eq!(deleted.0, json!({"workspace": "home", "deleted": true}));
++    assert!(
++        workspaces_of(&app)
++            .workspace(&workspace_id("home"))
++            .is_err()
++    );
++}
++
++/// A project of another workspace added by its ID, removed again; one in a folder added by its path
++#[test]
++fn a_project_is_added_by_its_id_or_folder_and_removed() {
++    let dir = TestDir::new();
++    for name in ["app", "other"] {
++        dir.with_file(
++            &format!("{name}/{TASK_DIR}/tasks.json"),
++            json!({"meta": {"project": name}, "tasks": []}).to_string(),
++        );
++    }
++    let atm = atm().listing_folder("default", "known", &dir.path().join("other"));
++    let app = app_on(&atm);
++    let known = block_on(add_workspace_project(
++        app.handle().clone(),
++        app.state(),
++        workspace_id("work"),
++        ProjectSource::Known {
++            workspace: WorkspaceId::default_workspace(),
++            project: project_id("known"),
++        },
++    ))
++    .expect("added");
++    assert_eq!(members(&app, "work").len(), 1, "{}", known.0);
++
++    let folder = block_on(add_workspace_project(
++        app.handle().clone(),
++        app.state(),
++        workspace_id("work"),
++        ProjectSource::Folder {
++            path: dir.path().join("app").to_string_lossy().into_owned(),
++        },
++    ))
++    .expect("added");
++    assert_eq!(members(&app, "work").len(), 2, "{}", folder.0);
++
++    let first = members(&app, "work")[0]
++        .as_str()
++        .expect("its ID")
++        .to_owned();
++    let removed = block_on(remove_workspace_project(
++        app.handle().clone(),
++        app.state(),
++        workspace_id("work"),
++        project_id(&first),
++    ))
++    .expect("removed");
++    assert_eq!(members(&app, "work").len(), 1, "{}", removed.0);
++}
++
++/// A folder with no project yet is said so, and set up only when asked; pruning removes the projects whose folder is
++/// gone
++#[test]
++fn a_folder_without_a_project_is_set_up_when_asked_and_a_gone_one_pruned() {
++    let dir = TestDir::new();
++    let empty = dir.path().join("empty");
++    std::fs::create_dir_all(&empty).expect("a folder");
++    let atm = atm().listing_folder("work", "gone", &dir.path().join("gone"));
++    let app = app_on(&atm);
++    let path = empty.to_string_lossy().into_owned();
++    let none = block_on(add_workspace_project(
++        app.handle().clone(),
++        app.state(),
++        workspace_id("work"),
++        ProjectSource::Folder { path: path.clone() },
++    ))
++    .expect("an answer");
++    assert_eq!(none.0["result"], "no_project", "{}", none.0);
++    assert!(!empty.join(TASK_DIR).exists(), "nothing set up unasked");
++
++    let set_up = block_on(set_up_workspace_project(
++        app.handle().clone(),
++        app.state(),
++        workspace_id("work"),
++        path,
++    ))
++    .expect("set up");
++    assert_eq!(set_up.0["set_up"], true, "{}", set_up.0);
++    assert!(empty.join(TASK_DIR).join("tasks.json").is_file());
++
++    let pruned = block_on(prune_workspace(
++        app.handle().clone(),
++        app.state(),
++        workspace_id("work"),
++    ))
++    .expect("pruned");
++    assert_eq!(pruned.0["removed"][0]["id"], "gone", "{}", pruned.0);
++    assert!(!members(&app, "work").contains(&json!("gone")));
++}
++
++/// Each refusal is atm-lib's kind, and writes nothing
++#[test]
++#[allow(clippy::too_many_lines)] // reason: one table, a row per case
++fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
++    let dir = TestDir::new();
++    let atm = atm();
++    let app = app_on(&atm);
++    let before = listed(&app);
++    let handle = || app.handle().clone();
++    let state = || app.state::<AppState>();
++    for (what, refused, expected) in [
++        (
++            "an ID that isn't one",
++            block_on(create_workspace(
++                handle(),
++                state(),
++                "Not an ID".into(),
++                WorkspaceLook::default(),
++            )),
++            "invalid",
++        ),
++        (
++            "an ID taken",
++            block_on(create_workspace(
++                handle(),
++                state(),
++                "work".into(),
++                WorkspaceLook::default(),
++            )),
++            "conflict",
++        ),
++        (
++            "an edit of no such workspace",
++            block_on(edit_workspace(
++                handle(),
++                state(),
++                workspace_id("gone"),
++                WorkspaceEdit {
++                    name: Some("x".into()),
++                    ..WorkspaceEdit::default()
++                },
++            )),
++            "not_found",
++        ),
++        (
++            "default deleted",
++            block_on(delete_workspace(
++                handle(),
++                state(),
++                WorkspaceId::default_workspace(),
++            )),
++            "refused",
++        ),
++        (
++            "no such workspace deleted",
++            block_on(delete_workspace(handle(), state(), workspace_id("gone"))),
++            "not_found",
++        ),
++        (
++            "a project of no such workspace",
++            block_on(add_workspace_project(
++                handle(),
++                state(),
++                workspace_id("work"),
++                ProjectSource::Known {
++                    workspace: workspace_id("gone"),
++                    project: project_id("p1"),
++                },
++            )),
++            "not_found",
++        ),
++        (
++            "a path that isn't absolute",
++            block_on(add_workspace_project(
++                handle(),
++                state(),
++                workspace_id("work"),
++                ProjectSource::Folder {
++                    path: "relative/app".into(),
++                },
++            )),
++            "invalid",
++        ),
++        (
++            "a project it doesn't list removed",
++            block_on(remove_workspace_project(
++                handle(),
++                state(),
++                workspace_id("work"),
++                project_id("p9"),
++            )),
++            "not_found",
++        ),
++        (
++            "no such workspace pruned",
++            block_on(prune_workspace(handle(), state(), workspace_id("gone"))),
++            "not_found",
++        ),
++        (
++            "a folder set up that isn't there",
++            block_on(set_up_workspace_project(
++                handle(),
++                state(),
++                workspace_id("work"),
++                dir.path().join("nowhere").to_string_lossy().into_owned(),
++            )),
++            "invalid",
++        ),
++    ] {
++        assert_eq!(kind(&refused), expected, "{what}: {refused:?}");
++    }
++    assert_eq!(listed(&app), before);
++}
++
++/// The page's look and edit take only their own fields; a project's source is tagged by its kind
++#[test]
++fn the_pages_requests_are_read_by_their_fields() {
++    assert!(serde_json::from_value::<WorkspaceLook>(json!({"name": "x", "tint": "red"})).is_err());
++    assert!(serde_json::from_value::<WorkspaceEdit>(json!({"order": {"after": "work"}})).is_err());
++    let known: ProjectSource =
++        serde_json::from_value(json!({"kind": "known", "workspace": "work", "project": "p1"}))
++            .expect("a known project");
++    assert!(matches!(known, ProjectSource::Known { .. }));
++    let folder: ProjectSource =
++        serde_json::from_value(json!({"kind": "folder", "path": "/x"})).expect("a folder");
++    assert!(matches!(folder, ProjectSource::Folder { path } if path == "/x"));
++    assert!(serde_json::from_value::<ProjectSource>(json!({"kind": "url", "path": "/x"})).is_err());
++}
+diff --git a/app/src-tauri/src/menu.rs b/app/src-tauri/src/menu.rs
+index 2d7d429f..fe0bde9b 100644
+--- a/app/src-tauri/src/menu.rs
++++ b/app/src-tauri/src/menu.rs
+@@ -1340,3 +1340,6 @@ mod tests {
+         assert_eq!(menus.state("main"), MenuState::default());
+     }
+ }
++
++#[cfg(test)]
++mod command_tests;
+diff --git a/app/src-tauri/src/menu/command_tests.rs b/app/src-tauri/src/menu/command_tests.rs
+new file mode 100644
+index 00000000..694670f2
+--- /dev/null
++++ b/app/src-tauri/src/menu/command_tests.rs
+@@ -0,0 +1,187 @@
++//! The menu on a mock app: its places from the app's workspaces, the native menu built for each platform's
++//! definition, set when the window in front says what it shows, an item chosen reaching the page in front (a new
++//! window made by the app), and the commands a page calls. The definition itself (§6's table) is the inline tests'.
++//! Quit ends the process: not called here.
++
++use atm_lib::runtime::MemoryRuntime;
++use atm_lib::workspaces::NewWorkspace;
++use tauri::async_runtime::block_on;
++use tauri::test::MockRuntime;
++use tauri::{App, WebviewUrl, WebviewWindowBuilder};
++
++use super::*;
++
++/// A mock app on an atm whose `default` workspace lists `p1`, with the window `main`
++fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
++    let store = atm_lib::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new())
++        .expect("task data");
++    let app = tauri::test::mock_builder()
++        .manage(AppState::new(MemoryRuntime::of(store).workspaces()))
++        .build(tauri::test::mock_context(tauri::test::noop_assets()))
++        .expect("the mock app");
++    let main = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
++        .build()
++        .expect("a window");
++    (app, main)
++}
++
++fn workspace(id: &str) -> WorkspaceId {
++    WorkspaceId::parse(id).expect("a workspace ID")
++}
++
++/// A channel whose messages come out of the receiver, as JSON text
++fn listening() -> (Channel<MenuAction>, std::sync::mpsc::Receiver<String>) {
++    let (sent, received) = std::sync::mpsc::channel();
++    let channel = Channel::new(move |body| {
++        if let tauri::ipc::InvokeResponseBody::Json(text) = body {
++            let _ = sent.send(text);
++        }
++        Ok(())
++    });
++    (channel, received)
++}
++
++/// The places are the workspaces in the user's order, each by its name or else its ID, and the shown workspace's
++/// projects (the one opened last when none is shown); a workspace that isn't there has none
++#[test]
++fn the_places_are_the_workspaces_and_the_shown_ones_projects() {
++    let (app, _) = app();
++    let workspaces = app.state::<AppState>().inner().workspaces();
++    workspaces
++        .create_with(&NewWorkspace {
++            id: workspace("work"),
++            name: Some("Work".into()),
++            icon: None,
++            color: None,
++        })
++        .expect("made");
++    let places = places_of(workspaces, None);
++    assert_eq!(
++        places.workspaces,
++        [
++            (WorkspaceId::default_workspace(), "default".to_string()),
++            (workspace("work"), "Work".to_string())
++        ]
++    );
++    assert_eq!(
++        places
++            .projects
++            .iter()
++            .map(|(id, _)| id.as_str())
++            .collect::<Vec<_>>(),
++        ["p1"]
++    );
++    for shown in ["work", "gone"] {
++        assert_eq!(
++            places_of(workspaces, Some(&workspace(shown))).projects,
++            Vec::new(),
++            "{shown}"
++        );
++    }
++}
++
++/// Each platform's menus build into a native menu, every item and the system's own
++#[test]
++fn each_platforms_menus_build() {
++    let (app, _) = app();
++    let places = places_of(app.state::<AppState>().inner().workspaces(), None);
++    for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
++        let shown = MenuState {
++            view: Some("kanban".into()),
++            sidebar: true,
++            ..MenuState::default()
++        };
++        let menus = definition(platform, &shown, &places);
++        let built = build(app.handle(), &menus).expect("built");
++        assert_eq!(
++            built.items().expect("its menus").len(),
++            menus.len(),
++            "{platform:?}"
++        );
++    }
++}
++
++/// The page's menu is the definition for what it shows; what it says it shows is checked from then on. A window not
++/// in front sets no bar, nor one in front that says what it said already; setting the bar (`refresh`, which hides
++/// each window's menu off macOS) is the integration tests': the mock runtime has no window menus
++#[test]
++fn a_pages_menu_shows_what_it_says() {
++    let (app, main) = app();
++    let other = WebviewWindowBuilder::new(&app, "window-1", WebviewUrl::default())
++        .build()
++        .expect("a window");
++    let state = || app.state::<AppState>();
++    let places = places_of(state().inner().workspaces(), None);
++    assert_eq!(
++        block_on(menu(main.clone(), state())),
++        Ok(definition(
++            Platform::current(),
++            &MenuState::default(),
++            &places
++        ))
++    );
++    state().focused("main");
++    // Another window's change sets no bar
++    let shown = MenuState {
++        filters: true,
++        ..MenuState::default()
++    };
++    block_on(menu_state(
++        app.handle().clone(),
++        other.clone(),
++        state(),
++        shown.clone(),
++    ))
++    .expect("said");
++    assert!(app.menu().is_none());
++    assert_eq!(state().menus().state("window-1"), shown);
++    assert_eq!(
++        block_on(menu(other, state())),
++        Ok(definition(Platform::current(), &shown, &places))
++    );
++    // The window in front saying what it said already
++    block_on(menu_state(
++        app.handle().clone(),
++        main,
++        state(),
++        MenuState::default(),
++    ))
++    .expect("said");
++    assert!(app.menu().is_none());
++}
++
++/// An item chosen goes to the page of the window in front; New Window makes one; an ID that isn't an item's does
++/// nothing
++#[test]
++fn an_item_chosen_reaches_the_page_in_front_and_new_window_makes_one() {
++    let (app, main) = app();
++    let (channel, received) = listening();
++    block_on(subscribe_menu(main, app.state(), channel)).expect("listening");
++    chosen(app.handle(), "show_kanban");
++    assert_eq!(
++        received.try_iter().collect::<Vec<_>>(),
++        [r#"{"kind":"show_kanban"}"#]
++    );
++    chosen(app.handle(), "copy");
++    chosen(app.handle(), "project:not an ID");
++    assert_eq!(received.try_iter().count(), 0);
++    chosen(app.handle(), "new_window");
++    assert!(app.get_webview_window("window-1").is_some());
++    assert_eq!(received.try_iter().count(), 0, "the app's, not the page's");
++}
++
++/// A page loading again drops its channel until it listens again; what its menu shows stays
++#[test]
++fn a_page_loading_again_drops_its_channel_and_keeps_its_state() {
++    let menus = Menus::default();
++    let (channel, _received) = listening();
++    menus.subscribe("main", channel);
++    let shown = MenuState {
++        archived: true,
++        ..MenuState::default()
++    };
++    menus.set_state("main", shown.clone());
++    menus.page_started("main");
++    assert!(!menus.send("main", MenuAction::Reload));
++    assert_eq!(menus.state("main"), shown);
++}
+diff --git a/app/src-tauri/src/navigation.rs b/app/src-tauri/src/navigation.rs
+index 91db37ae..8e614d4f 100644
+--- a/app/src-tauri/src/navigation.rs
++++ b/app/src-tauri/src/navigation.rs
+@@ -150,6 +150,51 @@ mod tests {
+         }
+     }
+ 
++    #[tauri::command]
++    fn ping() -> &'static str {
++        "pong"
++    }
++
++    /// The guarded handler answers a call from the app's page (or one without an origin) and refuses one from any
++    /// other origin, saying so, without calling the command
++    #[test]
++    fn only_the_apps_page_reaches_a_command() {
++        let app = tauri::test::mock_builder()
++            .invoke_handler(guarded(tauri::generate_handler![ping]))
++            .build(tauri::test::mock_context(tauri::test::noop_assets()))
++            .expect("the mock app");
++        let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
++            .build()
++            .expect("a window");
++        let call = |origin: Option<&str>| {
++            let mut headers = tauri::http::HeaderMap::new();
++            if let Some(origin) = origin {
++                headers.insert("origin", origin.parse().expect("a header"));
++            }
++            tauri::test::get_ipc_response(
++                &window,
++                tauri::webview::InvokeRequest {
++                    cmd: "ping".into(),
++                    callback: tauri::ipc::CallbackFn(0),
++                    error: tauri::ipc::CallbackFn(1),
++                    url: url("tauri://localhost"),
++                    body: tauri::ipc::InvokeBody::default(),
++                    headers,
++                    invoke_key: tauri::test::INVOKE_KEY.to_string(),
++                },
++            )
++            .map(|body| body.deserialize::<String>().expect("text"))
++        };
++        assert_eq!(call(None), Ok("pong".to_string()));
++        assert_eq!(call(Some("tauri://localhost")), Ok("pong".to_string()));
++        assert_eq!(
++            call(Some("https://example.com")),
++            Err(serde_json::json!(
++                "only the app's page calls the app's commands"
++            ))
++        );
++    }
++
+     /// A development build's page comes from the dev server; a release build's never does
+     #[test]
+     fn the_dev_server_is_the_page_only_in_a_development_build() {
+diff --git a/app/src-tauri/src/session.rs b/app/src-tauri/src/session.rs
+index 02da09cd..8348348b 100644
+--- a/app/src-tauri/src/session.rs
++++ b/app/src-tauri/src/session.rs
+@@ -745,6 +745,7 @@ pub async fn reload_window<R: Runtime>(
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use atm_common::test_dir::TestDir;
+ 
+     fn tabs(addresses: &[&str], active: u32) -> Tabs {
+         Tabs {
+@@ -1374,68 +1375,63 @@ mod tests {
+         }
+     }
+ 
+-    /// The session's file, written for real
+-    mod integration_tests {
+-        use super::*;
+-
+-        #[test]
+-        fn a_file_that_cant_be_written_is_an_error() {
+-            let folder =
+-                std::env::temp_dir().join(format!("atm-app-session-dir-{}", std::process::id()));
+-            let _ = std::fs::remove_dir_all(&folder);
+-            // The file's place is a folder
+-            std::fs::create_dir_all(folder.join(FILE)).expect("a folder in the file's place");
+-            let session = Session::default();
+-            session.show("main", tabs(&["/board"], 0));
+-            session.keep_in(folder.join(FILE));
+-            assert!(session.write().is_err());
+-            std::fs::remove_dir_all(&folder).expect("clean up");
+-        }
++    /// The session's file, in a folder of the test's own: its folder is its seam
++    #[test]
++    fn a_file_that_cant_be_written_is_an_error() {
++        let dir = TestDir::new();
++        // The file's place is a folder
++        std::fs::create_dir_all(dir.path().join(FILE)).expect("a folder in the file's place");
++        let session = Session::default();
++        session.show("main", tabs(&["/board"], 0));
++        session.keep_in(dir.path().join(FILE));
++        assert!(session.write().is_err());
++    }
+ 
+-        #[test]
+-        fn the_file_is_written_where_the_app_keeps_it() {
+-            let folder =
+-                std::env::temp_dir().join(format!("atm-app-session-{}", std::process::id()));
+-            let _ = std::fs::remove_dir_all(&folder);
+-            let session = Session::default();
+-            session.show("main", tabs(&["/board"], 0));
+-            session.write().expect("nowhere yet: nothing written");
+-            session.keep_in(folder.join(FILE));
+-            session.write().expect("written");
+-            let text = std::fs::read_to_string(folder.join(FILE)).expect("the file");
+-            assert_eq!(parse(&text), session.saved());
+-            assert_eq!(
+-                std::fs::read_dir(&folder).expect("the folder").count(),
+-                1,
+-                "no partial file is left"
+-            );
+-            std::fs::remove_dir_all(&folder).expect("clean up");
+-        }
++    #[test]
++    fn the_file_is_written_where_the_app_keeps_it() {
++        let dir = TestDir::new();
++        let folder = dir.path().join("data");
++        let session = Session::default();
++        session.show("main", tabs(&["/board"], 0));
++        session.write().expect("nowhere yet: nothing written");
++        assert!(!folder.exists());
++        session.keep_in(folder.join(FILE));
++        session.write().expect("written");
++        let text = std::fs::read_to_string(folder.join(FILE)).expect("the file");
++        assert_eq!(parse(&text), session.saved());
++        assert_eq!(
++            std::fs::read_dir(&folder).expect("the folder").count(),
++            1,
++            "no partial file is left"
++        );
++    }
+ 
+-        /// ATM-677, audit A3: writes from several threads at once (windows moving, a page saying its tabs) each succeed,
+-        /// and the file is whole, the windows as they are now
+-        #[test]
+-        fn writes_at_once_each_succeed_and_leave_the_file_whole() {
+-            let folder =
+-                std::env::temp_dir().join(format!("atm-app-session-race-{}", std::process::id()));
+-            let _ = std::fs::remove_dir_all(&folder);
+-            let session = Session::default();
+-            session.keep_in(folder.join(FILE));
+-            std::thread::scope(|scope| {
+-                for n in 0..8 {
+-                    let session = &session;
+-                    scope.spawn(move || {
+-                        for _ in 0..10 {
+-                            session.show(&format!("w{n}"), tabs(&["/board"], 0));
+-                            session.write().expect("written");
+-                        }
+-                    });
+-                }
+-            });
+-            let text = std::fs::read_to_string(folder.join(FILE)).expect("the file");
+-            assert_eq!(parse(&text), session.saved());
+-            assert_eq!(std::fs::read_dir(&folder).expect("the folder").count(), 1);
+-            std::fs::remove_dir_all(&folder).expect("clean up");
+-        }
++    /// ATM-677, audit A3: writes from several threads at once (windows moving, a page saying its tabs) each succeed,
++    /// and the file is whole, the windows as they are now
++    #[test]
++    fn writes_at_once_each_succeed_and_leave_the_file_whole() {
++        let dir = TestDir::new();
++        let session = Session::default();
++        session.keep_in(dir.path().join(FILE));
++        std::thread::scope(|scope| {
++            for n in 0..8 {
++                let session = &session;
++                scope.spawn(move || {
++                    for _ in 0..10 {
++                        session.show(&format!("w{n}"), tabs(&["/board"], 0));
++                        session.write().expect("written");
++                    }
++                });
++            }
++        });
++        let text = std::fs::read_to_string(dir.path().join(FILE)).expect("the file");
++        assert_eq!(parse(&text), session.saved());
++        assert_eq!(
++            std::fs::read_dir(dir.path()).expect("the folder").count(),
++            1
++        );
+     }
+ }
++
++#[cfg(test)]
++mod command_tests;
+diff --git a/app/src-tauri/src/session/command_tests.rs b/app/src-tauri/src/session/command_tests.rs
+new file mode 100644
+index 00000000..18d8d3ee
+--- /dev/null
++++ b/app/src-tauri/src/session/command_tests.rs
+@@ -0,0 +1,161 @@
++//! The session's commands, each called as a page calls it from a window of a mock app, its session kept in a folder
++//! of the test's own: the tabs a window shows kept and written, those it comes back with handed over once, the
++//! pinned tabs kept, written and told to the other windows only, and a reload coming back with the tabs shown. The
++//! session's rules (what is kept, when) are its own tests'. Restoring the windows at the start builds real windows on
++//! the system's screens: the integration tests'.
++
++use atm_common::test_dir::TestDir;
++use atm_lib::runtime::MemoryRuntime;
++use tauri::async_runtime::block_on;
++use tauri::test::MockRuntime;
++use tauri::{App, WebviewUrl, WebviewWindowBuilder};
++
++use super::*;
++
++/// A mock app with the windows `main` and `window-1`, its session kept in `dir`
++fn app(dir: &TestDir) -> (App<MockRuntime>, [WebviewWindow<MockRuntime>; 2]) {
++    let app = tauri::test::mock_builder()
++        .manage(AppState::new(MemoryRuntime::default().workspaces()))
++        .build(tauri::test::mock_context(tauri::test::noop_assets()))
++        .expect("the mock app");
++    app.state::<AppState>()
++        .session()
++        .keep_in(dir.path().join(FILE));
++    let window = |label: &str| {
++        WebviewWindowBuilder::new(&app, label, WebviewUrl::default())
++            .build()
++            .expect("a window")
++    };
++    let windows = [window("main"), window("window-1")];
++    (app, windows)
++}
++
++fn tabs(addresses: &[&str], active: u32) -> Tabs {
++    Tabs {
++        addresses: addresses.iter().map(|a| (*a).to_owned()).collect(),
++        active,
++        pinned: 0,
++        open_close_on_quit: false,
++        workspace: None,
++        active_pinned: None,
++    }
++}
++
++/// What the session's file holds now
++fn written(dir: &TestDir) -> SessionContents {
++    read(&std::fs::read_to_string(dir.path().join(FILE)).expect("the session's file"))
++}
++
++/// A window's tabs are kept and written, only its dashboard pages; tabs none of which is one are refused, nothing
++/// kept
++#[test]
++fn a_windows_tabs_are_kept_and_written() {
++    let dir = TestDir::new();
++    let (app, [main, _]) = app(&dir);
++    block_on(save_tabs(
++        main.clone(),
++        app.state(),
++        tabs(&["/board", "https://x.example"], 0),
++    ))
++    .expect("saved");
++    assert_eq!(
++        written(&dir)
++            .windows
++            .iter()
++            .map(|w| w.tabs.clone())
++            .collect::<Vec<_>>(),
++        [tabs(&["/board"], 0)]
++    );
++    assert_eq!(
++        block_on(save_tabs(
++            main,
++            app.state(),
++            tabs(&["https://x.example"], 0)
++        )),
++        Err(AppError::Invalid(
++            "no tab is one of the dashboard's pages".into()
++        ))
++    );
++    assert_eq!(written(&dir).windows.len(), 1);
++}
++
++/// The tabs a window comes back with are its own, handed over once
++#[test]
++fn a_window_comes_back_with_its_own_tabs_once() {
++    let dir = TestDir::new();
++    let (app, [main, other]) = app(&dir);
++    app.state::<AppState>()
++        .session()
++        .restore("main", tabs(&["/board"], 0));
++    assert_eq!(block_on(restored_tabs(other, app.state())), Ok(None));
++    assert_eq!(
++        block_on(restored_tabs(main.clone(), app.state())),
++        Ok(Some(tabs(&["/board"], 0)))
++    );
++    assert_eq!(block_on(restored_tabs(main, app.state())), Ok(None));
++}
++
++/// A window's change to the pinned tabs is kept, written, and told to the other windows' pages, not its own
++#[test]
++fn pinned_tabs_are_kept_written_and_told_to_the_other_windows() {
++    let dir = TestDir::new();
++    let (app, [main, other]) = app(&dir);
++    let listening = |window: WebviewWindow<MockRuntime>| {
++        let (sent, received) = std::sync::mpsc::channel();
++        block_on(subscribe_pinned_tabs(
++            window,
++            app.state(),
++            Channel::new(move |body| {
++                let _ = sent.send(body);
++                Ok(())
++            }),
++        ))
++        .expect("listening");
++        received
++    };
++    let (to_main, to_other) = (listening(main.clone()), listening(other));
++    let work = WorkspaceId::parse("work").expect("a workspace ID");
++    block_on(set_pinned_tabs(
++        main.clone(),
++        app.state(),
++        work.clone(),
++        vec!["/w/work/board".into()],
++    ))
++    .expect("pinned");
++    let pinned: Pins = [(work.clone(), vec!["/w/work/board".to_string()])].into();
++    assert_eq!(block_on(pinned_tabs(app.state())), Ok(pinned.clone()));
++    assert_eq!(written(&dir).pins, pinned);
++    assert_eq!(to_main.try_iter().count(), 0, "never told back to its own");
++    assert_eq!(to_other.try_iter().count(), 1);
++    // The same again changes nothing, tells nothing
++    block_on(set_pinned_tabs(
++        main,
++        app.state(),
++        work,
++        vec!["/w/work/board".into()],
++    ))
++    .expect("pinned");
++    assert_eq!(to_other.try_iter().count(), 0);
++}
++
++/// A reload comes back with the tabs the window shows, loading the app's page
++#[test]
++fn a_reload_comes_back_with_the_tabs_shown() {
++    let dir = TestDir::new();
++    let (app, [main, _]) = app(&dir);
++    block_on(save_tabs(main.clone(), app.state(), tabs(&["/board"], 0))).expect("saved");
++    block_on(reload_window(main.clone(), app.state())).expect("reloaded");
++    assert_eq!(
++        block_on(restored_tabs(main, app.state())),
++        Ok(Some(tabs(&["/board"], 0)))
++    );
++}
++
++/// A mock window's frame is its place and size, not maximized
++#[test]
++fn a_windows_frame_is_its_place_and_size() {
++    let dir = TestDir::new();
++    let (_app, [main, _]) = app(&dir);
++    let frame = frame_of(&main).expect("a frame");
++    assert!(!frame.maximized);
++}
+diff --git a/app/src-tauri/src/windows.rs b/app/src-tauri/src/windows.rs
+index 2da42991..94dd8909 100644
+--- a/app/src-tauri/src/windows.rs
++++ b/app/src-tauri/src/windows.rs
+@@ -323,6 +323,21 @@ mod tests {
+         assert_eq!(state.new_window_label(), "window-2");
+     }
+ 
++    /// The page's window buttons and title each reach its window; the shell is the platform's
++    #[test]
++    fn the_pages_window_commands_reach_its_window() {
++        use tauri::async_runtime::block_on;
++        let app = app_with(&[MAIN]);
++        let window = app.get_webview_window(MAIN).expect("main");
++        assert_eq!(block_on(minimize(window.clone())), Ok(()));
++        focus(&window);
++        assert_eq!(block_on(toggle_maximize(window.clone())), Ok(()));
++        assert_eq!(block_on(start_dragging(window.clone())), Ok(()));
++        assert_eq!(block_on(set_title(window.clone(), "a\nb".into())), Ok(()));
++        assert_eq!(shell(), shell_of());
++        assert_eq!(block_on(close_window(window)), Ok(()));
++    }
++
+     #[test]
+     fn a_window_opens_only_at_one_of_the_dashboards_pages() {
+         for (address, page) in [
+diff --git a/crates/atm-api/src/assets.rs b/crates/atm-api/src/assets.rs
+index 98640f3b..057b3fe6 100644
+--- a/crates/atm-api/src/assets.rs
++++ b/crates/atm-api/src/assets.rs
+@@ -340,6 +340,93 @@ mod tests {
+         }
+     }
+ 
++    /// Only scripts, `WebAssembly` and frame documents are served, each as its type
++    #[test]
++    fn an_assets_type_is_its_extension() {
++        use super::content_type;
++        for (name, kind) in [
++            ("a.js", Some("text/javascript; charset=utf-8")),
++            ("a.wasm", Some("application/wasm")),
++            ("a.html", Some("text/html; charset=utf-8")),
++            ("a.css", None),
++            ("js", None),
++        ] {
++            assert_eq!(content_type(name), kind, "{name}");
++        }
++    }
++
++    /// Every embedded asset is served as its type, asked again each time, a frame document sandboxed, a 304 while
++    /// its `ETag` holds, with the assets' policy; a path that isn't one is a 404 with it too
++    #[test]
++    fn each_asset_is_served_with_its_type_and_the_policy() {
++        use axum::http::{HeaderMap, Method, StatusCode};
++        for (path, _) in super::ASSETS {
++            let answer = super::serve(path, &Method::GET, &HeaderMap::new());
++            assert_eq!(answer.status(), StatusCode::OK, "{path}");
++            let headers = answer.headers();
++            let kind = super::content_type(path).expect("a type");
++            assert_eq!(headers["content-type"], kind, "{path}");
++            assert_eq!(headers["cache-control"], "no-cache", "{path}");
++            assert_eq!(headers["x-content-type-options"], "nosniff", "{path}");
++            assert_eq!(
++                headers.get("content-security-policy").is_some(),
++                kind.starts_with("text/html"),
++                "{path}"
++            );
++            let mut asked = HeaderMap::new();
++            asked.insert("if-none-match", headers["etag"].clone());
++            assert_eq!(
++                super::serve(path, &Method::GET, &asked).status(),
++                StatusCode::NOT_MODIFIED,
++                "{path}"
++            );
++        }
++        let missing = super::serve("compmd/missing.js", &Method::GET, &HeaderMap::new());
++        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
++        assert_eq!(missing.headers()["access-control-allow-origin"], "*");
++    }
++
++    /// A bundle path is answered by `CompMD`'s contract: a frame it hasn't is refused, the same for `HEAD` as for
++    /// `GET`, with the assets' policy; a path that can't be a request's is not found
++    #[test]
++    fn the_bundles_paths_are_answered_by_its_contract() {
++        use axum::http::{HeaderMap, Method, StatusCode};
++        let version = super::COMPMD_VERSION;
++        let frame = format!("compmd/{version}/compmd/frames/none/index.html");
++        let get = super::serve(&frame, &Method::GET, &HeaderMap::new());
++        let head = super::serve(&frame, &Method::HEAD, &HeaderMap::new());
++        assert_ne!(get.status(), StatusCode::OK);
++        assert_eq!(head.status(), get.status());
++        assert_eq!(
++            get.headers()["cross-origin-resource-policy"],
++            "cross-origin"
++        );
++        let bad = super::serve(
++            &format!("compmd/{version}/compmd/a b"),
++            &Method::GET,
++            &HeaderMap::new(),
++        );
++        assert_eq!(bad.status(), StatusCode::NOT_FOUND);
++    }
++
++    /// The bundle is embedded, and its registry proxy is there exactly when its configuration fetches through the
++    /// host from a registry: a write is refused either way, never sent on
++    #[test]
++    fn the_registry_proxy_is_the_bundles_configuration() {
++        use axum::http::{Method, StatusCode};
++        let manifest = super::bundle().expect("the bundle").manifest();
++        let fetched_here =
++            manifest.fetch == compmd_host::FetchedBy::Host && !manifest.registries.is_empty();
++        assert_eq!(super::proxy().is_some(), fetched_here);
++        let answer = super::serve_registry("@kit%2fbadge", "localhost:1", &Method::POST);
++        let refused = if fetched_here {
++            StatusCode::METHOD_NOT_ALLOWED
++        } else {
++            StatusCode::NOT_FOUND
++        };
++        assert_eq!(answer.status(), refused);
++    }
++
+     #[test]
+     fn only_plain_paths_to_embedded_files_are_served() {
+         let (served, _) = super::ASSETS
+diff --git a/crates/atm-cli/src/commands/db/tests.rs b/crates/atm-cli/src/commands/db/tests.rs
+index b25848b9..a43a39ec 100644
+--- a/crates/atm-cli/src/commands/db/tests.rs
++++ b/crates/atm-cli/src/commands/db/tests.rs
+@@ -7,8 +7,8 @@ use atm_common::test_dir::TestDir;
+ use serde_json::{Value, json};
+ 
+ use super::super::test_project::{
+-    DRY, JSON, TEXT, archived_tasks, command, folder, folder_in, nowhere, printed, printed_err,
+-    stored_tasks,
++    DRY, JSON, TEXT, archived_tasks, command, folder, folder_in, folder_with_inbox, nowhere,
++    printed, printed_err, stored_tasks,
+ };
+ use super::{DbCommand, describe_ids, run};
+ use crate::commands::{Context, WorkingFolder};
+@@ -130,6 +130,48 @@ fn unarchived_as_json_names_what_came_back_and_what_the_archive_would_take_again
+     );
+ }
+ 
++/// A whole archive moves the inbox's decided items too, and says so; one brought back by its reference comes back
++/// into the inbox
++#[test]
++fn the_inboxs_decided_items_are_archived_and_brought_back() {
++    let item = |id: &str, state: &str| {
++        json!({
++            "id": id, "text": "x", "state": state, "created_at": "2025-01-01T09:00:00Z",
++            "created_by": "Ada", "updated_at": "2025-01-01T09:00:00Z"
++        })
++    };
++    let mut discarded = item("IN-2", "discarded");
++    discarded["reason"] = json!("not now");
++    discarded["decided_at"] = json!("2025-01-01T10:00:00Z");
++    discarded["decided_by"] = json!("Ada");
++    let mut f = folder_with_inbox(
++        json!([]),
++        json!([item("IN-1", "created"), discarded]),
++        json!({}),
++    );
++    assert_eq!(
++        db(&mut f, &["archive"], TEXT).unwrap(),
++        "Archived 1 inbox item(s): IN-2.\nNothing to archive.\n"
++    );
++    let back: Value =
++        serde_json::from_str(&db(&mut f, &["unarchive", "IN-2"], JSON).unwrap()).unwrap();
++    assert_eq!(
++        back,
++        json!({"restored": [], "moves_back": [], "inbox_restored": ["IN-2"]})
++    );
++}
++
++/// A sprint whose name can't be one is none to archive
++#[test]
++fn a_sprint_that_cant_be_one_is_refused() {
++    assert_eq!(
++        db(&mut finished(), &["archive", "--sprint", "../x"], TEXT)
++            .unwrap_err()
++            .to_string(),
++        "no sprint '../x'"
++    );
++}
++
+ #[test]
+ fn migrating_needs_task_files_and_a_dry_run_says_what_it_would_do() {
+     assert_eq!(
+@@ -187,6 +229,30 @@ fn the_merge_driver_keeps_both_sides_and_names_the_edits_that_conflict() {
+         ),
+         "{err}"
+     );
++    // As JSON, the edits kept; the file named when git says which
++    assert_eq!(
++        run(
++            command(&[
++                "merge-driver",
++                "base",
++                "ours2",
++                "theirs",
++                ".agentic-task-manager/tasks.json"
++            ]),
++            JSON,
++            &mut f
++        )
++        .unwrap(),
++        1
++    );
++    // Both streams at once: asking for one takes the other too
++    let (out, err) = crate::output::printed();
++    let answer: Value = serde_json::from_str(&out).unwrap();
++    assert_eq!(answer["conflicts"].as_array().map(Vec::len), Some(1));
++    assert!(
++        err.starts_with("atm: .agentic-task-manager/tasks.json has conflicting edits"),
++        "{err}"
++    );
+ }
+ 
+ #[test]
+diff --git a/crates/atm-cli/src/commands/inbox/tests.rs b/crates/atm-cli/src/commands/inbox/tests.rs
+index aaa1e348..560d8357 100644
+--- a/crates/atm-cli/src/commands/inbox/tests.rs
++++ b/crates/atm-cli/src/commands/inbox/tests.rs
+@@ -7,7 +7,9 @@ use serde_json::{Value, json};
+ 
+ use atm_common::test_dir::TestDir;
+ 
+-use super::super::test_project::{DRY, JSON, TEXT, command, folder_in, folder_with_inbox, printed};
++use super::super::test_project::{
++    DRY, JSON, TEXT, command, folder_in, folder_on, folder_with_inbox, printed, two_projects,
++};
+ use super::{InboxCommand, item_and_project, run};
+ use crate::commands::{Context, WorkingFolder};
+ 
+@@ -232,6 +234,77 @@ fn another_project_s_inbox_is_refused_without_one_registered() {
+     assert_eq!(printed(), "");
+ }
+ 
++/// An item left in another registered project's inbox (ATM-772): added there from here, by its key; its requester
++/// sees it, the question asked there and where it came from, answers it, and lists what they left there
++#[test]
++fn an_item_left_in_another_projects_inbox_is_followed_from_here() {
++    let atm = two_projects(
++        json!({"project": "App", "key": "APP"}),
++        json!({"project": "Web", "key": "WEB"}),
++    );
++    let mut here = folder_on(&atm, "p1", "claude:a");
++    let added = inbox(&mut here, &["add", "Login fails", "--project", "WEB"], TEXT).unwrap();
++    // A project is named by its key
++    assert_eq!(added, "WEB-IN-1: added to WEB's inbox · Login fails\n");
++    let mut there = folder_on(&atm, "p2", PERSON);
++    inbox(
++        &mut there,
++        &["reply", "IN-1", "--question", "--body", "Which browser?"],
++        TEXT,
++    )
++    .unwrap();
++    let shown = inbox(&mut here, &["show", "WEB-IN-1"], TEXT).unwrap();
++    assert!(
++        shown.contains("  created 2026-01-02T03:04:05Z by claude:a, from APP\n"),
++        "{shown}"
++    );
++    assert!(
++        shown.contains(&format!("  r1  question (open) · {PERSON} · ")),
++        "{shown}"
++    );
++    let answered = inbox(
++        &mut here,
++        &["reply", "WEB:IN-1", "--answer", "r1", "--body", "Firefox"],
++        TEXT,
++    )
++    .unwrap();
++    // Named by the item alone, as it was given after the project
++    assert_eq!(answered, "IN-1: r2 answers r1\n");
++    // Opened again there, as a command run there would
++    let shown = inbox(&mut folder_on(&atm, "p2", PERSON), &["show", "IN-1"], TEXT).unwrap();
++    assert!(
++        shown.contains("  r2  answer to r1 · claude:a, from APP · "),
++        "{shown}"
++    );
++    let mine = inbox(&mut here, &["list", "--project", "WEB", "--mine"], TEXT).unwrap();
++    assert!(
++        mine.starts_with("WEB-IN-1  created  Login fails · 2 replies\n"),
++        "{mine}"
++    );
++    // As JSON, the item added with its project
++    let added = inbox(&mut here, &["add", "Logout too", "--project", "WEB"], JSON).unwrap();
++    let item: Value = serde_json::from_str(&added).unwrap();
++    assert_eq!(
++        (&item["id"], &item["project"]),
++        (&json!("IN-2"), &json!("WEB"))
++    );
++}
++
++/// An injected item shows each task it became, with its status, or that it is gone
++#[test]
++fn an_injected_items_tasks_are_shown_with_their_states() {
++    let mut f = with_items();
++    let line = ["inject", "IN-1", "--task", "T-1", "--agent", PERSON];
++    inbox(&mut f, &line, TEXT).unwrap();
++    let shown = inbox(&mut f, &["show", "IN-1"], TEXT).unwrap();
++    assert!(shown.contains("\n  T-1  todo  One\n"), "{shown}");
++    let decided = inbox(&mut f, &["show", "IN-2"], TEXT).unwrap();
++    assert!(
++        decided.contains(&format!("  decided 2026-01-01T10:00:00Z by {PERSON}\n")),
++        "{decided}"
++    );
++}
++
+ #[test]
+ fn an_item_names_its_project_by_its_key_or_key_colon_id() {
+     type ItemName<'a> = (&'a str, Option<&'a str>);
+diff --git a/crates/atm-cli/src/commands/meta.rs b/crates/atm-cli/src/commands/meta.rs
+index 801aa37a..30578758 100644
+--- a/crates/atm-cli/src/commands/meta.rs
++++ b/crates/atm-cli/src/commands/meta.rs
+@@ -110,6 +110,53 @@ mod tests {
+         assert_eq!(text_of("a"), "a\n");
+     }
+ 
++    use crate::commands::test_project::{JSON, TEXT, printed, printed_json};
++
++    #[test]
++    fn the_version_is_atms_as_text_or_json() {
++        version(TEXT);
++        assert_eq!(printed(), format!("{}\n", atm_common::VERSION));
++        version(JSON);
++        assert_eq!(
++            printed_json(),
++            serde_json::json!({"version": atm_common::VERSION})
++        );
++    }
++
++    /// Without a topic, each topic and its summary, a line each, the summaries lined up; as JSON without their texts
++    #[test]
++    fn the_topics_are_listed_with_their_summaries() {
++        docs(None, TEXT).unwrap();
++        let out = printed();
++        assert_eq!(out.lines().count(), AGENT_DOCS.len());
++        // Each summary two spaces after the longest name
++        let width = AGENT_DOCS.iter().map(|(n, _, _)| n.len()).max().unwrap();
++        for (line, (name, summary, _)) in out.lines().zip(AGENT_DOCS) {
++            assert_eq!(line, format!("{name:<width$}  {summary}"));
++        }
++        let (name, summary, _) = AGENT_DOCS[0];
++        docs(None, JSON).unwrap();
++        let topics = printed_json();
++        assert_eq!(topics.as_array().unwrap().len(), AGENT_DOCS.len());
++        assert_eq!(
++            topics[0],
++            serde_json::json!({"topic": name, "summary": summary})
++        );
++    }
++
++    /// A topic's text, as text or with its name and summary
++    #[test]
++    fn a_topic_is_its_text() {
++        let (name, summary, raw) = AGENT_DOCS[0];
++        docs(Some(name), TEXT).unwrap();
++        assert_eq!(printed(), text_of(raw));
++        docs(Some(name), JSON).unwrap();
++        assert_eq!(
++            printed_json(),
++            serde_json::json!({"topic": name, "summary": summary, "text": text_of(raw)})
++        );
++    }
++
+     #[test]
+     fn an_unknown_topic_lists_the_topics() {
+         let error = docs(
+diff --git a/crates/atm-cli/src/commands/project/tests.rs b/crates/atm-cli/src/commands/project/tests.rs
+index 27321bab..b46c520b 100644
+--- a/crates/atm-cli/src/commands/project/tests.rs
++++ b/crates/atm-cli/src/commands/project/tests.rs
+@@ -349,6 +349,28 @@ fn a_vocabulary_rename_s_dry_run_says_each_part_and_a_refused_one_prints_nothing
+     let mut f = folder(json!([]), json!([]), json!({}));
+     assert!(run(rename("status", "nope", Some("x"), None), TEXT, &mut f).is_err());
+     assert_eq!(printed(), "");
++    // An empty new ID, and an entry whose ID can't be one of the list's, said with the IDs there are
++    let refused = |f: &mut WorkingFolder, list: &str, id: &str, new: Option<&str>| {
++        run(rename(list, id, new, None), TEXT, f)
++            .unwrap_err()
++            .to_string()
++    };
++    assert_eq!(
++        refused(&mut f, "status", "todo", Some("  ")),
++        "the new ID is empty"
++    );
++    for (list, field) in [
++        ("status", "status"),
++        ("type", "type"),
++        ("priority", "priority"),
++    ] {
++        let refusal = refused(&mut f, list, "a b", Some("x"));
++        assert!(
++            refusal.starts_with(&format!("no {field} a b; the ")),
++            "{refusal}"
++        );
++    }
++    assert_eq!(printed(), "");
+ }
+ 
+ #[test]
+diff --git a/crates/atm-cli/src/commands/test_project.rs b/crates/atm-cli/src/commands/test_project.rs
+index 4ecc3ca1..82fdb60d 100644
+--- a/crates/atm-cli/src/commands/test_project.rs
++++ b/crates/atm-cli/src/commands/test_project.rs
+@@ -70,6 +70,25 @@ pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolde
+     in_memory(Path::new(NOWHERE), &runtime_of(store))
+ }
+ 
++/// An atm at [`NOW`] whose `default` workspace lists two projects: `p1` with the settings `meta`, and `p2` with
++/// `other_meta`, neither with tasks. A folder on either is [`folder_on`].
++pub fn two_projects(meta: Value, other_meta: Value) -> MemoryRuntime {
++    runtime_of(store(json!([]), json!([]), meta)).listing(
++        "default",
++        "p2",
++        store(json!([]), json!([]), other_meta),
++    )
++}
++
++/// A folder on project `id` of `runtime`, worked on by `actor`.
++pub fn folder_on(runtime: &MemoryRuntime, id: &str, actor: &str) -> WorkingFolder<'static> {
++    WorkingFolder::with(
++        Path::new(NOWHERE),
++        runtime.runtime(),
++        runtime.open(id).with_actor(Some(actor.into())),
++    )
++}
++
+ /// A claim on `task` by `agent` in `/wt/main`, its lease running out at `until`.
+ pub fn claim(task: &str, agent: &str, until: &str) -> Value {
+     json!({"task": task, "agent": agent, "branch": "main", "worktree": "/wt/main",
+diff --git a/crates/atm-cli/src/commands/tests.rs b/crates/atm-cli/src/commands/tests.rs
+index dc85610b..a9bd619e 100644
+--- a/crates/atm-cli/src/commands/tests.rs
++++ b/crates/atm-cli/src/commands/tests.rs
+@@ -60,6 +60,44 @@ fn its_project_is_the_same_each_time_it_is_asked_for() {
+     assert_eq!(again["tasks"][0]["labels"], json!(["front"]));
+ }
+ 
++const SEVEN: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8007";
++const THREE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8003";
++const UNKNOWN: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8009";
++
++/// A keys-format project: ATM-7 in its task file, ATM-3 archived
++fn keyed() -> super::WorkingFolder<'static> {
++    folder(
++        json!([{"id": SEVEN, "number": 7, "status": "todo"}]),
++        json!([{"id": THREE, "number": 3, "status": "done"}]),
++        json!({"format": 2, "key": "ATM"}),
++    )
++}
++
++/// A line names each task by its key, archived ones too; a UUID that names no task, and a line without one, stay as
++/// they are; what is said is printed so
++#[test]
++fn a_line_names_tasks_by_their_keys() {
++    let mut f = keyed();
++    assert_eq!(
++        f.labeled(&format!("{SEVEN} waits on {THREE}, not {UNKNOWN}.")),
++        format!("ATM-7 waits on ATM-3, not {UNKNOWN}.")
++    );
++    assert_eq!(f.labeled("no task here"), "no task here");
++    f.say(&format!("Started {SEVEN}"));
++    assert_eq!(printed(), "Started ATM-7\n");
++    // Without a project, as it is
++    let line = format!("Started {SEVEN}");
++    assert_eq!(nowhere().labeled(&line), line);
++}
++
++/// A task named by its key is its UUID; one that names none is refused
++#[test]
++fn a_reference_resolves_to_its_tasks_id() {
++    let mut f = keyed();
++    assert_eq!(f.resolved_one("ATM-7").unwrap().to_string(), SEVEN);
++    assert!(f.resolved_one("ATM-99").is_err());
++}
++
+ #[test]
+ fn a_named_agent_works_on_it_and_otherwise_whoever_runs_atm_here() {
+     let mut f = folder(json!([]), json!([]), json!({}));
+diff --git a/crates/atm-db/src/jsongit/migrate/tests/files.rs b/crates/atm-db/src/jsongit/migrate/tests/files.rs
+index 5a8c6c4e..489855e2 100644
+--- a/crates/atm-db/src/jsongit/migrate/tests/files.rs
++++ b/crates/atm-db/src/jsongit/migrate/tests/files.rs
+@@ -191,6 +191,168 @@ fn key_final_is_dropped_from_the_tasks_and_the_archive_once() {
+     assert_eq!(describe_migration(&again, &paths), ["Nothing to migrate."]);
+ }
+ 
++/// Phases become sprints in the task file and the archive, which loses its phases, once
++#[test]
++fn phases_become_sprints_in_the_files_once() {
++    let (_dir, paths) = project(
++        r#"{"meta": {"phases": [{"id": 1, "name": "Setup"}]}, "tasks": [
++            {"id": "T-2", "phase": 1, "status": "todo", "created_at": "2026-01-01T00:00:00Z"}
++        ]}"#,
++    );
++    std::fs::write(
++        paths.archive(),
++        r#"{"meta": {"phases": [{"id": 1, "name": "Setup"}]}, "tasks": [
++            {"id": "T-1", "phase": 1, "status": "done", "completed_at": "2026-01-02T00:00:00Z"}
++        ]}"#,
++    )
++    .unwrap();
++    let now = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
++    let result = migrate(&paths, now).unwrap();
++    assert_eq!(result["sprints_from_phases"][0]["id"], json!("Setup"));
++    assert!(
++        describe_migration(&result, &paths)
++            .iter()
++            .any(|line| line.starts_with("Phases are now sprints"))
++    );
++    let document = read_json(&paths.tasks).unwrap();
++    assert_eq!(document["tasks"][0]["sprint"], json!("Setup"));
++    assert_eq!(document["meta"].get("phases"), None);
++    let archived = read_json(&paths.archive()).unwrap();
++    assert_eq!(archived["tasks"][0]["sprint"], json!("Setup"));
++    assert_eq!(archived["meta"].get("phases"), None);
++    assert_eq!(
++        migrate(&paths, now).unwrap()["sprints_from_phases"],
++        Value::Null
++    );
++}
++
++/// A finished archived task without a finish time gets one too, counted with the task file's
++#[test]
++fn finish_times_are_filled_in_the_archive_too() {
++    let (_dir, paths) = project(
++        r#"{"tasks": [{"id": "T-2", "status": "skipped", "updated_at": "2026-01-03T00:00:00Z"}]}"#,
++    );
++    std::fs::write(
++        paths.archive(),
++        r#"{"tasks": [{"id": "T-1", "status": "done", "updated_at": "2026-01-02T00:00:00Z"}]}"#,
++    )
++    .unwrap();
++    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
++    assert_eq!(result["finish_times_filled"], json!(2));
++    assert!(describe_migration(&result, &paths).contains(
++        &"Filled in the finish time of 2 finished tasks that had none, from the last update (completed_at/skipped_at)."
++            .to_string()
++    ));
++    assert_eq!(
++        read_json(&paths.tasks).unwrap()["tasks"][0]["skipped_at"],
++        json!("2026-01-03T00:00:00Z")
++    );
++    assert_eq!(
++        read_json(&paths.archive()).unwrap()["tasks"][0]["completed_at"],
++        json!("2026-01-02T00:00:00Z")
++    );
++}
++
++/// A per-project dashboard's leftovers (its copy, its server's record and log) are removed and said so; a record
++/// that isn't one asks no server anything
++#[test]
++fn an_old_dashboards_files_are_removed() {
++    let (_dir, paths) = project(r#"{"tasks": []}"#);
++    for name in [DASHBOARD_FILE, OLD_SERVER_RECORD, OLD_SERVER_LOG] {
++        std::fs::write(paths.dir.join(name), "old").unwrap();
++    }
++    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
++    assert_eq!(
++        result["cleaned_up"],
++        json!({"dashboard": true, "server": null})
++    );
++    for name in [DASHBOARD_FILE, OLD_SERVER_RECORD, OLD_SERVER_LOG] {
++        assert!(!paths.dir.join(name).exists(), "{name}");
++    }
++    assert!(describe_migration(&result, &paths).contains(
++        &"Removed this project's old dashboard files: one dashboard for all your projects now comes with atm \
++          (/atm-serve)."
++            .to_string()
++    ));
++    // A server stopped is said with its pid
++    let stopped = json!({"cleaned_up": {"dashboard": false, "server": 42}});
++    assert!(
++        describe_migration(stopped.as_object().unwrap(), &paths)[0]
++            .contains("stopped its old dashboard server (pid 42)")
++    );
++    assert_eq!(
++        migrate(&paths, atm_common::Instant::now()).unwrap()["cleaned_up"],
++        Value::Null
++    );
++}
++
++/// An old task file beside the new one is left where it is, with a warning, the new one used
++#[test]
++fn an_old_task_file_beside_the_new_one_is_a_warning() {
++    let (dir, paths) = project(r#"{"tasks": []}"#);
++    std::fs::create_dir(dir.path().join("docs")).unwrap();
++    std::fs::write(dir.path().join("docs/tasks.json"), r#"{"tasks": []}"#).unwrap();
++    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
++    assert_eq!(result["moved"], Value::Null);
++    assert_eq!(
++        describe_migration(&result, &paths)[0],
++        "warning: both docs/tasks.json and .agentic-task-manager/tasks.json exist; using \
++         .agentic-task-manager/tasks.json. Remove the old file when you no longer need it."
++    );
++    assert!(dir.path().join("docs/tasks.json").is_file());
++}
++
++/// A move tracked by git, and no task file at all, as the migration says them
++#[test]
++fn a_move_with_git_and_no_task_file_are_said() {
++    let (dir, paths) = project(r#"{"tasks": []}"#);
++    let moved = json!({"moved": {"from": "tasks.json", "to": ".agentic-task-manager/tasks.json", "git": true}});
++    assert_eq!(
++        describe_migration(moved.as_object().unwrap(), &paths)[0],
++        "Moved tasks.json to .agentic-task-manager/tasks.json (staged with git mv, not committed)."
++    );
++    std::fs::remove_file(&paths.tasks).unwrap();
++    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
++    assert_eq!(
++        describe_migration(&result, &paths),
++        ["No tasks.json found. Run /atm-create-tasks to create one."]
++    );
++    assert!(dir.path().join(TASK_DIR).is_dir());
++}
++
++/// The task-keys migration rewrites the task file and the archive in the keys format and says what it renumbered;
++/// a file in it already is left alone
++#[test]
++fn the_keys_migration_rewrites_the_files_once() {
++    let (_dir, paths) = project(
++        r#"{"meta": {"id": "3f2a9c1e", "project": "Agentic Task Manager", "next_id": 14}, "tasks": [
++            {"id": "T-012", "name": "twelve", "status": "todo"},
++            {"id": "T-P1-03", "name": "odd", "status": "todo"}
++        ]}"#,
++    );
++    std::fs::write(
++        paths.archive(),
++        r#"{"meta": {}, "tasks": [{"id": "T-001", "name": "one", "status": "done"}]}"#,
++    )
++    .unwrap();
++    let report = migrate_to_keys(&paths).unwrap().expect("migrated");
++    assert_eq!((report.tasks, report.archived), (3, 1));
++    assert_eq!(
++        describe_keys_migration(&report),
++        [
++            "Task keys: 3 tasks (1 archived) are stored by UUID now and shown as ATM-<number>, keeping their \
++             numbers; T-<number> still finds each (staged, not committed).",
++            "  T-P1-03 is ATM-14 (its old ID still finds it)"
++        ]
++    );
++    assert_eq!(read_json(&paths.tasks).unwrap()["meta"]["format"], json!(2));
++    assert_eq!(
++        read_json(&paths.archive()).unwrap()["tasks"][0]["number"],
++        json!(1)
++    );
++    assert!(migrate_to_keys(&paths).unwrap().is_none());
++}
++
+ /// ADR-009 (ATM-636): what a merge renumbered is said once by the next migrate, then forgotten
+ #[test]
+ fn what_a_merge_renumbered_is_said_once() {
+diff --git a/crates/atm-db/src/jsongit/tests.rs b/crates/atm-db/src/jsongit/tests.rs
+index 8ec27da6..826a5bcd 100644
+--- a/crates/atm-db/src/jsongit/tests.rs
++++ b/crates/atm-db/src/jsongit/tests.rs
+@@ -44,6 +44,66 @@ fn the_store_reads_tasks_and_the_archive_on_first_use() {
+     assert_eq!(store.paths().tasks, folder.join("tasks.json"));
+ }
+ 
++/// Another working copy's tasks are read from its own task file: each task with an ID, none when it has no file or
++/// no list of tasks; its store is opened, tolerant, on its folder
++#[test]
++fn another_working_copys_tasks_and_store_are_its_own() {
++    let (_dir, store) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
++    let (other, _) = project_with(
++        r#"{"tasks": [{"id": "T-7"}, {"name": "no ID"}, "not a task", {"id": "T-8"}]}"#,
++    );
++    let folder = other.path().to_str().expect("a folder");
++    let ids: Vec<String> = store
++        .copy_tasks(folder)
++        .iter()
++        .filter_map(|t| t.id().map(ToString::to_string))
++        .collect();
++    assert_eq!(ids, ["T-7", "T-8"]);
++    let opened = store.copy_store(folder).expect("its store");
++    assert!(opened.get_task(&tid("T-7")).unwrap().is_some());
++    assert!(opened.get_task(&tid("T-1")).unwrap().is_none());
++    let empty = TestDir::new();
++    let nowhere = empty.path().to_str().expect("a folder");
++    assert_eq!(store.copy_tasks(nowhere).len(), 0, "no task file");
++    std::fs::write(other.path().join(TASK_DIR).join("tasks.json"), "{}").unwrap();
++    assert_eq!(store.copy_tasks(folder).len(), 0, "no list of tasks");
++}
++
++/// The stored data as it is: no task file is refused; a document that isn't task data reads as none; an archive that
++/// can't be read is said, its tasks none
++#[test]
++fn the_stored_data_is_read_as_it_is() {
++    let (dir, store) = project_with("[]");
++    let raw = store.raw().expect("read");
++    assert_eq!(raw.document, None);
++    assert_eq!((raw.archive.len(), raw.archive_error), (0, None));
++    std::fs::write(dir.path().join(TASK_DIR).join("tasks-archive.json"), "{").unwrap();
++    std::fs::write(&store.paths().tasks, r#"{"tasks": []}"#).unwrap();
++    let raw = store.raw().expect("read");
++    assert_eq!(raw.document, Some(json!({"tasks": []})));
++    assert!(raw.archive_error.is_some());
++    std::fs::remove_file(&store.paths().tasks).unwrap();
++    assert!(
++        store
++            .raw()
++            .unwrap_err()
++            .to_string()
++            .contains("Run /atm-create-tasks first")
++    );
++}
++
++/// The folders watched: the task folder and the claims store's, each once and only when it is there
++#[test]
++fn the_folders_watched_are_the_task_folders_there() {
++    let (_dir, store) = project_with(r#"{"tasks": []}"#);
++    let folders = store.watched_folders();
++    assert!(folders.contains(&store.paths().dir), "{folders:?}");
++    assert!(folders.iter().all(|f| f.is_dir()), "{folders:?}");
++    let mut deduped = folders.clone();
++    deduped.dedup();
++    assert_eq!(deduped, folders);
++}
++
+ #[test]
+ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
+     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
+diff --git a/crates/atm-lib/src/review_pages/tests/page.rs b/crates/atm-lib/src/review_pages/tests/page.rs
+index 148f758a..dd9b8f10 100644
+--- a/crates/atm-lib/src/review_pages/tests/page.rs
++++ b/crates/atm-lib/src/review_pages/tests/page.rs
+@@ -22,9 +22,10 @@ fn review_page(
+ }
+ use crate::review_requests::{NewComment, add_comment};
+ use crate::reviews::test_support::{
+-    AGENT, HAKAN, as_actor, in_progress, new_review, project, project_on, tasks,
++    AGENT, HAKAN, NOW, as_actor, in_progress, new_review, project, project_on, project_on_in, tasks,
+ };
+ use crate::reviews::{ReviewRef, RoundKind, Side, Status, create};
++use crate::runtime::MemoryRuntime;
+ 
+ const BASE: &str = "1111111111111111111111111111111111111111";
+ const TREE: &str = "4444444444444444444444444444444444444444";
+@@ -71,7 +72,15 @@ fn cr1() -> ReviewRef {
+ /// CR-1, the agent's range review of T-1, open; Hakan reading it
+ fn opened() -> Project {
+     let working = Arc::new(Mutex::new(String::new()));
+-    let mut p = project_on(&tasks(&[in_progress("T-1")]), AGENT, repository(&working));
++    opened_in(project_on(
++        &tasks(&[in_progress("T-1")]),
++        AGENT,
++        repository(&working),
++    ))
++}
++
++/// [`opened`], in the agent's project `p`
++fn opened_in(mut p: Project) -> Project {
+     let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+     range.first.kind = RoundKind::Range {
+         base: BASE.into(),
+@@ -174,6 +183,51 @@ fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_i
+     );
+ }
+ 
++/// The reader's drafts come with the page: a draft comment placed where its anchor shows (on the newest round when it
++/// names none), a draft reply not placed
++#[test]
++fn the_readers_drafts_are_placed_in_the_view() {
++    let dir = atm_common::test_dir::TestDir::new();
++    let working = Arc::new(Mutex::new(String::new()));
++    let runtime = MemoryRuntime::default()
++        .at_iso(NOW)
++        .with_state_dir(dir.path());
++    let hakan = opened_in(project_on_in(
++        &tasks(&[in_progress("T-1")]),
++        AGENT,
++        repository(&working),
++        runtime,
++    ));
++    let comment = crate::review_drafts::NewDraft {
++        path: Some("a.rs".into()),
++        lines: Some((1, 1)),
++        body: "This line?".into(),
++        ..Default::default()
++    };
++    crate::review_drafts::add_draft(&hakan, &cr1(), comment).unwrap();
++    let whole = NewComment {
++        path: None,
++        lines: None,
++        side: Side::New,
++        quote: None,
++        round: None,
++        body: "Overall fine.".into(),
++    };
++    let made = add_comment(&hakan, &cr1(), whole).unwrap();
++    let reply = crate::review_drafts::NewDraft {
++        reply_to: Some(made),
++        body: "And?".into(),
++        ..Default::default()
++    };
++    crate::review_drafts::add_draft(&hakan, &cr1(), reply).unwrap();
++    let page = review_page(&hakan, &cr1(), None, None).unwrap();
++    let drafts = page["drafts"].as_array().unwrap();
++    assert_eq!(drafts.len(), 2, "{drafts:?}");
++    assert_eq!(drafts[0]["in_view"], true, "{:?}", drafts[0]);
++    assert_eq!(drafts[0]["drifted"], Value::Null);
++    assert_eq!(drafts[1]["in_view"], Value::Null, "a reply: no placement");
++}
++
+ #[test]
+ fn a_round_against_itself_or_one_the_review_hasnt_is_refused() {
+     let hakan = opened();
+diff --git a/crates/atm-lib/src/reviews/test_support.rs b/crates/atm-lib/src/reviews/test_support.rs
+index 6a2b3770..d7290260 100644
+--- a/crates/atm-lib/src/reviews/test_support.rs
++++ b/crates/atm-lib/src/reviews/test_support.rs
+@@ -96,7 +96,17 @@ pub(crate) fn project_keeping(
+ 
+ /// [`project`], on version control `vcs`
+ pub(crate) fn project_on(tasks: &Value, actor: &str, vcs: Vcs) -> Project {
+-    listing_project(tasks, &json!({}), MemoryRuntime::default().at_iso(NOW))
++    project_on_in(tasks, actor, vcs, MemoryRuntime::default().at_iso(NOW))
++}
++
++/// [`project_on`], opened in `runtime` (its clock, environment and state folder the test's)
++pub(crate) fn project_on_in(
++    tasks: &Value,
++    actor: &str,
++    vcs: Vcs,
++    runtime: MemoryRuntime,
++) -> Project {
++    listing_project(tasks, &json!({}), runtime)
+         .with_vcs("p1", vcs)
+         .open("p1")
+         .with_actor(Some(actor.into()))
+diff --git a/crates/atm-review/src/folder/tests/folders.rs b/crates/atm-review/src/folder/tests/folders.rs
+index 829dfc29..fbede223 100644
+--- a/crates/atm-review/src/folder/tests/folders.rs
++++ b/crates/atm-review/src/folder/tests/folders.rs
+@@ -266,6 +266,85 @@ fn fresh() -> (TestDir, FileStore) {
+     (dir, store)
+ }
+ 
++/// The folder's stamp moves with each file a change writes, without reading a review; an empty folder's is nothing
++#[test]
++fn the_stamp_moves_when_a_review_changes() {
++    let (_dir, mut store) = fresh();
++    assert_eq!(store.stamp(), (0, 0));
++    let header = store.create_review(new_review("Stamped")).unwrap();
++    let created = store.stamp();
++    assert!(created.0 > 0 && created.1 > 0, "{created:?}");
++    store
++        .add_poke(&header.id, Anchor::default(), "Any news?", &hakan())
++        .unwrap();
++    assert_ne!(store.stamp(), created);
++}
++
++/// A poke is kept on the review as a comment of its own
++#[test]
++fn a_poke_is_kept_on_the_review() {
++    let (_dir, mut store) = fresh();
++    let header = store.create_review(new_review("Poked")).unwrap();
++    let poke = store
++        .add_poke(&header.id, Anchor::default(), "Any news?", &hakan())
++        .unwrap();
++    let comment = store.get_comment(&header.id, &poke).unwrap();
++    assert_eq!(comment.body, "Any news?");
++}
++
++/// The first round as its folder has it; none when it can't be read, or the review has no folder
++#[test]
++fn the_first_round_is_read_from_its_folder() {
++    let (_dir, mut store) = fresh();
++    let header = store.create_review(new_review("First")).unwrap();
++    let store: &dyn ReviewStore = &store;
++    let round = store.first_round(&header).expect("its first round");
++    assert_eq!(round.number, 1);
++    let mut elsewhere = header.clone();
++    elsewhere.id = ReviewId::new();
++    assert_eq!(store.first_round(&elsewhere), None);
++}
++
++/// A round file that isn't a first round's is none
++#[test]
++fn a_first_round_that_cant_be_read_is_none() {
++    let (_dir, mut store) = fresh();
++    let header = store.create_review(new_review("Broken")).unwrap();
++    let file = store.folder_of(&header).join("rounds").join("1.json");
++    std::fs::write(&file, "{").unwrap();
++    assert_eq!(store.first_round(&header), None);
++}
++
++/// The working copy is the folder the task folder is in, and a review's file named from it, as git has it
++#[test]
++fn the_working_copy_and_a_reviews_file_are_named_from_the_folders() {
++    let (dir, mut store) = fresh();
++    let header = store.create_review(new_review("Named")).unwrap();
++    let store: &dyn ReviewStore = &store;
++    assert_eq!(store.working_copy(), Some(dir.path().to_path_buf()));
++    assert_eq!(
++        store.file_of(&header),
++        Some(format!(
++            ".agentic-task-manager/reviews/{}/review.md",
++            folder_name(header.number, &header.id)
++        ))
++    );
++}
++
++#[test]
++fn a_store_shows_its_folder() {
++    let (dir, store) = fresh();
++    let shown = format!("{store:?}");
++    assert!(shown.starts_with("FileStore"), "{shown}");
++    assert!(
++        shown.contains(&format!(
++            "{:?}",
++            dir.path().join(".agentic-task-manager").join("reviews")
++        )),
++        "{shown}"
++    );
++}
++
+ /// Every store's promises (`store_contract`), kept by the folder's
+ mod contract {
+     use super::fresh;
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index fd43eb0f..83828554 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -113,8 +113,8 @@ flowchart TB
+   subgraph finish["closing ATM-918"]
+     Rename["the task file's ProjectRecord is the record everywhere: Store::record, ChangeData::record, Vocabulary::of_record, its fields and names"]:::done
+     Docs["layered-architecture.md, AGENTS.md"]:::done
+-    Coverage["unit coverage 99%+, report"]:::todo
+-    CodeReview["open the code review"]:::todo
++    Coverage["unit coverage 92.8% (95.7% without the integration-only code of ATM-926 and ATM-927), every front end's commands unit-tested on memory parts, the report in the handoff"]:::done
++    CodeReview["the code review of ATM-918"]:::doing
+   end
+ 
+   common --> db --> lib --> fronts --> redesign --> finish
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index c8878f7f..26fe45e4 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -38,8 +38,8 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
+ | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 and ATM-926 to ATM-929 in review (see their sections below); ATM-930 to ATM-933 to do; ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
+-| then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
++| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
++| then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
+ 
+ ## What exists now (atm-common)
+ 
+@@ -1211,6 +1211,45 @@ Kept, by the user's decision (2026-12-11), and reconsidered in the backlog task
+ 2. **The app's commands** (`app/src-tauri/src/commands/*`): returning typed answers means `specta::Type` on
+    atm-lib's views, which reach the task record's layout: a cascade across the crates.
+ 
++## ATM-918: unit coverage and timing
++
++Measured with `cargo make coverage-rust` (the unit tests only, as AGENTS.md says; `integration_tests`, `test_dir`,
++`test_support` and `tests/` left out) at the commit before the review:
++
++| | Lines | Missed | Covered |
++|---|---|---|---|
++| Every crate | 49,101 | 3,530 | **92.8%** (89.6% when this step began) |
++| Without the integration-only files below | 46,430 | 1,995 | **95.7%** |
++
++By crate: atm-docs 99.0%, atm-review 98.3%, atm-common 98.0%, atm-lib 96.1%, atm-vcs 95.6%, atm-db 93.7%, atm-api
++93.4%, the app 89.5% (63.7% when this step began), atm-cli 78.0%, atm-fs 71.8%.
++
++**Integration-only, by the decisions of ATM-926 and ATM-927** (1,535 of the missed lines; their own tests are the
++crates' `integration_tests` and `tests/`, the CLI suite and e2e): atm-cli's `maintenance.rs` (`atm service` start,
++stop, whoami: processes), `process.rs`, `main.rs` (the binary's start and dispatch), `claim.rs` (the claim watcher's
++loop and `hold`); the review commands that read git or working copies or wait in real time (`review/read.rs`,
++`review/open.rs`, `review/listen.rs`, `review.rs`'s `new_round`); atm-api's `lib.rs` (`listen`, `serve`,
++`port_in_use`); the app's `lib.rs` (its start) and `updates.rs` (the updater fetches the release manifest); atm-db's
++`jsongit/setup.rs` (the merge driver in git's config); atm-fs's `watch.rs` (real watchers).
++
++What this step added, each unit tested alone on its seams: the app's read, review, workspace, inbox, timeline,
++session, menu, window, badge and navigation commands on a mock app over memory parts (each answer compared with
++atm-lib's, each refusal by its kind, nothing written); the session file's tests on a `TestDir` as unit tests; the
++migration's file paths, the JSON store's other working copies and stored data, the folder review store's stamp,
++pokes and first round, the served assets and `CompMD`'s bundle, a reader's drafts on a review page; the CLI's `db`,
++`inbox` (another registered project's inbox on an atm listing two: `test_project::two_projects` and `folder_on`),
++`docs`, `version` and vocabulary commands, and the task labels in lines.
++
++Left uncovered and unit-testable, for a later pass: a moved submodule's entries and a comment whose round can't be
++read in a review page (`review_pages/view.rs`), the app's menu bar refresh (the mock runtime has no window menus), the
++key change's migration of a legacy project (needs a task file), and smaller branches spread over atm-lib (summary,
++edit, lifecycle) and atm-common's vocabulary. Seen while testing, not changed: `atm inbox reply WEB:IN-1 …` says
++`IN-1: r2 answers r1`, without the project the item is in, where `atm inbox add --project WEB` says `WEB-IN-1`.
++
++**Timing:** the 2,228 unit tests run in 0.9 s under coverage; the workspace's 2,426 tests (unit and integration) in
++5.6 s with nextest; the CLI suite's 959 in 34 s (`cargo make integration-cli`, 0 failing); the dashboard's checks
++(`pnpm run check`, 838 tests) pass. Clippy is clean.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

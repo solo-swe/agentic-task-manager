@@ -46,6 +46,96 @@ const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/revi
 /** A project's inbox (ATM-761, ATM-762), v1's and v2's: its items, and on v2 the page's changes */
 const INBOX = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox(\/[^?]*)?(?:\?.*)?$/;
 
+/** The Settings page, from the ⋯ menu's Settings… (ATM-964) */
+export async function openSettings(page: Page) {
+  await openMenu(page, '#settings-btn');
+  await page.locator('#settings-open').click();
+  await expect(page.locator('#settings-page')).toBeVisible();
+}
+
+/** Back from the Settings page to the page it was opened from (one step: its sections replace each other) */
+export async function leaveSettings(page: Page) {
+  await page.goBack();
+  await expect(page.locator('#settings-page')).toHaveCount(0);
+}
+
+/** The Settings page on `section` (look, documents, tabs, features, general, about), from the ⋯ menu */
+export async function openSettingsSection(page: Page, section: string) {
+  await openSettings(page);
+  await page.locator(`#settings-item-${section}`).click();
+  await expect(page.locator(`#settings-${section}`)).toBeVisible();
+}
+
+/** Settings ▸ Header and tabs, where the views' tabs and the pills are chosen (ATM-903, ATM-964); the cards' chips
+ * are Look's */
+export async function openCustomization(page: Page) {
+  await openSettingsSection(page, 'tabs');
+}
+
+/** The workspaces the specs use, their tabs already turned into Projects rows (ATM-961) */
+const UPGRADED_WORKSPACES = ['default', 'work', 'side-projects', 'lab'];
+
+/** The user's customization (ATM-903), read and replaced whole */
+const CUSTOMIZATION = /\/api\/v1\/customization(\?.*)?$/;
+/** The page's copy of it (customization.svelte.ts CUSTOMIZATION_COPY_KEY) */
+const CUSTOMIZATION_COPY_KEY = 'atm-dashboard:customization';
+
+const viewOf = (tabs: string[], shown: string[] = tabs) => tabs.map((tab) => ({ tab, shown: shown.includes(tab) }));
+const PROJECT_TABS = [
+  'kanban',
+  'list',
+  'graph',
+  'project',
+  'inbox',
+  'reviews',
+  'documents',
+  'timeline',
+  'progress',
+  'agents',
+];
+const ALL_TABS = ['projects', 'board', 'list', 'reviews', 'timeline', 'progress', 'agents'];
+
+/** The cards' chips (ATM-905), in `order`, those in `shown` shown, each as text */
+const chipsOf = (order: string[], shown = order) =>
+  order.map((chip) => ({ chip, shown: shown.includes(chip), look: 'text' }));
+
+/** Every tab of every view, the timeline strip, every chip on the cards as they were, and the pills as buttons: the dashboard as it was
+ * before customization, which the specs written before it expect */
+export const EVERYTHING = {
+  project_view: viewOf(PROJECT_TABS),
+  all_projects_view: viewOf(ALL_TABS),
+  timeline_strip: true,
+  card_chips: chipsOf(['kind', 'priority', 'components', 'labels']),
+  pills: 'advanced',
+};
+
+/** The features (lib/customization.ts FEATURES, ATM-964), in their order: not imported, as that module needs Vite */
+const FEATURES = [
+  'sprints',
+  'releases',
+  'components',
+  'live_reviews',
+  'inbox',
+  'timeline',
+  'analysis',
+  'progress',
+  'forecasts',
+  'activity',
+  'workspaces',
+];
+
+/** Every feature on, as atm keeps them; a customization kept without any reads as this */
+export const ALL_FEATURES = FEATURES.map((feature) => ({ feature, on: true }));
+
+/** A new user's: Kanban only, Overview only, no strip, the priority only on cards, the pills basic */
+export const DEFAULTS = {
+  project_view: viewOf(PROJECT_TABS, ['kanban']),
+  all_projects_view: viewOf(ALL_TABS, ['projects']),
+  timeline_strip: false,
+  card_chips: chipsOf(['priority', 'kind', 'labels', 'components'], ['priority']),
+  pills: 'basic',
+};
+
 /** An inbox item, as atm keeps it */
 export interface FixtureInboxItem {
   id: string;
@@ -672,8 +762,21 @@ export class TasksServer {
     return this;
   }
 
-  /** The project list api/projects answers with (summaries are null until a test needs them) */
+  /** The default workspace's order of its projects, once one was moved (ATM-904); until then, as they were added */
+  private projectOrder: string[] | null = null;
+
+  /** The project list api/projects answers with (summaries are null until a test needs them), in the workspace's
+   * order */
   projectList() {
+    const listed = this.addedList();
+    const order = this.projectOrder;
+    if (!order) return listed;
+    const at = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+    return [...listed].sort((a, b) => at(a.id) - at(b.id));
+  }
+
+  /** The projects as they were added */
+  private addedList() {
     if (!this.listed) return [];
     const project = (id: string, name: string, summary: Record<string, unknown> | null = null) => ({
       id,
@@ -788,6 +891,25 @@ export class TasksServer {
       this.workspaceMembers.set(w, [...listed, from]);
       return [201, { result: 'added', project: from }] as const;
     }
+    if (method === 'PATCH' && p !== undefined) {
+      // A project's place in the workspace's order (ATM-904): before another, or last
+      const ids = w === 'default' ? this.projectList().map((m) => m.id) : this.membersOf(w).map((m) => m.id);
+      const before = (body.before ?? null) as string | null;
+      if (!ids.includes(p)) return [404, { error: `no project ${p} here` }] as const;
+      if (before === p) return [400, { error: 'a project can’t go before itself' }] as const;
+      if (before !== null && !ids.includes(before)) return [404, { error: `no project ${before} here` }] as const;
+      const rest = ids.filter((id) => id !== p);
+      rest.splice(before === null ? rest.length : rest.indexOf(before), 0, p);
+      if (w === 'default') this.projectOrder = rest;
+      else {
+        const members = this.membersOf(w);
+        this.workspaceMembers.set(
+          w,
+          rest.map((id) => members.find((m) => m.id === id)!),
+        );
+      }
+      return [200, { workspace: w, projects: rest }] as const;
+    }
     if (method === 'DELETE' && p !== undefined) {
       const listed = this.membersOf(w);
       const gone = listed.find((m) => m.id === p);
@@ -801,7 +923,74 @@ export class TasksServer {
     return [405, { error: 'not with this method' }] as const;
   }
 
+  /** The user's customization as atm keeps it, and its revision (the `ETag`); the changes the page sent, in order */
+  customization: unknown = EVERYTHING;
+  /** Whether the user has kept a customization (ATM-961): false plays a new atm on an earlier version's data, until the
+   * page keeps one */
+  customizationKept = true;
+  private customizationRevision = 1;
+  customizationChanges: { body: unknown; ifMatch: string | undefined; session: string | undefined }[] = [];
+
+  /** atm keeps `value` as the user's customization, and the page starts from it (its copy, before atm answers) */
+  async customize(value: unknown) {
+    this.customization = value;
+    this.customizationRevision += 1;
+    await this.page.addInitScript(
+      ([key, copy]) => {
+        try {
+          localStorage.setItem(key, copy);
+        } catch {
+          // No storage: the page starts from the defaults until atm answers
+        }
+      },
+      [CUSTOMIZATION_COPY_KEY, JSON.stringify(value)],
+    );
+    return this;
+  }
+
+  /** The customization's answer, as atm's route gives it */
+  private answerCustomization(route: Route) {
+    const request = route.request();
+    const tag = `"r${this.customizationRevision}"`;
+    if (request.method() === 'PUT') {
+      const ifMatch = request.headers()['if-match'];
+      const body: unknown = request.postDataJSON();
+      this.customizationChanges.push({ body, ifMatch, session: request.headers()['x-atm-session'] });
+      if (ifMatch && ifMatch !== tag)
+        return route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'the customization changed since it was read' }),
+        });
+      this.customization = body;
+      this.customizationKept = true;
+      this.customizationRevision += 1;
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { ETag: `"r${this.customizationRevision}"` },
+      body: JSON.stringify({
+        generated_at: '2026-01-01T00:00:00Z',
+        customization: this.customization,
+        kept: this.customizationKept,
+      }),
+    });
+  }
+
   async install() {
+    // The page starts from every tab, as the specs before customization expect (ATM-903), unless a spec sets its own
+    await this.page.addInitScript(
+      ([key, copy]) => {
+        try {
+          if (localStorage.getItem(key) === null) localStorage.setItem(key, copy);
+        } catch {
+          // No storage: the page starts from the defaults until atm answers
+        }
+      },
+      [CUSTOMIZATION_COPY_KEY, JSON.stringify(EVERYTHING)],
+    );
+    await this.page.route(CUSTOMIZATION, (route) => this.answerCustomization(route));
     await this.page.route(WORKSPACES, (route) =>
       route.fulfill({
         status: 200,
@@ -870,12 +1059,15 @@ export class TasksServer {
       }
       this.requests++;
       const etag = `"v${this.version}"`;
-      if (this.status === 200 && route.request().headers()['if-none-match'] === etag) {
+      const headers = this.status === 200 ? { ETag: etag } : undefined;
+      const body = this.status === 200 ? wrap(this.body ?? '') : (this.body ?? '');
+      // Playwright's WebKit refuses to fulfill a 304 ("Cannot fulfill with redirect status"): there the whole body,
+      // which the page reads as the same data
+      const webkit = this.page.context().browser()?.browserType().name() === 'webkit';
+      if (this.status === 200 && route.request().headers()['if-none-match'] === etag && !webkit) {
         this.notModified++;
         return route.fulfill({ status: 304, headers: { ETag: etag } });
       }
-      const headers = this.status === 200 ? { ETag: etag } : undefined;
-      const body = this.status === 200 ? wrap(this.body ?? '') : (this.body ?? '');
       return route.fulfill({ status: this.status, contentType: 'application/json', body, headers });
     };
     await this.page.route(TASKS_JSON, (route) => answerTasks(route, TASKS_JSON, (body) => body));
@@ -1228,8 +1420,10 @@ export class TasksServer {
     }
   }
 
-  /** The update the app's `check_update` finds (T-483), and why `install_update` fails, if it should */
+  /** The update the app's `check_update` finds (T-483; none: up to date), and why `check_update` (ATM-908) and
+   * `install_update` fail, if they should */
   update: { version: string; current_version: string; notes: string | null } | null = null;
+  updateCheckFails: string | null = null;
   updateFails: string | null = null;
   /** What `install_update` sends on its progress channel before it returns (T-526) */
   updateProgress: unknown[] = [];
@@ -1304,16 +1498,20 @@ export class TasksServer {
    * default, the layout with the tab strip most of the app's specs are about; `tab` for the tab-focused sidebar's
    * (ATM-807); `null` for none chosen (the default's: project-focused).
    */
-  async asApp({ layout = 'project' }: { layout?: 'project' | 'tab' | null } = {}) {
-    if (layout) {
-      await this.page.addInitScript((chosen) => {
+  /** The page as the atm app shows it. `upgraded` (the default): the specs' workspaces have had their tabs from an
+   * earlier version turned into their Projects rows already (ATM-961), so the tab the app starts on stays a tab; false
+   * plays the first start after the update */
+  async asApp({ upgraded = true }: { upgraded?: boolean } = {}) {
+    if (upgraded) {
+      await this.page.addInitScript((workspaces) => {
         try {
           const kept = JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}') as Record<string, unknown>;
-          if (!('layout' in kept)) localStorage.setItem('atm-dashboard', JSON.stringify({ ...kept, layout: chosen }));
+          if (!('rowsUpgraded' in kept))
+            localStorage.setItem('atm-dashboard', JSON.stringify({ ...kept, rowsUpgraded: workspaces }));
         } catch {
-          // No storage: the default layout
+          // No storage: every start is the first
         }
-      }, layout);
+      }, UPGRADED_WORKSPACES);
     }
     this.page.on('request', (r) => {
       const { pathname } = new URL(r.url());
@@ -1413,7 +1611,7 @@ export class TasksServer {
   /** Every command the page called, in order, with the project it named (ATM-776) */
   commands: { command: string; project: string | null }[] = [];
 
-  /** A command's answer, a reload command's as the app's `Fresh` (ATM-768): its tag (a hash of the answer and what
+  /** A command's answer, a reload command's as the app's `ReloadAnswer` (ATM-768): its tag (a hash of the answer and what
    * asked for it) and its body, or none when the page's `known` tag is still it */
   private reload(command: string, args: Record<string, unknown>): { ok?: unknown; error?: unknown } {
     const answer = this.answerCommand(command, args);
@@ -1491,6 +1689,28 @@ export class TasksServer {
         this.timelineRequests.push(query.toString());
         return { ok: views(this.allTimeline(query)) };
       }
+      // The user's customization (ATM-903): its revision named by a change, as the route's If-Match
+      case 'customization':
+        return {
+          ok: {
+            customization: this.customization,
+            revision: `r${this.customizationRevision}`,
+            kept: this.customizationKept,
+          },
+        };
+      case 'customize': {
+        this.customizationChanges.push({
+          body: args.customization,
+          ifMatch: typeof args.revision === 'string' ? args.revision : undefined,
+          session: undefined,
+        });
+        if (typeof args.revision === 'string' && args.revision !== `r${this.customizationRevision}`)
+          return { error: { kind: 'conflict', message: 'the customization changed since it was read' } };
+        this.customization = args.customization;
+        this.customizationKept = true;
+        this.customizationRevision += 1;
+        return { ok: { customization: this.customization, revision: `r${this.customizationRevision}`, kept: true } };
+      }
       case 'project_reviews':
         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;
       // The documents, as their routes answer them (ATM-809's specs open them in the app)
@@ -1501,13 +1721,19 @@ export class TasksServer {
       case 'document': {
         // At a revision (a review's sides, ATM-883's specs in the app), as `setRevisionDocument` gave it
         const path = String(args.path ?? '');
-        const found =
-          project !== this.projectId
-            ? undefined
-            : typeof args.at === 'string'
-              ? this.revisionDocuments.get(`${args.at}:${path}`)
-              : this.documents.get(path);
-        return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
+        const missing = { error: { kind: 'not_found', message: 'not in the project' } };
+        if (project !== this.projectId) return missing;
+        if (typeof args.at === 'string') {
+          const found = this.revisionDocuments.get(`${args.at}:${path}`);
+          return found ? { ok: found } : missing;
+        }
+        // The working copy's, kept as the documents route answers it: its document, or a refusal as the app's error
+        const found = this.documents.get(path);
+        if (!found) return missing;
+        if (found.status === 200) return { ok: found.body };
+        const kinds: Record<number, string> = { 400: 'invalid', 403: 'refused', 404: 'not_found', 413: 'too_large' };
+        const message = (found.body as { error?: string } | null)?.error ?? 'refused';
+        return { error: { kind: kinds[found.status] ?? 'failed', message } };
       }
       case 'inbox_asked':
         return project === this.projectId ? { ok: { asked: this.askedOfYou } } : unknown;
@@ -1577,7 +1803,12 @@ export class TasksServer {
         return { ok: this.subscriptions.delete(Number(args.id)) };
       case 'check_update':
         this.updateCalls.push(command);
-        return { ok: this.update };
+        if (this.updateCheckFails) return { error: { kind: 'failed', message: this.updateCheckFails } };
+        return {
+          ok: this.update
+            ? { status: 'available', update: this.update }
+            : { status: 'up_to_date', current_version: '0.34.0' },
+        };
       case 'restart_app':
         this.updateCalls.push(command);
         return { ok: null };
@@ -1686,6 +1917,16 @@ export class TasksServer {
         const svg = this.logos.get(project);
         return svg ? { ok: { content_type: 'image/svg+xml', data: [...Buffer.from(svg)] } } : { ok: null };
       }
+      // An image file of the default project, as the files route serves it (ATM-898: a document's relative image)
+      case 'file': {
+        const path = String(args.path ?? '');
+        const at = typeof args.at === 'string' ? args.at : null;
+        this.fileRequests.push(at ? `${path}@${at}` : path);
+        const image = project === this.projectId ? this.images.get(at ? `${at}:${path}` : path) : undefined;
+        return image
+          ? { ok: { content_type: image.contentType, data: [...image.body] } }
+          : { error: { kind: 'not_found', message: 'not in the project' } };
+      }
       // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
       case 'workspace_members':
         return { ok: { members: this.membersOf(String(args.workspace ?? '')) } };
@@ -1701,6 +1942,21 @@ export class TasksServer {
         return status < 300
           ? { ok: answer }
           : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
+      }
+      // A project moved in a workspace's order (ATM-904: the sidebar's Projects rows), as its route is
+      case 'move_workspace_project': {
+        const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
+        const body = { before: args.before ?? null };
+        this.workspaceChanges.push({ method: command, path: `${w}/${p}`, body, session: undefined });
+        const [status, answer] = this.changeWorkspaces('PATCH', w, p, body);
+        return status < 300
+          ? { ok: answer }
+          : {
+              error: {
+                kind: status === 400 ? 'invalid' : 'not_found',
+                message: 'error' in answer ? answer.error : 'refused',
+              },
+            };
       }
       case 'remove_workspace_project': {
         const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
@@ -1956,39 +2212,17 @@ export function addressOf(page: Page): string {
   return url.pathname + url.search;
 }
 
-/** A project's view, or one of All projects' (`overview: true`), as a user reaches it (ATM-752): its item, then its
- * sub-tab where the item has several */
-const ITEM_OF_VIEW: Record<string, string> = {
-  project: 'overview',
-  projects: 'overview',
-  inbox: 'inbox',
-  kanban: 'tasks',
-  board: 'tasks',
-  list: 'tasks',
-  graph: 'tasks',
-  reviews: 'reviews',
-  documents: 'documents',
-  progress: 'analysis',
-  agents: 'analysis',
-};
-const WITH_SUB_TABS = new Set(['tasks', 'analysis']);
-
+/** A project's view, or one of All projects' (`overview: true`), as a user reaches it: its tab (ATM-902), or, with
+ * none (a page without its row of tabs), the view's address as a link to it would */
 export async function openView(page: Page, view: string, { overview = false } = {}) {
-  const item = ITEM_OF_VIEW[view];
-  const subTab = page.locator(overview ? `#overview-tab-${view}` : `#tab-${view}`);
-  // Already on the item: its sub-tab
-  if (WITH_SUB_TABS.has(item) && (await subTab.count())) return subTab.click();
-  if (await page.locator(`#item-${item}`).count()) {
-    await page.locator(`#item-${item}`).click();
-  } else {
-    // In the app, whose items are the sidebar's (each a new tab, ATM-753): the view in this tab, as a link to it would
-    const { pathname } = new URL(page.url());
-    const project = /^((?:\/w\/[^/]+)?\/projects\/[^/]+)/.exec(pathname)?.[1];
-    if (!project) throw new Error(`openView: no item row and no project in ${pathname}`);
-    await follow(page, `${project}/${view}`);
-    return;
-  }
-  if (WITH_SUB_TABS.has(item)) await subTab.click();
+  const tab = page.locator(overview ? `#overview-tab-${view}` : `#tab-${view}`);
+  if (await tab.count()) return tab.click();
+  const { pathname } = new URL(page.url());
+  const workspace = /^\/w\/[^/]+/.exec(pathname)?.[0] ?? '';
+  const project = /^((?:\/w\/[^/]+)?\/projects\/[^/]+)/.exec(pathname)?.[1];
+  if (overview) return follow(page, `${workspace}/${view}`);
+  if (!project) throw new Error(`openView: no tab and no project in ${pathname}`);
+  await follow(page, `${project}/${view}`);
 }
 
 /** Open the filter panel (Phase, Type and Status buttons) under the search line, if it isn't open yet. */

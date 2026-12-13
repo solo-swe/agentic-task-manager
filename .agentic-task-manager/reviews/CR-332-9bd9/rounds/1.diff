@@ -1,0 +1,635 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 3bb8d028..f4f73aab 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -51,6 +51,14 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+ 
+ - **The web app's project chooser** (ATM-904, §4): the workspace's projects in its order, then All Projects (only with
+   more than one project), then _Configure Workspaces…_; Projects Overview is no longer first.
++- **The web app reaches another workspace through Configure Workspaces…** (ATM-907, §4): the workspace selector left
++  beside the chevron with several workspaces is gone (`WorkspaceSelector`). On the Workspaces screen, the web app's
++  button is _Open workspace_ (the app keeps _Make active_, beside its sidebar's switcher), which opens the workspace's
++  page; an empty workspace's _No projects yet_ note, which has no chevron, links to _Configure Workspaces…_. The
++  screen's own steps (choosing a workspace in its list, _New workspace_, _Cancel_, a deletion) stay in the workspace
++  the window shows: they went to `/workspaces`, `default`'s, so a window in another workspace switched back to
++  `default`. Coming back to a workspace left from the screen opens the page it showed before, or its landing page,
++  never the screen.
+ 
+ ### Fixed
+ 
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 7d67d01a..d86189ca 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -1261,30 +1261,7 @@ button.menu-trigger:hover,
+   position: static;
+ }
+ 
+-/* The workspace switcher, after the project selector when there are several workspaces (WorkspaceSelector.svelte) */
+-.workspace-switch {
+-  display: inline-flex;
+-  align-items: center;
+-  gap: var(--space-2);
+-  height: 28px;
+-  padding: 0 var(--space-3);
+-  border: 1px solid var(--border);
+-  border-radius: var(--radius-lg);
+-  background: var(--surface);
+-  color: var(--text-muted);
+-  font: inherit;
+-  font-size: var(--text-sm);
+-  cursor: pointer;
+-}
+-.workspace-switch:hover,
+-.workspace-switch[aria-expanded='true'] {
+-  color: var(--text);
+-  border-color: var(--accent);
+-}
+-.workspace-menu {
+-  left: 0;
+-  min-width: 200px;
+-}
++/* A workspace in the sidebar switcher's `⋯` (WorkspaceSwitcher.svelte) */
+ .workspace-option {
+   display: flex;
+   width: 100%;
+@@ -1304,9 +1281,6 @@ button.menu-trigger:hover,
+ .workspace-option[data-highlighted] {
+   background: var(--surface2);
+ }
+-.workspace-option.current .workspace-option-name {
+-  font-weight: 600;
+-}
+ /* Its workspaces are none the current one's: their marks dimmed, as the row's others (ATM-885); at full strength when
+    highlighted */
+ .sidebar-workspace-menu .workspace-option .workspace-mark {
+@@ -6934,6 +6908,16 @@ svg.graph-minimap.hidden {
+ .landing-note a {
+   color: var(--accent);
+ }
++/* Configure Workspaces… (ATM-907): a link's look, a button's behavior */
++.landing-note .link-button {
++  padding: 0;
++  border: none;
++  background: none;
++  color: var(--accent);
++  font: inherit;
++  text-decoration: underline;
++  cursor: pointer;
++}
+ 
+ /* The overview of all projects (ProjectsOverview.svelte, ProjectCard.svelte) */
+ .projects-toolbar {
+diff --git a/dashboard/src/lib/shell/LandingPage.svelte b/dashboard/src/lib/shell/LandingPage.svelte
+index c6661473..c3090cb1 100644
+--- a/dashboard/src/lib/shell/LandingPage.svelte
++++ b/dashboard/src/lib/shell/LandingPage.svelte
+@@ -1,6 +1,8 @@
+ <script lang="ts">
+   // The pages without a project: the overview of all projects, how to add a project when none is registered, and a
+-  // project the address names but the server doesn't list (lib/routes.ts). Their title bar is Header's.
++  // project the address names but the server doesn't list (lib/routes.ts). Their title bar is Header's. With no
++  // projects it has no chevron, so the note leads to Configure Workspaces itself, where a project atm knows is added
++  // and, in the web app, another workspace opened (ATM-907)
+   import { dashboard } from '../state.svelte';
+   import ProjectsOverview from '../overview/ProjectsOverview.svelte';
+ 
+@@ -23,6 +25,11 @@
+         <li>run <code>/atm-create-tasks</code> in a project, or</li>
+         <li>run <code>atm workspace add-project</code> in a project that already has tasks.</li>
+       </ul>
++      <p>
++        <button class="link-button" id="no-projects-configure" onclick={() => dashboard.openWorkspaces()}
++          >Configure Workspaces…</button
++        > adds a project atm already knows to this workspace, or opens another workspace.
++      </p>
+     </section>
+   {:else}
+     <ProjectsOverview />
+diff --git a/dashboard/src/lib/shell/TitleBar.svelte b/dashboard/src/lib/shell/TitleBar.svelte
+index f48325f3..fa1073ac 100644
+--- a/dashboard/src/lib/shell/TitleBar.svelte
++++ b/dashboard/src/lib/shell/TitleBar.svelte
+@@ -13,7 +13,6 @@
+   import ProjectSelector from './ProjectSelector.svelte';
+   import RefreshMenu from './RefreshMenu.svelte';
+   import SettingsMenu from './SettingsMenu.svelte';
+-  import WorkspaceSelector from './WorkspaceSelector.svelte';
+ 
+   interface Props {
+     title: string;
+@@ -100,8 +99,9 @@
+       <div class="title-row">
+         {#if project}<ProjectLogo {project} size={26} />{/if}
+         <h1 id="dashboard-title">{title}</h1>
++        <!-- Its last item, Configure Workspaces…, is where the web app chooses another workspace (ATM-907,
++             docs/ui-simplification-design.md §4) -->
+         {#if selector}<ProjectSelector />{/if}
+-        <WorkspaceSelector />
+         {#if version}
+           <button
+             class="version-chip"
+diff --git a/dashboard/src/lib/shell/WorkspaceSelector.svelte b/dashboard/src/lib/shell/WorkspaceSelector.svelte
+deleted file mode 100644
+index 49643eb6..00000000
+--- a/dashboard/src/lib/shell/WorkspaceSelector.svelte
++++ /dev/null
+@@ -1,63 +0,0 @@
+-<script lang="ts">
+-  // The workspace switcher next to the project selector (ADR-003 §5), only when there is more than one workspace: the
+-  // workspace shown, and a Bits UI menu of the others (T-431: the arrows, Home and End move, Enter opens, Escape or a
+-  // click outside closes, and focus goes back to the button). Choosing one opens its landing page, and the server
+-  // records it as the last opened. Each workspace by its mark (its icon or initial, on its color) and its name
+-  // (ATM-846, docs/workspaces-sidebar-design.md §7).
+-  import { DropdownMenu } from 'bits-ui';
+-  import { dashboard } from '../state.svelte';
+-  import Icon from '../ui/Icon.svelte';
+-  import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
+-
+-  let open = $state(false);
+-  const plural = (n: number) => `${n} project${n === 1 ? '' : 's'}`;
+-  /** The workspace shown, as the list has it (its ID alone until the list is read) */
+-  const shown = $derived(
+-    dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
+-  );
+-</script>
+-
+-{#if dashboard.workspaces.length > 1}
+-  <span class="menu-anchor workspace-selector">
+-    <DropdownMenu.Root bind:open>
+-      <DropdownMenu.Trigger>
+-        {#snippet child({ props })}
+-          <button
+-            {...props}
+-            class="workspace-switch"
+-            id="workspace-selector"
+-            title="Switch workspace"
+-            aria-label="Workspace {workspaceName(shown)}: switch workspace"
+-          >
+-            <WorkspaceMark workspace={shown} size={16} />
+-            <span class="workspace-name">{workspaceName(shown)}</span>
+-            <Icon name="chevron-down" size={14} />
+-          </button>
+-        {/snippet}
+-      </DropdownMenu.Trigger>
+-      <DropdownMenu.ContentStatic preventScroll={false} aria-label="Workspaces">
+-        {#snippet child({ props })}
+-          <span {...props} class="menu workspace-menu" id="workspace-menu">
+-            {#each dashboard.workspaces as workspace (workspace.id)}
+-              <DropdownMenu.Item onSelect={() => dashboard.openWorkspace(workspace.id)}>
+-                {#snippet child({ props })}
+-                  <button
+-                    {...props}
+-                    class="workspace-option"
+-                    class:current={workspace.id === dashboard.workspace}
+-                    aria-current={workspace.id === dashboard.workspace ? 'true' : undefined}
+-                    data-id={workspace.id}
+-                  >
+-                    <WorkspaceMark {workspace} size={16} />
+-                    <span class="workspace-option-name">{workspaceName(workspace)}</span>
+-                    <span class="workspace-option-count">{plural(workspace.projects)}</span>
+-                  </button>
+-                {/snippet}
+-              </DropdownMenu.Item>
+-            {/each}
+-          </span>
+-        {/snippet}
+-      </DropdownMenu.ContentStatic>
+-    </DropdownMenu.Root>
+-  </span>
+-{/if}
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 2bed169b..bc6bd671 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -84,6 +84,7 @@ import {
+ import {
+   addressParams,
+   formatAddress,
++  namesWorkspaces,
+   taskPageAddress,
+   taskPageOf,
+   withBoardHidden,
+@@ -945,7 +946,9 @@ export class DashboardState {
+       if (appTabs.switchTo(id) !== null) showTab();
+       return;
+     }
+-    this.#lastShown[this.workspace] = currentAddress();
++    // The Workspaces screen is no workspace's own page: left from it (its Open workspace, the web app's way to another
++    // workspace, ATM-907), coming back opens the page shown before it, or the landing page, never the screen again
++    if (!namesWorkspaces(currentAddress())) this.#lastShown[this.workspace] = currentAddress();
+     navigate(this.#lastShown[id] ?? withWorkspace('/', id));
+   }
+   /** Each workspace's page shown last in this window, as a switch left it (not drawn: no reactivity needed) */
+diff --git a/dashboard/src/lib/workspaces/WorkspaceDraft.svelte b/dashboard/src/lib/workspaces/WorkspaceDraft.svelte
+index 76371d06..a23fb300 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceDraft.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceDraft.svelte
+@@ -6,7 +6,6 @@
+   // it.
+   import { onMount } from 'svelte';
+   import { addKnownProject, createWorkspace, loadMembers, type WorkspaceMember } from '../api/workspace-changes';
+-  import { workspacesPage } from '../address';
+   import { navigate } from '../navigation';
+   import { focusOnShow } from '../reviews/focus';
+   import { dashboard } from '../state.svelte';
+@@ -112,7 +111,8 @@
+         type="button"
+         class="workspace-button"
+         id="workspace-draft-cancel"
+-        onclick={() => navigate(workspacesPage({ selected: dashboard.workspace }), { replace: true })}>Cancel</button
++        onclick={() => navigate(dashboard.workspacesScreen({ selected: dashboard.workspace }), { replace: true })}
++        >Cancel</button
+       >
+       <button type="submit" class="workspace-button primary" id="workspace-draft-create" disabled={!!problem || busy}
+         >Create</button
+diff --git a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+index 5bd65c0f..50e2f631 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   // A workspace on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1). Its head: its mark (a
+-  // click picks its icon and color), its name (the pen edits it in place), Make active (as the switcher) and Delete…
++  // click picks its icon and color), its name (the pen edits it in place), Make active (as the switcher; in the web
++  // app, which has none, Open workspace, its page: ATM-907) and Delete…
+   // (never `default`). Below, its projects as cards (each removable; a missing one marked), Add project (a project atm
+   // knows, or a folder in the app) and Remove missing projects (the app's). Each change is saved as it is made. Remove
+   // and Delete confirm first, saying folders and tasks stay; they close the workspace's tabs in this window.
+@@ -15,7 +16,6 @@
+     type WorkspaceLook,
+     type WorkspaceMember,
+   } from '../api/workspace-changes';
+-  import { workspacesPage } from '../address';
+   import { appTabs } from '../app-tabs.svelte';
+   import type { WorkspaceEntry } from '../load';
+   import { navigate } from '../navigation';
+@@ -137,7 +137,7 @@
+     await dashboard.reloadWorkspaces();
+     // The screen stays, on the workspace shown (`default`, when it was this one)
+     if (active) makeActive('default');
+-    else navigate(workspacesPage({ selected: dashboard.workspace }), { replace: true });
++    else navigate(dashboard.workspacesScreen({ selected: dashboard.workspace }), { replace: true });
+   }
+ 
+   const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+@@ -187,8 +187,16 @@
+       </p>
+     </div>
+     <div class="workspace-head-actions">
+-      {#if !active}
++      {#if active}
++        <!-- Nothing to switch to -->
++      {:else if inApp}
+         <button class="workspace-button" id="workspace-make-active" onclick={() => makeActive(id)}>Make active</button>
++      {:else}
++        <!-- The web app's way to another workspace (ATM-907, docs/ui-simplification-design.md §4): its page, where the
++             chevron lists its projects -->
++        <button class="workspace-button" id="workspace-open" onclick={() => dashboard.openWorkspace(id)}
++          >Open workspace</button
++        >
+       {/if}
+       {#if id !== 'default'}
+         <button
+diff --git a/dashboard/src/lib/workspaces/WorkspacesPage.svelte b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+index b08f4848..271162e6 100644
+--- a/dashboard/src/lib/workspaces/WorkspacesPage.svelte
++++ b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+@@ -3,7 +3,7 @@
+   // user's order (drag one, or Alt+↑/↓, to move it: the order is the switchers'), New workspace at the bottom; the one
+   // selected on the right (`?w=<id>`, else the one shown), or a new, unsaved one (`?draft`). The same page in the app's
+   // two layouts and the browser; its changes are the app's commands there and the server's routes here.
+-  import { workspacesOf, workspacesPage } from '../address';
++  import { workspacesOf } from '../address';
+   import { editWorkspace } from '../api/workspace-changes';
+   import { navigate } from '../navigation';
+   import { dashboard } from '../state.svelte';
+@@ -23,7 +23,8 @@
+   let problem = $state<string | null>(null);
+ 
+   const plural = (n: number) => `${n} project${n === 1 ? '' : 's'}`;
+-  const select = (id: string) => navigate(workspacesPage({ selected: id }), { replace: true });
++  // Its steps stay in the workspace the window shows (its /w/<w>): a bare /workspaces would be default's (ATM-907)
++  const select = (id: string) => navigate(dashboard.workspacesScreen({ selected: id }), { replace: true });
+ 
+   /** Workspace `id` to its new place, then the list as it is now */
+   async function move(id: string, order: { before: string | null } | null) {
+@@ -109,7 +110,8 @@
+       class="workspaces-new"
+       id="workspaces-new"
+       disabled={at.draft}
+-      onclick={() => navigate(workspacesPage({ draft: true }))}><Icon name="plus" size={14} /> New workspace</button
++      onclick={() => navigate(dashboard.workspacesScreen({ draft: true }))}
++      ><Icon name="plus" size={14} /> New workspace</button
+     >
+     <p class="workspaces-hint">Drag a workspace, or Alt+↑/↓, to move it: the switcher shows them in this order.</p>
+   </nav>
+diff --git a/dashboard/tests/e2e/workspaces.spec.ts b/dashboard/tests/e2e/workspaces.spec.ts
+index ccc9b2ed..968d834b 100644
+--- a/dashboard/tests/e2e/workspaces.spec.ts
++++ b/dashboard/tests/e2e/workspaces.spec.ts
+@@ -1,85 +1,60 @@
+-// Workspaces (ADR-003 §5, T-457): the switcher next to the project selector when there are several, the /w/<w>
+-// addresses, and `/` opening the workspace opened last.
++// Workspaces in the web app (ADR-003 §5, T-457): the /w/<w> addresses, `/` opening the workspace opened last, and
++// another workspace reached through the chevron's Configure Workspaces…, never a selector beside it (ATM-907,
++// docs/ui-simplification-design.md §4)
+ import type { Page } from '@playwright/test';
+ import { addressOf, expect, openDashboard, test } from './helpers';
+ 
+-/** The switcher's workspace: its name (its mark beside it is decoration, ATM-846) */
+-const shownName = (page: Page) => page.locator('#workspace-selector .workspace-name');
++const PROJECT_PAGE = (id: string) => new RegExp(`^/projects/${id}(\\?|$)`);
++/** The chevron's projects, by name */
++async function chevronProjects(page: Page) {
++  await page.locator('#project-selector').click();
++  return page.locator('#project-menu [role=option] .project-option-name').allTextContents();
++}
+ 
+ test.describe('workspaces', () => {
+-  test('with one workspace there is no switcher, and the addresses have no /w/', async ({ page, tasksServer }) => {
++  test('with one workspace the addresses have no /w/', async ({ page, tasksServer }) => {
+     await openDashboard(page, tasksServer, 'standard');
+     await expect(page.locator('#dashboard-title')).toHaveText('Standard Project');
+-    await expect(page.locator('#workspace-selector')).toHaveCount(0);
+-    expect(addressOf(page)).toMatch(new RegExp(`^/projects/${tasksServer.projectId}(\\?|$)`));
++    expect(addressOf(page)).toMatch(PROJECT_PAGE(tasksServer.projectId));
+   });
+ 
+-  test('the switcher lists the workspaces; choosing one opens its page, and back again', async ({
++  test('with two, nothing beside the chevron but the version; Configure Workspaces… opens another, and back again', async ({
+     page,
+     tasksServer,
+   }) => {
+     tasksServer.workspaces(['work']);
+     await openDashboard(page, tasksServer, 'standard');
+     await expect(page.locator('#dashboard-title')).toHaveText('Standard Project');
+-    await expect(shownName(page)).toHaveText('default');
+-    await page.locator('#workspace-selector').click();
+-    await expect(page.locator('#workspace-menu .workspace-option')).toHaveText([/default/, /work\s*0 projects/]);
+-    await expect(page.locator('.workspace-option[data-id="default"]')).toHaveAttribute('aria-current', 'true');
+-    await page.locator('.workspace-option[data-id="work"]').click();
+-    // Its own projects (none here): how to add one, in the workspace's address
+-    await expect(shownName(page)).toHaveText('work');
++    // The title row: the title, the chevron and the version chip, no workspace selector
++    await expect(page.locator('#workspace-selector')).toHaveCount(0);
++    await expect(page.locator('.title-row > .project-selector + #version-chip')).toBeVisible();
++    // The chevron: this workspace's projects, then Configure Workspaces…
++    expect(await chevronProjects(page)).toEqual(['Standard Project']);
++    await page.locator('#project-configure-workspaces').click();
++    await page.locator('#workspaces-list .workspace-row', { hasText: 'work' }).click();
++    await expect(page.locator('#workspace-make-active')).toHaveCount(0);
++    await page.locator('#workspace-open').click();
++    // Its own projects (none here): how to add one, and the way back, in the workspace's address
+     await expect.poll(() => addressOf(page)).toBe('/w/work');
+-    await expect(page.locator('#workspace-menu')).toHaveCount(0);
++    await expect(page.locator('#no-projects')).toBeVisible();
++    await expect(page.locator('#project-selector')).toHaveCount(0);
+ 
+-    await page.locator('#workspace-selector').click();
+-    await page.locator('.workspace-option[data-id="default"]').click();
++    await page.locator('#no-projects-configure').click();
++    await expect.poll(() => addressOf(page)).toMatch(/^\/w\/work\/workspaces/);
++    await page.locator('#workspaces-list .workspace-row', { hasText: 'default' }).click();
++    await page.locator('#workspace-open').click();
+     await expect(page.locator('#dashboard-title')).toHaveText('Standard Project');
+-    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${tasksServer.projectId}(\\?|$)`));
++    await expect.poll(() => addressOf(page)).toMatch(PROJECT_PAGE(tasksServer.projectId));
+   });
+ 
+   test('/ opens the workspace opened last; a /w/<w> address opens that workspace', async ({ page, tasksServer }) => {
+     tasksServer.workspaces(['work'], 'work');
+     await openDashboard(page, tasksServer, 'standard');
+     await expect.poll(() => addressOf(page)).toBe('/w/work');
+-    await expect(shownName(page)).toHaveText('work');
++    await expect(page.locator('#no-projects')).toBeVisible();
+ 
+     await page.goto(`/w/default/projects/${tasksServer.projectId}`);
+     await expect(page.locator('#dashboard-title')).toHaveText('Standard Project');
+-    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${tasksServer.projectId}(\\?|$)`));
+-  });
+-
+-  // ATM-846: each workspace by its mark (its icon, ATM-885, else its initial, on its color) and its name
+-  test('the switcher shows each workspace’s icon or initial, its color and its name', async ({ page, tasksServer }) => {
+-    tasksServer.workspaces(['work', 'home']);
+-    await page.route('**/api/v2/workspaces', (route) =>
+-      route.fulfill({
+-        json: {
+-          workspaces: [
+-            { id: 'default', projects: 1 },
+-            { id: 'work', projects: 0, name: 'Work', icon: 'briefcase', color: 'blue' },
+-            { id: 'home', projects: 0, name: 'Home', color: 'green' },
+-          ],
+-          recent: 'default',
+-        },
+-      }),
+-    );
+-    await openDashboard(page, tasksServer, 'standard');
+-    await expect(shownName(page)).toHaveText('default');
+-    await page.locator('#workspace-selector').click();
+-    const option = (id: string) => page.locator(`.workspace-option[data-id="${id}"]`);
+-    await expect(option('work').locator('.workspace-option-name')).toHaveText('Work');
+-    await expect(option('work').locator('.workspace-mark svg')).toBeVisible();
+-    await expect(option('work').locator('.workspace-mark')).toHaveAttribute('data-icon', 'briefcase');
+-    await expect(option('home').locator('.workspace-mark')).toHaveText('H');
+-    await expect(option('default').locator('.workspace-mark')).toHaveText('D');
+-    // Its color: the palette's, not the neutral one the default has
+-    const colorOf = (id: string) =>
+-      option(id)
+-        .locator('.workspace-mark')
+-        .evaluate((el) => getComputedStyle(el).color);
+-    expect(await colorOf('work')).not.toBe(await colorOf('default'));
+-    expect(await colorOf('home')).not.toBe(await colorOf('work'));
+-    await option('work').click();
+-    await expect(shownName(page)).toHaveText('Work');
++    await expect.poll(() => addressOf(page)).toMatch(PROJECT_PAGE(tasksServer.projectId));
+   });
+ });
+diff --git a/dashboard/tests/unit/WorkspaceSelector.component.test.ts b/dashboard/tests/unit/WorkspaceSelector.component.test.ts
+deleted file mode 100644
+index 97594748..00000000
+--- a/dashboard/tests/unit/WorkspaceSelector.component.test.ts
++++ /dev/null
+@@ -1,67 +0,0 @@
+-import { fireEvent, render } from '@testing-library/svelte';
+-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+-import WorkspaceSelector from '../../src/lib/shell/WorkspaceSelector.svelte';
+-import { dashboard } from '../../src/lib/state.svelte';
+-
+-// The title bar's workspace switcher (ADR-003 §5) shows each workspace by its mark and its name (ATM-846,
+-// docs/workspaces-sidebar-design.md §7): its icon (a Lucide one, ATM-885), else its name's initial, on its color, else a
+-// neutral one
+-describe('WorkspaceSelector', () => {
+-  beforeEach(() => {
+-    dashboard.workspaces = [
+-      { id: 'default', projects: 3 },
+-      { id: 'work', projects: 1, name: 'Work', icon: 'briefcase', color: 'blue' },
+-      // An emoji from before ATM-885: shown as the initial
+-      { id: 'home', projects: 0, name: 'Home', icon: '🏠', color: 'teal' },
+-    ];
+-  });
+-  afterEach(() => {
+-    history.replaceState(null, '', '/');
+-    dashboard.workspaces = [{ id: 'default', projects: 0 }];
+-    dashboard.workspace = 'default';
+-  });
+-
+-  const mark = (el: Element | null) => {
+-    const m = el?.querySelector<HTMLElement>('.workspace-mark');
+-    return {
+-      // Its icon drawn (by its name), else its text
+-      text: m?.querySelector('svg') ? `icon:${m.dataset.icon}` : m?.textContent,
+-      color: m?.dataset.color ?? null,
+-      painted: m?.style.getPropertyValue('--mark-color'),
+-    };
+-  };
+-
+-  it('shows the workspace shown by its icon, color and name', () => {
+-    dashboard.workspace = 'work';
+-    const { container } = render(WorkspaceSelector);
+-    const button = container.querySelector('#workspace-selector');
+-    expect(button).toHaveAttribute('aria-label', 'Workspace Work: switch workspace');
+-    expect(button?.querySelector('.workspace-name')).toHaveTextContent('Work');
+-    expect(mark(button)).toEqual({ text: 'icon:briefcase', color: 'blue', painted: 'var(--accent)' });
+-  });
+-
+-  it('lists each workspace by its mark and name: without an icon its initial; without a color, or an unknown one, neutral', async () => {
+-    const { container } = render(WorkspaceSelector);
+-    await fireEvent.click(container.querySelector('#workspace-selector')!);
+-    const options = [...container.querySelectorAll('.workspace-option')];
+-    expect(options.map((o) => o.querySelector('.workspace-option-name')?.textContent)).toEqual([
+-      'default',
+-      'Work',
+-      'Home',
+-    ]);
+-    expect(options.map((o) => mark(o))).toEqual([
+-      { text: 'D', color: null, painted: '' },
+-      { text: 'icon:briefcase', color: 'blue', painted: 'var(--accent)' },
+-      { text: 'H', color: 'teal', painted: '' },
+-    ]);
+-    // Choosing one opens it
+-    await fireEvent.click(options[2]);
+-    expect(location.pathname).toBe('/w/home');
+-  });
+-
+-  it('isn’t shown with one workspace', () => {
+-    dashboard.workspaces = [{ id: 'default', projects: 1 }];
+-    const { container } = render(WorkspaceSelector);
+-    expect(container.querySelector('#workspace-selector')).toBeNull();
+-  });
+-});
+diff --git a/dashboard/tests/unit/WorkspacesPage.component.test.ts b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+index 0e70249a..0707d0cd 100644
+--- a/dashboard/tests/unit/WorkspacesPage.component.test.ts
++++ b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+@@ -8,6 +8,14 @@ import WorkspacesPage from '../../src/lib/workspaces/WorkspacesPage.svelte';
+ // members' reads a fake's, recording what it was asked
+ const navigate = vi.hoisted(() => vi.fn((to: string) => history.pushState(null, '', to)));
+ vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
++// The web app unless a test says the app (ATM-907: the web's way to another workspace is Open workspace)
++const page = vi.hoisted(() => ({ inApp: false }));
++vi.mock('../../src/lib/api/http', async (actual) => ({
++  ...(await actual()),
++  get inApp() {
++    return page.inApp;
++  },
++}));
+ const api = vi.hoisted(() => ({
+   members: {} as Record<string, WorkspaceMember[]>,
+   loadMembers: vi.fn(async (id: string) => api.members[id] ?? []),
+@@ -45,6 +53,7 @@ describe('WorkspacesPage', () => {
+     vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
+     for (const fn of Object.values(api)) if (typeof fn === 'function') (fn as ReturnType<typeof vi.fn>).mockClear();
+     navigate.mockClear();
++    page.inApp = false;
+     history.replaceState(null, '', '/workspaces?w=work');
+   });
+   afterEach(() => {
+@@ -65,7 +74,7 @@ describe('WorkspacesPage', () => {
+     expect(rows(container)[0]).toHaveTextContent('active');
+     expect(rows(container)[1]).toHaveAttribute('aria-current', 'true');
+     expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'work');
+-    expect(container.querySelector('#workspace-make-active')).toBeEnabled();
++    expect(container.querySelector('#workspace-open')).toBeEnabled();
+     // Its projects, a missing one marked; the webapp has no folder to add from, and prunes through the app
+     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
+     expect(container.querySelector('#workspace-projects li.missing')).toHaveTextContent('missing');
+@@ -75,17 +84,42 @@ describe('WorkspacesPage', () => {
+     expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true });
+   });
+ 
+-  it('the shown workspace says so, with no Make active; default has no Delete', async () => {
+-    history.replaceState(null, '', '/workspaces');
++  it('the shown workspace says so, with neither Open workspace nor Make active; default has no Delete', async () => {
++    for (const app of [false, true]) {
++      page.inApp = app;
++      history.replaceState(null, '', '/workspaces');
++      const { container, unmount } = show();
++      expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'default');
++      expect(container.querySelector('.workspace-active-badge')).toHaveTextContent('Active in this window');
++      expect(container.querySelector('#workspace-open')).toBeNull();
++      expect(container.querySelector('#workspace-make-active')).toBeNull();
++      expect(container.querySelector('#workspace-delete')).toBeNull();
++      unmount();
++    }
++  });
++
++  it('in another workspace than default, its steps stay in it: a row chosen, New workspace (ATM-907)', async () => {
++    dashboard.workspace = 'work';
++    history.replaceState(null, '', '/w/work/workspaces?w=work');
++    const { container } = show();
++    await fireEvent.click(rows(container)[0]);
++    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=default', { replace: true });
++    await fireEvent.click(container.querySelector('#workspaces-new')!);
++    expect(navigate.mock.lastCall?.[0]).toMatch(/^\/w\/work\/workspaces\?.*draft/);
++  });
++
++  it('in the web app, which has no switcher, Open workspace opens its page (ATM-907)', async () => {
++    const open = vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
+     const { container } = show();
+-    expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'default');
+-    expect(container.querySelector('.workspace-active-badge')).toHaveTextContent('Active in this window');
+     expect(container.querySelector('#workspace-make-active')).toBeNull();
+-    expect(container.querySelector('#workspace-delete')).toBeNull();
++    await fireEvent.click(container.querySelector('#workspace-open')!);
++    expect(open).toHaveBeenCalledWith('work');
+   });
+ 
+-  it('Make active shows it in this window, the screen staying on it', async () => {
++  it('in the app, Make active shows it in this window, the screen staying on it', async () => {
++    page.inApp = true;
+     const { container } = show();
++    expect(container.querySelector('#workspace-open')).toBeNull();
+     await fireEvent.click(container.querySelector('#workspace-make-active')!);
+     expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=work');
+   });
+diff --git a/dashboard/tests/unit/state.test.ts b/dashboard/tests/unit/state.test.ts
+index ea20abad..ebde5427 100644
+--- a/dashboard/tests/unit/state.test.ts
++++ b/dashboard/tests/unit/state.test.ts
+@@ -789,6 +789,25 @@ describe('pages, tabs and workspaces', () => {
+     expect(f.went.at(-1)?.[0]).toBe('/projects/p1');
+   });
+ 
++  it('left from the Workspaces screen, a workspace is come back to on the page before it, never the screen (ATM-907)', () => {
++    const s = new DashboardState();
++    // default's project, then its Workspaces screen, from which work is opened
++    f.address = '/projects/p1';
++    s.openWorkspace('work');
++    s.workspace = 'work';
++    f.address = '/w/work/workspaces?w=default';
++    s.openWorkspace('default');
++    expect(f.went.at(-1)?.[0]).toBe('/projects/p1');
++    // A workspace only ever left from the screen: its landing page
++    s.workspace = 'default';
++    f.address = '/workspaces?w=home';
++    s.openWorkspace('home');
++    s.workspace = 'home';
++    f.address = '/w/home/workspaces?w=work';
++    s.openWorkspace('work');
++    expect(f.went.at(-1)?.[0]).toBe('/w/work');
++  });
++
+   it('another workspace in the app, tabs per workspace: its own tabs, the one left keeping its scroll (ATM-842)', () => {
+     f.inApp = true;
+     f.appTabs.perWorkspace = true;

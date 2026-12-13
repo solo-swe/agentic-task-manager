@@ -41,7 +41,9 @@ export async function setWindowTitle(title: string): Promise<void> {
 }
 
 /** One of the window commands (T-513): on the calling window; a failure is only logged */
-async function windowCommand(command: 'minimize' | 'toggle_maximize' | 'close_window' | 'start_dragging') {
+async function windowCommand(
+  command: 'minimize' | 'toggle_maximize' | 'close_window' | 'start_dragging' | 'print_window',
+) {
   try {
     await invoke(command);
   } catch (e) {
@@ -54,6 +56,8 @@ export const minimizeWindow = () => windowCommand('minimize');
 export const toggleMaximizeWindow = () => windowCommand('toggle_maximize');
 export const closeWindow = () => windowCommand('close_window');
 export const startDragging = () => windowCommand('start_dragging');
+/** The system's print dialog for the window's page (ATM-909): `window.print()` does nothing in the app's WKWebView */
+export const printWindow = () => windowCommand('print_window');
 
 /** What a mouse-down on a bar does: a drag, or a double click maximizing, unless it is on one of the bar's controls or
  * outside the bar's own band. A popover the bar holds (a review's Submit form, ATM-863) is drawn below it: a press

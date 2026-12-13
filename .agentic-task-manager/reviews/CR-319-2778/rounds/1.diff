@@ -1,0 +1,64 @@
+diff --git a/crates/atm-lib/src/reviews/commands/tests.rs b/crates/atm-lib/src/reviews/commands/tests.rs
+index aff68817..6dc4087d 100644
+--- a/crates/atm-lib/src/reviews/commands/tests.rs
++++ b/crates/atm-lib/src/reviews/commands/tests.rs
+@@ -464,3 +464,36 @@ fn a_decision_is_checked_on_each_task_in_review_before_any_is_written() {
+         "{refused}"
+     );
+ }
++
++/// ATM-957: a task in review back to work (changes asked for) waits on another project's task, which is looked up
++/// among the listed projects: one that isn't listed anywhere leaves it waiting
++#[test]
++fn a_decision_reads_another_projects_dependency() {
++    let mut task = with_status("T-1", "in_review");
++    task["dependencies"] = json!(["b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01"]);
++    task["review_state"] = json!("changes_requested");
++    let ids = super::super::test_support::tids;
++    let unlisted = project(&tasks(&[task.clone()]), AGENT);
++    let refused = check_decision(&unlisted, &ids(&["T-1"]), &plain(Command::Start)).unwrap_err();
++    assert!(
++        refused
++            .to_string()
++            .ends_with("waiting on b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01 (missing)"),
++        "{refused}"
++    );
++    // Listed, and done there: it may go back to work
++    let done = json!({"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01", "number": 1, "key_final": true,
++        "name": "the API", "status": "done"});
++    let meta = json!({"id": "b-id", "format": 2, "key": "ATM", "next_number": 2});
++    let b = atm_db::MemoryStore::new(
++        vec![serde_json::from_value(done).unwrap()],
++        Vec::new(),
++        meta.as_object().unwrap(),
++    )
++    .unwrap();
++    let runtime = MemoryRuntime::default()
++        .at_iso(NOW)
++        .listing("default", "atm", b);
++    let listed = project_at(&tasks(&[task]), &json!({}), AGENT, runtime);
++    check_decision(&listed, &ids(&["T-1"]), &plain(Command::Start)).unwrap();
++}
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index bfb6371e..f7a4c9fb 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -1537,6 +1537,18 @@ Left for the close (ATM-956): `commands.rs`'s and `cli.rs`'s last lines (an acto
+ `_claim-watch`), `output.rs`'s `init` (the terminal's colors, which `main` calls), the app's `updates.rs`, and every
+ crate's remaining files.
+ 
++## ATM-957: another project's dependency from a memory project
++
++It doesn't hang at HEAD. `check_decision` on a task back from review whose dependency is another project's runs in
++milliseconds: unlisted, the decision is refused as waiting on it (missing); listed in the atm's workspaces and done
++there, it passes. The case is in `reviews/commands/tests.rs` (`a_decision_reads_another_projects_dependency`), so
++the foreign closure there runs. Neither kind of project can wait on itself there: the decision is checked with no
++write under way, reopening a memory project only copies its data under its lock for a moment
++(`SharedMemoryStore::open`), and a folder project's open reads its files without the task file's lock. The hang
++ATM-948 saw was most likely the registry before ATM-949 and ATM-950, when a memory atm's workspaces still read the
++state folder on disk (not reproduced, so not confirmed). The foreign labels in the summary, the task views, the inbox
++and the lifecycle, left waiting on this task, are the close's (ATM-956).
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

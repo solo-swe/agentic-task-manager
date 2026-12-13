@@ -9,7 +9,16 @@ const pluginVersion = readVersion();
 // What's new shows the short notes for users, not the changelog
 const entries = parseChangelog(readFileSync(WHATS_NEW, 'utf8'));
 
-const chip = (page: Page) => page.locator('#version-chip');
+/** The ⋯ menu, open (ATM-964: What's new is its item; the title bar's version chip before) */
+async function openMenu(page: Page) {
+  await page.locator('#settings-btn').click();
+  await expect(page.locator('#settings-menu')).toBeVisible();
+}
+/** What's new, from the ⋯ menu */
+async function openNotes(page: Page) {
+  await openMenu(page);
+  await page.locator('#whats-new-open').click();
+}
 const overlay = (page: Page) => page.locator('#whats-new-overlay');
 const panel = (page: Page) => page.locator('#whats-new-panel');
 
@@ -18,16 +27,15 @@ test.describe("What's new", () => {
     await openDashboard(page, tasksServer, 'standard');
   });
 
-  test('the header shows the dashboard version', async ({ page }) => {
-    // First visit: the "new" marker sits inside the chip, after the version
-    await expect(chip(page)).toHaveText(new RegExp(`^v${pluginVersion.replace(/\./g, '\\.')}`));
-    // The title keeps its exact text; the chip sits next to it
+  test('atm’s version is the status bar’s; the title bar has none', async ({ page }) => {
+    await expect(page.locator('#footer-version')).toHaveText(`v${pluginVersion}`);
+    await expect(page.locator('#version-chip')).toHaveCount(0);
     await expect(page.locator('#dashboard-title')).toHaveText('Standard Project');
   });
 
-  test('the chip opens release notes, newest first', async ({ page }) => {
+  test('the ⋯ menu’s What’s new opens release notes, newest first', async ({ page }) => {
     await expect(overlay(page)).toBeHidden();
-    await chip(page).click();
+    await openNotes(page);
     await expect(overlay(page)).toBeVisible();
     const versions = await panel(page)
       .locator('.release')
@@ -51,7 +59,7 @@ test.describe("What's new", () => {
   });
 
   test('older releases are a link to every release’s notes, in a new tab', async ({ page }) => {
-    await chip(page).click();
+    await openNotes(page);
     const older = panel(page).locator('.whats-new-older a');
     await expect(older).toHaveText('all release notes');
     await expect(older).toHaveAttribute(
@@ -67,7 +75,7 @@ test.describe("What's new", () => {
   test('the releases scroll under the title without a scrollbar, with hints that count and scroll (T-282)', async ({
     page,
   }) => {
-    await chip(page).click();
+    await openNotes(page);
     // Every release's notes drawn by CompMD: until then only the version headings take room
     await expect(panel(page).locator('.compmd:not([data-compmd="ready"])')).toHaveCount(0);
     const body = panel(page).locator('#whats-new-body');
@@ -109,45 +117,56 @@ test.describe("What's new", () => {
   });
 
   test('closes with ×, the backdrop and Escape', async ({ page }) => {
-    await chip(page).click();
+    await openNotes(page);
     await panel(page).locator('.detail-close').click();
     await expect(overlay(page)).toBeHidden();
 
-    await chip(page).click();
+    await openNotes(page);
     await panel(page).locator('h3').click();
     await expect(overlay(page)).toBeVisible();
     await overlay(page).click({ position: { x: 5, y: 5 } });
     await expect(overlay(page)).toBeHidden();
 
-    await chip(page).click();
+    await openNotes(page);
     await page.keyboard.press('Escape');
     await expect(overlay(page)).toBeHidden();
+  });
+
+  test('the status bar’s version opens them too', async ({ page }) => {
+    await page.locator('#footer-version').click();
+    await expect(overlay(page)).toBeVisible();
   });
 });
 
 test.describe('"new" marker', () => {
-  const marker = (page: Page) => page.locator('#version-chip .version-new');
+  /** "New" beside the ⋯ menu's What's new: the menu is opened to look */
+  const marker = (page: Page) => page.locator('#whats-new-open .version-new');
 
   test('shows until the release notes are opened, and stays gone after a reload', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
+    await openMenu(page);
     await expect(marker(page)).toBeVisible();
-    await chip(page).click();
+    await page.locator('#whats-new-open').click();
+    await page.keyboard.press('Escape');
+    await openMenu(page);
     await expect(marker(page)).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.reload();
-    await expect(chip(page)).toHaveText(`v${pluginVersion}`);
+    await openMenu(page);
+    await expect(page.locator('#whats-new-open')).toHaveText('What’s new');
     await expect(marker(page)).toHaveCount(0);
   });
 
   test('comes back after an upgrade', async ({ page, tasksServer }) => {
     await openDashboard(page, tasksServer, 'standard');
-    await chip(page).click();
+    await openNotes(page);
     // Pretend the last version whose notes were read is older than this dashboard
     await page.evaluate(() => {
       const prefs = JSON.parse(localStorage.getItem('atm-dashboard') || '{}');
       localStorage.setItem('atm-dashboard', JSON.stringify({ ...prefs, lastSeenVersion: '0.1.0' }));
     });
     await page.reload();
+    await openMenu(page);
     await expect(marker(page)).toBeVisible();
   });
 
@@ -162,9 +181,9 @@ test.describe('"new" marker', () => {
       });
     });
     await openDashboard(page, tasksServer, 'standard');
-    await expect(chip(page)).toHaveText(`v${pluginVersion}`);
+    await openMenu(page);
     await expect(marker(page)).toHaveCount(0);
-    await chip(page).click();
+    await page.locator('#whats-new-open').click();
     await expect(overlay(page)).toBeVisible();
     expect(errors).toEqual([]);
   });

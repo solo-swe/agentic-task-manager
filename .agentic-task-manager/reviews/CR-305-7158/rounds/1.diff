@@ -1,0 +1,3565 @@
+diff --git a/crates/atm-api/src/routes/test_support.rs b/crates/atm-api/src/routes/test_support.rs
+index 535a5071..3dae71b0 100644
+--- a/crates/atm-api/src/routes/test_support.rs
++++ b/crates/atm-api/src/routes/test_support.rs
+@@ -64,7 +64,8 @@ pub(super) fn claim(atm: &MemoryRuntime, task: &str, agent: &str, worktree: &str
+     .expect("a claim");
+     atm.open("p1")
+         .change(|work| {
+-            work.coordination.set_claim(task, &claim);
++            work.coordination
++                .set_claim(&atm_common::TaskId::parse(task).unwrap(), &claim);
+             Ok(())
+         })
+         .expect("claimed");
+diff --git a/crates/atm-cli/src/commands/claim.rs b/crates/atm-cli/src/commands/claim.rs
+index a25bec59..5992c6e5 100644
+--- a/crates/atm-cli/src/commands/claim.rs
++++ b/crates/atm-cli/src/commands/claim.rs
+@@ -136,13 +136,16 @@ fn list(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+             .lease_expires_at()
+             .and_then(|until| until.duration_since(current))
+             .unwrap_or_default();
+-        let branch = c.branch().filter(|b| !b.is_empty()).unwrap_or("-");
++        let branch = c.branch().map_or("-", atm_common::BranchName::as_str);
+         println!(
+             "{}  {}  {branch}  {} left  ({})",
+-            c.task().unwrap_or("None"),
+-            c.agent().unwrap_or("None"),
++            c.task()
++                .map_or_else(|| "None".to_string(), ToString::to_string),
++            c.agent()
++                .map_or_else(|| "None".to_string(), ToString::to_string),
+             format_duration(left),
+-            c.worktree().unwrap_or("None")
++            c.worktree()
++                .map_or_else(|| "None".to_string(), ToString::to_string)
+         );
+     }
+     Ok(())
+diff --git a/crates/atm-cli/src/commands/claim/tests.rs b/crates/atm-cli/src/commands/claim/tests.rs
+index 8bcad4a9..d04b44b2 100644
+--- a/crates/atm-cli/src/commands/claim/tests.rs
++++ b/crates/atm-cli/src/commands/claim/tests.rs
+@@ -4,7 +4,7 @@
+ 
+ use std::path::PathBuf;
+ 
+-use atm_common::{Error, Result};
++use atm_common::{Error, Result, TaskId};
+ use serde_json::{Value, json};
+ 
+ use super::super::test_project::{
+@@ -166,7 +166,7 @@ fn the_hook_renews_only_its_agents_due_claims() {
+             .unwrap()
+             .store()
+             .read_coordination()
+-            .claim(task)
++            .claim(&TaskId::parse(task).unwrap())
+             .and_then(|c| c.renewed_at().map(|at| at.to_string()))
+     };
+     let mut f = three();
+diff --git a/crates/atm-cli/src/commands/loop_.rs b/crates/atm-cli/src/commands/loop_.rs
+index f1dca72b..6fa1892a 100644
+--- a/crates/atm-cli/src/commands/loop_.rs
++++ b/crates/atm-cli/src/commands/loop_.rs
+@@ -114,8 +114,12 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8>
+     for claim in &result.expired {
+         eprintln!(
+             "atm: lease of {} by {} expired; it is available again",
+-            claim.task().unwrap_or("None"),
+-            claim.agent().unwrap_or("None")
++            claim
++                .task()
++                .map_or_else(|| "None".to_string(), ToString::to_string),
++            claim
++                .agent()
++                .map_or_else(|| "None".to_string(), ToString::to_string)
+         );
+     }
+     if ctx.json {
+diff --git a/crates/atm-cli/src/commands/project.rs b/crates/atm-cli/src/commands/project.rs
+index 8f3c324c..6a3b870d 100644
+--- a/crates/atm-cli/src/commands/project.rs
++++ b/crates/atm-cli/src/commands/project.rs
+@@ -515,9 +515,8 @@ fn elsewhere(copy: Option<&OtherCopy>) -> String {
+         Some(copy) => format!(
+             " [in another worktree, {}]",
+             copy.branch
+-                .as_deref()
+-                .filter(|b| !b.is_empty())
+-                .unwrap_or("detached")
++                .as_ref()
++                .map_or("detached", atm_common::BranchName::as_str)
+         ),
+     }
+ }
+diff --git a/crates/atm-cli/src/commands/project/settings.rs b/crates/atm-cli/src/commands/project/settings.rs
+index 7e8838d1..dbd8051a 100644
+--- a/crates/atm-cli/src/commands/project/settings.rs
++++ b/crates/atm-cli/src/commands/project/settings.rs
+@@ -75,9 +75,9 @@ fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
+     let Some(w) = workflow else {
+         return "No workflow set: /atm-push asks for one, or run `atm project workflow set direct|pull-request`.".into();
+     };
+-    let base = w.base().filter(|b| !b.is_empty()).map_or_else(
++    let base = w.base().map_or_else(
+         || format!("{} (the remote's default branch)", default_base(project)),
+-        String::from,
++        ToString::to_string,
+     );
+     let trailers = match w.trailers() {
+         Some(TrailerRule::Forbid) => "none (Co-Authored-By lines are removed)".to_string(),
+@@ -135,7 +135,15 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
+             return Ok(());
+         }
+         let change = WorkflowChange {
+-            base: args.base,
++            // Refused as doctor refuses one in the file, which is what it would be
++            base: args
++                .base
++                .as_deref()
++                .map(|base| {
++                    atm_common::BranchName::parse(base)
++                        .map_err(|_| atm_common::project_info::base_refusal())
++                })
++                .transpose()?,
+             verify: args.verify.as_deref().map(|v| v == "true"),
+             max_rounds: args.max_rounds,
+             commit_template: args.commit_template,
+diff --git a/crates/atm-cli/src/commands/review/read.rs b/crates/atm-cli/src/commands/review/read.rs
+index b539e824..39ceef89 100644
+--- a/crates/atm-cli/src/commands/review/read.rs
++++ b/crates/atm-cli/src/commands/review/read.rs
+@@ -139,7 +139,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
+                 for f in &found {
+                     let branch = f
+                         .branch
+-                        .as_deref()
++                        .as_ref()
+                         .map_or_else(String::new, |b| format!(" · {b}"));
+                     println!("{}{branch}", summary_line(&f.header));
+                 }
+diff --git a/crates/atm-cli/src/commands/task/state.rs b/crates/atm-cli/src/commands/task/state.rs
+index d7bd8858..0099db46 100644
+--- a/crates/atm-cli/src/commands/task/state.rs
++++ b/crates/atm-cli/src/commands/task/state.rs
+@@ -223,8 +223,12 @@ fn report_expired(expired: &[atm_common::Claim]) {
+     for claim in expired {
+         eprintln!(
+             "atm: lease of {} by {} expired; it is available again",
+-            claim.task().unwrap_or("None"),
+-            claim.agent().unwrap_or("None")
++            claim
++                .task()
++                .map_or_else(|| "None".to_string(), ToString::to_string),
++            claim
++                .agent()
++                .map_or_else(|| "None".to_string(), ToString::to_string)
+         );
+     }
+ }
+diff --git a/crates/atm-cli/src/tests.rs b/crates/atm-cli/src/tests.rs
+index de1a5203..9bac40cd 100644
+--- a/crates/atm-cli/src/tests.rs
++++ b/crates/atm-cli/src/tests.rs
+@@ -209,7 +209,7 @@ fn a_command_renews_its_callers_due_claims() {
+     let claims = folder.project().unwrap().store().read_coordination();
+     let renewed = |task: &str| {
+         claims
+-            .claim(task)
++            .claim(&atm_common::TaskId::parse(task).unwrap())
+             .and_then(|c| c.renewed_at().map(|at| at.to_string()))
+     };
+     assert_eq!(renewed("T-1").as_deref(), Some(NOW));
+diff --git a/crates/atm-common/src/coordination.rs b/crates/atm-common/src/coordination.rs
+index 209a48b4..71a3b766 100644
+--- a/crates/atm-common/src/coordination.rs
++++ b/crates/atm-common/src/coordination.rs
+@@ -14,7 +14,7 @@ use serde::ser::SerializeMap;
+ use serde::{Deserialize, Deserializer, Serialize, Serializer};
+ 
+ use crate::json_record::{from_object, lenient_fields};
+-use crate::{Instant, MalformedField};
++use crate::{Instant, MalformedField, TaskId};
+ 
+ /// The record, each section in this order whatever the file's, every one written; what else the file holds is dropped.
+ /// Read from any object (a section that isn't one is empty) and nothing else; its reader takes anything else as an
+@@ -126,8 +126,8 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Section<T> {
+ impl CoordinationRecord {
+     /// The claim on `task`, any of its entries read as one.
+     #[must_use]
+-    pub fn claim(&self, task: &str) -> Option<Claim> {
+-        self.claims.get(task).cloned()
++    pub fn claim(&self, task: &TaskId) -> Option<Claim> {
++        self.claims.get(task.as_str()).cloned()
+     }
+ 
+     /// Every claim, in the order they were taken.
+@@ -140,28 +140,31 @@ impl CoordinationRecord {
+             .collect()
+     }
+ 
+-    /// The tasks claimed, whatever their entries hold.
+-    pub fn claimed(&self) -> impl Iterator<Item = &str> {
+-        self.claims.keys()
++    /// The tasks claimed, whatever their entries hold: each kept under a task's ID.
++    pub fn claimed(&self) -> impl Iterator<Item = TaskId> {
++        task_ids(self.claims.keys())
+     }
+ 
+-    pub fn set_claim(&mut self, task: &str, claim: &Claim) {
+-        self.claims.insert(task, claim.clone());
++    pub fn set_claim(&mut self, task: &TaskId, claim: &Claim) {
++        self.claims.insert(task.as_str(), claim.clone());
+     }
+ 
+     /// The claim on `task` taken away, if there was one.
+-    pub fn remove_claim(&mut self, task: &str) -> Option<Claim> {
+-        self.claims.remove(task)
++    pub fn remove_claim(&mut self, task: &TaskId) -> Option<Claim> {
++        self.claims.remove(task.as_str())
+     }
+ 
+-    /// The claims whose lease ran out by `now` taken away, each with the task it was kept under, in the order they
+-    /// were taken.
+-    pub fn take_expired(&mut self, now: Instant) -> Vec<(String, Claim)> {
+-        let (kept, expired) = std::mem::take(&mut self.claims.0)
++    /// The claims whose lease ran out by `now` taken away, each with the task it was kept under (none for a key that
++    /// is no task's ID), in the order they were taken.
++    pub fn take_expired(&mut self, now: Instant) -> Vec<(Option<TaskId>, Claim)> {
++        let (kept, expired): (Vec<_>, Vec<_>) = std::mem::take(&mut self.claims.0)
+             .into_iter()
+             .partition(|(_, claim)| claim.runs_at(now));
+         self.claims.0 = kept;
+         expired
++            .into_iter()
++            .map(|(key, claim)| (TaskId::parse(&key).ok(), claim))
++            .collect()
+     }
+ 
+     /// The record as the loop's rule reads it: only its claims held at `now` (a lease running, an agent holding it).
+@@ -186,57 +189,59 @@ impl CoordinationRecord {
+ 
+     /// Whether `task` was finished in some working copy.
+     #[must_use]
+-    pub fn is_completed(&self, task: &str) -> bool {
+-        self.completed.contains_key(task)
++    pub fn is_completed(&self, task: &TaskId) -> bool {
++        self.completed.contains_key(task.as_str())
+     }
+ 
+-    /// The tasks finished in some working copy.
+-    pub fn completed(&self) -> impl Iterator<Item = &str> {
+-        self.completed.keys()
++    /// The tasks finished in some working copy: each kept under a task's ID.
++    pub fn completed(&self) -> impl Iterator<Item = TaskId> {
++        task_ids(self.completed.keys())
+     }
+ 
+-    pub fn set_completion(&mut self, task: &str, completion: &Completion) {
+-        self.completed.insert(task, completion.clone());
++    pub fn set_completion(&mut self, task: &TaskId, completion: &Completion) {
++        self.completed.insert(task.as_str(), completion.clone());
+     }
+ 
+-    pub fn remove_completion(&mut self, task: &str) {
+-        self.completed.remove(task);
++    pub fn remove_completion(&mut self, task: &TaskId) {
++        self.completed.remove(task.as_str());
+     }
+ 
+     /// Where `task` waits, if it waits in some working copy.
+     #[must_use]
+-    pub fn waiting(&self, task: &str) -> Option<WaitingEntry> {
+-        self.waiting.get(task).cloned()
++    pub fn waiting(&self, task: &TaskId) -> Option<WaitingEntry> {
++        self.waiting.get(task.as_str()).cloned()
+     }
+ 
+-    /// Every waiting task by its key, in the order they began to wait.
++    /// Every waiting task by its ID, in the order they began to wait; one kept under a key that is no task's ID left
++    /// out.
+     #[must_use]
+-    pub fn waiting_entries(&self) -> Vec<(String, WaitingEntry)> {
+-        self.waiting.0.clone()
++    pub fn waiting_entries(&self) -> Vec<(TaskId, WaitingEntry)> {
++        by_task_id(&self.waiting)
+     }
+ 
+-    pub fn set_waiting(&mut self, task: &str, entry: &WaitingEntry) {
+-        self.waiting.insert(task, entry.clone());
++    pub fn set_waiting(&mut self, task: &TaskId, entry: &WaitingEntry) {
++        self.waiting.insert(task.as_str(), entry.clone());
+     }
+ 
+-    pub fn remove_waiting(&mut self, task: &str) {
+-        self.waiting.remove(task);
++    pub fn remove_waiting(&mut self, task: &TaskId) {
++        self.waiting.remove(task.as_str());
+     }
+ 
+-    /// Every decision waiting to be applied, by task, in the order they were made.
++    /// Every decision waiting to be applied, by task, in the order they were made; one kept under a key that is no
++    /// task's ID left out.
+     #[must_use]
+-    pub fn resolutions(&self) -> Vec<(String, Resolution)> {
+-        self.resolved.0.clone()
++    pub fn resolutions(&self) -> Vec<(TaskId, Resolution)> {
++        by_task_id(&self.resolved)
+     }
+ 
+     /// The decision on `task` taken away, if there was one.
+-    pub fn take_resolution(&mut self, task: &str) -> Option<Resolution> {
+-        self.resolved.remove(task)
++    pub fn take_resolution(&mut self, task: &TaskId) -> Option<Resolution> {
++        self.resolved.remove(task.as_str())
+     }
+ 
+     /// `resolution` for `task`, after any made before.
+-    pub fn set_resolution(&mut self, task: &str, resolution: &Resolution) {
+-        self.resolved.insert(task, resolution.clone());
++    pub fn set_resolution(&mut self, task: &TaskId, resolution: &Resolution) {
++        self.resolved.insert(task.as_str(), resolution.clone());
+     }
+ 
+     /// The fields its entries have but couldn't read ([`MalformedField`]), each with the section its entry is in, as the
+@@ -278,6 +283,20 @@ impl CoordinationRecord {
+     }
+ }
+ 
++/// The keys among `keys` that are tasks' IDs.
++fn task_ids<'k>(keys: impl Iterator<Item = &'k str>) -> impl Iterator<Item = TaskId> {
++    keys.filter_map(|key| TaskId::parse(key).ok())
++}
++
++/// `section`'s entries kept under a task's ID, in their order.
++fn by_task_id<T: Clone>(section: &Section<T>) -> Vec<(TaskId, T)> {
++    section
++        .0
++        .iter()
++        .filter_map(|(key, entry)| Some((TaskId::parse(key).ok()?, entry.clone())))
++        .collect()
++}
++
+ /// The malformed fields of `section`'s entries (named `name`), as `fields` gives each entry's, added to `found`.
+ fn malformed_in<'r, T>(
+     name: &'static str,
+diff --git a/crates/atm-common/src/coordination/entry.rs b/crates/atm-common/src/coordination/entry.rs
+index 0b96d675..70bb2fb2 100644
+--- a/crates/atm-common/src/coordination/entry.rs
++++ b/crates/atm-common/src/coordination/entry.rs
+@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
+ 
+ use crate::json_record::{Layout, json_record, lenient, lenient_elements};
+ use crate::task::{Answer, BlockedOn, NoteText, Question, ReviewState};
+-use crate::{Instant, StatusId, TaskId};
++use crate::{Actor, BranchName, Instant, StatusId, TaskId, WorktreePath};
+ 
+ /// An agent's claim on a task, from one working copy, until its lease runs out.
+ #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+@@ -19,15 +19,15 @@ pub struct Claim {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    task: Option<String>,
++    task: Option<TaskId>,
+     /// Who holds it; none for a claim taken without an actor.
+     #[serde(default, deserialize_with = "lenient")]
+-    agent: Option<String>,
++    agent: Option<Actor>,
+     #[serde(default, deserialize_with = "lenient")]
+-    branch: Option<String>,
++    branch: Option<BranchName>,
+     /// The working copy's folder it was taken from, as atm writes a path.
+     #[serde(default, deserialize_with = "lenient")]
+-    worktree: Option<String>,
++    worktree: Option<WorktreePath>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+@@ -57,17 +57,17 @@ impl Claim {
+     /// with each of its fields, null for what it lacks.
+     #[must_use]
+     pub fn new(
+-        task: &str,
+-        agent: Option<&str>,
+-        (worktree, branch): (Option<&str>, Option<&str>),
++        task: &TaskId,
++        agent: Option<&Actor>,
++        (worktree, branch): (Option<&WorktreePath>, Option<&BranchName>),
+         claimed_at: Instant,
+         lease_expires_at: Instant,
+     ) -> Self {
+         Self {
+-            task: Some(task.to_string()),
+-            agent: agent.map(String::from),
+-            branch: branch.map(String::from),
+-            worktree: worktree.map(String::from),
++            task: Some(task.clone()),
++            agent: agent.cloned(),
++            branch: branch.cloned(),
++            worktree: worktree.cloned(),
+             claimed_at: Some(claimed_at),
+             lease_expires_at: Some(lease_expires_at),
+             renewed_at: None,
+@@ -76,25 +76,25 @@ impl Claim {
+     }
+ 
+     #[must_use]
+-    pub fn task(&self) -> Option<&str> {
+-        self.task.as_deref()
++    pub fn task(&self) -> Option<&TaskId> {
++        self.task.as_ref()
+     }
+ 
+     /// Who holds it; none for a claim taken without an actor.
+     #[must_use]
+-    pub fn agent(&self) -> Option<&str> {
+-        self.agent.as_deref()
++    pub fn agent(&self) -> Option<&Actor> {
++        self.agent.as_ref()
+     }
+ 
+     #[must_use]
+-    pub fn branch(&self) -> Option<&str> {
+-        self.branch.as_deref()
++    pub fn branch(&self) -> Option<&BranchName> {
++        self.branch.as_ref()
+     }
+ 
+     /// The working copy's folder it was taken from.
+     #[must_use]
+-    pub fn worktree(&self) -> Option<&str> {
+-        self.worktree.as_deref()
++    pub fn worktree(&self) -> Option<&WorktreePath> {
++        self.worktree.as_ref()
+     }
+ 
+     /// When it was taken; none when its stamp is missing or isn't a time.
+@@ -123,7 +123,7 @@ impl Claim {
+ 
+     /// Its agent while its lease runs at `now`; none once it has run out, or for a claim without an agent.
+     #[must_use]
+-    pub fn holder(&self, now: Instant) -> Option<&str> {
++    pub fn holder(&self, now: Instant) -> Option<&Actor> {
+         if self.runs_at(now) {
+             self.agent()
+         } else {
+@@ -157,13 +157,13 @@ pub struct Completion {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    task: Option<String>,
++    task: Option<TaskId>,
+     #[serde(default, deserialize_with = "lenient")]
+-    agent: Option<String>,
++    agent: Option<Actor>,
+     #[serde(default, deserialize_with = "lenient")]
+-    branch: Option<String>,
++    branch: Option<BranchName>,
+     #[serde(default, deserialize_with = "lenient")]
+-    worktree: Option<String>,
++    worktree: Option<WorktreePath>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+@@ -181,16 +181,16 @@ impl Completion {
+     /// null for what it lacks.
+     #[must_use]
+     pub fn new(
+-        task: &str,
+-        agent: Option<&str>,
+-        (worktree, branch): (Option<&str>, Option<&str>),
++        task: &TaskId,
++        agent: Option<&Actor>,
++        (worktree, branch): (Option<&WorktreePath>, Option<&BranchName>),
+         completed_at: Instant,
+     ) -> Self {
+         Self {
+-            task: Some(task.to_string()),
+-            agent: agent.map(String::from),
+-            branch: branch.map(String::from),
+-            worktree: worktree.map(String::from),
++            task: Some(task.clone()),
++            agent: agent.cloned(),
++            branch: branch.cloned(),
++            worktree: worktree.cloned(),
+             completed_at: Some(completed_at),
+             layout: Layout::default(),
+         }
+@@ -224,9 +224,9 @@ pub struct WaitingEntry {
+     #[serde(default, deserialize_with = "lenient")]
+     review_state: Option<ReviewState>,
+     #[serde(default, deserialize_with = "lenient")]
+-    worktree: Option<String>,
++    worktree: Option<WorktreePath>,
+     #[serde(default, deserialize_with = "lenient")]
+-    branch: Option<String>,
++    branch: Option<BranchName>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+@@ -243,15 +243,19 @@ impl WaitingEntry {
+     /// The task waiting as `wait` says, since `at`, in the working copy at `worktree` on `branch`: stored with each of
+     /// its fields, null for what it lacks.
+     #[must_use]
+-    pub fn new(wait: &Wait, (worktree, branch): (Option<&str>, Option<&str>), at: Instant) -> Self {
++    pub fn new(
++        wait: &Wait,
++        (worktree, branch): (Option<&WorktreePath>, Option<&BranchName>),
++        at: Instant,
++    ) -> Self {
+         Self {
+             task: wait.task.cloned(),
+             status: wait.status.cloned(),
+             waiting_on: wait.waiting_on,
+             questions: wait.questions.to_vec(),
+             review_state: wait.review_state,
+-            worktree: worktree.map(String::from),
+-            branch: branch.map(String::from),
++            worktree: worktree.cloned(),
++            branch: branch.cloned(),
+             at: Some(at),
+             layout: Layout::default(),
+         }
+@@ -286,13 +290,13 @@ impl WaitingEntry {
+ 
+     /// The working copy's folder it waits in.
+     #[must_use]
+-    pub fn worktree(&self) -> Option<&str> {
+-        self.worktree.as_deref()
++    pub fn worktree(&self) -> Option<&WorktreePath> {
++        self.worktree.as_ref()
+     }
+ 
+     #[must_use]
+-    pub fn branch(&self) -> Option<&str> {
+-        self.branch.as_deref()
++    pub fn branch(&self) -> Option<&BranchName> {
++        self.branch.as_ref()
+     }
+ 
+     /// Since when it waits; none when its stamp is missing or isn't a time.
+@@ -311,7 +315,7 @@ pub struct Resolution {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    task: Option<String>,
++    task: Option<TaskId>,
+     /// The command that decided it (`approve`, `unblock`, …).
+     #[serde(
+         default,
+@@ -325,7 +329,7 @@ pub struct Resolution {
+     #[serde(default, deserialize_with = "lenient")]
+     reason: Option<NoteText>,
+     #[serde(default, deserialize_with = "lenient")]
+-    by: Option<String>,
++    by: Option<Actor>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+@@ -334,7 +338,7 @@ pub struct Resolution {
+     at: Option<Instant>,
+     /// The working copy's folder the task waits in, where it is applied.
+     #[serde(default, deserialize_with = "lenient")]
+-    worktree: Option<String>,
++    worktree: Option<WorktreePath>,
+     #[serde(skip)]
+     layout: Layout,
+ }
+@@ -344,27 +348,27 @@ json_record!(Resolution, Serialize);
+ /// What was decided on a waiting task, and by whom.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub struct Decision<'a> {
+-    pub task: &'a str,
++    pub task: &'a TaskId,
+     /// The command that decided it (`approve`, `unblock`, …).
+     pub command: &'a str,
+     pub answers: &'a [Answer],
+     pub reason: Option<&'a NoteText>,
+-    pub by: Option<&'a str>,
++    pub by: Option<&'a Actor>,
+ }
+ 
+ impl Resolution {
+     /// `decision`, made at `at`, for the working copy at `worktree` the task waits in: stored with each of its fields,
+     /// null for what it lacks.
+     #[must_use]
+-    pub fn new(decision: &Decision, at: Instant, worktree: Option<&str>) -> Self {
++    pub fn new(decision: &Decision, at: Instant, worktree: Option<&WorktreePath>) -> Self {
+         Self {
+-            task: Some(decision.task.to_string()),
++            task: Some(decision.task.clone()),
+             command: Some(decision.command.to_string()),
+             answers: decision.answers.to_vec(),
+             reason: decision.reason.cloned(),
+-            by: decision.by.map(String::from),
++            by: decision.by.cloned(),
+             at: Some(at),
+-            worktree: worktree.map(String::from),
++            worktree: worktree.cloned(),
+             layout: Layout::default(),
+         }
+     }
+@@ -387,14 +391,14 @@ impl Resolution {
+     }
+ 
+     #[must_use]
+-    pub fn by(&self) -> Option<&str> {
+-        self.by.as_deref()
++    pub fn by(&self) -> Option<&Actor> {
++        self.by.as_ref()
+     }
+ 
+     /// The working copy's folder the task waits in, where it is applied.
+     #[must_use]
+-    pub fn worktree(&self) -> Option<&str> {
+-        self.worktree.as_deref()
++    pub fn worktree(&self) -> Option<&WorktreePath> {
++        self.worktree.as_ref()
+     }
+ }
+ 
+diff --git a/crates/atm-common/src/coordination/entry/tests.rs b/crates/atm-common/src/coordination/entry/tests.rs
+index 290a0c64..0de4a176 100644
+--- a/crates/atm-common/src/coordination/entry/tests.rs
++++ b/crates/atm-common/src/coordination/entry/tests.rs
+@@ -7,12 +7,24 @@ use serde_json::{Value, json};
+ 
+ use super::{Claim, Completion, Decision, Resolution, Wait, WaitingEntry};
+ use crate::task::{Answer, NoteText, Question};
+-use crate::{BlockedOn, Instant, StatusId, TaskId};
++use crate::{Actor, BlockedOn, BranchName, Instant, StatusId, TaskId, WorktreePath};
+ 
+ fn task_id(id: &str) -> TaskId {
+     TaskId::parse(id).unwrap()
+ }
+ 
++fn actor(name: &str) -> Actor {
++    Actor::named(name)
++}
++
++fn worktree(path: &str) -> WorktreePath {
++    WorktreePath::parse(path).unwrap()
++}
++
++fn branch(name: &str) -> BranchName {
++    BranchName::parse(name).unwrap()
++}
++
+ fn status_id(id: &str) -> StatusId {
+     StatusId::parse(id).unwrap()
+ }
+@@ -42,9 +54,9 @@ fn written(entry: &impl Serialize) -> Value {
+ #[test]
+ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
+     let claim = Claim::new(
+-        "T-1",
+-        Some("claude:1"),
+-        (Some("/w"), Some("main")),
++        &task_id("T-1"),
++        Some(&actor("claude:1")),
++        (Some(&worktree("/w")), Some(&branch("main"))),
+         now(AT),
+         now(UNTIL),
+     );
+@@ -53,13 +65,13 @@ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
+         r#"{"task":"T-1","agent":"claude:1","branch":"main","worktree":"/w","claimed_at":"2026-05-01T10:00:00Z","lease_expires_at":"2026-05-01T12:00:00Z"}"#
+     );
+     assert_eq!(
+-        (
+-            claim.task(),
+-            claim.agent(),
+-            claim.branch(),
+-            claim.worktree()
+-        ),
+-        (Some("T-1"), Some("claude:1"), Some("main"), Some("/w"))
++        [
++            claim.task().map(ToString::to_string),
++            claim.agent().map(ToString::to_string),
++            claim.branch().map(ToString::to_string),
++            claim.worktree().map(ToString::to_string)
++        ],
++        ["T-1", "claude:1", "main", "/w"].map(|text| Some(text.to_string()))
+     );
+     assert_eq!(
+         (
+@@ -69,7 +81,7 @@ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
+         ),
+         (Some(now(AT)), Some(now(UNTIL)), None)
+     );
+-    let bare = Claim::new("T-2", None, (None, None), now(AT), now(UNTIL));
++    let bare = Claim::new(&task_id("T-2"), None, (None, None), now(AT), now(UNTIL));
+     assert_eq!(
+         written(&bare),
+         json!({"task": "T-2", "agent": null, "branch": null, "worktree": null, "claimed_at": AT, "lease_expires_at": UNTIL})
+@@ -82,16 +94,22 @@ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
+ 
+ #[test]
+ fn a_claim_is_held_while_its_lease_runs_by_its_agent() {
+-    let claim = Claim::new("T-1", Some("claude:1"), (None, None), now(AT), now(UNTIL));
++    let claim = Claim::new(
++        &task_id("T-1"),
++        Some(&actor("claude:1")),
++        (None, None),
++        now(AT),
++        now(UNTIL),
++    );
+     assert!(claim.runs_at(now(AT)));
+-    assert_eq!(claim.holder(now(AT)), Some("claude:1"));
++    assert_eq!(claim.holder(now(AT)), Some(&actor("claude:1")));
+     // At its end and past it: run out
+     for at in [UNTIL, "2026-05-02T00:00:00Z"] {
+         assert!(!claim.runs_at(now(at)), "{at}");
+         assert_eq!(claim.holder(now(at)), None, "{at}");
+     }
+     // A lease running without an agent: held by nobody
+-    let anonymous = Claim::new("T-1", None, (None, None), now(AT), now(UNTIL));
++    let anonymous = Claim::new(&task_id("T-1"), None, (None, None), now(AT), now(UNTIL));
+     assert!(anonymous.runs_at(now(AT)));
+     assert_eq!(anonymous.holder(now(AT)), None);
+ }
+@@ -139,12 +157,12 @@ fn a_field_of_another_type_reads_as_absent_and_is_kept() {
+     let claim: Claim = read(&stored);
+     assert_eq!(
+         [
+-            claim.task(),
+-            claim.agent(),
+-            claim.branch(),
+-            claim.worktree(),
++            claim.task().map(ToString::to_string),
++            claim.agent().map(ToString::to_string),
++            claim.branch().map(ToString::to_string),
++            claim.worktree().map(ToString::to_string),
+         ],
+-        [None; 4]
++        [None, None, None, None]
+     );
+     assert_eq!(
+         [
+@@ -160,11 +178,34 @@ fn a_field_of_another_type_reads_as_absent_and_is_kept() {
+     let claim: Claim = read(&odd);
+     assert_eq!((claim.claimed_at(), claim.renewed_at()), (None, None));
+     assert_eq!(written(&claim), odd);
++    // So does a text that is no task's ID, no branch's name or no working copy's folder, and doctor names each
++    let odd = json!({"task": "-x", "agent": "claude:a", "branch": "a..b", "worktree": ""});
++    let claim: Claim = read(&odd);
++    assert_eq!(
++        (claim.task(), claim.branch(), claim.worktree()),
++        (None, None, None)
++    );
++    assert_eq!(claim.agent(), Some(&actor("claude:a")));
++    assert_eq!(written(&claim), odd);
++    assert_eq!(
++        crate::json_record::held_by_name(&claim.malformed_fields()),
++        [
++            ("task", "'-x'".to_string()),
++            ("branch", "'a..b'".into()),
++            ("worktree", "''".into())
++        ]
++    );
+ }
+ 
+ #[test]
+ fn an_entry_atm_wrote_is_written_back_byte_for_byte() {
+-    let claim = Claim::new("T-1", Some("a"), (None, Some("main")), now(AT), now(UNTIL));
++    let claim = Claim::new(
++        &task_id("T-1"),
++        Some(&actor("a")),
++        (None, Some(&branch("main"))),
++        now(AT),
++        now(UNTIL),
++    );
+     let text = serde_json::to_string(&claim).unwrap();
+     assert_eq!(
+         serde_json::to_string(&serde_json::from_str::<Claim>(&text).unwrap()).unwrap(),
+@@ -178,7 +219,7 @@ fn an_entry_atm_wrote_is_written_back_byte_for_byte() {
+         questions: &[Question::try_from("why?").unwrap()],
+         review_state: None,
+     };
+-    let entry = WaitingEntry::new(&wait, (Some("/w"), None), now(AT));
++    let entry = WaitingEntry::new(&wait, (Some(&worktree("/w")), None), now(AT));
+     let text = serde_json::to_string(&entry).unwrap();
+     assert_eq!(
+         serde_json::to_string(&serde_json::from_str::<WaitingEntry>(&text).unwrap()).unwrap(),
+@@ -233,7 +274,13 @@ fn a_renewal_moves_the_lease_and_records_when_keeping_the_rest() {
+ 
+ #[test]
+ fn a_claim_shown_has_no_lease_end_nor_renewal() {
+-    let mut claim = Claim::new("T-1", Some("a"), (None, Some("main")), now(AT), now(UNTIL));
++    let mut claim = Claim::new(
++        &task_id("T-1"),
++        Some(&actor("a")),
++        (None, Some(&branch("main"))),
++        now(AT),
++        now(UNTIL),
++    );
+     claim.renew(now("2026-05-01T14:00:00Z"), now(AT));
+     assert_eq!(
+         written(&claim.without_lease()),
+@@ -244,7 +291,12 @@ fn a_claim_shown_has_no_lease_end_nor_renewal() {
+ 
+ #[test]
+ fn a_completion_is_stored_in_its_fields_order() {
+-    let done = Completion::new("T-1", Some("a"), (Some("/w"), None), now(AT));
++    let done = Completion::new(
++        &task_id("T-1"),
++        Some(&actor("a")),
++        (Some(&worktree("/w")), None),
++        now(AT),
++    );
+     assert_eq!(
+         serde_json::to_string(&done).unwrap(),
+         r#"{"task":"T-1","agent":"a","branch":null,"worktree":"/w","completed_at":"2026-05-01T10:00:00Z"}"#
+@@ -266,7 +318,7 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
+             questions: &questions,
+             review_state: None,
+         },
+-        (Some("/w"), Some("dev")),
++        (Some(&worktree("/w")), Some(&branch("dev"))),
+         now(AT),
+     );
+     assert_eq!(
+@@ -284,7 +336,11 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
+     );
+     assert_eq!(texts(entry.questions()), ["Which board?", "When?"]);
+     assert_eq!(
+-        (entry.worktree(), entry.branch(), entry.at()),
++        (
++            entry.worktree().map(WorktreePath::as_str),
++            entry.branch().map(BranchName::as_str),
++            entry.at()
++        ),
+         (Some("/w"), Some("dev"), Some(now(AT)))
+     );
+     // Only the questions that are texts a question may be; none when it has no list
+@@ -305,14 +361,14 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
+     let answers = vec![Answer::try_from("yes").unwrap()];
+     let decided = Resolution::new(
+         &Decision {
+-            task: "T-1",
++            task: &task_id("T-1"),
+             command: "unblock",
+             answers: &answers,
+             reason: None,
+-            by: Some("ada"),
++            by: Some(&actor("ada")),
+         },
+         now(AT),
+-        Some("/w"),
++        Some(&worktree("/w")),
+     );
+     assert_eq!(
+         serde_json::to_string(&decided).unwrap(),
+@@ -322,10 +378,10 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
+         (
+             decided.command(),
+             decided.reason(),
+-            decided.by(),
+-            decided.worktree()
++            decided.by().map(ToString::to_string),
++            decided.worktree().map(WorktreePath::as_str)
+         ),
+-        (Some("unblock"), None, Some("ada"), Some("/w"))
++        (Some("unblock"), None, Some("ada".to_string()), Some("/w"))
+     );
+     assert_eq!(texts(decided.answers()), ["yes"]);
+     let odd: Resolution = read(&json!({"answers": [1, "b"], "reason": "r", "worktree": null}));
+diff --git a/crates/atm-common/src/coordination/tests.rs b/crates/atm-common/src/coordination/tests.rs
+index e6a0b980..ad7606f0 100644
+--- a/crates/atm-common/src/coordination/tests.rs
++++ b/crates/atm-common/src/coordination/tests.rs
+@@ -5,7 +5,7 @@
+ use serde_json::{Value, json};
+ 
+ use super::{Claim, Completion, CoordinationRecord, Decision, Resolution, Wait, WaitingEntry};
+-use crate::Instant;
++use crate::{Actor, BranchName, Instant, TaskId, WorktreePath};
+ 
+ const AT: &str = "2026-05-01T10:00:00Z";
+ const UNTIL: &str = "2026-05-01T12:00:00Z";
+@@ -24,6 +24,22 @@ fn now(at: &str) -> Instant {
+     Instant::parse(at).unwrap()
+ }
+ 
++fn task_id(id: &str) -> TaskId {
++    TaskId::parse(id).unwrap()
++}
++
++fn actor(name: &str) -> Actor {
++    Actor::named(name)
++}
++
++fn worktree(path: &str) -> WorktreePath {
++    WorktreePath::parse(path).unwrap()
++}
++
++fn branch(name: &str) -> BranchName {
++    BranchName::parse(name).unwrap()
++}
++
+ fn claim(task: &str, agent: &str, until: &str) -> Value {
+     json!({"task": task, "agent": agent, "lease_expires_at": until})
+ }
+@@ -87,27 +103,42 @@ fn stores_with_the_same_entries_in_another_order_are_equal() {
+ #[test]
+ fn claims_are_read_set_and_removed_by_task_in_the_order_taken() {
+     let mut s = store(&json!({"claims": {"T-2": claim("T-2", "b", UNTIL), "d": "not a claim"}}));
+-    let new = Claim::new("T-1", Some("a"), (None, None), now(AT), now(UNTIL));
+-    s.set_claim("T-1", &new);
++    let new = Claim::new(
++        &task_id("T-1"),
++        Some(&actor("a")),
++        (None, None),
++        now(AT),
++        now(UNTIL),
++    );
++    s.set_claim(&task_id("T-1"), &new);
+     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d", "T-1"]);
+-    assert_eq!(s.claim("T-1"), Some(new.clone()));
+-    assert_eq!(s.claim("T-9"), None);
++    assert_eq!(s.claim(&task_id("T-1")), Some(new.clone()));
++    assert_eq!(s.claim(&task_id("T-9")), None);
+     // An entry that isn't a claim object reads as one with no fields
+-    assert_eq!(s.claim("d"), Some(Claim::default()));
++    assert_eq!(s.claim(&task_id("d")), Some(Claim::default()));
+     assert_eq!(
+-        s.claims().iter().map(Claim::task).collect::<Vec<_>>(),
++        s.claims()
++            .iter()
++            .map(|c| c.task().map(TaskId::as_str))
++            .collect::<Vec<_>>(),
+         [Some("T-2"), None, Some("T-1")]
+     );
+-    assert_eq!(s.remove_claim("T-1"), Some(new));
+-    assert_eq!(s.remove_claim("T-1"), None);
++    assert_eq!(s.remove_claim(&task_id("T-1")), Some(new));
++    assert_eq!(s.remove_claim(&task_id("T-1")), None);
+     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d"]);
+     // Set again on a task claimed: replaced where it was
+     s.set_claim(
+-        "T-2",
+-        &Claim::new("T-2", Some("c"), (None, None), now(AT), now(LATER)),
++        &task_id("T-2"),
++        &Claim::new(
++            &task_id("T-2"),
++            Some(&actor("c")),
++            (None, None),
++            now(AT),
++            now(LATER),
++        ),
+     );
+     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d"]);
+-    assert_eq!(s.claim("T-2").unwrap().agent(), Some("c"));
++    assert_eq!(s.claim(&task_id("T-2")).unwrap().agent(), Some(&actor("c")));
+ }
+ 
+ #[test]
+@@ -123,13 +154,18 @@ fn the_expired_claims_are_taken_in_the_order_taken_and_the_rest_kept() {
+     assert_eq!(
+         expired
+             .iter()
+-            .map(|(key, claim)| (key.as_str(), claim.task()))
++            .map(|(key, claim)| {
++                (
++                    key.as_ref().map(TaskId::as_str),
++                    claim.task().map(TaskId::as_str),
++                )
++            })
+             .collect::<Vec<_>>(),
+         [
+-            ("T-1", Some("T-1")),
+-            ("T-3", Some("T-3")),
+-            ("T-4", None),
+-            ("T-5", Some("T-5"))
++            (Some("T-1"), Some("T-1")),
++            (Some("T-3"), Some("T-3")),
++            (Some("T-4"), None),
++            (Some("T-5"), Some("T-5"))
+         ]
+     );
+     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2"]);
+@@ -153,7 +189,7 @@ fn the_live_store_keeps_only_the_claims_held_and_the_rest_whole() {
+     }));
+     let live = s.live(now(UNTIL));
+     assert_eq!(live.claimed().collect::<Vec<_>>(), ["T-1"]);
+-    assert_eq!(live.waiting("T-4"), s.waiting("T-4"));
++    assert_eq!(live.waiting(&task_id("T-4")), s.waiting(&task_id("T-4")));
+     assert_eq!(live.hint("archive"), Some("x"));
+     // The store itself is unchanged
+     assert_eq!(s.claimed().count(), 3);
+@@ -161,18 +197,24 @@ fn the_live_store_keeps_only_the_claims_held_and_the_rest_whole() {
+ 
+ #[test]
+ fn the_shown_store_has_no_lease_ends_nor_renewals() {
+-    let mut renewed = Claim::new("T-1", Some("a"), (None, None), now(AT), now(UNTIL));
++    let mut renewed = Claim::new(
++        &task_id("T-1"),
++        Some(&actor("a")),
++        (None, None),
++        now(AT),
++        now(UNTIL),
++    );
+     renewed.renew(now(LATER), now(AT));
+     let mut s = CoordinationRecord::default();
+-    s.set_claim("T-1", &renewed);
++    s.set_claim(&task_id("T-1"), &renewed);
+     let mut other = renewed.clone();
+     other.renew(now("2026-05-02T00:00:00Z"), now(UNTIL));
+     let mut later = CoordinationRecord::default();
+-    later.set_claim("T-1", &other);
++    later.set_claim(&task_id("T-1"), &other);
+     assert_ne!(s, later);
+     assert_eq!(s.without_leases(), later.without_leases());
+     assert_eq!(
+-        s.without_leases().claim("T-1"),
++        s.without_leases().claim(&task_id("T-1")),
+         Some(renewed.without_lease())
+     );
+     // An entry that isn't a claim is left as it is, and so is every other section
+@@ -186,27 +228,24 @@ fn the_shown_store_has_no_lease_ends_nor_renewals() {
+ #[test]
+ fn completions_are_set_checked_and_removed_by_task() {
+     let mut s = CoordinationRecord::default();
+-    assert!(!s.is_completed("T-1"));
++    assert!(!s.is_completed(&task_id("T-1")));
+     s.set_completion(
+-        "T-1",
+-        &Completion::new("T-1", Some("a"), (None, None), now(AT)),
++        &task_id("T-1"),
++        &Completion::new(&task_id("T-1"), Some(&actor("a")), (None, None), now(AT)),
+     );
+-    s.set_completion("T-2", &Completion::default());
+-    assert!(s.is_completed("T-1"));
++    s.set_completion(&task_id("T-2"), &Completion::default());
++    assert!(s.is_completed(&task_id("T-1")));
+     assert_eq!(s.completed().collect::<Vec<_>>(), ["T-1", "T-2"]);
+-    s.remove_completion("T-1");
+-    s.remove_completion("T-9");
++    s.remove_completion(&task_id("T-1"));
++    s.remove_completion(&task_id("T-9"));
+     assert_eq!(s.completed().collect::<Vec<_>>(), ["T-2"]);
+-    assert!(store(&json!({"completed": {"T-3": "odd"}})).is_completed("T-3"));
++    assert!(store(&json!({"completed": {"T-3": "odd"}})).is_completed(&task_id("T-3")));
+ }
+ 
+ #[test]
+ fn waiting_entries_are_set_read_and_removed_by_task_in_order() {
+     let mut s = store(&json!({"waiting": {"T-2": "odd"}}));
+-    let (task, status) = (
+-        crate::TaskId::parse("T-1").unwrap(),
+-        crate::StatusId::parse("in_review").unwrap(),
+-    );
++    let (task, status) = (task_id("T-1"), crate::StatusId::parse("in_review").unwrap());
+     let entry = WaitingEntry::new(
+         &Wait {
+             task: Some(&task),
+@@ -215,27 +254,28 @@ fn waiting_entries_are_set_read_and_removed_by_task_in_order() {
+             questions: &[],
+             review_state: Some(crate::ReviewState::Waiting),
+         },
+-        (Some("/w"), None),
++        (Some(&worktree("/w")), None),
+         now(AT),
+     );
+-    s.set_waiting("T-1", &entry);
+-    assert_eq!(s.waiting("T-1"), Some(entry.clone()));
+-    assert_eq!(s.waiting("T-2"), Some(WaitingEntry::default()));
+-    assert_eq!(s.waiting("T-9"), None);
++    s.set_waiting(&task_id("T-1"), &entry);
++    assert_eq!(s.waiting(&task_id("T-1")), Some(entry.clone()));
++    assert_eq!(s.waiting(&task_id("T-2")), Some(WaitingEntry::default()));
++    assert_eq!(s.waiting(&task_id("T-9")), None);
+     assert_eq!(
+         s.waiting_entries(),
+         [
+-            ("T-2".to_string(), WaitingEntry::default()),
+-            ("T-1".to_string(), entry)
++            (TaskId::parse("T-2").unwrap(), WaitingEntry::default()),
++            (TaskId::parse("T-1").unwrap(), entry)
+         ]
+     );
+-    s.remove_waiting("T-2");
++    s.remove_waiting(&task_id("T-2"));
+     assert_eq!(s.waiting_entries().len(), 1);
+ }
+ 
+ #[test]
+ fn a_resolution_taken_and_set_again_goes_last() {
+-    let decision = |task: &'static str| Decision {
++    let (t1, t2) = (TaskId::parse("T-1").unwrap(), TaskId::parse("T-2").unwrap());
++    let decision = |task| Decision {
+         task,
+         command: "approve",
+         answers: &[],
+@@ -244,12 +284,12 @@ fn a_resolution_taken_and_set_again_goes_last() {
+     };
+     let mut s = CoordinationRecord::default();
+     s.set_resolution(
+-        "T-1",
+-        &Resolution::new(&decision("T-1"), now(AT), Some("/a")),
++        &task_id("T-1"),
++        &Resolution::new(&decision(&t1), now(AT), Some(&worktree("/a"))),
+     );
+     s.set_resolution(
+-        "T-2",
+-        &Resolution::new(&decision("T-2"), now(AT), Some("/b")),
++        &task_id("T-2"),
++        &Resolution::new(&decision(&t2), now(AT), Some(&worktree("/b"))),
+     );
+     let tasks = |s: &CoordinationRecord| {
+         s.resolutions()
+@@ -258,10 +298,10 @@ fn a_resolution_taken_and_set_again_goes_last() {
+             .collect::<Vec<_>>()
+     };
+     assert_eq!(tasks(&s), ["T-1", "T-2"]);
+-    let kept = s.take_resolution("T-1").unwrap();
+-    assert_eq!(kept.worktree(), Some("/a"));
+-    assert_eq!(s.take_resolution("T-1"), None);
+-    s.set_resolution("T-1", &kept);
++    let kept = s.take_resolution(&task_id("T-1")).unwrap();
++    assert_eq!(kept.worktree(), Some(&worktree("/a")));
++    assert_eq!(s.take_resolution(&task_id("T-1")), None);
++    s.set_resolution(&task_id("T-1"), &kept);
+     assert_eq!(tasks(&s), ["T-2", "T-1"]);
+ }
+ 
+@@ -291,12 +331,18 @@ fn an_entry_that_isnt_an_object_is_written_as_one_with_no_fields() {
+ fn a_record_atm_wrote_is_written_back_byte_for_byte() {
+     let mut s = CoordinationRecord::default();
+     s.set_claim(
+-        "T-1",
+-        &Claim::new("T-1", Some("a"), (Some("/w"), None), now(AT), now(UNTIL)),
++        &task_id("T-1"),
++        &Claim::new(
++            &task_id("T-1"),
++            Some(&actor("a")),
++            (Some(&worktree("/w")), None),
++            now(AT),
++            now(UNTIL),
++        ),
+     );
+     s.set_completion(
+-        "T-2",
+-        &Completion::new("T-2", None, (None, Some("dev")), now(AT)),
++        &task_id("T-2"),
++        &Completion::new(&task_id("T-2"), None, (None, Some(&branch("dev"))), now(AT)),
+     );
+     s.set_hint("archive", "2026-05-01");
+     let text = serde_json::to_string(&s).unwrap();
+diff --git a/crates/atm-common/src/ids.rs b/crates/atm-common/src/ids.rs
+index 6aaee644..3bc5f70f 100644
+--- a/crates/atm-common/src/ids.rs
++++ b/crates/atm-common/src/ids.rs
+@@ -810,6 +810,86 @@ pub fn valid_branch(value: &str) -> bool {
+         && !value.contains("..")
+ }
+ 
++/// A git branch: the one a working copy has checked out (a claim's, a completion's, a waiting task's; a detached
++/// `HEAD`'s short SHA), the remote's default branch, or the project's base (`meta.workflow.base`, which doctor also
++/// holds to atm's narrower [`valid_branch`]). Any name git takes as a branch's (`git check-ref-format --branch`), so a
++/// branch checked out is never lost.
++#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
++pub struct BranchName(String);
++
++impl BranchName {
++    /// `name` as a branch's.
++    ///
++    /// # Errors
++    /// `Invalid`: a name git refuses for a branch.
++    pub fn parse(name: &str) -> crate::Result<Self> {
++        let refused_byte = |b: u8| {
++            b < 0x20
++                || b == 0x7f
++                || matches!(b, b' ' | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\')
++        };
++        // Git's own rule, which tells `a.LOCK` from `a.lock`
++        let parts_fit = name.split('/').all(|part| {
++            !part.is_empty() && !part.starts_with('.') && !part.as_bytes().ends_with(b".lock")
++        });
++        if name.is_empty()
++            || name == "@"
++            || name.starts_with('-')
++            || name.ends_with('.')
++            || name.bytes().any(refused_byte)
++            || name.contains("..")
++            || name.contains("@{")
++            || !parts_fit
++        {
++            Err(crate::Error::Invalid(format!(
++                "{}: not a branch's name",
++                crate::quote::quoted(name)
++            )))
++        } else {
++            Ok(Self(name.to_string()))
++        }
++    }
++
++    /// `main`: the base when nothing names another (no remote's default branch, no `meta.workflow.base`).
++    #[must_use]
++    pub fn main() -> Self {
++        Self("main".to_string())
++    }
++}
++
++/// A working copy's folder as atm records it in the coordination record (where a task was claimed, finished, waits or
++/// is decided for): its path as atm writes one, compared as written.
++#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
++pub struct WorktreePath(String);
++
++impl WorktreePath {
++    /// `path` as a working copy's folder.
++    ///
++    /// # Errors
++    /// `Invalid`: empty, or with a NUL or a line break.
++    pub fn parse(path: &str) -> crate::Result<Self> {
++        if path.is_empty() || path.contains(['\0', '\n', '\r']) {
++            Err(crate::Error::Invalid(format!(
++                "{}: not a working copy's folder",
++                crate::quote::quoted(path)
++            )))
++        } else {
++            Ok(Self(path.to_string()))
++        }
++    }
++
++    /// The folder `path` names, as atm writes a path ([`crate::PathText`]).
++    ///
++    /// # Errors
++    /// As [`WorktreePath::parse`].
++    pub fn of(path: &std::path::Path) -> crate::Result<Self> {
++        Self::parse(&crate::PathText::shown(path))
++    }
++}
++
++text_id!(BranchName);
++text_id!(WorktreePath);
++
+ /// Whether `text` is a git object's full ID: SHA-1's 40 hexadecimal digits, or SHA-256's 64. Anything shorter could
+ /// name another object later, and a name (`HEAD`, a branch) moves.
+ #[must_use]
+@@ -909,6 +989,48 @@ mod document_path_tests;
+ mod tests {
+     use super::*;
+ 
++    /// Any name git takes for a branch, wider than atm's own rule for the base; each that git refuses is no branch's
++    #[test]
++    fn a_branch_is_any_name_git_takes_for_one() {
++        for name in [
++            "main",
++            "dev/v4",
++            "feature/ATM-941",
++            "0123456",
++            "a#b",
++            "ünï",
++            "a.LOCK",
++            "x@y",
++        ] {
++            assert_eq!(BranchName::parse(name).unwrap().as_str(), name, "{name}");
++        }
++        assert!(!valid_branch("a#b"), "wider than atm's rule for the base");
++        for name in [
++            "", "@", "-x", "a.", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a\tb", "a\u{7f}",
++            "a..b", "a@{1}", "/a", "a/", "a//b", ".a", "a/.b", "a.lock", "a.lock/b",
++        ] {
++            let error = BranchName::parse(name).unwrap_err();
++            assert!(error.to_string().ends_with("not a branch's name"), "{name:?}: {error}");
++        }
++        assert_eq!(BranchName::main().as_str(), "main");
++    }
++
++    /// A working copy's folder as atm writes it: any path but an empty one or one a line can't hold
++    #[test]
++    fn a_worktrees_folder_is_any_path_on_one_line() {
++        for path in ["/w", "C:\\work\\atm", "relative/wt", "/a folder/with spaces"] {
++            assert_eq!(WorktreePath::parse(path).unwrap().as_str(), path, "{path}");
++        }
++        for path in ["", "/a\nb", "/a\rb", "/a\0b"] {
++            assert!(WorktreePath::parse(path).is_err(), "{path:?}");
++        }
++        let folder = std::path::Path::new("/work/here");
++        assert_eq!(
++            WorktreePath::of(folder).unwrap().as_str(),
++            crate::PathText::shown(folder)
++        );
++    }
++
+     #[test]
+     fn a_project_reference_is_a_key_when_it_can_be_one_else_a_projects_id() {
+         let key = |k: &str| ProjectKey::parse(k).unwrap();
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 941d51c2..9ee163cc 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -67,9 +67,10 @@ pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
+ pub use error::{Error, Result};
+ pub use field_change::FieldChange;
+ pub use ids::{
+-    CommitSha, ComponentId, DocumentPath, ForeignReference, ItemId, Label, ObjectId, PriorityId,
+-    ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId, SprintId, StatusId,
+-    TaskAlias, TaskHandle, TaskId, TaskKey, TaskReference, TypeId,
++    BranchName, CommitSha, ComponentId, DocumentPath, ForeignReference, ItemId, Label, ObjectId,
++    PriorityId, ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId,
++    SprintId, StatusId, TaskAlias, TaskHandle, TaskId, TaskKey, TaskReference, TypeId,
++    WorktreePath,
+ };
+ pub use instant::{Instant, InvalidInstant};
+ pub use json_record::MalformedField;
+diff --git a/crates/atm-common/src/project_info.rs b/crates/atm-common/src/project_info.rs
+index 66bdeb08..90e3b459 100644
+--- a/crates/atm-common/src/project_info.rs
++++ b/crates/atm-common/src/project_info.rs
+@@ -21,7 +21,8 @@ pub use entries::{
+     Tombstone,
+ };
+ pub use workflow::{
+-    DEFAULT_COMMIT_TEMPLATE, TrailerRequirement, TrailerRule, Workflow, WorkflowType,
++    BASE_BRANCH_RULE, DEFAULT_COMMIT_TEMPLATE, TrailerRequirement, TrailerRule, Workflow,
++    WorkflowType, base_refusal,
+ };
+ 
+ /// The project's settings, as the task file's `meta` has them.
+diff --git a/crates/atm-common/src/project_info/workflow.rs b/crates/atm-common/src/project_info/workflow.rs
+index 4043898e..78048813 100644
+--- a/crates/atm-common/src/project_info/workflow.rs
++++ b/crates/atm-common/src/project_info/workflow.rs
+@@ -4,6 +4,7 @@
+ 
+ use serde::{Deserialize, Deserializer, Serialize, Serializer};
+ 
++use crate::BranchName;
+ use crate::json_record::{Layout, json_record, lenient};
+ 
+ /// How the project's work reaches its base branch.
+@@ -111,6 +112,15 @@ const DEFAULT_VERIFY: bool = true;
+ const DEFAULT_MAX_ROUNDS: u64 = 3;
+ /// The commit message a workflow has without a template.
+ pub const DEFAULT_COMMIT_TEMPLATE: &str = "feat({id}): {name}";
++/// What a workflow's base must be ([`crate::ids::valid_branch`]), as atm's refusals say it.
++pub const BASE_BRANCH_RULE: &str =
++    "a branch name (letters, digits, `.`, `_`, `/`, `-`; not starting with `-`)";
++
++/// The refusal of a base that isn't one ([`BASE_BRANCH_RULE`]): doctor's, and `atm project workflow set`'s.
++#[must_use]
++pub fn base_refusal() -> crate::Error {
++    crate::Error::failed(format!("meta.workflow.base must be {BASE_BRANCH_RULE}"))
++}
+ 
+ /// The project's workflow as the task file has it; [`Workflow::with_defaults`] fills in what it leaves out.
+ #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+@@ -128,7 +138,7 @@ pub struct Workflow {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    base: Option<String>,
++    base: Option<BranchName>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+@@ -168,8 +178,8 @@ impl Workflow {
+ 
+     /// The branch PRs target, or that direct pushes go to.
+     #[must_use]
+-    pub fn base(&self) -> Option<&str> {
+-        self.base.as_deref()
++    pub fn base(&self) -> Option<&BranchName> {
++        self.base.as_ref()
+     }
+ 
+     /// Whether the project's verify runs before pushing.
+@@ -204,10 +214,10 @@ impl Workflow {
+     }
+ 
+     /// Its base is `base`.
+-    pub fn set_base(&mut self, base: &str) {
++    pub fn set_base(&mut self, base: &BranchName) {
+         self.layout.forget("base");
+         self.layout.place("base");
+-        self.base = Some(base.to_string());
++        self.base = Some(base.clone());
+     }
+ 
+     /// Whether verify runs is `verify`.
+diff --git a/crates/atm-common/src/project_info/workflow/tests.rs b/crates/atm-common/src/project_info/workflow/tests.rs
+index ecfad0ce..33b4f173 100644
+--- a/crates/atm-common/src/project_info/workflow/tests.rs
++++ b/crates/atm-common/src/project_info/workflow/tests.rs
+@@ -97,7 +97,7 @@ fn its_defaults_are_filled_in_first_and_what_it_sets_kept() {
+ fn a_setting_changed_keeps_its_place_and_a_new_one_comes_last() {
+     let mut read =
+         workflow(json!({"base": "main", "type": "direct", "trailers": "forbid", "own": 1}));
+-    read.set_base("dev");
++    read.set_base(&crate::BranchName::parse("dev").unwrap());
+     read.set_kind(WorkflowType::PullRequest);
+     read.set_verify(false);
+     read.set_max_rounds(4);
+diff --git a/crates/atm-common/src/vocabulary.rs b/crates/atm-common/src/vocabulary.rs
+index a7879b7d..f8c0950c 100644
+--- a/crates/atm-common/src/vocabulary.rs
++++ b/crates/atm-common/src/vocabulary.rs
+@@ -568,8 +568,10 @@ fn workflow_checked(info: &ProjectInfo, reading: &mut Reading) -> Result<()> {
+     let checks = [
+         (
+             "base",
+-            workflow.base().is_none_or(valid_branch),
+-            "a branch name (letters, digits, `.`, `_`, `/`, `-`; not starting with `-`)",
++            workflow
++                .base()
++                .is_none_or(|base| valid_branch(base.as_str())),
++            crate::project_info::BASE_BRANCH_RULE,
+         ),
+         ("verify", true, "true or false"),
+         (
+diff --git a/crates/atm-db/src/interface.rs b/crates/atm-db/src/interface.rs
+index d08e9d31..ffd160e5 100644
+--- a/crates/atm-db/src/interface.rs
++++ b/crates/atm-db/src/interface.rs
+@@ -113,7 +113,7 @@ pub trait Store {
+     }
+ 
+     /// The branch checked out in the working copy (a detached `HEAD`'s short SHA), for a store that has one.
+-    fn branch(&self) -> Option<String> {
++    fn branch(&self) -> Option<atm_common::BranchName> {
+         None
+     }
+ 
+diff --git a/crates/atm-db/src/interface/tests.rs b/crates/atm-db/src/interface/tests.rs
+index 08f3149b..1d765e56 100644
+--- a/crates/atm-db/src/interface/tests.rs
++++ b/crates/atm-db/src/interface/tests.rs
+@@ -75,7 +75,7 @@ fn claimed(store: &dyn Store) -> Vec<String> {
+     store
+         .read_coordination()
+         .claimed()
+-        .map(String::from)
++        .map(|id| id.to_string())
+         .collect()
+ }
+ 
+@@ -165,7 +165,10 @@ fn a_change_is_kept_and_read_back(store: &mut dyn Store) {
+     store
+         .change(&mut |work| {
+             work.tasks().push(task("T-3"));
+-            work.coordination.set_claim("T-3", &Claim::default());
++            work.coordination.set_claim(
++                &atm_common::TaskId::parse("T-3").unwrap(),
++                &Claim::default(),
++            );
+             Ok(())
+         })
+         .unwrap();
+@@ -180,7 +183,10 @@ fn a_failed_change_keeps_nothing(store: &mut dyn Store) {
+     let error = store
+         .change(&mut |work| {
+             work.tasks().push(task("T-3"));
+-            work.coordination.set_claim("T-3", &Claim::default());
++            work.coordination.set_claim(
++                &atm_common::TaskId::parse("T-3").unwrap(),
++                &Claim::default(),
++            );
+             work.inbox()?.add(discarded(1));
+             Err(Error::failed("no"))
+         })
+@@ -218,7 +224,10 @@ fn each_parts_revision_moves_with_its_own_writes_only(store: &mut dyn Store) {
+     assert!(first.has_tasks());
+     store
+         .change(&mut |work| {
+-            work.coordination.set_claim("T-2", &Claim::default());
++            work.coordination.set_claim(
++                &atm_common::TaskId::parse("T-2").unwrap(),
++                &Claim::default(),
++            );
+             Ok(())
+         })
+         .unwrap();
+diff --git a/crates/atm-db/src/jsongit.rs b/crates/atm-db/src/jsongit.rs
+index d43df088..b7a2fde9 100644
+--- a/crates/atm-db/src/jsongit.rs
++++ b/crates/atm-db/src/jsongit.rs
+@@ -175,7 +175,7 @@ impl JsonGitStore {
+         let size = std::fs::metadata(&self.paths.tasks).map_or(0, |m| m.len());
+         let root = self.paths.root.clone();
+         let here = WorkLocation {
+-            worktree: Some(root.shown()),
++            worktree: atm_common::WorktreePath::of(&root).ok(),
+             branch: checked_out_branch(&root),
+         };
+         let paths = self.paths.clone();
+@@ -322,7 +322,7 @@ impl Store for JsonGitStore {
+         self.read().map(|(_, problems)| problems.clone())
+     }
+ 
+-    fn branch(&self) -> Option<String> {
++    fn branch(&self) -> Option<atm_common::BranchName> {
+         checked_out_branch(&self.paths.root)
+     }
+ 
+diff --git a/crates/atm-db/src/jsongit/claims/tests.rs b/crates/atm-db/src/jsongit/claims/tests.rs
+index 9eb66cc0..12aa19d3 100644
+--- a/crates/atm-db/src/jsongit/claims/tests.rs
++++ b/crates/atm-db/src/jsongit/claims/tests.rs
+@@ -48,7 +48,10 @@ fn written_claims_are_read_back_with_a_snapshot_for_the_dashboard() {
+     let paths = task_folder(&dir);
+     let mut store = read_store(&paths);
+     for task in ["T-2", "T-1"] {
+-        store.set_claim(task, &claim_of(json!({"task": task})));
++        store.set_claim(
++            &atm_common::TaskId::parse(task).unwrap(),
++            &claim_of(json!({"task": task})),
++        );
+     }
+     store.set_hint("archive", "2026-05-01");
+     write_store(&paths, &store).unwrap();
+@@ -59,7 +62,10 @@ fn written_claims_are_read_back_with_a_snapshot_for_the_dashboard() {
+         "the file holds the store as it serializes"
+     );
+     // The snapshot lists the claims by task, a claim without one first
+-    store.set_claim("odd", &claim_of(json!({})));
++    store.set_claim(
++        &atm_common::TaskId::parse("odd").unwrap(),
++        &claim_of(json!({})),
++    );
+     write_store(&paths, &store).unwrap();
+     let snapshot = read_json(&paths.dir.join("claims.json")).unwrap();
+     assert_eq!(
+@@ -97,7 +103,10 @@ fn without_a_task_folder_there_is_no_snapshot_to_write() {
+         tasks: dir.path().join(TASK_DIR).join("tasks.json"),
+     };
+     let mut store = CoordinationRecord::default();
+-    store.set_claim("T-1", &claim_of(json!({"task": "T-1"})));
++    store.set_claim(
++        &atm_common::TaskId::parse("T-1").unwrap(),
++        &claim_of(json!({"task": "T-1"})),
++    );
+     write_claims_snapshot(&paths, &store).unwrap();
+     assert!(!paths.dir.exists());
+ }
+diff --git a/crates/atm-db/src/jsongit/tests.rs b/crates/atm-db/src/jsongit/tests.rs
+index 9769abd8..8ec27da6 100644
+--- a/crates/atm-db/src/jsongit/tests.rs
++++ b/crates/atm-db/src/jsongit/tests.rs
+@@ -52,7 +52,7 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
+         .change(&mut |work| {
+             work.tasks().push(task(json!({"id": "T-2"})));
+             work.coordination.set_claim(
+-                "T-2",
++                &atm_common::TaskId::parse("T-2").unwrap(),
+                 &serde_json::from_value(json!({"task": "T-2"})).unwrap(),
+             );
+             Ok(())
+@@ -66,9 +66,9 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
+     );
+     assert_eq!(
+         claims::read_store(store.paths())
+-            .claim("T-2")
+-            .and_then(|c| c.task().map(String::from)),
+-        Some("T-2".into())
++            .claim(&atm_common::TaskId::parse("T-2").unwrap())
++            .and_then(|c| c.task().map(ToString::to_string)),
++        Some("T-2".to_string())
+     );
+     assert!(
+         !store.paths().dir.join(".lock").exists(),
+diff --git a/crates/atm-db/src/memory.rs b/crates/atm-db/src/memory.rs
+index 0ac79ac1..07f1c059 100644
+--- a/crates/atm-db/src/memory.rs
++++ b/crates/atm-db/src/memory.rs
+@@ -51,7 +51,7 @@ struct PartWrites {
+ #[derive(Debug, Clone)]
+ struct LinkedCopy {
+     folder: String,
+-    branch: Option<String>,
++    branch: Option<atm_common::BranchName>,
+     store: MemoryStore,
+ }
+ 
+@@ -159,12 +159,13 @@ impl MemoryStore {
+     }
+ 
+     /// The same store, as the working copy in this folder, on this branch: so a test can play one worktree of a clone
+-    /// whose claims store (`with_claims`) another worktree wrote (T-202). Without it, the store is in no working copy.
++    /// whose claims store (`with_claims`) another worktree wrote (T-202). Without it, the store is in no working copy;
++    /// a folder or a branch that isn't one is none.
+     #[must_use]
+     pub fn with_here(mut self, worktree: &str, branch: &str) -> Self {
+         self.here = WorkLocation {
+-            worktree: Some(worktree.into()),
+-            branch: Some(branch.into()),
++            worktree: atm_common::WorktreePath::parse(worktree).ok(),
++            branch: atm_common::BranchName::parse(branch).ok(),
+         };
+         self
+     }
+@@ -175,7 +176,7 @@ impl MemoryStore {
+     pub fn with_copy(mut self, folder: &str, branch: Option<&str>, store: MemoryStore) -> Self {
+         self.copies.push(LinkedCopy {
+             folder: folder.into(),
+-            branch: branch.map(Into::into),
++            branch: branch.and_then(|b| atm_common::BranchName::parse(b).ok()),
+             store,
+         });
+         self
+@@ -183,7 +184,12 @@ impl MemoryStore {
+ 
+     /// The store of the working copy in `folder`: this one's, or another copy's.
+     fn copy_at(&self, folder: &str) -> Option<&Self> {
+-        if self.here.worktree.as_deref() == Some(folder) {
++        if self
++            .here
++            .worktree
++            .as_ref()
++            .is_some_and(|here| here.as_str() == folder)
++        {
+             return Some(self);
+         }
+         self.copies
+@@ -219,7 +225,10 @@ impl Store for MemoryStore {
+     }
+ 
+     fn working_copy(&self) -> Option<&std::path::Path> {
+-        self.here.worktree.as_deref().map(std::path::Path::new)
++        self.here
++            .worktree
++            .as_ref()
++            .map(|here| std::path::Path::new(here.as_str()))
+     }
+ 
+     fn exists(&self) -> bool {
+@@ -264,7 +273,12 @@ impl Store for MemoryStore {
+             return Vec::new();
+         }
+         let main = WorkingCopy {
+-            path: self.here.worktree.clone().unwrap_or_default(),
++            path: self
++                .here
++                .worktree
++                .as_ref()
++                .map(ToString::to_string)
++                .unwrap_or_default(),
+             branch: self.here.branch.clone(),
+             main: true,
+         };
+@@ -414,8 +428,10 @@ mod tests {
+         );
+         store
+             .change(&mut |work| {
+-                work.coordination
+-                    .set_claim("T-1", &atm_common::Claim::default());
++                work.coordination.set_claim(
++                    &atm_common::TaskId::parse("T-1").unwrap(),
++                    &atm_common::Claim::default(),
++                );
+                 Ok(())
+             })
+             .unwrap();
+@@ -495,8 +511,8 @@ mod tests {
+         assert_eq!(
+             here(&mut linked),
+             WorkLocation {
+-                worktree: Some("/wt/agent-2".into()),
+-                branch: Some("agent-2".into())
++                worktree: Some(atm_common::WorktreePath::parse("/wt/agent-2").unwrap()),
++                branch: Some(atm_common::BranchName::parse("agent-2").unwrap())
+             }
+         );
+     }
+diff --git a/crates/atm-db/src/stamp/tests.rs b/crates/atm-db/src/stamp/tests.rs
+index d52f3422..b846a1ed 100644
+--- a/crates/atm-db/src/stamp/tests.rs
++++ b/crates/atm-db/src/stamp/tests.rs
+@@ -29,7 +29,7 @@ fn a_store_without_data_has_no_task_data() {
+ fn a_store_stamp_is_served_by_part_each_copy_as_a_pair() {
+     let main = WorkingCopy {
+         path: "/p".into(),
+-        branch: Some("main".into()),
++        branch: Some(atm_common::BranchName::parse("main").unwrap()),
+         main: true,
+     };
+     let stamp = StoreStamp {
+diff --git a/crates/atm-db/src/working.rs b/crates/atm-db/src/working.rs
+index 6234f3b2..1549e58d 100644
+--- a/crates/atm-db/src/working.rs
++++ b/crates/atm-db/src/working.rs
+@@ -3,16 +3,18 @@
+ //! still takes the whole project record has moved, the copy is the whole record.
+ 
+ use atm_common::inbox::Inbox;
+-use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task};
++use atm_common::{
++    BranchName, CoordinationRecord, Error, ProjectRecord, Result, Task, WorktreePath,
++};
+ use serde_json::Value;
+ 
+ /// Where a change runs: its working copy and the branch checked out there.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct WorkLocation {
+     /// The working copy's folder, for a store that has them.
+-    pub worktree: Option<String>,
++    pub worktree: Option<WorktreePath>,
+     /// The branch checked out there (a detached `HEAD`'s short SHA), outside git none.
+-    pub branch: Option<String>,
++    pub branch: Option<BranchName>,
+ }
+ 
+ /// One of a clone's working copies (a git worktree, for the JSON-in-git store), served as `{path, branch, main}`.
+@@ -21,7 +23,7 @@ pub struct WorkingCopy {
+     /// Its folder.
+     pub path: String,
+     /// The branch checked out there (a detached `HEAD`'s short SHA); none when git's `HEAD` can't be read.
+-    pub branch: Option<String>,
++    pub branch: Option<BranchName>,
+     /// Whether it is the clone's main working copy, whose task file is the project's.
+     pub main: bool,
+ }
+@@ -265,8 +267,10 @@ mod tests {
+         assert!(w.coordination_changed());
+         w.coordination = CoordinationRecord::default();
+         assert!(!w.coordination_changed(), "changed back");
+-        w.coordination
+-            .set_claim("T-1", &atm_common::Claim::default());
++        w.coordination.set_claim(
++            &atm_common::TaskId::parse("T-1").unwrap(),
++            &atm_common::Claim::default(),
++        );
+         assert!(w.coordination_changed());
+     }
+ 
+diff --git a/crates/atm-fs/src/git.rs b/crates/atm-fs/src/git.rs
+index 9ce88c47..5772c9ac 100644
+--- a/crates/atm-fs/src/git.rs
++++ b/crates/atm-fs/src/git.rs
+@@ -4,6 +4,8 @@
+ use std::path::Path;
+ use std::process::{Command, Stdio};
+ 
++use atm_common::BranchName;
++
+ /// Run git in `cwd`: its output, trimmed, or None when git fails or isn't installed (a question, not a step).
+ #[must_use]
+ pub fn git(args: &[&str], cwd: &Path) -> Option<String> {
+@@ -48,28 +50,24 @@ pub fn where_in_git(query: &'static str, cwd: &Path) -> Option<String> {
+     answer
+ }
+ 
+-/// The branch checked out per a git folder's `HEAD`; a detached `HEAD` gives its short SHA, no file None.
++/// The branch checked out per a git folder's `HEAD`; a detached `HEAD` gives its short SHA, no file (or a `HEAD` that
++/// names no branch) None.
+ #[must_use]
+-pub fn head_branch(git_dir: &Path) -> Option<String> {
++pub fn head_branch(git_dir: &Path) -> Option<BranchName> {
+     let text = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+     let head = text.split('\n').next().unwrap_or_default().trim();
+     if let Some(reference) = head.strip_prefix("ref: ") {
+-        return Some(
+-            reference
+-                .strip_prefix("refs/heads/")
+-                .unwrap_or(reference)
+-                .to_string(),
+-        );
++        return BranchName::parse(reference.strip_prefix("refs/heads/").unwrap_or(reference)).ok();
+     }
+     let short: String = head.chars().take(7).collect();
+-    (!short.is_empty()).then_some(short)
++    BranchName::parse(&short).ok()
+ }
+ 
+ /// What "the branch" means everywhere in atm (a claim's, a project card's): the branch the working copy at
+ /// `worktree` has checked out, read from its `HEAD` without running git; a detached one gives its short SHA; None
+ /// outside git. A linked worktree's `.git` is a file naming its git folder.
+ #[must_use]
+-pub fn checked_out_branch(worktree: &Path) -> Option<String> {
++pub fn checked_out_branch(worktree: &Path) -> Option<BranchName> {
+     let dot_git = worktree.join(".git");
+     if dot_git.is_file() {
+         let text = std::fs::read_to_string(&dot_git).ok()?;
+diff --git a/crates/atm-fs/src/git/tests.rs b/crates/atm-fs/src/git/tests.rs
+index b7f81b5d..ac396123 100644
+--- a/crates/atm-fs/src/git/tests.rs
++++ b/crates/atm-fs/src/git/tests.rs
+@@ -1,6 +1,8 @@
+ //! The branch read from a git folder's `HEAD` in a test's own folder, without running git: a branch, a detached head,
+ //! another reference, none, and a linked worktree's.
+ 
++use atm_common::BranchName;
++
+ use super::{checked_out_branch, head_branch};
+ 
+ #[test]
+@@ -9,9 +11,19 @@ fn the_branch_is_read_from_head() {
+     let dot_git = dir.path().join(".git");
+     std::fs::create_dir(&dot_git).unwrap();
+     std::fs::write(dot_git.join("HEAD"), "ref: refs/heads/dev/1.0\n").unwrap();
+-    assert_eq!(checked_out_branch(dir.path()).as_deref(), Some("dev/1.0"));
++    assert_eq!(
++        checked_out_branch(dir.path())
++            .as_ref()
++            .map(BranchName::as_str),
++        Some("dev/1.0")
++    );
+     std::fs::write(dot_git.join("HEAD"), "0123456789abcdef\n").unwrap();
+-    assert_eq!(checked_out_branch(dir.path()).as_deref(), Some("0123456"));
++    assert_eq!(
++        checked_out_branch(dir.path())
++            .as_ref()
++            .map(BranchName::as_str),
++        Some("0123456")
++    );
+     assert_eq!(checked_out_branch(&dir.path().join("none")), None);
+ }
+ 
+@@ -24,11 +36,18 @@ fn a_head_outside_refs_heads_is_its_whole_reference_and_an_empty_one_is_none() {
+             Some("refs/remotes/origin/main"),
+         ),
+         ("  ref: refs/heads/main  \r\n", Some("main")),
++        // A reference no branch can be named: none
++        ("ref: refs/heads/a..b\n", None),
++        ("ref: refs/heads/\n", None),
+         ("\n", None),
+         ("", None),
+     ] {
+         std::fs::write(dir.path().join("HEAD"), head).unwrap();
+-        assert_eq!(head_branch(dir.path()).as_deref(), branch, "{head:?}");
++        assert_eq!(
++            head_branch(dir.path()).as_ref().map(BranchName::as_str),
++            branch,
++            "{head:?}"
++        );
+     }
+ }
+ 
+@@ -47,7 +66,9 @@ fn a_linked_worktrees_branch_is_read_from_the_git_folder_its_dot_git_file_names(
+     ] {
+         std::fs::write(worktree.join(".git"), &line).unwrap();
+         assert_eq!(
+-            checked_out_branch(&worktree).as_deref(),
++            checked_out_branch(&worktree)
++                .as_ref()
++                .map(BranchName::as_str),
+             Some("feature"),
+             "{line}"
+         );
+diff --git a/crates/atm-lib/src/changes.rs b/crates/atm-lib/src/changes.rs
+index 61d42439..410dc0dd 100644
+--- a/crates/atm-lib/src/changes.rs
++++ b/crates/atm-lib/src/changes.rs
+@@ -128,8 +128,7 @@ pub(crate) fn move_task_status(
+ ) -> Result<StatusChange> {
+     let command = change.command();
+     let actor = project.actor().cloned();
+-    let name = actor.as_ref().map(ToString::to_string);
+-    let agent = name.as_deref();
++    let agent = actor.as_ref();
+     let now = project.now();
+     let runtime = project.shared_runtime();
+     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
+@@ -169,7 +168,7 @@ pub(crate) fn move_task_status(
+             &mut task,
+             &vocab,
+             &work.coordination,
+-            here.worktree.as_deref(),
++            here.worktree.as_ref(),
+             command,
+         );
+         let others: Vec<&Task> = tasks.iter().collect();
+@@ -211,7 +210,7 @@ pub(crate) fn move_task_status(
+             Ok(archive.iter().rev().find(|t| t.id() == Some(id)).cloned())
+         };
+         let view = view_task(&all[at], false, &all_refs, &lookup, &foreign, &vocab)?;
+-        let claim = work.coordination.claim(task_id.as_str());
++        let claim = work.coordination.claim(task_id);
+         // The task as it is shown: its key with it (ATM-557), never stored
+         let task = atm_common::keys::with_key(&work.record, &task);
+         Ok(Some(StatusChange {
+diff --git a/crates/atm-lib/src/changes/next.rs b/crates/atm-lib/src/changes/next.rs
+index 5aa16a2e..0c843b52 100644
+--- a/crates/atm-lib/src/changes/next.rs
++++ b/crates/atm-lib/src/changes/next.rs
+@@ -39,8 +39,7 @@ pub fn next_task_for(
+     status: Option<&str>,
+ ) -> Result<NextTask> {
+     let actor = project.actor().cloned();
+-    let name = actor.as_ref().map(ToString::to_string);
+-    let agent = name.as_deref();
++    let agent = actor.as_ref();
+     let now = project.now();
+     let runtime = project.shared_runtime();
+     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
+@@ -58,7 +57,7 @@ pub fn next_task_for(
+             &work.record,
+             &refs,
+             &work.coordination,
+-            here.worktree.as_deref(),
++            here.worktree.as_ref(),
+             sel,
+             agent,
+             with_user,
+diff --git a/crates/atm-lib/src/changes/next/tests.rs b/crates/atm-lib/src/changes/next/tests.rs
+index 6aa69932..f5c6e171 100644
+--- a/crates/atm-lib/src/changes/next/tests.rs
++++ b/crates/atm-lib/src/changes/next/tests.rs
+@@ -28,7 +28,10 @@ fn next_shows_or_claims_the_loops_next_task_and_says_why_there_is_none() {
+         claimed.task.as_ref().unwrap().status(),
+         Some(&sid("in_progress"))
+     );
+-    assert_eq!(claimed.claim.unwrap().agent(), Some("claude:a"));
++    assert_eq!(
++        claimed.claim.unwrap().agent(),
++        Some(&atm_common::Actor::named("claude:a"))
++    );
+     assert!(records(&p, "claims").contains_key("T-2"));
+     let none = next_task_for(&mut p, &sel, false, false, None).unwrap();
+     assert!(none.task.is_none());
+@@ -76,7 +79,10 @@ fn a_task_claimed_in_another_worktree_is_passed_over_for_the_next_free_one() {
+     let mut bob = project_in(&tasks, "bob", "agent-2", &claims);
+     let next = next_task_for(&mut bob, &Selection::default(), false, true, None).unwrap();
+     assert_eq!(next.task.unwrap().id(), Some(&tid("T-2")));
+-    assert_eq!(next.claim.unwrap().branch(), Some("agent-2"));
++    assert_eq!(
++        next.claim.unwrap().branch(),
++        Some(&atm_common::BranchName::parse("agent-2").unwrap())
++    );
+     let held_now = records(&bob, "claims");
+     assert_eq!(held_now["T-1"]["worktree"], json!("/wt/main"));
+     assert_eq!(held_now["T-2"]["worktree"], json!("/wt/agent-2"));
+@@ -89,7 +95,10 @@ fn an_expired_claim_is_taken_over_and_reported() {
+     let mut carol = project_in(&tasks, "carol", "main", &claims);
+     let next = next_task_for(&mut carol, &Selection::default(), false, true, None).unwrap();
+     assert_eq!(next.task.unwrap().id(), Some(&tid("T-1")));
+-    assert_eq!(next.claim.unwrap().agent(), Some("carol"));
++    assert_eq!(
++        next.claim.unwrap().agent(),
++        Some(&atm_common::Actor::named("carol"))
++    );
+     assert_eq!(next.expired.len(), 1);
+ }
+ 
+diff --git a/crates/atm-lib/src/changes/records.rs b/crates/atm-lib/src/changes/records.rs
+index b6019fc4..0299317b 100644
+--- a/crates/atm-lib/src/changes/records.rs
++++ b/crates/atm-lib/src/changes/records.rs
+@@ -2,7 +2,7 @@
+ //! branches merge), those waiting (blocked or in review), and the decisions still to be applied where a task waits.
+ 
+ use atm_common::coordination::{Decision, Resolution};
+-use atm_common::{Claim, CoordinationRecord, Instant, ProjectRecord, Task, TaskId};
++use atm_common::{Actor, Claim, CoordinationRecord, Instant, ProjectRecord, Task, TaskId};
+ use atm_db::working::WorkLocation;
+ 
+ use super::worktrees::WaitingCopy;
+@@ -25,11 +25,10 @@ pub(super) fn record_start(
+     here: &WorkLocation,
+     record: &ProjectRecord,
+     task_id: &TaskId,
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     now: Instant,
+ ) -> Claim {
+     let claim = claim_record(here, record, task_id, agent, now);
+-    let task_id = task_id.as_str();
+     store.set_claim(task_id, &claim);
+     store.remove_completion(task_id); // starting a task again on purpose
+     store.remove_waiting(task_id);
+@@ -47,17 +46,17 @@ pub(super) fn record_change(
+     change: &StatusCommand,
+     task: &Task,
+     waits_in: Option<WaitingCopy>,
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     now: Instant,
+ ) {
+     let command = change.command();
+-    let id = task.id();
+-    let task_id = id.map_or("", TaskId::as_str);
++    // A task without an ID is in no record
++    let Some(task_id) = task.id() else {
++        return;
++    };
+     match command {
+         Command::Start => {
+-            if let Some(id) = id {
+-                record_start(store, here, record, id, agent, now);
+-            }
++            record_start(store, here, record, task_id, agent, now);
+         }
+         Command::Reopen => {
+             store.remove_claim(task_id);
+@@ -67,10 +66,8 @@ pub(super) fn record_change(
+             store.remove_claim(task_id);
+         }
+     }
+-    if command == Command::Done
+-        && let Some(id) = id
+-    {
+-        store.set_completion(task_id, &completion_record(here, id, agent, now));
++    if command == Command::Done {
++        store.set_completion(task_id, &completion_record(here, task_id, agent, now));
+     }
+     if WAITING_COMMANDS.contains(&command) {
+         store.set_waiting(task_id, &waiting_entry(here, task, now));
+@@ -89,10 +86,9 @@ pub(super) fn record_change(
+         };
+         store.set_resolution(
+             task_id,
+-            &Resolution::new(&decision, now, waits_in.worktree.as_deref()),
++            &Resolution::new(&decision, now, waits_in.worktree.as_ref()),
+         );
+-    } else if let Some(resolution) = resolution.filter(|r| r.worktree() != here.worktree.as_deref())
+-    {
++    } else if let Some(resolution) = resolution.filter(|r| r.worktree() != here.worktree.as_ref()) {
+         // Still to be applied where it waits
+         store.set_resolution(task_id, &resolution);
+     }
+diff --git a/crates/atm-lib/src/changes/records/tests.rs b/crates/atm-lib/src/changes/records/tests.rs
+index 8ea03fee..cb6092c2 100644
+--- a/crates/atm-lib/src/changes/records/tests.rs
++++ b/crates/atm-lib/src/changes/records/tests.rs
+@@ -13,8 +13,8 @@ use crate::state::{Command, StatusCommand};
+ 
+ fn here() -> WorkLocation {
+     WorkLocation {
+-        worktree: Some("/wt/main".into()),
+-        branch: Some("main".into()),
++        worktree: Some(atm_common::WorktreePath::parse("/wt/main").unwrap()),
++        branch: Some(atm_common::BranchName::parse("main").unwrap()),
+     }
+ }
+ 
+@@ -43,7 +43,7 @@ fn after_change(
+     let record = serde_json::from_value::<ProjectRecord>(json!({"tasks": [task]})).unwrap();
+     let mut store = coordination(stored);
+     let waits_in = waits_in.map(|worktree| WaitingCopy {
+-        worktree: Some(worktree.into()),
++        worktree: Some(atm_common::WorktreePath::parse(worktree).unwrap()),
+     });
+     record_change(
+         &mut store,
+@@ -52,7 +52,7 @@ fn after_change(
+         change,
+         &task,
+         waits_in,
+-        Some("claude:a"),
++        Some(&atm_common::Actor::named("claude:a")),
+         NOW,
+     );
+     stored_map(&store)
+@@ -83,13 +83,22 @@ fn a_start_claims_the_task_here_and_it_is_no_longer_done_or_waiting_anywhere() {
+         &here(),
+         &serde_json::from_value::<ProjectRecord>(json!({"tasks": [{"id": "T-1"}]})).unwrap(),
+         &atm_common::TaskId::parse("T-1").unwrap(),
+-        Some("claude:a"),
++        Some(&atm_common::Actor::named("claude:a")),
+         NOW,
+     );
+-    assert_eq!(store.claim("T-1").as_ref(), Some(&claim));
+     assert_eq!(
+-        (claim.agent(), claim.worktree(), claim.branch()),
+-        (Some("claude:a"), Some("/wt/main"), Some("main"))
++        store
++            .claim(&atm_common::TaskId::parse("T-1").unwrap())
++            .as_ref(),
++        Some(&claim)
++    );
++    assert_eq!(
++        [
++            claim.agent().map(ToString::to_string),
++            claim.worktree().map(ToString::to_string),
++            claim.branch().map(ToString::to_string)
++        ],
++        ["claude:a", "/wt/main", "main"].map(|text| Some(text.to_string()))
+     );
+     let stored = stored_map(&store);
+     assert!(!has(&stored, "completed") && !has(&stored, "waiting"));
+diff --git a/crates/atm-lib/src/changes/tests.rs b/crates/atm-lib/src/changes/tests.rs
+index 6a27bd1d..7d618864 100644
+--- a/crates/atm-lib/src/changes/tests.rs
++++ b/crates/atm-lib/src/changes/tests.rs
+@@ -25,7 +25,10 @@ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
+     );
+     let started = change_task_status(&mut p, &plain(Command::Start), &tid("T-1"), None).unwrap();
+     assert_eq!(started.previous, Some(sid("todo")));
+-    assert_eq!(started.claim.unwrap().agent(), Some("claude:a"));
++    assert_eq!(
++        started.claim.unwrap().agent(),
++        Some(&atm_common::Actor::named("claude:a"))
++    );
+     assert_eq!(
+         started.task.started_by(),
+         Some(&atm_common::Actor::named("claude:a"))
+diff --git a/crates/atm-lib/src/changes/tests/claims.rs b/crates/atm-lib/src/changes/tests/claims.rs
+index b8ab7288..6f68efb9 100644
+--- a/crates/atm-lib/src/changes/tests/claims.rs
++++ b/crates/atm-lib/src/changes/tests/claims.rs
+@@ -34,8 +34,12 @@ fn a_free_task_is_claimed_with_this_working_copys_branch_and_worktree_and_a_leas
+         &records(&p, "claims")["T-1"]
+     );
+     assert_eq!(
+-        (claim.agent(), claim.branch(), claim.worktree()),
+-        (Some("alice"), Some("main"), Some("/wt/main"))
++        [
++            claim.agent().map(ToString::to_string),
++            claim.branch().map(ToString::to_string),
++            claim.worktree().map(ToString::to_string)
++        ],
++        ["alice", "main", "/wt/main"].map(|text| Some(text.to_string()))
+     );
+     // Claimed now, the default lease two hours
+     assert_eq!(
+@@ -128,7 +132,10 @@ fn a_released_task_is_free_again_and_another_agent_may_claim_it() {
+     assert_eq!(released.task.status(), Some(&sid("todo")));
+     let mut bob = alice.with_actor(Some("bob".into()));
+     let started = change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap();
+-    assert_eq!(started.claim.unwrap().agent(), Some("bob"));
++    assert_eq!(
++        started.claim.unwrap().agent(),
++        Some(&atm_common::Actor::named("bob"))
++    );
+ }
+ 
+ #[test]
+@@ -138,8 +145,14 @@ fn an_expired_lease_is_taken_over_by_the_next_agent() {
+     let mut bob = project_in(&tasks, "bob", "main", &claims);
+     let started = change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap();
+     assert_eq!(started.expired.len(), 1);
+-    assert_eq!(started.expired[0].agent(), Some("alice"));
+-    assert_eq!(started.claim.unwrap().agent(), Some("bob"));
++    assert_eq!(
++        started.expired[0].agent(),
++        Some(&atm_common::Actor::named("alice"))
++    );
++    assert_eq!(
++        started.claim.unwrap().agent(),
++        Some(&atm_common::Actor::named("bob"))
++    );
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/changes/todo.rs b/crates/atm-lib/src/changes/todo.rs
+index 50189feb..081edcab 100644
+--- a/crates/atm-lib/src/changes/todo.rs
++++ b/crates/atm-lib/src/changes/todo.rs
+@@ -1,7 +1,7 @@
+ //! What `atm task state <id> todo` means for a task: the command that takes it back to to do from where it is.
+ 
+ use atm_common::coordination::WaitingEntry;
+-use atm_common::{Error, Kind, PathText, Result, TaskId};
++use atm_common::{Error, Kind, Result, TaskId, WorktreePath};
+ 
+ use crate::project::Project;
+ use crate::query::{Filters, task_views};
+@@ -28,12 +28,15 @@ pub fn todo_command(project: &Project, task_id: &TaskId, failing: bool) -> Resul
+         // project's status IDs aren't the default ones
+         let store = project.store().read_coordination().live(project.now());
+         let record = store
+-            .waiting(task_id.as_str())
++            .waiting(task_id)
+             .filter(|r| *r != WaitingEntry::default());
+-        let here = project.store().working_copy().map(PathText::shown);
+-        if store.claim(task_id.as_str()).is_some() {
++        let here = project
++            .store()
++            .working_copy()
++            .and_then(|folder| WorktreePath::of(folder).ok());
++        if store.claim(task_id).is_some() {
+             kind = Some(Kind::Active); // the claim's holder check says whose it is
+-        } else if let Some(record) = record.filter(|r| r.worktree() != here.as_deref()) {
++        } else if let Some(record) = record.filter(|r| r.worktree() != here.as_ref()) {
+             let vocab = project.store().vocabulary()?;
+             kind = record.status().and_then(|s| vocab.kind_of_status(s));
+         }
+diff --git a/crates/atm-lib/src/changes/worktrees.rs b/crates/atm-lib/src/changes/worktrees.rs
+index 64ef2726..872df9d5 100644
+--- a/crates/atm-lib/src/changes/worktrees.rs
++++ b/crates/atm-lib/src/changes/worktrees.rs
+@@ -4,7 +4,7 @@
+ use atm_common::coordination::{Resolution, WaitingEntry};
+ use atm_common::rules::{ArchivedTask, ForeignDependency};
+ use atm_common::{
+-    Actor, CoordinationRecord, ForeignReference, Instant, Kind, Task, TaskId, Vocabulary,
++    CoordinationRecord, ForeignReference, Instant, Kind, Task, Vocabulary, WorktreePath,
+ };
+ use atm_db::working::ChangeData;
+ 
+@@ -63,14 +63,10 @@ pub(super) fn apply_resolutions(
+     let here = work.here().worktree.clone();
+     for (task_id, record) in work.coordination.resolutions() {
+         // An entry with nothing in it (one that isn't an object) decides nothing: left as it is
+-        if record == Resolution::default() || record.worktree() != here.as_deref() {
++        if record == Resolution::default() || record.worktree() != here.as_ref() {
+             continue;
+         }
+         work.coordination.take_resolution(&task_id);
+-        // A resolution of an ID no task can have decides nothing
+-        let Ok(task_id) = TaskId::parse(&task_id) else {
+-            continue;
+-        };
+         let (tasks, Some(at)) = snapshot(&work.record, &task_id) else {
+             continue;
+         };
+@@ -83,7 +79,7 @@ pub(super) fn apply_resolutions(
+         };
+         let mut task = tasks[at].clone();
+         let others: Vec<&Task> = tasks.iter().collect();
+-        let by = record.by().map(Actor::named);
++        let by = record.by().cloned();
+         if change_status(
+             &mut task,
+             &change,
+@@ -105,7 +101,7 @@ pub(super) fn apply_resolutions(
+ /// The working copy a task waits in, where a decision made elsewhere is applied: its folder, none outside git.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub(super) struct WaitingCopy {
+-    pub worktree: Option<String>,
++    pub worktree: Option<WorktreePath>,
+ }
+ 
+ /// When the task waits in another worktree (blocked or in review there) but not here, and `command` decides it:
+@@ -114,11 +110,11 @@ pub(super) fn adopt_waiting(
+     task: &mut Task,
+     vocab: &Vocabulary,
+     store: &CoordinationRecord,
+-    here: Option<&str>,
++    here: Option<&WorktreePath>,
+     command: Command,
+ ) -> Option<WaitingCopy> {
+     let kinds = remote_kinds(command)?;
+-    let record = store.waiting(task.id()?.as_str())?;
++    let record = store.waiting(task.id()?)?;
+     if record == WaitingEntry::default() || record.worktree() == here {
+         return None;
+     }
+@@ -135,7 +131,7 @@ pub(super) fn adopt_waiting(
+     }
+     task.wait_as(&record);
+     Some(WaitingCopy {
+-        worktree: record.worktree().map(String::from),
++        worktree: record.worktree().cloned(),
+     })
+ }
+ 
+diff --git a/crates/atm-lib/src/changes/worktrees/tests.rs b/crates/atm-lib/src/changes/worktrees/tests.rs
+index f2f8bf91..2e8967c9 100644
+--- a/crates/atm-lib/src/changes/worktrees/tests.rs
++++ b/crates/atm-lib/src/changes/worktrees/tests.rs
+@@ -28,7 +28,13 @@ fn adopted(store: &Map<String, Value>, status: &str, command: Command) -> (Value
+         serde_json::from_value(json!({"id": "T-1", "status": status})).unwrap();
+     let vocab = Vocabulary::of_stored(&json!({})).unwrap();
+     let store: CoordinationRecord = serde_json::from_value(Value::Object(store.clone())).unwrap();
+-    let waits_in = adopt_waiting(&mut task, &vocab, &store, Some("/wt/here"), command);
++    let waits_in = adopt_waiting(
++        &mut task,
++        &vocab,
++        &store,
++        Some(&atm_common::WorktreePath::parse("/wt/here").unwrap()),
++        command,
++    );
+     (json!(task), waits_in.map(|copy| json!(copy.worktree)))
+ }
+ 
+diff --git a/crates/atm-lib/src/check/required.rs b/crates/atm-lib/src/check/required.rs
+index ab8ff252..688f7df9 100644
+--- a/crates/atm-lib/src/check/required.rs
++++ b/crates/atm-lib/src/check/required.rs
+@@ -63,7 +63,7 @@ pub(super) fn check_coordination(record: &CoordinationRecord, errors: &mut Vec<S
+         if lacks(decision.command(), "command", &decision.malformed_fields()) {
+             errors.push(format!(
+                 "{}: needs a 'command' (a non-empty string)",
+-                coordination_entry("resolved", &task)
++                coordination_entry("resolved", task.as_str())
+             ));
+         }
+     }
+diff --git a/crates/atm-lib/src/claims.rs b/crates/atm-lib/src/claims.rs
+index 034e9f17..aac475eb 100644
+--- a/crates/atm-lib/src/claims.rs
++++ b/crates/atm-lib/src/claims.rs
+@@ -5,7 +5,7 @@
+ use std::time::Duration;
+ 
+ use atm_common::{
+-    Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, TaskId, Vocabulary,
++    Actor, Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, TaskId, Vocabulary,
+ };
+ use atm_db::working::ChangeData;
+ 
+@@ -26,7 +26,7 @@ pub struct ClaimRenewal {
+     pub expired: Vec<Claim>,
+ }
+ 
+-fn no_live_claim(task_id: &str, gone: bool) -> Error {
++fn no_live_claim(task_id: &TaskId, gone: bool) -> Error {
+     let why = if gone { " (its lease expired)" } else { "" };
+     Error::Conflict(format!("{task_id} has no live claim{why}"))
+ }
+@@ -34,7 +34,7 @@ fn no_live_claim(task_id: &str, gone: bool) -> Error {
+ /// The claim on `task_id` renewed in the store at `now`, as the project's lease length says.
+ fn renew(
+     store: &mut CoordinationRecord,
+-    task_id: &str,
++    task_id: &TaskId,
+     record: &ProjectRecord,
+     now: Instant,
+ ) -> Option<Claim> {
+@@ -51,10 +51,9 @@ fn renew(
+ /// Exit code 4 when the task has no live claim (its lease expired: the agent's own says how to go on) or another agent
+ /// holds it; a store error.
+ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<ClaimRenewal> {
+-    // The coordination record keys its claims by the task's stored ID, as text
+-    let task_id = id.as_str();
+-    let agent = project.actor().map(ToString::to_string);
+-    let agent = agent.as_deref();
++    let task_id = id;
++    let agent = project.actor().cloned();
++    let agent = agent.as_ref();
+     let now = project.now();
+     // None where the change deferred its error: the store returns that error instead
+     let outcome = project.change(|work: &mut ChangeData| {
+@@ -97,7 +96,7 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
+ }
+ 
+ /// The actor's live claims whose last renewal (else their start) is ten minutes old or more at `now`, by task.
+-fn due(store: &CoordinationRecord, agent: Option<&str>, now: Instant) -> Vec<String> {
++fn due(store: &CoordinationRecord, agent: Option<&Actor>, now: Instant) -> Vec<TaskId> {
+     store
+         .claimed()
+         .filter(|task| {
+@@ -112,7 +111,6 @@ fn due(store: &CoordinationRecord, agent: Option<&str>, now: Instant) -> Vec<Str
+                         })
+             })
+         })
+-        .map(String::from)
+         .collect()
+ }
+ 
+@@ -122,8 +120,8 @@ fn due(store: &CoordinationRecord, agent: Option<&str>, now: Instant) -> Vec<Str
+ /// # Errors
+ /// A store error.
+ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
+-    let agent = project.actor().map(ToString::to_string);
+-    let agent = agent.as_deref();
++    let agent = project.actor().cloned();
++    let agent = agent.as_ref();
+     let now = project.now();
+     if due(&project.store().read_coordination(), agent, now).is_empty() {
+         return Ok(Vec::new());
+diff --git a/crates/atm-lib/src/claims/tests.rs b/crates/atm-lib/src/claims/tests.rs
+index 0be0b79f..7703fedb 100644
+--- a/crates/atm-lib/src/claims/tests.rs
++++ b/crates/atm-lib/src/claims/tests.rs
+@@ -63,7 +63,9 @@ fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
+     );
+     // The renewal is written to the store, as it is returned
+     assert_eq!(
+-        p.store().read_coordination().claim("T-1"),
++        p.store()
++            .read_coordination()
++            .claim(&atm_common::TaskId::parse("T-1").unwrap()),
+         Some(renewed.claim.clone())
+     );
+     assert!((renewed.minutes - 120.0).abs() < f64::EPSILON);
+diff --git a/crates/atm-lib/src/code/commit.rs b/crates/atm-lib/src/code/commit.rs
+index af91a439..bcf32c9e 100644
+--- a/crates/atm-lib/src/code/commit.rs
++++ b/crates/atm-lib/src/code/commit.rs
+@@ -3,7 +3,7 @@
+ 
+ use atm_common::project_info::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
+ use atm_common::{
+-    Actor, Claim, CommitSha, Error, ProjectPath, Result, TASK_DIR, TASKS_FILE, Task, TaskId,
++    Claim, CommitSha, Error, ProjectPath, Result, TASK_DIR, TASKS_FILE, Task, TaskId,
+ };
+ use atm_db::working::ChangeData;
+ use atm_vcs::Vcs;
+@@ -90,19 +90,14 @@ pub fn folder_changes(
+ ) -> Result<Vec<String>> {
+     let changed = needs_git(vcs)?.changes_under(folders, Some(cwd))?;
+     for claim in project.store().read_coordination().claims() {
+-        let owner_task = claim.task().unwrap_or_default();
+-        // An entry with nothing in it (one that isn't an object) is nobody's claim
+-        if claim == Claim::default()
+-            || owner_task == task_id.as_str()
+-            || claim.agent().map(Actor::from).as_ref() == project.actor()
+-        {
+-            continue;
+-        }
+-        // A claim on a task no ID can name lists no files
+-        let Ok(owner_id) = TaskId::parse(owner_task) else {
++        // An entry with nothing in it (one that isn't an object), or on a task no ID can name, is nobody's claim
++        let Some(owner_task) = claim.task() else {
+             continue;
+         };
+-        let other = project.store().get_task(&owner_id)?;
++        if claim == Claim::default() || owner_task == task_id || claim.agent() == project.actor() {
++            continue;
++        }
++        let other = project.store().get_task(owner_task)?;
+         let listed: Vec<&str> = other
+             .into_iter()
+             .flat_map(Task::files)
+@@ -116,7 +111,9 @@ pub fn folder_changes(
+             if let Some(owner) = owner {
+                 return Err(Error::failed(format!(
+                     "--dir would commit {path}, which {owner_task} lists ({owner}), claimed by {}: name your own files with --file",
+-                    claim.agent().unwrap_or("None")
++                    claim
++                        .agent()
++                        .map_or_else(|| "None".to_string(), ToString::to_string)
+                 )));
+             }
+         }
+diff --git a/crates/atm-lib/src/code/repository.rs b/crates/atm-lib/src/code/repository.rs
+index de10fc69..f5e62487 100644
+--- a/crates/atm-lib/src/code/repository.rs
++++ b/crates/atm-lib/src/code/repository.rs
+@@ -98,10 +98,10 @@ pub fn ensure_repository(project: &mut Project, vcs: Option<&Vcs>) -> Result<Opt
+ /// The project's remote's default branch, as its version control names it (`origin/HEAD`), else `main`: the base of a
+ /// workflow that names none.
+ #[must_use]
+-pub fn default_base(project: &Project) -> String {
++pub fn default_base(project: &Project) -> atm_common::BranchName {
+     project
+         .vcs()
+-        .map_or_else(|| "main".into(), |vcs| vcs.default_base())
++        .map_or_else(atm_common::BranchName::main, |vcs| vcs.default_base())
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/atm-lib/src/code/repository/tests.rs b/crates/atm-lib/src/code/repository/tests.rs
+index 81c2b99b..f20ed5f4 100644
+--- a/crates/atm-lib/src/code/repository/tests.rs
++++ b/crates/atm-lib/src/code/repository/tests.rs
+@@ -172,7 +172,8 @@ fn the_address_is_filled_from_the_remote_only_when_there_is_none() {
+ #[test]
+ fn the_default_base_is_the_one_the_version_control_names_and_main_without_one() {
+     let mut git = atm_vcs::MockVersionControl::new();
+-    git.expect_default_base().return_const("trunk".to_string());
++    git.expect_default_base()
++        .return_const(atm_common::BranchName::parse("trunk").unwrap());
+     let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
+     let with_git = MemoryRuntime::of(store)
+         .with_vcs("p1", atm_vcs::Vcs::new(std::sync::Arc::new(git)))
+diff --git a/crates/atm-lib/src/delete.rs b/crates/atm-lib/src/delete.rs
+index 02291bcc..62df2efd 100644
+--- a/crates/atm-lib/src/delete.rs
++++ b/crates/atm-lib/src/delete.rs
+@@ -183,7 +183,7 @@ fn refused_or_gone(
+         if !in_archive && task.kind(&vocabulary) == Some(Kind::Active) {
+             refusals.push(format!("{key} is in progress"));
+         }
+-        if let Some(claim) = work.coordination.claim(id.as_str())
++        if let Some(claim) = work.coordination.claim(id)
+             && let Some(agent) = claim.holder(now)
+         {
+             refusals.push(format!("{key} is claimed by {agent}"));
+diff --git a/crates/atm-lib/src/leases.rs b/crates/atm-lib/src/leases.rs
+index 412a93bd..36ba7467 100644
+--- a/crates/atm-lib/src/leases.rs
++++ b/crates/atm-lib/src/leases.rs
+@@ -6,8 +6,8 @@ use std::time::Duration;
+ 
+ use atm_common::coordination::{Completion, Wait, WaitingEntry};
+ use atm_common::{
+-    Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result, Task, TaskId,
+-    Vocabulary,
++    Actor, BranchName, Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result,
++    Task, TaskId, Vocabulary, WorktreePath,
+ };
+ use atm_db::working::{ChangeData, WorkLocation};
+ 
+@@ -22,11 +22,11 @@ fn minutes_text(minutes: f64) -> String {
+     minutes.to_string()
+ }
+ 
+-fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &str) -> Option<&'a mut Task> {
++fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &TaskId) -> Option<&'a mut Task> {
+     record
+         .tasks_mut()
+         .iter_mut()
+-        .find(|t| t.id().is_some_and(|id| id == task_id))
++        .find(|t| t.id() == Some(task_id))
+ }
+ 
+ /// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out by `now`
+@@ -48,7 +48,7 @@ pub fn drop_expired_claims(
+         .into_iter()
+         .map(|(task_id, claim)| {
+             // The lapse's transition is the machine's (ATM-712, docs/task-review-state-machine.md §3.3)
+-            if let Some(task) = task_at(record, &task_id)
++            if let Some(task) = task_id.as_ref().and_then(|id| task_at(record, id))
+                 && task.kind(vocab) == Some(Kind::Active)
+             {
+                 crate::lifecycle::lapse(task, vocab, &claim, now);
+@@ -66,15 +66,17 @@ pub fn drop_expired_claims(
+ pub fn check_holder(
+     store: &CoordinationRecord,
+     task_id: &TaskId,
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     command: &str,
+ ) -> Result<()> {
+-    if let Some(claim) = store.claim(task_id.as_str())
++    if let Some(claim) = store.claim(task_id)
+         && claim.agent() != agent
+     {
+         return Err(Error::Conflict(format!(
+             "can't {command} {task_id}: it is claimed by {} until {}",
+-            claim.agent().unwrap_or("None"),
++            claim
++                .agent()
++                .map_or_else(|| "None".to_string(), ToString::to_string),
+             claim
+                 .lease_expires_at()
+                 .map_or_else(|| "None".to_string(), |until| until.to_string())
+@@ -91,12 +93,12 @@ pub fn own_lease_expired(
+     record: &ProjectRecord,
+     vocab: &Vocabulary,
+     task_id: &TaskId,
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     then: Option<&str>,
+ ) -> Option<Error> {
+     let claim = expired
+         .iter()
+-        .find(|c| c.task() == Some(task_id.as_str()) && c.agent() == agent)?;
++        .find(|c| c.task() == Some(task_id) && c.agent() == agent)?;
+     let task = record.task(task_id)?;
+     if task.kind(vocab) != Some(Kind::Todo) {
+         return None;
+@@ -126,21 +128,15 @@ pub fn claim_record(
+     here: &WorkLocation,
+     record: &ProjectRecord,
+     task_id: &TaskId,
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     now: Instant,
+ ) -> Claim {
+-    Claim::new(
+-        task_id.as_str(),
+-        agent,
+-        place(here),
+-        now,
+-        lease_until(record, now),
+-    )
++    Claim::new(task_id, agent, place(here), now, lease_until(record, now))
+ }
+ 
+ /// The working copy's folder and branch, as the coordination record's entries record them.
+-fn place(here: &WorkLocation) -> (Option<&str>, Option<&str>) {
+-    (here.worktree.as_deref(), here.branch.as_deref())
++fn place(here: &WorkLocation) -> (Option<&WorktreePath>, Option<&BranchName>) {
++    (here.worktree.as_ref(), here.branch.as_ref())
+ }
+ 
+ /// Done in this working copy at `now`: so `loop next` doesn't hand the task out again in another before the branches
+@@ -149,10 +145,10 @@ fn place(here: &WorkLocation) -> (Option<&str>, Option<&str>) {
+ pub fn completion_record(
+     here: &WorkLocation,
+     task_id: &TaskId,
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     now: Instant,
+ ) -> Completion {
+-    Completion::new(task_id.as_str(), agent, place(here), now)
++    Completion::new(task_id, agent, place(here), now)
+ }
+ 
+ /// The shared record of a task blocked or sent for review in this working copy at `now` (T-204).
+@@ -216,7 +212,10 @@ mod tests {
+         }));
+         let expired = drop_expired_claims(&mut record, &mut store, &vocab, NOW);
+         assert_eq!(
+-            expired.iter().map(Claim::task).collect::<Vec<_>>(),
++            expired
++                .iter()
++                .map(|c| c.task().map(TaskId::as_str))
++                .collect::<Vec<_>>(),
+             [Some("T-1"), Some("T-3")]
+         );
+         let expired = vec![expired[0].clone()];
+@@ -231,7 +230,7 @@ mod tests {
+             &record,
+             &vocab,
+             &t1(),
+-            Some("a"),
++            Some(&atm_common::Actor::named("a")),
+             Some("atm task state T-1 done"),
+         )
+         .unwrap();
+@@ -239,19 +238,36 @@ mod tests {
+             own.to_string(),
+             "T-1: your lease expired at 07:30 UTC (no heartbeat for 120 min), so it went back to todo. Your commit is kept. Run `atm task state T-1 in_progress`, then `atm task state T-1 done` again."
+         );
+-        assert!(own_lease_expired(&expired, &record, &vocab, &t1(), Some("b"), None).is_none());
++        assert!(
++            own_lease_expired(
++                &expired,
++                &record,
++                &vocab,
++                &t1(),
++                Some(&atm_common::Actor::named("b")),
++                None
++            )
++            .is_none()
++        );
+     }
+ 
+     #[test]
+     fn another_agents_claim_is_refused_with_exit_code_4() {
+         let store =
+             claims(&json!({"T-1": {"agent": "a", "lease_expires_at": "2026-05-01T08:30:00Z"}}));
+-        assert!(check_holder(&store, &t1(), Some("a"), "done").is_ok());
++        assert!(check_holder(&store, &t1(), Some(&atm_common::Actor::named("a")), "done").is_ok());
+         assert!(
+-            check_holder(&store, &TaskId::parse("T-2").unwrap(), Some("b"), "done").is_ok(),
++            check_holder(
++                &store,
++                &TaskId::parse("T-2").unwrap(),
++                Some(&atm_common::Actor::named("b")),
++                "done"
++            )
++            .is_ok(),
+             "unclaimed"
+         );
+-        let error = check_holder(&store, &t1(), Some("b"), "done").unwrap_err();
++        let error =
++            check_holder(&store, &t1(), Some(&atm_common::Actor::named("b")), "done").unwrap_err();
+         assert_eq!(
+             (error.to_string(), error.code()),
+             (
+@@ -264,9 +280,14 @@ mod tests {
+         let anonymous = claims(&json!({"T-1": {"lease_expires_at": "x"}}));
+         assert!(check_holder(&anonymous, &t1(), None, "done").is_ok());
+         assert_eq!(
+-            check_holder(&anonymous, &t1(), Some("b"), "done")
+-                .unwrap_err()
+-                .to_string(),
++            check_holder(
++                &anonymous,
++                &t1(),
++                Some(&atm_common::Actor::named("b")),
++                "done"
++            )
++            .unwrap_err()
++            .to_string(),
+             "can't done T-1: it is claimed by None until None"
+         );
+     }
+@@ -274,8 +295,8 @@ mod tests {
+     #[test]
+     fn a_lease_taken_now_runs_the_projects_minutes_and_the_records_are_stamped_now() {
+         let here = WorkLocation {
+-            branch: Some("dev".into()),
+-            worktree: Some("/w".into()),
++            branch: Some(atm_common::BranchName::parse("dev").unwrap()),
++            worktree: Some(atm_common::WorktreePath::parse("/w").unwrap()),
+         };
+         let record = serde_json::from_value::<ProjectRecord>(
+             json!({"meta": {"lease_minutes": 30}, "tasks": []}),
+@@ -286,7 +307,13 @@ mod tests {
+             "2026-05-01T08:30:00Z"
+         );
+         assert_eq!(
+-            json!(claim_record(&here, &record, &t1(), Some("a"), NOW)),
++            json!(claim_record(
++                &here,
++                &record,
++                &t1(),
++                Some(&atm_common::Actor::named("a")),
++                NOW
++            )),
+             json!({
+                 "task": "T-1", "agent": "a", "branch": "dev", "worktree": "/w",
+                 "claimed_at": "2026-05-01T08:00:00Z", "lease_expires_at": "2026-05-01T08:30:00Z"
+diff --git a/crates/atm-lib/src/lifecycle.rs b/crates/atm-lib/src/lifecycle.rs
+index a5d638f7..26c2404a 100644
+--- a/crates/atm-lib/src/lifecycle.rs
++++ b/crates/atm-lib/src/lifecycle.rs
+@@ -334,7 +334,12 @@ pub fn lapse(
+         .unwrap_or(now);
+     task.end_attempt(last, Some(atm_common::Outcome::Lapsed));
+     task.back_to_todo(vocab, None, now, true);
+-    let text = format!("lease expired ({})", claim.agent().unwrap_or("None"));
++    let text = format!(
++        "lease expired ({})",
++        claim
++            .agent()
++            .map_or_else(|| "None".to_string(), ToString::to_string)
++    );
+     // A note built by atm, short by construction: an agent's name past a note's length goes without one
+     if let Ok(text) = NoteText::try_from(text) {
+         task.add_note(NoteKind::Failure, &text, None, now);
+diff --git a/crates/atm-lib/src/loop_rules.rs b/crates/atm-lib/src/loop_rules.rs
+index 304229b4..467efc2d 100644
+--- a/crates/atm-lib/src/loop_rules.rs
++++ b/crates/atm-lib/src/loop_rules.rs
+@@ -8,8 +8,8 @@ use atm_common::keys::task_order;
+ use atm_common::quote::quoted;
+ use atm_common::rules::{ForeignDependency, unfinished_dependencies};
+ use atm_common::{
+-    CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result, ReviewState,
+-    Sprint, SprintId, SprintState, Task, TaskId, TypeId, Vocabulary,
++    Actor, CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result,
++    ReviewState, Sprint, SprintId, SprintState, Task, TaskId, TypeId, Vocabulary, WorktreePath,
+ };
+ 
+ pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
+@@ -181,11 +181,11 @@ fn select<'t>(
+ 
+ /// Whether a task back from review may go to `agent` at `now`: always to the agent that worked on it; to others once
+ /// one lease length has passed since the review ended (SR-3.9).
+-fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&str>, now: Instant) -> bool {
+-    let Some(agent) = agent.filter(|a| !a.is_empty()) else {
++fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&Actor>, now: Instant) -> bool {
++    let Some(agent) = agent.filter(|a| **a != "") else {
+         return true;
+     };
+-    if task.started_by().is_some_and(|by| *by == agent) {
++    if task.started_by() == Some(agent) {
+         return true;
+     }
+     let Some(reviewed) = task.reviewed_at() else {
+@@ -215,7 +215,7 @@ pub struct LoopOrder<'t> {
+ /// The tasks blocked or in review in another worktree than `here` (T-204): this worktree's copy doesn't say so until
+ /// the branches merge. A wait recorded here is the task's own status here, which the loop reads from the task itself
+ /// (ATM-657: a review decided here left a record that kept the task from its agent).
+-fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&str>) -> HashSet<String> {
++fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&WorktreePath>) -> HashSet<TaskId> {
+     store
+         .waiting_entries()
+         .into_iter()
+@@ -236,9 +236,9 @@ pub fn loop_order<'t>(
+     record: &ProjectRecord,
+     tasks: &[&'t Task],
+     store: &CoordinationRecord,
+-    here: Option<&str>,
++    here: Option<&WorktreePath>,
+     sel: &Selection,
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     with_user: bool,
+     archived: &atm_common::rules::ArchivedTask,
+     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
+@@ -282,10 +282,10 @@ pub fn loop_order<'t>(
+         candidates.retain(|c| !is_together(c.0));
+     }
+     let mut taken = waiting_elsewhere(store, here);
+-    taken.extend(store.claimed().chain(store.completed()).map(String::from));
++    taken.extend(store.claimed().chain(store.completed()));
+     let mut ready = Vec::new();
+     for c in &candidates {
+-        if c.0.id().is_some_and(|id| taken.contains(id.as_str()))
++        if c.0.id().is_some_and(|id| taken.contains(id))
+             || !unfinished_dependencies(vocab, tasks, c.0, archived, foreign)?.is_empty()
+         {
+             continue;
+@@ -321,9 +321,9 @@ pub fn next_task<'t>(
+     record: &ProjectRecord,
+     tasks: &[&'t Task],
+     store: &CoordinationRecord,
+-    here: Option<&str>,
++    here: Option<&WorktreePath>,
+     sel: &Selection,
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     with_user: bool,
+     archived: &atm_common::rules::ArchivedTask,
+     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
+@@ -403,16 +403,16 @@ pub fn next_task<'t>(
+         }
+         return Ok((None, Some("nothing left to do".into())));
+     }
+-    let pick = |held: &dyn Fn(&str) -> bool| {
++    let pick = |held: &dyn Fn(&TaskId) -> bool| {
+         order
+             .candidates
+             .iter()
+-            .filter(|t| t.id().is_some_and(|id| held(id.as_str())))
++            .filter(|t| t.id().is_some_and(held))
+             .copied()
+             .collect::<Vec<_>>()
+     };
+     let elsewhere = waiting_elsewhere(store, here);
+-    let claimed = pick(&|id| store.claimed().any(|c| c == id));
++    let claimed = pick(&|id| store.claimed().any(|c| c == *id));
+     let done_elsewhere = pick(&|id| store.is_completed(id));
+     let waiting_elsewhere = pick(&|id| elsewhere.contains(id));
+     let mut parts = vec![format!(
+diff --git a/crates/atm-lib/src/loop_rules/tests.rs b/crates/atm-lib/src/loop_rules/tests.rs
+index 0a545075..d06f6d25 100644
+--- a/crates/atm-lib/src/loop_rules/tests.rs
++++ b/crates/atm-lib/src/loop_rules/tests.rs
+@@ -12,7 +12,9 @@ fn ids(ids: &[&str]) -> Vec<TaskId> {
+ }
+ 
+ /// The worktree the loop runs in, in these tests.
+-const HERE: Option<&str> = Some("/work/here");
++fn here() -> WorktreePath {
++    WorktreePath::parse("/work/here").unwrap()
++}
+ 
+ /// The time the loop decides at, in these tests: 2026-05-01T08:00:00Z
+ const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
+@@ -62,7 +64,7 @@ impl Fixture {
+             &self.record,
+             &tasks,
+             &store,
+-            HERE,
++            Some(&here()),
+             sel,
+             None,
+             false,
+@@ -87,7 +89,7 @@ impl Fixture {
+             &self.record,
+             &tasks,
+             &store,
+-            HERE,
++            Some(&here()),
+             sel,
+             None,
+             false,
+@@ -117,9 +119,9 @@ impl Fixture {
+             &self.record,
+             &tasks,
+             &store,
+-            HERE,
++            Some(&here()),
+             sel,
+-            agent,
++            agent.map(Actor::named).as_ref(),
+             with_user,
+             &archived,
+             &|_| None,
+@@ -327,7 +329,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
+     let vocab = Vocabulary::of_record(&f.record).unwrap();
+     let tasks: Vec<&Task> = f.tasks.iter().collect();
+     let store: CoordinationRecord = serde_json::from_value(store.clone()).unwrap();
+-    let ready = |here: Option<&str>| -> Vec<String> {
++    let ready = |here: Option<&WorktreePath>| -> Vec<String> {
+         loop_order(
+             &vocab,
+             &f.record,
+@@ -348,7 +350,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
+         .collect()
+     };
+     // Here: its own waits don't count; a record without a worktree (made outside git) is from somewhere else
+-    assert_eq!(ready(HERE), ["T-1", "T-2"]);
++    assert_eq!(ready(Some(&here())), ["T-1", "T-2"]);
+     // Outside git: only the record without a worktree is its own
+     assert_eq!(ready(None), ["T-4"]);
+     // Nothing ready elsewhere names only the tasks waiting in another worktree
+@@ -464,7 +466,7 @@ fn an_archived_dependency_is_done() {
+         &f.record,
+         &tasks,
+         &store,
+-        HERE,
++        Some(&here()),
+         &Selection::default(),
+         None,
+         false,
+@@ -490,7 +492,7 @@ fn an_archive_that_cant_be_read_is_an_error() {
+         &f.record,
+         &tasks,
+         &store,
+-        HERE,
++        Some(&here()),
+         &Selection::default(),
+         None,
+         false,
+@@ -664,7 +666,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
+         &f.record,
+         &tasks,
+         &store,
+-        HERE,
++        Some(&here()),
+         &bad,
+         None,
+         false,
+diff --git a/crates/atm-lib/src/maintenance.rs b/crates/atm-lib/src/maintenance.rs
+index 16c0f30c..6d26fcb3 100644
+--- a/crates/atm-lib/src/maintenance.rs
++++ b/crates/atm-lib/src/maintenance.rs
+@@ -257,7 +257,8 @@ fn tasks_on_base_branch(ours: &Path) -> Vec<String> {
+         .as_ref()
+         .and_then(|d| d.pointer("/meta/workflow/base"))
+         .and_then(serde_json::Value::as_str)
+-        .map_or_else(|| vcs.default_base(), String::from);
++        .and_then(|base| atm_common::BranchName::parse(base).ok())
++        .unwrap_or_else(|| vcs.default_base());
+     let mut ids = Vec::new();
+     for file in ["tasks.json", "tasks-archive.json"] {
+         let relative = format!("{}/{file}", atm_common::TASK_DIR);
+diff --git a/crates/atm-lib/src/query/tests.rs b/crates/atm-lib/src/query/tests.rs
+index 81f47906..168fb768 100644
+--- a/crates/atm-lib/src/query/tests.rs
++++ b/crates/atm-lib/src/query/tests.rs
+@@ -88,7 +88,10 @@ fn claims_are_listed_by_task_and_entries_without_a_task_are_left_out() {
+             .with_claims(store.as_object().unwrap()),
+     );
+     let claims = list_claims(&p);
+-    let tasks: Vec<Option<&str>> = claims.iter().map(Claim::task).collect();
++    let tasks: Vec<Option<&str>> = claims
++        .iter()
++        .map(|c| c.task().map(TaskId::as_str))
++        .collect();
+     // A task that isn't text is no task
+     assert_eq!(tasks, [Some("T-1"), Some("T-2")]);
+     let empty = project(json!([]));
+diff --git a/crates/atm-lib/src/review_pages/list.rs b/crates/atm-lib/src/review_pages/list.rs
+index df38d20a..fdf5323c 100644
+--- a/crates/atm-lib/src/review_pages/list.rs
++++ b/crates/atm-lib/src/review_pages/list.rs
+@@ -3,6 +3,7 @@
+ use std::collections::HashMap;
+ use std::path::PathBuf;
+ 
++use atm_common::BranchName;
+ use atm_review::folder::UnreadableFolder;
+ use serde::Serialize;
+ 
+@@ -47,7 +48,11 @@ pub(super) fn status_named(name: &str) -> Result<Vec<Status>> {
+ 
+ /// Whether a review found on `branch` fits the query's author, reviewer and branch (the store has done its statuses
+ /// and task).
+-pub(super) fn fits(header: &ReviewHeader, branch: Option<&str>, query: &ReviewQuery) -> bool {
++pub(super) fn fits(
++    header: &ReviewHeader,
++    branch: Option<&BranchName>,
++    query: &ReviewQuery,
++) -> bool {
+     let named = |wanted: &Option<String>, actual: Option<&str>| {
+         wanted
+             .as_deref()
+@@ -59,7 +64,7 @@ pub(super) fn fits(header: &ReviewHeader, branch: Option<&str>, query: &ReviewQu
+             .reviewer
+             .as_deref()
+             .is_none_or(|r| r.is_empty() || header.reviewers.iter().any(|x| *x == *r))
+-        && named(&query.branch, branch)
++        && named(&query.branch, branch.map(BranchName::as_str))
+ }
+ 
+ /// The query's words, in lower case.
+@@ -113,7 +118,7 @@ impl Wholes {
+ pub struct ListedReview {
+     pub review: ReviewHeader,
+     /// The branch it was found on; none in the project's own working copy.
+-    pub branch: Option<String>,
++    pub branch: Option<atm_common::BranchName>,
+     /// How many comment chains it has.
+     pub chains: usize,
+     /// How many comments are open.
+@@ -183,7 +188,7 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
+     let (me, words) = (me(project), words(&query.q));
+     let mut listed: Vec<ListedReview> = Vec::new();
+     for found in found {
+-        if no_task || !fits(&found.header, found.branch.as_deref(), query) {
++        if no_task || !fits(&found.header, found.branch.as_ref(), query) {
+             continue;
+         }
+         let review = match &mut wholes {
+diff --git a/crates/atm-lib/src/review_pages/page.rs b/crates/atm-lib/src/review_pages/page.rs
+index 57233737..82a6e843 100644
+--- a/crates/atm-lib/src/review_pages/page.rs
++++ b/crates/atm-lib/src/review_pages/page.rs
+@@ -90,7 +90,7 @@ pub struct ReviewPage {
+     pub review: ReviewHeader,
+     pub summary: String,
+     /// The branch it was found on.
+-    pub branch: Option<String>,
++    pub branch: Option<atm_common::BranchName>,
+     /// The stored rounds only: a live review's working copy now isn't one.
+     pub rounds: Vec<Round>,
+     pub chains: Vec<ShownChain>,
+diff --git a/crates/atm-lib/src/review_pages/tests.rs b/crates/atm-lib/src/review_pages/tests.rs
+index a4ace5b0..95a42552 100644
+--- a/crates/atm-lib/src/review_pages/tests.rs
++++ b/crates/atm-lib/src/review_pages/tests.rs
+@@ -196,7 +196,8 @@ fn a_review_fits_the_author_reviewer_and_branch_asked_for() {
+             true,
+         ),
+     ] {
+-        assert_eq!(fits(&h, on, &q), expected, "{q:?} on {on:?}");
++        let branch = on.map(|name| atm_common::BranchName::parse(name).unwrap());
++        assert_eq!(fits(&h, branch.as_ref(), &q), expected, "{q:?} on {on:?}");
+     }
+     // No author yet: only a query naming none fits
+     let unknown = header(Status::Waiting, None, &[]);
+diff --git a/crates/atm-lib/src/reviews/linking.rs b/crates/atm-lib/src/reviews/linking.rs
+index 25316dee..db6b6b65 100644
+--- a/crates/atm-lib/src/reviews/linking.rs
++++ b/crates/atm-lib/src/reviews/linking.rs
+@@ -31,9 +31,9 @@ pub(super) fn agent_at_work(project: &Project) -> Option<Actor> {
+     crate::query::list_claims(project)
+         .into_iter()
+         .find_map(|claim| {
+-            let worktree = claim.worktree()?;
++            let worktree = std::path::Path::new(claim.worktree()?.as_str());
+             let there = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.into());
+-            let agent = Actor::from(claim.agent()?);
++            let agent = claim.agent()?.clone();
+             (there == here && agent.is_agent()).then_some(agent)
+         })
+ }
+@@ -165,7 +165,7 @@ pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<Re
+ /// A task another agent holds, one blocked, done or skipped, one in to do that the author didn't start, or one
+ /// another review already waits on: each says what to do instead.
+ pub(crate) fn openings(project: &Project, ids: &[TaskId]) -> Result<Vec<Opening>> {
+-    let me = project.actor().map(ToString::to_string);
++    let me = project.actor();
+     let now = project.now();
+     let claims = crate::query::list_claims(project);
+     let vocab: &Vocabulary = project.store().vocabulary()?;
+@@ -175,19 +175,17 @@ pub(crate) fn openings(project: &Project, ids: &[TaskId]) -> Result<Vec<Opening>
+             return Err(Error::NotFound(format!("no task {id}")));
+         };
+         let key = project.task_key(task);
+-        let claim = claims.iter().find(|c| c.task() == Some(id.as_str()));
++        let claim = claims.iter().find(|c| c.task() == Some(id));
+         let held_by = claim.and_then(|c| c.holder(now));
+-        if let Some(other) = held_by.filter(|agent| Some(*agent) != me.as_deref()) {
++        if let Some(other) = held_by.filter(|agent| Some(*agent) != me) {
+             return Err(Error::Conflict(format!(
+                 "can't open a review of {key}: it is claimed by {other}, who opens its review"
+             )));
+         }
+         // The author's own claim, run out but not yet dropped: the task is about to go back to to do
+-        let own_lapsed = claim.is_some_and(|c| held_by.is_none() && c.agent() == me.as_deref());
++        let own_lapsed = claim.is_some_and(|c| held_by.is_none() && c.agent() == me);
+         // Its lapse cleared `started_by`: the lapse's note says whose it was (ATM-712)
+-        let started_by_me = me
+-            .as_deref()
+-            .is_some_and(|me| crate::lifecycle::lapsed_for(task, &atm_common::Actor::named(me)));
++        let started_by_me = me.is_some_and(|me| crate::lifecycle::lapsed_for(task, me));
+         let kind = task.kind(vocab).unwrap_or(Kind::Todo);
+         planned.push(match kind {
+             Kind::Active if own_lapsed => Opening::TakeBack,
+diff --git a/crates/atm-lib/src/settings/workflow.rs b/crates/atm-lib/src/settings/workflow.rs
+index 1ca234ac..2f20899c 100644
+--- a/crates/atm-lib/src/settings/workflow.rs
++++ b/crates/atm-lib/src/settings/workflow.rs
+@@ -2,7 +2,7 @@
+ //! commit template and trailer rule.
+ 
+ use atm_common::project_info::{TrailerRule, Workflow, WorkflowType};
+-use atm_common::{Error, Result};
++use atm_common::{BranchName, Error, Result};
+ use atm_db::working::ChangeData;
+ 
+ use crate::project::Project;
+@@ -19,7 +19,7 @@ pub fn get_workflow(project: &Project) -> Result<Option<Workflow>> {
+ #[derive(Debug, Clone, Default)]
+ pub struct WorkflowChange {
+     /// The branch PRs target, or that direct pushes go to.
+-    pub base: Option<String>,
++    pub base: Option<BranchName>,
+     /// Run the project's verify before pushing.
+     pub verify: Option<bool>,
+     /// CI fix rounds before `/atm-push` stops.
+diff --git a/crates/atm-lib/src/settings/workflow/tests.rs b/crates/atm-lib/src/settings/workflow/tests.rs
+index c559fe59..464e8ad5 100644
+--- a/crates/atm-lib/src/settings/workflow/tests.rs
++++ b/crates/atm-lib/src/settings/workflow/tests.rs
+@@ -43,7 +43,7 @@ fn what_is_given_is_set_and_the_rest_kept() {
+         json!({"type": "pull-request", "base": "main", "verify": false, "max_rounds": 5, "commit_template": "{id}: {name}"})
+     );
+     let based = WorkflowChange {
+-        base: Some("dev".into()),
++        base: Some(atm_common::BranchName::parse("dev").unwrap()),
+         ..WorkflowChange::default()
+     };
+     set_workflow(&mut p, Some("pull-request"), &based).unwrap();
+diff --git a/crates/atm-lib/src/shown/tests.rs b/crates/atm-lib/src/shown/tests.rs
+index e4c4bcf1..1894c265 100644
+--- a/crates/atm-lib/src/shown/tests.rs
++++ b/crates/atm-lib/src/shown/tests.rs
+@@ -31,7 +31,8 @@ fn claim(atm: &MemoryRuntime, agent: &str, until: &str) {
+     .expect("a claim");
+     atm.open("p1")
+         .change(|work| {
+-            work.coordination.set_claim("T-1", &claim);
++            work.coordination
++                .set_claim(&atm_common::TaskId::parse("T-1").unwrap(), &claim);
+             Ok(())
+         })
+         .unwrap();
+diff --git a/crates/atm-lib/src/sprints.rs b/crates/atm-lib/src/sprints.rs
+index 83aed8bc..19012966 100644
+--- a/crates/atm-lib/src/sprints.rs
++++ b/crates/atm-lib/src/sprints.rs
+@@ -920,7 +920,7 @@ fn worked_on(
+     kind == Some(Kind::Active)
+         || task
+             .id()
+-            .and_then(|id| coordination.claim(id.as_str()))
++            .and_then(|id| coordination.claim(id))
+             .is_some_and(|claim| claim.holder(now).is_some())
+ }
+ 
+diff --git a/crates/atm-lib/src/status.rs b/crates/atm-lib/src/status.rs
+index 45b5b9ac..7888779c 100644
+--- a/crates/atm-lib/src/status.rs
++++ b/crates/atm-lib/src/status.rs
+@@ -1,12 +1,11 @@
+ //! `atm project status`: the overview: the active sprint, the counts,
+ //! what is in progress, in review, blocked or waiting, the next task by the loop's rule, the files' sizes and hints.
+ 
+-use atm_common::PathText;
+ use atm_common::archive::{archive_hint, open_in_closed_sprints};
+ use atm_common::coordination::WaitingEntry;
+ use atm_common::rules::unfinished_dependencies;
+ use atm_common::{
+-    Actor, Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary,
++    Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary, WorktreePath,
+ };
+ 
+ use crate::loop_rules::{Selection, next_task};
+@@ -121,12 +120,12 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
+         .iter()
+         .filter(|t| kind(t) == Some(Kind::Active))
+         .map(|t| {
+-            let claim = t.id().and_then(|id| claims.claim(id.as_str()));
++            let claim = t.id().and_then(|id| claims.claim(id));
+             let by = claim
+                 .as_ref()
+                 .and_then(Claim::agent)
+-                .filter(|a| !a.is_empty())
+-                .map(Actor::named)
++                .filter(|a| **a != "")
++                .cloned()
+                 .or_else(|| t.worker().cloned());
+             WorkInProgress {
+                 id: id(t),
+@@ -174,14 +173,16 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
+         .map(|b| b.id.clone())
+         .chain(in_review.iter().map(|r| r.id.clone()))
+         .collect();
+-    let here = store.working_copy().map(PathText::shown);
++    let here = store
++        .working_copy()
++        .and_then(|folder| WorktreePath::of(folder).ok());
+     for (_, r) in claims.waiting_entries() {
+         // An entry that isn't an object says nothing of a task
+         if r == WaitingEntry::default() {
+             continue;
+         }
+         let task = r.task().cloned();
+-        if r.worktree() == here.as_deref() || listed.contains(&task) {
++        if r.worktree() == here.as_ref() || listed.contains(&task) {
+             continue;
+         }
+         let name = task
+@@ -190,7 +191,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
+             .map(|t| name_of(t))
+             .unwrap_or_default();
+         let elsewhere = Some(OtherCopy {
+-            branch: r.branch().map(String::from),
++            branch: r.branch().cloned(),
+         });
+         if r.status().and_then(|s| vocab.kind_of_status(s)) == Some(Kind::Review) {
+             in_review.push(TaskInReview {
+@@ -218,7 +219,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
+         record,
+         &all,
+         &live,
+-        here.as_deref(),
++        here.as_ref(),
+         &Selection::default(),
+         None,
+         false,
+diff --git a/crates/atm-lib/src/status/view.rs b/crates/atm-lib/src/status/view.rs
+index bad62a4e..59d9e0eb 100644
+--- a/crates/atm-lib/src/status/view.rs
++++ b/crates/atm-lib/src/status/view.rs
+@@ -74,7 +74,7 @@ pub struct DependentTask {
+ /// record has it.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct OtherCopy {
+-    pub branch: Option<String>,
++    pub branch: Option<atm_common::BranchName>,
+ }
+ 
+ /// A blocked task: here, or in another worktree.
+diff --git a/crates/atm-lib/src/summary.rs b/crates/atm-lib/src/summary.rs
+index 1895db08..be3ad969 100644
+--- a/crates/atm-lib/src/summary.rs
++++ b/crates/atm-lib/src/summary.rs
+@@ -10,8 +10,8 @@ use atm_common::keys::{key_of, keys_format, label_of, number_of, with_key};
+ use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
+ use atm_common::task::{CodeReviewLink, Note};
+ use atm_common::{
+-    Actor, BlockedOn, Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint,
+-    SprintState, Task, TaskId, TaskKey, TaskReference, Vocabulary,
++    BlockedOn, Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint, SprintState,
++    Task, TaskId, TaskKey, TaskReference, Vocabulary,
+ };
+ 
+ use crate::loop_rules::{Selection, loop_order};
+@@ -349,10 +349,10 @@ fn board(
+     let claimed_by = |t: &Task| {
+         live.iter()
+             .rev()
+-            .find(|c| t.id().is_some_and(|id| c.task() == Some(id.as_str())))
++            .find(|c| t.id().is_some_and(|id| c.task() == Some(id)))
+             .and_then(Claim::agent)
+-            .filter(|a| !a.is_empty())
+-            .map(Actor::named)
++            .filter(|a| **a != "")
++            .cloned()
+     };
+     // Oldest first, one without a time first
+     let mut active = of_kind(Kind::Active);
+@@ -562,14 +562,12 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
+     let working: Vec<AgentAtWork> = live
+         .iter()
+         .map(|c| {
+-            // A claim's task as the coordination record keeps it: one atm can't read as an ID names none
+-            let id = c.task().and_then(|t| TaskId::parse(t).ok());
+-            let task = by_id(id.as_ref());
++            let task = by_id(c.task());
+             AgentAtWork {
+-                task: id,
++                task: c.task().cloned(),
+                 name: capped(task.and_then(Task::name)),
+-                agent: c.agent().map(Actor::named),
+-                branch: c.branch().map(String::from),
++                agent: c.agent().cloned(),
++                branch: c.branch().cloned(),
+                 key: key(record, task),
+             }
+         })
+@@ -609,7 +607,9 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
+         review: &review,
+     };
+     // What the loop takes next with its default selection, by the very rule `atm loop next` follows
+-    let here = store.working_copy().map(atm_common::PathText::shown);
++    let here = store
++        .working_copy()
++        .and_then(|folder| atm_common::WorktreePath::of(folder).ok());
+     // Live claims only, as `atm loop next` reads them (ATM-667)
+     let live_claims = claims.live(current);
+     let order = loop_order(
+@@ -617,7 +617,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
+         record,
+         &tasks,
+         &live_claims,
+-        here.as_deref(),
++        here.as_ref(),
+         &Selection::default(),
+         None,
+         false,
+diff --git a/crates/atm-lib/src/summary/view.rs b/crates/atm-lib/src/summary/view.rs
+index a8374383..c7066007 100644
+--- a/crates/atm-lib/src/summary/view.rs
++++ b/crates/atm-lib/src/summary/view.rs
+@@ -41,7 +41,7 @@ pub struct AgentAtWork {
+     pub name: String,
+     pub agent: Option<Actor>,
+     /// The git branch the claim was made on, as git names it.
+-    pub branch: Option<String>,
++    pub branch: Option<atm_common::BranchName>,
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub key: Option<TaskKey>,
+ }
+@@ -132,7 +132,7 @@ pub enum PullRequestState {
+ /// The project card's git line.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct GitLine {
+-    pub branch: Option<String>,
++    pub branch: Option<atm_common::BranchName>,
+     /// The latest pull request (the highest number).
+     pub pr: Option<PullRequestLine>,
+ }
+diff --git a/crates/atm-lib/src/worktrees.rs b/crates/atm-lib/src/worktrees.rs
+index 61a53fdb..4e01e7b1 100644
+--- a/crates/atm-lib/src/worktrees.rs
++++ b/crates/atm-lib/src/worktrees.rs
+@@ -130,11 +130,11 @@ pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
+ fn copies(project: &Project) -> Vec<WorktreeCopy> {
+     let store = project.store();
+     // A decision still to be applied where its task waits: that copy's task is stale until it is
+-    let stale: Vec<(Option<String>, String)> = store
++    let stale: Vec<(Option<atm_common::WorktreePath>, TaskId)> = store
+         .read_coordination()
+         .resolutions()
+         .into_iter()
+-        .map(|(id, r)| (r.worktree().map(String::from), id))
++        .map(|(id, r)| (r.worktree().cloned(), id))
+         .collect();
+     let mut listed = Vec::new();
+     let mut main: HashMap<TaskId, Task> = HashMap::new();
+@@ -155,7 +155,7 @@ fn copies(project: &Project) -> Vec<WorktreeCopy> {
+                 let id = t.id();
+                 id.and_then(|id| main.get(id)) != Some(t)
+                     && !stale.iter().any(|(w, s)| {
+-                        id.is_some_and(|id| id == s) && w.as_deref() == Some(copy.path.as_str())
++                        id == Some(s) && w.as_ref().is_some_and(|w| w.as_str() == copy.path)
+                     })
+             })
+             .collect();
+diff --git a/crates/atm-review/src/folder.rs b/crates/atm-review/src/folder.rs
+index d80bb1fd..7cf1248c 100644
+--- a/crates/atm-review/src/folder.rs
++++ b/crates/atm-review/src/folder.rs
+@@ -675,7 +675,7 @@ pub struct ReviewLocation {
+     /// Its header.
+     pub header: ReviewHeader,
+     /// The working copy's branch, none outside git or on a detached HEAD's copy that has none.
+-    pub branch: Option<String>,
++    pub branch: Option<atm_common::BranchName>,
+     /// The working copy's folder.
+     pub working_copy: PathBuf,
+ }
+diff --git a/crates/atm-review/src/folder/integration_tests.rs b/crates/atm-review/src/folder/integration_tests.rs
+index 296567b5..a1cc4765 100644
+--- a/crates/atm-review/src/folder/integration_tests.rs
++++ b/crates/atm-review/src/folder/integration_tests.rs
+@@ -62,7 +62,12 @@ fn worktrees_of_one_clone_never_take_the_same_number_and_are_listed_together() {
+     let found = list_everywhere(&main, &ReviewFilter::default()).unwrap();
+     let listed: Vec<(u32, Option<&str>)> = found
+         .iter()
+-        .map(|f| (f.header.number, f.branch.as_deref()))
++        .map(|f| {
++            (
++                f.header.number,
++                f.branch.as_ref().map(atm_common::BranchName::as_str),
++            )
++        })
+         .collect();
+     assert!(
+         listed.contains(&(3, Some("main"))) && listed.contains(&(1, Some("main"))),
+@@ -86,7 +91,10 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
+     // The worktree has the same review, committed
+     let found = list_everywhere(&main, &ReviewFilter::default()).unwrap();
+     assert_eq!(found.len(), 1, "{found:?}");
+-    assert_eq!(found[0].branch.as_deref(), Some("main"));
++    assert_eq!(
++        found[0].branch.as_ref().map(atm_common::BranchName::as_str),
++        Some("main")
++    );
+     // A filter is the stores'
+     let none = list_everywhere(
+         &main,
+diff --git a/crates/atm-vcs/src/fake/version_control.rs b/crates/atm-vcs/src/fake/version_control.rs
+index 84faea96..bc61d20b 100644
+--- a/crates/atm-vcs/src/fake/version_control.rs
++++ b/crates/atm-vcs/src/fake/version_control.rs
+@@ -326,8 +326,8 @@ impl VersionControl for FakeGit {
+     fn remote_url(&self) -> Option<String> {
+         self.repo().remote.clone()
+     }
+-    fn default_base(&self) -> String {
+-        "main".into()
++    fn default_base(&self) -> atm_common::BranchName {
++        atm_common::BranchName::main()
+     }
+     fn head(&self) -> Option<String> {
+         self.repo().head.clone()
+diff --git a/crates/atm-vcs/src/handle.rs b/crates/atm-vcs/src/handle.rs
+index 4af323f2..e2c95631 100644
+--- a/crates/atm-vcs/src/handle.rs
++++ b/crates/atm-vcs/src/handle.rs
+@@ -37,7 +37,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
+     fn changes_under<'a>(&self, folders: &[String], cwd: Option<&'a Path>) -> Result<Vec<String>>;
+     fn commit(&self, files: &[String], message: &str) -> Result<String>;
+     fn remote_url(&self) -> Option<String>;
+-    fn default_base(&self) -> String;
++    fn default_base(&self) -> atm_common::BranchName;
+     // History and objects
+     fn head(&self) -> Option<String>;
+     fn resolve(&self, rev: &Rev) -> Option<String>;
+@@ -161,7 +161,7 @@ impl VersionControl for GitVcs {
+     fn remote_url(&self) -> Option<String> {
+         GitVcs::remote_url(self)
+     }
+-    fn default_base(&self) -> String {
++    fn default_base(&self) -> atm_common::BranchName {
+         GitVcs::default_base(self)
+     }
+     fn head(&self) -> Option<String> {
+diff --git a/crates/atm-vcs/src/integration_tests/remote.rs b/crates/atm-vcs/src/integration_tests/remote.rs
+index 69a4aa30..206bd26c 100644
+--- a/crates/atm-vcs/src/integration_tests/remote.rs
++++ b/crates/atm-vcs/src/integration_tests/remote.rs
+@@ -9,7 +9,7 @@ fn the_remote_gives_the_default_base_its_address_and_files_as_last_fetched() {
+     write(&vcs, "a.txt", "on the remote\n");
+     commit_all(&vcs, "first");
+     assert_eq!(
+-        vcs.file_on_remote_branch("main", "a.txt"),
++        vcs.file_on_remote_branch(&atm_common::BranchName::parse("main").unwrap(), "a.txt"),
+         None,
+         "no remote yet"
+     );
+@@ -32,19 +32,20 @@ fn the_remote_gives_the_default_base_its_address_and_files_as_last_fetched() {
+     );
+     assert_eq!(vcs.default_base(), "trunk");
+     assert_eq!(
+-        vcs.file_on_remote_branch("trunk", "a.txt").as_deref(),
++        vcs.file_on_remote_branch(&atm_common::BranchName::parse("trunk").unwrap(), "a.txt")
++            .as_deref(),
+         Some("on the remote\n")
+     );
+-    // A branch atm doesn't accept, a path read as an option, a file or a branch the remote hasn't: none
++    // A branch git takes but atm doesn't (no branch's name is "a..b" or "-x": those aren't branch names at all), a
++    // path read as an option, a file or a branch the remote hasn't: none
+     for (branch, path) in [
+         ("trunk", "missing.txt"),
+         ("other", "a.txt"),
+-        ("a..b", "a.txt"),
+-        ("-x", "a.txt"),
++        ("a#b", "a.txt"),
+         ("trunk", "-p"),
+     ] {
+         assert_eq!(
+-            vcs.file_on_remote_branch(branch, path),
++            vcs.file_on_remote_branch(&atm_common::BranchName::parse(branch).unwrap(), path),
+             None,
+             "{branch} {path}"
+         );
+diff --git a/crates/atm-vcs/src/remote.rs b/crates/atm-vcs/src/remote.rs
+index 9f3b97cf..43fc1078 100644
+--- a/crates/atm-vcs/src/remote.rs
++++ b/crates/atm-vcs/src/remote.rs
+@@ -1,21 +1,27 @@
+ //! The remote: the base branch, the origin's address, a file as the remote has it.
+ 
++use atm_common::BranchName;
++
+ use crate::GitVcs;
+ 
+ impl GitVcs {
+     /// The remote's default branch (`origin/HEAD`), else `main`.
+     #[must_use]
+-    pub fn default_base(&self) -> String {
++    pub fn default_base(&self) -> BranchName {
+         self.ask(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+-            .and_then(|r| r.split_once('/').map(|(_, branch)| branch.to_string()))
+-            .unwrap_or_else(|| "main".into())
++            .and_then(|r| {
++                r.split_once('/')
++                    .and_then(|(_, branch)| BranchName::parse(branch).ok())
++            })
++            .unwrap_or_else(BranchName::main)
+     }
+ 
+     /// A file as it is on `origin/<branch>` (the remote-tracking branch, as last fetched), if git has it there: for
+-    /// task keys becoming final (ADR-007 §3), read from git, never from what an agent says.
++    /// task keys becoming final (ADR-007 §3), read from git, never from what an agent says. Only on a branch atm's
++    /// narrower rule takes ([`atm_common::ids::valid_branch`]), as git is run with it.
+     #[must_use]
+-    pub fn file_on_remote_branch(&self, branch: &str, relative: &str) -> Option<String> {
+-        if !atm_common::ids::valid_branch(branch) || relative.starts_with('-') {
++    pub fn file_on_remote_branch(&self, branch: &BranchName, relative: &str) -> Option<String> {
++        if !atm_common::ids::valid_branch(branch.as_str()) || relative.starts_with('-') {
+             return None;
+         }
+         let output = self.run(&["show", &format!("origin/{branch}:{relative}")])?;
+diff --git a/crates/atm-vcs/src/remote/tests.rs b/crates/atm-vcs/src/remote/tests.rs
+index d30d2939..63c3d5b9 100644
+--- a/crates/atm-vcs/src/remote/tests.rs
++++ b/crates/atm-vcs/src/remote/tests.rs
+@@ -28,19 +28,34 @@ fn a_file_on_the_remote_branch_is_read_as_it_is_there_and_odd_names_never_asked(
+     );
+     let vcs = vcs(&git);
+     assert_eq!(
+-        vcs.file_on_remote_branch("main", "tasks.json").as_deref(),
++        vcs.file_on_remote_branch(
++            &atm_common::BranchName::parse("main").unwrap(),
++            "tasks.json"
++        )
++        .as_deref(),
+         Some("{\"tasks\": []}\n")
+     );
+-    assert_eq!(vcs.file_on_remote_branch("main", "gone.json"), None);
+     assert_eq!(
+-        vcs.file_on_remote_branch("main", "unscripted.json"),
++        vcs.file_on_remote_branch(&atm_common::BranchName::parse("main").unwrap(), "gone.json"),
++        None
++    );
++    assert_eq!(
++        vcs.file_on_remote_branch(
++            &atm_common::BranchName::parse("main").unwrap(),
++            "unscripted.json"
++        ),
+         None,
+         "git couldn't answer"
+     );
+-    // A branch name git could misread, or a path that is an option: never asked
++    // A branch atm's rule doesn't take (one git could misread, "--all", is no branch's name), or a path that is an
++    // option: never asked
+     let asked = git.asked_args().len();
+-    assert_eq!(vcs.file_on_remote_branch("--all", "tasks.json"), None);
+-    assert_eq!(vcs.file_on_remote_branch("main", "-p"), None);
++    let branch = |name| atm_common::BranchName::parse(name).unwrap();
++    assert_eq!(
++        vcs.file_on_remote_branch(&branch("a#b"), "tasks.json"),
++        None
++    );
++    assert_eq!(vcs.file_on_remote_branch(&branch("main"), "-p"), None);
+     assert_eq!(git.asked_args().len(), asked);
+ }
+ 
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 6d714084..b92a7250 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -104,7 +104,8 @@ flowchart TB
+     NoPython["the port's py module retired (ATM-943): json_text (to_json, as_text) and quote (quoted, quoted_value, invisible_format) in atm-common, Python's helpers replaced by Rust's own and by the check each caller means, no comment naming the Python atm"]:::done
+     TypedInbox["the inbox model typed (ATM-939): an item's ItemId, Actors, ProjectReference and TaskHandles (a task's key, or its ID without keys), a reply's ReplyIds, Actor and ProjectReference, a task state's StatusId, Kind and SprintId, ItemId::numbered and ReplyId::numbered for the merge driver"]:::done
+     TypedReviews["code reviews typed (ATM-940): a task's code review links' ReviewId and ReviewRef, CodeReviewStatuses keyed by ReviewId with a CodeReviewStanding (a review's Status, or unreadable), a review's tasks TaskHandles (its header, NewReview, ReviewFilter, set_tasks, TaskNames, task_reference, the listener's work), what a watch tells (ReviewRef, ChainId, CommentId, TaskHandle), a draft's DraftId and a reply's CommentId; a person's text parsed once at the edge (reviews::task_handle)"]:::done
+-    TypedLeft["typed strings left, each a task: the coordination record and branch names (ATM-941), version control's revisions and paths (ATM-942); no serde_json::Value in production code (ATM-944)"]:::todo
++    TypedCoordination["the coordination record typed (ATM-941): each claim's, completion's, wait's and decision's TaskId, Actor, BranchName (git's rule for a branch; atm's narrower valid_branch stays the base's) and WorktreePath, read leniently; the record keyed by TaskId; branches typed where they come from (HEAD, the working copy, the remote's default, meta.workflow.base); the change code on the project's Actor"]:::done
++    TypedLeft["typed strings left, each a task: version control's revisions and paths (ATM-942); no serde_json::Value in production code (ATM-944)"]:::todo
+   end
+ 
+   subgraph finish["closing ATM-918"]
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index c6df857c..02c03ada 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -1008,8 +1008,8 @@ was looked at; what names something got its type, the existing ones reused, and
+   path that isn't one is refused, never a 304).
+ - Left, each a task of its own (the same kind of change, each as big as `Task`'s was): the inbox model's `by`,
+   `created_by` and `from_project`, `AskedItem.project_name` (ATM-939, done: its section below); a code review's ID, reference and status
+-  (`CodeReviewLink`, `CodeReviewStatuses`, the review store's task keys, a draft's ID; ATM-940); the coordination
+-  record's task, agent, branch and worktree, and branch names (ATM-941); version control's revisions and paths
++  (`CodeReviewLink`, `CodeReviewStatuses`, the review store's task keys, a draft's ID; ATM-940, done); the
++  coordination record's task, agent, branch and worktree, and branch names (ATM-941, done); version control's revisions and paths
+   (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942); the port's `atm_common::py` helpers,
+   every one of them (ATM-943).
+ - CR-299 round 3 (the app's commands, CR-299 c8, c9): every app command takes `workspace: WorkspaceId` and
+@@ -1128,6 +1128,36 @@ No review ID, reference or status kept as text in atm-lib's API.
+ - A reviewer's draft has a `DraftId` (`review_drafts`: `update_draft`, `remove_draft`, the REST route's segment, the
+   app's commands), and a draft reply's `reply_to` and `Place::Reply.to` are `CommentId`s.
+ 
++## ATM-941: the coordination record and branch names typed
++
++No ID, branch or path in the coordination record kept as text.
++- Two types in atm-common's `ids.rs`: `BranchName`, any name git takes for a branch (`git check-ref-format
++  --branch`'s rule: no `..`, `@{`, space or `~^:?*[\`, no part empty, starting with `.` or ending in `.lock`, not
++  `@`, not starting with `-`), and `WorktreePath`, a working copy's folder as atm writes it (`WorktreePath::of`, a
++  path's `PathText::shown`; not empty, on one line). The task said atm-common's `valid_branch` is the branch's rule;
++  it is narrower (letters, digits, `._/-`), and a branch a working copy has checked out (`a#b`, `ünï`) must never be
++  lost or refused, so `BranchName` is git's rule and `valid_branch` stays what doctor and `atm project workflow set`
++  hold `meta.workflow.base` to, and what `file_on_remote_branch` asks git with.
++- Each entry (`Claim`, `Completion`, `WaitingEntry`, `Resolution`) keeps its task as a `TaskId`, its agent (a
++  decision's `by`) as an `Actor`, its branch as a `BranchName` and its worktree as a `WorktreePath`, read leniently
++  as every record is: a stored value that isn't one (a number, or text that is no ID, branch or folder) reads as
++  absent, is written back as it was, and doctor names it. A decision's `command` stays text (the command's name).
++- `CoordinationRecord`'s lookups and setters take a `&TaskId`; `claimed()` and `completed()` give the `TaskId`s its
++  keys are (a key that isn't one is left out; its entry is still kept and written back), `waiting_entries()` and
++  `resolutions()` pairs of a `TaskId` and the entry, `take_expired` the key as an `Option<TaskId>`.
++- Where a branch or a worktree comes from is typed at its source: atm-fs's `head_branch` and `checked_out_branch`
++  (a `HEAD` naming no branch reads as none), atm-db's `WorkLocation` and `WorkingCopy.branch`, `Store::branch`,
++  atm-vcs's `default_base` (`BranchName::main()` without a remote's), `meta.workflow.base` (`Workflow::base`,
++  `set_base`, `WorkflowChange.base`, parsed at the CLI's edge), and what is served beside it (`AgentAtWork.branch`,
++  `OtherCopy.branch`, a review's location's and page's branch).
++- atm-lib's change code takes the project's `Actor`, no longer its name: `check_holder`, `own_lease_expired`,
++  `claim_record`, `completion_record`, `record_start`, `record_change`, `loop_order` and `next_task` (with the worktree
++  as a `WorktreePath`). A claim's agent is compared as an `Actor`.
++- Behavior: files, REST and `--json` output are unchanged (each type serializes as its text). A claim's task, branch
++  or worktree that isn't one is shown as `None` (or `-` for the branch) where its text was echoed; the loop, the
++  board and `atm claim list` read such a claim as one on no task. `atm project workflow set --base` refuses a name
++  that is no branch's at its edge with doctor's refusal (`project_info::base_refusal`, exit 1), as before.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

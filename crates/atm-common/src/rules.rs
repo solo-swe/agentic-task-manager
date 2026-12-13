@@ -1,25 +1,20 @@
-//! The rules of task data that reads need (the Python atm's `common/model.py`): finding a sprint or a release, a
+//! The rules of task data that reads need: finding a sprint or a release, a
 //! task's effective release and review mode, the dependencies it still waits for, and the loop's ordering keys. Every
 //! rule acts on a status's kind, never its name.
 
 use std::cmp::Ordering;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use crate::Task;
 use crate::error::{Error, Result};
-use crate::py::{repr_str, truthy};
-use crate::vocabulary::{Kind, REVIEW_MODES, Vocabulary};
+use crate::ids::{
+    ComponentId, ForeignReference, PriorityId, ReleaseId, SprintId, StatusId, TaskId, TaskReference,
+};
+use crate::quote::quoted;
+use crate::vocabulary::{Kind, Vocabulary};
+use crate::{Component, Release, ReviewMode, Sprint, SprintState, Task};
 
-/// Whether a task in review is back with its agent (SR-3.9; ATM-681: the one rule): its review's decision came back,
-/// `approved` (the agent finishes it) or `changes_requested` (the agent reworks it). `rejected` is the user's, and the
-/// rest still wait for the reviewer.
-#[must_use]
-pub fn awaits_agent(review_state: Option<&str>) -> bool {
-    matches!(review_state, Some("approved" | "changes_requested"))
-}
-
-/// Whether `id` is in a list-or-text field, as Python's `in` reads it: an element of a list, part of a text.
+/// Whether `id` is in a list-or-text field: an element of a list, part of a text.
 #[must_use]
 pub fn contains(field: Option<&Value>, id: &str) -> bool {
     match field {
@@ -32,61 +27,57 @@ pub fn contains(field: Option<&Value>, id: &str) -> bool {
 impl Vocabulary {
     /// The sprint with this name (compared case-insensitively), if there is one.
     #[must_use]
-    pub fn find_sprint(&self, name: Option<&Value>) -> Option<&Map<String, Value>> {
-        let name = name?.as_str()?.to_lowercase();
-        self.sprints.iter().find(|s| {
-            s.get("id")
-                .and_then(Value::as_str)
-                .is_some_and(|id| id.to_lowercase() == name)
-        })
+    pub fn find_sprint(&self, name: &SprintId) -> Option<&Sprint> {
+        self.sprints.iter().find(|s| s.is_named(name.as_str()))
     }
 
     /// The sprint `task` is in (its `sprint`, compared case-insensitively), if the project has it (ATM-681: the one
     /// lookup).
     #[must_use]
-    pub fn sprint_of(&self, task: &Task) -> Option<&Map<String, Value>> {
-        self.find_sprint(task.get("sprint"))
+    pub fn sprint_of(&self, task: &Task) -> Option<&Sprint> {
+        self.find_sprint(task.sprint()?)
     }
 
     /// The ID of the sprint `task` is in, as the project writes it, if the project has that sprint.
     #[must_use]
-    pub fn sprint_id_of(&self, task: &Task) -> Option<&str> {
-        self.sprint_of(task)
-            .and_then(|s| s.get("id"))
-            .and_then(Value::as_str)
+    pub fn sprint_id_of(&self, task: &Task) -> Option<&SprintId> {
+        self.sprint_of(task).map(Sprint::id)
     }
 
     /// The active sprint, if one is (ATM-681: the one lookup; the vocabulary allows one at most).
     #[must_use]
-    pub fn active_sprint(&self) -> Option<&Map<String, Value>> {
+    pub fn active_sprint(&self) -> Option<&Sprint> {
         self.sprints
             .iter()
-            .find(|s| s.get("state").and_then(Value::as_str) == Some("active"))
+            .find(|s| s.state() == SprintState::Active)
     }
 
     /// The release whose ID is `id` (exactly, as stored: ATM-681's one lookup), if there is one.
     #[must_use]
-    pub fn find_release(&self, id: &Value) -> Option<&Map<String, Value>> {
-        self.releases.iter().find(|r| r.get("id") == Some(id))
+    pub fn find_release(&self, id: &ReleaseId) -> Option<&Release> {
+        self.releases.iter().find(|r| r.id() == id)
     }
 
     /// `release`, when `meta.releases` has it.
     ///
     /// # Errors
     /// An error naming the releases (exit code 2) when it doesn't.
-    pub fn known_release(&self, release: &str) -> Result<()> {
-        if self
-            .releases
-            .iter()
-            .any(|r| r.get("id").and_then(Value::as_str) == Some(release))
+    pub fn known_release(&self, release: &ReleaseId) -> Result<()> {
+        self.release_named(release.as_str()).map(|_| ())
+    }
+
+    /// The release a person named `given` (its ID exactly, as stored); a text no release ID can be is none.
+    ///
+    /// # Errors
+    /// An error naming the releases (exit code 2) when the project has no such release.
+    pub fn release_named(&self, given: &str) -> Result<&Release> {
+        if let Some(release) = ReleaseId::parse(given)
+            .ok()
+            .and_then(|id| self.find_release(&id))
         {
-            return Ok(());
+            return Ok(release);
         }
-        let ids: Vec<&str> = self
-            .releases
-            .iter()
-            .filter_map(|r| r.get("id").and_then(Value::as_str))
-            .collect();
+        let ids: Vec<&str> = self.releases.iter().map(|r| r.id().as_str()).collect();
         let known = if ids.is_empty() {
             "none yet: atm release add <R>".to_string()
         } else {
@@ -94,84 +85,58 @@ impl Vocabulary {
         };
         Err(Error::Invalid(format!(
             "no release {}; the releases: {known}",
-            repr_str(release)
+            quoted(given)
         )))
     }
 
     /// A task's release: its own, else its sprint's (SR-2.6), if any.
     #[must_use]
-    pub fn effective_release(&self, task: &Task) -> Option<Value> {
-        if let Some(own) = task.get("release").filter(|r| truthy(r)) {
-            return Some(own.clone());
-        }
-        self.find_sprint(task.get("sprint"))
-            .and_then(|s| s.get("release"))
-            .filter(|r| !r.is_null())
-            .cloned()
+    pub fn effective_release<'a>(&'a self, task: &'a Task) -> Option<&'a ReleaseId> {
+        task.release()
+            .or_else(|| self.sprint_of(task).and_then(Sprint::release))
+    }
+
+    /// The component whose ID is `id`, if the project has it.
+    #[must_use]
+    pub fn find_component(&self, id: &ComponentId) -> Option<&Component> {
+        self.components.iter().find(|c| c.id() == id)
     }
 
     /// A task's review mode: its own, else its first component's that has one, else the project's (SR-2.6).
     #[must_use]
-    pub fn effective_review(&self, task: &Task) -> String {
-        let mode = |v: Option<&Value>| {
-            v.and_then(Value::as_str)
-                .filter(|m| REVIEW_MODES.contains(m))
-                .map(String::from)
-        };
-        if let Some(own) = mode(task.get("review")) {
+    pub fn effective_review(&self, task: &Task) -> ReviewMode {
+        if let Some(own) = task.review_mode() {
             return own;
         }
-        for component in task
-            .get("components")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            let found = self
-                .components
-                .iter()
-                .find(|c| c.get("id") == Some(component));
-            if let Some(m) = mode(found.and_then(|c| c.get("review"))) {
-                return m;
-            }
-        }
-        self.review.clone()
+        task.components()
+            .find_map(|id| self.find_component(id).and_then(Component::review))
+            .unwrap_or(self.review)
     }
 
     /// 0 for the most urgent priority; a missing or unknown one ranks as the default priority.
     #[must_use]
-    pub fn priority_rank(&self, priority: Option<&Value>) -> usize {
-        let rank = |p: &str| self.priorities.iter().position(|t| t.id == p);
+    pub fn priority_rank(&self, priority: Option<&PriorityId>) -> usize {
+        let rank = |p: &PriorityId| self.priorities.iter().position(|t| t.id == *p);
         priority
-            .and_then(Value::as_str)
             .and_then(rank)
             .or_else(|| rank(&self.default_priority))
             .unwrap_or(0)
     }
 }
 
-/// What another project's task is (ADR-007 §7): `Some((done, status))` when it can be found, None when it can't (a
-/// project not registered, missing, a task not there). atm-lib installs it ([`set_foreign_status`]), which reads the
-/// other project; this crate does no IO.
-pub type ForeignStatus = fn(&str) -> Option<(bool, Value)>;
-
-static FOREIGN_STATUS: std::sync::OnceLock<ForeignStatus> = std::sync::OnceLock::new();
-
-/// Install how another project's task is looked up (once; later calls change nothing).
-pub fn set_foreign_status(lookup: ForeignStatus) {
-    let _ = FOREIGN_STATUS.set(lookup);
+/// Another project's task as the rules read it (ADR-007 §7), found there: whether it meets a dependency on it (by
+/// [`dependency_met`], on that project's tasks), and its status there (none when it has no text one).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignDependency {
+    /// Whether a dependency on it is met.
+    pub met: bool,
+    /// Its status there.
+    pub status: Option<StatusId>,
 }
 
-/// Whether a reference names another project's task: `<project id>:<UUID>` (ADR-007 §7).
-#[must_use]
-pub fn is_foreign_reference(reference: &str) -> bool {
-    reference
-        .split_once(':')
-        .is_some_and(|(project, uuid)| !project.is_empty() && crate::ids::valid_task_uuid(uuid))
-}
-
-/// The archive's task with an ID, if it has one: how the rules read the archive (an `Fn(&str) -> Result<Option<Task>>`).
-pub type ArchivedTask<'a> = dyn Fn(&str) -> Result<Option<Task>> + 'a;
+/// The archive's task with an ID, if it has one: how the rules read the archive (an `Fn(&TaskId) ->
+/// Result<Option<Task>>`).
+pub type ArchivedTask<'a> = dyn Fn(&TaskId) -> Result<Option<Task>> + 'a;
 
 /// Whether `dependency`, of `kind`, is met (ATM-667, Hakan): done; or skipped as a duplicate (`duplicate_of`) of a task
 /// that is done (`duplicate_done`). Any other skipped dependency is not: skipping isn't doing. The one rule for this
@@ -179,24 +144,20 @@ pub type ArchivedTask<'a> = dyn Fn(&str) -> Result<Option<Task>> + 'a;
 pub fn dependency_met(
     kind: Option<Kind>,
     dependency: &Task,
-    duplicate_done: &dyn Fn(&str) -> bool,
+    duplicate_done: &dyn Fn(&TaskReference) -> bool,
 ) -> bool {
     match kind {
         Some(Kind::Done) => true,
-        Some(Kind::Skipped) => dependency
-            .get("duplicate_of")
-            .and_then(Value::as_str)
-            .filter(|d| !d.is_empty())
-            .is_some_and(duplicate_done),
+        Some(Kind::Skipped) => dependency.duplicate_of().is_some_and(duplicate_done),
         _ => false,
     }
 }
 
 /// The dependencies a task still waits for: those not met ([`dependency_met`]), with their status (None for one
-/// without), and unknown IDs (status "missing"). A dependency only in the archive (DM-3.1, `archived(id)` returns it)
+/// without, or one that isn't text), and unknown IDs (status "missing"). A dependency only in the archive (DM-3.1, `archived(id)` returns it)
 /// is a finished task: met unless it was skipped other than as a done task's duplicate. Another project's task
-/// (`<project id>:<UUID>`, ADR-007 §7) is looked up there, read only: met by the same rule there, or waited for with
-/// its status, or missing when it can't be found.
+/// (`<project id>:<UUID>`, ADR-007 §7) is looked up there by `foreign`, read only: met by the same rule there, or waited
+/// for with its status, or missing when it can't be found (`foreign` gives none).
 ///
 /// # Errors
 /// When `archived` can't read the archive.
@@ -205,66 +166,82 @@ pub fn unfinished_dependencies(
     tasks: &[&Task],
     task: &Task,
     archived: &ArchivedTask,
-) -> Result<Vec<(String, Option<Value>)>> {
+    foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
+) -> Result<Vec<(TaskReference, Option<DependencyStatus>)>> {
+    let status_of = |t: &Task| t.status().cloned().map(DependencyStatus::Status);
+    let missing = || Some(DependencyStatus::Missing);
     // The last task with the ID, as a dict of the statuses by ID has it
-    let live = |id: &str| {
-        tasks
-            .iter()
-            .rev()
-            .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
-            .copied()
-    };
+    let live = |id: &TaskId| tasks.iter().rev().find(|t| t.id() == Some(id)).copied();
     // A duplicate is done here, in the archive (done or skipped, it was finished as itself), or in another project
-    let duplicate_done = |id: &str| match live(id) {
-        Some(t) => vocab.kind_of(t.get("status")) == Some(Kind::Done),
-        None if is_foreign_reference(id) => {
-            matches!(
-                FOREIGN_STATUS.get().and_then(|lookup| lookup(id)),
-                Some((true, _))
-            )
-        }
-        None => archived(id)
-            .ok()
-            .flatten()
-            .is_some_and(|t| vocab.kind_of(t.get("status")) != Some(Kind::Skipped)),
+    let duplicate_done = |duplicate: &TaskReference| match duplicate {
+        TaskReference::Task(id) => match live(id) {
+            Some(t) => t.kind(vocab) == Some(Kind::Done),
+            None => archived(id)
+                .ok()
+                .flatten()
+                .is_some_and(|t| t.kind(vocab) != Some(Kind::Skipped)),
+        },
+        TaskReference::Foreign(other) => foreign(other).is_some_and(|found| found.met),
     };
     let mut found = Vec::new();
-    for dep in task
-        .get("dependencies")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
-        match live(dep) {
-            Some(t) => {
-                if !dependency_met(vocab.kind_of(t.get("status")), t, &duplicate_done) {
-                    found.push((dep.to_string(), t.get("status").cloned()));
-                }
-            }
-            None if is_foreign_reference(dep) => {
-                match FOREIGN_STATUS.get().and_then(|lookup| lookup(dep)) {
-                    Some((true, _)) => {}
-                    Some((false, status)) => found.push((dep.to_string(), Some(status))),
-                    None => found.push((dep.to_string(), Some(Value::String("missing".into())))),
-                }
-            }
-            None => match archived(dep)? {
-                // Archived, it is finished: done (whatever status an older vocabulary gave it), or skipped
+    for dep in task.dependencies() {
+        match dep {
+            TaskReference::Task(id) => match live(id) {
                 Some(t) => {
-                    let kind = match vocab.kind_of(t.get("status")) {
-                        Some(Kind::Skipped) => Some(Kind::Skipped),
-                        _ => Some(Kind::Done),
-                    };
-                    if !dependency_met(kind, &t, &duplicate_done) {
-                        found.push((dep.to_string(), t.get("status").cloned()));
+                    if !dependency_met(t.kind(vocab), t, &duplicate_done) {
+                        found.push((dep.clone(), status_of(t)));
                     }
                 }
-                None => found.push((dep.to_string(), Some(Value::String("missing".into())))),
+                None => match archived(id)? {
+                    // Archived, it is finished: done (whatever status an older vocabulary gave it), or skipped
+                    Some(t) => {
+                        let kind = match t.kind(vocab) {
+                            Some(Kind::Skipped) => Some(Kind::Skipped),
+                            _ => Some(Kind::Done),
+                        };
+                        if !dependency_met(kind, &t, &duplicate_done) {
+                            found.push((dep.clone(), status_of(&t)));
+                        }
+                    }
+                    None => found.push((dep.clone(), missing())),
+                },
+            },
+            TaskReference::Foreign(other) => match foreign(other) {
+                Some(ForeignDependency { met: true, .. }) => {}
+                Some(ForeignDependency { status, .. }) => {
+                    found.push((dep.clone(), status.map(DependencyStatus::Status)));
+                }
+                None => found.push((dep.clone(), missing())),
             },
         }
     }
     Ok(found)
+}
+
+/// Where a dependency not met stands: its status, or missing when no task (here, in the archive or in its project)
+/// has its ID. Written as the status's ID, or `missing`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DependencyStatus {
+    Status(StatusId),
+    Missing,
+}
+
+impl std::fmt::Display for DependencyStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Status(status) => std::fmt::Display::fmt(status, f),
+            Self::Missing => f.pad("missing"),
+        }
+    }
+}
+
+impl serde::Serialize for DependencyStatus {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
 }
 
 /// Sort `T-2` before `T-10`, as the dashboard's `localeCompare(…, { numeric: true })` does: runs of digits compare as
@@ -289,7 +266,7 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
                 let (nx, ny) = (x.1.trim_start_matches('0'), y.1.trim_start_matches('0'));
                 nx.len().cmp(&ny.len()).then_with(|| nx.cmp(ny))
             }
-            // Python compares an int with a str by raising; atm's IDs never get there, so ints come first
+            // A number before a word (atm's IDs never compare the two)
             (true, false) => Ordering::Less,
             (false, true) => Ordering::Greater,
             (false, false) => x.1.to_lowercase().cmp(&y.1.to_lowercase()),
@@ -307,33 +284,27 @@ mod tests {
     use serde_json::json;
 
     fn task(value: Value) -> Task {
-        match value {
-            Value::Object(map) => map,
-            other => panic!("not a task: {other}"),
-        }
+        serde_json::from_value(value).expect("a task")
     }
 
     fn vocab(meta: Value) -> Vocabulary {
-        Vocabulary::of_meta(&task(meta)).unwrap()
+        assert!(meta.is_object(), "not settings: {meta}");
+        Vocabulary::of_info(&serde_json::from_value(meta).unwrap()).unwrap()
     }
 
-    #[test]
-    fn a_task_in_review_is_back_with_its_agent_once_approved_or_sent_back() {
-        for (state, back) in [
-            (Some("approved"), true),
-            (Some("changes_requested"), true),
-            (Some("rejected"), false),
-            (Some("waiting"), false),
-            (Some(""), false),
-            (None, false),
-        ] {
-            assert_eq!(awaits_agent(state), back, "{state:?}");
-        }
+    /// A dependency not met as its texts: the task it names, and its status or `missing`.
+    fn texts(
+        found: Vec<(TaskReference, Option<DependencyStatus>)>,
+    ) -> Vec<(String, Option<String>)> {
+        found
+            .into_iter()
+            .map(|(dep, status)| (dep.to_string(), status.map(|s| s.to_string())))
+            .collect()
     }
 
     #[test]
     fn the_active_sprint_is_the_one_active_and_none_without() {
-        let id = |v: &Vocabulary| v.active_sprint().and_then(|s| s.get("id")).cloned();
+        let id = |v: &Vocabulary| v.active_sprint().map(|s| json!(s.id()));
         // The vocabulary refuses two active sprints, so there is at most one to find
         let one = vocab(json!({"sprints": [
             {"id": "A", "state": "closed"},
@@ -349,47 +320,51 @@ mod tests {
     #[test]
     fn a_release_is_found_by_its_exact_id() {
         let v = vocab(json!({"releases": [{"id": "1.0"}, {"id": "Beta"}]}));
-        assert!(v.find_release(&json!("1.0")).is_some());
-        assert!(v.find_release(&json!("Beta")).is_some());
+        assert!(v.find_release(&rel("1.0")).is_some());
+        assert!(v.find_release(&rel("Beta")).is_some());
         assert!(
-            v.find_release(&json!("beta")).is_none(),
+            v.find_release(&rel("beta")).is_none(),
             "not in another case"
         );
-        assert!(v.find_release(&json!("2.0")).is_none());
-        assert!(
-            v.find_release(&json!(1.0)).is_none(),
-            "a number isn't the text"
-        );
+        assert!(v.find_release(&rel("2.0")).is_none());
+    }
+
+    fn rel(id: &str) -> ReleaseId {
+        ReleaseId::parse(id).unwrap()
     }
 
     #[test]
     fn a_sprint_is_found_by_its_name_in_any_case() {
         let v = vocab(json!({"sprints": [{"id": "Alpha", "release": "1.0"}]}));
-        assert!(v.find_sprint(Some(&json!("alpha"))).is_some());
-        assert!(v.find_sprint(Some(&json!(3))).is_none());
+        let sprint = |name: &str| crate::SprintId::parse(name).unwrap();
+        assert!(v.find_sprint(&sprint("alpha")).is_some());
+        assert!(v.find_sprint(&sprint("Alph")).is_none());
+        let release = |t: serde_json::Value| v.effective_release(&task(t)).cloned();
+        assert_eq!(release(json!({"sprint": "ALPHA"})), Some(rel("1.0")));
         assert_eq!(
-            v.effective_release(&task(json!({"sprint": "ALPHA"}))),
-            Some(json!("1.0"))
+            release(json!({"sprint": "Alpha", "release": "2.0"})),
+            Some(rel("2.0"))
         );
         assert_eq!(
-            v.effective_release(&task(json!({"sprint": "Alpha", "release": "2.0"}))),
-            Some(json!("2.0"))
+            release(json!({"sprint": "Alpha", "release": ""})),
+            Some(rel("1.0")),
+            "an empty one of its own is none"
         );
-        assert_eq!(v.effective_release(&task(json!({}))), None);
+        assert_eq!(release(json!({})), None);
     }
 
     #[test]
     fn an_unknown_release_names_the_releases() {
         assert_eq!(
             vocab(json!({}))
-                .known_release("1.0")
+                .known_release(&rel("1.0"))
                 .unwrap_err()
                 .to_string(),
             "no release '1.0'; the releases: none yet: atm release add <R>"
         );
         let v = vocab(json!({"releases": [{"id": "1.0"}, {"id": "2.0"}]}));
-        assert!(v.known_release("2.0").is_ok());
-        let e = v.known_release("3.0").unwrap_err();
+        assert!(v.known_release(&rel("2.0")).is_ok());
+        let e = v.known_release(&rel("3.0")).unwrap_err();
         assert_eq!(
             (e.to_string(), e.code()),
             ("no release '3.0'; the releases: 1.0, 2.0".into(), 2)
@@ -412,22 +387,73 @@ mod tests {
         assert_eq!(v.effective_review(&task(json!({"review": "x"}))), "batch");
     }
 
+    /// ADR-007 §7: another project's task, looked up there: met as it says, waited for with its status there, missing
+    /// when it can't be found; a duplicate of it met when it is
+    #[test]
+    fn another_projects_dependency_is_met_as_its_project_says() {
+        const DONE: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
+        const WORKING: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a02";
+        const GONE: &str = "c-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a03";
+        let v = vocab(json!({}));
+        let others = |r: &ForeignReference| match r.to_string().as_str() {
+            DONE => Some(ForeignDependency {
+                met: true,
+                status: Some(StatusId::parse("done").unwrap()),
+            }),
+            WORKING => Some(ForeignDependency {
+                met: false,
+                status: Some(StatusId::parse("in_progress").unwrap()),
+            }),
+            _ => None,
+        };
+        let skipped =
+            |of: &str| task(json!({"id": "S-1", "status": "skipped", "duplicate_of": of}));
+        let waits = |deps: Value, live: &[&Task]| {
+            let me = task(json!({"id": "ME", "dependencies": deps}));
+            let mut all = live.to_vec();
+            all.push(&me);
+            texts(unfinished_dependencies(&v, &all, &me, &|_| Ok(None), &others).unwrap())
+        };
+        assert_eq!(
+            waits(json!([DONE, WORKING, GONE]), &[]),
+            [
+                (WORKING.to_string(), Some("in_progress".to_string())),
+                (GONE.to_string(), Some("missing".to_string()))
+            ]
+        );
+        // Skipped here as a duplicate of the other project's task: met only when that is
+        assert_eq!(waits(json!(["S-1"]), &[&skipped(DONE)]), []);
+        assert_eq!(
+            waits(json!(["S-1"]), &[&skipped(WORKING)]),
+            [("S-1".to_string(), Some("skipped".to_string()))]
+        );
+        assert_eq!(
+            waits(json!(["S-1"]), &[&skipped(GONE)]),
+            [("S-1".to_string(), Some("skipped".to_string()))]
+        );
+    }
+
     #[test]
     fn unfinished_dependencies_skip_done_and_archived_ones() {
         let v = vocab(json!({}));
-        let (done, todo, me) = (
+        let (done, todo, odd, me) = (
             task(json!({"id": "T-1", "status": "done"})),
             task(json!({"id": "T-2", "status": "todo"})),
-            task(json!({"id": "T-4", "dependencies": ["T-1", "T-2", "T-3", "T-9"]})),
+            // A status that isn't text (a bad merge): waited for, with none
+            task(json!({"id": "T-5", "status": 5})),
+            task(json!({"id": "T-4", "dependencies": ["T-1", "T-2", "T-3", "T-9", "T-5"]})),
         );
         let archived =
-            |id: &str| Ok((id == "T-3").then(|| task(json!({"id": "T-3", "status": "done"}))));
-        let found = unfinished_dependencies(&v, &[&done, &todo, &me], &me, &archived).unwrap();
+            |id: &TaskId| Ok((*id == "T-3").then(|| task(json!({"id": "T-3", "status": "done"}))));
+        let found =
+            unfinished_dependencies(&v, &[&done, &todo, &odd, &me], &me, &archived, &|_| None)
+                .unwrap();
         assert_eq!(
-            found,
+            texts(found),
             [
-                ("T-2".into(), Some(json!("todo"))),
-                ("T-9".into(), Some(json!("missing")))
+                ("T-2".to_string(), Some("todo".to_string())),
+                ("T-9".to_string(), Some("missing".to_string())),
+                ("T-5".to_string(), None)
             ]
         );
     }
@@ -454,17 +480,12 @@ mod tests {
             // An older vocabulary's status: archived, it was finished
             task(json!({"id": "A-5", "status": "closed"})),
         ];
-        let archived = |id: &str| {
-            Ok(archive
-                .iter()
-                .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
-                .cloned())
-        };
+        let archived = |id: &TaskId| Ok(archive.iter().find(|t| t.id() == Some(id)).cloned());
         let waits = |dep: &str| {
             let me = task(json!({"id": "ME", "dependencies": [dep]}));
             let mut all: Vec<&Task> = live.iter().collect();
             all.push(&me);
-            !unfinished_dependencies(&v, &all, &me, &archived)
+            !unfinished_dependencies(&v, &all, &me, &archived, &|_| None)
                 .unwrap()
                 .is_empty()
         };
@@ -481,8 +502,9 @@ mod tests {
     #[test]
     fn priorities_rank_most_urgent_first() {
         let v = vocab(json!({}));
-        assert_eq!(v.priority_rank(Some(&json!("P0"))), 0);
-        assert_eq!(v.priority_rank(Some(&json!("zz"))), 2);
+        let priority = |id: &str| PriorityId::parse(id).unwrap();
+        assert_eq!(v.priority_rank(Some(&priority("P0"))), 0);
+        assert_eq!(v.priority_rank(Some(&priority("zz"))), 2);
         assert_eq!(v.priority_rank(None), 2);
     }
 
@@ -492,6 +514,20 @@ mod tests {
         ids.sort_by(|a, b| natural_cmp(a, b));
         assert_eq!(ids, ["T-1", "T-2", "t-3", "T-10"]);
         assert_eq!(natural_cmp("T-01", "T-1"), Ordering::Equal);
+        // A number before a word
+        assert_eq!(natural_cmp("1a", "a1"), Ordering::Less);
+        assert_eq!(natural_cmp("a1", "1a"), Ordering::Greater);
+    }
+
+    /// A dependency's status is written as its text: the status, or `missing`
+    #[test]
+    fn a_dependencys_status_is_written_as_its_text() {
+        let status = DependencyStatus::Status(StatusId::parse("todo").unwrap());
+        assert_eq!(serde_json::to_value(&status).unwrap(), json!("todo"));
+        assert_eq!(
+            serde_json::to_value(DependencyStatus::Missing).unwrap(),
+            json!("missing")
+        );
     }
 
     #[test]

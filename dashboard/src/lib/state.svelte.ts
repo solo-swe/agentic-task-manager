@@ -7,6 +7,7 @@ import {
   restartApp,
   UPDATE_CHECK_MS,
   type AppUpdate,
+  type ReleaseStatus,
 } from './api/updates';
 import { apiWorkspace, DEFAULT_WORKSPACE, setApiWorkspace } from './api/workspace';
 import { loadClaims, type ClaimMap } from './claims';
@@ -28,14 +29,17 @@ import { getPref, setPref, storageAvailable } from './prefs';
 import { dashboardBuild, dashboardVersion } from './release-notes';
 import {
   DEFAULT_DOC_STYLE,
-  DEFAULT_LAYOUT,
   isModePref,
+  knownBoardStyle,
   knownDocSize,
   knownDocStyle,
-  knownLayout,
+  knownOverrides,
   knownTheme,
   layoutIn,
   resolveMode,
+  type BoardStyle,
+  type ThemeColor,
+  type ThemeOverrides,
   type DocSize,
   type DocStyle,
   type Layout,
@@ -55,7 +59,8 @@ import {
   type Filters,
   type ListSort,
 } from './filters';
-import { dialogOf, withDialog, type DialogId } from './dialogs';
+import type { DialogId } from './dialogs';
+import { openPage } from './page-tabs';
 import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
 import { back, closeTo, currentAddress, currentTab, entryState, navigate, rememberScroll, showTab } from './navigation';
 import { appTabs } from './app-tabs.svelte';
@@ -67,6 +72,8 @@ function documentDepth(): number {
   return typeof state.atmDocumentDepth === 'number' && state.atmDocumentDepth > 0 ? state.atmDocumentDepth : 1;
 }
 import { namesView, SPRINT_VIEWS, viewOf, withView, type ViewId } from './tabs';
+import { availableView, shownOr } from './customization';
+import { customization } from './customization.svelte';
 import {
   isOverviewTab,
   overviewTabOf,
@@ -81,12 +88,18 @@ import {
 import {
   addressParams,
   formatAddress,
+  helpPage,
+  namesHelp,
+  namesSettings,
+  namesWorkspaces,
+  settingsPage,
   taskPageAddress,
   taskPageOf,
   withBoardHidden,
   withWorkspace,
   workspaceOf,
   workspacesPage,
+  type SettingsSection,
 } from './address';
 import type { BoardScope } from './allboard';
 import type { BurndownRange } from './burndown';
@@ -131,9 +144,19 @@ const RELOAD_SPIN_MS = 400;
 /** A filter group with nothing selected ("All"), for the groups the Progress tab doesn't apply */
 const NO_VALUES = emptyFilters().status;
 
+/** All projects' last tab, if the user's All Projects view still shows it; else the first it shows (ATM-903) */
 function savedOverviewTab(): OverviewTab {
   const tab = getPref('overviewTab', 'projects');
-  return isOverviewTab(tab) ? tab : 'projects';
+  const c = customization.value;
+  return shownOr(availableView(c, 'all', c.all_projects_view), isOverviewTab(tab) ? tab : null);
+}
+
+/** The tab a project's `address` shows: the one it names (a link, even to a tab the user's view hides: it visits it,
+ * docs/ui-simplification-design.md §2.3), else `current` if the project's view shows it, else the first it shows */
+function tabOf(address: string, current: ViewId | null): ViewId {
+  if (namesView(address)) return viewOf(address);
+  const c = customization.value;
+  return shownOr(availableView(c, 'project', c.project_view), current);
 }
 
 /** The projects the Omniboard last left out (ATM-796): their ids, none when what is stored isn't a list of them */
@@ -155,6 +178,9 @@ export class DashboardState {
   workspaces = $state.raw<WorkspaceEntry[]>([{ id: DEFAULT_WORKSPACE, projects: 0 }]);
   /** The projects the server lists (api/projects) */
   projects = $state.raw<ProjectEntry[]>([]);
+  /** The workspace whose list `projects` is (ATM-904: the sidebar's rows follow it); none between a switch and the new
+   * workspace's list */
+  listedIn = $state<string | null>(null);
   /** True once the project list has loaded */
   projectsLoaded = $state(false);
   /** The page shown: a project, the overview, how to add a project, or an unknown project (lib/routes.ts) */
@@ -167,6 +193,9 @@ export class DashboardState {
   newVersion = $state<string | null>(null);
   /** In the atm app, a newer version of the app it can install (T-483): a bar offers it, never installs by itself */
   appUpdate = $state.raw<AppUpdate | null>(null);
+  /** What Check for Updates found, when it offers nothing (ATM-908): up to date, a build that doesn't update itself,
+   * or why the check failed; until it is closed or an update is offered */
+  updateAnswer = $state.raw<Exclude<ReleaseStatus, { status: 'available' }> | null>(null);
   /** Where the offered update's install is (T-526): downloading, installing, restarting, or installed and waiting for
    * Restart Now (the app didn't restart by itself); null before the click and after a failure */
   updateStep = $state<'downloading' | 'installing' | 'restarting' | 'installed' | null>(null);
@@ -376,7 +405,7 @@ export class DashboardState {
   peeking = $state(false);
 
   /** The selected view tab; mirrored in the address (/projects/<id>/kanban) */
-  tab = $state<ViewId>(viewOf(currentAddress()));
+  tab = $state<ViewId>(tabOf(currentAddress(), null));
   kanbanGroupBySprint = $state(false);
   kanbanShowSkipped = $state(false);
   /** The Kanban done column shows every card, not just the most recent */
@@ -419,7 +448,7 @@ export class DashboardState {
 
   whatsNewOpen = $state(false);
   /** The open About or Help dialog: app-wide, not in the address (ATM-697); an older address's flag opens it */
-  dialog = $state<DialogId | null>(dialogOf(currentAddress()));
+  dialog = $state<DialogId | null>(null);
   /** The file open in the document viewer, from the address (?doc=<path>:L<n>), so it can be linked and Reload
    * keeps it (docs/compmd-viewer-design.md V2) */
   docRef = $state.raw<DocumentRef | null>(docOf(currentAddress()));
@@ -432,17 +461,20 @@ export class DashboardState {
     isModePref(getPref('mode', 'system')) ? (getPref('mode', 'system') as ModePref) : 'system',
   );
   theme = $state(knownTheme(getPref('theme', 'default')));
+  /** How the board is drawn (ATM-964), per browser like the theme: a drawn board's theme before then draws it still */
+  boardStyle = $state<BoardStyle>(knownBoardStyle(getPref('board', ''), knownTheme(getPref('theme', 'default'))));
+  /** The person's own theme colors, by mode (ATM-964): over the theme's, until another theme is chosen */
+  themeColors = $state<ThemeOverrides>(knownOverrides(getPref('themeColors', {})));
   /** The document viewer's page (T-404), per browser like the theme */
   docStyle = $state<DocStyle>(knownDocStyle(getPref('docStyle', DEFAULT_DOC_STYLE)));
   /** The size of a document's text (ATM-691), per browser like its style */
   docSize = $state<DocSize>(knownDocSize(getPref('docSize', 'medium')));
-  /** The app's layout as chosen in Settings (ATM-803), kept with the app's other settings */
-  layoutChoice = $state<Layout>(knownLayout(getPref('layout', DEFAULT_LAYOUT)));
-  /** The layout shown: the choice in the app, project-focused on the web (docs/tab-focused-layout-design.md §1) */
-  layout = $derived<Layout>(layoutIn(this.layoutChoice, inApp));
-  /** Whether the window has the app's sidebar: tab-focused only (ATM-804); project-focused, as the webapp, has the
-   * page's item tabs and its project chooser instead (docs/tab-focused-layout-design.md §4) */
-  withSidebar = $derived(this.layout === 'tab');
+  /** The layout: the app's sidebar, the web app's page (ATM-961: one each, no choice; a component test sets the app's) */
+  layout: Layout = layoutIn(inApp);
+  /** Whether the window has the app's sidebar: the app's (ATM-961); the web app has its project chooser instead */
+  get withSidebar(): boolean {
+    return this.layout === 'tab';
+  }
   systemPrefersLight = $state(prefersLight());
   mode = $derived<Mode>(resolveMode(this.modePref, this.systemPrefersLight));
 
@@ -581,6 +613,7 @@ export class DashboardState {
       setApiWorkspace(workspace);
       this.#projectsValidators = undefined;
       this.projects = [];
+      this.listedIn = null;
       this.projectSources = [];
       this.projectId = null;
     }
@@ -590,6 +623,7 @@ export class DashboardState {
     if (!result.unchanged) {
       this.#projectsValidators = result.validators;
       this.projects = result.projects;
+      this.listedIn = workspace;
       if (inApp) keepProjects(workspace, result.listed, result.validators);
     }
     return this.showRoute();
@@ -609,6 +643,7 @@ export class DashboardState {
       setApiWorkspace(workspace);
       this.workspace = workspace;
       this.projects = kept.projects;
+      this.listedIn = workspace;
       this.projectSources = [];
       this.projectId = null;
       this.#projectsValidators = kept.validators;
@@ -620,6 +655,7 @@ export class DashboardState {
     if (!kept) return undefined;
     this.workspace = workspace;
     this.projects = kept.projects;
+    this.listedIn = workspace;
     this.#projectsValidators = kept.validators;
     return this.showRoute();
   }
@@ -641,8 +677,9 @@ export class DashboardState {
       this.switchProject(this.route.id);
       this.showKept(this.route.id);
     }
-    // The project page wasn't shown, so nothing followed the tab in the link that opened it
-    if (namesView(currentAddress())) this.tab = viewOf(currentAddress());
+    // The project page wasn't shown, so nothing followed the tab in the link that opened it; without one, the tab shown
+    // if this project's view shows it too
+    this.tab = tabOf(currentAddress(), this.tab);
     return this.route.id;
   }
 
@@ -661,7 +698,7 @@ export class DashboardState {
     this.#worktrees = kept.worktrees;
     this.apply(kept.loaded, kept.claims);
     this.restoreView();
-    if (namesView(currentAddress())) this.tab = viewOf(currentAddress());
+    this.tab = tabOf(currentAddress(), this.tab);
     this.loaded = true;
     const task = taskOf(currentAddress());
     if (task) this.openAddressed(task);
@@ -755,15 +792,8 @@ export class DashboardState {
   /** The address changed (a link, Back, or the dashboard's own move): pick up the dialog, the document, the tab and
    * the task, and the page when it names another one. */
   onNavigate() {
-    let address = currentAddress();
+    const address = currentAddress();
     this.address = address;
-    // An older address's dialog flag (?about): its dialog opens, and the address is the page's without it
-    const named = dialogOf(address);
-    if (named) {
-      this.dialog = named;
-      address = withDialog(address, null);
-      navigate(address, { replace: true, state: entryState() });
-    }
     // The same document stays the same reference (its own moves land here too): the viewer doesn't load it again
     const docRef = docOf(address);
     if (JSON.stringify(docRef) !== JSON.stringify(this.docRef)) this.docRef = docRef;
@@ -798,7 +828,7 @@ export class DashboardState {
       return;
     }
     if (route.page !== 'project' || !this.loaded) return;
-    this.tab = viewOf(address);
+    this.tab = tabOf(address, null);
     // Back past a task's details closes them, Forward opens them again. A link to the task already open, written
     // another way (`~ATM-10`, `atm-10`, an alias), still puts its key in the address
     if (!this.peeking) {
@@ -829,13 +859,26 @@ export class DashboardState {
   }
 
   /** In the atm app (T-483): look for a newer version of the app, at most every UPDATE_CHECK_MS (now, `force`d by
-   * the menu's Check for Updates, T-512); one put off ("Not now") isn't offered again, a newer one is */
+   * the menu's Check for Updates, T-512). One put off ("Not now") isn't offered again on its own, a newer one is; asked
+   * for, it is (ATM-908). Asked for, the check always answers: the update, or `updateAnswer` (up to date, a build
+   * that doesn't update itself, or why it failed). A failed check on its own keeps what it offered, and says nothing */
   async checkAppUpdate(now = Date.now(), force = false) {
     if (!this.live || (!force && now - this.#updateCheckedAt < UPDATE_CHECK_MS)) return;
     this.#updateCheckedAt = now;
-    const update = await checkAppUpdate();
-    const dismissed = getPref('dismissedAppUpdate', '');
-    this.appUpdate = update && update.version !== dismissed ? update : null;
+    const found = await checkAppUpdate();
+    if (found.status === 'available') {
+      const dismissed = force ? '' : getPref('dismissedAppUpdate', '');
+      this.appUpdate = found.update.version !== dismissed ? found.update : null;
+      if (this.appUpdate) this.updateAnswer = null;
+      return;
+    }
+    if (found.status !== 'unknown') this.appUpdate = null;
+    if (force) this.updateAnswer = found;
+  }
+
+  /** The answer to Check for Updates closed */
+  dismissUpdateAnswer() {
+    this.updateAnswer = null;
   }
 
   /** Install the offered update, on the user's click, showing how it goes: the app restarts into it, or the bar says
@@ -910,7 +953,9 @@ export class DashboardState {
       if (appTabs.switchTo(id) !== null) showTab();
       return;
     }
-    this.#lastShown[this.workspace] = currentAddress();
+    // The Workspaces screen is no workspace's own page: left from it (its Open workspace, the web app's way to another
+    // workspace, ATM-907), coming back opens the page shown before it, or the landing page, never the screen again
+    if (!namesWorkspaces(currentAddress())) this.#lastShown[this.workspace] = currentAddress();
     navigate(this.#lastShown[id] ?? withWorkspace('/', id));
   }
   /** Each workspace's page shown last in this window, as a switch left it (not drawn: no reactivity needed) */
@@ -923,9 +968,21 @@ export class DashboardState {
     return listed.find((p) => p.id === id);
   }
 
-  /** The Workspaces screen (ATM-844), from the Workspaces menu (ATM-846), on the workspace shown */
-  openWorkspaces() {
-    navigate(this.workspacesScreen({ selected: this.workspace }));
+  /** The Workspaces screen (ATM-844) at `at`, on the workspace shown unless it says otherwise: as Settings opens
+   * (ATM-964), in the app the one Workspaces tab, shown again (there) if it is open, else a new one */
+  openWorkspaces(at: Parameters<typeof workspacesPage>[0] = { selected: this.workspace }) {
+    openPage(this.workspacesScreen(at), namesWorkspaces);
+  }
+
+  /** The Settings page on `section` (ATM-964, docs/settings-page-design.md §3), in the workspace shown: in the app,
+   * the one Settings tab, shown again if it is open, else a new one; in the browser, the page */
+  openSettings(section: SettingsSection = 'look') {
+    openPage(withWorkspace(settingsPage(section), this.workspace), namesSettings);
+  }
+
+  /** The Help page (ATM-964, docs/settings-page-design.md §4) on `topic`, as Settings opens */
+  openHelp(topic: string | null = null) {
+    openPage(withWorkspace(helpPage(topic), this.workspace), namesHelp);
   }
 
   /** The Workspaces screen's page `at`, in the workspace shown: following it keeps the window there (tab-focused, a page
@@ -1153,9 +1210,30 @@ export class DashboardState {
     setPref('mode', pref);
   }
 
+  /** Another theme: its own colors, the person's given up (in both modes) */
   setTheme(id: string) {
     this.theme = knownTheme(id);
     setPref('theme', this.theme);
+    this.resetThemeColors();
+  }
+
+  setBoardStyle(id: string) {
+    // An unknown style is the plain cards (no theme to fall back on: this is a choice, not an upgrade)
+    this.boardStyle = knownBoardStyle(id, '');
+    setPref('board', this.boardStyle);
+  }
+
+  /** One of the theme's colors changed, in the mode shown: the theme is then the person's own (Custom) */
+  setThemeColor(token: ThemeColor, color: string) {
+    const mode = this.mode;
+    this.themeColors = knownOverrides({ ...this.themeColors, [mode]: { ...this.themeColors[mode], [token]: color } });
+    setPref('themeColors', this.themeColors as Record<string, Record<string, string>>);
+  }
+
+  /** Back to the theme's own colors */
+  resetThemeColors() {
+    this.themeColors = {};
+    setPref('themeColors', {});
   }
 
   setDocStyle(id: string) {
@@ -1166,12 +1244,6 @@ export class DashboardState {
   setDocSize(id: string) {
     this.docSize = knownDocSize(id);
     setPref('docSize', this.docSize);
-  }
-
-  /** Another layout, applied at once: the tabs, their addresses and the active one stay (ATM-803) */
-  setLayout(id: string) {
-    this.layoutChoice = knownLayout(id);
-    setPref('layout', this.layoutChoice);
   }
 
   setAutoRefreshSeconds(seconds: number) {

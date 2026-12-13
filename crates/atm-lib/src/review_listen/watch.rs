@@ -2,15 +2,17 @@
 
 use std::sync::mpsc::Sender;
 
-use atm_db::subscription::{Keep, OnChange, Subscription, watch_tree_where};
+use atm_common::WakeUp;
+use atm_db::subscription::{OnChange, Subscription, watch_tree_where};
 
 use super::{
-    Arc, Duration, FileStore, HashMap, HashSet, Instant, Lease, Mine, Path, PathBuf, Project,
-    RECHECK, Receiver, Result, Review, ReviewFilter, ReviewHeader, ReviewStore, Status, Value,
-    about_my_work, all_reviews, channel, cursor_file, decided, decision_about_my_work, heard,
-    inbox_file, is_agent, json, keyed_now, lease_file, old_seen_key, parse_iso, reviews,
-    save_cursor, seen_key, starting_point, with_parents, work_of,
+    Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Lease, Ownership, Path,
+    PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter, ReviewStore,
+    Status, about_my_work, all_reviews, channel, decided, decision_about_my_work, keyed_now,
+    old_seen_key, reviews, save_cursor, seen_key, starting_point, watch_key, watches, with_parents,
+    work_of,
 };
+use atm_common::review_watch::WatchReader;
 
 /// What a look reads, each watched for changes (ATM-727: a watch looks only when told, never on a timer; a look reads
 /// every review, the tasks and git's working copy):
@@ -26,6 +28,13 @@ struct Sources {
     working_copy: Option<Subscription>,
 }
 
+/// Whether a change to `paths` is to the task file: atm's lock files come and go beside it on every command.
+pub(super) fn is_task_file(paths: &[PathBuf]) -> bool {
+    paths
+        .iter()
+        .any(|p| p.file_name().is_some_and(|n| n == atm_common::TASKS_FILE))
+}
+
 impl Sources {
     fn notice(sent: &Sender<()>) -> OnChange {
         let sent = sent.clone();
@@ -34,21 +43,14 @@ impl Sources {
         })
     }
 
-    fn of(store: &FileStore, root: Option<&Path>) -> Result<Self> {
+    fn of(store: &dyn ReviewStore, root: Option<&Path>) -> Result<Self> {
         let (sent, told) = channel();
         let reviews = store.subscribe(Self::notice(&sent))?;
         // The task file alone: atm's lock files come and go beside it on every command
         let tasks = root
             .map(|r| r.join(atm_common::TASK_DIR))
             .filter(|dir| dir.is_dir())
-            .map(|dir| {
-                let keep: Keep = Arc::new(|paths: &[PathBuf]| {
-                    paths
-                        .iter()
-                        .any(|p| p.file_name().is_some_and(|n| n == atm_common::TASKS_FILE))
-                });
-                watch_tree_where(&[dir], keep, Self::notice(&sent))
-            })
+            .map(|dir| watch_tree_where(&[dir], Arc::new(is_task_file), Self::notice(&sent)))
             .transpose()?;
         Ok(Self {
             told,
@@ -60,7 +62,7 @@ impl Sources {
     }
 
     /// The working copy watched while a live review is open, not otherwise (a project outside git has none to watch).
-    fn follow_working_copy(&mut self, project: &Project, store: &FileStore) {
+    fn follow_working_copy(&mut self, project: &Project, store: &dyn ReviewStore) {
         let live = ReviewFilter {
             statuses: vec![Status::Live],
             task: None,
@@ -75,27 +77,13 @@ impl Sources {
     }
 }
 
-/// The process that started this one, while it runs (ATM-727): once the shell that ran a watch is gone, the watch is
-/// another process's (the system's), and nothing reads what it prints. 0 where it can't be known (Windows): it never
-/// changes there.
-fn parent() -> u32 {
-    #[cfg(unix)]
-    {
-        std::os::unix::process::parent_id()
-    }
-    #[cfg(not(unix))]
-    {
-        0
-    }
-}
-
 /// What a watch is asked for, beyond its time (ATM-624).
 #[derive(Debug, Clone, Default)]
 pub struct WatchOptions {
     /// Stop once something was told (what it caught up on counts).
     pub once: bool,
-    /// Tell what came since this time (ISO 8601 UTC), whatever the last watch told.
-    pub since: Option<String>,
+    /// Tell what came since this time, whatever the last watch told.
+    pub since: Option<atm_common::Instant>,
 }
 
 /// The agent's one watch (§3.9): calls `emit` with each comment by a person (not the agent itself, nor another agent)
@@ -105,49 +93,58 @@ pub struct WatchOptions {
 /// that told something. What it told, counted.
 ///
 /// # Errors
-/// The reviews can't be read or watched; `since` isn't a time.
+/// The reviews can't be read or watched.
 pub fn watch(
     project: &Project,
-    me: &str,
+    me: &Actor,
     timeout: Duration,
     options: &WatchOptions,
     ready: &mut dyn FnMut(),
-    emit: &mut dyn FnMut(Value),
+    emit: &mut dyn FnMut(ReviewEvent),
 ) -> Result<usize> {
-    if let Some(since) = &options.since
-        && parse_iso(since).is_none()
-    {
-        return Err(atm_common::Error::Invalid(format!(
-            "--since needs a time like 2026-10-24T18:00:00Z, not {since}"
-        )));
-    }
     let root = project.root().map(Path::to_path_buf);
     let store = reviews::store(project)?;
-    let file = cursor_file(root.as_deref(), me);
-    let (mut seen, mut statuses) = starting_point(&store, &file, options.since.as_deref())?;
-    let mut sources = Sources::of(&store, root.as_deref())?;
+    let key = watch_key(project, me);
+    let kept = watches(project);
+    let clock = project.clock();
+    let (mut seen, mut statuses) = starting_point(
+        &*store,
+        kept,
+        &key,
+        WatchReader::Watch,
+        options.since,
+        clock.now(),
+    )?;
+    let mut sources = Sources::of(&*store, root.as_deref())?;
     // Known to be running while it does (ATM-642): renewed on every wake, removed when it ends
-    let lease = Lease::take(lease_file(root.as_deref(), me));
+    let lease = Lease::take(kept, key.clone());
     ready();
-    let deadline = Instant::now() + timeout;
-    let started_by = parent();
+    let mut left = timeout;
+    // The shell that ran it, while it runs (ATM-727): once it is gone, the watch is another process's (the
+    // system's), and nothing reads what it prints
+    let processes = project.processes();
+    let started_by = processes.shell();
     let mut count = 0;
     // The first look is at once: what came while no watch ran
     let mut first = true;
     loop {
         lease.renew();
         if !first {
-            let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Ok(count);
             }
             // Woken by a change, or by its timer only to see whether its time is up or its shell gone
-            let notified = sources.told.recv_timeout(left.min(RECHECK)).is_ok();
+            let at_most = left.min(RECHECK);
+            let woken = clock.wait(&sources.told, at_most);
+            left = left.saturating_sub(match woken {
+                WakeUp::Told { after } => after,
+                WakeUp::TimeUp => at_most,
+            });
             // Its shell gone (stopped by its harness): no one reads it any more (ATM-727)
-            if parent() != started_by {
+            if processes.shell() != started_by {
                 return Ok(count);
             }
-            if !notified {
+            if woken == WakeUp::TimeUp {
                 continue;
             }
         }
@@ -169,11 +166,26 @@ pub fn watch(
             emit(heard);
         }
         count += told_now;
-        save_cursor(&file, &mut seen, &mut statuses);
+        let now = clock.now();
+        save_cursor(
+            kept,
+            &key,
+            WatchReader::Watch,
+            &mut seen,
+            &mut statuses,
+            now,
+        );
         if options.once && told_now > 0 {
             // A watch with --once ends to be read: the harness tells the agent when it does (Claude Code tells of a
             // background command only then), so what it told is read, and isn't unread in the inbox (ATM-708)
-            save_cursor(&inbox_file(root.as_deref(), me), &mut seen, &mut statuses);
+            save_cursor(
+                kept,
+                &key,
+                WatchReader::Inbox,
+                &mut seen,
+                &mut statuses,
+                now,
+            );
             return Ok(count);
         }
     }
@@ -181,31 +193,36 @@ pub fn watch(
 
 /// One look at the reviews from where `seen` and `statuses` say the agent is: each person's comment about its work
 /// not told yet, in the order they were written, then each decision on its work, after the words that came with it.
-/// `seen` and `statuses` move past what it tells and what it passes over for good. With `changed_since` (ISO 8601),
-/// only the reviews changed since then are read (a comment or a decision changes its review): the inbox's look on
-/// every command, cheap while nothing changed.
+/// `seen` and `statuses` move past what it tells and what it passes over for good. With `changed_since`, only the
+/// reviews changed since then are read (a comment or a decision changes its review): the inbox's look on every
+/// command, cheap while nothing changed.
 pub(super) fn look(
     project: &Project,
     root: Option<&Path>,
-    me: &str,
-    store: &FileStore,
-    changed_since: Option<&str>,
+    me: &Actor,
+    store: &dyn ReviewStore,
+    changed_since: Option<atm_common::Instant>,
     seen: &mut HashSet<String>,
     statuses: &mut HashMap<String, Status>,
-) -> Result<Vec<Value>> {
+) -> Result<Vec<ReviewEvent>> {
     let reviews: Vec<Review> = all_reviews(store)?
         .into_iter()
-        .filter(|r| changed_since.is_none_or(|since| r.header.updated.as_str() >= since))
+        .filter(|r| changed_since.is_none_or(|since| r.header.updated >= since))
         .collect();
     if reviews.is_empty() {
         return Ok(Vec::new());
     }
     // The tasks as they are now: the agent may have taken another meanwhile
-    let fresh = root.and_then(|r| Project::open(r).ok());
+    let fresh = root.and_then(|r| {
+        project
+            .runtime()
+            .open_project(&atm_common::ProjectAddress::of_folder(r), false)
+            .ok()
+    });
     let now = fresh.as_ref().unwrap_or(project);
     let work = work_of(now, me);
     // Told in the order they were written, oldest first, whichever review they are in
-    let mut news: Vec<(String, u32, Value)> = Vec::new();
+    let mut news: Vec<(atm_common::Instant, u32, HeardComment)> = Vec::new();
     for review in &reviews {
         let mut review = review.clone();
         keyed_now(now, store, &mut review.header);
@@ -216,8 +233,8 @@ pub(super) fn look(
                     continue;
                 }
                 // Passed over for good: its own, an agent's, or in a review that has ended
-                if comment.author.0 == me
-                    || is_agent(Some(&comment.author.0))
+                if comment.author == *me
+                    || comment.author.is_agent()
                     || review.header.status.ended()
                 {
                     seen.insert(key);
@@ -225,7 +242,7 @@ pub(super) fn look(
                 }
                 // Told once it is about the agent's work; until then judged again on each look (ATM-663, R5): the
                 // agent may commit to its file, or start the task it is about, later
-                if let Mine::About(task) = about_my_work(&work, me, &review, chain, comment) {
+                if let Ownership::About(task) = about_my_work(&work, me, &review, chain, comment) {
                     seen.insert(key);
                     let ordinal = comment
                         .id
@@ -234,16 +251,19 @@ pub(super) fn look(
                         .and_then(|n| n.parse().ok())
                         .unwrap_or(0);
                     news.push((
-                        comment.at.clone(),
+                        comment.at,
                         ordinal,
-                        heard(&review.header, chain, comment, parent, task.as_deref()),
+                        HeardComment::of(&review.header, chain, comment, parent, task.as_ref()),
                     ));
                 }
             }
         }
     }
-    news.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
-    let mut told: Vec<Value> = news.into_iter().map(|(_, _, heard)| heard).collect();
+    news.sort_by_key(|(at, ordinal, _)| (*at, *ordinal));
+    let mut told: Vec<ReviewEvent> = news
+        .into_iter()
+        .map(|(_, _, heard)| ReviewEvent::Comment(heard))
+        .collect();
     for review in &reviews {
         let mut header = review.header.clone();
         keyed_now(now, store, &mut header);
@@ -257,22 +277,13 @@ pub(super) fn look(
             continue;
         }
         // A decision is kept as seen once told; one not about the agent's work yet is judged again (R5)
-        if let Mine::About(task) = decision_about_my_work(&work, me, &header) {
+        if let Ownership::About(task) = decision_about_my_work(&work, me, &header) {
             statuses.insert(id, status);
-            told.push(decision(&header, task.as_deref()));
+            told.push(ReviewEvent::Decision(HeardDecision::of(
+                &header,
+                task.as_ref(),
+            )));
         }
     }
     Ok(told)
-}
-
-/// A decision heard, as the watch prints it: `decision` the review's new status (`approved`, `changes_requested`,
-/// `closed`); its words, if it had some, came as a comment just before.
-pub(super) fn decision(review: &ReviewHeader, task: Option<&str>) -> Value {
-    json!({
-        "review": review.reference.0,
-        "task": task,
-        "decision": review.status.name(),
-        "at": review.updated,
-        "title": review.title,
-    })
 }

@@ -1,0 +1,1880 @@
+diff --git a/crates/atm-cli/src/commands/db.rs b/crates/atm-cli/src/commands/db.rs
+index 432c4cf0..614710b7 100644
+--- a/crates/atm-cli/src/commands/db.rs
++++ b/crates/atm-cli/src/commands/db.rs
+@@ -382,7 +382,8 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
+                 );
+                 return Ok(0);
+             }
+-            let migration = maintenance(folder.project()?)?.migrate(true)?;
++            let project = folder.project()?;
++            let migration = maintenance(project)?.migrate(Some(&project.state_dir()))?;
+             if ctx.json {
+                 print_json(&Value::Object(migration.result));
+             } else {
+diff --git a/crates/atm-cli/src/commands/maintenance.rs b/crates/atm-cli/src/commands/maintenance.rs
+index df11f5ed..49c42ac9 100644
+--- a/crates/atm-cli/src/commands/maintenance.rs
++++ b/crates/atm-cli/src/commands/maintenance.rs
+@@ -320,7 +320,7 @@ fn serve_start(
+     if !overview {
+         // Opened again after the migration, which may have moved the task file
+         let folder = super::WorkingFolder::new(cwd);
+-        let migration = super::db::maintenance(&folder.open(cwd, false)?)?.migrate(false)?;
++        let migration = super::db::maintenance(&folder.open(cwd, false)?)?.migrate(None)?;
+         for line in &migration.lines {
+             if line != "Nothing to migrate." {
+                 lines.push(line.clone());
+diff --git a/crates/atm-lib/src/changes/worktrees/tests.rs b/crates/atm-lib/src/changes/worktrees/tests.rs
+index 2e8967c9..6faf6cc5 100644
+--- a/crates/atm-lib/src/changes/worktrees/tests.rs
++++ b/crates/atm-lib/src/changes/worktrees/tests.rs
+@@ -172,6 +172,30 @@ fn a_decision_kept_for_this_worktree_is_the_command_it_records() {
+         assert_eq!(decided(refused, &unexplained), None, "{refused:?}");
+     }
+     assert_eq!(decided(Command::Block, &why), None);
++    // Every other command is recorded as itself, with the reason kept where it takes one
++    let reason = note("why");
++    for (command, expected) in [
++        (Command::Start, StatusCommand::Start),
++        (Command::Review, StatusCommand::Review { note: None }),
++        (
++            Command::Done,
++            StatusCommand::Done {
++                note: None,
++                commit: None,
++            },
++        ),
++        (
++            Command::Fail,
++            StatusCommand::Fail {
++                reason: reason.clone(),
++            },
++        ),
++        (Command::Release, StatusCommand::Release { handoff: None }),
++        (Command::Drop, StatusCommand::Drop { handoff: None }),
++        (Command::Reopen, StatusCommand::Reopen { reason }),
++    ] {
++        assert_eq!(decided(command, &why), Some(expected), "{command:?}");
++    }
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/check/tests.rs b/crates/atm-lib/src/check/tests.rs
+index 7947370a..f4df8a07 100644
+--- a/crates/atm-lib/src/check/tests.rs
++++ b/crates/atm-lib/src/check/tests.rs
+@@ -18,6 +18,26 @@ fn no_other(_: &ForeignReference) -> Option<ForeignDependency> {
+     None
+ }
+ 
++/// With `files`, a finished task's files that aren't in the working copy are named; an unfinished task's aren't
++/// looked for, nor any without `files`
++#[test]
++fn a_finished_tasks_files_that_dont_exist_are_warned_about_when_asked() {
++    let dir = atm_common::test_dir::TestDir::new();
++    dir.with_file("src/here.rs", "");
++    let tasks = json!([
++        task(
++            "T-1",
++            &json!({"status": "done", "files": ["src/here.rs", "src/gone.rs"]})
++        ),
++        task("T-2", &json!({"files": ["src/gone.rs"]}))
++    ]);
++    let data = record(&json!({}), &tasks);
++    let (_, warnings) = check_data(&data, Some(dir.path()), true, &[], &no_other);
++    assert_eq!(warnings, ["T-1: the file src/gone.rs doesn't exist"]);
++    let (_, unasked) = check_data(&data, Some(dir.path()), false, &[], &no_other);
++    assert_eq!(unasked, Vec::<String>::new());
++}
++
+ #[test]
+ fn a_good_file_has_nothing_to_say() {
+     let tasks = json!([
+@@ -139,7 +159,9 @@ fn an_open_task_in_a_closed_sprint_is_warned_about() {
+         &meta,
+         &json!([
+             task("T-1", &json!({"sprint": "Old"})),
+-            task("T-2", &json!({"sprint": "Old", "status": "done"}))
++            task("T-2", &json!({"sprint": "Old", "status": "done"})),
++            // One with no ID: named by its place among the errors, not here
++            json!({"name": "x", "type": "feature", "status": "todo", "sprint": "Old"})
+         ]),
+     );
+     assert_eq!(
+@@ -319,6 +341,58 @@ fn an_inbox_atm_cant_read_is_an_error() {
+     );
+ }
+ 
++/// ADR-007 §8: another project in the workspaces with this one's key, in any case, is named with its workspace
++#[test]
++fn another_registered_project_with_the_same_key_is_warned_about() {
++    let home = atm_common::test_dir::TestDir::new();
++    let other = home.with_file(
++        &format!("other/{}/tasks.json", atm_common::TASK_DIR),
++        r#"{"meta": {"id": "other-id", "project": "other", "format": 2, "key": "atm", "next_number": 1}, "tasks": []}"#,
++    );
++    let folder = other.parent().unwrap().parent().unwrap();
++    let meta = json!({"format": 2, "key": "ATM", "next_number": 1});
++    let store = atm_db::MemoryStore::new(vec![], vec![], meta.as_object().unwrap()).unwrap();
++    let project = crate::runtime::MemoryRuntime::of(store)
++        .with_state_dir(home.path())
++        .open("p1");
++    crate::Workspaces::at(&project.state_dir())
++        .default_workspace()
++        .add_project(Some(&folder.to_string_lossy()), home.path())
++        .unwrap();
++    assert_eq!(
++        super::shared_key_warning(&project, Some("ATM")).as_deref(),
++        Some(
++            "Two projects in your workspaces use the key ATM (other (workspace default)): their keys read the same \
++             across projects, so they show by UUID there; rename one with `atm project key set`"
++        )
++    );
++    assert_eq!(super::shared_key_warning(&project, Some("XYZ")), None);
++}
++
++#[test]
++fn a_file_with_no_task_list_is_not_a_task_file() {
++    let dir = atm_common::test_dir::TestDir::new();
++    dir.with_file(
++        &format!("{}/tasks.json", atm_common::TASK_DIR),
++        r#"{"meta": {}}"#,
++    );
++    let project = crate::runtime::MemoryRuntime::default()
++        .with_state_dir(dir.path())
++        .runtime()
++        .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), true)
++        .unwrap();
++    assert_eq!(
++        check_project(&project, false).unwrap(),
++        DoctorReport {
++            errors: vec![
++                "tasks.json is not a task file (expected an object with a 'tasks' list)".into()
++            ],
++            warnings: Vec::new(),
++            count: None,
++        }
++    );
++}
++
+ #[test]
+ fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
+     let (errors, warnings) = checked(
+diff --git a/crates/atm-lib/src/edit/tests.rs b/crates/atm-lib/src/edit/tests.rs
+index 83152437..ac39149d 100644
+--- a/crates/atm-lib/src/edit/tests.rs
++++ b/crates/atm-lib/src/edit/tests.rs
+@@ -390,6 +390,14 @@ fn a_placeholder_that_isnt_text_names_its_entry() {
+         )),
+         "placeholder ID true is used twice"
+     );
++    // One that names no entry's placeholder names no task
++    assert_eq!(
++        refused(&mut p, |p| add_new_tasks(
++            p,
++            &[feature(json!({"dependencies": [2]}))]
++        )),
++        "T-003 (a) depends on 2, which doesn't exist"
++    );
+ }
+ 
+ #[test]
+@@ -650,6 +658,28 @@ fn an_edit_sets_and_removes_the_review_and_who_it_is_done_with() {
+     );
+ }
+ 
++#[test]
++fn an_edit_sets_a_known_type_and_release() {
++    let mut p = project(
++        json!([{"id": "T-1", "status": "todo"}]),
++        json!({"releases": [{"id": "R"}]}),
++    );
++    let set = edit_existing_task(
++        &mut p,
++        &tid("T-1"),
++        &edit_of(|e| {
++            e.type_ = Some(TypeId::parse("bugfix").unwrap());
++            e.release = FieldChange::Set(ReleaseId::parse("R").unwrap());
++        }),
++    )
++    .unwrap();
++    assert_eq!(set.changed, ["type", "release"]);
++    assert_eq!(
++        (&json!(set.task)["type"], &json!(set.task)["release"]),
++        (&json!("bugfix"), &json!("R"))
++    );
++}
++
+ #[test]
+ fn an_edit_of_lists_adds_whats_new_removes_whats_named_and_drops_empty_lists() {
+     let mut p = project_with_archive(
+@@ -891,7 +921,7 @@ fn in_a_keys_file_new_tasks_get_a_uuid_the_next_number_and_references_by_key() {
+         unknown.to_string(),
+         "ATM-5 (a) depends on ATM-99, which doesn't exist"
+     );
+-    let mut p = project(json!([]), meta);
++    let mut p = project(json!([]), meta.clone());
+     let itself = add_new_tasks(
+         &mut p,
+         &[entry(
+@@ -900,6 +930,34 @@ fn in_a_keys_file_new_tasks_get_a_uuid_the_next_number_and_references_by_key() {
+     )
+     .unwrap_err();
+     assert_eq!(itself.to_string(), "ATM-5 can't be related to itself");
++    let mut p = project(json!([]), meta.clone());
++    let unrelated = add_new_tasks(
++        &mut p,
++        &[entry(
++            json!({"name": "a", "type": "feature", "related": ["ATM-99"]}),
++        )],
++    )
++    .unwrap_err();
++    assert_eq!(
++        unrelated.to_string(),
++        "ATM-5 can't be related to ATM-99, which doesn't exist"
++    );
++    // Two new tasks depending on each other: named by their new keys
++    let mut p = project(json!([]), meta);
++    let cycle = add_new_tasks(
++        &mut p,
++        &[
++            entry(json!({"id": "a", "name": "a", "type": "feature", "dependencies": ["b"]})),
++            entry(json!({"id": "b", "name": "b", "type": "feature", "dependencies": ["a"]})),
++        ],
++    )
++    .unwrap_err();
++    assert!(
++        cycle
++            .to_string()
++            .starts_with("these dependencies would make a cycle: ATM-"),
++        "{cycle}"
++    );
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/inbox/tests.rs b/crates/atm-lib/src/inbox/tests.rs
+index 866fa18c..ac5f0876 100644
+--- a/crates/atm-lib/src/inbox/tests.rs
++++ b/crates/atm-lib/src/inbox/tests.rs
+@@ -606,6 +606,12 @@ fn an_injection_names_working_tasks_that_exist_and_at_least_one() {
+     );
+     let archived = inject(&mut p, "IN-1", &["T-0".into()], None).unwrap_err();
+     assert!(archived.to_string().contains("archive"), "{archived}");
++    // Given IDs already, as the app gives them: checked again
++    let item = item_reference("IN-1").unwrap();
++    let unknown = super::inject(&mut p, &item, &[tid("T-9")], None).unwrap_err();
++    assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
++    let archived = super::inject(&mut p, &item, &[tid("T-0")], None).unwrap_err();
++    assert!(archived.to_string().contains("archive"), "{archived}");
+     // Nothing changed by the refusals
+     assert_eq!(show(&p, "IN-1").unwrap()["state"], "created");
+     assert!(
+@@ -1382,6 +1388,22 @@ fn asked_of_and_asked_elsewhere_read_the_other_projects_its_atm_lists() {
+     );
+ }
+ 
++/// Another project without an ID isn't asked from: an answer there couldn't name it
++#[test]
++fn a_project_without_an_id_asks_nothing_of_this_one() {
++    let unnamed = MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new())
++        .unwrap()
++        .with_inbox(read(inbox(&[asking("IN-1", "LFB")])), read(empty_inbox()));
++    let fixture =
++        crate::runtime::MemoryRuntime::of(keyed("LFB", &[])).listing("default", "p2", unnamed);
++    assert_eq!(
++        asked_of(&fixture.member("p1").project().unwrap())
++            .unwrap()
++            .len(),
++        0
++    );
++}
++
+ // The page's reply (ATM-811, docs/inbox-replies-design.md §5)
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/lifecycle.rs b/crates/atm-lib/src/lifecycle.rs
+index 26c2404a..a5fd6370 100644
+--- a/crates/atm-lib/src/lifecycle.rs
++++ b/crates/atm-lib/src/lifecycle.rs
+@@ -294,6 +294,9 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
+     })
+ }
+ 
++#[cfg(test)]
++mod tests;
++
+ /// A live review's approval of a task in progress (§3.5): into review, then approved, each with `note`.
+ #[must_use]
+ pub fn live_approval(note: &NoteText) -> [StatusCommand; 2] {
+diff --git a/crates/atm-lib/src/lifecycle/tests.rs b/crates/atm-lib/src/lifecycle/tests.rs
+new file mode 100644
+index 00000000..253d5e2c
+--- /dev/null
++++ b/crates/atm-lib/src/lifecycle/tests.rs
+@@ -0,0 +1,86 @@
++//! What a review's events do to its tasks, checked on a copy, on the in-memory stores: the tasks a review can't reach,
++//! a live approval the task table refuses, and the author's own task whose claim ran out, still in progress.
++
++use serde_json::json;
++
++use super::{Event, StatusCommand, check, check_live_approval, check_open, live_approval};
++use crate::reviews::test_support::{
++    AGENT, HAKAN, LATER, NOW, claim, in_progress, new_review, project, project_at, review, tasks,
++    tid, with_status,
++};
++use crate::reviews::{Actor, Status, Verdict, create};
++use crate::runtime::MemoryRuntime;
++use atm_common::task::NoteText;
++
++fn note() -> NoteText {
++    NoteText::try_from("approved in the live review CR-1".to_owned()).unwrap()
++}
++
++#[test]
++fn a_live_approval_reaches_only_a_task_in_progress_the_project_has() {
++    let p = project(
++        &tasks(&[in_progress("T-1"), with_status("T-2", "todo")]),
++        HAKAN,
++    );
++    let moves: Vec<StatusCommand> = live_approval(&note()).to_vec();
++    check_live_approval(&p, &tid("T-1"), &moves).unwrap();
++    assert_eq!(
++        check_live_approval(&p, &tid("T-9"), &moves)
++            .unwrap_err()
++            .to_string(),
++        "no task T-9"
++    );
++    let refused = check_live_approval(&p, &tid("T-2"), &moves).unwrap_err();
++    assert!(
++        refused
++            .to_string()
++            .starts_with("the live review's approval can't reach T-2: "),
++        "{refused}"
++    );
++}
++
++/// ATM-594: a decision is never recorded without reaching every task its review names: in a project with task keys, a
++/// key it doesn't have names none; without keys, an ID it hasn't is no task
++#[test]
++fn a_decision_on_a_review_naming_a_task_the_project_hasnt_is_refused() {
++    let approve = Event::Submit {
++        verdict: Verdict::Approve,
++        overriding: None,
++        also_open: &[],
++    };
++    let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
++    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
++    let mut named_gone = review(&p, "CR-1");
++    named_gone.header.tasks = vec![atm_common::TaskHandle::parse("T-9").unwrap()];
++    assert_eq!(
++        check(&p, &named_gone, &approve, &Actor::from(HAKAN))
++            .unwrap_err()
++            .to_string(),
++        "no task T-9"
++    );
++    let meta = json!({"format": 2, "key": "ATM", "next_number": 1});
++    let keyed =
++        atm_db::MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap()).unwrap();
++    let keyed = MemoryRuntime::of(keyed).open("p1");
++    named_gone.header.tasks = vec![atm_common::TaskHandle::parse("ATM-9").unwrap()];
++    let refused = check(&keyed, &named_gone, &approve, &Actor::from(HAKAN)).unwrap_err();
++    assert!(
++        refused
++            .to_string()
++            .starts_with("CR-1's decision can't reach its tasks, so it isn't recorded: "),
++        "{refused}"
++    );
++}
++
++/// The author's own task whose claim ran out, not yet dropped: still in progress, it goes straight in review, and is
++/// one to take back
++#[test]
++fn the_authors_task_whose_claim_ran_out_still_in_progress_goes_straight_in_review() {
++    let claims = json!({"T-1": claim("T-1", AGENT, NOW)});
++    let runtime = MemoryRuntime::default().at_iso(LATER);
++    let p = project_at(&tasks(&[in_progress("T-1")]), &claims, AGENT, runtime);
++    assert_eq!(
++        check_open(&p, Status::Waiting, &[tid("T-1")]).unwrap(),
++        [tid("T-1")]
++    );
++}
+diff --git a/crates/atm-lib/src/maintenance.rs b/crates/atm-lib/src/maintenance.rs
+index 6d26fcb3..d93be1dc 100644
+--- a/crates/atm-lib/src/maintenance.rs
++++ b/crates/atm-lib/src/maintenance.rs
+@@ -167,18 +167,21 @@ impl StoreMaintenance {
+         })
+     }
+ 
+-    /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. With
+-    /// `register_it`, the project joins the default workspace too (every skill runs migrate first). Task IDs are left
+-    /// as they are: giving them keys is `atm project key set` ([`StoreMaintenance::migrate_to_keys`]).
++    /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. With the
++    /// state folder `joining` (the project's, [`crate::project::Project::state_dir`]), the project joins its default
++    /// workspace too (every skill runs migrate first). Task IDs are left as they are: giving them keys is
++    /// `atm project key set` ([`StoreMaintenance::migrate_to_keys`]).
+     ///
+     /// # Errors
+     /// The task folder's checks, a file that can't be moved, read or written.
+-    pub fn migrate(&self, register_it: bool) -> Result<Migration> {
++    pub fn migrate(&self, joining: Option<&Path>) -> Result<Migration> {
+         let paths = self.paths()?;
+         let result = atm_db::jsongit::migrate::migrate(&paths, self.clock.now())?;
+         let tasks_exists = paths.tasks.is_file();
+-        if register_it && tasks_exists {
+-            let store = atm_db::FileWorkspaceStore::at(&atm_common::home::state_dir());
++        if let Some(state_dir) = joining
++            && tasks_exists
++        {
++            let store = atm_db::FileWorkspaceStore::at(state_dir);
+             atm_db::registry::register(&store, &paths, true)?;
+         }
+         let lines = atm_db::jsongit::migrate::describe_migration(&result, &paths);
+diff --git a/crates/atm-lib/src/maintenance/tests.rs b/crates/atm-lib/src/maintenance/tests.rs
+index f40b0ec0..15a46788 100644
+--- a/crates/atm-lib/src/maintenance/tests.rs
++++ b/crates/atm-lib/src/maintenance/tests.rs
+@@ -88,19 +88,40 @@ fn a_migration_moves_a_legacy_task_file_into_the_task_folder() {
+     let dir = TestDir::new();
+     let store = project(&dir);
+     // Nothing to bring up to date
+-    let nothing = store.migrate(false).unwrap();
++    let nothing = store.migrate(None).unwrap();
+     assert!(!nothing.tasks_exists);
+     // A task file an older atm left in docs/
+     write_json(
+         &dir.path().join("docs/tasks.json"),
+         &json!({"meta": {}, "tasks": []}),
+     );
+-    let moved = store.migrate(false).unwrap();
++    let moved = store.migrate(None).unwrap();
+     assert!(moved.tasks_exists);
+     assert!(tasks_file(&dir).is_file() && !dir.path().join("docs/tasks.json").exists());
+     assert_ne!(moved.lines, Vec::<String>::new(), "it says what it did");
+ }
+ 
++/// Given a state folder, a project with a task file joins its default workspace; one without stays out of it
++#[test]
++fn a_migration_given_a_state_folder_joins_its_default_workspace() {
++    let (dir, state) = (TestDir::new(), TestDir::new());
++    let store = project(&dir);
++    store.migrate(Some(state.path())).unwrap();
++    let listed = || {
++        crate::Workspaces::at(state.path())
++            .default_workspace()
++            .entries()
++            .len()
++    };
++    assert_eq!(listed(), 0, "no task file: nothing to list");
++    write_json(
++        &tasks_file(&dir),
++        &json!({"meta": {"id": "p1"}, "tasks": []}),
++    );
++    store.migrate(Some(state.path())).unwrap();
++    assert_eq!(listed(), 1);
++}
++
+ #[test]
+ fn the_keys_migration_numbers_a_projects_ids_once() {
+     let dir = TestDir::new();
+diff --git a/crates/atm-lib/src/project/folder/tests.rs b/crates/atm-lib/src/project/folder/tests.rs
+index 644ee35a..b954a23b 100644
+--- a/crates/atm-lib/src/project/folder/tests.rs
++++ b/crates/atm-lib/src/project/folder/tests.rs
+@@ -69,6 +69,30 @@ fn a_store_or_version_control_atm_doesnt_know_is_refused_on_open() {
+     assert!(open(&dir, dir.path(), false).is_err());
+ }
+ 
++/// A project in a folder joins `default` in its state folder, by its own ID when it has one, listed; joining again,
++/// or the hook's way in, keeps it once
++#[test]
++fn a_project_in_a_folder_joins_the_default_workspace_once() {
++    let dir = project_folder();
++    std::fs::write(
++        dir.path().join(TASK_DIR).join("tasks.json"),
++        r#"{"meta": {"id": "app-id", "project": "App"}, "tasks": []}"#,
++    )
++    .unwrap();
++    let project = open(&dir, dir.path(), false).unwrap();
++    assert_eq!(
++        project.join_default_workspace().unwrap(),
++        ("app-id".to_owned(), true)
++    );
++    project.join_default_workspace_if_needed();
++    assert_eq!(
++        project.join_default_workspace().unwrap(),
++        ("app-id".to_owned(), true)
++    );
++    let workspaces = crate::Workspaces::at(&project.state_dir());
++    assert_eq!(workspaces.default_workspace().entries().len(), 1);
++}
++
+ #[test]
+ fn a_project_without_a_folder_joins_no_workspace() {
+     let project = MemoryRuntime::of(atm_db::MemoryStore::without_data()).open("p1");
+diff --git a/crates/atm-lib/src/query/tests.rs b/crates/atm-lib/src/query/tests.rs
+index 168fb768..b4555868 100644
+--- a/crates/atm-lib/src/query/tests.rs
++++ b/crates/atm-lib/src/query/tests.rs
+@@ -4,6 +4,56 @@ use serde_json::{Map, Value, json};
+ use super::*;
+ use crate::runtime::MemoryRuntime;
+ 
++/// ATM-621: a task's code reviews stand as the project's reviews say, read once: its status, or unreadable (ATM-617);
++/// a link without an ID, or to a review this copy doesn't have, isn't one
++#[test]
++fn a_tasks_code_reviews_stand_as_the_reviews_say() {
++    use crate::reviews::test_support::{AGENT, in_progress, project_keeping, tasks};
++    use crate::reviews::{ReviewFilter, Status};
++    let mut reviews = atm_review::MockReviewStore::new();
++    let header = |id: &str, reference: &str| crate::reviews::ReviewHeader {
++        id: ReviewId(id.into()),
++        reference: crate::reviews::ReviewRef(reference.into()),
++        number: 1,
++        title: "T".into(),
++        status: Status::Waiting,
++        tasks: Vec::new(),
++        author: None,
++        reviewers: Vec::new(),
++        created: atm_common::Instant::EPOCH,
++        updated: atm_common::Instant::EPOCH,
++    };
++    let listed = vec![header("r1", "CR-1")];
++    reviews
++        .expect_list_reviews()
++        .returning(move |_: &ReviewFilter| Ok(listed.clone()));
++    reviews.expect_unreadable().returning(|| {
++        Ok(vec![atm_review::folder::UnreadableFolder {
++            folder: "CR-2-ab12".into(),
++            reference: "CR-2".into(),
++            problem: "no review.md".into(),
++        }])
++    });
++    let mut linked = in_progress("T-1");
++    linked["code_reviews"] = json!([
++        {"id": "r1", "ref": "CR-1"},
++        {"id": "r2", "ref": "CR-2"},
++        {"id": "r3", "ref": "CR-3"},
++        {"ref": "CR-4"}
++    ]);
++    let p = project_keeping(
++        &tasks(&[linked.clone()]),
++        AGENT,
++        std::sync::Arc::new(std::sync::Mutex::new(reviews)),
++    );
++    let task: Task = serde_json::from_value(linked).unwrap();
++    let standing = ReviewStatuses::of(&p).of_task(&task);
++    assert_eq!(
++        json!(standing),
++        json!({"r1": "waiting", "r2": "unreadable"})
++    );
++}
++
+ fn task(value: Value) -> Task {
+     serde_json::from_value::<Task>(value).expect("a task is an object")
+ }
+diff --git a/crates/atm-lib/src/review_drafts/tests.rs b/crates/atm-lib/src/review_drafts/tests.rs
+index de5f7075..9748a0cb 100644
+--- a/crates/atm-lib/src/review_drafts/tests.rs
++++ b/crates/atm-lib/src/review_drafts/tests.rs
+@@ -318,4 +318,16 @@ fn drafts_that_cant_be_read_are_said_so() {
+         error.starts_with("the drafts in ") && error.contains("can't be read"),
+         "{error}"
+     );
++    // One that isn't a file at all
++    for entry in std::fs::read_dir(dir.path()).unwrap().flatten() {
++        if entry.path().extension().is_some_and(|e| e == "json") {
++            std::fs::remove_file(entry.path()).unwrap();
++            std::fs::create_dir(entry.path()).unwrap();
++        }
++    }
++    let error = list_drafts_in(&p, &cr1(), &drafts).unwrap_err().to_string();
++    assert!(
++        error.starts_with("the drafts in ") && error.contains("can't be read"),
++        "{error}"
++    );
+ }
+diff --git a/crates/atm-lib/src/review_listen/tests/inbox.rs b/crates/atm-lib/src/review_listen/tests/inbox.rs
+index 614a05da..5bce94fc 100644
+--- a/crates/atm-lib/src/review_listen/tests/inbox.rs
++++ b/crates/atm-lib/src/review_listen/tests/inbox.rs
+@@ -2,6 +2,28 @@
+ 
+ use super::*;
+ 
++/// ATM-708: the inbox's first read starts where the watch's cursor is (what was told before the inbox existed counts as
++/// read, once) and keeps that at once; later reads start at its own, in a folder of the test's own
++#[test]
++fn the_inbox_starts_at_the_watchs_cursor_once_then_at_its_own() {
++    let dir = atm_common::test_dir::TestDir::new();
++    let cursor = dir.path().join("watches").join("me.json");
++    let mut seen: HashSet<String> = ["r1/told".to_string()].into();
++    let mut statuses: HashMap<String, Status> = [("r1".to_string(), Status::Waiting)].into();
++    save_cursor(&cursor, &mut seen, &mut statuses);
++    let store = crate::ReviewMemoryStore::default();
++    let (first, first_statuses, since) = inbox_start(&store, &cursor).unwrap();
++    assert_eq!(first, seen);
++    assert_eq!(first_statuses, statuses);
++    assert!(since.is_some(), "from when the watch's cursor was written");
++    assert!(inbox_file(&cursor).exists(), "kept at once");
++    // The watch moves on: the inbox still starts at its own
++    let mut more: HashSet<String> = ["r1/later".to_string()].into();
++    save_cursor(&cursor, &mut more, &mut statuses);
++    let (again, _, _) = inbox_start(&store, &cursor).unwrap();
++    assert_eq!(again, seen);
++}
++
+ /// ATM-708: the line every command prints while something is unread
+ #[test]
+ fn the_unread_line_names_the_first_three_and_counts_the_rest_and_is_none_without_any() {
+diff --git a/crates/atm-lib/src/review_listen/tests/lease.rs b/crates/atm-lib/src/review_listen/tests/lease.rs
+index 5168e274..a7b705de 100644
+--- a/crates/atm-lib/src/review_listen/tests/lease.rs
++++ b/crates/atm-lib/src/review_listen/tests/lease.rs
+@@ -30,6 +30,53 @@ fn a_watch_lease_holds_until_its_time_and_a_missing_or_broken_one_never() {
+     }
+ }
+ 
++/// The leases beside a cursor, in a folder of the test's own: one holding is enough, one run out is removed, another
++/// cursor's or another file left alone; a cursor with no folder or name has none
++#[test]
++fn a_cursors_watch_runs_while_any_of_its_leases_holds_and_those_run_out_are_removed() {
++    let dir = atm_common::test_dir::TestDir::new();
++    let cursor = dir.path().join("w.json");
++    let now = Instant::from_unix_seconds(1_000);
++    let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
++    write("w.json", "{}");
++    write("w.7.live", "900");
++    write("other.8.live", "900");
++    write("w.reminded", "{}");
++    assert!(!any_lease_holds(&cursor, now));
++    assert!(!dir.path().join("w.7.live").exists(), "run out: removed");
++    assert!(dir.path().join("other.8.live").exists(), "another cursor's");
++    assert!(dir.path().join("w.reminded").exists(), "not a lease");
++    write("w.9.live", "2000");
++    // An older atm's one shared lease counts too
++    write("w.live", "800");
++    assert!(any_lease_holds(&cursor, now));
++    assert!(!dir.path().join("w.live").exists());
++    assert!(!any_lease_holds(Path::new(""), now), "no folder");
++    assert!(!any_lease_holds(Path::new("/"), now), "no name");
++}
++
++/// A watch of the agent's running: that is all its state says
++#[test]
++fn while_a_watch_runs_the_state_says_so_and_lists_nothing() {
++    use crate::reviews::test_support::{AGENT, NOW, project_at, tasks};
++    let dir = atm_common::test_dir::TestDir::new();
++    let runtime = crate::runtime::MemoryRuntime::default()
++        .at_iso(NOW)
++        .with_state_dir(dir.path());
++    let project = project_at(&tasks(&[]), &serde_json::json!({}), AGENT, runtime);
++    let me = Actor::from(AGENT);
++    let cursor = cursor_of(&project, &me);
++    std::fs::create_dir_all(cursor.parent().unwrap()).unwrap();
++    std::fs::write(lease_file(&cursor), "99999999999").unwrap();
++    assert_eq!(
++        watch_state(&project, &me).unwrap(),
++        WatchState {
++            running: true,
++            ..WatchState::default()
++        }
++    );
++}
++
+ /// The lease's file, written and removed for real
+ mod integration_tests {
+     use super::*;
+diff --git a/crates/atm-lib/src/review_listen/tests/listening.rs b/crates/atm-lib/src/review_listen/tests/listening.rs
+index 39970dd4..b37c919c 100644
+--- a/crates/atm-lib/src/review_listen/tests/listening.rs
++++ b/crates/atm-lib/src/review_listen/tests/listening.rs
+@@ -144,6 +144,26 @@ fn a_person_has_no_unread_line_and_the_agents_own_comments_arent_news() {
+     assert_eq!(inbox(&agent, &the_agent(), false).unwrap(), []);
+ }
+ 
++/// A person's comment in another agent's review of a task not the agent's isn't its news
++#[test]
++fn a_comment_on_another_agents_work_isnt_news() {
++    use crate::reviews::test_support::with_status;
++    let state = TestDir::new();
++    let runtime = MemoryRuntime::default()
++        .at_iso("2099-01-01T00:00:00Z")
++        .with_state_dir(state.path());
++    let list = tasks(&[in_progress("T-1"), with_status("T-2", "in_review")]);
++    let mut p = project_at(&list, &json!({}), AGENT, runtime);
++    create(
++        &mut p,
++        new_review(&["T-2"], Status::Waiting, Some("claude:2")),
++    )
++    .unwrap();
++    inbox(&p, &the_agent(), true).unwrap();
++    let p = commented(p, "Theirs?");
++    assert_eq!(inbox(&p, &the_agent(), false).unwrap(), []);
++}
++
+ #[test]
+ fn without_a_watch_running_the_agent_is_told_what_is_open_and_reminded_now_and_then() {
+     let state = TestDir::new();
+diff --git a/crates/atm-lib/src/review_listen/tests/work.rs b/crates/atm-lib/src/review_listen/tests/work.rs
+index b803d118..2d27c931 100644
+--- a/crates/atm-lib/src/review_listen/tests/work.rs
++++ b/crates/atm-lib/src/review_listen/tests/work.rs
+@@ -35,6 +35,64 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
+     }
+ }
+ 
++/// The agent's work as atm's records have it: the task it holds, each task it has held with its declared files and its
++/// commit's (asked of git once, then kept in the state folder, ATM-708), every other task's declared files, and its
++/// working copy's changes
++#[test]
++fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_copys_changes() {
++    use super::super::work::{commit_files_file, work_of};
++    use crate::reviews::test_support::{AGENT, NOW, project_on_in, tasks};
++    use crate::runtime::MemoryRuntime;
++    use atm_vcs::fake::{FakeRepository, id};
++    let dir = atm_common::test_dir::TestDir::new();
++    let mut repo = FakeRepository::default();
++    repo.commit_on_head("base", "base", &[("src/a.rs", Some(b"a\n"))]);
++    repo.commit_on_head("c1", "feat(T-1): c1", &[("src/b.rs", Some(b"b\n"))]);
++    repo.file("src/dirty.rs").data = b"x\n".to_vec();
++    let c1 = id("c1").to_string();
++    let list = tasks(&[
++        serde_json::json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_progress",
++            "started_by": AGENT, "commit": c1, "files": ["src/a.rs"]}),
++        // A commit git doesn't have: its declared files only
++        serde_json::json!({"id": "T-2", "name": "b", "type": "feature", "status": "done",
++            "completed_by": AGENT, "commit": "abc1234"}),
++        serde_json::json!({"id": "T-3", "name": "c", "type": "feature", "status": "todo", "files": ["docs/"]}),
++    ]);
++    let runtime = || {
++        MemoryRuntime::default()
++            .at_iso(NOW)
++            .with_state_dir(dir.path())
++    };
++    let project = project_on_in(&list, AGENT, repo.handle(), runtime());
++    let named = |work: &[(atm_common::TaskHandle, Vec<String>)]| -> Vec<(String, Vec<String>)> {
++        work.iter()
++            .map(|(key, files)| (key.to_string(), files.clone()))
++            .collect()
++    };
++    let work = work_of(&project, &Actor::from(AGENT));
++    assert_eq!(work.held.map(|k| k.to_string()).as_deref(), Some("T-1"));
++    assert_eq!(
++        named(&work.tasks),
++        [
++            ("T-1".into(), files(&["src/a.rs", "src/b.rs"])),
++            ("T-2".into(), Vec::new())
++        ]
++    );
++    assert_eq!(named(&work.others), [("T-3".into(), files(&["docs/"]))]);
++    assert!(
++        work.uncommitted.contains(&"src/dirty.rs".to_owned()),
++        "{:?}",
++        work.uncommitted
++    );
++    // What git said of the commit is kept: another look reads it there, git not asked
++    let kept =
++        std::fs::read_to_string(commit_files_file(&project.state_dir(), project.root())).unwrap();
++    assert!(kept.contains(&c1), "{kept}");
++    let forgetful = project_on_in(&list, AGENT, FakeRepository::default().handle(), runtime());
++    let again = work_of(&forgetful, &Actor::from(AGENT));
++    assert_eq!(named(&again.tasks)[0].1, files(&["src/a.rs", "src/b.rs"]));
++}
++
+ #[test]
+ fn a_file_is_touched_when_named_or_under_a_folder_named() {
+     let list = files(&["src/a.rs", "docs/"]);
+diff --git a/crates/atm-lib/src/review_pages/tests.rs b/crates/atm-lib/src/review_pages/tests.rs
+index 95a42552..a8ccbf4e 100644
+--- a/crates/atm-lib/src/review_pages/tests.rs
++++ b/crates/atm-lib/src/review_pages/tests.rs
+@@ -4,6 +4,7 @@ use super::*;
+ use crate::reviews::ReviewId;
+ 
+ mod page;
++mod view;
+ 
+ fn header(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewHeader {
+     ReviewHeader {
+@@ -441,6 +442,69 @@ fn a_submodules_move_is_an_entry_with_its_two_commits() {
+     );
+ }
+ 
++/// ATM-599: an entry with no lines whose path is a submodule in a side's tree is that submodule, by its commits there;
++/// a file with lines, a side that isn't a full object ID, or a path no tree has as a submodule, isn't looked up
++#[test]
++fn a_submodule_moved_without_lines_is_known_by_its_sides_trees() {
++    use atm_vcs::fake::{FakeRepository, id};
++    let mut repo = FakeRepository::default();
++    repo.submodules.push(("crates/lib".into(), None));
++    let vcs = repo.handle();
++    let renamed = "diff --git a/lib b/crates/lib\nsimilarity index 100%\nrename from lib\nrename to crates/lib\n";
++    let empty = "diff --git a/empty.md b/empty.md\nnew file mode 100644\n";
++    let patches = file_patches(&[renamed, empty, MODIFIED].concat());
++    let (before, after) = (id("before").to_string(), id("after").to_string());
++    let linked = super::patches::with_links(&vcs, patches.clone(), Some(&before), &after);
++    let subs: Vec<Option<(Option<String>, Option<String>)>> =
++        linked.iter().map(|f| f.submodule.clone()).collect();
++    assert_eq!(
++        subs,
++        [Some((None, Some(id("crates/lib").to_string()))), None, None]
++    );
++    // No side before, and an after that isn't an object's ID: nothing to look up
++    let unlinked = super::patches::with_links(&vcs, patches, None, &"HEAD".to_owned());
++    assert!(unlinked.iter().all(|f| f.submodule.is_none()));
++}
++
++/// ATM-775: a review found in a working copy is read whole from that copy's folder (once a copy); one the folder
++/// hasn't is the project's store's, and one neither has is its error
++#[test]
++fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
++    use crate::reviews::test_support::new_review;
++    use crate::reviews::{FileStore, ReviewLocation, Reviews};
++    let (copy, elsewhere) = (
++        atm_common::test_dir::TestDir::new(),
++        atm_common::test_dir::TestDir::new(),
++    );
++    let mut files = FileStore::open(&copy.path().join(atm_common::TASK_DIR)).unwrap();
++    let header = Reviews::new(&mut files)
++        .create(new_review(&["T-1"], Status::Waiting, None))
++        .unwrap();
++    let at = |folder: &std::path::Path, header: &ReviewHeader| ReviewLocation {
++        header: header.clone(),
++        branch: None,
++        working_copy: folder.to_path_buf(),
++    };
++    let mut wholes = super::list::Wholes::default();
++    let empty = FileStore::open(&elsewhere.path().join("none")).unwrap();
++    assert_eq!(
++        wholes.of(&at(copy.path(), &header), &empty).unwrap().header,
++        header
++    );
++    // Not in its copy's folder: the store's
++    assert_eq!(
++        wholes
++            .of(&at(elsewhere.path(), &header), &files)
++            .unwrap()
++            .header,
++        header
++    );
++    let mut other = header.clone();
++    other.id = ReviewId("other".into());
++    other.reference = crate::reviews::ReviewRef::numbered(9);
++    assert!(wholes.of(&at(elsewhere.path(), &other), &files).is_err());
++}
++
+ #[test]
+ fn an_empty_or_headless_patch_has_no_files() {
+     assert_eq!(file_patches(""), []);
+@@ -457,6 +521,11 @@ fn a_header_names_one_path_twice_or_none() {
+     assert_eq!(paths_of_header("a/x b/x").as_deref(), Some("x"));
+     assert_eq!(paths_of_header("a/a b b/a b").as_deref(), Some("a b"));
+     assert_eq!(paths_of_header("a/x b/y"), None);
++    assert_eq!(
++        paths_of_header("a/xy b/x"),
++        None,
++        "two paths of different lengths"
++    );
+     assert_eq!(paths_of_header("a/"), None);
+     assert_eq!(paths_of_header(""), None);
+ }
+diff --git a/crates/atm-lib/src/review_pages/tests/page.rs b/crates/atm-lib/src/review_pages/tests/page.rs
+index dd9b8f10..48804007 100644
+--- a/crates/atm-lib/src/review_pages/tests/page.rs
++++ b/crates/atm-lib/src/review_pages/tests/page.rs
+@@ -33,24 +33,38 @@ const PATCH: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1
+ 
+ /// A repository whose every tree is [`TREE`], whose diffs change `a.rs`, and whose working copy's diff is `working`
+ fn repository(working: &Arc<Mutex<String>>) -> Vcs {
++    let a_rs = ChangedFile {
++        path: "a.rs".into(),
++        status: 'M',
++        from: None,
++        binary: false,
++    };
++    repository_changing(working, PATCH, vec![a_rs], None)
++}
++
++/// A repository whose every tree is [`TREE`], whose diffs are `patch` listing `files`, its submodule `lib` (when
++/// given), and whose working copy's diff is `working`
++fn repository_changing(
++    working: &Arc<Mutex<String>>,
++    patch: &str,
++    files: Vec<ChangedFile>,
++    lib: Option<Vcs>,
++) -> Vcs {
+     let mut git = MockVersionControl::new();
+     git.expect_in_repository().return_const(true);
+     git.expect_shown_folder().return_const(None);
+-    git.expect_submodule_at().returning(|_| None);
++    git.expect_submodule_at()
++        .returning(move |path| lib.clone().filter(|_| path == "lib"));
+     git.expect_resolve()
+         .returning(|rev| ObjectId::parse(rev.as_str()).ok());
+     git.expect_tree_of().returning(|_| ObjectId::parse(TREE));
+     git.expect_tree_after()
+         .returning(|_, _, _| ObjectId::parse(TREE));
+-    git.expect_diff_between().returning(|_, _, _, _| {
++    let patch = patch.to_owned();
++    git.expect_diff_between().returning(move |_, _, _, _| {
+         Ok(Diff {
+-            patch: PATCH.into(),
+-            files: vec![ChangedFile {
+-                path: "a.rs".into(),
+-                status: 'M',
+-                from: None,
+-                binary: false,
+-            }],
++            patch: patch.clone(),
++            files: files.clone(),
+         })
+     });
+     let working = Arc::clone(working);
+@@ -144,6 +158,79 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
+     assert_eq!(page["needs_you"], true);
+ }
+ 
++/// ATM-599: a submodule moved is its entry, with its commits and its repository's address, then the files its own
++/// repository changed between them; a file the patch has no lines of (a binary one) is listed with its status
++#[test]
++fn a_moved_submodule_lists_its_own_changes_and_a_binary_file_its_status() {
++    let (from, to) = ("5".repeat(40), "6".repeat(40));
++    let moved = format!(
++        "diff --git a/lib b/lib\nindex 5555555..6666666 160000\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n\
++         -Subproject commit {from}\n+Subproject commit {to}\n"
++    );
++    let inner = "diff --git a/x.rs b/x.rs\n--- a/x.rs\n+++ b/x.rs\n@@ -1 +1 @@\n-x\n+y\n";
++    let mut lib = MockVersionControl::new();
++    lib.expect_remote_url()
++        .returning(|| Some("git@github.com:o/lib.git".into()));
++    lib.expect_diff_range().returning(move |_, _, _| {
++        Ok(Diff {
++            patch: inner.into(),
++            files: Vec::new(),
++        })
++    });
++    let file = |path: &str, status: char, from: Option<&str>| ChangedFile {
++        path: path.into(),
++        status,
++        from: from.map(String::from),
++        binary: path != "lib",
++    };
++    let files = vec![
++        file("lib", 'M', None),
++        file("new.png", 'A', None),
++        file("gone.png", 'D', None),
++        file("moved.png", 'R', Some("was.png")),
++        file("changed.png", 'M', None),
++    ];
++    let working = Arc::new(Mutex::new(String::new()));
++    let vcs = repository_changing(&working, &moved, files, Some(Vcs::new(Arc::new(lib))));
++    let hakan = opened_in(project_on(&tasks(&[in_progress("T-1")]), AGENT, vcs));
++    let page = review_page(&hakan, &cr1(), None, None).unwrap();
++    let files = page["view"]["files"].as_array().unwrap();
++    let listed: Vec<(&str, &str, &str)> = files
++        .iter()
++        .map(|f| {
++            (
++                f["path"].as_str().unwrap(),
++                f["old_path"].as_str().unwrap(),
++                f["status"].as_str().unwrap(),
++            )
++        })
++        .collect();
++    assert_eq!(
++        listed,
++        [
++            ("lib", "lib", "modified"),
++            ("x.rs", "x.rs", "modified"),
++            ("new.png", "new.png", "added"),
++            ("gone.png", "gone.png", "deleted"),
++            ("moved.png", "was.png", "renamed"),
++            ("changed.png", "changed.png", "modified"),
++        ]
++    );
++    assert_eq!(
++        files[0]["submodule"],
++        json!({"from": from, "to": to, "repository": "https://github.com/o/lib"})
++    );
++    // The submodule's own file, its sides the submodule's two commits
++    assert_eq!(
++        (&files[1]["before"], &files[1]["after"]),
++        (&json!(from), &json!(to))
++    );
++    // An added file has no before, a deleted one no after
++    assert_eq!(files[2]["before"], Value::Null);
++    assert_eq!(files[3]["after"], Value::Null);
++    assert_eq!(files[2]["binary"], true);
++}
++
+ #[test]
+ fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_it() {
+     let hakan = opened();
+@@ -327,3 +414,21 @@ fn only_a_live_reviews_page_of_its_working_copy_is_stamped() {
+         "not live"
+     );
+ }
++
++/// A live review whose working copy's state can't be read: no stamp, the page made each time
++#[test]
++fn a_live_page_whose_working_copy_cant_be_read_has_no_stamp() {
++    let mut git = MockVersionControl::new();
++    git.expect_in_repository().return_const(true);
++    git.expect_shown_folder().return_const(None);
++    git.expect_working_state().returning(|| None);
++    let mut p = project_on(
++        &tasks(&[in_progress("T-1")]),
++        HAKAN,
++        Vcs::new(Arc::new(git)),
++    );
++    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
++    opening.first.kind = RoundKind::Working { base: BASE.into() };
++    create(&mut p, opening).unwrap();
++    assert_eq!(live_page_stamp(&p, &cr1(), None, None).unwrap(), None);
++}
+diff --git a/crates/atm-lib/src/review_pages/tests/view.rs b/crates/atm-lib/src/review_pages/tests/view.rs
+new file mode 100644
+index 00000000..afcfa6a0
+--- /dev/null
++++ b/crates/atm-lib/src/review_pages/tests/view.rs
+@@ -0,0 +1,100 @@
++//! Where a comment shows in a view, on a repository in memory (atm-vcs's `FakeRepository`): drifted when its quote is
++//! gone from the round shown, where it was made when its round can't be had.
++
++use atm_common::Result;
++use atm_review::rounds::RoundDiffs;
++use atm_vcs::fake::{FakeRepository, id};
++
++use super::super::view::{CommentOrigin, ViewPlacement, placement};
++use crate::reviews::{
++    Actor, Anchor, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round, RoundKind, Status,
++};
++
++/// Every round's diff an empty patch: the rounds' trees are their heads'
++struct NoDiffs;
++
++impl RoundDiffs for NoDiffs {
++    fn diff_of(&self, _: &ReviewId, _: u32) -> Result<Patch> {
++        Ok(Patch::default())
++    }
++}
++
++fn round(number: u32, base: &str, head: &str) -> Round {
++    Round {
++        number,
++        kind: RoundKind::Range {
++            base: id(base).to_string(),
++            head: id(head).to_string(),
++        },
++        submodule: None,
++        files: Vec::new(),
++        by: Actor::from("claude:A"),
++        at: atm_common::Instant::EPOCH,
++    }
++}
++
++/// A review of rounds a..b and b..c, a.rs's second line changed in b and again in c
++fn reviewed() -> (FakeRepository, Review) {
++    let mut repo = FakeRepository::default();
++    repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
++    repo.commit_on_head("b", "b", &[("a.rs", Some(b"1\nTWO\n3\n"))]);
++    repo.commit_on_head("c", "c", &[("a.rs", Some(b"1\nzwei\n3\n"))]);
++    let review = Review {
++        header: ReviewHeader {
++            id: ReviewId("r".into()),
++            reference: ReviewRef::numbered(1),
++            number: 1,
++            title: "T".into(),
++            status: Status::Waiting,
++            tasks: Vec::new(),
++            author: None,
++            reviewers: Vec::new(),
++            created: atm_common::Instant::EPOCH,
++            updated: atm_common::Instant::EPOCH,
++        },
++        summary: String::new(),
++        chains: Vec::new(),
++        rounds: vec![round(1, "a", "b"), round(2, "b", "c")],
++    };
++    (repo, review)
++}
++
++fn on_line_two(round: u32) -> Anchor {
++    Anchor {
++        round,
++        path: Some("a.rs".into()),
++        lines: Some((2, 2)),
++        quote: Some("TWO".into()),
++        ..Anchor::default()
++    }
++}
++
++#[test]
++fn a_comment_whose_quote_is_gone_drifts_and_one_on_a_round_not_had_is_where_it_was_made() {
++    let (repo, review) = reviewed();
++    let vcs = repo.handle();
++    // Its line changed in round 2: shown where it was last, linked to where it was made
++    assert_eq!(
++        placement(&vcs, &NoDiffs, &review, &on_line_two(1), (2, None)),
++        ViewPlacement {
++            placed: Some((2, 2)),
++            drifted: Some(CommentOrigin {
++                round: 1,
++                lines: Some((2, 2))
++            }),
++            in_view: true,
++        }
++    );
++    // Made on a round the review hasn't: not placed, where it says it was made
++    assert_eq!(
++        placement(&vcs, &NoDiffs, &review, &on_line_two(9), (2, None)),
++        ViewPlacement {
++            placed: None,
++            drifted: Some(CommentOrigin {
++                round: 9,
++                lines: Some((2, 2))
++            }),
++            in_view: false,
++        }
++    );
++}
+diff --git a/crates/atm-lib/src/review_pages/view.rs b/crates/atm-lib/src/review_pages/view.rs
+index e83c7d99..89fae04b 100644
+--- a/crates/atm-lib/src/review_pages/view.rs
++++ b/crates/atm-lib/src/review_pages/view.rs
+@@ -265,7 +265,7 @@ fn shown_chain<S: RoundDiffs + ?Sized>(
+ }
+ 
+ /// Where `anchor` shows in the view of round `shown` (since `against`), [`rounds::place`] and [`rounds::in_view`].
+-fn placement<S: RoundDiffs + ?Sized>(
++pub(super) fn placement<S: RoundDiffs + ?Sized>(
+     vcs: &atm_vcs::Vcs,
+     store: &S,
+     review: &Review,
+diff --git a/crates/atm-lib/src/reviews/commands.rs b/crates/atm-lib/src/reviews/commands.rs
+index 131920ea..8e7df5cf 100644
+--- a/crates/atm-lib/src/reviews/commands.rs
++++ b/crates/atm-lib/src/reviews/commands.rs
+@@ -324,12 +324,9 @@ pub fn set_tasks(
+     }
+     link(project, &header, &added, true)?;
+     link(project, &header, &removed, false)?;
++    let unlinked = format!("No longer reviewed in {}", header.reference);
+     for id in &removed {
+-        crate::changes::add_task_note(
+-            project,
+-            id,
+-            &format!("No longer reviewed in {}", header.reference),
+-        )?;
++        crate::changes::add_task_note(project, id, &unlinked)?;
+     }
+     if header.status == Status::Waiting {
+         ask_review(project, &added, &header, &header.title)?;
+diff --git a/crates/atm-lib/src/reviews/commands/tests.rs b/crates/atm-lib/src/reviews/commands/tests.rs
+index 42a07597..aff68817 100644
+--- a/crates/atm-lib/src/reviews/commands/tests.rs
++++ b/crates/atm-lib/src/reviews/commands/tests.rs
+@@ -235,6 +235,90 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
+     );
+ }
+ 
++/// ATM-725: in git, a round of a range is recorded from where the last one ended, and says so when its range started
++/// elsewhere
++#[test]
++fn a_round_in_git_is_recorded_as_its_increment() {
++    use atm_vcs::fake::{FakeRepository, id};
++    let mut repo = FakeRepository::default();
++    for name in ["a", "b", "c"] {
++        repo.commit_on_head(name, name, &[("x.rs", Some(name.as_bytes()))]);
++    }
++    let mut p =
++        super::super::test_support::project_on(&tasks(&[in_progress("T-1")]), AGENT, repo.handle());
++    let range = |base: &str, head: &str| crate::reviews::RoundKind::Range {
++        base: id(base).to_string(),
++        head: id(head).to_string(),
++    };
++    let mut first = new_review(&["T-1"], Status::Draft, Some(AGENT));
++    first.first.kind = range("a", "b");
++    create(&mut p, first).unwrap();
++    let mut next = round(AGENT);
++    next.kind = range("a", "c");
++    let added = add_round(&mut p, &cr1(), next).unwrap();
++    let recorded = added.recorded.unwrap();
++    let (a, b) = (id("a").to_string(), id("b").to_string());
++    assert!(
++        recorded.starts_with(&format!(
++            "its range started at {}, not where round 1 ended ({})",
++            &a[..12],
++            &b[..12]
++        )),
++        "{recorded}"
++    );
++    assert_eq!(review(&p, "CR-1").rounds[1].kind, range("b", "c"));
++}
++
++/// A task added whose claim lapsed while its agent worked is taken back first, then goes in review
++#[test]
++fn naming_the_authors_lapsed_task_takes_it_back_first() {
++    let runtime = MemoryRuntime::default().at_iso(NOW);
++    let clock = Arc::clone(runtime.clock());
++    let mut p = project_at(
++        &tasks(&[in_progress("T-1"), with_status("T-2", "todo")]),
++        &json!({}),
++        AGENT,
++        runtime,
++    );
++    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
++    crate::changes::change_task_status(&mut p, &plain(Command::Start), &tid("T-2"), None).unwrap();
++    clock.advance(Duration::from_hours(3));
++    crate::claims::expire_claims(&mut p).unwrap();
++    assert_eq!(task(&p, "T-2")["status"], "todo");
++    set_tasks(
++        &mut p,
++        &cr1(),
++        &[atm_common::TaskHandle::parse("T-2").unwrap()],
++        &[],
++    )
++    .unwrap();
++    assert_eq!(task(&p, "T-2")["status"], "in_review");
++}
++
++/// A decision's check reads the tasks a change's rules reach beyond the list: a dependency looked for in the archive
++#[test]
++fn a_decisions_check_looks_for_a_dependency_in_the_archive() {
++    let mut t1 = in_progress("T-1");
++    t1["dependencies"] = json!(["T-0"]);
++    let mut p = project(&tasks(&[t1]), AGENT);
++    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
++    let mut hakan = as_actor(p, HAKAN);
++    submit(
++        &mut hakan,
++        &cr1(),
++        Verdict::RequestChanges,
++        Some("Fix."),
++        None,
++    )
++    .unwrap();
++    let back = plain(Command::Start);
++    let checked = check_decision(&hakan, &super::super::test_support::tids(&["T-1"]), &back);
++    assert!(
++        checked.is_err(),
++        "its dependencies aren't done: {checked:?}"
++    );
++}
++
+ #[test]
+ fn the_author_edits_the_summary_and_no_one_else() {
+     let p = opened();
+diff --git a/crates/atm-lib/src/reviews/doctor/tests.rs b/crates/atm-lib/src/reviews/doctor/tests.rs
+index 6ad16c74..aee74ee5 100644
+--- a/crates/atm-lib/src/reviews/doctor/tests.rs
++++ b/crates/atm-lib/src/reviews/doctor/tests.rs
+@@ -195,6 +195,18 @@ fn a_task_in_review_with_no_review_waiting_on_it_is_stranded() {
+     );
+ }
+ 
++/// A task file whose statuses can't be read, or a task whose ID names no task, says nothing of stranded tasks: the
++/// task file's own checks name those
++#[test]
++fn a_task_file_whose_statuses_or_ids_cant_be_read_has_no_stranded_task() {
++    let p = project(&tasks(&[]), HAKAN);
++    let in_review = json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_review"});
++    let broken_vocabulary = json!({"meta": {"statuses": "none"}, "tasks": [in_review]});
++    assert_eq!(check(&p, &broken_vocabulary), (vec![], vec![]));
++    let unnamed = json!({"tasks": [{"id": "not a key", "name": "a", "type": "feature", "status": "in_review"}]});
++    assert_eq!(check(&p, &unnamed), (vec![], vec![]));
++}
++
+ #[test]
+ fn a_task_linked_to_a_review_the_project_doesnt_have_is_warned_about() {
+     let p = project(
+diff --git a/crates/atm-lib/src/reviews/linking/tests.rs b/crates/atm-lib/src/reviews/linking/tests.rs
+index 8a60987b..8c7c4ac4 100644
+--- a/crates/atm-lib/src/reviews/linking/tests.rs
++++ b/crates/atm-lib/src/reviews/linking/tests.rs
+@@ -17,6 +17,51 @@ fn ids(list: &[&str]) -> Vec<atm_common::TaskId> {
+     super::super::test_support::tids(list)
+ }
+ 
++/// §3.5: the agent at work in a project's folder is the one whose claim names that folder as its worktree; a person's
++/// claim there, or an agent's elsewhere, is none
++#[test]
++fn the_agent_at_work_is_the_one_whose_claim_is_in_this_folder() {
++    let dir = atm_common::test_dir::TestDir::new();
++    let task_dir = dir.path().join(atm_common::TASK_DIR);
++    std::fs::create_dir_all(&task_dir).unwrap();
++    std::fs::write(
++        task_dir.join("tasks.json"),
++        json!({"meta": {}, "tasks": [in_progress("T-1"), in_progress("T-2")]}).to_string(),
++    )
++    .unwrap();
++    let here = dir.path().display().to_string();
++    let held = |task: &str, agent: &str, worktree: &str| {
++        let mut held = claim(task, agent, LATER);
++        held["worktree"] = json!(worktree);
++        held
++    };
++    let open = |claims: serde_json::Value| {
++        std::fs::write(
++            task_dir.join("claims-store.json"),
++            json!({"claims": claims}).to_string(),
++        )
++        .unwrap();
++        MemoryRuntime::default()
++            .at_iso(NOW)
++            .with_state_dir(dir.path())
++            .runtime()
++            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
++            .unwrap()
++    };
++    let p = open(json!({
++        "T-1": held("T-1", "claude:elsewhere", "/some/other/copy"),
++        "T-2": held("T-2", AGENT, &here)
++    }));
++    assert_eq!(
++        super::agent_at_work(&p).map(|a| a.to_string()).as_deref(),
++        Some(AGENT)
++    );
++    let p = open(json!({"T-1": held("T-1", HAKAN, &here)}));
++    assert_eq!(super::agent_at_work(&p), None);
++    // A project in memory has no folder to be at work in
++    assert_eq!(super::agent_at_work(&project(&tasks(&[]), HAKAN)), None);
++}
++
+ fn opening_of(p: &Project, id: &str) -> atm_common::Result<Opening> {
+     openings(p, &ids(&[id])).map(|o| o[0])
+ }
+diff --git a/crates/atm-lib/src/reviews/live.rs b/crates/atm-lib/src/reviews/live.rs
+index 03442a54..1f442f24 100644
+--- a/crates/atm-lib/src/reviews/live.rs
++++ b/crates/atm-lib/src/reviews/live.rs
+@@ -32,10 +32,11 @@ pub fn live_approval_for(project: &Project, id: &TaskId) -> Result<Option<Review
+         Some(&key),
+     ) {
+         let review = reviews.get_review(&header.reference)?;
+-        let Some(last) = review.rounds.last() else {
+-            continue;
+-        };
+-        let RoundKind::Working { base } = &last.kind else {
++        // Only a review whose last round is the working copy's covers it as it is now
++        let Some((last, base)) = review.rounds.last().and_then(|last| match &last.kind {
++            RoundKind::Working { base } => Some((last, base)),
++            _ => None,
++        }) else {
+             continue;
+         };
+         let approved = reviews.round_diff(&header.id, last.number)?;
+@@ -104,22 +105,30 @@ pub fn subscribe_working_copy(
+     let inside = root.clone();
+     let keep: atm_db::subscription::PathFilter =
+         std::sync::Arc::new(move |paths: &[std::path::PathBuf]| {
+-            let relative: Vec<atm_common::ProjectPath> = paths
+-                .iter()
+-                .filter_map(|path| {
+-                    let rel = path.strip_prefix(&inside).ok()?;
+-                    let first = rel.components().next()?.as_os_str();
+-                    if first == ".git" || first == TASK_DIR {
+-                        return None;
+-                    }
+-                    atm_common::ProjectPath::parse(&rel.to_string_lossy().replace('\\', "/")).ok()
+-                })
+-                .collect();
+-            vcs.any_not_ignored(&relative)
++            vcs.any_not_ignored(&reviewable(&inside, paths))
+         });
+     atm_db::subscription::watch_tree_where(&[root], keep, on_change)
+ }
+ 
++/// The paths among `paths` (changed in the working copy at `root`) a review could show, as the project names them:
++/// none outside `root`, in `.git/` or in atm's task folder.
++pub(super) fn reviewable(
++    root: &std::path::Path,
++    paths: &[std::path::PathBuf],
++) -> Vec<atm_common::ProjectPath> {
++    paths
++        .iter()
++        .filter_map(|path| {
++            let rel = path.strip_prefix(root).ok()?;
++            let first = rel.components().next()?.as_os_str();
++            if first == ".git" || first == TASK_DIR {
++                return None;
++            }
++            atm_common::ProjectPath::parse(&rel.to_string_lossy().replace('\\', "/")).ok()
++        })
++        .collect()
++}
++
+ /// A task in progress whose change an approved live review covers: put in review and approved, its note naming the
+ /// review, so it can be done with no other review (§3.5). None when no live review covers it as it is now.
+ ///
+diff --git a/crates/atm-lib/src/reviews/live/tests.rs b/crates/atm-lib/src/reviews/live/tests.rs
+index 0568f5c3..d05d102f 100644
+--- a/crates/atm-lib/src/reviews/live/tests.rs
++++ b/crates/atm-lib/src/reviews/live/tests.rs
+@@ -119,6 +119,45 @@ fn a_review_not_approved_or_without_version_control_covers_nothing() {
+     assert_eq!(live_approval_for(&p, &tid("T-9")).unwrap(), None);
+ }
+ 
++/// An approved review of a range, not of the working copy, covers nothing as it is now
++#[test]
++fn an_approved_review_of_a_range_covers_nothing() {
++    let diff = Arc::new(Mutex::new("one".to_owned()));
++    let mut p = project_on(&tasks(&[in_progress("T-1")]), AGENT, working_copy(&diff));
++    let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
++    range.first.kind = RoundKind::Range {
++        base: BASE.into(),
++        head: "2".repeat(40),
++    };
++    range.first.patch = Patch("one".into());
++    create(&mut p, range).unwrap();
++    let mut hakan = as_actor(p, HAKAN);
++    submit(&mut hakan, &cr1(), Verdict::Approve, None, None).unwrap();
++    assert_eq!(live_approval_for(&hakan, &tid("T-1")).unwrap(), None);
++}
++
++/// What a change in the working copy's folder a review could show: a path under it, not in `.git/` or atm's folder
++#[test]
++fn a_change_a_review_could_show_is_under_the_copy_outside_git_and_atms_folder() {
++    use std::path::{Path, PathBuf};
++    let root = Path::new("/w");
++    let paths: Vec<PathBuf> = [
++        "/w/src/a.rs",
++        "/w/.git/index",
++        "/w/.agentic-task-manager/tasks.json",
++        "/elsewhere/b.rs",
++        "/w",
++    ]
++    .iter()
++    .map(PathBuf::from)
++    .collect();
++    let shown: Vec<String> = super::reviewable(root, &paths)
++        .iter()
++        .map(ToString::to_string)
++        .collect();
++    assert_eq!(shown, ["src/a.rs"]);
++}
++
+ #[test]
+ fn a_task_in_progress_covered_by_a_live_approval_is_put_in_review_and_approved() {
+     let (mut p, diff) = live();
+diff --git a/crates/atm-lib/src/stats/intervals.rs b/crates/atm-lib/src/stats/intervals.rs
+index 4d174cfd..5f02f7e8 100644
+--- a/crates/atm-lib/src/stats/intervals.rs
++++ b/crates/atm-lib/src/stats/intervals.rs
+@@ -130,3 +130,6 @@ pub fn median(values: &[f64]) -> Option<f64> {
+         f64::midpoint(sorted[mid - 1], sorted[mid])
+     })
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-lib/src/stats/intervals/tests.rs b/crates/atm-lib/src/stats/intervals/tests.rs
+new file mode 100644
+index 00000000..c9304c45
+--- /dev/null
++++ b/crates/atm-lib/src/stats/intervals/tests.rs
+@@ -0,0 +1,95 @@
++//! Stretches of time: their union, one less another, the time covered and the gaps.
++
++use super::{Interval, clip, covered, gaps, median, merge, subtract};
++
++/// Stretches as the tests write them, `(start, end)`
++fn spans(list: &[(i64, i64)]) -> Vec<Interval> {
++    list.iter()
++        .map(|&(start, end)| Interval { start, end })
++        .collect()
++}
++
++#[test]
++fn a_union_is_sorted_and_disjoint_touching_ones_joined_and_empty_ones_left_out() {
++    let cases = [
++        (spans(&[]), spans(&[])),
++        (spans(&[(5, 5), (7, 6)]), spans(&[])),
++        (spans(&[(10, 20), (0, 5)]), spans(&[(0, 5), (10, 20)])),
++        (spans(&[(0, 5), (5, 8)]), spans(&[(0, 8)])),
++        (spans(&[(0, 10), (2, 4), (8, 12)]), spans(&[(0, 12)])),
++    ];
++    for (given, union) in cases {
++        assert_eq!(merge(&given), union, "{given:?}");
++    }
++}
++
++#[test]
++fn one_less_another_leaves_what_no_cut_covers() {
++    let cases = [
++        (spans(&[(0, 10)]), spans(&[]), spans(&[(0, 10)])),
++        // A cut before or after: nothing taken
++        (
++            spans(&[(5, 10)]),
++            spans(&[(0, 5), (10, 12)]),
++            spans(&[(5, 10)]),
++        ),
++        // A cut in the middle: two pieces
++        (
++            spans(&[(0, 10)]),
++            spans(&[(3, 5)]),
++            spans(&[(0, 3), (5, 10)]),
++        ),
++        // Cuts at each end and between
++        (
++            spans(&[(0, 10)]),
++            spans(&[(0, 2), (4, 6), (8, 10)]),
++            spans(&[(2, 4), (6, 8)]),
++        ),
++        // A cut over all of it: nothing left
++        (spans(&[(2, 4)]), spans(&[(0, 10)]), spans(&[])),
++        (
++            spans(&[(0, 4), (6, 10)]),
++            spans(&[(3, 7)]),
++            spans(&[(0, 3), (7, 10)]),
++        ),
++    ];
++    for (a, b, left) in cases {
++        assert_eq!(subtract(&a, &b), left, "{a:?} - {b:?}");
++    }
++}
++
++#[test]
++fn the_time_covered_is_within_the_window_only() {
++    let list = spans(&[(0, 10), (20, 30), (40, 50)]);
++    assert_eq!(clip(&list, 5, 25), spans(&[(5, 10), (20, 25)]));
++    assert_eq!(covered(&list, 5, 25), 10);
++    assert_eq!(covered(&list, 10, 20), 0);
++}
++
++#[test]
++fn the_gaps_are_those_at_least_as_long_as_asked_within_the_window() {
++    let cases = [
++        (spans(&[]), 1, spans(&[(0, 100)])),
++        // One before the window is passed over, one after it ends the look
++        (
++            spans(&[(-20, -10), (40, 60), (150, 160)]),
++            1,
++            spans(&[(0, 40), (60, 100)]),
++        ),
++        // A gap shorter than asked isn't one
++        (spans(&[(5, 50), (52, 100)]), 10, spans(&[])),
++        (spans(&[(5, 50), (52, 90)]), 10, spans(&[(90, 100)])),
++        // Covering the window's end: nothing after it
++        (spans(&[(30, 200)]), 1, spans(&[(0, 30)])),
++    ];
++    for (list, min, expected) in cases {
++        assert_eq!(gaps(&list, 0, 100, min), expected, "{list:?} {min}");
++    }
++}
++
++#[test]
++fn the_median_is_the_middle_value_or_the_mean_of_the_middle_two() {
++    assert_eq!(median(&[]), None);
++    assert_eq!(median(&[3.0, 1.0, 2.0]), Some(2.0));
++    assert_eq!(median(&[4.0, 1.0, 3.0, 2.0]), Some(2.5));
++}
+diff --git a/crates/atm-lib/src/stats/tests.rs b/crates/atm-lib/src/stats/tests.rs
+index 275ea9d1..5452397a 100644
+--- a/crates/atm-lib/src/stats/tests.rs
++++ b/crates/atm-lib/src/stats/tests.rs
+@@ -449,6 +449,40 @@ fn time_is_split_into_working_waiting_on_you_and_idle_and_parallel_agents_add_up
+     );
+ }
+ 
++/// Waiting on you: a past block on the user (not one on an agent), and a review waiting on its reviewer until now; a
++/// period before any work, or one the work doesn't reach, has none
++#[test]
++fn time_waiting_on_you_counts_blocks_on_the_user_and_a_review_waiting_now() {
++    let tasks = vec![
++        json!({"id": "B-1", "name": "b", "type": "feature", "status": "done", "started_by": "claude:a",
++               "started_at": at(0), "completed_at": at(10),
++               "blocks": [{"from": at(10), "to": at(20), "on": "user"}, {"from": at(20), "to": at(30), "on": "agent"}]}),
++        json!({"id": "R-1", "name": "r", "type": "feature", "status": "in_review", "started_by": "claude:a",
++               "started_at": at(30), "review_requested_at": at(40)}),
++    ];
++    let p = project(&json!({}), &tasks, &[]);
++    let u = &stats(&p, &StatsQuery::default(), 60)["time_use"];
++    // Work 0–10 and 30–40; waiting on you 10–20 and 40–60
++    assert_eq!(u["working_ms"], json!(20 * 60_000));
++    assert_eq!(u["waiting_ms"], json!(30 * 60_000));
++    assert_eq!(u["idle_ms"], json!(10 * 60_000));
++    let period = |from: i64, to: i64| StatsQuery {
++        from: Some(T0 + from * 60_000),
++        to: Some(T0 + to * 60_000),
++        ..StatsQuery::default()
++    };
++    assert_eq!(
++        stats(&p, &period(-30, -10), 60)["time_use"],
++        Value::Null,
++        "over before the work began"
++    );
++    assert_eq!(
++        stats(&p, &period(12, 18), 60)["time_use"],
++        Value::Null,
++        "no work in it"
++    );
++}
++
+ #[test]
+ fn the_projects_numbers_people_and_agents_and_the_time_per_task() {
+     let mut with_you = done("D-2", 200, 90, "claude:b");
+diff --git a/crates/atm-lib/src/summary/tests.rs b/crates/atm-lib/src/summary/tests.rs
+index c68f22df..4fc665b7 100644
+--- a/crates/atm-lib/src/summary/tests.rs
++++ b/crates/atm-lib/src/summary/tests.rs
+@@ -431,6 +431,67 @@ fn the_git_line_is_the_highest_pr_with_a_web_address_and_merged_once_its_tasks_a
+     );
+     let none = served(&project(&json!([]), &json!({}))).unwrap();
+     assert_eq!(none["git"]["pr"], Value::Null);
++    let merged = served(&project(
++        &json!([{"id": "T-1", "status": "done", "pr": {"number": 5, "url": "https://x/5"},
++            "merged_at": "2026-01-01T00:00:00Z"}]),
++        &json!({}),
++    ))
++    .unwrap();
++    assert_eq!(merged["git"]["pr"]["state"], "merged");
++}
++
++/// With task keys: two to-dos waiting alike are ordered by number, and what they wait on is labeled by its key, an
++/// archived task's too (one skipped there isn't done); the last day's finished tasks newest first
++#[test]
++fn waiting_to_dos_go_by_number_labeled_by_keys_and_the_finished_newest_first() {
++    const SKIPPED: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8003";
++    let task = |id: &str, number: u64, extra: Value| {
++        let mut t =
++            json!({"id": format!("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80{id}"), "number": number});
++        t.as_object_mut()
++            .unwrap()
++            .extend(extra.as_object().unwrap().clone());
++        serde_json::from_value::<Task>(t).unwrap()
++    };
++    let waiting = json!({"status": "todo", "dependencies": [SKIPPED]});
++    let store = MemoryStore::new(
++        vec![
++            task("21", 21, waiting.clone()),
++            task("20", 20, waiting),
++            task(
++                "30",
++                30,
++                json!({"status": "done", "completed_at": "2026-04-30T12:00:00Z"}),
++            ),
++            task(
++                "31",
++                31,
++                json!({"status": "done", "completed_at": "2026-05-01T07:00:00Z"}),
++            ),
++            task("32", 32, json!({"status": "done"})),
++        ],
++        vec![task("03", 3, json!({"status": "skipped"}))],
++        json!({"format": 2, "key": "ATM", "next_number": 40})
++            .as_object()
++            .unwrap(),
++    )
++    .unwrap();
++    let s = served(&in_memory(store)).unwrap();
++    let column = |name: &str| -> Vec<Value> {
++        s["board"][name]["cards"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .map(|c| c["key"].clone())
++            .collect()
++    };
++    assert_eq!(column("todo"), [json!("ATM-20"), json!("ATM-21")]);
++    assert_eq!(
++        s["board"]["todo"]["cards"][0]["waiting_for_labels"],
++        json!(["ATM-3"])
++    );
++    // The last day's only: one with no time isn't shown
++    assert_eq!(column("done"), [json!("ATM-31"), json!("ATM-30")]);
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/tasks/tests.rs b/crates/atm-lib/src/tasks/tests.rs
+index b0fd1549..29d47678 100644
+--- a/crates/atm-lib/src/tasks/tests.rs
++++ b/crates/atm-lib/src/tasks/tests.rs
+@@ -79,6 +79,55 @@ fn dependencies_have_their_status_where_they_are() {
+     );
+ }
+ 
++/// Another project's task, as its project says (ADR-007 §7), or none when it can't be had; a task with no ID has no
++/// links pointing at it
++#[test]
++fn another_projects_dependency_has_its_status_there() {
++    const THERE: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
++    const GONE: &str = "c-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a02";
++    let t = task(json!({"dependencies": [THERE, GONE]}));
++    let other = task(json!({"id": "T-2", "related": ["T-1"]}));
++    let foreign = |reference: &ForeignReference| {
++        (reference.to_string() == THERE).then(|| ForeignDependency {
++            met: false,
++            status: Some(StatusId::parse("in_progress").unwrap()),
++        })
++    };
++    let vocab = Vocabulary::default();
++    let view = view_task(&t, false, &[&t, &other], &|_| Ok(None), &foreign, &vocab).unwrap();
++    let statuses: Vec<(&str, Option<&str>)> = view
++        .dependencies
++        .iter()
++        .map(|d| (d.id.as_str(), d.status.as_ref().map(StatusId::as_str)))
++        .collect();
++    assert_eq!(statuses, [(THERE, Some("in_progress")), (GONE, None)]);
++    assert_eq!(view.related, Vec::<String>::new());
++}
++
++/// With task keys (ADR-007 §1): a task is shown with its key, and the tasks it names by their keys, archived ones
++/// too; one the project doesn't have as written
++#[test]
++fn with_task_keys_the_tasks_named_are_shown_by_their_keys() {
++    let uuid = |n: u32| format!("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8{n:03}");
++    let list = vec![
++        task(
++            json!({"id": uuid(1), "number": 1, "dependencies": [uuid(2), uuid(9)], "related": [uuid(3)]}),
++        ),
++        task(json!({"id": uuid(3), "number": 3})),
++        task(json!({"id": uuid(4), "number": 4, "duplicate_of": uuid(1)})),
++    ];
++    let archive = vec![task(json!({"id": uuid(2), "number": 2, "status": "done"}))];
++    let meta = json!({"format": 2, "key": "ATM", "next_number": 5});
++    let store = MemoryStore::new(list, archive, meta.as_object().unwrap()).unwrap();
++    let p = MemoryRuntime::of(store).open("p1");
++    let view = &show_tasks(&p, &ids(&[&uuid(1)])).unwrap()[0];
++    let dependencies: Vec<&str> = view.dependencies.iter().map(|d| d.id.as_str()).collect();
++    assert_eq!(dependencies, ["ATM-2", uuid(9).as_str()]);
++    assert_eq!(view.related, ["ATM-3"]);
++    assert_eq!(view.duplicated_by, ["ATM-4"]);
++    assert_eq!(json!(view.task)["key"], "ATM-1");
++}
++
+ #[test]
+ fn related_tasks_on_both_sides_and_duplicates() {
+     let p = project(
+diff --git a/crates/atm-lib/src/timeline/tests.rs b/crates/atm-lib/src/timeline/tests.rs
+index 9fd33419..cd81d10e 100644
+--- a/crates/atm-lib/src/timeline/tests.rs
++++ b/crates/atm-lib/src/timeline/tests.rs
+@@ -429,6 +429,23 @@ fn a_project_s_timeline_reads_its_store_the_archive_included() {
+     );
+ }
+ 
++/// The project's reviews, from its review store, with their rounds' times
++#[test]
++fn a_project_s_timeline_has_the_reviews_of_its_store() {
++    use crate::reviews::test_support::{AGENT, in_progress, new_review, project_at, tasks};
++    let runtime = crate::runtime::MemoryRuntime::default().at_iso("2026-11-05T09:00:00Z");
++    let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
++    crate::reviews::create(
++        &mut p,
++        new_review(&["T-1"], crate::reviews::Status::Waiting, Some(AGENT)),
++    )
++    .unwrap();
++    let timeline = timeline(&p, november(), None, t(NOW)).unwrap();
++    let reviews = json!(timeline.reviews);
++    assert_eq!(reviews[0]["reference"], "CR-1");
++    assert_eq!(reviews[0]["rounds"], json!(["2026-11-05T09:00:00Z"]));
++}
++
+ // ATM-816: what the routes, the app's commands and `atm project timeline` take and give
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/worktrees/tests.rs b/crates/atm-lib/src/worktrees/tests.rs
+index 517ae9eb..e17a0376 100644
+--- a/crates/atm-lib/src/worktrees/tests.rs
++++ b/crates/atm-lib/src/worktrees/tests.rs
+@@ -116,6 +116,18 @@ fn a_task_in_a_copy_that_cant_be_read_as_a_project_is_listed_with_nothing_derive
+     );
+ }
+ 
++/// A task without an ID in a copy: listed with nothing derived (no view is its), and shown from nowhere
++#[test]
++fn a_task_without_an_id_in_a_copy_is_listed_with_nothing_derived() {
++    let main = store(&json!([task("T-1", "todo")])).with_here("/repo", "main");
++    let copy = store(&json!([task("T-1", "in_progress"), {"name": "no id"}]));
++    let listed = worktree_copies(&in_memory(main.with_copy("/wt/a", Some("a"), copy)));
++    let listed = board(&listed[1]);
++    let derived: Vec<bool> = listed.tasks.iter().map(|t| t.derived.is_some()).collect();
++    assert_eq!(derived, [true, false]);
++    assert_eq!(listed.shown, [atm_common::TaskId::parse("T-1").unwrap()]);
++}
++
+ #[test]
+ fn a_copy_the_same_as_the_main_one_lists_nothing() {
+     let main = json!([task("T-1", "todo")]);
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 8f7a43a6..05f49778 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -120,7 +120,7 @@ flowchart TB
+   subgraph full["to 100% unit coverage (option A: the adapters on an allowlist)"]
+     Gate["the gate (ATM-946): a floor per crate in tests/coverage/floors.json that only goes up, the files with lines missed, the adapters' allowlist, coverage-combined"]:::done
+     Pure["atm-common, atm-vcs, atm-review, atm-api, atm-docs: their cases tested, dead branches gone, system git the first adapter (ATM-947)"]:::done
+-    LibFull["atm-lib at 100% (ATM-948)"]:::todo
++    LibFull["atm-lib's cases tested, 98.67%, folder projects in unit tests, migrate joining the project's state folder; the rest with ATM-952, 953, 955, 957 and the close (ATM-948)"]:::doing
+     DbFull["atm-db and atm-fs, the watcher's rules out of its adapter (ATM-949)"]:::todo
+     AppFull["the app, the menu's what-to-show out of refresh (ATM-950)"]:::todo
+     CliFull["the CLI's ordinary commands (ATM-951)"]:::todo
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 134f6dec..744562bd 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+ | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
+-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 in review (its section below); the rest to do |
++| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 done; ATM-948 in review (their sections below); the rest to do |
+ 
+ ## What exists now (atm-common)
+ 
+@@ -1296,6 +1296,31 @@ document listing's arm for a project that can't be opened (ATM-948, atm-lib's op
+ folder (ATM-949's environment); `pathtext`'s Windows-only branches (run on Windows CI only); one `tolerant` fallback
+ no setting reaches.
+ 
++## ATM-948: atm-lib's cases
++
++atm-lib from 96.69% to 98.67% unit line coverage (192 lines missed of 14476; floor raised to it), atm-common 99.68% and
++atm-vcs 100% on the way. What was done:
++
++- Tests of each case left: the review pages (a moved submodule with its inner diff, binary files added, deleted and
++  renamed, a placement that drifted, a live stamp with no working state), the review listener (the work it watches,
++  its lease, its inbox cursor, another agent's work), live approval, the review commands (a round recorded as its
++  increment, a lapsed task taken back, a decision's dependency in the archive), doctor and check (a shared key, a
++  finished task's missing files, a task with no ID in a closed sprint), edits, the summary, task details and views,
++  lifecycle, time spans and time use (blocks on the user, a review waiting now, periods with no work), the drafts
++  that can't be read, decisions made in another worktree, copies with tasks with no ID, an injection given IDs, the
++  inbox asked of a project with no ID, code reviews' standing per task, the timeline's reviews.
++- Folder projects opened in unit tests (`MemoryRuntime` with a state folder in a `TestDir`): joining the default
++  workspace, the agent at work in a folder (its claims store outside git).
++- Seams: the working copy's reviewable paths a function of their own (`reviews::live::reviewable`); `migrate` takes
++  the state folder whose default workspace it joins (the project's), no longer the user's own from the environment.
++
++Left, each with its task: `reviews/naming.rs`'s listing in every working copy and the review list's other copies
++(git worktree list, ATM-952); the review watcher's real file watcher (ATM-953); `actor.rs`'s system environment and
++git (ATM-955); another project's dependency looked up from a memory project, which hangs (ATM-957: the foreign
++labels in the summary, task views, the inbox and lifecycle wait on it); the merge driver's base branch from git
++(`maintenance.rs`, an adapter for ATM-956); `doctor.rs`'s store that never fails (ATM-925); the single lines the close
++sweeps up (ATM-956).
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+index 6e3961d1..d86598b4 100644
+--- a/tests/coverage/floors.json
++++ b/tests/coverage/floors.json
+@@ -4,13 +4,13 @@
+     "app/src-tauri": 89.79,
+     "crates/atm-api": 95.83,
+     "crates/atm-cli": 78.47,
+-    "crates/atm-common": 99.6,
++    "crates/atm-common": 99.68,
+     "crates/atm-db": 94.62,
+     "crates/atm-docs": 100,
+     "crates/atm-fs": 79.25,
+-    "crates/atm-lib": 96.69,
++    "crates/atm-lib": 98.67,
+     "crates/atm-review": 100,
+-    "crates/atm-vcs": 99.94
++    "crates/atm-vcs": 100
+   },
+   "adapters": [
+     {

@@ -8,7 +8,6 @@
   // (Sidebar.svelte).
   import { DropdownMenu } from 'bits-ui';
   import type { WorkspaceEntry } from '../load';
-  import { navigate } from '../navigation';
   import { needsYou } from '../projects';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -120,7 +119,7 @@
       id="sidebar-workspace-new"
       title="New workspace"
       aria-label="New workspace"
-      onclick={() => navigate(dashboard.workspacesScreen({ draft: true }))}><Icon name="plus" size={16} /></button
+      onclick={() => dashboard.openWorkspaces({ draft: true })}><Icon name="plus" size={16} /></button
     >
   </div>
   <p class="sidebar-workspace-caption" id="sidebar-workspace-caption">

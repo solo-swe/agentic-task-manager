@@ -1,17 +1,179 @@
-use atm_lib::tasks::{Dependency, TaskView};
+use atm_lib::tasks::{Dependency, TaskDetails};
 use serde_json::{Value, json};
 
-use super::render_task;
+use super::super::test_project::{
+    DRY, JSON, TEXT, archived_tasks, command, folder, printed, stored_tasks,
+};
+use super::{TaskCommand, TaskRow, count_line, render_task, run};
+use crate::commands::WorkingFolder;
 use crate::output::Palette;
 
-fn view(task: Value) -> TaskView {
-    let Value::Object(task) = task else {
-        panic!("not a task: {task}")
-    };
-    TaskView {
-        task,
+fn task(f: &mut WorkingFolder, words: &[&str], ctx: crate::commands::Context) -> String {
+    run(command::<TaskCommand>(words), ctx, f).unwrap();
+    printed()
+}
+
+/// What the command printed, read as JSON.
+fn task_json(f: &mut WorkingFolder, words: &[&str], ctx: crate::commands::Context) -> Value {
+    serde_json::from_str(&task(f, words, ctx)).expect("JSON printed")
+}
+
+fn three() -> WorkingFolder<'static> {
+    folder(
+        json!([
+            {"id": "T-1", "name": "Base", "status": "done", "type": "feature", "labels": ["api", "ui"]},
+            {"id": "T-2", "name": "Next", "status": "todo", "type": "feature", "dependencies": ["T-1"], "sprint": "S"},
+            {"id": "T-3", "name": "Later", "status": "todo", "type": "bugfix", "dependencies": ["T-2"]}
+        ]),
+        json!([{"id": "T-0", "name": "Old", "status": "done", "type": "feature"}]),
+        json!({"sprints": [{"id": "S", "state": "active"}]}),
+    )
+}
+
+#[test]
+fn the_list_is_a_line_a_task_and_their_count_by_status_or_says_none_match() {
+    let mut f = three();
+    let out = task(&mut f, &["list"], TEXT);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 4, "{out}");
+    assert_eq!(
+        lines[0].split_whitespace().collect::<Vec<_>>(),
+        ["T-1", "done", "P2", "Base", "api,", "ui"]
+    );
+    assert_eq!(lines[3], "3 tasks: 1 done, 2 todo");
+    assert_eq!(
+        task(&mut f, &["list", "--status", "blocked"], TEXT),
+        "No tasks match.\n"
+    );
+    assert_eq!(
+        task(&mut f, &["list", "--archived"], TEXT).lines().last(),
+        Some("1 task: 1 done")
+    );
+    // A task without an ID, in a project without keys: shown as None
+    let mut f = folder(
+        json!([{"name": "Nameless", "status": "todo", "type": "feature"}]),
+        json!([]),
+        json!({}),
+    );
+    let out = task(&mut f, &["list"], TEXT);
+    assert!(out.starts_with("None  todo"), "{out}");
+}
+
+#[test]
+fn the_list_as_json_is_the_rows_and_derived_is_each_task_in_full() {
+    let mut f = three();
+    assert_eq!(
+        task_json(&mut f, &["list", "--ready"], JSON),
+        json!([{"id": "T-2", "status": "todo", "kind": "todo", "sprint": "S", "priority": "P2", "labels": [], "name": "Next"}])
+    );
+    let views = task_json(&mut f, &["list", "--derived", "--sprint", "S"], TEXT);
+    assert_eq!(views.as_array().map(Vec::len), Some(1), "{views}");
+    assert_eq!(views[0]["task"]["id"], json!("T-2"));
+    assert_eq!(views[0]["derived"]["kind"], json!("todo"));
+    let snapshot = task_json(&mut f, &["list", "--derived", "--tolerant"], TEXT);
+    assert!(
+        snapshot.get("bytes").is_none(),
+        "without its size: {snapshot}"
+    );
+    assert!(snapshot["tasks"].is_array(), "{snapshot}");
+}
+
+#[test]
+fn the_count_line_counts_by_status_in_the_order_they_first_come() {
+    let tasks: Vec<atm_common::Task> = [
+        json!({"id": "T-1", "status": "in_progress"}),
+        json!({"id": "T-2", "status": "done"}),
+        json!({"id": "T-3", "status": "in_progress"}),
+        json!({"id": "T-4"}),
+    ]
+    .into_iter()
+    .map(|t| serde_json::from_value(t).unwrap())
+    .collect();
+    let p2 = priority("P2");
+    let rows: Vec<TaskRow> = tasks.iter().map(|t| TaskRow::of(t, None, &p2)).collect();
+    assert_eq!(count_line(&rows[..3]), "3 tasks: 2 in progress, 1 done");
+    assert_eq!(count_line(&rows[1..2]), "1 task: 1 done");
+    // A task without a status counts as `None`
+    assert_eq!(count_line(&rows[3..]), "1 task: 1 None");
+}
+
+#[test]
+fn details_show_each_task_in_full_and_as_json_say_which_are_archived() {
+    let mut f = three();
+    let out = task(&mut f, &["details", "T-2", "T-0"], TEXT);
+    assert!(
+        out.starts_with("T-2  Next\n  todo · S · feature · P2\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\n\nT-0  Old\n  done · backlog · archived · feature · P2"),
+        "{out}"
+    );
+    let tasks = task_json(&mut f, &["details", "T-2", "T-0"], JSON);
+    assert_eq!(tasks[0].get("archived"), None);
+    assert_eq!(tasks[1]["archived"], json!(true));
+    assert!(run(command(&["details", "T-9"]), TEXT, &mut f).is_err());
+    assert_eq!(printed(), "");
+}
+
+#[test]
+fn deps_say_what_a_task_waits_for_and_what_waits_for_it() {
+    let mut f = three();
+    assert_eq!(
+        task(&mut f, &["deps", "T-2"], TEXT),
+        "T-2 waits for: T-1 (done)\nT-2 is waited on by: T-3 (todo)\n"
+    );
+    assert_eq!(
+        task(&mut f, &["deps", "T-1"], TEXT),
+        "T-1 waits for: nothing\nT-1 is waited on by: T-2 (todo)\n"
+    );
+    let deps = task_json(&mut f, &["deps", "T-3"], JSON);
+    assert_eq!(deps["waits_for"][0]["id"], json!("T-2"));
+    assert_eq!(deps["waited_on_by"], json!([]));
+}
+
+#[test]
+fn delete_says_what_it_deleted_from_where_and_a_dry_run_or_a_refusal_deletes_nothing() {
+    let mut f = three();
+    assert_eq!(
+        task(&mut f, &["delete", "T-3"], DRY),
+        "[dry-run] would delete T-3\n"
+    );
+    assert_eq!(
+        stored_tasks(f.project().unwrap()).as_array().map(Vec::len),
+        Some(3)
+    );
+    // T-2 is waited on by T-3
+    assert!(run(command(&["delete", "T-2"]), TEXT, &mut f).is_err());
+    assert_eq!(printed(), "");
+    assert_eq!(
+        task(&mut f, &["delete", "T-3", "T-0"], TEXT),
+        "Deleted T-3 Later\nDeleted T-0 Old (from the archive)\n"
+    );
+    assert_eq!(
+        stored_tasks(f.project().unwrap()).as_array().map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(archived_tasks(f.project().unwrap()), json!([]));
+    assert_eq!(
+        task_json(&mut f, &["delete", "T-2"], JSON)["deleted"][0]["key"],
+        json!("T-2")
+    );
+}
+
+fn priority(id: &str) -> atm_common::PriorityId {
+    atm_common::PriorityId::parse(id).unwrap()
+}
+
+fn done() -> atm_common::StatusId {
+    atm_common::StatusId::parse("done").unwrap()
+}
+
+fn view(task: Value) -> TaskDetails {
+    TaskDetails {
+        task: serde_json::from_value::<atm_common::Task>(task).expect("a task is an object"),
         archived: false,
-        priority: "P2".into(),
+        priority: priority("P2"),
         started_by: None,
         dependencies: Vec::new(),
         related: Vec::new(),
@@ -19,8 +181,43 @@ fn view(task: Value) -> TaskView {
     }
 }
 
-fn render(v: &TaskView) -> String {
+fn render(v: &TaskDetails) -> String {
     render_task(v, &Palette::default())
+}
+
+#[test]
+fn a_listed_tasks_row_has_its_key_twice_with_task_keys_and_its_pr_only_with_one() {
+    let keyed = serde_json::from_value::<atm_common::Task>(json!({
+        "id": "u1", "key": "ATM-1", "name": "One", "status": "done", "sprint": "S1", "labels": ["api"],
+        "pr": {"number": 3}, "merged_at": "2026-05-01T08:00:00Z"
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_string(&TaskRow::of(
+            &keyed,
+            Some(atm_common::Kind::Done),
+            &priority("P1")
+        ))
+        .unwrap(),
+        r#"{"id":"u1","label":"ATM-1","status":"done","kind":"done","sprint":"S1","priority":"P1","labels":["api"],"name":"One","pr":{"number":3},"merged_at":"2026-05-01T08:00:00Z","key":"ATM-1"}"#
+    );
+    // Before task keys, an unknown status and no name: no label or key, and nulls and empties where it has nothing
+    let bare =
+        serde_json::from_value::<atm_common::Task>(json!({"id": "T-1", "status": "odd"})).unwrap();
+    assert_eq!(
+        json!(TaskRow::of(&bare, None, &priority("P2"))),
+        json!({"id": "T-1", "status": "odd", "kind": null, "sprint": null, "priority": "P2", "labels": [], "name": ""})
+    );
+    // A pull request not merged yet: its merge time is there, null
+    let open = serde_json::from_value::<atm_common::Task>(
+        json!({"id": "T-2", "status": "todo", "pr": {"number": 4}}),
+    )
+    .unwrap();
+    let row = json!(TaskRow::of(&open, None, &priority("P2")));
+    assert_eq!(
+        (&row["pr"], row.get("merged_at")),
+        (&json!({"number": 4}), Some(&Value::Null))
+    );
 }
 
 #[test]
@@ -29,17 +226,50 @@ fn a_task_in_full_its_facts_in_a_column_then_its_description_and_notes() {
         "id": "T-1", "name": "One", "type": "feature", "status": "done", "labels": ["api"],
         "description": "First line.\nSecond line.", "started_at": "2026-05-01T08:00:00Z",
         "completed_at": "2026-05-01T08:30:00Z", "completed_by": "alice", "commit": "abc1234", "files": ["src/a.ts"],
-        "notes": [{"at": "2026-05-01T08:30:00Z", "by": "alice", "kind": "outcome", "text": "Shipped"}]
+        "notes": [{"at": "2026-05-01T08:30:00Z", "by": "alice", "kind": "outcome", "text": "Shipped `src/b.ts`"}]
     }));
-    v.priority = "P1".into();
-    v.started_by = Some(json!("alice"));
+    v.priority = priority("P1");
+    v.started_by = Some("alice".into());
+    // Its files: those listed, then those its text mentions
     assert_eq!(
         render(&v),
-        "T-1  One\n  done · backlog · feature · P1\n\n  labels     api\n  files      src/a.ts\n  started    \
-         2026-05-01T08:00:00Z by alice\n  completed  2026-05-01T08:30:00Z by alice\n  commit     abc1234\n\n  \
+        "T-1  One\n  done · backlog · feature · P1\n\n  labels     api\n  files      src/a.ts\n             src/b.ts\n  \
+         started    2026-05-01T08:00:00Z by alice\n  completed  2026-05-01T08:30:00Z by alice\n  commit     abc1234\n\n  \
          description\n    First line.\n    Second line.\n\n  notes\n    2026-05-01T08:30:00Z  outcome  alice\n      \
-         Shipped"
+         Shipped `src/b.ts`"
     );
+}
+
+/// ATM-900: a start and a done name the person by name after an agent, alone when no one else is named, and not
+/// twice when it is who ran it
+#[test]
+fn a_start_and_a_done_name_the_person_when_it_isnt_who_ran_it() {
+    let ana = json!({"name": "Ana Lima", "email": "ana@example.com"});
+    let mut v = view(json!({
+        "id": "T-1", "name": "One", "status": "done", "created_at": "2026-05-01T07:00:00Z",
+        "started_at": "2026-05-01T08:00:00Z",
+        "started_by_person": ana, "completed_at": "2026-05-01T08:30:00Z", "completed_by": "Ana Lima",
+        "completed_by_person": ana
+    }));
+    v.started_by = Some("claude:a".into());
+    let shown = render(&v);
+    // No one named: the time alone
+    assert!(
+        shown.contains("created    2026-05-01T07:00:00Z\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("started    2026-05-01T08:00:00Z by claude:a (Ana Lima)\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("completed  2026-05-01T08:30:00Z by Ana Lima"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Ana Lima (Ana Lima)"), "{shown}");
+    assert!(!shown.contains("ana@example.com"), "{shown}");
+    v.started_by = None;
+    assert!(render(&v).contains("started    2026-05-01T08:00:00Z by Ana Lima\n"));
 }
 
 #[test]
@@ -51,12 +281,12 @@ fn dependencies_resolution_and_relations_one_per_line() {
     v.dependencies = vec![
         Dependency {
             id: "T-1".into(),
-            status: Some(json!("done")),
+            status: Some(done()),
             archived: false,
         },
         Dependency {
             id: "T-0".into(),
-            status: Some(json!("done")),
+            status: Some(done()),
             archived: true,
         },
         Dependency {
@@ -64,9 +294,10 @@ fn dependencies_resolution_and_relations_one_per_line() {
             status: None,
             archived: false,
         },
+        // One whose status isn't text reads as none too
         Dependency {
             id: "T-8".into(),
-            status: Some(Value::Null),
+            status: None,
             archived: false,
         },
     ];
@@ -97,8 +328,11 @@ fn an_old_failure_shows_when_there_are_no_notes() {
 }
 
 #[test]
-fn a_text_where_a_list_belongs_shows_as_it_is() {
+fn a_text_where_a_list_belongs_is_no_list() {
     let v =
         view(json!({"id": "T-1", "name": "x", "status": "todo", "type": "docs", "files": "ab"}));
-    assert!(render(&v).contains("\n  files  ab"));
+    assert!(
+        !render(&v).contains("files"),
+        "atm doctor says what is wrong with it"
+    );
 }

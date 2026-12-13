@@ -6,6 +6,8 @@
   import { watchWorkingCopy } from '../api/changes';
   import { inApp, v1FileUrl } from '../api/http';
   import { setWindowTitle } from '../api/shell';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import {
     addComment,
     addDraft,
@@ -331,7 +333,7 @@
           taskHref={taskPage}
           tasks={taskLinks}
           backHref={inApp ? undefined : (cameFrom ?? listAddress)}
-          backLabel={cameFrom ? placeName(cameFrom) : 'Reviews'}
+          backLabel={placeName(cameFrom ?? listAddress)}
           onback={inApp ? undefined : () => (cameFrom ? goBack() : go(listAddress, true))}
           {busy}
           {problem}
@@ -440,7 +442,7 @@
       onquery={chooseQuery}
       onopen={(reference, newTab) => open(reference, newTab)}
       onpoke={project ? (entry) => change(pokeReview(project, entry.review.reference)) : undefined}
-      onlive={startLive}
+      onlive={featureOn(customization.value, 'live_reviews') ? startLive : undefined}
       taskHref={taskPage}
       {taskLinks}
     />

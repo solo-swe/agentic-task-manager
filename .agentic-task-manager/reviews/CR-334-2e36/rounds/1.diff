@@ -1,0 +1,339 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 0752ea3b..6c7632c6 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -56,6 +56,13 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+ 
+ ### Changed
+ 
++- **Waiting times in their largest unit** (ATM-911): how long something has waited, or how long ago it was, is said in
++  one unit, rounded down: minutes under an hour (`12 m`), hours under a day (`5 h`), days after (`3 d`); under a
++  minute, _just now_. It was `26 h 13 m`. Cards' and panels' waiting lines (for review, on you, on an agent, blocked),
++  a card's claim and times (_started_, _done_, _created_), All Projects' cards and a project card's last activity.
++  One rule (`elapsedIn`) under them and the lists' _updated_ and the review list's _Waited_, which said it so already.
++  Durations of work and forecasts (Progress, Analysis, a sprint's forecast, time per task, the Agents tab) keep their
++  minutes.
+ - **The web app's project chooser** (ATM-904, §4): the workspace's projects in its order, then All Projects (only with
+   more than one project), then _Configure Workspaces…_; Projects Overview is no longer first.
+ - **The web app reaches another workspace through Configure Workspaces…** (ATM-907, §4): the workspace selector left
+diff --git a/dashboard/src/lib/format.ts b/dashboard/src/lib/format.ts
+index 8f989b1a..01ea6000 100644
+--- a/dashboard/src/lib/format.ts
++++ b/dashboard/src/lib/format.ts
+@@ -1,6 +1,8 @@
+ // Human-readable durations and times for estimates.
+ 
+-/** "8 m", "1 h 10 m", "2 h"; "< 1 m" for very short durations. */
++/** A duration, to the minute: "8 m", "1 h 10 m", "2 h"; "< 1 m" for very short durations. For work and forecasts
++ * (agent time, time per task, a sprint's estimate), where the minutes are the information; how long something has
++ * waited, or how long ago it was, is `formatElapsed`'s. */
+ export function formatMinutes(minutes: number): string {
+   const total = Math.round(minutes);
+   if (total < 1) return '< 1 m';
+@@ -17,10 +19,34 @@ export function formatMinutesRange(low: number, high: number): string {
+   return a === b ? a : `${a} – ${b}`;
+ }
+ 
+-/** How long ago `iso` was, to the minute: "just now", "12 m ago", "1 h 10 m ago" (a card's claim and times). */
++/** The units an elapsed time is said in, each its size in seconds */
++const UNIT_SECONDS = { minute: 60, hour: 3_600, day: 86_400 } as const;
++export type ElapsedUnit = keyof typeof UNIT_SECONDS;
++
++/**
++ * An elapsed time in its largest whole unit, rounded down (ATM-911): minutes under an hour, hours under a day, days
++ * from then on; null under a minute, or for what isn't a time. The one rule behind every "how long" a card, a list or a
++ * review says, each in its own words.
++ */
++export function elapsedIn(seconds: number): { count: number; unit: ElapsedUnit } | null {
++  if (!(seconds >= UNIT_SECONDS.minute) || !Number.isFinite(seconds)) return null;
++  const unit: ElapsedUnit = seconds < UNIT_SECONDS.hour ? 'minute' : seconds < UNIT_SECONDS.day ? 'hour' : 'day';
++  return { count: Math.floor(seconds / UNIT_SECONDS[unit]), unit };
++}
++
++const SHORT: Record<ElapsedUnit, string> = { minute: 'm', hour: 'h', day: 'd' };
++
++/** How long something has waited, in its largest unit: "just now", "12 m", "5 h", "3 d" (a task's waiting line). */
++export function formatElapsed(minutes: number): string {
++  const elapsed = elapsedIn(minutes * 60);
++  return elapsed ? `${elapsed.count} ${SHORT[elapsed.unit]}` : 'just now';
++}
++
++/** How long ago `iso` was, in its largest unit: "just now", "12 m ago", "5 h ago", "3 d ago" (a card's claim and
++ * times, a project's last activity). */
+ export function formatAgo(iso: string, now: number): string {
+-  const minutes = (now - Date.parse(iso)) / 60_000;
+-  return minutes < 1 ? 'just now' : `${formatMinutes(minutes)} ago`;
++  const text = formatElapsed((now - Date.parse(iso)) / 60_000);
++  return text === 'just now' ? text : `${text} ago`;
+ }
+ 
+ /** How long ago `iso` was, in its largest unit: "just now", "5 min ago", "3 h ago", "12 d ago"; its date after 30
+@@ -28,17 +54,10 @@ export function formatAgo(iso: string, now: number): string {
+ export function formatAgoOrDate(iso: string, now: number): string {
+   const seconds = (now - Date.parse(iso)) / 1000;
+   if (!Number.isFinite(seconds)) return iso;
+-  if (seconds < 60) return 'just now';
+-  const units: [string, number][] = [
+-    ['min', 60],
+-    ['h', 3600],
+-    ['d', 86400],
+-  ];
+-  const limits = [3600, 86400, 86400 * 30];
+-  const at = limits.findIndex((limit) => seconds < limit);
+-  if (at < 0) return iso.slice(0, 10);
+-  const [unit, size] = units[at];
+-  return `${Math.floor(seconds / size)} ${unit} ago`;
++  const elapsed = elapsedIn(seconds);
++  if (!elapsed) return 'just now';
++  if (elapsed.unit === 'day' && elapsed.count >= 30) return iso.slice(0, 10);
++  return `${elapsed.count} ${elapsed.unit === 'minute' ? 'min' : SHORT[elapsed.unit]} ago`;
+ }
+ 
+ /** A moment in full, date and time, in the viewer's locale (a note's, a claim's, a merge's); "" without one. */
+diff --git a/dashboard/src/lib/reviews/page.ts b/dashboard/src/lib/reviews/page.ts
+index 56568e13..15229b82 100644
+--- a/dashboard/src/lib/reviews/page.ts
++++ b/dashboard/src/lib/reviews/page.ts
+@@ -1,6 +1,7 @@
+ // A review's page's own logic (docs/code-review-design.md §3.11, ATM-574): the files as a tree, what each file's patch
+ // adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
+ import type { ChangeResult } from '../api/review-changes';
++import { elapsedIn } from '../format';
+ import type { Chain, PlacedChain, ReviewEntry, ReviewPageData, ViewFile } from './types';
+ 
+ /** How many days a decided review stays among the recent ones, before *Older* (ATM-610) */
+@@ -67,16 +68,12 @@ export function mergeProjectReviews(
+   return lists.flatMap(({ project, entries }) => entries.map((e) => ({ ...e, project }))).sort(latestFirst);
+ }
+ 
+-/** How long a review has waited, in words: "under an hour", "5 hours", "1 day", "3 days" (ATM-610) */
++/** How long a review has waited, in words: "under an hour", "5 hours", "1 day", "3 days" (ATM-610), in its largest
++ * unit as every wait is (ATM-911) */
+ export function waitedFor(since: string, now: number): string {
+-  const ms = now - Date.parse(since);
+-  if (!Number.isFinite(ms) || ms < 3_600_000) return 'under an hour';
+-  if (ms < DAY_MS) {
+-    const hours = Math.floor(ms / 3_600_000);
+-    return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+-  }
+-  const days = Math.floor(ms / DAY_MS);
+-  return `${days} ${days === 1 ? 'day' : 'days'}`;
++  const elapsed = elapsedIn((now - Date.parse(since)) / 1000);
++  if (!elapsed || elapsed.unit === 'minute') return 'under an hour';
++  return `${elapsed.count} ${elapsed.unit}${elapsed.count === 1 ? '' : 's'}`;
+ }
+ 
+ /** A row of the file tree: a folder (its path, how deep) or a file of the view */
+diff --git a/dashboard/src/lib/waiting.ts b/dashboard/src/lib/waiting.ts
+index 239d5fc6..1e960738 100644
+--- a/dashboard/src/lib/waiting.ts
++++ b/dashboard/src/lib/waiting.ts
+@@ -1,7 +1,7 @@
+ // Tasks waiting on someone rather than on agent work (docs/v4/dashboard.md section 3): the words for what atm says.
+ // Who a task waits on, since when, whether it needs the user and whether agent work is left are atm's to decide
+ // (`derived.waiting`, `needs_you`, `agent_work`; atm-lib's `waiting`, ATM-717): nothing here works them out.
+-import { formatMinutes } from './format';
++import { formatElapsed } from './format';
+ import type { NeedsYouItem as NeedsYouEntry, TaskWaiting } from '$generated/types';
+ import type { Note, Task } from './types';
+ 
+@@ -10,8 +10,6 @@ export function latestNote(task: Task, kind: string): Note | undefined {
+   return (task.notes ?? []).filter((n) => n.kind === kind).sort((a, b) => b.at.localeCompare(a.at))[0];
+ }
+ 
+-const since = (minutes: number) => (minutes < 1 ? 'just now' : formatMinutes(minutes));
+-
+ /** Minutes from `iso` to `now`; null without a time */
+ function minutesSince(iso: string | undefined, now: number): number | null {
+   const at = Date.parse(iso ?? '');
+@@ -20,7 +18,8 @@ function minutesSince(iso: string | undefined, now: number): number | null {
+ 
+ /** What a card's waiting line says, and how it is styled */
+ export interface WaitLine {
+-  /** "Waiting for review · 2 h", "Back with its agent · 10 m", "Waiting on you · 1 h · 2 questions", "Blocked · 3 d" */
++  /** "Waiting for review · 2 h", "Back with its agent · 10 m", "Waiting on you · 1 h · 2 questions", "Blocked · 3 d":
++   * the wait in its largest unit (ATM-911) */
+   text: string;
+   /** A review's wait (`review-wait`) or a block's (`block-wait`) */
+   kind: 'review' | 'block';
+@@ -50,7 +49,7 @@ export function waitText(
+           : 'Blocked';
+   const parts = [label];
+   const minutes = minutesSince(waiting.since, now);
+-  if (minutes !== null) parts.push(since(minutes));
++  if (minutes !== null) parts.push(formatElapsed(minutes));
+   const n = waiting.questions?.length ?? 0;
+   if (n) parts.push(`${n} question${n === 1 ? '' : 's'}`);
+   return parts.join(' · ');
+diff --git a/dashboard/tests/e2e/kanban.spec.ts b/dashboard/tests/e2e/kanban.spec.ts
+index 8c626edc..dd3a4006 100644
+--- a/dashboard/tests/e2e/kanban.spec.ts
++++ b/dashboard/tests/e2e/kanban.spec.ts
+@@ -170,9 +170,9 @@ test.describe('Kanban board', () => {
+     );
+     await openKanban(page, tasksServer, data);
+     expect(await cardIds(page, 'in_review')).toEqual(['T-025']);
+-    await expect(card(page, 'T-025').locator('.review-wait')).toHaveText('Waiting for review · 2 h 30 m');
++    await expect(card(page, 'T-025').locator('.review-wait')).toHaveText('Waiting for review · 2 h');
+     await card(page, 'T-025').click();
+-    await expect(page.locator('#detail-review')).toContainText('Waiting for review · 2 h 30 m');
++    await expect(page.locator('#detail-review')).toContainText('Waiting for review · 2 h');
+     await expect(page.locator('#detail-review .review-note')).toHaveText('Check the column order');
+   });
+ 
+diff --git a/dashboard/tests/e2e/v4.spec.ts b/dashboard/tests/e2e/v4.spec.ts
+index 3eee56d6..305728e7 100644
+--- a/dashboard/tests/e2e/v4.spec.ts
++++ b/dashboard/tests/e2e/v4.spec.ts
+@@ -43,7 +43,7 @@ test.describe('v4 project', () => {
+     await expect(page.locator('.kanban-column[data-status="in_review"] .kanban-card')).toHaveCount(1);
+     await expect(card(page, 'T-004').locator('.review-wait')).toHaveText('Waiting for review · 2 h');
+     await expect(page.locator('.kanban-column[data-status="blocked"] .kanban-card')).toHaveCount(2);
+-    await expect(card(page, 'T-005').locator('.block-wait')).toHaveText('Waiting on you · 2 h 30 m · 2 questions');
++    await expect(card(page, 'T-005').locator('.block-wait')).toHaveText('Waiting on you · 2 h · 2 questions');
+     await expect(card(page, 'T-006').locator('.block-wait')).toHaveText('Waiting on an agent · 1 h · 1 question');
+     await expect(page.locator('#attention-count')).toHaveText('2 need you');
+   });
+diff --git a/dashboard/tests/unit/TaskCard.component.test.ts b/dashboard/tests/unit/TaskCard.component.test.ts
+index dd2ec905..4efd6a50 100644
+--- a/dashboard/tests/unit/TaskCard.component.test.ts
++++ b/dashboard/tests/unit/TaskCard.component.test.ts
+@@ -152,7 +152,7 @@ describe('TaskCard', () => {
+     const reviewed = viewed(fields, { kind: 'review', waiting: { on: 'reviewer', since: '2026-04-03T11:00:00Z' } });
+     const { container } = render(TaskCard, { task: reviewed });
+     const line = container.querySelector('.review-wait')!;
+-    expect(line).toHaveTextContent('Waiting for review · 2 h 30 m');
++    expect(line).toHaveTextContent('Waiting for review · 2 h');
+     expect(line).toHaveAttribute('title', 'Check the editor toolbar');
+     expect(render(TaskCard, { task: task('T-005') }).container.querySelector('.review-wait')).toBeNull();
+   });
+@@ -163,7 +163,7 @@ describe('TaskCard', () => {
+     const fields = { ...task('T-005'), status: 'in_review', review_state: 'approved' };
+     const approved = viewed(fields, { kind: 'review', waiting: { on: 'agent', since: '2026-04-03T12:00:00Z' } });
+     const line = render(TaskCard, { task: approved }).container.querySelector('.review-wait')!;
+-    expect(line).toHaveTextContent('Back with its agent · 1 h 30 m');
++    expect(line).toHaveTextContent('Back with its agent · 1 h');
+     expect(line).not.toHaveTextContent('Waiting for review');
+   });
+ 
+diff --git a/dashboard/tests/unit/claims.test.ts b/dashboard/tests/unit/claims.test.ts
+index e46ebd69..9f71f630 100644
+--- a/dashboard/tests/unit/claims.test.ts
++++ b/dashboard/tests/unit/claims.test.ts
+@@ -66,7 +66,7 @@ describe('labels', () => {
+   it('formatAgo', () => {
+     expect(formatAgo('2026-05-01T10:29:30Z', NOW)).toBe('just now');
+     expect(formatAgo('2026-05-01T10:18:00Z', NOW)).toBe('12 m ago');
+-    expect(formatAgo('2026-05-01T09:10:00Z', NOW)).toBe('1 h 20 m ago');
++    expect(formatAgo('2026-05-01T09:10:00Z', NOW)).toBe('1 h ago');
+   });
+ 
+   it('claimSummary: agent · branch · when', () => {
+diff --git a/dashboard/tests/unit/format.test.ts b/dashboard/tests/unit/format.test.ts
+index 2ab1ef46..d83690b3 100644
+--- a/dashboard/tests/unit/format.test.ts
++++ b/dashboard/tests/unit/format.test.ts
+@@ -1,5 +1,68 @@
+ import { describe, expect, it } from 'vitest';
+-import { formatAgoOrDate, formatMinutes, formatMinutesRange, formatWhen } from '../../src/lib/format';
++import {
++  elapsedIn,
++  formatAgo,
++  formatAgoOrDate,
++  formatElapsed,
++  formatMinutes,
++  formatMinutesRange,
++  formatWhen,
++} from '../../src/lib/format';
++
++// ATM-911: how long, in its largest whole unit, rounded down, at each boundary
++const MIN = 60;
++const H = 3600;
++const D = 86_400;
++const BOUNDARIES: [number, string][] = [
++  [0, 'just now'],
++  [59, 'just now'],
++  [MIN, '1 m'],
++  [59 * MIN, '59 m'],
++  [59 * MIN + 59, '59 m'],
++  [60 * MIN, '1 h'],
++  [61 * MIN, '1 h'],
++  [26 * H + 13 * MIN, '1 d'],
++  [23 * H + 59 * MIN, '23 h'],
++  [24 * H, '1 d'],
++  [47 * H, '1 d'],
++  [48 * H, '2 d'],
++  [30 * D, '30 d'],
++  [400 * D, '400 d'],
++];
++
++describe('elapsedIn', () => {
++  it('the largest whole unit, rounded down; nothing under a minute, nor for what is no time', () => {
++    expect(elapsedIn(59)).toBeNull();
++    expect(elapsedIn(-5 * MIN)).toBeNull();
++    expect(elapsedIn(Number.NaN)).toBeNull();
++    expect(elapsedIn(Number.POSITIVE_INFINITY)).toBeNull();
++    expect(elapsedIn(MIN)).toEqual({ count: 1, unit: 'minute' });
++    expect(elapsedIn(H - 1)).toEqual({ count: 59, unit: 'minute' });
++    expect(elapsedIn(H)).toEqual({ count: 1, unit: 'hour' });
++    expect(elapsedIn(D - 1)).toEqual({ count: 23, unit: 'hour' });
++    expect(elapsedIn(D)).toEqual({ count: 1, unit: 'day' });
++    expect(elapsedIn(400 * D)).toEqual({ count: 400, unit: 'day' });
++  });
++});
++
++describe('formatElapsed', () => {
++  it.each(BOUNDARIES)('%i s: %s', (seconds, text) => {
++    expect(formatElapsed(seconds / 60)).toBe(text);
++  });
++});
++
++describe('formatAgo', () => {
++  const now = Date.parse('2026-05-01T12:00:00Z');
++  it.each(BOUNDARIES)('%i s ago: %s', (seconds, text) => {
++    expect(formatAgo(new Date(now - seconds * 1000).toISOString(), now)).toBe(
++      text === 'just now' ? text : `${text} ago`,
++    );
++  });
++  it('a time in the future, or none, is just now', () => {
++    expect(formatAgo('2026-05-01T13:00:00Z', now)).toBe('just now');
++    expect(formatAgo('soon', now)).toBe('just now');
++  });
++});
+ 
+ describe('formatAgoOrDate', () => {
+   const now = Date.parse('2026-05-01T12:00:00Z');
+@@ -9,6 +72,7 @@ describe('formatAgoOrDate', () => {
+     [60, '1 min ago'],
+     [3599, '59 min ago'],
+     [3600, '1 h ago'],
++    [3660, '1 h ago'],
+     [86_399, '23 h ago'],
+     [86_400, '1 d ago'],
+     [86_400 * 30 - 1, '29 d ago'],
+diff --git a/dashboard/tests/unit/waiting.test.ts b/dashboard/tests/unit/waiting.test.ts
+index b46d889d..9c782442 100644
+--- a/dashboard/tests/unit/waiting.test.ts
++++ b/dashboard/tests/unit/waiting.test.ts
+@@ -35,12 +35,19 @@ describe('waitLine', () => {
+   it('says who a task in review or blocked waits on, as atm says it, for how long and how many questions', () => {
+     const line = (kind: string, w: TaskWaiting) => waitLine(task('x', { derived: derived(kind, { waiting: w }) }), T0);
+     for (const [kind, w, text] of [
+-      ['review', waiting('reviewer', 130), 'Waiting for review · 2 h 10 m'],
++      // In its largest unit, rounded down (ATM-911)
++      ['review', waiting('reviewer', 130), 'Waiting for review · 2 h'],
++      ['review', waiting('reviewer', 59), 'Waiting for review · 59 m'],
++      ['review', waiting('reviewer', 60), 'Waiting for review · 1 h'],
++      ['review', waiting('user', 26 * 60 + 13), 'Waiting on you · 1 d'],
++      ['blocked', waiting('unknown', 23 * 60 + 59), 'Blocked · 23 h'],
++      ['blocked', waiting('unknown', 47 * 60), 'Blocked · 1 d'],
++      ['blocked', waiting('unknown', 30 * 24 * 60), 'Blocked · 30 d'],
+       ['review', waiting('reviewer', 0.2), 'Waiting for review · just now'],
+       // ATM-711's card: approved, or sent back, it is back with its agent, not waiting for the review
+       ['review', waiting('agent', 10), 'Back with its agent · 10 m'],
+       ['review', waiting('user', 5), 'Waiting on you · 5 m'],
+-      ['blocked', waiting('user', 125, ['a', 'b']), 'Waiting on you · 2 h 5 m · 2 questions'],
++      ['blocked', waiting('user', 125, ['a', 'b']), 'Waiting on you · 2 h · 2 questions'],
+       ['blocked', waiting('agent', undefined, ['x']), 'Waiting on an agent · 1 question'],
+       ['blocked', waiting('unknown', 3), 'Blocked · 3 m'],
+     ] as const)

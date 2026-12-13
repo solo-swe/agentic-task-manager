@@ -3,10 +3,11 @@
 use clap::Subcommand;
 
 use super::{
-    CommentFilter, CommentsFile, Context, Error, FileStore, Path, Result, ReviewFilter, ReviewRef,
-    ReviewStore, RoundKind, Value, comments_md, json, opened, print_json, reference, reviews,
-    rounds, status_of, summary_line, vcs_of,
+    CommentFilter, CommentsFile, Context, FileStore, Result, ReviewFilter, ReviewRef, ReviewStore,
+    RoundKind, WorkingFolder, comments_md, print_json, reference, reviews, rounds, status_of,
+    summary_line, vcs_of,
 };
+use super::{ListedReview, ReviewDiff};
 
 /// The commands that read the reviews (in `atm review`'s list, ATM-711).
 #[derive(Debug, Subcommand)]
@@ -49,12 +50,12 @@ pub enum ReadCommand {
     },
 }
 
-/// Run a command that reads the reviews, in `cwd`.
+/// Run a command that reads the reviews, in `folder`.
 ///
 /// # Errors
 /// What the review's rules or atm-lib refuse, and a project or review that can't be read.
 #[allow(clippy::too_many_lines)] // reason: one arm per command
-pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     match command {
         ReadCommand::List {
             statuses,
@@ -62,20 +63,20 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             mine,
             search,
         } => {
-            let project = opened(cwd, None)?;
+            let project = folder.project_as(None)?;
             let me = project.review_actor();
+            let wanted = task.map(|t| reviews::task_reference(project, &t));
+            // Text that can't name a task fits no review
+            let no_task = matches!(wanted, Some(None));
             let filter = ReviewFilter {
                 statuses: statuses
                     .iter()
                     .map(|s| status_of(s))
                     .collect::<Result<Vec<_>>>()?
                     .concat(),
-                task: task.map(|t| reviews::task_reference(&project, &t)),
+                task: wanted.flatten(),
             };
-            let root = project
-                .root()
-                .ok_or_else(|| Error::failed("no project here"))?;
-            let store = reviews::store(&project)?;
+            let store = reviews::store(project)?;
             let words: Vec<String> = search
                 .as_deref()
                 .unwrap_or_default()
@@ -83,17 +84,24 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                 .map(str::to_lowercase)
                 .collect();
             let mut found = Vec::new();
-            for f in reviews::list_naming(&project, root, &filter)? {
-                if mine
-                    && f.header.author.as_ref() != Some(&me)
-                    && !f.header.reviewers.contains(&me)
+            for f in reviews::list_naming(project, &filter)? {
+                if no_task
+                    || mine
+                        && f.header.author.as_ref() != Some(&me)
+                        && !f.header.reviewers.contains(&me)
                 {
                     continue;
                 }
                 if !words.is_empty() {
-                    let review = FileStore::open(&f.working_copy.join(atm_common::TASK_DIR))
-                        .and_then(|s| s.get_review(&ReviewRef(f.header.id.0.clone())))
-                        .or_else(|_| store.get_review(&f.header.reference))?;
+                    // From the working copy it was found in, else the project's own store
+                    let in_copy = f.working_copy.as_ref().map(|copy| {
+                        FileStore::open(&copy.join(atm_common::TASK_DIR))
+                            .and_then(|s| s.get_review(&ReviewRef(f.header.id.0.clone())))
+                    });
+                    let review = match in_copy {
+                        Some(Ok(review)) => review,
+                        _ => store.get_review(&f.header.reference)?,
+                    };
                     let mut text = format!("{} {}", review.header.title, review.summary);
                     for comment in review.comments() {
                         text.push(' ');
@@ -119,28 +127,30 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                 })
                 .collect();
             if ctx.json {
-                print_json(&Value::Array(
-                    found
-                        .iter()
-                        .map(|f| json!({ "review": as_json!(&f.header), "branch": f.branch }))
-                        .collect(),
-                ));
+                let listed: Vec<_> = found
+                    .iter()
+                    .map(|f| ListedReview {
+                        review: &f.header,
+                        branch: &f.branch,
+                    })
+                    .collect();
+                print_json(&listed);
                 for line in &unreadable {
-                    eprintln!("atm: {line}");
+                    esay!(project, "atm: {line}");
                 }
             } else {
                 if found.is_empty() {
-                    println!("No reviews.");
+                    say!(project, "No reviews.");
                 }
                 for f in &found {
                     let branch = f
                         .branch
-                        .as_deref()
+                        .as_ref()
                         .map_or_else(String::new, |b| format!(" · {b}"));
-                    println!("{}{branch}", summary_line(&f.header));
+                    say!(project, "{}{branch}", summary_line(&f.header));
                 }
                 for line in &unreadable {
-                    println!("{line}");
+                    say!(project, "{line}");
                 }
             }
         }
@@ -149,43 +159,44 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             round,
             against,
         } => {
-            let project = opened(cwd, None)?;
-            let store = reviews::store(&project)?;
+            let project = folder.project_as(None)?;
+            let store = reviews::store(project)?;
             let found = store.get_review(&reference(&review))?;
             if let Some(round) = round {
                 // The same views as the page's (ATM-725): the whole change from the review's base, or since round M
-                let since = against.map_or(rounds::Since::Base, rounds::Since::Round);
-                let view = rounds::between(&vcs_of(&project)?, &store, &found, since, round)?;
+                let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
+                let view = rounds::between(&vcs_of(project)?, &store, &found, since, round)?;
                 let patch = view.diff.patch;
                 if ctx.json {
-                    print_json(
-                        &json!({ "review": found.header.reference, "round": round, "against": against, "diff": patch }),
-                    );
+                    print_json(&ReviewDiff {
+                        review: &found.header.reference,
+                        round,
+                        against,
+                        diff: &patch,
+                    });
                 } else {
-                    print!("{patch}");
+                    put!(project, "{patch}");
                 }
                 return Ok(0);
             }
             if ctx.json {
-                print_json(&as_json!(&found));
+                print_json(&found);
                 return Ok(0);
             }
-            println!("{}", summary_line(&found.header));
-            let reviewers: Vec<&str> = found
+            say!(project, "{}", summary_line(&found.header));
+            let reviewers: Vec<String> = found
                 .header
                 .reviewers
                 .iter()
-                .map(|r| r.0.as_str())
+                .map(ToString::to_string)
                 .collect();
-            println!(
+            say!(
+                project,
                 "  by {} · {} · opened {}",
-                found
-                    .header
-                    .author
-                    .as_ref()
-                    .map_or("nobody yet (an agent's first round names them)", |a| a
-                        .0
-                        .as_str()),
+                found.header.author.as_ref().map_or_else(
+                    || "nobody yet (an agent's first round names them)".to_string(),
+                    ToString::to_string
+                ),
                 if reviewers.is_empty() {
                     "decided by anyone but its author".to_string()
                 } else {
@@ -196,7 +207,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             if !found.summary.is_empty() {
                 println!();
                 for line in found.summary.lines() {
-                    println!("  {line}");
+                    say!(project, "  {line}");
                 }
             }
             println!();
@@ -222,33 +233,36 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                     }
                     RoundKind::Files => "files as they are".into(),
                 };
-                println!(
+                say!(
+                    project,
                     "  round {} · {what} · {} file(s) · {} · {}",
                     r.number,
                     r.files.len(),
-                    r.by.0,
+                    r.by,
                     r.at
                 );
             }
             let open = found.open_comments().count();
-            println!("  {} chain(s), {open} open", found.chains.len());
+            say!(project, "  {} chain(s), {open} open", found.chains.len());
         }
         ReadCommand::Comments { review, open } => {
-            let project = opened(cwd, None)?;
-            let store = reviews::store(&project)?;
+            let project = folder.project_as(None)?;
+            let store = reviews::store(project)?;
             let found = store.get_review(&reference(&review))?;
             let chains =
                 store.list_comments(&found.header.id, &CommentFilter { open_only: open })?;
             if ctx.json {
-                print_json(&as_json!(&chains));
+                print_json(&chains);
             } else if chains.is_empty() {
-                println!(
+                say!(
+                    project,
                     "{}: no comments{}",
                     found.header.reference,
                     if open { " open" } else { "" }
                 );
             } else {
-                print!(
+                put!(
+                    project,
                     "{}",
                     comments_md::write(&CommentsFile {
                         chains,
@@ -260,3 +274,6 @@ pub(super) fn run(command: ReadCommand, ctx: Context, cwd: &Path) -> Result<u8> 
     }
     Ok(0)
 }
+
+#[cfg(test)]
+mod tests;

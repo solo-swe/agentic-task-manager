@@ -1,15 +1,17 @@
-//! The JSON-in-git store's files (docs/v4/data-model.md §1), as the Python atm's `db/jsongit/files.py` reads them:
+//! The JSON-in-git store's files (docs/v4/data-model.md §1):
 //! `tasks.json` strictly (every command stops on a file it can't trust) and the archive, `tasks-archive.json`.
 
 use std::path::Path;
 
-use atm_common::Shown;
+use atm_common::PathText;
 
 use atm_common::ids::{
     KEYS_FORMAT, file_format, valid_project_key, valid_task_id, valid_task_uuid,
 };
-use atm_common::py::repr_str;
-use atm_common::{Error, Result, Task, Vocabulary};
+use atm_common::inbox::Inbox;
+use atm_common::quote::quoted;
+use atm_common::timings::phase;
+use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
 
 use super::paths::Paths;
@@ -23,39 +25,78 @@ pub fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(text).ok()
 }
 
-/// A task file read and checked: its document and vocabularies.
+/// A task file read and checked: the project's record and vocabularies.
 #[derive(Debug, Clone)]
-pub struct Loaded {
+pub struct TaskFile {
     /// The whole file, as stored.
-    pub document: Value,
+    pub record: ProjectRecord,
     /// Its vocabularies, checked.
     pub vocabulary: Vocabulary,
 }
 
-impl Loaded {
-    /// The tasks, in the file's order (every one an object: [`load_tasks`] checked them).
+impl TaskFile {
+    /// The tasks, in the file's order.
     pub fn tasks(&self) -> impl Iterator<Item = &Task> {
-        self.document["tasks"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_object)
+        self.record.tasks().iter()
     }
 }
 
+/// The record a checked document is (every task an object: the checks before saw to it).
+fn record_of(document: Value, file: &str) -> Result<ProjectRecord> {
+    serde_json::from_value(document).map_err(|_| {
+        Error::failed(format!(
+            "{file} is not a valid task file (expected an object with a 'tasks' list)"
+        ))
+    })
+}
+
 fn read_task_file(paths: &Paths) -> Result<Value> {
+    let text = read_task_text(paths)?;
+    task_document(parsed(text.as_deref()), &paths.tasks.shown())
+}
+
+/// `tasks.json`'s text as stored, or none when it can't be read or isn't UTF-8 (which its parse then refuses): what a
+/// change compares with the text its command's snapshot was parsed from, to know whether it must parse the file again
+/// (ATM-986).
+///
+/// # Errors
+/// When there is no task file.
+pub fn read_task_text(paths: &Paths) -> Result<Option<String>> {
     if !paths.tasks.is_file() {
         return Err(Error::failed(format!(
             "no tasks.json in {}. Run /atm-create-tasks first.",
             paths.dir.shown()
         )));
     }
-    read_json(&paths.tasks)
-        .filter(|d| d.get("tasks").is_some_and(Value::is_array) && d.is_object())
+    Ok(std::fs::read(&paths.tasks)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok()))
+}
+
+/// A file's text parsed as JSON; none for no text or text that isn't JSON.
+fn parsed(text: Option<&str>) -> Option<Value> {
+    serde_json::from_str(text?).ok()
+}
+
+/// `tasks.json`'s text, read as [`load_tasks`] reads the file.
+///
+/// # Errors
+/// As [`load_tasks`].
+pub fn tasks_of_text(text: Option<&str>, paths: &Paths) -> Result<TaskFile> {
+    let file = paths.tasks.shown();
+    let reading = phase("load: parse tasks.json");
+    let document = task_document(parsed(text), &file)?;
+    drop(reading);
+    let _checking = phase("load: check it and make the record");
+    checked_tasks(document, &file)
+}
+
+/// What was read of the task file `file` (none: not JSON), if it is a task file: an object with a `tasks` list.
+fn task_document(read: Option<Value>, file: &str) -> Result<Value> {
+    read.filter(|d| d.get("tasks").is_some_and(Value::is_array) && d.is_object())
         .ok_or_else(|| {
             Error::failed(format!(
-                "{} is not a valid task file (expected an object with a 'tasks' list)",
-                paths.tasks.shown()
+                "{file} is not a valid task file (expected an object with a 'tasks' list)"
             ))
         })
 }
@@ -111,7 +152,7 @@ fn meta_key_problem(document: &Value) -> Option<String> {
         Some(k) if valid_project_key(k) => None,
         Some(k) => Some(format!(
             "meta.key {} isn't a short name (3 to 6 letters and digits)",
-            repr_str(k)
+            quoted(k)
         )),
         None => {
             Some("meta.key, the project's short name its tasks' keys start with, is missing".into())
@@ -126,11 +167,39 @@ fn meta_key_problem(document: &Value) -> Option<String> {
 ///
 /// # Errors
 /// When there is no task file, it isn't one, or one of the checks above fails; the message says which.
-pub fn load_tasks(paths: &Paths) -> Result<Loaded> {
-    let document = read_task_file(paths)?;
-    let file = paths.tasks.shown();
-    let format = checked_format(&document, &file)?;
-    let vocabulary = Vocabulary::of_document(&document)?;
+pub fn load_tasks(paths: &Paths) -> Result<TaskFile> {
+    tasks_of_text(read_task_text(paths)?.as_deref(), paths)
+}
+
+/// A task file read and checked, as the JSON it stores: what the migrations rewrite, whatever format it is in.
+#[derive(Debug, Clone)]
+pub struct StoredTaskFile {
+    /// The whole file, as stored.
+    pub document: Value,
+    /// Its vocabularies, checked.
+    pub vocabulary: Vocabulary,
+}
+
+/// `tasks.json` read as strictly as [`load_tasks`] reads it, as the JSON it stores.
+///
+/// # Errors
+/// As [`load_tasks`].
+pub fn load_stored(paths: &Paths) -> Result<StoredTaskFile> {
+    checked_document(read_task_file(paths)?, &paths.tasks.shown())
+}
+
+/// [`load_tasks`]'s checks of the task file `file`'s document, as read.
+fn checked_tasks(document: Value, file: &str) -> Result<TaskFile> {
+    let checked = checked_document(document, file)?;
+    Ok(TaskFile {
+        record: record_of(checked.document, file)?,
+        vocabulary: checked.vocabulary,
+    })
+}
+
+fn checked_document(document: Value, file: &str) -> Result<StoredTaskFile> {
+    let format = checked_format(&document, file)?;
+    let vocabulary = Vocabulary::of_stored(&document)?;
     if format == KEYS_FORMAT
         && let Some(problem) = meta_key_problem(&document)
     {
@@ -156,7 +225,7 @@ pub fn load_tasks(paths: &Paths) -> Result<Loaded> {
             return Err(Error::failed(format!(
                 "{file}: the task ID {} has characters atm doesn't allow (letters, digits, '.', '_' and '-' only): fix \
                  it in the file, then run atm doctor",
-                repr_str(id)
+                quoted(id)
             )));
         }
         let deps_ok = task
@@ -175,7 +244,7 @@ pub fn load_tasks(paths: &Paths) -> Result<Loaded> {
             )));
         }
     }
-    Ok(Loaded {
+    Ok(StoredTaskFile {
         document,
         vocabulary,
     })
@@ -188,10 +257,14 @@ pub fn load_tasks(paths: &Paths) -> Result<Loaded> {
 ///
 /// # Errors
 /// When there is no task file, or it isn't one at all.
-pub fn load_tasks_tolerant(paths: &Paths) -> Result<(Loaded, Problems)> {
-    let mut document = read_task_file(paths)?;
+pub fn load_tasks_tolerant(paths: &Paths) -> Result<(TaskFile, Problems)> {
+    tolerant_tasks(read_task_file(paths)?, &paths.tasks.shown())
+}
+
+/// [`load_tasks_tolerant`]'s reading of the task file `file`'s document, as read.
+fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems)> {
     // A newer format can't be shown as if it were this one's
-    let format = checked_format(&document, &paths.tasks.shown())?;
+    let format = checked_format(&document, file)?;
     let mut problems = Problems::default();
     let mut kept = Vec::new();
     let tasks = document["tasks"].as_array().cloned().unwrap_or_default();
@@ -203,12 +276,12 @@ pub fn load_tasks_tolerant(paths: &Paths) -> Result<(Loaded, Problems)> {
             ));
             continue;
         };
-        let mut own = Vec::new();
+        let mut own: Vec<String> = Vec::new();
         if !valid_task_id(&id) {
-            own.push(Value::String(format!(
+            own.push(format!(
                 "the ID {} has characters atm doesn't allow (letters, digits, '.', '_' and '-')",
-                repr_str(&id)
-            )));
+                quoted(&id)
+            ));
         }
         let deps = task.get("dependencies").cloned();
         let deps_ok = deps
@@ -222,18 +295,18 @@ pub fn load_tasks_tolerant(paths: &Paths) -> Result<(Loaded, Problems)> {
                 .map(|d| d.iter().filter(|x| x.is_string()).cloned().collect())
                 .unwrap_or_default();
             task["dependencies"] = Value::Array(readable);
-            own.push(Value::String(
+            own.push(
                 "its dependencies aren't a list of task IDs (shown with the IDs that can be read)"
                     .into(),
-            ));
+            );
         }
         if format == KEYS_FORMAT
             && let Some(problem) = keys_problem(&task)
         {
-            own.push(Value::String(problem.into()));
+            own.push(problem.into());
         }
         if !own.is_empty() {
-            problems.tasks.insert(id, Value::Array(own));
+            problems.tasks.insert(id, own);
         }
         kept.push(task);
     }
@@ -244,20 +317,15 @@ pub fn load_tasks_tolerant(paths: &Paths) -> Result<(Loaded, Problems)> {
         problems.file.push(problem);
     }
     // The rules read the vocabularies from meta: what doesn't work is left out of it (the problems say what)
-    let (vocabulary, vocabulary_problems, meta) = Vocabulary::tolerant(document.get("meta"));
+    let mut record = record_of(document, file)?;
+    let (vocabulary, vocabulary_problems, usable) = Vocabulary::tolerant(record.info());
     problems.file.extend(vocabulary_problems);
-    document["meta"] = Value::Object(meta);
-    Ok((
-        Loaded {
-            document,
-            vocabulary,
-        },
-        problems,
-    ))
+    record.set_info(usable);
+    Ok((TaskFile { record, vocabulary }, problems))
 }
 
 /// The archived tasks, in the archive's order (its entries that are objects); empty without an archive. Looking one
-/// up by ID takes the last with that ID, as in the Python atm.
+/// up by ID takes the last with that ID.
 ///
 /// # Errors
 /// When the archive exists but isn't an object with a `tasks` list.
@@ -267,8 +335,7 @@ pub fn load_archive(paths: &Paths) -> Result<Vec<Task>> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(Value::as_object)
-        .cloned()
+        .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
         .collect())
 }
 
@@ -291,222 +358,26 @@ pub fn archive_document(paths: &Paths) -> Result<Value> {
         })
 }
 
-/// An inbox document (`inbox.json` or its archive, ATM-759) as stored, or an empty one when there is none. Read
-/// through no symlink (the task folder's check refuses one, `paths::check_task_folder`), and checked
-/// (`atm_common::inbox::check_inbox`), so a change never writes back a file it couldn't read.
+/// The inbox a file holds (`inbox.json` or its archive, ATM-759), or an empty one when there is none. Read through
+/// no symlink (the task folder's check refuses one, `paths::check_task_folder`), and checked
+/// ([`Inbox::read`]), so a change never writes back a file it couldn't read.
 ///
 /// # Errors
 /// When the file exists but isn't JSON or isn't an inbox.
-pub fn inbox_document(path: &std::path::Path) -> Result<Value> {
+pub fn stored_inbox(path: &std::path::Path) -> Result<Inbox> {
     if !path.is_file() {
-        return Ok(atm_common::inbox::empty_inbox());
+        return Ok(Inbox::empty());
     }
-    let document = read_json(path)
+    let stored = read_json(path)
         .ok_or_else(|| Error::failed(format!("{} is not valid JSON", path.shown())))?;
-    atm_common::inbox::check_inbox(&document)
-        .map_err(|e| Error::failed(format!("{}: {e}", path.shown())))?;
-    Ok(document)
+    Inbox::read(stored).map_err(|e| Error::failed(format!("{}: {e}", path.shown())))
 }
 
 /// The last task with this ID in a list of tasks (a later entry wins, as a dict of them by ID has it).
 #[must_use]
-pub fn last_with_id<'a>(tasks: &'a [Task], id: &str) -> Option<&'a Task> {
-    tasks
-        .iter()
-        .rev()
-        .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
+pub fn last_with_id<'a>(tasks: &'a [Task], id: &atm_common::TaskId) -> Option<&'a Task> {
+    tasks.iter().rev().find(|t| t.id() == Some(id))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::jsongit::paths::find_paths;
-    use crate::test_dir::TestDir;
-    use atm_common::TASK_DIR;
-    use serde_json::json;
-
-    fn project(tasks: &str) -> (TestDir, Paths) {
-        let dir = TestDir::new();
-        std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
-        std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
-        let paths = find_paths(dir.path()).unwrap();
-        (dir, paths)
-    }
-
-    fn error(tasks: &str) -> String {
-        let (_dir, paths) = project(tasks);
-        load_tasks(&paths).unwrap_err().to_string()
-    }
-
-    #[test]
-    fn a_task_file_is_read_with_its_tasks_in_order() {
-        let (_dir, paths) = project(r#"{"tasks": [{"id": "T-2", "z": 1, "a": 2}, {"id": "T-1"}]}"#);
-        let loaded = load_tasks(&paths).unwrap();
-        let ids: Vec<&Value> = loaded.tasks().map(|t| &t["id"]).collect();
-        assert_eq!(ids, [&json!("T-2"), &json!("T-1")]);
-        assert_eq!(
-            loaded.tasks().next().unwrap().keys().collect::<Vec<_>>(),
-            ["id", "z", "a"]
-        );
-    }
-
-    #[test]
-    fn no_task_file_says_how_to_make_one() {
-        let dir = TestDir::new();
-        let paths = find_paths(dir.path()).unwrap();
-        assert!(
-            load_tasks(&paths)
-                .unwrap_err()
-                .to_string()
-                .ends_with(". Run /atm-create-tasks first.")
-        );
-    }
-
-    #[test]
-    fn a_file_that_isnt_a_task_file_is_refused() {
-        for text in ["[]", "{\"tasks\": {}}", "not json", "{\"meta\": {}}"] {
-            assert!(
-                error(text)
-                    .ends_with("is not a valid task file (expected an object with a 'tasks' list)"),
-                "{text}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_malformed_task_stops_every_command() {
-        assert!(
-            error(r#"{"tasks": [{"id": "T-1"}, {"name": "x"}]}"#)
-                .ends_with(": task #2 isn't a task (an object with an \"id\"); run atm doctor")
-        );
-        assert!(error(r#"{"tasks": [{"id": "T 1"}]}"#).ends_with(
-            ": the task ID 'T 1' has characters atm doesn't allow (letters, digits, '.', '_' and '-' only): fix it in \
-             the file, then run atm doctor"
-        ));
-        assert!(
-            error(r#"{"tasks": [{"id": "T-1", "dependencies": "T-2"}]}"#)
-                .ends_with(": T-1's dependencies aren't a list of IDs; run atm doctor")
-        );
-    }
-
-    #[test]
-    fn a_newer_format_is_refused_saying_to_upgrade() {
-        let message = error(r#"{"meta": {"format": 3}, "tasks": []}"#);
-        assert!(
-            message.ends_with(
-                " is format 3, written by a newer atm (this one reads formats up to 2): upgrade atm to work on this \
-                 project"
-            ),
-            "{message}"
-        );
-        assert!(
-            error(r#"{"meta": {"format": "2"}, "tasks": []}"#)
-                .ends_with(": meta.format must be a whole number (1 or 2); run atm doctor")
-        );
-        // Shown on the dashboard neither
-        let (_dir, paths) = project(r#"{"meta": {"format": 3}, "tasks": []}"#);
-        assert!(load_tasks_tolerant(&paths).is_err());
-    }
-
-    #[test]
-    fn a_keys_format_file_holds_uuids_numbers_and_the_projects_short_name() {
-        let uuid = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8091";
-        let good = format!(
-            r#"{{"meta": {{"format": 2, "key": "ATM"}}, "tasks": [{{"id": "{uuid}", "number": 527, "key_final": true, "aliases": ["T-527"]}}]}}"#
-        );
-        let (_dir, paths) = project(&good);
-        let loaded = load_tasks(&paths).unwrap();
-        assert_eq!(loaded.tasks().next().unwrap()["number"], json!(527));
-        // An old key_final, whatever it holds, is ignored (ADR-009)
-        let old = format!(
-            r#"{{"meta": {{"format": 2, "key": "ATM"}}, "tasks": [{{"id": "{uuid}", "number": 1, "key_final": "yes"}}]}}"#
-        );
-        let (_old_dir, old_paths) = project(&old);
-        assert!(load_tasks(&old_paths).is_ok());
-
-        assert!(
-            error(r#"{"meta": {"format": 2, "key": "ATM"}, "tasks": [{"id": "T-1", "number": 1}]}"#)
-                .ends_with(": task T-1: its id isn't a UUID (a format-2 file stores tasks by UUID); run atm doctor")
-        );
-        for (task, problem) in [
-            (
-                format!(r#"{{"id": "{uuid}"}}"#),
-                "it has no number (a whole number of at least 1)",
-            ),
-            (
-                format!(r#"{{"id": "{uuid}", "number": 0}}"#),
-                "it has no number (a whole number of at least 1)",
-            ),
-            (
-                format!(r#"{{"id": "{uuid}", "number": 1, "aliases": "T-1"}}"#),
-                "its aliases aren't a list of keys",
-            ),
-        ] {
-            let message = error(&format!(
-                r#"{{"meta": {{"format": 2, "key": "ATM"}}, "tasks": [{task}]}}"#
-            ));
-            assert!(
-                message.ends_with(&format!(": task {uuid}: {problem}; run atm doctor")),
-                "{message}"
-            );
-        }
-        assert!(error(r#"{"meta": {"format": 2}, "tasks": []}"#).ends_with(
-            ": meta.key, the project's short name its tasks' keys start with, is missing; run atm doctor"
-        ));
-        assert!(error(r#"{"meta": {"format": 2, "key": "TaskMan"}, "tasks": []}"#).ends_with(
-            ": meta.key 'TaskMan' isn't a short name (3 to 6 letters and digits); run atm doctor"
-        ));
-        // A legacy file is read as before: its IDs needn't be UUIDs, nor have numbers
-        let (_dir, paths) = project(r#"{"tasks": [{"id": "T-1"}]}"#);
-        assert!(load_tasks(&paths).is_ok());
-    }
-
-    #[test]
-    fn a_keys_format_files_problems_are_shown_not_refused_on_the_dashboard() {
-        let (_dir, paths) = project(r#"{"meta": {"format": 2}, "tasks": [{"id": "T-1"}]}"#);
-        let (loaded, problems) = load_tasks_tolerant(&paths).unwrap();
-        assert_eq!(loaded.tasks().count(), 1);
-        assert_eq!(
-            problems.tasks["T-1"],
-            json!(["its id isn't a UUID (a format-2 file stores tasks by UUID)"])
-        );
-        assert!(
-            problems
-                .file
-                .iter()
-                .any(|p| p.starts_with("meta.key, the project's short name"))
-        );
-    }
-
-    #[test]
-    fn an_unusable_vocabulary_stops_every_command() {
-        assert_eq!(
-            error(r#"{"meta": {"types": []}, "tasks": []}"#),
-            "meta.types must be a non-empty list"
-        );
-    }
-
-    #[test]
-    fn the_archive_is_read_by_id_and_may_be_missing() {
-        let (dir, paths) = project(r#"{"tasks": []}"#);
-        assert_eq!(
-            load_archive(&paths).unwrap(),
-            [] as [serde_json::Map<std::string::String, serde_json::Value>; 0]
-        );
-        std::fs::write(
-            dir.path().join(TASK_DIR).join("tasks-archive.json"),
-            r#"{"tasks": [{"id": "T-1", "v": 1}, "junk", {"id": "T-1", "v": 2}]}"#,
-        )
-        .unwrap();
-        let archive = load_archive(&paths).unwrap();
-        assert_eq!(archive.len(), 2, "the entries that are objects, in order");
-        assert_eq!(last_with_id(&archive, "T-1").unwrap()["v"], json!(2));
-        std::fs::write(dir.path().join(TASK_DIR).join("tasks-archive.json"), "[]").unwrap();
-        assert!(
-            load_archive(&paths)
-                .unwrap_err()
-                .to_string()
-                .ends_with("is not a valid archive (expected an object with a 'tasks' list)")
-        );
-    }
-}
+mod tests;

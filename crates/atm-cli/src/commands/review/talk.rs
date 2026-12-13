@@ -3,8 +3,11 @@
 use clap::Subcommand;
 
 use super::{
-    Body, CommentId, Context, Error, Path, Result, ReviewStore, Reviews, Side, Value, json, opened,
-    print_json, reference, reviews, text_of,
+    Body, CommentId, Context, Error, Result, ReviewStore, Reviews, Side, WorkingFolder, print_json,
+    reference, reviews, text_of,
+};
+use super::{
+    CommentAnswer, CommentResolution, DraftRemoval, DraftsAnswer, PokeAnswer, ReplyAnswer,
 };
 
 /// The commands that talk in a review: comments, replies, pokes and drafts (in `atm review`'s list, ATM-711).
@@ -160,7 +163,8 @@ pub enum DraftCommand {
 /// # Errors
 /// What the review's rules or atm-lib refuse, and a project or review that can't be read.
 #[allow(clippy::too_many_lines)] // reason: one arm per command
-pub(super) fn run(command: TalkCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+    let cwd = folder.path();
     match command {
         TalkCommand::Comment {
             review,
@@ -172,9 +176,9 @@ pub(super) fn run(command: TalkCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             body,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let text = text_of(body, cwd)?;
-            let found = reviews::store(&project)?.get_review(&reference(&review))?;
+            let found = reviews::store(project)?.get_review(&reference(&review))?;
             let comment = atm_lib::review_requests::NewComment {
                 path: file,
                 lines: lines.as_deref().map(parse_lines).transpose()?,
@@ -188,11 +192,14 @@ pub(super) fn run(command: TalkCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             }
             // On a live review, the working copy as it is now first becomes a checkpoint (ATM-576)
             let id =
-                atm_lib::review_requests::add_comment(&project, &found.header.reference, comment)?;
+                atm_lib::review_requests::add_comment(project, &found.header.reference, comment)?;
             if ctx.json {
-                print_json(&json!({ "review": found.header.reference, "comment": id }));
+                print_json(&CommentAnswer {
+                    review: &found.header.reference,
+                    comment: &id,
+                });
             } else {
-                println!("{}: {id}", found.header.reference);
+                say!(project, "{}: {id}", found.header.reference);
             }
         }
         TalkCommand::Poke {
@@ -200,33 +207,36 @@ pub(super) fn run(command: TalkCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             body,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             // The review is found first, so a dry run refuses an unknown one as the real run does (audit C17)
-            reviews::store(&project)?.get_review(&reference(&review))?;
+            reviews::store(project)?.get_review(&reference(&review))?;
             if ctx.dry(&format!("poke {review}")) {
                 return Ok(0);
             }
             let id = atm_lib::review_requests::poke_review(
-                &project,
+                project,
                 &reference(&review),
                 &atm_lib::review_requests::NewPoke { body },
             )?;
             if ctx.json {
-                print_json(&json!({ "review": review, "poke": id }));
+                print_json(&PokeAnswer {
+                    review: &review,
+                    poke: &id,
+                });
             } else {
-                println!("{review}: poked ({id})");
+                say!(project, "{review}: poked ({id})");
             }
         }
-        TalkCommand::Draft { command } => return run_draft(command, ctx, cwd),
+        TalkCommand::Draft { command } => return run_draft(command, ctx, folder),
         TalkCommand::Reply {
             review,
             comment,
             body,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let text = text_of(body, cwd)?;
-            let mut store = reviews::store(&project)?;
+            let mut store = reviews::store(project)?;
             store.get_review(&reference(&review))?;
             if ctx.dry(&format!("reply to {comment} in {review}")) {
                 return Ok(0);
@@ -238,9 +248,13 @@ pub(super) fn run(command: TalkCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                 &project.review_actor(),
             )?;
             if ctx.json {
-                print_json(&json!({ "review": review, "comment": id, "reply_to": comment }));
+                print_json(&ReplyAnswer {
+                    review: &review,
+                    comment: &id,
+                    reply_to: &comment,
+                });
             } else {
-                println!("{review}: {id}, in reply to {comment}");
+                say!(project, "{review}: {id}, in reply to {comment}");
             }
         }
         TalkCommand::Edit {
@@ -249,9 +263,9 @@ pub(super) fn run(command: TalkCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             body,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let text = text_of(body, cwd)?;
-            let mut store = reviews::store(&project)?;
+            let mut store = reviews::store(project)?;
             store.get_review(&reference(&review))?;
             if ctx.dry(&format!("edit {comment} in {review}")) {
                 return Ok(0);
@@ -263,9 +277,12 @@ pub(super) fn run(command: TalkCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                 &project.review_actor(),
             )?;
             if ctx.json {
-                print_json(&json!({ "review": review, "comment": comment }));
+                print_json(&CommentAnswer {
+                    review: &review,
+                    comment: &comment,
+                });
             } else {
-                println!("{review}: {comment} changed");
+                say!(project, "{review}: {comment} changed");
             }
         }
         TalkCommand::Resolve {
@@ -274,8 +291,8 @@ pub(super) fn run(command: TalkCommand, ctx: Context, cwd: &Path) -> Result<u8> 
             reopen,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
-            let mut store = reviews::store(&project)?;
+            let project = folder.project_as(agent.as_deref())?;
+            let mut store = reviews::store(project)?;
             store.get_review(&reference(&review))?;
             let what = if reopen { "reopen" } else { "resolve" };
             if ctx.dry(&format!("{what} {comment} in {review}")) {
@@ -288,9 +305,14 @@ pub(super) fn run(command: TalkCommand, ctx: Context, cwd: &Path) -> Result<u8> 
                 &project.review_actor(),
             )?;
             if ctx.json {
-                print_json(&json!({ "review": review, "comment": comment, "resolved": !reopen }));
+                print_json(&CommentResolution {
+                    review: &review,
+                    comment: &comment,
+                    resolved: !reopen,
+                });
             } else {
-                println!(
+                say!(
+                    project,
                     "{review}: {comment} {}",
                     if reopen { "open again" } else { "resolved" }
                 );
@@ -301,8 +323,8 @@ pub(super) fn run(command: TalkCommand, ctx: Context, cwd: &Path) -> Result<u8> 
 }
 
 /// A draft, for people: its ID, where it goes, its text.
-pub(super) fn draft_line(draft: &atm_lib::review_drafts::Draft) -> String {
-    use atm_lib::review_drafts::Place;
+pub(super) fn draft_line(draft: &atm_common::review_draft::Draft) -> String {
+    use atm_common::review_draft::Place;
     let place = match &draft.place {
         Place::Reply { to } => format!("reply to {to}"),
         Place::Comment {
@@ -325,8 +347,15 @@ pub(super) fn draft_line(draft: &atm_lib::review_drafts::Draft) -> String {
 }
 
 /// Run a draft command.
-pub(super) fn run_draft(command: DraftCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub(super) fn run_draft(
+    command: DraftCommand,
+    ctx: Context,
+    folder: &mut WorkingFolder,
+) -> Result<u8> {
+    use atm_common::review_draft::DraftId;
     use atm_lib::review_drafts::{self as drafts, DraftUpdate, NewDraft};
+    use atm_lib::reviews::CommentId;
+    let cwd = folder.path();
     match command {
         DraftCommand::Add {
             review,
@@ -339,9 +368,9 @@ pub(super) fn run_draft(command: DraftCommand, ctx: Context, cwd: &Path) -> Resu
             body,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let new = NewDraft {
-                reply_to,
+                reply_to: reply_to.map(CommentId),
                 path: file,
                 lines: lines.as_deref().map(parse_lines).transpose()?,
                 side: if old { Side::Old } else { Side::New },
@@ -353,23 +382,26 @@ pub(super) fn run_draft(command: DraftCommand, ctx: Context, cwd: &Path) -> Resu
             if ctx.dry(&format!("draft on {review}")) {
                 return Ok(0);
             }
-            let draft = drafts::add_draft(&project, &reference(&review), new)?;
+            let draft = drafts::add_draft(project, &reference(&review), new)?;
             if ctx.json {
-                print_json(&as_json!(&draft));
+                print_json(&draft);
             } else {
-                println!("{review}: drafted {}", draft_line(&draft));
+                say!(project, "{review}: drafted {}", draft_line(&draft));
             }
         }
         DraftCommand::List { review, agent } => {
-            let project = opened(cwd, agent.as_deref())?;
-            let listed = drafts::list_drafts(&project, &reference(&review))?;
+            let project = folder.project_as(agent.as_deref())?;
+            let listed = drafts::list_drafts(project, &reference(&review))?;
             if ctx.json {
-                print_json(&json!({ "review": review, "drafts": as_json!(&listed) }));
+                print_json(&DraftsAnswer {
+                    review: &review,
+                    drafts: &listed,
+                });
             } else if listed.is_empty() {
-                println!("{review}: no drafts");
+                say!(project, "{review}: no drafts");
             } else {
                 for draft in &listed {
-                    println!("{}", draft_line(draft));
+                    say!(project, "{}", draft_line(draft));
                 }
             }
         }
@@ -379,18 +411,19 @@ pub(super) fn run_draft(command: DraftCommand, ctx: Context, cwd: &Path) -> Resu
             body,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             let update = DraftUpdate {
                 body: text_of(body, cwd)?,
             };
             if ctx.dry(&format!("change {draft} on {review}")) {
                 return Ok(0);
             }
-            let changed = drafts::update_draft(&project, &reference(&review), &draft, &update)?;
+            let changed =
+                drafts::update_draft(project, &reference(&review), &DraftId(draft), &update)?;
             if ctx.json {
-                print_json(&as_json!(&changed));
+                print_json(&changed);
             } else {
-                println!("{review}: changed {}", draft_line(&changed));
+                say!(project, "{review}: changed {}", draft_line(&changed));
             }
         }
         DraftCommand::Remove {
@@ -398,15 +431,19 @@ pub(super) fn run_draft(command: DraftCommand, ctx: Context, cwd: &Path) -> Resu
             draft,
             agent,
         } => {
-            let project = opened(cwd, agent.as_deref())?;
+            let project = folder.project_as(agent.as_deref())?;
             if ctx.dry(&format!("remove {draft} from {review}")) {
                 return Ok(0);
             }
-            drafts::remove_draft(&project, &reference(&review), &draft)?;
+            drafts::remove_draft(project, &reference(&review), &DraftId(draft.clone()))?;
             if ctx.json {
-                print_json(&json!({ "review": review, "draft": draft, "removed": true }));
+                print_json(&DraftRemoval {
+                    review: &review,
+                    draft: &draft,
+                    removed: true,
+                });
             } else {
-                println!("{review}: removed {draft}");
+                say!(project, "{review}: removed {draft}");
             }
         }
     }

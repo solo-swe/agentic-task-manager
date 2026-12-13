@@ -51,10 +51,6 @@ html[data-layout='tab'] body {
 html[data-layout='tab'] #app-main {
   overflow-x: clip;
 }
-html[data-layout='tab'] .graph-section > .sub-tabs,
-html[data-layout='tab'] .projects-overview > .sub-tabs {
-  padding-top: 0;
-}
 html[data-layout='tab'] .graph-section > .view-panels:first-child > .view-panel {
   padding-top: 0;
 }
@@ -88,25 +84,7 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
 .atm-logo svg {
   display: block;
 }
-.version-chip {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  padding: var(--space-1) var(--space-5);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface2);
-  color: var(--text-muted);
-  cursor: pointer;
-  font-variant-numeric: tabular-nums;
-}
-.version-chip:hover {
-  color: var(--text);
-  border-color: var(--accent);
-}
-.version-chip.unseen {
-  color: var(--text);
-  border-color: var(--accent);
-}
+/* "New" beside the ⋯ menu's What's new while this version's notes are unread (ATM-964; the version chip's before) */
 .version-new {
   margin-left: var(--space-3);
   padding: 0 var(--space-3);
@@ -172,7 +150,7 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
   text-decoration: underline;
 }
 
-/* About dialog */
+/* Settings ▸ About (the About dialog before ATM-964) */
 .about .about-name {
   display: flex;
   align-items: center;
@@ -214,6 +192,10 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
   --compmd-accent: var(--accent);
   --compmd-border-subtle-color: var(--border);
   --compmd-border-strong: var(--text-muted);
+  /* the toolbar a box with controls shows (CompMD 0.17.0: code blocks and image boxes by default) */
+  --compmd-control-background: var(--surface);
+  --compmd-control-color: var(--text);
+  --compmd-control-border: 1px solid var(--border);
   font-size: var(--text-lg);
   line-height: 1.6;
   min-width: 0;
@@ -325,20 +307,6 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
   font-size: inherit;
   line-height: inherit;
 }
-.about .about-section-title {
-  font-size: var(--text-md);
-  font-weight: 600;
-  color: var(--text-muted);
-  margin: var(--space-8) 0 var(--space-4);
-}
-/* The open project's section is headed by its name, with its logo or monogram */
-.about #about-project {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  font-size: var(--text-lg);
-  color: var(--text);
-}
 .about .about-facts {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -415,25 +383,6 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
 .agents .agents-result ul {
   margin: var(--space-3) 0 0;
   padding-left: var(--space-7);
-}
-
-/* "Project details": the Project tab has the rest (T-255) */
-.about .about-project-details {
-  margin: var(--space-6) 0 0;
-  font-size: var(--text-md);
-  color: var(--text-muted);
-}
-.about #about-project-details {
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-weight: 600;
-  color: var(--accent);
-  cursor: pointer;
-}
-.about #about-project-details:hover {
-  text-decoration: underline;
 }
 
 /* A scrolling dialog (Dialog.svelte's scrollItem: Help, What's new; T-282): the title stays, with a hairline under it,
@@ -706,6 +655,15 @@ h1 {
 .topbar.scrolled::before {
   display: none;
 }
+/* A page that starts right under the bar (Settings, Help: TitleBar's flush): its line is the bar's bottom edge, from
+   one side of the window to the other, and the page's sidebar meets it */
+.topbar.flush::before {
+  display: none;
+}
+.topbar.flush {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: var(--space-6);
+}
 .topbar.scrolled {
   padding-top: var(--space-5);
   padding-bottom: var(--space-5);
@@ -763,6 +721,15 @@ h1 {
 .widget-card[aria-expanded='true'] {
   border-color: var(--accent);
   color: var(--text);
+}
+/* Basic (ATM-906, §5.3): plain information, drawn as text and not as a button: no border, no hover, no chevron */
+.widget-card.widget-basic,
+.widget-card.widget-basic:hover {
+  background: none;
+  border-color: transparent;
+  color: var(--text-muted);
+  padding: 0 var(--space-3);
+  cursor: default;
 }
 .widget-body {
   display: flex;
@@ -1200,12 +1167,6 @@ button.menu-trigger:hover,
   right: 0;
   min-width: 260px;
 }
-.settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-6);
-}
 .settings-menu .menu-label:not(:first-child) {
   margin-top: var(--space-3);
 }
@@ -1252,30 +1213,7 @@ button.menu-trigger:hover,
   position: static;
 }
 
-/* The workspace switcher, after the project selector when there are several workspaces (WorkspaceSelector.svelte) */
-.workspace-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.workspace-switch:hover,
-.workspace-switch[aria-expanded='true'] {
-  color: var(--text);
-  border-color: var(--accent);
-}
-.workspace-menu {
-  left: 0;
-  min-width: 200px;
-}
+/* A workspace in the sidebar switcher's `⋯` (WorkspaceSwitcher.svelte) */
 .workspace-option {
   display: flex;
   width: 100%;
@@ -1294,9 +1232,6 @@ button.menu-trigger:hover,
 .workspace-option:hover,
 .workspace-option[data-highlighted] {
   background: var(--surface2);
-}
-.workspace-option.current .workspace-option-name {
-  font-weight: 600;
 }
 /* Its workspaces are none the current one's: their marks dimmed, as the row's others (ATM-885); at full strength when
    highlighted */
@@ -1620,6 +1555,250 @@ button.menu-trigger:hover,
   font-size: var(--text-sm);
   margin: var(--space-3) 0 0;
 }
+/* The Settings page's sections (ATM-964, lib/settings/): a title, then labeled rows down the column */
+/* At atm's sizes, as the Workspaces screen (the body sets none: 16px would be the browser's) */
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-md);
+  gap: var(--space-5);
+  max-width: 960px;
+}
+.settings-title {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  margin: 0;
+}
+.settings-label {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin: var(--space-4) 0 0;
+  text-transform: uppercase;
+}
+.settings-note {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  margin: 0;
+}
+.settings-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-7);
+}
+.settings-choice {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-3);
+}
+.settings-select,
+.settings-search {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  padding: var(--space-3) var(--space-4);
+}
+.settings-select:focus,
+.settings-search:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+/* Settings ▸ View (ATM-903, ATM-964): each view a list of its tabs, checked or not, moved by their handles */
+.customization {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+.customize-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.customize-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  margin: 0;
+}
+/* The rows as one group, a hairline between two (Settings' grouped lists) */
+.customize-tabs {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  list-style: none;
+  margin: 0;
+  overflow: hidden;
+  padding: 0;
+}
+.customize-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--space-10);
+  padding: var(--space-2) var(--space-5) var(--space-2) var(--space-3);
+}
+.customize-tabs > li + li {
+  border-top: 1px solid var(--border);
+}
+/* A row moving (ViewList.svelte): lifted over the others, following the pointer, which slide aside to open its place */
+.customize-tabs.moving {
+  cursor: grabbing;
+  overflow: visible;
+  user-select: none;
+}
+.customize-tabs.moving > li {
+  position: relative;
+  transition: translate 0.15s ease;
+}
+.customize-tab.dragging {
+  background: var(--surface2);
+  border-radius: var(--radius-md);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 8px 24px color-mix(in srgb, var(--overlay) 45%, transparent);
+  transition: none !important;
+  z-index: 2;
+}
+.customize-tab.dragging,
+.customize-tab.dragging + li {
+  border-top-color: transparent !important;
+}
+/* A tab switched off: its name dimmed, so the shown ones read first */
+.customize-tab.hidden .customize-name,
+.customize-tab.hidden > svg {
+  color: var(--text-muted);
+}
+.customize-name {
+  cursor: pointer;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.customize-handle {
+  color: var(--text-muted);
+  cursor: grab;
+  display: inline-flex;
+  opacity: 0.6;
+  touch-action: none;
+  user-select: none;
+  width: 14px;
+}
+.customize-tabs.moving .customize-handle {
+  cursor: grabbing;
+}
+.customize-tab:hover .customize-handle {
+  opacity: 1;
+}
+/* A tab of a feature turned off (ATM-964): grayed in its place, a link to its switch */
+.customize-tab.off {
+  color: var(--text-muted);
+}
+.customize-tab.off .customize-name {
+  cursor: default;
+}
+.customize-off-link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-xs);
+  padding: 0;
+}
+/* A row's switch: the Features switches' (below), its checkbox kept in the tab order */
+.view-switch {
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+}
+.view-switch input {
+  height: 0;
+  opacity: 0;
+  position: absolute;
+  width: 0;
+}
+/* A tab always shown: its switch on, dimmed, never turned off */
+.view-switch.locked {
+  cursor: default;
+  opacity: 0.5;
+}
+.customize-always {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+/* A chip's text or color (ATM-905), at the row's end */
+.customize-look {
+  margin-left: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--text-xs);
+  padding: 0 var(--space-1);
+}
+/* A chip shown as color on a card (ATM-905): a swatch, its name in its tooltip and for screen readers */
+.chip-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-round);
+  align-self: center;
+}
+.customize-problem {
+  color: var(--red);
+  font-size: var(--text-sm);
+  margin: 0;
+}
+/* A section's Show all or Reset, asked first (Settings ▸ Tabs, Task cards, Header): the question and its answers on
+   one line */
+.customize-confirm {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  gap: var(--space-4);
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+}
+.customize-confirm p {
+  margin: 0;
+}
+.customize-confirm .customize-actions {
+  margin: 0;
+}
+.customize-actions {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}
+.customize-button {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: var(--space-3) var(--space-5);
+}
+.customize-button:hover {
+  border-color: var(--accent);
+}
+.customize-button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
 
 /* Its mark first, then its name, taking the room before the count (ATM-846) */
 .workspace-option-name {
@@ -1667,6 +1846,12 @@ button.menu-trigger:hover,
   color: var(--text-muted);
   cursor: default;
 }
+/* All Projects, set apart under the projects (ATM-904, CR-279), as the app's sidebar row is */
+.project-option.all {
+  margin-top: var(--space-1);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
 .project-option-name {
   flex: 1;
   min-width: 0;
@@ -1700,8 +1885,9 @@ button.menu-trigger:hover,
 .project-logo.monogram {
   background: color-mix(in srgb, var(--monogram-color) 22%, var(--surface));
   color: color-mix(in srgb, var(--monogram-color) 60%, var(--text));
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  /* Larger and heavier than a label's letters (ATM-964): at 16 px, two initials still read */
+  font-weight: 800;
+  letter-spacing: -0.04em;
 }
 .project-logo.monogram::before {
   content: attr(data-initials);
@@ -1713,31 +1899,6 @@ button.menu-trigger:hover,
 }
 .project-option-empty {
   padding: var(--space-3) var(--space-4);
-}
-/* Configure Workspaces…, after a line at the end of the project chooser (ATM-845): muted, so it doesn't compete with
-   the projects */
-.project-menu-separator {
-  border-top: 1px solid var(--border);
-}
-.project-configure {
-  align-items: center;
-  background: none;
-  border: none;
-  border-radius: var(--radius-md);
-  color: var(--text-muted);
-  cursor: pointer;
-  display: flex;
-  font: inherit;
-  font-size: var(--text-sm);
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  text-align: left;
-  width: 100%;
-}
-.project-configure:hover,
-.project-configure:focus-visible {
-  background: var(--surface2);
-  color: var(--text);
 }
 .project-option-dot {
   width: 8px;
@@ -1807,48 +1968,6 @@ button.menu-trigger:hover,
   background: var(--surface2);
   color: var(--text);
   font-weight: 600;
-}
-/* The app's layout (ATM-803): two choices, each with a line saying what it is */
-.layout-choices {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-.layout-choice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--surface);
-  cursor: pointer;
-}
-.layout-choice + .layout-choice {
-  border-top: 1px solid var(--border);
-}
-.layout-choice.active {
-  background: var(--surface2);
-}
-.layout-choice input {
-  margin: var(--space-1) 0 0;
-  accent-color: var(--accent);
-}
-.layout-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.layout-name {
-  font-size: var(--text-sm);
-  color: var(--text);
-}
-.layout-choice.active .layout-name {
-  font-weight: 600;
-}
-.layout-note {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
 }
 .theme-picker {
   position: relative;
@@ -2256,14 +2375,23 @@ button.menu-trigger:hover,
     background 0.2s;
 }
 
-.auto-refresh-toggle input:checked + .toggle-track {
+:is(.auto-refresh-toggle, .feature-switch, .view-switch) input:checked + .toggle-track {
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   border-color: var(--accent);
 }
 
-.auto-refresh-toggle input:checked + .toggle-track::after {
+:is(.auto-refresh-toggle, .feature-switch, .view-switch) input:checked + .toggle-track::after {
   transform: translateX(16px);
   background: var(--accent);
+}
+
+/* Settings ▸ Features' switches (ATM-964): kept in the tab order, so a ring where the keyboard is */
+:is(.feature-switch, .view-switch) input:focus-visible + .toggle-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.feature-switch input:disabled + .toggle-track {
+  opacity: 0.5;
 }
 
 .auto-refresh-interval {
@@ -3794,48 +3922,45 @@ a.detail-dep-item {
 }
 /* One look for every tab strip, a project's and the overview's (T-346): tabs on a line, the selected one open onto
    the page below */
-.view-tabs {
+.view-tabs-row {
   display: flex;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-4);
   padding-left: var(--space-4);
   border-bottom: 1px solid var(--border);
 }
-/* An item's views under the items (ATM-752): Board · List · Dependencies, Progress · Agents, as a segmented row */
-.sub-tabs {
+.view-tabs {
   display: flex;
+  align-self: flex-end;
+  /* A project has ten tabs (ATM-902): on a narrow window they go on to a second line rather than out of reach */
+  flex-wrap: wrap;
   gap: var(--space-1);
-  padding: var(--space-4) var(--space-4) 0;
+  min-width: 0;
 }
-.sub-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  padding: var(--space-2) var(--space-5);
-  font: inherit;
-  font-size: var(--text-md);
-  line-height: 18px;
-  font-weight: 600;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.sub-tab:hover {
-  color: var(--text);
-  background: color-mix(in srgb, var(--surface) 60%, transparent);
-}
-.sub-tab[aria-selected='true'] {
-  color: var(--text);
-  background: var(--surface);
+/* A tab the user's view hides, shown for a link to it (ATM-903, docs/ui-simplification-design.md §2.3) */
+.view-tab.visiting {
+  border-style: dashed;
   border-color: var(--border);
 }
-.sub-tab[aria-selected='true'] .icon {
+.view-tab-add {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-4);
+  font: inherit;
+  font-size: var(--text-sm);
   color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
 }
-.sub-tab:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+.view-tab-add:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+/* A visited tab whose feature is off (ATM-964): said before its Turn on */
+.view-tab-off {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
 /* In the app's title bar, tab-focused (ATM-830): the Filters button its icon (its label for screen readers), its popup
    opening under it to the right */
@@ -6820,6 +6945,16 @@ svg.graph-minimap.hidden {
 .landing-note a {
   color: var(--accent);
 }
+/* Configure Workspaces… (ATM-907): a link's look, a button's behavior */
+.landing-note .link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 
 /* The overview of all projects (ProjectsOverview.svelte, ProjectCard.svelte) */
 .projects-toolbar {
@@ -6867,13 +7002,9 @@ svg.graph-minimap.hidden {
   color: var(--text);
   cursor: pointer;
 }
-/* All projects' items and sub-tabs (ATM-752), looking like a project's (T-346) */
-.projects-overview > .item-tabs,
-.projects-overview > .sub-tabs {
+/* All projects' tabs (ATM-902), looking like a project's (T-346) */
+.projects-overview > .view-tabs-row {
   margin-bottom: var(--space-6);
-}
-.projects-overview > .item-tabs:has(+ .sub-tabs) {
-  margin-bottom: 0;
 }
 /* The All projects board (AllProjectsBoard.svelte), like a project's Kanban (T-262, T-265): the page doesn't
    scroll; the board takes the height down to the status bar (basis 0) and each column scrolls inside it. Grouped by
@@ -7376,4 +7507,55 @@ a.project-card-pr {
 }
 .project-card .muted {
   color: var(--text-muted);
+}
+
+/* Print / Save as PDF (ATM-909, documents/print.ts): the document viewer marked data-print-root alone, as CompMD drew
+   it in its page style; everything else, the shell, the panels and the viewer's own toolbar, left out. The viewer and
+   what holds it lose their window: no fixed place, size, scroll or zoom, so the document runs over as many pages as
+   it takes. Diagrams, code, images and table rows aren't cut across pages, nor a heading parted from what follows */
+@media print {
+  :root:has([data-print-root]) body :not(:has([data-print-root]), [data-print-root], [data-print-root] *) {
+    display: none !important;
+  }
+  :root:has([data-print-root]),
+  :root:has([data-print-root]) body,
+  :root:has([data-print-root]) :has([data-print-root]),
+  [data-print-root],
+  [data-print-root] :is(.doc-body, .doc-zoom-frame, .doc-zoom-paper) {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    transform: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  :root:has([data-print-root]) :has([data-print-root]) {
+    background: none !important;
+  }
+  [data-print-root] :is(.doc-titlebar, .doc-toc, .doc-find, .doc-note, .doc-grip, .doc-line-mark) {
+    display: none !important;
+  }
+  [data-print-root] :is(pre, figure, img, svg, iframe, blockquote, tr) {
+    break-inside: avoid;
+  }
+  [data-print-root] :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+    break-inside: avoid;
+  }
+  [data-print-root] thead {
+    display: table-header-group;
+  }
+  [data-print-root] :is(p, li) {
+    orphans: 3;
+    widows: 3;
+  }
 }

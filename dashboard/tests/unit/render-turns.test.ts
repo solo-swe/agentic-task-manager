@@ -4,13 +4,23 @@ import { resetTurns, takeTurn, turnsWaiting } from '../../src/lib/render-turns';
 // Renders that take turns (lib/render-turns.ts, ATM-587): one at a time, the one nearest the view first, each when
 // the page is idle after the one before has drawn
 
-/** An element at `top`..`bottom` in a window 800 high */
-function at(top: number, bottom = top + 100): Element {
-  const el = document.createElement('div');
-  document.body.append(el);
-  el.getBoundingClientRect = () => ({ top, bottom }) as DOMRect;
-  return el;
+/** An element on the page at `top`..`bottom` (in a window 800 high), faked; `connected` false: no longer on the page */
+function at(top: number, bottom = top + 100, connected = true): Element {
+  return { isConnected: connected, getBoundingClientRect: () => ({ top, bottom }) } as unknown as Element;
 }
+
+/** The window, faked: its height and the listeners for its mouse buttons. One for every test: the module listens
+ * once, to the first window it sees */
+const win = {
+  innerHeight: 800,
+  listeners: new Map<string, (() => void)[]>(),
+  addEventListener(name: string, listener: () => void) {
+    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
+  },
+  fire(name: string) {
+    for (const listener of this.listeners.get(name) ?? []) listener();
+  },
+};
 
 /** A render that is done when told */
 function render(name: string, log: string[]) {
@@ -25,6 +35,11 @@ function render(name: string, log: string[]) {
   return { fn, finish: () => done() };
 }
 
+/** A render finished: what follows it (its promise's handlers, the next turn asked for) is a few microtasks */
+const drawn = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+};
+
 let idle: (() => void)[] = [];
 const runIdle = async () => {
   const waiting = idle;
@@ -36,14 +51,12 @@ const runIdle = async () => {
 beforeEach(() => {
   resetTurns();
   idle = [];
-  vi.stubGlobal('innerHeight', 800);
+  win.innerHeight = 800;
+  vi.stubGlobal('window', win);
   vi.stubGlobal('requestIdleCallback', (act: () => void) => idle.push(act));
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  document.body.innerHTML = '';
-});
+afterEach(() => vi.unstubAllGlobals());
 
 describe('takeTurn', () => {
   it('one at a time, each when the page is idle after the one before has drawn', async () => {
@@ -60,11 +73,13 @@ describe('takeTurn', () => {
     await runIdle();
     expect(log).toEqual(['a']);
     a.finish();
-    await vi.waitFor(() => expect(idle).toHaveLength(1));
+    await drawn();
+    expect(idle).toHaveLength(1);
     await runIdle();
     expect(log).toEqual(['a', 'b']);
     b.finish();
-    await vi.waitFor(() => expect(turnsWaiting()).toEqual({ waiting: 0, running: false }));
+    await drawn();
+    expect(turnsWaiting()).toEqual({ waiting: 0, running: false });
   });
 
   it('the one nearest the view goes first: in it, then by distance, above or below; one not on the page last', async () => {
@@ -87,10 +102,34 @@ describe('takeTurn', () => {
     // Each one finished lets the nearest of those left go
     for (const r of [first, made[3], made[2], made[0]]) {
       r.finish();
-      await vi.waitFor(() => expect(idle).toHaveLength(1));
+      await drawn();
+      expect(idle).toHaveLength(1);
       await runIdle();
     }
     expect(log).toEqual(['first', 'in view', 'just above', 'far below', 'gone']);
+  });
+
+  it('an element taken off the page counts as nowhere; a window of no height measures by the page’s', async () => {
+    win.innerHeight = 0;
+    vi.stubGlobal('document', { documentElement: { clientHeight: 800 } });
+    const log: string[] = [];
+    const first = render('first', log);
+    takeTurn(() => at(0), first.fn);
+    await runIdle();
+    const removed = render('removed', log);
+    const above = render('above', log);
+    const below = render('just below', log);
+    takeTurn(() => at(0, 100, false), removed.fn);
+    takeTurn(() => at(-300, -200), above.fn);
+    // 50 below a page 800 high, nearer than the one 200 above; had the height been 0, 850 below and farther
+    takeTurn(() => at(850), below.fn);
+    for (const r of [first, below, above]) {
+      r.finish();
+      await drawn();
+      expect(idle).toHaveLength(1);
+      await runIdle();
+    }
+    expect(log).toEqual(['first', 'just below', 'above', 'removed']);
   });
 
   it('a turn canceled never runs; one whose render fails lets the next go', async () => {
@@ -106,7 +145,8 @@ describe('takeTurn', () => {
     takeTurn(() => at(50), next.fn);
     cancel();
     await runIdle();
-    await vi.waitFor(() => expect(idle).toHaveLength(1));
+    await drawn();
+    expect(idle).toHaveLength(1);
     await runIdle();
     expect(log).toEqual(['failing', 'next']);
   });
@@ -123,7 +163,8 @@ describe('takeTurn', () => {
     expect(turnsWaiting()).toEqual({ waiting: 1, running: true });
     cancel();
     await runIdle();
-    await vi.waitFor(() => expect(idle).toHaveLength(1));
+    await drawn();
+    expect(idle).toHaveLength(1);
     await runIdle();
     expect(log).toEqual(['next']);
     expect(picked.fn).not.toHaveBeenCalled();
@@ -131,21 +172,21 @@ describe('takeTurn', () => {
 
   it('while a mouse button is held (a drag picking lines), no turn starts; let go, they go on', async () => {
     const log: string[] = [];
-    window.dispatchEvent(new MouseEvent('mousedown'));
+    win.fire('mousedown');
     takeTurn(() => at(0), render('a', log).fn);
     expect(idle).toHaveLength(0);
-    window.dispatchEvent(new MouseEvent('mouseup'));
+    win.fire('mouseup');
     await runIdle();
     expect(log).toEqual(['a']);
     // Pressed after its turn was given, before the page was idle: back in line until let go
     const b = render('b', log);
     resetTurns();
     takeTurn(() => at(0), b.fn);
-    window.dispatchEvent(new MouseEvent('mousedown'));
+    win.fire('mousedown');
     await runIdle();
     expect(log).toEqual(['a']);
     expect(turnsWaiting()).toEqual({ waiting: 1, running: false });
-    window.dispatchEvent(new MouseEvent('mouseup'));
+    win.fire('mouseup');
     await runIdle();
     expect(log).toEqual(['a', 'b']);
   });

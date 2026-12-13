@@ -70,32 +70,26 @@ test.describe('the Workspaces screen', () => {
     },
   );
 
-  for (const layout of ['project', 'tab'] as const) {
-    test(
-      `in the app, ${layout}-focused, removes a project after asking`,
-      { tag: '@webkit' },
-      async ({ page, tasksServer }) => {
-        tasksServer.workspaces(['work']);
-        tasksServer.workspaceMembers.set('work', [
-          { id: tasksServer.projectId, name: 'Fixture', path: '/p/fixture', missing: false },
-        ]);
-        await tasksServer.asApp({ layout });
-        await openDashboard(page, tasksServer, 'standard');
-        await follow(page, '/workspaces?w=work');
-        const listed = page.locator('#workspace-projects li').first();
-        await listed.hover();
-        await listed.locator('.workspace-remove').click();
-        await expect(page.locator('#workspace-remove-panel')).toBeVisible();
-        await expect(page.locator('#workspace-remove-panel')).toContainText('Its folder and its tasks stay');
-        await page.locator('#workspace-remove-confirm').click();
-        await expect(page.locator('#workspace-projects li')).toHaveCount(0);
-        await expect(page.locator('#workspace-remove-overlay')).toBeHidden();
-        expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path])).toEqual([
-          ['remove_workspace_project', `work/${tasksServer.projectId}`],
-        ]);
-      },
-    );
-  }
+  test('in the app, removes a project after asking', { tag: '@webkit' }, async ({ page, tasksServer }) => {
+    tasksServer.workspaces(['work']);
+    tasksServer.workspaceMembers.set('work', [
+      { id: tasksServer.projectId, name: 'Fixture', path: '/p/fixture', missing: false },
+    ]);
+    await tasksServer.asApp();
+    await openDashboard(page, tasksServer, 'standard');
+    await follow(page, '/workspaces?w=work');
+    const listed = page.locator('#workspace-projects li').first();
+    await listed.hover();
+    await listed.locator('.workspace-remove').click();
+    await expect(page.locator('#workspace-remove-panel')).toBeVisible();
+    await expect(page.locator('#workspace-remove-panel')).toContainText('Its folder and its tasks stay');
+    await page.locator('#workspace-remove-confirm').click();
+    await expect(page.locator('#workspace-projects li')).toHaveCount(0);
+    await expect(page.locator('#workspace-remove-overlay')).toBeHidden();
+    expect(tasksServer.workspaceChanges.map((c) => [c.method, c.path])).toEqual([
+      ['remove_workspace_project', `work/${tasksServer.projectId}`],
+    ]);
+  });
 
   test(
     'changes a workspace’s look, and deletes it after asking; default can’t be',
@@ -150,16 +144,15 @@ test.describe('the Workspaces screen', () => {
     await expect(page.locator('#workspace-editor')).toHaveAttribute('data-id', 'default');
   });
 
-  test('the project chooser’s Configure Workspaces… opens the screen on the workspace shown (ATM-845)', async ({
+  test('the ⋯ menu’s Workspaces… opens the screen on the workspace shown (ATM-845, ATM-964)', async ({
     page,
     tasksServer,
   }) => {
     tasksServer.workspaces(['work']);
     await openDashboard(page, tasksServer, 'standard');
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
-    await page.locator('#project-selector').click();
-    await expect(page.locator('#project-menu > :last-child')).toHaveText('Configure Workspaces…');
-    await page.locator('#project-configure-workspaces').click();
+    await page.locator('#settings-btn').click();
+    await page.locator('#workspaces-open').click();
     await expect.poll(() => addressOf(page)).toBe('/workspaces?w=default');
     await expect(page.locator('#workspace-editor')).toHaveAttribute('data-id', 'default');
   });

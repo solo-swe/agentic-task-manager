@@ -17,11 +17,16 @@ export interface Prefs {
   mode: string;
   /** Theme id (see appearance.ts) */
   theme: string;
+  /** How the board is drawn: a board style id (appearance.ts BOARD_STYLES; ATM-964) */
+  board: string;
+  /** The person's own theme colors, by mode then token (appearance.ts ThemeOverrides; ATM-964) */
+  themeColors: Record<string, Record<string, string>>;
   /** How the document viewer's page looks: a document style id (see appearance.ts DOC_STYLES) */
   docStyle: string;
   /** How large a document's text is: a size id (see appearance.ts DOC_SIZES) */
   docSize: string;
-  /** The app's layout: a layout id (see appearance.ts LAYOUTS; ATM-803) */
+  /** The app's layout as an earlier version let it be chosen (ATM-803); read once, by the upgrade (ATM-961), and
+   * forgotten */
   layout: string;
   /** The overview shows only active projects (lib/projects.ts) */
   overviewActiveOnly: boolean;
@@ -57,14 +62,16 @@ export interface Prefs {
   boardHidden: string[];
   /** The frozen tabs' addresses (ATM-890), so a tab that comes back after a restart (a pinned one) is frozen again */
   frozenTabs: string[];
+  /** The workspaces whose tabs from an earlier version became their Projects rows (ATM-961): once each */
+  rowsUpgraded: string[];
 }
 
 /** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */
-export type Kept = 'local' | 'session';
+export type StorageScope = 'local' | 'session';
 
-function storage(kept: Kept = 'local'): Storage | null {
+function storage(kept: StorageScope = 'local'): Storage | null {
   try {
-    return kept === 'session' ? window.sessionStorage : window.localStorage;
+    return (kept === 'session' ? globalThis.sessionStorage : globalThis.localStorage) ?? null;
   } catch {
     return null;
   }
@@ -100,7 +107,7 @@ export function storageAvailable(): boolean {
 }
 
 /** The JSON object stored under `key`, or {} when it is missing, unreadable or not an object. */
-export function readStored(key: string, kept: Kept = 'local'): Record<string, unknown> {
+export function readStored(key: string, kept: StorageScope = 'local'): Record<string, unknown> {
   try {
     const raw = storage(kept)?.getItem(key);
     const value: unknown = raw ? JSON.parse(raw) : {};
@@ -111,7 +118,7 @@ export function readStored(key: string, kept: Kept = 'local'): Record<string, un
 }
 
 /** Stores `value` as JSON under `key`, or removes the key for null; silently does nothing without storage. */
-export function writeStored(key: string, value: object | null, kept: Kept = 'local'): void {
+export function writeStored(key: string, value: object | null, kept: StorageScope = 'local'): void {
   try {
     if (value === null) storage(kept)?.removeItem(key);
     else storage(kept)?.setItem(key, JSON.stringify(value));
