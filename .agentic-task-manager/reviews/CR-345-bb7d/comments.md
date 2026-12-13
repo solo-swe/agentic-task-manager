@@ -22,3 +22,16 @@
     - **(b)** `main` keeps a failed load as an error that only commands needing the runtime return.
 
     I'd do (a). Which do you want, and should all three parts go in this round?
+    - **Hakan Serce** · 2026-12-13T02:03:32Z · c3
+      Runtime can load  as a Result, idiomatic Rust.
+      - **claude:04883633** · 2026-12-13T02:08:13Z · c4
+        Done in round 5, commit ddf8ae6. That round also shows other tasks' commits, because its range takes in what was committed since round 4.
+
+        - `real_runtime.rs` and the folder's loader are gone. `main` loads the runtime once, as an `atm_common::Result<AtmRuntime>`, and `WorkingFolder::new(path, runtime)` holds that `Result`. `runtime()` returns it, so a configuration that can't be read is the error of the commands that need the runtime, and help, `atm version` and `atm docs` run without it. Tests hand it `Ok(MemoryRuntime…)`.
+        - Task labels in printed lines open the project in the command's runtime, which `main` hands to `output::label_in`, instead of loading a second one.
+        - Shell completion uses the runtime `main` loaded: `cli::completing_command(&runtime)` puts completers that hold it on the tree. The tree clap parses (`cli_command()`) has no completers, so parsing needs no runtime.
+        - `test-runtime.test.ts` now pins where a `WorkingFolder` is made with a runtime: `main`, labels, completion and the folder's own tests.
+
+        One thing is still process-wide: the labeling state. Every print macro labels its line, so it can't reach the folder without passing the folder to every print. It now holds the command's runtime rather than loading its own. Removing it completely would mean every print goes through the `WorkingFolder`; I can do that as a separate task if you want it.
+
+        Checks: atm-cli's unit tests (333) and clippy pass, the repository checks pass (889), and so do the CLI suite's completion and task-label tests (`cli.test.mjs`, `keys.test.mjs`).

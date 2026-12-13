@@ -7,7 +7,7 @@ tasks = ["ATM-987"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-12T20:13:20Z
-updated = 2026-12-13T02:00:04Z
+updated = 2026-12-13T02:08:21Z
 +++
 
 The macOS service test that found the server's start lock held by no one: the cause, and both fixes.
