@@ -19130,7 +19130,7 @@
       "description": "On Windows the app draws no Mermaid diagram. The cause is `freezePrototype: true` (`app/src-tauri/tauri.conf.json`, invariant I26 in `docs/security-architecture.md`): on WebView2 Tauri's freeze script runs in the page's frames as well, so it runs inside CompMD's frames, where Mermaid (or a library it uses) writes to a built-in prototype. On macOS the script runs in the main frame only.\n\n**Already tried by Hakan on a Windows machine:** keeping the freeze out of CompMD's frames, so it applies to the app's own page only, makes diagrams draw.\n\n## 1. Analysis first (reviewed before any code)\nWrite the analysis to `docs/windows-mermaid-freeze-prototype.md` and open its review:\n- Confirm the cause: the error in the frame's console and which library writes to which prototype.\n- The ways to apply the freeze to the main page only on every platform, for example: Tauri's own setting off and the app's initialization script freezing the prototypes only when `window.top === window`; a WebView2 option for main-frame-only scripts; or what Tauri offers in its newest release. Their security against I26 (does the app's page stay frozen, what CompMD's sandboxed frames lose, and what they can reach), and their cost.\n- The alternatives compared: a fix in CompMD (Mermaid drawing without the write) or turning `freezePrototype` off entirely (weakens I26, Hakan's decision).\n- A recommendation.\n\n## 2. Then implement what the review approves\n- The change, and I26 and its check (`app/src-tauri/src/tests.rs`, `the_windows_csp_is_strict`) updated to the new rule in the same commit.\n- A test that the main page's prototypes are frozen and a frame's diagram draws, where it can run; and a check in ATM-519's Windows smoke test that a document with a Mermaid diagram draws.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/windows-mermaid-freeze-prototype.md",
@@ -19139,7 +19139,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T07:32:11Z",
-      "updated_at": "2026-12-13T07:32:13Z",
+      "updated_at": "2026-12-13T09:44:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19153,7 +19153,13 @@
       "number": 1016,
       "components": [
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-13T09:44:05Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e5c-9e1c-71ba-8ff6-ecd90ab1b8c3",
