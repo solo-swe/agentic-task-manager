@@ -17,6 +17,24 @@
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
 !macroend
 
+; The dashboard server (`atm service`) runs atm.exe from $INSTDIR, and Windows doesn't replace or delete a running
+; program's file: the installer asks only the app to close, so an update would fail to write atm.exe and an uninstall
+; would leave it (and the folder) behind. The installed atm stops it first, as `atm service stop` does, waiting until it
+; has gone; the next `atm service` starts it again.
+!macro ATM_STOP_SERVICE
+  IfFileExists "$INSTDIR\atm.exe" 0 +3
+    nsExec::ExecToLog `"$INSTDIR\atm.exe" service stop`
+    Pop $0
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro ATM_STOP_SERVICE
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro ATM_STOP_SERVICE
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro ATM_USER_PATH add
 !macroend

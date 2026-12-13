@@ -264,6 +264,22 @@ describe('release workflows (I18, I19; T-452)', () => {
     }
   });
 
+  // ATM-1011: the Windows installer is the user's own (no administrator), puts atm on their PATH, and stops a running
+  // `atm service` before it writes or deletes atm.exe (Windows keeps a running program's file: an update reported
+  // success with the old atm.exe left, an uninstall left the folder)
+  it('the Windows installer stops atm service, then puts atm on the PATH, and takes both back', () => {
+    const app = (path: string) => readFileSync(new URL(`../../../app/src-tauri/${path}`, import.meta.url), 'utf8');
+    const nsis = JSON.parse(app('tauri.release.conf.json')).bundle.windows.nsis;
+    expect(nsis).toEqual({ installMode: 'currentUser', installerHooks: 'windows/installer-hooks.nsh' });
+    const hooks = app('windows/installer-hooks.nsh');
+    const hook = (name: string) => hooks.match(new RegExp(`!macro ${name}\\n([\\s\\S]*?)!macroend`))?.[1].trim();
+    expect(hook('NSIS_HOOK_PREINSTALL')).toBe('!insertmacro ATM_STOP_SERVICE');
+    expect(hook('NSIS_HOOK_PREUNINSTALL')).toBe('!insertmacro ATM_STOP_SERVICE');
+    expect(hook('NSIS_HOOK_POSTINSTALL')).toBe('!insertmacro ATM_USER_PATH add');
+    expect(hook('NSIS_HOOK_POSTUNINSTALL')).toBe('!insertmacro ATM_USER_PATH remove');
+    expect(hooks).toContain('nsExec::ExecToLog `"$INSTDIR\\atm.exe" service stop`');
+  });
+
   // ATM-578: glibc 2.31 is atm's floor on Linux. The release's Linux builds, CI's e2e binary and build:atm-linux (the
   // screenshots' atm) are built in one image, Debian 11's, pinned by digest, whatever the runner's Ubuntu
   it('every Linux build runs in the one pinned Debian 11 image (glibc 2.31)', () => {

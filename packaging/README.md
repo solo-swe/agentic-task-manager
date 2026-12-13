@@ -42,7 +42,8 @@ The app's release build is `pnpm run app:bundle` in `dashboard/` (Tauri's CLI on
 every `cargo build`). Locally, without signing: `cargo build --release -p atm-cli`, copy `target/release/atm` to
 `app/src-tauri/binaries/atm-aarch64-apple-darwin`, then `pnpm run app:bundle --bundles app`. On Windows, the same
 with `atm.exe` copied to `binaries/atm-x86_64-pc-windows-msvc.exe` and `--bundles nsis` (Tauri downloads NSIS); the
-installer's hooks, which put the app's folder on the user's Path and take it off again, are
+installer's hooks, which stop a running `atm service` (its `atm.exe` is in the app's folder, and Windows doesn't replace
+or delete a running program's file) and put the app's folder on the user's Path and take it off again, are
 `app/src-tauri/windows/installer-hooks.nsh`. Without the updater key, both need `createUpdaterArtifacts` off
 (`--config` with `{"bundle":{"createUpdaterArtifacts":false}}`).
 
