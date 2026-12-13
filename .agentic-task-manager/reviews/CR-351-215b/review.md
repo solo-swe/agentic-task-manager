@@ -2,12 +2,12 @@
 id = "01a26d9e-7da6-7517-b010-a48286a5215b"
 number = 351
 title = "CI on every branch except task-only pushes, nextest with no-fail-fast"
-status = "open"
+status = "approved"
 tasks = ["ATM-993"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T04:17:13Z
-updated = 2026-12-13T04:17:13Z
+updated = 2026-12-13T04:18:23Z
 +++
 
 CI on every branch's push and nextest with `--no-fail-fast`, as decided in CR-348 (question 1) and in your answer on ADR-014.

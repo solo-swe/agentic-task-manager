@@ -1,0 +1,103 @@
+diff --git a/crates/atm-common/src/pathtext.rs b/crates/atm-common/src/pathtext.rs
+index 66df167c..99567469 100644
+--- a/crates/atm-common/src/pathtext.rs
++++ b/crates/atm-common/src/pathtext.rs
+@@ -52,6 +52,10 @@ fn windows_form(text: &str) -> String {
+ /// On Windows, `path`'s real form: the long names of its folders (no 8.3 short names) and its drive letter as the
+ /// system has it, without the `\\?\` prefix `canonicalize` adds, with `/` between the parts; the path as it is when
+ /// it doesn't exist. On Unix the path as it is: atm keeps the folders it is given (a symlinked folder stays itself).
++///
++/// This is the rule for a path atm **keeps or shows**. To **compare** two paths (is a file inside a folder?), resolve
++/// both sides' links with [`canonical`] on every platform, as atm-vcs does (ATM-998): one spelled through a link and
++/// one resolved are the same folder.
+ #[must_use]
+ #[cfg(windows)]
+ pub fn real(path: &Path) -> PathBuf {
+diff --git a/crates/atm-vcs/src/commit.rs b/crates/atm-vcs/src/commit.rs
+index d169ef66..3b03bb2b 100644
+--- a/crates/atm-vcs/src/commit.rs
++++ b/crates/atm-vcs/src/commit.rs
+@@ -29,7 +29,7 @@ impl GitVcs {
+                 )));
+             }
+             let full = real_path(&cwd.unwrap_or(&self.root).join(name));
+-            let relative = relative_to(&full, &self.root);
++            let relative = relative_to(&full, &real_path(&self.root));
+             if relative == "." || relative == ".." || relative.starts_with("../") {
+                 return Err(Error::Invalid(format!("{name} is outside the repository")));
+             }
+@@ -70,7 +70,7 @@ impl GitVcs {
+         let mut picked: Vec<ProjectPath> = Vec::new();
+         for name in folders {
+             let full = real_path(&cwd.unwrap_or(&self.root).join(name));
+-            let relative = relative_to(&full, &self.root);
++            let relative = relative_to(&full, &real_path(&self.root));
+             if relative == "." || relative == ".." || relative.starts_with("../") {
+                 return Err(Error::Invalid(format!(
+                     "--dir {name}: name a folder inside the repository, not the repository itself or above it"
+diff --git a/crates/atm-vcs/src/commit/tests.rs b/crates/atm-vcs/src/commit/tests.rs
+index 387f0bfd..7f9404de 100644
+--- a/crates/atm-vcs/src/commit/tests.rs
++++ b/crates/atm-vcs/src/commit/tests.rs
+@@ -94,6 +94,45 @@ fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
+     );
+ }
+ 
++/// A link to `target` at `link`: a symlinked folder (on Windows, a directory symlink, which GitHub's runners may make).
++fn link_folder(target: &std::path::Path, link: &std::path::Path) {
++    #[cfg(unix)]
++    std::os::unix::fs::symlink(target, link).expect("a symlink");
++    #[cfg(windows)]
++    std::os::windows::fs::symlink_dir(target, link).expect("a directory symlink");
++}
++
++/// A project opened through a link (macOS's `/var` is one) compares a file named through either spelling with its root
++/// resolved, as the file's path is: inside, never "outside the repository" (ATM-998, CR-348's mechanism R)
++#[test]
++fn a_project_opened_through_a_link_has_its_files_inside_it_whichever_way_they_are_named() {
++    let dir = atm_common::test_dir::TestDir::new();
++    dir.with_file("real/src/a.rs", "a");
++    let real = dir.path().join("real");
++    let linked = dir.path().join("linked");
++    link_folder(&real, &linked);
++    let git = Arc::new(ScriptedGit::new());
++    for (root, cwd) in [
++        (&linked, linked.join("src")),
++        (&linked, real.join("src")),
++        (&real, linked.join("src")),
++    ] {
++        let vcs = GitVcs::with_git(root, crate::git::test_support::scripted(&git));
++        assert_eq!(
++            vcs.paths(&["a.rs".into()], Some(&cwd)).unwrap(),
++            ["src/a.rs"],
++            "root {}, run from {}",
++            root.display(),
++            cwd.display()
++        );
++        let folder = vcs.changes_under(&["..".into()], Some(&cwd)).unwrap_err();
++        assert!(
++            folder.to_string().contains("not the repository itself"),
++            "{folder}"
++        );
++    }
++}
++
+ #[test]
+ fn the_changes_under_a_folder_are_what_git_status_lists_there_renames_with_both_names() {
+     let listed =
+diff --git a/crates/atm-vcs/src/paths.rs b/crates/atm-vcs/src/paths.rs
+index f3ec8bb1..4963b9d8 100644
+--- a/crates/atm-vcs/src/paths.rs
++++ b/crates/atm-vcs/src/paths.rs
+@@ -18,6 +18,11 @@ pub(super) fn normalize(path: &Path) -> PathBuf {
+ }
+ 
+ /// The path with its links resolved: for one that doesn't exist, its nearest existing folder's.
++///
++/// Only for **comparing** two paths (is a file inside the working copy?), and always on **both** sides, on every
++/// platform (ATM-998): on Unix the current folder comes back with its links resolved, so a project opened through a
++/// link would otherwise have its own files outside it. What atm keeps or shows keeps the folder as given
++/// (`atm_common::pathtext::real`, T-480); never store or print what this returns.
+ pub(super) fn real_path(path: &Path) -> PathBuf {
+     // atm-common's `canonical`: on Windows without `\\?\`, so it compares with the root
+     let normal = normalize(path);

@@ -17517,7 +17517,7 @@
       "description": "Decided with Hakan in CR-348 (`docs/windows-macos-failures.md` §7.1, question 1).\n\n## Change\n- The Rust jobs run the tests with cargo-nextest and `--no-fail-fast` instead of `cargo test --locked`, so one run lists every failing test on every platform. Install nextest pinned, as the other tools are; keep `--locked`.\n- Pushes to every branch run CI (`on.push.branches: [\"**\"]`), so a sprint branch is tested on Windows and macOS as it goes. A newer push still cancels the branch's running run.\n- Update `ci-workflow.test.ts`, `docs/ci-review.md` and AGENTS.md's *CI* section to match.\n\n## Check\nPush and read the run: every platform's failures listed, not only the first crate's.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         ".github/workflows/ci.yml",
@@ -17526,9 +17526,9 @@
         "AGENTS.md"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:18:23Z",
+      "updated_at": "2026-12-13T04:27:43Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -17547,7 +17547,6 @@
         }
       ],
       "review_requested_at": "2026-12-13T04:17:13Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-13T04:17:13Z",
@@ -17560,9 +17559,23 @@
           "kind": "note",
           "text": "Approved: in CR-351 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T04:27:43Z",
+          "kind": "outcome",
+          "text": "CR-351 approved: CI runs on every branch except task-folder-only pushes, and the Rust tests run under nextest with no-fail-fast (ADR-015).",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-13T04:18:23Z"
+      "reviews": [
+        {
+          "from": "2026-12-13T04:17:13Z",
+          "to": "2026-12-13T04:18:23Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T04:27:43Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26d99-e739-72e7-b37e-b575ef3ff22c",
@@ -17606,11 +17619,11 @@
       "description": "CR-348 mechanism S (`docs/windows-macos-failures.md` §4, §7.3). T-480: atm writes paths with `/` on every platform (`pathtext::shown`), but some output formats a path with `display()`, so Windows users see `C:/…/atm-test\\.claude\\settings.json`.\n\nHakan's direction: find them through the **missing test cases**, not by scanning code.\n\n## Change\n1. **Tests first:** for each command or library function whose output (printed, JSON, or stored) names a path, a unit test with a path joined from several parts that expects the `shown()` form. They are the tests that should have caught this; on Windows CI they fail where the code is wrong.\n2. **Then the fixes:** each output the tests catch goes through `shown()`.\n\n## Check\nThe new tests pass on Linux, macOS and Windows CI.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:17:19Z",
+      "updated_at": "2026-12-13T04:22:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17620,7 +17633,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 995
+      "number": 995,
+      "started_at": "2026-12-13T04:22:57Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a26d99-e739-72e7-b37e-b577c105c1c9",
@@ -17634,15 +17649,15 @@
       "description": "CR-348 mechanism P. `a_detached_process_logs_and_is_stopped_by_its_signal` assumes SIGTERM, which Windows doesn't have (`atm service stop` ends the server there instead, `maintenance.rs`). The test checks what each platform does: the signal on Unix, ending the process on Windows. Not switched off on any platform.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-fs/src/processes/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:20:29Z",
+      "updated_at": "2026-12-13T04:27:43Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -17661,7 +17676,6 @@
         }
       ],
       "review_requested_at": "2026-12-13T04:18:26Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-13T04:18:26Z",
@@ -17674,9 +17688,23 @@
           "kind": "note",
           "text": "Approved: in CR-352 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T04:27:43Z",
+          "kind": "outcome",
+          "text": "CR-352 approved: the process test says what each platform does to stop a process, SIGTERM on Unix, ending it on Windows.",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-13T04:20:29Z"
+      "reviews": [
+        {
+          "from": "2026-12-13T04:18:26Z",
+          "to": "2026-12-13T04:20:29Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T04:27:43Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26d99-e739-72e7-b37e-b578fca858aa",
@@ -17720,13 +17748,13 @@
       "description": "CR-348 question 4, decided again with Hakan once the code was read: **two rules, for two purposes.**\n\n- **Comparing** two paths (is this file inside the working copy?) resolves both sides on every platform: atm-vcs's `real_path`. On Unix the current folder comes back with links resolved, so comparing as given would refuse files under a linked project folder.\n- **Keeping or showing** a path keeps the folder as given on Unix (T-480's `pathtext::real`), and the long form on Windows.\n\n## The bug\n`atm vcs commit`'s file and `--dir` checks (`commit.rs`) resolve the file's path but compare it with the root as given, so a project opened through a link (macOS's `/var` is one) has its files refused as \"outside the repository\". This was mechanism R's real cause.\n\n## Change\n- `paths` and `changes_under` compare with the root resolved too, as `submodule_containing` already does.\n- Unit tests: a project whose root is under a link (the root given through the link, the file named through either spelling), on Unix; the same comparison with the root's short or long form is what Windows needs.\n- The two rules written down: `real_path`'s doc, `pathtext::real`'s, and T-480's place in `docs/` where the path rules are.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-vcs/src/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:21:33Z",
+      "updated_at": "2026-12-13T04:27:43Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17738,7 +17766,44 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 998,
       "started_at": "2026-12-13T04:18:36Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "37dde089e3cd9e6a5b0b30bbc600ce8080ab5a80",
+      "code_reviews": [
+        {
+          "id": "01a26da3-8d13-7506-83e1-573ada289c24",
+          "ref": "CR-353"
+        }
+      ],
+      "review_requested_at": "2026-12-13T04:22:44Z",
+      "notes": [
+        {
+          "at": "2026-12-13T04:22:44Z",
+          "kind": "review",
+          "text": "CR-353: Comparisons resolve both sides, and vcs commit compares with the root resolved",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T04:26:55Z",
+          "kind": "note",
+          "text": "Approved: in CR-353 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T04:27:43Z",
+          "kind": "outcome",
+          "text": "CR-353 approved: comparisons resolve both sides, vcs commit compares with the root resolved, and the two path rules are written down.",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-13T04:22:44Z",
+          "to": "2026-12-13T04:26:55Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T04:27:43Z",
+      "completed_by": "claude:04883633"
     }
   ]
 }
