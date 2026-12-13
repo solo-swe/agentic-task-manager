@@ -1804,7 +1804,7 @@
         "id": "Remote Projects",
         "state": "active",
         "goal": "atm on corridor and the remote projects UX: projects from another machine in a workspace (docs/remote-bridge-design.md)",
-        "due": "2026-12-10",
+        "due": "2026-12-15",
         "start": "2026-12-13T08:24:28Z"
       },
       {
@@ -1994,7 +1994,7 @@
         "id": "Mobile Apps",
         "state": "planned",
         "goal": "Test, polish and publish the Android and iOS apps; remote projects are their core (Termux-based local development is out of scope)",
-        "due": "2026-12-16"
+        "due": "2026-12-19"
       },
       {
         "id": "UX Improvements",
@@ -2046,16 +2046,19 @@
       {
         "id": "Code Reviews That Work",
         "state": "planned",
-        "goal": "Review rounds record exactly what changed, the review page is steady and fast, and nothing typed is lost"
+        "goal": "Review rounds record exactly what changed, the review page is steady and fast, and nothing typed is lost",
+        "due": "2026-12-22"
       },
       {
         "id": "ATM 1.0.0 Release",
-        "state": "planned"
+        "state": "planned",
+        "due": "2026-12-25"
       },
       {
         "id": "Fast Releases",
         "state": "planned",
-        "goal": "CI under 10 minutes on every platform, a tag to a drafted release under 10 minutes, and the Windows app installer"
+        "goal": "CI under 10 minutes on every platform, a tag to a drafted release under 10 minutes, and the Windows app installer",
+        "due": "2026-12-17"
       }
     ],
     "releases": [
