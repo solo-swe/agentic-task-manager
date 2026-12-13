@@ -16726,7 +16726,7 @@
       ],
       "files": [],
       "created_at": "2026-12-12T10:05:10Z",
-      "updated_at": "2026-12-13T08:15:49Z",
+      "updated_at": "2026-12-13T08:17:26Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16740,7 +16740,7 @@
       "number": 975,
       "started_at": "2026-12-13T06:34:22Z",
       "started_by": "claude:04883633",
-      "commit": "cbf2325a2d95b8376bf8f62e2b2caefcab77edaa",
+      "commit": "73c113011d624ee94ed2754c46a228fdfdf30b12",
       "code_reviews": [
         {
           "id": "01a26e1d-b557-70be-95e0-bbaa68e793a1",

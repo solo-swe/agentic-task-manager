@@ -51,7 +51,7 @@
 ## docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md:128 · round 5 · t6
 > | P6 | **Manual checks listed when a task is created** (printing on macOS, the installers on Windows and Linux), as a `with: user` check task, not found at the release. | A note in the atm-create-tasks skill |
 
-- [ ] **Hakan Serce** · 2026-12-13T08:10:15Z · c13
+- [x] **Hakan Serce** · 2026-12-13T08:10:15Z · c13
   Are we not doing this already?
   - **claude:04883633** · 2026-12-13T08:15:49Z · c19
     Yes, we are. P6 is dropped as already in place.
@@ -59,7 +59,7 @@
 ## docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md:129 · round 6 · t7
 > | P7 | **A big cleanup gets its own sprint**, not grown inside another's. | A note in the atm-plan-sprint skill |
 
-- [ ] **Hakan Serce** · 2026-12-13T08:11:14Z · c14
+- [x] **Hakan Serce** · 2026-12-13T08:11:14Z · c14
   This is a good learning, but this sprint was intentional, and when I catch big enough issues, I'll pull them into the sprint again.
   - **claude:04883633** · 2026-12-13T08:15:49Z · c20
     Understood. P7 is dropped, the Change bullet about it is gone, and section 1 now says the mix was intentional.
@@ -67,7 +67,7 @@
 ## docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md:130 · round 6 · t8
 > | P8 | **The agent sandbox**: in CI with a GitHub secret, scheduled, or retired. | Part of ATM-1002 |
 
-- [ ] **Hakan Serce** · 2026-12-13T08:11:37Z · c15
+- [x] **Hakan Serce** · 2026-12-13T08:11:37Z · c15
   Will do manually, every week or so.
   - **claude:04883633** · 2026-12-13T08:15:50Z · c21
     Recorded: P8 says you run the sandbox by hand about every week, and it does not gate releases. Section 2 says the same.
@@ -84,11 +84,15 @@
     - a CI check on every push as the backstop, since a hook can be skipped (`--no-verify`) or missing on a clone that never ran `atm db init`.
 
     Git hooks and CI are your call, so it becomes a task once you agree.
+    - **Hakan Serce** · 2026-12-13T08:16:53Z · c25
+      good create the task in the next sprint and share the task link
+      - **claude:04883633** · 2026-12-13T08:17:25Z · c26
+        Created: ATM-1018, in the Fast Releases sprint (P1, blocker review). P9 in the doc names it in the next round.
 
 ## docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md:132 · round 6 · t10
 > | P10 | **Reviews and approvals that survive sessions** (ATM-974), then the skills found and enforced (ATM-976, 977). Already planned in Code Reviews That Work: confirm it is next. | Planning |
 
-- [ ] **Hakan Serce** · 2026-12-13T08:12:53Z · c17
+- [x] **Hakan Serce** · 2026-12-13T08:12:53Z · c17
   good, we already have tasks for this.
   - **claude:04883633** · 2026-12-13T08:15:50Z · c22
     Noted: P10 points to the existing tasks (ATM-974, 976, 977).
@@ -96,7 +100,7 @@
 ## docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md:105 · round 6 · t11
 > ## 4. Change
 
-- [ ] **Hakan Serce** · 2026-12-13T08:14:04Z · c18
+- [x] **Hakan Serce** · 2026-12-13T08:14:04Z · c18
   Why are we not talking about the elephant in the room: 10-20 hours lost into slow and repeated CI runs? We should mention that as the first item and provide the links to the tasks we already created.
   - **claude:04883633** · 2026-12-13T08:15:58Z · c24
     Agreed, it is now the first item under Change: 10 to 20 hours lost to slow, repeated CI runs, with ATM-993 (done) and the Fast Releases tasks ATM-999 to ATM-1009 listed by name.
