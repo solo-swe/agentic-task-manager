@@ -18659,14 +18659,14 @@
       "description": "Dependabot's high alert on `main`: `cross-spawn` 7.1.0, a transitive development dependency of the dashboard (`dashboard/pnpm-lock.yaml`), allows command injection on Windows when the command is not a plain program name. Fixed in 7.1.1.\n\n## Change\nAn override in `pnpm-workspace.yaml` raising it to `>=7.1.1`, with the reason beside the other security pins; the lockfile updated by one `pnpm install` (the override is a deliberate change), then `pnpm install --frozen-lockfile` passing.\n\n## Checks\n`pnpm --dir dashboard run check` and the unit tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "pnpm-workspace.yaml",
         "dashboard/pnpm-lock.yaml"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T08:41:12Z",
+      "updated_at": "2026-12-13T08:42:19Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18690,7 +18690,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "b31d0a8d8f60af59df89f722d6965e689b0d6acd",
+      "code_reviews": [
+        {
+          "id": "01a26e91-32fd-7041-bb91-75f5e2d63e3d",
+          "ref": "CR-360"
+        }
+      ],
+      "review_requested_at": "2026-12-13T08:42:19Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T08:42:19Z",
+          "kind": "review",
+          "text": "CR-360: cross-spawn raised to 7.1.1",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cf1a30ebc2",
