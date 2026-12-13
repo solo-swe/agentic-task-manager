@@ -10,9 +10,8 @@
 
 ![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
 
-> [!NOTE]
-> **Used the Claude Code plugin (0.32.0 and before)?** atm is now the `atm` command, with its own skills. Your
-> projects and tasks stay as they are: see [Moving from the plugin](#moving-from-the-plugin).
+**Get started:** [with the CLI](#quick-start-with-the-cli) (lightweight, or on a remote host) or
+[with the desktop app](#quick-start-with-the-desktop-app) (on a macOS, Windows or Linux desktop).
 
 ---
 
@@ -59,105 +58,122 @@
 
 ## Quick Start
 
-### Install atm and its skills
+**How atm works.** You work with an AI agent in its harness (Claude Code, say), and the agent works through atm.
+Its skills (`/atm-create-tasks`, `/atm-loop-tasks`, …) tell it what to do. It breaks what you want into small
+tasks, kept in `.agentic-task-manager/tasks.json` in your repository. Then it takes them one at a time: it claims a
+task, does the work, checks it, commits it, and marks it done, asks for your review, or asks you a question. Every
+change goes through the `atm` command, so the file stays valid while several agents work at once. You follow along
+and decide in the dashboard, in your browser or in the app.
 
-**macOS and Linux**, with [Homebrew](https://brew.sh):
+Two ways in:
+
+- **[Quick Start with the CLI](#quick-start-with-the-cli):** best for a lightweight install, or when you work on a
+  remote host over SSH. The dashboard opens in your browser.
+- **[Quick Start with the desktop app](#quick-start-with-the-desktop-app):** best on a macOS, Windows or Linux
+  desktop. The dashboard is a window of its own, with nothing to start.
+
+Either way you need an agent harness and git: see [Prerequisites](#prerequisites).
+
+### Quick Start with the CLI
+
+**1. Install atm.** Check the [Prerequisites](#prerequisites) first. Then pick your platform:
+
+- **macOS**, with [Homebrew](https://brew.sh):
+
+  ```bash
+  brew install solo-swe/tap/atm
+  ```
+
+- **Linux:** download your machine's archive from the
+  [releases](https://github.com/solo-swe/agentic-task-manager/releases) (`x86_64-unknown-linux-gnu`, or
+  `aarch64-unknown-linux-gnu` on arm64), check it, and unpack `atm` into a folder on your PATH:
+
+  ```bash
+  VERSION=0.49.0                    # the latest release's version
+  TARGET=x86_64-unknown-linux-gnu
+  curl -LO https://github.com/solo-swe/agentic-task-manager/releases/download/v$VERSION/atm-$VERSION-$TARGET.tar.gz
+  curl -LO https://github.com/solo-swe/agentic-task-manager/releases/download/v$VERSION/SHA256SUMS
+  sha256sum -c SHA256SUMS --ignore-missing
+  mkdir -p ~/.local/bin             # on your PATH in most distributions
+  tar -xzf atm-$VERSION-$TARGET.tar.gz -C ~/.local/bin
+  ```
+
+  Already use Homebrew on Linux? `brew install solo-swe/tap/atm` works too. More in [Linux](#linux).
+
+- **Windows:** download `atm-<version>-x86_64-pc-windows-msvc.zip` from the
+  [releases](https://github.com/solo-swe/agentic-task-manager/releases). Then, in PowerShell:
+
+  ```powershell
+  Expand-Archive atm-<version>-x86_64-pc-windows-msvc.zip -DestinationPath "$env:LOCALAPPDATA\Programs\atm"
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  [Environment]::SetEnvironmentVariable('Path', "$userPath;$env:LOCALAPPDATA\Programs\atm", 'User')
+  ```
+
+  Open a new terminal, so it has the new PATH. More in [Windows](#windows).
+
+Check it with `atm version`.
+
+**2. Install the skills** where your agent harness reads them:
 
 ```bash
-brew install solo-swe/tap/atm
-atm agents install                # the skills, where Claude Code reads them
-```
-
-**Windows:** download `atm-<version>-x86_64-pc-windows-msvc.zip` from the
-[releases](https://github.com/solo-swe/agentic-task-manager/releases), then in PowerShell:
-
-```powershell
-Expand-Archive atm-<version>-x86_64-pc-windows-msvc.zip -DestinationPath "$env:LOCALAPPDATA\Programs\atm"
-$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-[Environment]::SetEnvironmentVariable('Path', "$userPath;$env:LOCALAPPDATA\Programs\atm", 'User')
-# open a new terminal, so it has the new PATH
 atm agents install
 ```
 
-Without Homebrew, or for the app: see [Installation](#installation). Then start a new Claude Code session (terminal
-or VS Code), so it lists the skills.
+**3. Try it on [your first project](#your-first-project).** To see the dashboard there, ask your agent for it, or
+type `/atm-serve --open`. It starts a small local server and opens the dashboard in your browser.
 
-### Create tasks
+### Quick Start with the desktop app
 
-```
-/atm-create-tasks
-```
+**1. Install the app.** Check the [Prerequisites](#prerequisites) first. Then pick your platform:
 
-The agent searches your project for requirement documents (PRD, use cases, ADRs, roadmap) and decomposes them into granular tasks. If it can't find any, it asks you where to look or lets you describe requirements directly.
+- **macOS** (signed and notarized, for Apple silicon and Intel), with [Homebrew](https://brew.sh):
 
-Tasks go to `.agentic-task-manager/tasks.json` in your project.
+  ```bash
+  brew install --cask solo-swe/tap/atm-app
+  ```
 
-### Start the dashboard
+  Or download `atm-app-<version>-universal.dmg` from the
+  [releases](https://github.com/solo-swe/agentic-task-manager/releases) and drag the app to Applications. The app
+  brings its own `atm` command, puts it on your PATH, and updates itself.
+- **Windows and Linux:** the app isn't released for them yet. Build it from source as
+  [The Agentic Task Manager app](#the-agentic-task-manager-app) shows, and put the `atm` command it builds on your
+  PATH.
 
-```
-/atm-serve --open
-```
+**2. Install the skills** where your agent harness reads them:
 
-This starts a small local server in the background and opens the dashboard in your browser. One dashboard shows all
-your projects: switch with the arrow next to the title, or open **All projects** for an overview of what each one is
-doing and what needs you. It refreshes every 5 seconds, so it stays live while agents work. `/atm-serve stop` stops
-it; it otherwise keeps running after you close Claude Code.
-
-### Execute tasks
-
-Do a single task:
-
-```
-/atm-do-task T-001
+```bash
+atm agents install
 ```
 
-Or let the agent pick the next available task:
+**3. Open Agentic Task Manager** and try it on [your first project](#your-first-project). The app shows the
+dashboard for all your projects, and each one appears in it as soon as atm runs there.
 
-```
-/atm-do-task
-```
+### Your first project
 
-Or loop through everything:
+1. **Make a project** to try atm on. Any folder works, a git repository is best:
 
-```
-/atm-loop-tasks
-```
-
----
-
-## Moving from the plugin
-
-0.32.0 was the last version of atm as a Claude Code plugin. From 0.33.0, atm is the `atm` command on its own: one
-program, rewritten in Rust, with nothing else to install (no Python). It brings the dashboard and the skills with it,
-and installs the skills where your agents read them: Claude Code first, and other agents' shared folder
-(`~/.agents/skills`) as they are supported. The [Agentic Task Manager app](#the-agentic-task-manager-app) (the
-dashboard in a window, released for macOS) came next. Why, and the plan:
-[docs/better-way-to-distribute-atm.md](docs/better-way-to-distribute-atm.md).
-
-**What stays the same:** your projects' `.agentic-task-manager/` folders, tasks, sprints and history; the dashboard and
-its address; every `atm` command and option.
-
-**What changes:** the skills are called `atm-do-task`, `atm-loop-tasks`, `atm-create-tasks`, `atm-plan-sprint`,
-`atm-close-sprint`, `atm-push` and `atm-serve` instead of `/atm:do-task` and the rest, and they need the `atm` command
-on your PATH. Asking in your own words ("loop the tasks") works as before.
-
-**Moving:**
-
-1. Install the CLI: `brew install solo-swe/tap/atm` on macOS or Linux, or download your platform's archive from the
-   [releases](https://github.com/solo-swe/agentic-task-manager/releases) and put `atm` on your PATH. Check it with
-   `atm --version`.
-2. Install the skills: `atm agents install`. It prints every folder it writes; `atm agents status` shows what is
-   installed where.
-3. Stop the plugin's dashboard server (`/atm:serve stop`, the plugin's skill), then remove the plugin and its
-   marketplace in Claude Code:
+   ```bash
+   mkdir todo-app && cd todo-app && git init
    ```
-   /plugin uninstall atm@solo-swe-plugins
-   /plugin marketplace remove solo-swe-plugins
-   ```
-4. Start a new Claude Code session, so it lists the new skills, and `atm service start --open` (or ask for the
-   dashboard) to bring it back.
 
-Updates come with `brew upgrade` (or a new download), and `atm agents install` again updates the skills.
+2. **Start your agent harness** in that folder. With [Claude Code](https://claude.com/code), run `claude` there (or
+   open the folder in VS Code with the Claude Code extension). Start a new session after `atm agents install`, so it
+   lists the skills: type `/atm-` to see them. Other harnesses work the same way: `atm agents install` also writes
+   the skills to the shared folder (`~/.agents/skills`), and to those of the tools it finds. `--harness` names one:
+   `codex`, `copilot`, `cursor`, `opencode`, `gemini` or `antigravity`.
+
+3. **Ask for tasks.** Describe what to build, or point the agent at your requirements (a PRD, use cases, a roadmap):
+
+   ```
+   /atm-create-tasks A small command-line to-do app in Python: add, list and complete items, saved to a JSON file, with unit tests
+   ```
+
+   The agent shows you the tasks it drafted, with their priorities and dependencies, and asks you to confirm them. Then
+   it writes them to `.agentic-task-manager/tasks.json`.
+
+4. **Let the agents work.** `/atm-do-task` does one task, and `/atm-loop-tasks` works through all of them. Watch
+   tasks move on the dashboard as the agent goes. It asks for you when it needs a review or a decision. You can also
+   just ask in your own words: "plan a sprint", "loop the tasks", "push it".
 
 ---
 
@@ -165,8 +181,9 @@ Updates come with `brew upgrade` (or a new download), and `atm agents install` a
 
 ### Prerequisites
 
-- An agent harness: [Claude Code](https://claude.com/code) (CLI or VS Code extension) today; others through their
-  shared skills folder as they are supported (T-413)
+- An agent harness: [Claude Code](https://claude.com/code) (CLI or VS Code extension), or another that reads skills
+  (`atm agents install --harness` lists them: Codex, Copilot, Cursor, OpenCode, Gemini, Antigravity, and the shared
+  `~/.agents/skills`)
 - `git`, for the project's history (atm runs it for commits and merges)
 
 The `atm` command is released for macOS (Apple silicon, Intel), Linux (x86_64, arm64; glibc 2.35 or later, Ubuntu
@@ -198,20 +215,27 @@ tar -xzf atm-<version>-aarch64-apple-darwin.tar.gz -C ~/.local/bin
 
 ### Linux
 
-```bash
-brew install solo-swe/tap/atm
-```
-
-`brew upgrade` gets a new version. Without Homebrew, download your machine's archive, check it, and unpack it into a
-folder on your PATH:
+Download your machine's archive and `SHA256SUMS` from the
+[releases](https://github.com/solo-swe/agentic-task-manager/releases): `x86_64-unknown-linux-gnu`, or
+`aarch64-unknown-linux-gnu` on arm64 (glibc 2.35 or later). Check it, and unpack `atm` into a folder on your PATH:
 
 ```bash
+VERSION=0.49.0                    # the latest release's version
+TARGET=x86_64-unknown-linux-gnu
+curl -LO https://github.com/solo-swe/agentic-task-manager/releases/download/v$VERSION/atm-$VERSION-$TARGET.tar.gz
+curl -LO https://github.com/solo-swe/agentic-task-manager/releases/download/v$VERSION/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 mkdir -p ~/.local/bin
-tar -xzf atm-<version>-x86_64-unknown-linux-gnu.tar.gz -C ~/.local/bin
+tar -xzf atm-$VERSION-$TARGET.tar.gz -C ~/.local/bin
 ```
 
-A new version is a new download, unpacked over the old one.
+`~/.local/bin` is on the PATH in most distributions (Ubuntu, Debian, Fedora). If `atm version` isn't found, add
+`export PATH="$HOME/.local/bin:$PATH"` to your shell's profile, or unpack it into `/usr/local/bin` with `sudo`
+instead. A new version is a new download, unpacked over the old one.
+
+With [Homebrew](https://brew.sh) on Linux, `brew install solo-swe/tap/atm` installs it too, and `brew upgrade`
+updates it. For a machine without glibc 2.35 (an older distribution, or musl), build it
+[from source](#from-source).
 
 ### Windows
 
