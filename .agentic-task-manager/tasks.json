@@ -19443,14 +19443,14 @@
       "description": "Hakan saw the Submit review popup's styling broken on 2026-12-13 (CR-359, on macOS), with atm 0.49.0. It was fine before, so this is a regression.\n\n## What the screenshot shows\nThe popup itself (its box, the **Finish your review** heading, the text box, the note under the buttons) is styled. Its three buttons are not: **Comment**, **Request changes** and **Approve** render as the browser's default buttons, gray with square corners and no padding of their own, and Approve's check icon sits above its label instead of beside it. So the buttons' own styles stopped reaching them: a class renamed or moved, a stylesheet scoped to another component, or a shared button style dropped.\n\n## 1. Root cause first\n- Reproduce it: open a code review, start Submit review, and compare with 0.48.0 (its release archive).\n- Find the commit that broke it (`git bisect` between v0.48.0 and v0.49.0 on the built dashboard is one way). Candidates from that sprint: Settings as a page (ATM-964, which moved shared parts around), the one layout (ATM-961), the tokens and theme changes, a Bits UI or CompMD upgrade (ATM-965).\n- Say why no test caught it: which screenshot or spec covers the popup's buttons, and whether a baseline was regenerated over the break at the release (72 screenshots were regenerated then).\n- Look for other buttons that lost the same style.\n- Write the cause and the gap in a note on this task, and show Hakan before fixing.\n\n## 2. Then the fix\nThe fix, with a screenshot test of the popup with its buttons (`visual.spec.ts`) and, if the cause was a shared style, a check that keeps it from breaking again.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/",
         "dashboard/tests/e2e/visual.spec.ts"
       ],
       "created_at": "2026-12-13T08:36:11Z",
-      "updated_at": "2026-12-13T09:22:37Z",
+      "updated_at": "2026-12-13T09:32:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19476,6 +19476,12 @@
           "kind": "answer",
           "text": "Proposed fix: add the popups’ own class, .review-submit, to the selector so the button styles reach them. Also a screenshot test of the Submit popup, and an e2e check that its buttons have the same radius and padding as the title bar’s Submit review button, which would catch this kind of scoping break. Go ahead? → Hakan: go with the proposal.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T09:32:51Z",
+          "kind": "review",
+          "text": "CR-366: Submit and Poke popups get the shared button styles",
+          "by": "claude:04883633"
         }
       ],
       "blocks": [
@@ -19497,7 +19503,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "04f765392578d68e8ad82ae8f366429c8fadbc1a",
+      "code_reviews": [
+        {
+          "id": "01a26ebf-780c-7634-82aa-969e3cfd547e",
+          "ref": "CR-366"
+        }
+      ],
+      "review_requested_at": "2026-12-13T09:32:51Z",
+      "review_state": "waiting"
     }
   ]
 }
