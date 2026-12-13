@@ -270,7 +270,9 @@
       }
     },
     "args": ["doctor"],
-    "expect": { "stdout": "tasks.json is fine (2 tasks)\n" }
+    "expect": {
+      "stdout": "warning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\ntasks.json is fine (2 tasks, 1 warnings)\n"
+    }
   },
   {
     "name": "check: errors and warnings, exit code 1",
@@ -305,7 +307,7 @@
     "args": ["doctor"],
     "expect": {
       "exit": 1,
-      "stdout": "error: T-4: the ID is used by 2 tasks\nerror: T-2: the status 'waiting' is not one of the project's statuses\nerror: T-2: 'phase' holds 'zero', which atm can't read and leaves as it is\nerror: T-2: 'labels' holds 'Bad Label', which atm can't read and leaves as it is\nerror: T-3: depends on T-404, which doesn't exist\nerror: dependency cycle: T-1 -> T-3 -> T-1\nwarning: T-2: the type 'spike' is not one of the project's types\nwarning: T-2: the priority 'P9' is not one of the project's priorities\n"
+      "stdout": "error: T-4: the ID is used by 2 tasks\nerror: T-2: the status 'waiting' is not one of the project's statuses\nerror: T-2: 'phase' holds 'zero', which atm can't read and leaves as it is\nerror: T-2: 'labels' holds 'Bad Label', which atm can't read and leaves as it is\nerror: T-3: depends on T-404, which doesn't exist\nerror: dependency cycle: T-1 -> T-3 -> T-1\nwarning: T-2: the type 'spike' is not one of the project's types\nwarning: T-2: the priority 'P9' is not one of the project's priorities\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\n"
     }
   },
   {
@@ -321,7 +323,12 @@
     "args": ["doctor", "--json"],
     "expect": {
       "exit": 1,
-      "json": { "errors": ["meta.statuses needs at least one status of the kind 'active'"], "warnings": [] }
+      "json": {
+        "errors": ["meta.statuses needs at least one status of the kind 'active'"],
+        "warnings": [
+          ".agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)"
+        ]
+      }
     }
   },
   {
@@ -334,7 +341,9 @@
       }
     },
     "args": ["doctor"],
-    "expect": { "stdout": "tasks.json is fine (1 tasks)\n" }
+    "expect": {
+      "stdout": "warning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\ntasks.json is fine (1 tasks, 1 warnings)\n"
+    }
   },
   {
     "name": "check --files: a finished task's files that don't exist are warnings",
@@ -358,7 +367,7 @@
     },
     "args": ["doctor", "--files"],
     "expect": {
-      "stdout": "warning: T-1: the file src/gone.ts doesn't exist\ntasks.json is fine (2 tasks, 1 warnings)\n"
+      "stdout": "warning: T-1: the file src/gone.ts doesn't exist\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\ntasks.json is fine (2 tasks, 2 warnings)\n"
     }
   }
 ]

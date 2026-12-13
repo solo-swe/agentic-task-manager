@@ -230,6 +230,10 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
             &file,
             &project.config().unknown_keys(),
         ));
+        // The README telling agents to use atm's skills (ATM-972)
+        warnings.extend(atm_db::jsongit::readme::readme_warning(
+            &root.join(atm_common::TASK_DIR),
+        ));
     }
     warnings.extend(crate::config::config_file_warnings(
         project.environment().as_ref(),

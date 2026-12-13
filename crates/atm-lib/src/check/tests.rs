@@ -511,15 +511,21 @@ fn the_config_files_keys_atm_doesnt_know_are_named_the_projects_and_the_users() 
                 "{}: atm doesn't know the key vsc (a newer atm's, or a typo?) and ignores it",
                 shown(&dir.path().join(atm_common::TASK_DIR).join("config"))
             ),
+            // The task folder's README for agents, missing (ATM-972)
+            ".agentic-task-manager/README.md is missing: it tells agents to use atm through its skills \
+             (atm db migrate writes it)"
+                .to_owned(),
             format!(
                 "{}: atm doesn't know the keys future.key, stat.dir (a newer atm's, or a typo?) and ignores them",
                 shown(&users)
             ),
         ]
     );
-    // A config file of the user's that can't be read is said too
+    // A config file of the user's that can't be read is said too; a current README isn't
     std::fs::write(&users, "nonsense\n").unwrap();
+    atm_db::jsongit::readme::ensure_readme(&dir.path().join(atm_common::TASK_DIR)).unwrap();
     let warnings = check_project(&project, false).unwrap().warnings;
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(
         warnings[1].ends_with("line 1: not `key = value`"),
         "{warnings:?}"

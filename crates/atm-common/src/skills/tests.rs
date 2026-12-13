@@ -59,6 +59,36 @@ fn the_pre_approvals_close_the_frontmatter() {
     );
 }
 
+/// What a skill is for: its description on one line, without when to start it; every built-in skill has one
+#[test]
+fn a_skills_summary_is_its_description_before_when_to_use_it() {
+    let skill = |text| Skill {
+        name: "atm-x",
+        text,
+    };
+    let cases = [
+        (
+            "---\nname: atm-x\ndescription: >\n  Do a thing, then\n  another. Use when asked.\nother: 1\n---\nbody",
+            "Do a thing, then another.",
+        ),
+        (
+            "---\nname: atm-x\ndescription: Plain text.\n---\nbody",
+            "Plain text.",
+        ),
+        ("---\nname: atm-x\n---\nbody", ""),
+        ("no frontmatter", ""),
+        ("---\ndescription: never closed", ""),
+    ];
+    for (text, summary) in cases {
+        assert_eq!(skill(text).summary(), summary, "{text}");
+    }
+    for skill in SKILLS {
+        let summary = skill.summary();
+        assert!(!summary.is_empty(), "{}", skill.name);
+        assert!(!summary.contains("Use when"), "{}", skill.name);
+    }
+}
+
 #[test]
 fn a_skill_without_pre_approvals_or_a_closed_frontmatter_is_left_as_it_is() {
     let open = Skill {

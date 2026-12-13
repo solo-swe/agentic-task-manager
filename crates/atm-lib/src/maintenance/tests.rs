@@ -80,6 +80,7 @@ fn outside_git_the_setup_adds_no_merge_driver_and_plans_none() {
         git: false,
         driver_registered: false,
         gitattributes_added: false,
+        readme: None,
     };
     assert_eq!(project(&dir).set_up_plan().unwrap(), none);
     assert_eq!(project(&dir).set_up().unwrap(), none);

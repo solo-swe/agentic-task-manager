@@ -146,6 +146,8 @@ pub struct ProjectSetup {
     pub driver_registered: bool,
     /// Whether `.gitattributes` gained the merge driver's line (staged).
     pub gitattributes_added: bool,
+    /// Where the task folder's README stood before it was written (ATM-972); none without task data.
+    pub readme: Option<atm_db::jsongit::readme::ReadmeState>,
 }
 
 /// What [`set_up_project`] would do in a folder now, decided as it decides each step and changing nothing:
@@ -198,10 +200,14 @@ pub fn plan_project_setup(
     } else {
         None
     };
-    let store = project
+    let mut store = project
         .store_maintenance()
         .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))?
         .set_up_plan()?;
+    if will_exist && store.readme.is_none() {
+        // The meta file makes the task data first, then the README goes beside it
+        store.readme = Some(atm_db::jsongit::readme::ReadmeState::Missing);
+    }
     Ok(ProjectSetupPlan {
         meta,
         gives_id: will_exist && project_id.is_none(),
@@ -248,6 +254,7 @@ pub fn set_up_project(
         git: setup.git,
         driver_registered: setup.driver_registered,
         gitattributes_added: setup.gitattributes_added,
+        readme: setup.readme,
     })
 }
 

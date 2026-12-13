@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 56,
+  "next": 57,
   "items": [
     {
       "id": "IN-2",
@@ -1025,6 +1025,15 @@
           "body": "Became ATM-1021, a design first (how atm gets the numbers, mapping to tasks, the tabs, privacy), in the backlog."
         }
       ]
+    },
+    {
+      "id": "IN-56",
+      "text": "Implement a second db option, which could be more useful when working on multi-person scenarios, and could even replace the current gitjson implementation:\n\n\nGit Plumbing  (Zero Working-Tree Files)\n\nRead and write directly to a Git ref without checking it out at all:\n• Read: git show data-store:db.json \n• Write: Use git hash-object -w and git update-ref (or a library like libgit2 / git2 in Rust) to commit straight to refs/heads/data-store without touching the working directory or index.\n\nAnd we do not need to use json either, we can use a format that is easier to read/write/diff like Loro?",
+      "state": "created",
+      "created_at": "2026-12-13T08:58:53Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-13T08:59:15Z",
+      "updated_by": "Hakan Serce"
     }
   ]
 }

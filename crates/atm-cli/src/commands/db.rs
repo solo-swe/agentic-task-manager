@@ -6,6 +6,7 @@ use std::path::Path;
 use atm_common::{Error, Result, SprintId, TaskId};
 use atm_lib::Project;
 use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tasks};
+use atm_lib::maintenance::ReadmeState;
 use atm_lib::maintenance::{StoreMaintenance, merge_versions};
 use atm_lib::settings::{ProjectSetup, ProjectSetupPlan, plan_project_setup, set_up_project};
 use clap::Subcommand;
@@ -234,6 +235,7 @@ struct InitAnswer<'a, K, P, R> {
     git: bool,
     driver_registered: bool,
     gitattributes_added: bool,
+    readme: Option<ReadmeState>,
 }
 
 /// `atm db init --dry-run --json`: what the real run would do, decided as it decides (ATM-971), and the `meta.id`
@@ -358,6 +360,7 @@ fn init(
             git: setup.git,
             driver_registered: setup.driver_registered,
             gitattributes_added: setup.gitattributes_added,
+            readme: setup.readme,
         });
         return Ok(());
     }
@@ -366,6 +369,11 @@ fn init(
     }
     Ok(())
 }
+
+/// The task folder's README, as `db init` names it.
+const README: &str = ".agentic-task-manager/README.md";
+/// What the README is for, said after it is written.
+const README_SAYS: &str = "which tells agents to use atm through its skills";
 
 /// What `atm db init` says it did.
 fn init_lines(setup: &ProjectSetup) -> Vec<String> {
@@ -392,6 +400,13 @@ fn init_lines(setup: &ProjectSetup) -> Vec<String> {
         lines.push(format!(
             "Recorded the repository address ({repository}), for commit and PR links on the dashboard."
         ));
+    }
+    match setup.readme {
+        Some(ReadmeState::Missing) => lines.push(format!("Wrote {README}, {README_SAYS}.")),
+        Some(ReadmeState::Stale) => {
+            lines.push(format!("Brought {README} up to date, {README_SAYS}."));
+        }
+        Some(ReadmeState::Current) | None => {}
     }
     if !setup.git {
         lines.push("Not in a git repository: there is no merge driver to set up.".to_owned());
@@ -438,6 +453,12 @@ fn plan_lines(plan: &ProjectSetupPlan) -> Vec<String> {
         steps.push(format!("record the repository address ({repository})"));
     }
     let store = &plan.store;
+    match store.readme {
+        Some(ReadmeState::Missing) => steps.push(format!("write {README}")),
+        Some(ReadmeState::Stale) => steps.push(format!("bring {README} up to date")),
+        Some(ReadmeState::Current) => in_place.push(README.to_owned()),
+        None => {}
+    }
     if store.git {
         if store.driver_registered {
             steps.push("register the tasks.json merge driver (git config merge.atm)".to_owned());

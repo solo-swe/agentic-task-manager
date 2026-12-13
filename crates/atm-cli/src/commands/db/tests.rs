@@ -12,6 +12,7 @@ use super::super::test_project::{
 };
 use super::{DbCommand, describe_ids, init_lines, plan_lines, run};
 use crate::commands::{Context, WorkingFolder};
+use atm_lib::maintenance::ReadmeState;
 use atm_lib::settings::{ProjectSetup, ProjectSetupPlan};
 
 fn db(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
@@ -215,7 +216,8 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
         out,
         format!(
             "Created tasks.json; meta: project\nGave this project an id ({id}) in tasks.json meta, for the dashboard's \
-             saved view.\nNot in a git repository: there is no merge driver to set up.\n"
+             saved view.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n\
+             Not in a git repository: there is no merge driver to set up.\n"
         )
     );
     let listed = f.workspaces().unwrap().default_workspace().entries().len();
@@ -227,7 +229,8 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
     assert_eq!(
         again,
         json!({"meta": {"created": false, "keys": ["project"]}, "project_id": null,
-               "repository": null, "git": false, "driver_registered": false, "gitattributes_added": false})
+               "repository": null, "git": false, "driver_registered": false, "gitattributes_added": false,
+               "readme": "current"})
     );
 }
 
@@ -249,19 +252,22 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
             None,
             true,
             "[dry-run] would create tasks.json with the meta keys project\n\
-             [dry-run] would give this project a meta.id in tasks.json\n",
+             [dry-run] would give this project a meta.id in tasks.json\n\
+             [dry-run] would write .agentic-task-manager/README.md\n",
         ),
         (
             "task data without a meta.id",
             Some(tasks(json!({"project": "Shop"}))),
             false,
-            "[dry-run] would give this project a meta.id in tasks.json\n",
+            "[dry-run] would give this project a meta.id in tasks.json\n\
+             [dry-run] would write .agentic-task-manager/README.md\n",
         ),
         (
             "task data with a meta.id",
             Some(tasks(json!({"project": "Shop", "id": "0123abcd"}))),
             true,
             "[dry-run] would update the tasks.json meta keys project\n\
+             [dry-run] would write .agentic-task-manager/README.md\n\
              [dry-run] already in place: the project's meta.id (0123abcd)\n",
         ),
     ];
@@ -288,6 +294,8 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
             before,
             "{case}: wrote nothing"
         );
+        let readme = dir.path().join(atm_common::TASK_DIR).join("README.md");
+        assert!(!readme.exists(), "{case}: wrote no README");
         let done: Value =
             serde_json::from_str(&db(&mut project_folder_in(&dir), &words, JSON).unwrap()).unwrap();
         assert_eq!(plan["meta"], done["meta"], "{case}");
@@ -301,6 +309,7 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
             "git",
             "driver_registered",
             "gitattributes_added",
+            "readme",
         ] {
             assert_eq!(plan[key], done[key], "{case}: {key}");
         }
@@ -310,35 +319,42 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
 /// What `db init` says, for each part of its work
 #[test]
 fn init_says_what_it_did() {
-    let setup = |meta: Option<(bool, Vec<String>)>, git: bool, gitattributes_added: bool| {
+    let setup = |meta: Option<(bool, Vec<String>)>, added: bool, readme: Option<ReadmeState>| {
         init_lines(&ProjectSetup {
             meta,
             project_id: None,
             repository: Some("https://example.com/shop".to_owned()),
-            git,
-            driver_registered: gitattributes_added,
-            gitattributes_added,
+            git: true,
+            driver_registered: added,
+            gitattributes_added: added,
+            readme,
         })
     };
     assert_eq!(
-        setup(Some((false, Vec::new())), true, true),
+        setup(Some((false, Vec::new())), true, Some(ReadmeState::Missing)),
         [
             "Updated tasks.json meta: -",
             "Recorded the repository address (https://example.com/shop), for commit and PR links on the dashboard.",
+            "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.",
             "Registered the tasks.json merge driver (git config merge.atm) and added \
              .agentic-task-manager/.gitattributes (staged).",
         ]
     );
     assert_eq!(
-        setup(None, true, false)[1],
-        "Already registered the tasks.json merge driver (git config merge.atm); .gitattributes already set."
+        setup(None, false, Some(ReadmeState::Stale))[1..],
+        [
+            "Brought .agentic-task-manager/README.md up to date, which tells agents to use atm through its skills.",
+            "Already registered the tasks.json merge driver (git config merge.atm); .gitattributes already set.",
+        ]
     );
+    // A current README isn't said
+    assert_eq!(setup(None, false, Some(ReadmeState::Current)).len(), 2);
 }
 
 /// What `db init --dry-run` says in git: each step it would take, then what is in place, for each part of the work
 #[test]
 fn inits_dry_run_says_what_it_would_do_in_git() {
-    let plan = |project_id: Option<&str>, registered: bool, added: bool| {
+    let plan = |project_id: Option<&str>, added: bool, readme: ReadmeState| {
         plan_lines(&ProjectSetupPlan {
             meta: None,
             gives_id: project_id.is_none(),
@@ -346,27 +362,35 @@ fn inits_dry_run_says_what_it_would_do_in_git() {
             repository: Some("https://example.com/shop".to_owned()),
             store: atm_lib::maintenance::StoreSetup {
                 git: true,
-                driver_registered: registered,
+                driver_registered: true,
                 gitattributes_added: added,
+                readme: Some(readme),
             },
         })
     };
     assert_eq!(
-        plan(None, true, true),
+        plan(None, true, ReadmeState::Missing),
         [
             "[dry-run] would give this project a meta.id in tasks.json",
             "[dry-run] would record the repository address (https://example.com/shop)",
+            "[dry-run] would write .agentic-task-manager/README.md",
             "[dry-run] would register the tasks.json merge driver (git config merge.atm)",
             "[dry-run] would add .agentic-task-manager/.gitattributes (staged)",
         ]
     );
     // FIG's fresh clone (ATM-971): its meta.id and .gitattributes committed, the driver not yet in its config
     assert_eq!(
-        plan(Some("0123abcd"), true, false)[1..],
+        plan(Some("0123abcd"), false, ReadmeState::Stale)[1..],
         [
+            "[dry-run] would bring .agentic-task-manager/README.md up to date",
             "[dry-run] would register the tasks.json merge driver (git config merge.atm)",
             "[dry-run] already in place: the project's meta.id (0123abcd), .gitattributes",
         ]
+    );
+    assert_eq!(
+        plan(Some("0123abcd"), false, ReadmeState::Current)[2],
+        "[dry-run] already in place: the project's meta.id (0123abcd), .agentic-task-manager/README.md, \
+         .gitattributes"
     );
 }
 

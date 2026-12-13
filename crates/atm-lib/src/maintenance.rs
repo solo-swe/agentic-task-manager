@@ -8,6 +8,8 @@ use std::sync::Arc;
 use atm_common::{Clock, PathText, Processes, Result};
 use atm_db::WorkspaceStore;
 use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
+use atm_db::jsongit::readme;
+pub use atm_db::jsongit::readme::ReadmeState;
 use atm_fs::git::Git;
 use serde::Serialize;
 
@@ -39,14 +41,17 @@ pub struct StoreSetup {
     pub driver_registered: bool,
     /// Whether `.gitattributes` gained the merge driver's line (staged).
     pub gitattributes_added: bool,
+    /// Where the task folder's README stood before (written unless current, ATM-972); none without task data.
+    pub readme: Option<ReadmeState>,
 }
 
-impl From<atm_db::jsongit::setup::MergeDriverSetup> for StoreSetup {
-    fn from(setup: atm_db::jsongit::setup::MergeDriverSetup) -> Self {
+impl StoreSetup {
+    fn of(setup: atm_db::jsongit::setup::MergeDriverSetup, readme: Option<ReadmeState>) -> Self {
         Self {
             git: setup.git,
             driver_registered: setup.register,
             gitattributes_added: setup.add_gitattributes,
+            readme,
         }
     }
 }
@@ -173,7 +178,17 @@ impl StoreMaintenance {
     /// The task folder's checks, a `.gitattributes` that can't be written.
     pub fn set_up(&self) -> Result<StoreSetup> {
         let paths = self.paths()?;
-        Ok(atm_db::jsongit::setup::set_up_merge_driver(&paths)?.into())
+        let driver = atm_db::jsongit::setup::set_up_merge_driver(&paths)?;
+        let readme = if paths.tasks.is_file() {
+            let state = readme::ensure_readme(&paths.dir)?;
+            if state != ReadmeState::Current {
+                atm_db::jsongit::setup::stage(&paths, &[&paths.dir.join(readme::README_FILE)]);
+            }
+            Some(state)
+        } else {
+            None
+        };
+        Ok(StoreSetup::of(driver, readme))
     }
 
     /// What [`StoreMaintenance::set_up`] would do now, changing nothing (`atm db init --dry-run`).
@@ -182,7 +197,14 @@ impl StoreMaintenance {
     /// The task folder's checks.
     pub fn set_up_plan(&self) -> Result<StoreSetup> {
         let paths = self.paths()?;
-        Ok(atm_db::jsongit::setup::merge_driver_setup(&paths).into())
+        let readme = paths
+            .tasks
+            .is_file()
+            .then(|| readme::readme_state(&paths.dir));
+        Ok(StoreSetup::of(
+            atm_db::jsongit::setup::merge_driver_setup(&paths),
+            readme,
+        ))
     }
 
     /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. With the

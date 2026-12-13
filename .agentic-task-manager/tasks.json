@@ -16829,13 +16829,13 @@
       "description": "Agents sometimes read or edit the files in `.agentic-task-manager/` themselves instead of using atm. The folder should tell them not to.\n\n## Change\n- `atm db init` and `atm db migrate` write `.agentic-task-manager/README.md`, rewritten whenever its text is out of date.\n- The file says the folder's files are atm's, never read or edited directly.\n- It lists atm's skills and what each is for, then `atm docs` for reference.\n- The text comes from atm's embedded skill list, so it can't go stale.\n- `atm doctor` warns when the file is missing or out of date.\n\n## Security\nThis is a new task-folder file, so `docs/security-architecture.md` gets an entry. The file holds only atm's own text: atm never reads it back.\n\n## Tests\nUnit tests: the README's text is written on init and on migrate, it is rewritten when out of date and left alone when current, and doctor warns about each case.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-12T09:41:47Z",
-      "updated_at": "2026-12-13T08:32:23Z",
+      "updated_at": "2026-12-13T08:48:49Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 972,
@@ -16848,7 +16848,13 @@
           "from": "2026-12-13T08:32:23Z"
         }
       ],
-      "sprint": "Remote Projects"
+      "sprint": "Remote Projects",
+      "started_at": "2026-12-13T08:48:49Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269a4-e092-7189-a052-a3cbca95edd2",

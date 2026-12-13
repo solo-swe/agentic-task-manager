@@ -82,6 +82,35 @@ fn a_project_without_a_config_file_gets_one_saying_the_defaults_and_one_there_is
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "vcs = git\n");
 }
 
+/// The README telling agents to use atm's skills (ATM-972): written, said, rewritten when out of date, left when current
+#[test]
+fn the_task_folders_readme_is_written_and_kept_up_to_date() {
+    let (_dir, paths) = project(r#"{"tasks": []}"#);
+    let readme = paths.dir.join(crate::jsongit::readme::README_FILE);
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
+    assert_eq!(result["readme"], json!({"was": "missing", "staged": false}));
+    assert_eq!(
+        std::fs::read_to_string(&readme).unwrap(),
+        crate::jsongit::readme::readme_text()
+    );
+    let wrote =
+        "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.";
+    assert!(describe_migration(&result, &paths).contains(&wrote.to_owned()));
+    // Current: nothing to do
+    let again = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
+    assert_eq!(again["readme"], Value::Null);
+    // Out of date: rewritten, and said so; staged in git
+    std::fs::write(&readme, "an older atm's text").unwrap();
+    let stale = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
+    assert_eq!(stale["readme"], json!({"was": "stale", "staged": false}));
+    let staged = json!({"readme": {"was": "stale", "staged": true}});
+    assert_eq!(
+        describe_migration(staged.as_object().unwrap(), &paths)[0],
+        "Brought .agentic-task-manager/README.md up to date, which tells agents to use atm through its skills \
+         (staged, not committed)."
+    );
+}
+
 #[test]
 fn finish_times_and_with_user_are_filled_in_once() {
     let (_dir, paths) = project(

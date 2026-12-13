@@ -36,6 +36,38 @@ impl Skill {
         SKILLS.iter().find(|s| s.name == name)
     }
 
+    /// What it is for: its frontmatter's `description` on one line, up to the "Use when …" that tells a harness when
+    /// to start it. Empty when the description can't be found.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let Some(head) = self
+            .text
+            .strip_prefix("---\n")
+            .and_then(|t| t.split_once("\n---\n"))
+        else {
+            return String::new();
+        };
+        let mut lines = head
+            .0
+            .lines()
+            .skip_while(|l| !l.starts_with("description:"));
+        let Some(first) = lines.next() else {
+            return String::new();
+        };
+        let first = first.trim_start_matches("description:").trim();
+        let mut words: Vec<&str> = if first == ">" || first == "|" {
+            Vec::new()
+        } else {
+            vec![first]
+        };
+        words.extend(lines.take_while(|l| l.starts_with(' ')).map(str::trim));
+        let text = words.join(" ");
+        text.split_once(" Use when")
+            .map_or(text.as_str(), |(what, _)| what)
+            .trim()
+            .to_owned()
+    }
+
     /// Claude Code's pre-approved commands for it (its `allowed-tools`, from `skills/claude-code.json`); none when
     /// it has none, or an empty list.
     #[must_use]

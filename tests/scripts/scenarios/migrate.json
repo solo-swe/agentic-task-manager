@@ -16,7 +16,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json (staged with git mv, not committed); removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\n",
+      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json (staged with git mv, not committed); removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills (staged, not committed).\n",
       "files": {
         "docs/tasks.json": false,
         "docs/tasks-dashboard.html": false,
@@ -39,6 +39,7 @@
           "D docs/tasks-dashboard.html",
           "A .agentic-task-manager/.gitignore",
           "A .agentic-task-manager/config",
+          "A .agentic-task-manager/README.md",
           "A .agentic-task-manager/.gitattributes"
         ]
       }
@@ -67,6 +68,7 @@
         "warning": null,
         "gitignore_updated": true,
         "config_created": { "staged": true },
+        "readme": { "was": "missing", "staged": true },
         "merge_driver_updated": true,
         "cleaned_up": null,
         "finish_times_filled": 0,
@@ -90,7 +92,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Moved tasks.json to .agentic-task-manager/tasks.json.\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\n",
+      "stdout": "Moved tasks.json to .agentic-task-manager/tasks.json.\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills (staged, not committed).\n",
       "files": {
         "tasks.json": false,
         ".agentic-task-manager/tasks.json": {
@@ -102,6 +104,7 @@
         "staged": [
           "A .agentic-task-manager/.gitignore",
           "A .agentic-task-manager/config",
+          "A .agentic-task-manager/README.md",
           "A .agentic-task-manager/.gitattributes"
         ]
       }
@@ -120,7 +123,7 @@
     "cwd": "docs",
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json; removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults.\n",
+      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json; removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",
       "files": {
         "docs/tasks.json": false,
         "docs/tasks-dashboard.html": false,
@@ -147,7 +150,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "warning: both docs/tasks.json and .agentic-task-manager/tasks.json exist; using .agentic-task-manager/tasks.json. Remove the old file when you no longer need it.\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\n",
+      "stdout": "warning: both docs/tasks.json and .agentic-task-manager/tasks.json exist; using .agentic-task-manager/tasks.json. Remove the old file when you no longer need it.\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills (staged, not committed).\n",
       "files": {
         "docs/tasks.json": {
           "tasks": ["old"]
@@ -160,13 +163,14 @@
         "staged": [
           "A .agentic-task-manager/.gitignore",
           "A .agentic-task-manager/config",
+          "A .agentic-task-manager/README.md",
           "A .agentic-task-manager/.gitattributes"
         ]
       }
     }
   },
   {
-    "name": "already set up: nothing to do, files untouched",
+    "name": "set up by an older atm: only the README is written, the other files untouched",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -178,7 +182,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Nothing to migrate.\n",
+      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",
       "files": {
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
         ".agentic-task-manager/config": "# mine\nvcs = git\n",
@@ -199,7 +203,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Nothing to migrate.\n",
+      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",
       "files": {
         ".agentic-task-manager/.gitignore": "notes.txt\n.server.json\ntasks-dashboard.html\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n"
       }
@@ -219,7 +223,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Removed this project's old dashboard files: one dashboard for all your projects now comes with atm (/atm-serve).\n",
+      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\nRemoved this project's old dashboard files: one dashboard for all your projects now comes with atm (/atm-serve).\n",
       "files": {
         ".agentic-task-manager/tasks-dashboard.html": false
       }
@@ -250,6 +254,7 @@
         "warning": null,
         "gitignore_updated": false,
         "config_created": false,
+        "readme": { "was": "missing", "staged": false },
         "merge_driver_updated": false,
         "cleaned_up": { "dashboard": false, "server": null },
         "finish_times_filled": 0,

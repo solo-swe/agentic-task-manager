@@ -74,7 +74,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Gave 1 task labeled interactive `with: user` (done together with you; unattended loops skip them).\nMoved the label interactive to `with: user` on 2 tasks, finished ones too: `with: user` alone says the work was done with you.\n",
+      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\nGave 1 task labeled interactive `with: user` (done together with you; unattended loops skip them).\nMoved the label interactive to `with: user` on 2 tasks, finished ones too: `with: user` alone says the work was done with you.\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": { "migrations": ["interactive-label", "interactive-label-moved"] },
@@ -101,7 +101,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Moved the label interactive to `with: user` on 1 task, finished ones too: `with: user` alone says the work was done with you.\n",
+      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\nMoved the label interactive to `with: user` on 1 task, finished ones too: `with: user` alone says the work was done with you.\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": { "migrations": ["interactive-label", "interactive-label-moved"] },
@@ -123,6 +123,6 @@
       }
     },
     "args": ["db", "migrate"],
-    "expect": { "stdout": "Nothing to migrate.\n" }
+    "expect": { "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n" }
   }
 ]

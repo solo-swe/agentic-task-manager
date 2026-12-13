@@ -1919,6 +1919,18 @@ section, a deeper path or another case not), atm-db's
 malformed, an unknown field, a method it doesn't take) and `the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_from`
 (the token and origin checks), the app's `commands::customization` tests, `customization.spec.ts`.
 
+**The task folder's README (ATM-972).** A new task-folder file, `.agentic-task-manager/README.md`, tells whoever
+opens the folder (an agent above all) that its files are atm's and never read or edited directly, and lists atm's
+skills with what each is for, then `atm docs`. `atm db init` and `atm db migrate` write it (staged in git, never
+committed by atm) whenever its text isn't this atm's, and `atm doctor` warns when it is missing or out of date. Its
+text is atm's own, made from the skills built into the binary (each one's frontmatter `description`, up to its
+"Use when"); **atm never reads it back**, so what a clone's copy says (an edit, a merged change) can't steer atm or
+reach an agent through atm: the next migrate replaces it. It names no command to run but atm's own. Tests: atm-db's
+`readme` tests (the text, written when missing or stale and left when current, an unwritable folder, the doctor's
+warning), `migrate`'s `the_task_folders_readme_is_written_and_kept_up_to_date`, atm-common's
+`a_skills_summary_is_its_description_before_when_to_use_it`, atm-lib's `check` tests, and `db init`'s tests (its
+dry run announces the README too, ATM-971).
+
 **Release 0.49.0 (the sprint Simple Multi-user & UI Simplifications, released by ATM-970).** The sprint's changes
 record their invariants in the entries above as they landed. Together:
 

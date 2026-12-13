@@ -89,6 +89,7 @@ const CASES = [
   [
     ['db', 'init'],
     '[dry-run] would give this project a meta.id in tasks.json\n' +
+      '[dry-run] would write .agentic-task-manager/README.md\n' +
       '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
       '[dry-run] would add .agentic-task-manager/.gitattributes (staged)\n',
   ],
@@ -199,7 +200,8 @@ describe('atm db init --dry-run on a fresh clone', () => {
     assert.equal(dry.code, 0, dry.stderr);
     assert.equal(
       dry.stdout,
-      '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
+      '[dry-run] would write .agentic-task-manager/README.md\n' +
+        '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
         "[dry-run] already in place: the project's meta.id (0123abcd), .gitattributes\n",
     );
     assert.deepEqual(snapshot(root), before);
@@ -207,6 +209,7 @@ describe('atm db init --dry-run on a fresh clone', () => {
     assert.equal(real.code, 0, real.stderr);
     const done = JSON.parse(real.stdout);
     assert.equal(done.project_id, null);
+    assert.equal(done.readme, 'missing');
     assert.equal(done.driver_registered, true);
     assert.equal(done.gitattributes_added, false);
     // Now everything is in place
@@ -214,7 +217,8 @@ describe('atm db init --dry-run on a fresh clone', () => {
     assert.equal(
       again.stdout,
       '[dry-run] nothing to do\n' +
-        "[dry-run] already in place: the project's meta.id (0123abcd), the merge driver in git config, .gitattributes\n",
+        "[dry-run] already in place: the project's meta.id (0123abcd), .agentic-task-manager/README.md, the merge " +
+        'driver in git config, .gitattributes\n',
     );
   });
 });
