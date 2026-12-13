@@ -9,7 +9,7 @@ use anstyle::{AnsiColor, Effects, Style};
 use atm_common::vocabulary::{Kind, Vocabulary};
 
 mod process;
-pub use process::{init, label_in};
+pub use process::init;
 
 /// `--color`: when atm styles its output.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
@@ -53,12 +53,13 @@ pub fn width() -> Option<usize> {
     settings().width
 }
 
-/// Print a line, styles and all (anstream turns them into the Windows console's own where it needs to).
+/// Print a line, styles and all (anstream turns them into the Windows console's own where it needs to), cleaned
+/// ([`clean`]); a line naming tasks is labeled before (`WorkingFolder::say`).
 pub fn emit(line: &str) {
     #[cfg(not(test))]
-    anstream::println!("{}", for_people(line));
+    anstream::println!("{}", clean(line));
     #[cfg(test)]
-    out(&(for_people(line) + "\n"));
+    out(&(clean(line) + "\n"));
 }
 
 /// Text on standard output, as the crate's print macros and JSON results write it. In a unit test it is kept for the
@@ -88,15 +89,6 @@ thread_local! {
 #[cfg(test)]
 pub fn printed() -> (String, String) {
     PRINTED.with_borrow_mut(std::mem::take)
-}
-
-/// A line as people read it, as everything atm prints for them is (the crate's print macros): a task named by its
-/// UUID shown by its key (ATM-557: `crate::commands::labeled_with`, which opens the project only for a line holding a
-/// UUID), and no control character of task text ([`clean`]). A table's cells get their keys before it is laid out,
-/// as the width would change here.
-#[must_use]
-pub fn for_people(text: &str) -> String {
-    clean(&process::labeled(text)).into_owned()
 }
 
 /// The SGR parameters atm's own styles use (bold, dim, italic, underline and their ends, the 16 colors and the

@@ -4,6 +4,7 @@
 use std::fmt::Write;
 
 use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintId, SprintState, TaskId};
+use atm_lib::Project;
 use atm_lib::sprints::{
     CARRY_TO_WORDS, MOVE_TO_WORDS, MOVE_WORDS, SprintClosure, SprintDeletion, SprintDetails,
     SprintEdit, SprintOverview, add_sprint, backlog_tasks, close_sprint, delete_sprint,
@@ -230,7 +231,7 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
     lines
 }
 
-fn show_close(result: &SprintClosure, ctx: Context) {
+fn show_close(project: &Project, result: &SprintClosure, ctx: Context) {
     if ctx.json {
         print_json(&SprintClosing {
             sprint: SprintDetails::of(result.sprint.clone()),
@@ -268,9 +269,9 @@ fn show_close(result: &SprintClosure, ctx: Context) {
     if !added.is_empty() {
         let _ = write!(line, ", {} added mid-sprint", added.len());
     }
-    println!("{line}.");
+    say!(project, "{line}.");
     if result.was_active {
-        println!("{NONE_ACTIVE}");
+        say!(project, "{NONE_ACTIVE}");
     }
 }
 
@@ -286,7 +287,7 @@ fn sprint_or_backlog(sprint: Option<&str>) -> &str {
     sprint.filter(|s| !s.is_empty()).unwrap_or("backlog")
 }
 
-fn show_delete(result: &SprintDeletion, ctx: Context) {
+fn show_delete(project: &Project, result: &SprintDeletion, ctx: Context) {
     if ctx.json {
         print_json(&SprintRemoval {
             deleted: result.sprint.id(),
@@ -322,9 +323,9 @@ fn show_delete(result: &SprintDeletion, ctx: Context) {
             moved.join(", ")
         );
     }
-    println!("{line}.");
+    say!(project, "{line}.");
     if result.state == SprintState::Active {
-        println!("{NONE_ACTIVE}");
+        say!(project, "{NONE_ACTIVE}");
     }
 }
 
@@ -345,7 +346,8 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                 return Ok(());
             }
             if listed.sprints.is_empty() {
-                println!(
+                say!(
+                    folder,
                     "{}",
                     if listed.has_sprints {
                         "No open sprints (--all lists the closed ones)."
@@ -355,7 +357,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                 );
             }
             for line in sprint_lines(&listed.sprints, listed.backlog as u64) {
-                crate::output::emit(&line);
+                say!(folder, "{line}");
             }
         }
         SprintCommand::Add {
@@ -385,7 +387,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             if ctx.json {
                 print_json(&SprintDetails::of(sprint));
             } else {
-                println!("Added the sprint “{}” (planned).", sprint.id());
+                say!(project, "Added the sprint “{}” (planned).", sprint.id());
             }
         }
         SprintCommand::Edit {
@@ -405,9 +407,9 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             if ctx.json {
                 print_json(&SprintDetails::of(sprint));
             } else if changed.is_empty() {
-                println!("{}: nothing changed", sprint.id());
+                say!(project, "{}: nothing changed", sprint.id());
             } else {
-                println!("{}: changed {}", sprint.id(), changed.join(", "));
+                say!(project, "{}: changed {}", sprint.id(), changed.join(", "));
             }
         }
         SprintCommand::Rename { name, new, agent } => {
@@ -439,7 +441,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                     let r = renamed.reports as u64;
                     let _ = write!(line, " and {r} sprint report{}", plural(r));
                 }
-                println!("{line} follow it.");
+                say!(folder, "{line} follow it.");
             }
         }
         SprintCommand::Start { name, agent } => {
@@ -451,7 +453,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             if ctx.json {
                 print_json(&SprintDetails::of(sprint));
             } else {
-                println!("The sprint “{}” is now active.", sprint.id());
+                say!(folder, "The sprint “{}” is now active.", sprint.id());
             }
         }
         SprintCommand::Close {
@@ -479,7 +481,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                 new_name.as_ref(),
                 reviewed,
             )?;
-            show_close(&closed, ctx);
+            show_close(project, &closed, ctx);
         }
         SprintCommand::Delete {
             name,
@@ -497,10 +499,8 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                 .filter(|m| !m.is_empty())
                 .map(|m| sprint_destination(project, m, MOVE_TO_WORDS))
                 .transpose()?;
-            show_delete(
-                &delete_sprint(project, &name, move_to.as_ref(), force)?,
-                ctx,
-            );
+            let deleted = delete_sprint(project, &name, move_to.as_ref(), force)?;
+            show_delete(project, &deleted, ctx);
         }
         SprintCommand::Move { ids, to, agent } => {
             // A usage error, in the words the skills and tests read
@@ -526,9 +526,9 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                 // A task without an ID shows as `None`
                 let id = m.id.as_ref().map_or("None", TaskId::as_str);
                 if before == after {
-                    println!("{id}: already in {after}");
+                    say!(project, "{id}: already in {after}");
                 } else {
-                    println!("{id}: {before} -> {after}");
+                    say!(project, "{id}: {before} -> {after}");
                 }
             }
         }
@@ -552,15 +552,16 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             if ctx.json {
                 print_json(&rows);
             } else if rows.is_empty() {
-                println!("The backlog is empty.");
+                say!(project, "The backlog is empty.");
             } else {
                 for line in list_lines(&rows, &crate::output::Palette::of_vocab(vocab)) {
-                    crate::output::emit(&line);
+                    say!(project, "{line}");
                 }
-                crate::output::emit(&crate::output::paint(
-                    crate::output::DIM,
-                    &super::task::count_line(&rows),
-                ));
+                say!(
+                    project,
+                    "{}",
+                    crate::output::paint(crate::output::DIM, &super::task::count_line(&rows))
+                );
             }
         }
     }

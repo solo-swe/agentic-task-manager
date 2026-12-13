@@ -146,11 +146,15 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
     }
     match command {
         ComponentCommand::List => {
-            let listed = list_components(folder.project()?)?;
+            let project = folder.project()?;
+            let listed = list_components(project)?;
             if ctx.json {
                 print_json(&listed);
             } else if listed.is_empty() {
-                println!("No components yet: atm component add <id> --path GLOB.");
+                say!(
+                    project,
+                    "No components yet: atm component add <id> --path GLOB."
+                );
             } else {
                 for listed in &listed {
                     let c = listed.component.component();
@@ -168,7 +172,8 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                         details.push(format!("review {review}"));
                     }
                     let n = listed.tasks;
-                    println!(
+                    say!(
+                        project,
                         "{} · {}: {n} task{}",
                         c.id(),
                         details.join(" · "),
@@ -195,7 +200,11 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                         some(from_label.as_ref()).into_iter().collect(),
                     ),
                 ];
-                println!("{}", dry_line("add", &component_id, &options, assign));
+                say!(
+                    folder,
+                    "{}",
+                    dry_line("add", &component_id, &options, assign)
+                );
                 return Ok(());
             }
             let project = folder.project()?;
@@ -221,9 +230,9 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
             }
             let text = moved_text(from_label.as_deref(), &moved, assign);
             if text.is_empty() {
-                println!("Added the component {component_id}.");
+                say!(project, "Added the component {component_id}.");
             } else {
-                println!("Added the component {component_id}: {text}.");
+                say!(project, "Added the component {component_id}: {text}.");
             }
         }
         ComponentCommand::Edit {
@@ -244,7 +253,11 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                         some(from_label.as_ref()).into_iter().collect(),
                     ),
                 ];
-                println!("{}", dry_line("edit", &component_id, &options, assign));
+                say!(
+                    folder,
+                    "{}",
+                    dry_line("edit", &component_id, &options, assign)
+                );
                 return Ok(());
             }
             let project = folder.project()?;
@@ -277,11 +290,14 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
             } else {
                 parts.join(", ")
             };
-            println!("{component_id}: {text}");
+            say!(project, "{component_id}: {text}");
         }
         ComponentCommand::Rename { component_id, new } => {
             if ctx.dry_run {
-                println!("[dry-run] would rename component {component_id} to {new}");
+                say!(
+                    folder,
+                    "[dry-run] would rename component {component_id} to {new}"
+                );
                 return Ok(());
             }
             let new = ComponentId::parse(&new)?;
@@ -303,7 +319,8 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
             } else {
                 String::new()
             };
-            println!(
+            say!(
+                project,
                 "Renamed the component {} to {}: {n} task{}{archived} follow it.",
                 renamed.from,
                 renamed.to,

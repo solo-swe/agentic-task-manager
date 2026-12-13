@@ -45,10 +45,10 @@ pub fn doctor(files: bool, ctx: Context, folder: &mut WorkingFolder) -> Result<u
         print_json(&DoctorAnswer { errors, warnings });
     } else {
         for e in errors {
-            crate::output::emit(&format!("{} {e}", crate::output::error_prefix()));
+            say!(folder, "{} {e}", crate::output::error_prefix());
         }
         for line in warning_lines(warnings, crate::output::width()) {
-            crate::output::emit(&line);
+            say!(folder, "{line}");
         }
         if errors.is_empty() {
             let count = result
@@ -59,7 +59,7 @@ pub fn doctor(files: bool, ctx: Context, folder: &mut WorkingFolder) -> Result<u
             } else {
                 format!(", {} warnings", warnings.len())
             };
-            println!("tasks.json is fine ({count} tasks{more})");
+            say!(folder, "tasks.json is fine ({count} tasks{more})");
         }
     }
     Ok(u8::from(!errors.is_empty()))

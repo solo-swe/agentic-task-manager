@@ -177,13 +177,13 @@ pub fn edit(args: EditArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<
     }
     let id = edited.task.id().map_or("None", TaskId::as_str);
     if edited.changed.is_empty() {
-        println!("{id}: nothing changed");
+        say!(project, "{id}: nothing changed");
     } else {
-        println!("{id}: changed {}", edited.changed.join(", "));
+        say!(project, "{id}: changed {}", edited.changed.join(", "));
     }
     // New files may put the task in components it isn't in yet (SR-2.7): suggested, not set
     if added_files && let Some(line) = suggestion_line(&edited.vocab, &edited.task) {
-        println!("{line}");
+        say!(project, "{line}");
     }
     Ok(())
 }

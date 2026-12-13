@@ -79,7 +79,8 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
         )));
     }
     if ctx.dry_run {
-        println!(
+        say!(
+            folder,
             "[dry-run] would {} the next task",
             if args.claim { "claim" } else { "show" }
         );
@@ -111,7 +112,7 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
         args.claim,
         args.status.as_deref(),
     )?;
-    super::task::state::report_expired(&result.expired);
+    super::task::state::report_expired(project, &result.expired);
     if ctx.json {
         // Whether the agent's reviews are watched (ATM-642): the loop starts its watch first when not
         let watch = project
@@ -137,7 +138,8 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
             task.task_type().map_or("None", TypeId::as_str)
         ));
     } else {
-        println!(
+        say!(
+            folder,
             "No task available: {}.",
             result.reason.as_deref().unwrap_or("None")
         );

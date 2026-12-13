@@ -136,21 +136,21 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     .collect();
                 print_json(&listed);
                 for line in &unreadable {
-                    eprintln!("atm: {line}");
+                    esay!(project, "atm: {line}");
                 }
             } else {
                 if found.is_empty() {
-                    println!("No reviews.");
+                    say!(project, "No reviews.");
                 }
                 for f in &found {
                     let branch = f
                         .branch
                         .as_ref()
                         .map_or_else(String::new, |b| format!(" · {b}"));
-                    println!("{}{branch}", summary_line(&f.header));
+                    say!(project, "{}{branch}", summary_line(&f.header));
                 }
                 for line in &unreadable {
-                    println!("{line}");
+                    say!(project, "{line}");
                 }
             }
         }
@@ -175,7 +175,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                         diff: &patch,
                     });
                 } else {
-                    print!("{patch}");
+                    put!(project, "{patch}");
                 }
                 return Ok(0);
             }
@@ -183,14 +183,15 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 print_json(&found);
                 return Ok(0);
             }
-            println!("{}", summary_line(&found.header));
+            say!(project, "{}", summary_line(&found.header));
             let reviewers: Vec<String> = found
                 .header
                 .reviewers
                 .iter()
                 .map(ToString::to_string)
                 .collect();
-            println!(
+            say!(
+                project,
                 "  by {} · {} · opened {}",
                 found.header.author.as_ref().map_or_else(
                     || "nobody yet (an agent's first round names them)".to_string(),
@@ -206,7 +207,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
             if !found.summary.is_empty() {
                 println!();
                 for line in found.summary.lines() {
-                    println!("  {line}");
+                    say!(project, "  {line}");
                 }
             }
             println!();
@@ -232,7 +233,8 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     }
                     RoundKind::Files => "files as they are".into(),
                 };
-                println!(
+                say!(
+                    project,
                     "  round {} · {what} · {} file(s) · {} · {}",
                     r.number,
                     r.files.len(),
@@ -241,7 +243,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 );
             }
             let open = found.open_comments().count();
-            println!("  {} chain(s), {open} open", found.chains.len());
+            say!(project, "  {} chain(s), {open} open", found.chains.len());
         }
         ReadCommand::Comments { review, open } => {
             let project = folder.project_as(None)?;
@@ -252,13 +254,15 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
             if ctx.json {
                 print_json(&chains);
             } else if chains.is_empty() {
-                println!(
+                say!(
+                    project,
                     "{}: no comments{}",
                     found.header.reference,
                     if open { " open" } else { "" }
                 );
             } else {
-                print!(
+                put!(
+                    project,
                     "{}",
                     comments_md::write(&CommentsFile {
                         chains,

@@ -100,7 +100,7 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
             if ctx.json {
                 print_json(&header);
             } else {
-                println!("{}", summary_line(&header));
+                say!(project, "{}", summary_line(&header));
             }
         }
         DecideCommand::Close {
@@ -121,7 +121,7 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
             if ctx.json {
                 print_json(&header);
             } else {
-                println!("{}", summary_line(&header));
+                say!(project, "{}", summary_line(&header));
             }
         }
     }

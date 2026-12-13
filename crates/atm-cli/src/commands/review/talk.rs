@@ -199,7 +199,7 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
                     comment: &id,
                 });
             } else {
-                println!("{}: {id}", found.header.reference);
+                say!(project, "{}: {id}", found.header.reference);
             }
         }
         TalkCommand::Poke {
@@ -224,7 +224,7 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
                     poke: &id,
                 });
             } else {
-                println!("{review}: poked ({id})");
+                say!(project, "{review}: poked ({id})");
             }
         }
         TalkCommand::Draft { command } => return run_draft(command, ctx, folder),
@@ -254,7 +254,7 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
                     reply_to: &comment,
                 });
             } else {
-                println!("{review}: {id}, in reply to {comment}");
+                say!(project, "{review}: {id}, in reply to {comment}");
             }
         }
         TalkCommand::Edit {
@@ -282,7 +282,7 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
                     comment: &comment,
                 });
             } else {
-                println!("{review}: {comment} changed");
+                say!(project, "{review}: {comment} changed");
             }
         }
         TalkCommand::Resolve {
@@ -311,7 +311,8 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
                     resolved: !reopen,
                 });
             } else {
-                println!(
+                say!(
+                    project,
                     "{review}: {comment} {}",
                     if reopen { "open again" } else { "resolved" }
                 );
@@ -385,7 +386,7 @@ pub(super) fn run_draft(
             if ctx.json {
                 print_json(&draft);
             } else {
-                println!("{review}: drafted {}", draft_line(&draft));
+                say!(project, "{review}: drafted {}", draft_line(&draft));
             }
         }
         DraftCommand::List { review, agent } => {
@@ -397,10 +398,10 @@ pub(super) fn run_draft(
                     drafts: &listed,
                 });
             } else if listed.is_empty() {
-                println!("{review}: no drafts");
+                say!(project, "{review}: no drafts");
             } else {
                 for draft in &listed {
-                    println!("{}", draft_line(draft));
+                    say!(project, "{}", draft_line(draft));
                 }
             }
         }
@@ -422,7 +423,7 @@ pub(super) fn run_draft(
             if ctx.json {
                 print_json(&changed);
             } else {
-                println!("{review}: changed {}", draft_line(&changed));
+                say!(project, "{review}: changed {}", draft_line(&changed));
             }
         }
         DraftCommand::Remove {
@@ -442,7 +443,7 @@ pub(super) fn run_draft(
                     removed: true,
                 });
             } else {
-                println!("{review}: removed {draft}");
+                say!(project, "{review}: removed {draft}");
             }
         }
     }

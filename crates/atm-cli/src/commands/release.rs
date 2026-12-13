@@ -254,7 +254,8 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             if ctx.json {
                 print_json(&releases);
             } else if releases.is_empty() {
-                println!(
+                say!(
+                    folder,
                     "{}",
                     if any {
                         "No open releases (--all lists the archived ones)."
@@ -264,7 +265,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 );
             } else {
                 for line in release_lines(&releases) {
-                    crate::output::emit(&line);
+                    say!(folder, "{line}");
                 }
             }
         }
@@ -287,7 +288,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 if let Some(at) = released_at.as_deref().filter(|t| !t.is_empty()) {
                     parts.push(format!("--released-at {at}"));
                 }
-                println!("[dry-run] would add release {}", parts.join(" "));
+                say!(folder, "[dry-run] would add release {}", parts.join(" "));
                 return Ok(());
             }
             let released_at = released_at.as_deref().map(released_time).transpose()?;
@@ -316,7 +317,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                     numbers.join(", ")
                 );
             }
-            println!("{line}.");
+            say!(folder, "{line}.");
         }
         ReleaseCommand::Edit {
             release_id,
@@ -348,7 +349,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                     None if planned => parts.push("--planned".into()),
                     None => {}
                 }
-                println!("[dry-run] would edit release {}", parts.join(" "));
+                say!(folder, "[dry-run] would edit release {}", parts.join(" "));
                 return Ok(());
             }
             let mark = match released_on {
@@ -393,32 +394,40 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let id = release.id();
             if fields {
                 if changed.is_empty() && marked.is_none() {
-                    println!("{id}: nothing changed");
+                    say!(project, "{id}: nothing changed");
                 } else if !changed.is_empty() {
-                    println!("{id}: changed {}", changed.join(", "));
+                    say!(project, "{id}: changed {}", changed.join(", "));
                 }
             }
             if let Some(marked) = &marked {
                 if matches!(mark, Some(Mark::Planned)) {
-                    println!("{id}: planned");
+                    say!(project, "{id}: planned");
                 } else {
                     let day = release.released_at().map(Instant::date).unwrap_or_default();
-                    println!("{id}: released {day}");
+                    say!(project, "{id}: released {day}");
                     if !marked.unmerged.is_empty() {
-                        println!(
+                        say!(
+                            project,
                             "  done but not merged in a PR: {}",
                             joined(&marked.unmerged, ", ")
                         );
                     }
                     if !marked.open.is_empty() {
-                        println!("  still open (--force): {}", joined(&marked.open, ", "));
+                        say!(
+                            project,
+                            "  still open (--force): {}",
+                            joined(&marked.open, ", ")
+                        );
                     }
                 }
             }
         }
         ReleaseCommand::Rename { release_id, new } => {
             if ctx.dry_run {
-                println!("[dry-run] would rename release {release_id} to {new}");
+                say!(
+                    folder,
+                    "[dry-run] would rename release {release_id} to {new}"
+                );
                 return Ok(());
             }
             let new = ReleaseId::parse(&new)?;
@@ -449,11 +458,11 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 let s = renamed.sprints;
                 let _ = write!(line, " and {s} sprint{}", if s == 1 { "" } else { "s" });
             }
-            println!("{line} follow it.");
+            say!(project, "{line} follow it.");
         }
         ReleaseCommand::Archive { release_id } => {
             if ctx.dry_run {
-                println!("[dry-run] would archive release {release_id}");
+                say!(folder, "[dry-run] would archive release {release_id}");
                 return Ok(());
             }
             let project = folder.project()?;
@@ -462,7 +471,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             if ctx.json {
                 print_json(&ReleaseDetails::of(release));
             } else {
-                println!("Archived the release “{}”.", release.id());
+                say!(project, "Archived the release “{}”.", release.id());
             }
         }
         ReleaseCommand::Notes { release_id } => {
@@ -473,7 +482,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 print_json(&notes);
             } else {
                 for line in describe_notes(&notes) {
-                    println!("{line}");
+                    say!(project, "{line}");
                 }
             }
         }

@@ -135,12 +135,15 @@ fn timeline(
     let (start, end) = (shown.from, shown.to);
     let listed = lines(&shown);
     if listed.is_empty() {
-        println!("Nothing happened from {start} to {end}, and nothing is planned then.");
+        say!(
+            project,
+            "Nothing happened from {start} to {end}, and nothing is planned then."
+        );
         return Ok(());
     }
-    println!("From {start} to {end}:");
+    say!(project, "From {start} to {end}:");
     for (at, what) in listed {
-        println!("  {at}  {what}");
+        say!(project, "  {at}  {what}");
     }
     Ok(())
 }
@@ -160,18 +163,25 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
                 });
             } else {
                 match key {
-                    Some(k) => println!("key: {k}"),
-                    None => println!("key: none yet (set one with atm project key set <KEY>)"),
+                    Some(k) => say!(project, "key: {k}"),
+                    None => say!(
+                        project,
+                        "key: none yet (set one with atm project key set <KEY>)"
+                    ),
                 }
                 if !history.is_empty() {
-                    println!("earlier, still finding tasks: {}", history.join(", "));
+                    say!(
+                        project,
+                        "earlier, still finding tasks: {}",
+                        history.join(", ")
+                    );
                 }
             }
             Ok(())
         }
         KeyCommand::Set { key } => {
             if ctx.dry_run {
-                println!("[dry-run] would set the project's key to {key}");
+                say!(folder, "[dry-run] would set the project's key to {key}");
                 return Ok(());
             }
             let key = ProjectKey::parse(key.trim())?;
@@ -208,20 +218,22 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
             } else {
                 if let Some(migration) = &migrated {
                     for line in &migration.lines {
-                        println!("{line}");
+                        say!(project, "{line}");
                     }
                 } else {
                     match &set.from {
-                        Some(from) => println!(
+                        Some(from) => say!(
+                            project,
                             "The project's key is {} now (was {from}; {from}-<number> still finds each task).",
                             set.to
                         ),
-                        None => println!("The project's key is {} now.", set.to),
+                        None => say!(project, "The project's key is {} now.", set.to),
                     }
                 }
-                for (workspace, project) in &others {
-                    eprintln!(
-                        "warning: {project} (workspace {workspace}) uses the key {} too: its keys and this project's \
+                for (workspace, other) in &others {
+                    esay!(
+                        project,
+                        "warning: {other} (workspace {workspace}) uses the key {} too: its keys and this project's \
                          would read the same across the workspace; give one another key",
                         set.to
                     );
@@ -264,7 +276,8 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
         _ => VocabList::Priority,
     };
     if ctx.dry_run {
-        println!(
+        say!(
+            folder,
             "[dry-run] would rename the {list} {id}{}{}",
             new.as_deref()
                 .map(|n| format!(" to {n}"))
@@ -328,7 +341,7 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
     } else {
         ("tasks", "use")
     };
-    println!("{what}: {n} {tasks}{archived} {use_} it.");
+    say!(project, "{what}: {n} {tasks}{archived} {use_} it.");
     Ok(())
 }
 
@@ -377,8 +390,6 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 component,
                 ..Filters::default()
             };
-            // The labels of the lines printed for people, of the project as it is now
-            let labels = (!ctx.json).then(|| super::Labeler::open(folder));
             let project = folder.project()?;
             let status = status_report(project, &filters)?;
             // Another registered project with this project's key (ADR-007 §8)
@@ -395,7 +406,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             // other registered projects' about what this one left there
             let questions = atm_lib::inbox::questions_waiting(project)?;
             let asked_elsewhere = atm_lib::inbox::asked_elsewhere(project).unwrap_or_default();
-            let Some(labels) = labels else {
+            if ctx.json {
                 let output = StatusOutput {
                     report: &status.report,
                     key_warning: shared.as_deref(),
@@ -412,7 +423,9 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 };
                 print_json(&output);
                 return Ok(());
-            };
+            }
+            // The lines for people name tasks by their keys in the project as it is now (ATM-991)
+            let labels: &atm_lib::Project = project;
             let sprints = atm_common::vocabulary::Vocabulary::of_record(project.store().record()?)
                 .map(|v| {
                     v.sprints
@@ -422,25 +435,21 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 })
                 .unwrap_or_default();
             let with = StatusText {
-                labels: &labels,
+                labels,
                 sprints,
                 all,
             };
             for line in status_lines(&status, &with) {
-                crate::output::emit(&line);
+                say!(labels, "{line}");
             }
             if let Some(line) = forecast_line(&forecast.forecast) {
-                crate::output::emit(&labels.text(&line));
+                say!(labels, "{line}");
             }
             for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
-                crate::output::emit(&line);
+                say!(labels, "{line}");
             }
             if let Some(warning) = shared {
-                crate::output::emit(&format!(
-                    "{} {}",
-                    crate::output::warning_prefix(),
-                    labels.text(&warning)
-                ));
+                say!(labels, "{} {warning}", crate::output::warning_prefix());
             }
             Ok(())
         }
@@ -589,8 +598,8 @@ struct QuestionsElsewhere<'a> {
 /// What the report's text needs besides the report: the task labels, and the project's sprints in order with their
 /// states (for `--all`'s breakdown by sprint).
 pub struct StatusText<'a> {
-    /// Task UUIDs as labels.
-    pub labels: &'a super::Labeler,
+    /// The project whose labels the task UUIDs are shown by.
+    pub labels: &'a atm_lib::Project,
     /// The project's sprints, in order: their names and states.
     pub sprints: Vec<(String, String)>,
     /// `--all`: the counts by sprint, type and label too.
@@ -603,7 +612,7 @@ pub struct StatusText<'a> {
 pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
     use crate::output::{DIM, HEADING, paint, warning_prefix};
     let r = &status.report;
-    let label = |text: Option<&str>| with.labels.text(or_none(text));
+    let label = |text: Option<&str>| with.labels.labeled(or_none(text));
     let mut lines = Vec::new();
     if let Some(sprint) = &r.sprint {
         let mut details = vec![

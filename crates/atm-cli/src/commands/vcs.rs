@@ -90,8 +90,8 @@ fn merge_time(text: &str) -> Result<Instant> {
     })
 }
 
-fn dry_run(parts: &[String]) {
-    println!("[dry-run] would run: {}", parts.join(" "));
+fn dry_run(folder: &mut WorkingFolder, parts: &[String]) {
+    say!(folder, "[dry-run] would run: {}", parts.join(" "));
 }
 
 /// `--flag value` for each value given.
@@ -126,7 +126,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 flags(&mut parts, "message", &message.iter().collect::<Vec<_>>());
                 flags(&mut parts, "record", &record.iter().collect::<Vec<_>>());
                 flags(&mut parts, "agent", &agent.iter().collect::<Vec<_>>());
-                dry_run(&parts);
+                dry_run(folder, &parts);
                 return Ok(());
             }
             let cwd = folder.path();
@@ -146,7 +146,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                     print_json(&recorded);
                 } else {
                     for line in recorded.lines() {
-                        println!("{line}");
+                        say!(project, "{line}");
                     }
                 }
                 return Ok(());
@@ -164,9 +164,9 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 print_json(&made);
                 return Ok(());
             }
-            folder.say(&made.line());
+            say!(folder, "{}", made.line());
             let files: Vec<&str> = made.files.iter().map(ProjectPath::as_str).collect();
-            println!("  {}", files.join(", "));
+            say!(folder, "  {}", files.join(", "));
         }
         VcsCommand::Pr {
             ids,
@@ -182,7 +182,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                     ids.join(" ")
                 )];
                 flags(&mut parts, "agent", &agent.iter().collect::<Vec<_>>());
-                dry_run(&parts);
+                dry_run(folder, &parts);
                 return Ok(());
             }
             let project = folder.project_as(agent.as_deref())?;
@@ -194,10 +194,11 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                     pr: PullRequestLink { number, url: &url },
                 });
             } else {
-                folder.say(&format!(
+                say!(
+                    folder,
                     "{}: in PR #{number} ({url})",
                     joined(&recorded, ", ")
-                ));
+                );
             }
         }
         VcsCommand::Pushed {
@@ -214,14 +215,17 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 ));
             }
             if ctx.dry_run {
-                dry_run(&["atm vcs pushed".to_string()]);
+                dry_run(folder, &["atm vcs pushed".to_string()]);
                 return Ok(());
             }
             folder.project()?;
             if ctx.json {
                 print_json(&PushRecord { tasks: Vec::new() });
             } else {
-                println!("Nothing to record without --pr: a direct push changes no task.");
+                say!(
+                    folder,
+                    "Nothing to record without --pr: a direct push changes no task."
+                );
             }
         }
         VcsCommand::Pushed {
@@ -233,7 +237,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 let mut parts = vec![format!("atm vcs pushed --pr {pr}")];
                 flags(&mut parts, "at", &at.iter().collect::<Vec<_>>());
                 flags(&mut parts, "agent", &agent.iter().collect::<Vec<_>>());
-                dry_run(&parts);
+                dry_run(folder, &parts);
                 return Ok(());
             }
             let at = at.as_deref().map(merge_time).transpose()?;
@@ -243,12 +247,12 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 return Ok(());
             }
             if result.tasks.is_empty() {
-                println!("PR #{pr}: already recorded as merged");
+                say!(folder, "PR #{pr}: already recorded as merged");
             } else {
-                println!("PR #{pr} merged: {}", joined(&result.tasks, ", "));
+                say!(folder, "PR #{pr} merged: {}", joined(&result.tasks, ", "));
             }
             for release in &result.released {
-                println!("Released {release}: all its tasks are merged.");
+                say!(folder, "Released {release}: all its tasks are merged.");
             }
             for pending in &result.pending {
                 let verb = if pending.waiting.len() == 1 {
@@ -256,7 +260,8 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 } else {
                     "are"
                 };
-                println!(
+                say!(
+                    folder,
                     "{} stays planned: {} {verb} not merged yet.",
                     pending.release,
                     joined(&pending.waiting, ", ")
@@ -269,7 +274,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 parts.extend(url.iter().filter(|u| !u.is_empty()).cloned());
                 flags(&mut parts, "from", &old.iter().collect::<Vec<_>>());
                 flags(&mut parts, "agent", &agent.iter().collect::<Vec<_>>());
-                dry_run(&parts);
+                dry_run(folder, &parts);
                 return Ok(());
             }
             let project = folder.project_as(agent.as_deref())?;
@@ -285,9 +290,10 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                         repository: &current,
                     });
                 } else if let Some(current) = current {
-                    println!("{current}");
+                    say!(project, "{current}");
                 } else {
-                    println!(
+                    say!(
+                        project,
                         "No repository address yet. Set it with `atm vcs repository <url>` (a git remote works too)."
                     );
                 }
@@ -310,7 +316,11 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 } else {
                     String::new()
                 };
-                println!("Repository address set: {}{links}", result.repository);
+                say!(
+                    project,
+                    "Repository address set: {}{links}",
+                    result.repository
+                );
             }
         }
     }

@@ -223,8 +223,9 @@ pub fn add(args: AddArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()
     }
     if ctx.dry_run {
         match &args.json_file {
-            Some(file) if !file.is_empty() => println!("[dry-run] would add tasks from {file}"),
-            _ => println!(
+            Some(file) if !file.is_empty() => say!(folder, "[dry-run] would add tasks from {file}"),
+            _ => say!(
+                folder,
                 "[dry-run] would add task {}",
                 args.name.as_deref().unwrap_or("None")
             ),

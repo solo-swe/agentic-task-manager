@@ -226,7 +226,7 @@ fn line(shown: &ShownItem) -> String {
 }
 
 /// An item's thread, a reply a block: its ID, kind, who (and from where), when, then its text indented
-fn print_thread(item: &InboxItem) {
+fn print_thread(project: &Project, item: &InboxItem) {
     for reply in item.thread() {
         let kind = match reply.kind {
             Some(ReplyKind::Answer) => {
@@ -240,14 +240,15 @@ fn print_thread(item: &InboxItem) {
             None => String::new(),
             Some(project) => format!(", from {project}"),
         };
-        println!(
+        say!(
+            project,
             "  {}  {kind} · {}{from} · {}",
             or_blank(reply.id.as_ref()),
             or_blank(reply.by.as_ref()),
             time_text(reply.at)
         );
         for text in reply.body.lines() {
-            println!("      {text}");
+            say!(project, "      {text}");
         }
     }
 }
@@ -299,12 +300,12 @@ fn item_and_project<'a>(
     }
 }
 
-/// What a move did, as one line, or the item as JSON
-fn report(ctx: Context, item: &ChangedItem, did: &str) {
+/// What a move did, as one line in `project`'s words, or the item as JSON
+fn report(project: &Project, ctx: Context, item: &ChangedItem, did: &str) {
     if ctx.json {
         print_json(item);
     } else {
-        println!("{}: {did}", item.key());
+        say!(project, "{}: {did}", item.key());
     }
 }
 
@@ -351,11 +352,12 @@ fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
         return Ok(());
     }
     for item in &listed.items {
-        println!("{}", line(item));
+        say!(project, "{}", line(item));
     }
     let total = listed.created + listed.discarded + listed.injected;
     let place = if archived { "archived" } else { "in the inbox" };
-    println!(
+    say!(
+        project,
         "{total} item{} {place}: {} open, {} discarded, {} injected",
         if total == 1 { "" } else { "s" },
         listed.created,
@@ -370,17 +372,23 @@ fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&s
     let here = folder.project()?;
     let key = inbox::key_of(here)?;
     let (_, id, project) = item_and_project(item, project, key.as_ref())?;
-    let shown = match project {
-        None => inbox::show(here, &id)?,
-        Some(name) => inbox::show(&other_project(here, &name)?, &id)?,
+    let there;
+    let project: &Project = match project {
+        None => here,
+        Some(name) => {
+            there = other_project(here, &name)?;
+            &there
+        }
     };
+    let shown = inbox::show(project, &id)?;
     if ctx.json {
         print_json(&shown);
         return Ok(());
     }
     let item = &shown.item;
-    println!("{}", line(&shown));
-    println!(
+    say!(project, "{}", line(&shown));
+    say!(
+        project,
         "  created {} by {}{}",
         time_text(item.created_at()),
         or_blank(item.created_by()),
@@ -390,11 +398,16 @@ fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&s
         }
     );
     if let Some(decided_at) = item.decided_at() {
-        println!("  decided {decided_at} by {}", or_blank(item.decided_by()));
+        say!(
+            project,
+            "  decided {decided_at} by {}",
+            or_blank(item.decided_by())
+        );
     }
     for state in shown.task_states.iter().flatten() {
         if state.found() {
-            println!(
+            say!(
+                project,
                 "  {}  {}  {}{}",
                 state.key(),
                 or_blank(state.status()),
@@ -402,16 +415,16 @@ fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&s
                 if state.archived() { " (archived)" } else { "" }
             );
         } else {
-            println!("  {}  not found", state.key());
+            say!(project, "  {}  not found", state.key());
         }
     }
     println!();
     for text in item.text().lines() {
-        println!("  {text}");
+        say!(project, "  {text}");
     }
     if item.reply_count() > 0 {
         println!();
-        print_thread(item);
+        print_thread(project, item);
     }
     Ok(())
 }
@@ -475,7 +488,8 @@ fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
     if ctx.json {
         print_json(&reply);
     } else {
-        println!(
+        say!(
+            target,
             "{}: {} {}",
             id.to_ascii_uppercase(),
             reply.id,
@@ -525,7 +539,8 @@ fn add_elsewhere(
             project: to.as_str(),
         });
     } else {
-        println!(
+        say!(
+            there,
             "{}: added to {to}'s inbox · {}",
             item.key(),
             title(&item.item)
@@ -555,7 +570,7 @@ fn inject(
         .collect::<Result<Vec<_>>>()?;
     let item = inbox::inject(project, &item, &tasks, note)?;
     let keys = task_keys(&item.item);
-    report(ctx, &item, &format!("injected → {keys}"));
+    report(project, ctx, &item, &format!("injected → {keys}"));
     Ok(())
 }
 
@@ -565,8 +580,14 @@ fn add(ctx: Context, folder: &mut WorkingFolder, text: Text, agent: Option<&str>
     if ctx.dry("add an item to the inbox") {
         return Ok(());
     }
-    let item = inbox::add(folder.project_as(agent)?, &text, None)?;
-    report(ctx, &item, &format!("added · {}", title(&item.item)));
+    let project = folder.project_as(agent)?;
+    let item = inbox::add(project, &text, None)?;
+    report(
+        project,
+        ctx,
+        &item,
+        &format!("added · {}", title(&item.item)),
+    );
     Ok(())
 }
 
@@ -595,7 +616,7 @@ pub fn run(command: InboxCommand, ctx: Context, folder: &mut WorkingFolder) -> R
             }
             let project = folder.project_as(agent.as_deref())?;
             let item = inbox::edit(project, &inbox::item_reference(&item)?, &text)?;
-            report(ctx, &item, "text changed");
+            report(project, ctx, &item, "text changed");
         }
         InboxCommand::List {
             state,
@@ -625,7 +646,7 @@ pub fn run(command: InboxCommand, ctx: Context, folder: &mut WorkingFolder) -> R
             }
             let project = folder.project_as(agent.as_deref())?;
             let item = inbox::discard(project, &inbox::item_reference(&item)?, &reason)?;
-            report(ctx, &item, &format!("discarded · {reason}"));
+            report(project, ctx, &item, &format!("discarded · {reason}"));
         }
         InboxCommand::Inject {
             item,
@@ -671,7 +692,7 @@ pub fn run(command: InboxCommand, ctx: Context, folder: &mut WorkingFolder) -> R
             }
             let project = folder.project_as(agent.as_deref())?;
             let item = inbox::restore(project, &inbox::item_reference(&item)?)?;
-            report(ctx, &item, "open again");
+            report(project, ctx, &item, "open again");
         }
     }
     Ok(())

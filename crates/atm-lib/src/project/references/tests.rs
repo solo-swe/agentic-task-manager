@@ -172,6 +172,34 @@ fn a_dependency_in_another_listed_project_is_stored_as_its_reference() {
     );
 }
 
+/// ATM-991: a text's task UUIDs as people read them: each one shown by its key (a working task's, an archived one's,
+/// several in one line, one at either end), a UUID of no task here kept, and a text without one, or with only part of
+/// one, unchanged; before task keys there is nothing to label
+#[test]
+fn a_text_shows_its_tasks_by_their_keys() {
+    let project = keyed();
+    for (text, shown) in [
+        (
+            format!("{ONE} waits on {TWO}."),
+            "ATM-1 waits on ATM-2.".to_string(),
+        ),
+        (ONE.to_string(), "ATM-1".to_string()),
+        (format!("now ready: {TWO}"), "now ready: ATM-2".to_string()),
+        (format!("{ONE},{ONE}"), "ATM-1,ATM-1".to_string()),
+        (
+            format!("{ELSEWHERE} and {ONE}"),
+            format!("{ELSEWHERE} and ATM-1"),
+        ),
+        ("no task here".to_string(), "no task here".to_string()),
+        (ONE[..30].to_string(), ONE[..30].to_string()),
+        (String::new(), String::new()),
+        (format!("– {ONE} –"), "– ATM-1 –".to_string()),
+    ] {
+        assert_eq!(project.labeled(&text), shown, "{text}");
+    }
+    assert_eq!(legacy().labeled("T-1 waits on T-2"), "T-1 waits on T-2");
+}
+
 #[test]
 fn a_task_is_handed_on_by_its_key_or_before_task_keys_its_id() {
     let project = keyed();

@@ -97,8 +97,8 @@
     },
     {
       "file": "crates/atm-cli/src/output/process.rs",
-      "why": "atm's process's output settings, set once: its terminal's styles and width, and the folder whose project labels its lines, through the labeler of the command's runtime (ATM-987); how lines are styled, cut and labeled is output.rs's and commands.rs's, unit-tested (ATM-956)",
-      "tested_by": "the CLI suite, which runs every command through the built atm, piped (plain, uncut) and labeled by task keys",
+      "why": "atm's process's output settings, set once: its terminal's styles and width; how lines are styled and cut is output.rs's, unit-tested (ATM-956), and the tasks in them are labeled by the command's own project (ATM-991)",
+      "tested_by": "the CLI suite, which runs every command through the built atm, piped (plain, uncut)",
       "run_by": "program"
     },
     {

@@ -105,7 +105,8 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             };
             let first = new_round(project, change, cwd, None, &[])?;
             if ctx.dry_run {
-                println!(
+                say!(
+                    project,
                     "[dry-run] would open a review “{title}” of {} file(s)",
                     first.files.len()
                 );
@@ -131,7 +132,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             if ctx.json {
                 print_json(&header);
             } else {
-                println!("Opened {}", summary_line(&header));
+                say!(project, "Opened {}", summary_line(&header));
             }
         }
         OpenCommand::Live {
@@ -149,7 +150,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             };
             let first = new_round(project, change, cwd, None, &[])?;
             if ctx.dry_run {
-                println!("[dry-run] would open a live review “{title}”");
+                say!(project, "[dry-run] would open a live review “{title}”");
                 return Ok(0);
             }
             let author = project.review_actor();
@@ -169,7 +170,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             if ctx.json {
                 print_json(&header);
             } else {
-                println!("Opened {}", summary_line(&header));
+                say!(project, "Opened {}", summary_line(&header));
             }
         }
         OpenCommand::Round {
@@ -202,7 +203,8 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 } else {
                     ""
                 };
-                println!(
+                say!(
+                    project,
                     "[dry-run] would add a round to {}{with}",
                     found.header.reference
                 );
@@ -220,10 +222,10 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                     recorded: added.recorded,
                 });
             } else {
-                println!("{}: round {number}", found.header.reference);
+                say!(project, "{}: round {number}", found.header.reference);
                 // Its range recorded from where the round before ended (ATM-725), saying so
                 if let Some(said) = added.recorded {
-                    println!("Round {number}: {said}");
+                    say!(project, "Round {number}: {said}");
                 }
             }
         }
@@ -235,7 +237,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
         } => {
             let project = folder.project_as(agent.as_deref())?;
             if ctx.dry_run {
-                println!("[dry-run] would change {review}'s tasks");
+                say!(project, "[dry-run] would change {review}'s tasks");
                 return Ok(0);
             }
             let (add, remove) = (
@@ -246,7 +248,8 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             if ctx.json {
                 print_json(&header);
             } else {
-                println!(
+                say!(
+                    project,
                     "{}: {}",
                     header.reference,
                     if header.tasks.is_empty() {

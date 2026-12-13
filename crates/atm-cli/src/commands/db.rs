@@ -150,35 +150,40 @@ fn archive(
         return Ok(());
     }
     if !inbox_moved.is_empty() {
-        println!(
+        say!(
+            project,
             "Archived {} inbox item(s): {}.",
             inbox_moved.len(),
             joined(&inbox_moved, ", ")
         );
     }
     if !dropped.is_empty() && !ctx.dry_run {
-        println!(
+        say!(
+            project,
             "Kept {} in tasks.json and dropped the archive's copy (an interrupted move).",
             describe_ids(&said(dropped), 12)
         );
     }
     if ids.is_empty() {
-        println!("Nothing to archive.");
+        say!(project, "Nothing to archive.");
     } else if ctx.dry_run {
-        println!(
+        say!(
+            project,
             "Would archive {} task(s): {}.",
             ids.len(),
             describe_ids(&said(ids), 12)
         );
     } else {
-        println!(
+        say!(
+            project,
             "Archived {} task(s): {}. tasks.json is now {tasks_kb} KB, tasks-archive.json {archive_kb} KB.",
             ids.len(),
             describe_ids(&said(ids), 12)
         );
     }
     if !kept.is_empty() {
-        println!(
+        say!(
+            project,
             "{} {} finished: {}.",
             if ctx.dry_run { "Would keep" } else { "Kept" },
             kept.len(),
@@ -238,7 +243,7 @@ struct MergeAnswer<'a, C> {
 
 fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result<()> {
     if ctx.dry_run {
-        println!("[dry-run] would unarchive {}", ids.join(", "));
+        say!(folder, "[dry-run] would unarchive {}", ids.join(", "));
         return Ok(());
     }
     let project = folder.project()?;
@@ -272,11 +277,12 @@ fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result
         });
         return Ok(());
     }
-    println!("Brought back {} from the archive.", ids.join(", "));
+    say!(project, "Brought back {} from the archive.", ids.join(", "));
     let again = &moves_back;
     if !again.is_empty() {
         let one = again.len() == 1;
-        println!(
+        say!(
+            project,
             "{} {} finished: the next `atm db archive` moves {} back, unless reopened (`atm task state <id> todo --reason …`).",
             describe_ids(again, 12),
             if one { "is" } else { "are" },
@@ -293,7 +299,10 @@ fn init(
     meta_file: Option<&str>,
 ) -> Result<()> {
     if ctx.dry_run {
-        println!("[dry-run] would give tasks.json a meta.id and register the merge driver");
+        say!(
+            folder,
+            "[dry-run] would give tasks.json a meta.id and register the merge driver"
+        );
         return Ok(());
     }
     let new = match meta_file.filter(|m| !m.is_empty()) {
@@ -326,7 +335,7 @@ fn init(
         return Ok(());
     }
     for line in init_lines(&setup) {
-        println!("{line}");
+        say!(folder, "{line}");
     }
     Ok(())
 }
@@ -381,7 +390,8 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
     match command {
         DbCommand::Migrate => {
             if ctx.dry_run {
-                println!(
+                say!(
+                    folder,
                     "[dry-run] would move tasks.json into .agentic-task-manager/ and set up the folder"
                 );
                 return Ok(0);
@@ -393,7 +403,7 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
                 print_json(&Value::Object(migration.result));
             } else {
                 for line in &migration.lines {
-                    println!("{line}");
+                    say!(project, "{line}");
                 }
             }
             Ok(0)
@@ -421,9 +431,12 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
                 return Ok(0);
             }
             let file = path.as_deref().unwrap_or("tasks.json");
-            eprintln!("atm: {file} has conflicting edits (this branch's version was kept):");
+            esay!(
+                folder,
+                "atm: {file} has conflicting edits (this branch's version was kept):"
+            );
             for conflict in &conflicts {
-                eprintln!("  {conflict}");
+                esay!(folder, "  {conflict}");
             }
             Ok(1)
         }

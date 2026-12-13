@@ -199,7 +199,7 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
         None => None,
     };
     let change = status_command(command, args, duplicate_of)?;
-    if ctx.dry(&format!("{} {task_id}", command.name())) {
+    if ctx.dry(&project.labeled(&format!("{} {task_id}", command.name()))) {
         return Ok(());
     }
     // A task finished whose change an approved live review covers as it is now needs no other review
@@ -208,7 +208,8 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
         && let Ok(Some(header)) = atm_lib::reviews::apply_live_approval(project, task_id)
         && !ctx.json
     {
-        println!(
+        say!(
+            project,
             "{task_id}: approved in the live review {}",
             header.reference
         );
@@ -243,10 +244,11 @@ pub fn report_decision(
     }
 }
 
-/// On stderr, the claims a command found expired (their tasks went back to to do).
-pub(crate) fn report_expired(expired: &[atm_common::Claim]) {
+/// On stderr, the claims a command found expired in `project` (their tasks went back to to do).
+pub(crate) fn report_expired(project: &atm_lib::Project, expired: &[atm_common::Claim]) {
     for claim in expired {
-        eprintln!(
+        esay!(
+            project,
             "atm: lease of {} by {} expired; it is available again",
             claim
                 .task()
@@ -281,7 +283,9 @@ struct ArchiveSuggestion<'a> {
 
 /// Print what a status change did.
 pub fn report(command: Command, result: &StatusChange, ctx: Context, folder: &mut WorkingFolder) {
-    report_expired(&result.expired);
+    if let Ok(project) = folder.project() {
+        report_expired(project, &result.expired);
+    }
     if ctx.json {
         print_json(&StatusChangeOutput {
             task: &result.task,
@@ -317,6 +321,6 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, folder: &mu
         ));
     }
     if let Some(hint) = &result.hint {
-        println!("{}", hint.text);
+        say!(folder, "{}", hint.text);
     }
 }

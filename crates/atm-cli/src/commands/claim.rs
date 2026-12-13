@@ -124,7 +124,7 @@ fn list(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
         return Ok(());
     }
     if live.is_empty() {
-        println!("No live claims.");
+        say!(project, "No live claims.");
         return Ok(());
     }
     for c in &live {
@@ -134,7 +134,8 @@ fn list(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
             .and_then(|until| until.duration_since(current))
             .unwrap_or_default();
         let branch = c.branch().map_or("-", atm_common::BranchName::as_str);
-        println!(
+        say!(
+            project,
             "{}  {}  {branch}  {} left  ({})",
             c.task()
                 .map_or_else(|| "None".to_string(), ToString::to_string),
@@ -209,9 +210,10 @@ fn heartbeat(
 ) -> Result<()> {
     if ctx.dry_run {
         if auto {
-            println!("[dry-run] would renew claims due for it");
+            say!(folder, "[dry-run] would renew claims due for it");
         } else {
-            println!(
+            say!(
+                folder,
                 "[dry-run] would extend the lease on {}",
                 task_id.map_or_else(|| "None".to_owned(), ToString::to_string)
             );
@@ -264,7 +266,8 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
         return Err(Error::Invalid("--every must be more than 0 seconds".into()));
     }
     if ctx.dry_run {
-        println!(
+        say!(
+            folder,
             "[dry-run] would hold the claim on {} while this shell runs",
             args.task_id
         );

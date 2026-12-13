@@ -89,16 +89,16 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
                         timed_out: true,
                     });
                 } else {
-                    println!("{review}: nothing yet (the time is up)");
+                    say!(project, "{review}: nothing yet (the time is up)");
                 }
                 return Ok(3);
             };
             if ctx.json {
                 print_json(&waited);
             } else {
-                println!("{}", summary_line(&waited.review));
+                say!(project, "{}", summary_line(&waited.review));
                 for heard in &waited.comments {
-                    println!("  {}", heard.line());
+                    say!(project, "  {}", heard.line());
                 }
             }
             Ok(0)
@@ -109,15 +109,15 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
             since,
             agent,
         } => {
-            let project = folder.project_as(agent.as_deref())?;
+            let project: &atm_lib::Project = folder.project_as(agent.as_deref())?;
             let me = project.review_actor();
-            let mut ready = || eprintln!("Watching the reviews for {me}'s work.");
+            let mut ready = || esay!(project, "Watching the reviews for {me}'s work.");
             let mut emit = |heard: atm_lib::review_listen::ReviewEvent| {
                 if ctx.json {
                     // One object a line, exactly, as print_json prints (I30): a reader takes each as it comes
                     crate::output::out(&atm_common::json_text::to_json_line(&heard));
                 } else {
-                    println!("{}", heard.line());
+                    say!(project, "{}", heard.line());
                 }
             };
             let timeout = duration_of(&timeout)?;
@@ -152,10 +152,10 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
                     crate::output::out(&atm_common::json_text::to_json_line(event));
                 }
             } else if unread.is_empty() {
-                println!("Nothing unread about your work.");
+                say!(project, "Nothing unread about your work.");
             } else {
                 for event in &unread {
-                    println!("{}", event.line());
+                    say!(project, "{}", event.line());
                 }
             }
             Ok(0)

@@ -748,6 +748,18 @@ pub fn valid_task_uuid(value: &str) -> bool {
         && uuid::Uuid::try_parse(value).is_ok_and(|u| u.hyphenated().to_string() == value)
 }
 
+/// A task UUID's length in text.
+pub const TASK_UUID_LENGTH: usize = 36;
+
+/// Where the first task UUID ([`valid_task_uuid`]) in `text` starts, if there is one.
+#[must_use]
+pub fn first_task_uuid(text: &str) -> Option<usize> {
+    let last = text.len().checked_sub(TASK_UUID_LENGTH)?;
+    (0..=last)
+        .filter(|&i| text.is_char_boundary(i) && text.is_char_boundary(i + TASK_UUID_LENGTH))
+        .find(|&i| valid_task_uuid(&text[i..i + TASK_UUID_LENGTH]))
+}
+
 /// Another project's task, as a task names it (ADR-007 §7): `<project id>:<UUID>`, the project by its `meta.id`, the
 /// task by its UUID there.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1007,6 +1019,29 @@ mod document_path_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first task UUID in a text, wherever it is; none in a text too short, with only an upper-case or unhyphenated
+    /// one, or with one cut short; multi-byte characters around it are stepped over
+    #[test]
+    fn the_first_task_uuid_in_a_text_is_found_where_it_starts() {
+        const ONE: &str = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+        const TWO: &str = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c";
+        for (text, at) in [
+            (ONE.to_string(), Some(0)),
+            (format!("Started {ONE}"), Some(8)),
+            (format!("{ONE}, {TWO}"), Some(0)),
+            (format!("ü → {ONE}."), Some(7)),
+            (format!("{TWO}{ONE}"), Some(0)),
+            (String::new(), None),
+            ("no task here".to_string(), None),
+            (ONE.to_uppercase(), None),
+            (ONE.replace('-', ""), None),
+            (ONE[..35].to_string(), None),
+            (format!("ü{}", &ONE[1..]), None),
+        ] {
+            assert_eq!(first_task_uuid(&text), at, "{text:?}");
+        }
+    }
 
     /// Any name git takes for a branch, wider than atm's own rule for the base; each that git refuses is no branch's
     #[test]

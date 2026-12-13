@@ -36,7 +36,8 @@ pub struct Context {
 impl Context {
     /// With `--dry-run`, say what would be done; whether it was a dry run, so the command stops there (ATM-682, audit
     /// C17: the one rule). Called once the command has checked and resolved what it was given, so a dry run refuses
-    /// what the real run would, and only the change itself is left out.
+    /// what the real run would, and only the change itself is left out. `what` is printed as given, only cleaned: a
+    /// caller whose words name a task as the store does labels them first ([`WorkingFolder::labeled`]).
     #[must_use]
     pub fn dry(self, what: &str) -> bool {
         if self.dry_run {
@@ -274,21 +275,16 @@ impl<'a> WorkingFolder<'a> {
         Ok(self.resolved(&[reference.to_string()])?.remove(0))
     }
 
-    /// A text with every task UUID in it as its project's label for the task ([`labeled`]); unchanged where it has no
-    /// project.
+    /// A text with every task UUID in it as its project's label for the task ([`atm_lib::Project::labeled`]), the
+    /// project opened only for a text that names one; unchanged where it has no project.
     pub fn labeled(&mut self, text: &str) -> String {
-        if !has_uuid(text) {
+        if atm_common::ids::first_task_uuid(text).is_none() {
             return text.to_string();
         }
-        let Ok(project) = self.project() else {
-            return text.to_string();
-        };
-        let archive: Vec<atm_common::Task> = project
-            .store()
-            .list_archived()
-            .map(|a| a.into_iter().cloned().collect())
-            .unwrap_or_default();
-        uuid_labels(project, &archive, text).0
+        match self.project() {
+            Ok(project) => project.labeled(text),
+            Err(_) => text.to_string(),
+        }
     }
 
     /// Its project's palette (its statuses and priorities, for their styles); the default without a project.
@@ -344,161 +340,6 @@ pub fn joined<T: std::fmt::Display>(items: &[T], separator: &str) -> String {
 /// characters; JSON escapes those it must, and a program reads it, not a terminal).
 pub fn print_json<T: serde::Serialize + ?Sized>(value: &T) {
     crate::output::out(&(to_json(value) + "\n"));
-}
-
-/// A text with every task UUID in it replaced by the task's label (its key, `~` while provisional: ADR-007 §1), as
-/// people know the task: for the lines atm prints. Text without one, or a project without task keys, unchanged.
-///
-/// One [`Labeler`] a process (ATM-679, audit C8): each printed line used to open the project and read its archive
-/// again. It is opened again when the task file changed since it read it (the command wrote it: a key changed, a task
-/// added), or when a line names a task it doesn't know. `open` opens the labeler of a folder (the process's: in the
-/// command's runtime, `output::process`).
-#[must_use]
-pub fn labeled_with(
-    cwd: &std::path::Path,
-    text: &str,
-    open: impl Fn(&std::path::Path) -> Labeler,
-) -> String {
-    if !has_uuid(text) {
-        return text.to_string();
-    }
-    LABELER.with(|cell| relabeled(&mut cell.borrow_mut(), cwd, text, open))
-}
-
-/// `text` labeled by the labeler `shared` keeps (with the folder it is of): one opened by `open` when it keeps none, one
-/// of another folder, or one whose task file changed since; opened again when `text` names a task it doesn't know.
-fn relabeled(
-    shared: &mut Option<(std::path::PathBuf, Labeler)>,
-    cwd: &std::path::Path,
-    text: &str,
-    open: impl Fn(&std::path::Path) -> Labeler,
-) -> String {
-    if shared
-        .as_ref()
-        .is_some_and(|(dir, labeler)| dir != cwd || labeler.stale())
-    {
-        *shared = None;
-    }
-    let (_, labeler) = shared.get_or_insert_with(|| (cwd.to_path_buf(), open(cwd)));
-    let (out, missed) = labeler.labels(text);
-    if !missed {
-        return out;
-    }
-    let fresh = open(cwd);
-    let out = fresh.text(text);
-    *shared = Some((cwd.to_path_buf(), fresh));
-    out
-}
-
-thread_local! {
-    /// The process's labeler, and the folder it is of ([`labeled`])
-    static LABELER: std::cell::RefCell<Option<(std::path::PathBuf, Labeler)>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-fn is_uuid(s: &str) -> bool {
-    atm_common::ids::valid_task_uuid(s)
-}
-
-fn has_uuid(s: &str) -> bool {
-    s.as_bytes()
-        .windows(36)
-        .any(|w| std::str::from_utf8(w).is_ok_and(is_uuid))
-}
-
-/// [`labeled`] for many texts of one project: the project opened once.
-pub struct Labeler {
-    project: Option<(atm_lib::Project, Vec<atm_common::Task>)>,
-    /// The task file's size and time when it was read: a later write (a key changed, a task added) makes it stale
-    read: Option<(u64, std::time::SystemTime)>,
-}
-
-/// The task file's size and modification time, of the project `project` is.
-fn task_file_stamp(project: &atm_lib::Project) -> Option<(u64, std::time::SystemTime)> {
-    let file = project
-        .root()?
-        .join(atm_common::TASK_DIR)
-        .join("tasks.json");
-    let meta = std::fs::metadata(file).ok()?;
-    Some((meta.len(), meta.modified().ok()?))
-}
-
-impl Labeler {
-    /// The labeler of the project in `folder`, opened in its runtime (one that can't be opened leaves texts as they
-    /// are).
-    #[must_use]
-    pub fn open(folder: &WorkingFolder) -> Self {
-        let project = folder.open(folder.path(), false).ok().map(|project| {
-            let archive: Vec<atm_common::Task> = project
-                .store()
-                .list_archived()
-                .map(|a| a.into_iter().cloned().collect())
-                .unwrap_or_default();
-            (project, archive)
-        });
-        let read = project.as_ref().and_then(|(p, _)| task_file_stamp(p));
-        Labeler { project, read }
-    }
-
-    /// Whether the task file changed since it was read (or it can't be told).
-    fn stale(&self) -> bool {
-        match &self.project {
-            Some((project, _)) => self.read.is_none() || task_file_stamp(project) != self.read,
-            None => true,
-        }
-    }
-
-    /// A text with its task UUIDs as labels.
-    #[must_use]
-    pub fn text(&self, text: &str) -> String {
-        self.labels(text).0
-    }
-
-    /// A text with its task UUIDs as labels, and whether a UUID in it named no task this labeler knows (one the
-    /// command added since it was opened, or none at all).
-    fn labels(&self, text: &str) -> (String, bool) {
-        if !has_uuid(text) {
-            return (text.to_string(), false);
-        }
-        let Some((project, archive)) = &self.project else {
-            return (text.to_string(), true);
-        };
-        uuid_labels(project, archive, text)
-    }
-}
-
-/// A text with the task UUIDs in it as `project`'s labels for them (`archive` its archived tasks), and whether one
-/// named no task there.
-fn uuid_labels(
-    project: &atm_lib::Project,
-    archive: &[atm_common::Task],
-    text: &str,
-) -> (String, bool) {
-    let Ok(record) = project.store().record() else {
-        return (text.to_string(), true);
-    };
-    let mut out = String::new();
-    let mut missed = false;
-    let mut rest = text;
-    while rest.len() >= 36 {
-        let found = (0..=rest.len() - 36)
-            .filter(|&i| rest.is_char_boundary(i) && rest.is_char_boundary(i + 36))
-            .find(|&i| is_uuid(&rest[i..i + 36]));
-        let Some(i) = found else {
-            break;
-        };
-        out.push_str(&rest[..i]);
-        let uuid = &rest[i..i + 36];
-        if let Ok(f) = atm_common::keys::resolve(record, archive, uuid) {
-            out.push_str(&project.task_label(f.task));
-        } else {
-            missed = true;
-            out.push_str(uuid);
-        }
-        rest = &rest[i + 36..];
-    }
-    out.push_str(rest);
-    (out, missed)
 }
 
 #[cfg(test)]

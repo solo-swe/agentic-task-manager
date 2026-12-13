@@ -403,12 +403,12 @@ fn remind_to_watch(folder: &mut commands::WorkingFolder) {
         return;
     };
     if let Some(line) = atm_lib::review_listen::reminder(project, &me) {
-        eprintln!("atm: {line}");
+        esay!(project, "atm: {line}");
     }
     // What it was told and hasn't read, on every command until it reads it (ATM-708): a watch's lines that went to a
     // file it never opened are still in front of it
     if let Some(line) = atm_lib::review_listen::unread_line(project, &me) {
-        eprintln!("atm: {line}");
+        esay!(project, "atm: {line}");
     }
 }
 

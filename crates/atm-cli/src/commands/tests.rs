@@ -7,7 +7,7 @@ use atm_common::{Date, FieldChange};
 use serde_json::json;
 
 use super::test_project::{AGENT, folder, nowhere, printed, project_folder_in};
-use super::{Labeler, WorkingFolder, date_change, date_option, relabeled};
+use super::{WorkingFolder, date_change, date_option};
 
 /// ATM-987: a folder runs in the runtime it was given, and so does another folder made from it; a runtime that couldn't
 /// be loaded is the error of whatever needs it there, the project and the workspaces too
@@ -112,113 +112,32 @@ fn a_line_names_tasks_by_their_keys() {
     assert_eq!(nowhere().labeled(&line), line);
 }
 
-/// `dir` holding the keys-format project of [`keyed`] in its task file (ATM-7; ATM-3 archived), and a folder on it
-fn keyed_folder_in(dir: &TestDir) -> WorkingFolder<'_> {
-    let folder = project_folder_in(dir);
-    let tasks = json!({"meta": {"format": 2, "key": "ATM", "next_number": 8},
-                       "tasks": [{"id": SEVEN, "number": 7, "status": "todo"}]});
-    dir.with_file(".agentic-task-manager/tasks.json", tasks.to_string());
-    let archive = json!({"tasks": [{"id": THREE, "number": 3, "status": "done"}]});
-    dir.with_file(
-        ".agentic-task-manager/tasks-archive.json",
-        archive.to_string(),
-    );
-    folder
-}
-
-/// A labeler reads its folder's project once: a line names its tasks by their keys; without a project, a line stays
-/// as it is
+/// ATM-991: `say!`, `esay!` and `put!` name tasks by their keys, by the command's folder or by its project, and clean
+/// what they print; the std-named macros only clean, so a UUID stays as it is in them
 #[test]
-fn a_labeler_names_its_projects_tasks_by_their_keys() {
-    let dir = TestDir::new();
-    let labeler = Labeler::open(&keyed_folder_in(&dir));
-    assert_eq!(
-        labeler.text(&format!("{SEVEN} after {THREE}")),
-        "ATM-7 after ATM-3"
-    );
-    assert_eq!(labeler.text("no task here"), "no task here");
-    let empty = TestDir::new();
-    let none = Labeler::open(&in_runtime_without_project(&empty));
-    assert_eq!(none.text(SEVEN), SEVEN);
-    assert!(none.stale(), "a labeler without a project is opened again");
-    // A folder whose project can't be opened (its settings name a store atm doesn't know): no project at all, every
-    // UUID one it doesn't know
-    let unreadable = TestDir::new();
-    let folder = project_folder_in(&unreadable);
-    unreadable.with_file(".agentic-task-manager/config", "store = cloud\n");
-    let unopened = Labeler::open(&folder);
-    assert!(unopened.project.is_none());
-    assert_eq!(unopened.labels(SEVEN), (SEVEN.to_string(), true));
-    assert!(unopened.stale());
-    // Text after the last UUID, long enough to hold one, is kept as it is
-    let tail = format!("{SEVEN} and then a long tail with no task in it at all");
-    assert_eq!(
-        labeler.text(&tail),
-        "ATM-7 and then a long tail with no task in it at all"
-    );
+fn a_line_said_names_tasks_by_their_keys_and_a_plain_one_is_only_cleaned() {
+    let mut f = keyed();
+    say!(f, "Started {SEVEN}");
+    esay!(f, "warning: {THREE}\u{1b}]52;c;x\u{7}");
+    put!(f, "{SEVEN}, ");
+    put!(f.project().unwrap(), "{THREE}");
+    println!("plain {SEVEN}\u{7}");
+    eprintln!("plain {THREE}");
+    let (out, err) = crate::output::printed();
+    assert_eq!(out, format!("Started ATM-7\nATM-7, ATM-3plain {SEVEN}\n"));
+    assert_eq!(err, format!("warning: ATM-3]52;c;x\nplain {THREE}\n"));
 }
 
-/// The process's labeler is kept for its folder while its task file is as it read it; another folder, a task file
-/// written since, or a task it doesn't know opens it again
+/// A folder whose project can't be opened leaves its lines as they are, a UUID in them too
 #[test]
-fn the_process_labeler_is_opened_again_only_when_it_must() {
+fn a_folder_without_its_project_leaves_lines_as_they_are() {
     let dir = TestDir::new();
-    let folder = keyed_folder_in(&dir);
-    let opened = std::cell::Cell::new(0);
-    let open = |_: &Path| {
-        opened.set(opened.get() + 1);
-        Labeler::open(&folder)
-    };
-    let mut shared = None;
-    let line = format!("Started {SEVEN}");
-    assert_eq!(
-        relabeled(&mut shared, dir.path(), &line, open),
-        "Started ATM-7"
-    );
-    assert_eq!(
-        relabeled(&mut shared, dir.path(), &line, open),
-        "Started ATM-7"
-    );
-    assert_eq!(opened.get(), 1, "kept");
-    let _ = relabeled(&mut shared, Path::new("/elsewhere"), &line, open);
-    assert_eq!(opened.get(), 2, "another folder");
-    let _ = relabeled(&mut shared, dir.path(), &line, open);
-    assert_eq!(opened.get(), 3, "back to this one");
-    let unknown = format!("Started {UNKNOWN}");
-    assert_eq!(relabeled(&mut shared, dir.path(), &unknown, open), unknown);
-    assert_eq!(opened.get(), 4, "a task it doesn't know: once more");
-    let tasks = json!({"meta": {"format": 2, "key": "ATM", "next_number": 10},
-                       "tasks": [{"id": SEVEN, "number": 7, "status": "todo"}, {"id": UNKNOWN, "number": 9, "status": "todo"}]});
-    dir.with_file(".agentic-task-manager/tasks.json", tasks.to_string());
-    assert_eq!(
-        relabeled(&mut shared, dir.path(), &unknown, open),
-        "Started ATM-9"
-    );
-    assert_eq!(opened.get(), 5, "the task file was written");
-}
-
-/// A line through the process's labeler: one without a UUID never opens it, one with one is labeled
-#[test]
-fn a_line_is_labeled_by_the_process_labeler_only_when_it_names_a_task() {
-    let dir = TestDir::new();
-    let folder = keyed_folder_in(&dir);
-    let opened = std::cell::Cell::new(0);
-    let open = |_: &Path| {
-        opened.set(opened.get() + 1);
-        Labeler::open(&folder)
-    };
-    assert_eq!(
-        super::labeled_with(dir.path(), "no task here", open),
-        "no task here"
-    );
-    assert_eq!(opened.get(), 0, "not opened for a line without a task");
-    assert_eq!(super::labeled_with(dir.path(), SEVEN, open), "ATM-7");
-}
-
-/// A folder in an atm with no project there
-fn in_runtime_without_project(dir: &TestDir) -> WorkingFolder<'_> {
-    let runtime = atm_lib::runtime::MemoryRuntime::default().with_state_dir(dir.path());
-    WorkingFolder::in_runtime(dir.path(), runtime.runtime(), Some(AGENT.into()))
+    let mut f = project_folder_in(&dir);
+    dir.with_file(".agentic-task-manager/config", "store = cloud\n");
+    assert_eq!(f.labeled("no task here"), "no task here");
+    assert_eq!(f.labeled(SEVEN), SEVEN);
+    say!(f, "Started {SEVEN}");
+    assert_eq!(printed(), format!("Started {SEVEN}\n"));
 }
 
 /// Where the project can't be opened (its settings name a store atm doesn't know), references that are IDs are kept

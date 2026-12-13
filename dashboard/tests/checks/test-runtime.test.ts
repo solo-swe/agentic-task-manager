@@ -50,7 +50,6 @@ const BUILDING_RUNTIME: Record<string, string> = {
  */
 const FOLDER_GIVEN_A_RUNTIME: Record<string, string> = {
   'crates/atm-cli/src/main.rs': 'a command, in the runtime the process loaded',
-  'crates/atm-cli/src/output/process.rs': 'the process’s task labels, in the command’s runtime',
   'crates/atm-cli/src/commands/completion/shell.rs': 'the shell’s completions, in the runtime the process loaded',
   'crates/atm-cli/src/commands/tests.rs': 'the folder’s own tests, in the test runtime',
 };

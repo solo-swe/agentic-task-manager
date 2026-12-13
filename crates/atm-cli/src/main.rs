@@ -43,8 +43,6 @@ fn command_line() -> u8 {
         Err(code) => return code,
     };
     output::init(cli.color, cli.json);
-    // The project whose task keys the printed lines use for its tasks' UUIDs (ATM-557), in the command's runtime
-    output::label_in(&cwd, runtime.clone());
     cli::run(cli, args, &mut commands::WorkingFolder::new(&cwd, runtime))
 }
 

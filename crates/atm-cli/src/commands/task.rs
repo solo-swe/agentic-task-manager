@@ -205,11 +205,12 @@ fn deps(task_id: &atm_common::TaskId, ctx: Context, folder: &mut WorkingFolder) 
             items.join(", ")
         }
     };
-    folder.say(&format!("{task_id} waits for: {}", line(&deps.waits_for)));
-    folder.say(&format!(
+    say!(folder, "{task_id} waits for: {}", line(&deps.waits_for));
+    say!(
+        folder,
         "{task_id} is waited on by: {}",
         line(&deps.waited_on_by)
-    ));
+    );
     Ok(())
 }
 
@@ -236,16 +237,17 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> 
     if ctx.json {
         print_json(&rows);
     } else if rows.is_empty() {
-        println!("No tasks match.");
+        say!(project, "No tasks match.");
     } else {
         let palette = crate::output::Palette::of_record(project.store().record()?);
         for line in list_lines(&rows, &palette) {
-            crate::output::emit(&line);
+            say!(project, "{line}");
         }
-        crate::output::emit(&crate::output::paint(
-            crate::output::DIM,
-            &count_line(&rows),
-        ));
+        say!(
+            project,
+            "{}",
+            crate::output::paint(crate::output::DIM, &count_line(&rows))
+        );
     }
     Ok(())
 }
@@ -377,13 +379,8 @@ fn details(ids: &[TaskId], ctx: Context, folder: &mut WorkingFolder) -> Result<(
         print_json(&tasks);
     } else {
         let palette = crate::output::Palette::of_record(project.store().record()?);
-        crate::output::emit(
-            &views
-                .iter()
-                .map(|v| render_task(v, &palette))
-                .collect::<Vec<_>>()
-                .join("\n\n"),
-        );
+        let rendered: Vec<String> = views.iter().map(|v| render_task(v, &palette)).collect();
+        say!(project, "{}", rendered.join("\n\n"));
     }
     Ok(())
 }

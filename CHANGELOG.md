@@ -260,7 +260,7 @@ atm's stored records and strings typed, and per-user state in stores.
   `Workspaces::at`; both now run on the test runtime. `Workspaces::at` and `AtmRuntime::load` are gone. The real
   runtime is built only where atm starts: once by the CLI's `main` (as a `Result`, which a `WorkingFolder` is given:
   a configuration that can't be read is the error of the commands that need the runtime; the task labels in printed
-  lines and shell completion use the same runtime rather than loading their own), the app's start, `atm _serve`. A repository check (`test-runtime.test.ts`) holds it: outside integration tests, only
+  completion uses the same runtime rather than loading its own), the app's start, `atm _serve`. A repository check (`test-runtime.test.ts`) holds it: outside integration tests, only
   the runtime makes the machine's git, and only those starts and the test runtime build an `AtmRuntime`.
   The machine's clock and environment are the runtime's too:
   - The system clock and environment are adapters of their own (`clock/system.rs`, `environment/system.rs`), tested
@@ -275,6 +275,14 @@ atm's stored records and strings typed, and per-user state in stores.
 
   Before this, a unit test of the state folder with nothing set read the user's data folder and could move their
   `~/.agentic-task-manager`.
+- **A printed line is labeled by the command's own project** (ATM-991): the tasks a line names by UUID show by
+  their keys (ATM-557) through the project the command runs in, not a value kept for the whole process. Commands
+  print such lines with `say!(by, …)`, `esay!` and `put!`, where `by` is the command's project or its
+  `WorkingFolder` (which opens the project only for a line with a UUID in it). The std-named macros and
+  `output::emit` only clean now. Labeling is `atm_lib::Project::labeled`, and finding a UUID in text is atm-common's
+  `ids::first_task_uuid`. The process-wide `LABELING`, the thread's `LABELER` cache, `label_in`, `labeled_with`,
+  `relabeled` and `output::for_people` are gone. A repository check (`no-unlabeled-prints.test.ts`) keeps the plain
+  macros to the files that print nothing naming a task, each with its reason. Unit tests check keys in printed lines.
 - **Names for what the data is** (ATM-899): about 90 types renamed to nouns across the crates, the app and the
   dashboard, by AGENTS.md's Naming and types; no wire or disk name changed.
 - A decision's check on a task with another project's dependency no longer hangs on a project in memory (ATM-957, a

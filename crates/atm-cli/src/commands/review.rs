@@ -1,6 +1,6 @@
 //! `atm review`: code reviews recorded in the project (docs/code-review-design.md §3.9, ATM-566), thin mappings to
 //! atm-lib's `reviews` (which keeps the tasks in step). Comments are task text: printed for people through
-//! `output::for_people` (I30), never run (I1).
+//! `output::clean` (I30), never run (I1).
 
 use std::path::Path;
 

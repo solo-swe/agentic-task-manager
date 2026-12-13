@@ -124,6 +124,34 @@ impl Project {
     pub fn task_label(&self, task: &atm_common::Task) -> String {
         self.task_key(task)
     }
+
+    /// `text` with each task UUID in it shown as the project's label for that task ([`Self::task_label`]), as people
+    /// read the lines atm prints (ATM-557, ATM-991): archived tasks too, read where they are. A UUID naming no task of
+    /// the project, and every UUID when the task data can't be read, stays as it is.
+    #[must_use]
+    pub fn labeled(&self, text: &str) -> String {
+        use atm_common::ids::{TASK_UUID_LENGTH, first_task_uuid};
+        if first_task_uuid(text).is_none() {
+            return text.to_string();
+        }
+        let (Ok(record), Ok(archive)) = (self.store().record(), self.store().list_archived())
+        else {
+            return text.to_string();
+        };
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = first_task_uuid(rest) {
+            out.push_str(&rest[..at]);
+            let uuid = &rest[at..at + TASK_UUID_LENGTH];
+            match atm_common::keys::resolve(record, &archive, uuid) {
+                Ok(found) => out.push_str(&self.task_label(found.task)),
+                Err(_) => out.push_str(uuid),
+            }
+            rest = &rest[at + TASK_UUID_LENGTH..];
+        }
+        out.push_str(rest);
+        out
+    }
 }
 
 #[cfg(test)]

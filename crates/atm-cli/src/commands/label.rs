@@ -28,7 +28,7 @@ pub fn run(command: LabelCommand, ctx: Context, folder: &mut WorkingFolder) -> R
     match command {
         LabelCommand::Rename { label, new } => {
             if ctx.dry_run {
-                println!("[dry-run] would rename the label {label} to {new}");
+                say!(folder, "[dry-run] would rename the label {label} to {new}");
                 return Ok(());
             }
             rename(folder.project()?, ctx, &label, &new)
@@ -57,7 +57,8 @@ fn rename(project: &mut Project, ctx: Context, label: &str, new: &str) -> Result
     } else {
         String::new()
     };
-    println!(
+    say!(
+        project,
         "Renamed the label {label} to {new} on {n} task{}{archived}.",
         if n == 1 { "" } else { "s" }
     );
