@@ -19,3 +19,11 @@
     3. **Only fast, targeted checks before done**: seconds, not minutes. Windows clippy cross-compiled (ATM-1007, incremental) and the unit tests of the crates changed only.
 
     My recommendation is 1 and 3 together, with 2 for the checks CI can't run quickly yet. P2 would then become "done never waits; slow checks run after it, and a failure becomes a P0 task". Which do you want?
+
+## docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md:124 · round 2 · t3
+> | P3 | **The Rust coverage gate in CI**, so a gap fails the push and not the release. | A task (a CI change, your call) |
+
+- [ ] **Hakan Serce** · 2026-12-13T08:08:04Z · c5
+  Coverage stops the local build, wouldn't even get into github CI.
+  - **claude:04883633** · 2026-12-13T08:08:40Z · c6
+    Right: `cargo make dev` already runs the coverage gate (since ATM-946), so a gap stops the local build. P3 is dropped, and row 14 now says the two gaps came from work done before the gate or without running `cargo make dev`.
