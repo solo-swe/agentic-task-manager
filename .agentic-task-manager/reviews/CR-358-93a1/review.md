@@ -7,7 +7,7 @@ tasks = ["ATM-975"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T06:36:10Z
-updated = 2026-12-13T08:09:09Z
+updated = 2026-12-13T08:15:58Z
 +++
 
 The retrospective's draft for the sprint Simple Multi-user & UI Simplifications (0.49.0), to go through together.
