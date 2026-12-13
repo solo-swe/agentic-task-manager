@@ -155,6 +155,19 @@ click calls `toggle_maximize`. On Windows, Tauri's guide also gives the CSS `app
 If one of them can't be had without a hack, the fallback is the system's title bar on that platform with the same two
 rows under it: everything else stays the same.
 
+**On Windows 11** (ATM-519, 2026-12-13, the installed app of ATM-1011; [the test report](test-reports/ATM-519/report.md)):
+
+| Check | Result |
+|---|---|
+| Snap layouts on hovering the page's maximize button | **No.** The button shows its tooltip, not the layouts. Windows offers them only over a button its hit test calls a maximize button (`HTMAXBUTTON`), which a page's button isn't. Win+Z shows them for the window. |
+| Resizing from the edges | Yes, from every edge, with the system's resize cursors, and with the window menu's Size |
+| The system window menu (Alt+Space) | Yes: Restore, Move, Size, Minimize, Maximize, Close (Alt+F4) |
+| Dragging by the bars, a double click maximizing and restoring | Yes |
+
+So only snap layouts on hover are missing. The page's button can't get them without a hack: subclassing the window
+to answer Windows' hit test with `HTMAXBUTTON` over the page's button. Whether that is worth the fallback (the
+system's title bar on Windows) is the open decision.
+
 ## 3. Tabs
 
 > [!NOTE]
@@ -258,6 +271,10 @@ Paste, …), and `AboutMetadata` for About.
   items, their labels, shortcuts and check marks). The native menu is attached to the window and hidden
   (`hide_menu`), so its accelerators still work. **To check** (with the title bar's spike): Tauri's accelerators fire
   while the menu is hidden; if they don't, the page handles those keys itself, from the same definition.
+  **On Windows 11 they don't** (ATM-519): with the menu hidden, Ctrl+B and Ctrl+, do nothing, while the same items
+  work from the page's menus and the keys reach the page (Ctrl+A selects it). WebView2 has the keyboard, and the hidden
+  menu never sees the keys. So on Windows, the decided fallback applies: the page handles the menu's keys from its
+  definition.
 
 Either way an item sends the page an action on a channel, as the deep links do (`subscribe_links`): `subscribe_menu`
 gives the page a channel of `MenuAction`s (a closed enum, generated into the page's types by tauri-specta), which the
