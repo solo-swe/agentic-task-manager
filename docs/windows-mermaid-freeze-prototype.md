@@ -1,7 +1,8 @@
 # Mermaid on Windows and `freezePrototype` (ATM-1016)
 
 The analysis ATM-1016 asks for before any code: why the app draws no Mermaid diagram on Windows, the ways to keep
-the app's page frozen without freezing CompMD's frames, and a recommendation. Status: **proposed**, for review.
+the app's page frozen without freezing CompMD's frames, and a recommendation. Status: **A approved** (Hakan, CR-368,
+2026-12-13) and built: `app/src-tauri/src/freeze.rs` and `freeze.js`, I26 updated; checked on Windows in §6.
 
 ## 1. The cause
 
@@ -163,3 +164,14 @@ TypeError: Cannot assign to read only property 'valueOf' of object '#<_>'
 
 To check after A, the same way: the page frozen, the frame not, the diagram drawn, and the frame's `invoke` still
 unanswered.
+
+## 6. Checked on Windows after A
+
+The same VM, with this branch's release build installed and a CDP test build made the same way
+(`docs/test-reports/ATM-1016/`):
+
+| | The app's page | CompMD's strict frame |
+|---|---|---|
+| `Object.isFrozen(Object.prototype)` | true | **false** |
+| an `invoke('agents_status')` | answered | no answer, as before |
+| the diagram | — | **drawn** |

@@ -92,7 +92,13 @@ fn the_windows_csp_is_strict() {
     // Back (T-503): CompMD's frames come from its own scheme, so the window's policy no longer reaches them
     assert_eq!(csp["frame-ancestors"], json!("'none'"));
     assert_eq!(csp["form-action"], json!("'none'"));
-    assert_eq!(conf["app"]["security"]["freezePrototype"], json!(true));
+    // The page's freeze is the app's own, the top frame only (ATM-1016): Tauri's would reach CompMD's frames on
+    // Windows, where it stops Mermaid drawing
+    assert_eq!(conf["app"]["security"]["freezePrototype"], json!(false));
+    assert!(
+        crate::freeze::SCRIPT
+            .contains("if (window.top === window) Object.freeze(Object.prototype);")
+    );
     assert_eq!(conf["app"]["withGlobalTauri"], json!(false));
     // Tauri leaves style-src as written: its nonce there makes the browser ignore 'unsafe-inline' (T-502)
     assert_eq!(

@@ -1,5 +1,6 @@
 // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
 // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
+import { fileURLToPath } from 'node:url';
 import { addressOf, expect, loadFixture, openSettings, openView, projectDocument, test } from './helpers';
 import { PREFS_KEY } from '../../src/lib/prefs';
 
@@ -2684,6 +2685,28 @@ test.describe('the dashboard in the atm app', () => {
     expect(modules.length).toBeGreaterThan(0);
     expect(modules.every((by) => by === 'frame')).toBe(true);
     expect(tasksServer.httpRequests).toEqual([]);
+  });
+
+  test('the app’s freeze, run in every frame as WebView2 runs it, freezes the page only and the diagram draws (ATM-1016)', async ({
+    page,
+    tasksServer,
+  }) => {
+    // The file the app's plugin embeds; Playwright, like WebView2, runs an init script in every frame
+    await page.addInitScript({ path: fileURLToPath(new URL('../../../app/src-tauri/src/freeze.js', import.meta.url)) });
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    await page.goto('/');
+    await expect(page.locator('#dashboard-title')).not.toBeEmpty();
+    await tasksServer.chooseMenu({ kind: 'help' });
+    await expect(page.locator('#help-topic')).toBeVisible();
+    await page.getByRole('button', { name: 'The task details' }).click();
+    const svg = page.frameLocator('#help-topic iframe').locator('svg').first();
+    await expect(svg).toBeVisible({ timeout: 15_000 });
+    await expect(svg).toContainText('In progress');
+    expect(await page.evaluate(() => Object.isFrozen(Object.prototype))).toBe(true);
+    const frame = page.frames().find((f) => /\/strict\.html$/.test(f.url()));
+    expect(frame, 'CompMD’s strict frame').toBeDefined();
+    expect(await frame?.evaluate(() => Object.isFrozen(Object.prototype))).toBe(false);
   });
 
   test('external links open in the user’s browser through the app’s open_url; links within the page stay (T-551)', async ({

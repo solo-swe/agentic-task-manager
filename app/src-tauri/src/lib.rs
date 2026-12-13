@@ -7,6 +7,7 @@ pub mod assets;
 pub mod badge;
 pub mod commands;
 pub mod external;
+pub mod freeze;
 pub mod links;
 pub mod menu;
 pub mod navigation;
@@ -279,6 +280,9 @@ mod unreadable;
 /// app's context with them, so a plugin that can't start (its configuration, T-483) fails a test, not the app.
 fn with_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
+        // The page frozen, its frames not (I26, ATM-1016): first, so the other plugins' scripts run after the freeze, as
+        // they did after Tauri's own
+        .plugin(freeze::plugin())
         // Every webview loads only the app's own origins (ATM-677, audit A6, A10)
         .plugin(navigation::plugin())
         // CompMD's bundle (the sandbox's frames, the packs' modules), embedded by build.rs, on a scheme of its own,
