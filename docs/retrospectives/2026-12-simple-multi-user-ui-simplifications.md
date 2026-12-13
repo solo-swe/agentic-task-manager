@@ -52,7 +52,7 @@ What each run found, and why it wasn't found earlier:
 | 9 | **A real regression**: a status change on 10,000 tasks 2.5× slower (ATM-986) | Linux bench | No task ran the benchmark, and nothing showed where a command's time goes |
 | 10 | 26 Linux screenshots had changed (72 stale by the end) | Playwright | No Docker locally |
 | 13 | A flaky service-start test: **unit tests were starting real git**, whose fork held a lock (ATM-987) | macOS, then Linux | Microsecond window, seen first on macOS's slower forks |
-| 14 | Two unit-coverage gaps | local | CI doesn't run `cargo make coverage-rust` |
+| 14 | Two unit-coverage gaps | local | Done before the gate (ATM-946, Dec 11) or without running `cargo make dev`, which holds it |
 | 16 | After ATM-994's sweep, one Unix literal left in atm-review's counter test | Windows | The sweep searched for the patterns it knew, not every absolute literal |
 
 ### The causes
@@ -121,7 +121,7 @@ session ended, a claim got in the way, or the task had been moved back (ATM-974,
 |---|---|---|
 | P1 | **A red CI run becomes a P0 task, and work goes on.** Before starting a task, the agent reads the branch's latest run. A failed one becomes a P0 task in the current sprint (naming the run and its failing jobs, unless one already does), and the agent carries on: the P0 task is taken next by priority, so nothing waits on it. | A task (atm and the skills) |
 | P2 | **A task's done checks include what CI would catch for what it touched**: the app's integration tests when the app changes, WebKit when layout changes, the benchmark when the task store changes, `cargo make coverage-rust` always. One `cargo make` target per kind, named in AGENTS.md. | A task (`Makefile.toml`, AGENTS.md) |
-| P3 | **The Rust coverage gate in CI**, so a gap fails the push and not the release. | A task (a CI change, your call) |
+| P3 | ~~The Rust coverage gate in CI~~ **Dropped:** the gate already stops the local build. `cargo make dev` runs it, and it has since ATM-946 (Dec 11). The two gaps of row 14 came from work done before the gate existed or without running `cargo make dev`, so the fix is that every task runs it before done, as AGENTS.md already says. | Nothing new; checked by P2's choice |
 | P4 | **A changelog line in each task's commit**, checked when the task is marked done (or by `pnpm run check` against the sprint's done tasks). | A task |
 | P5 | **Screenshots updated in the task that changes them**, from CI's `update-snapshots` artifact, not all at the release. | A note in AGENTS.md |
 | P6 | **Manual checks listed when a task is created** (printing on macOS, the installers on Windows and Linux), as a `with: user` check task, not found at the release. | A note in the atm-create-tasks skill |
