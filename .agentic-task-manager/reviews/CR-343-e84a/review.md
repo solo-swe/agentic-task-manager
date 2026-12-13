@@ -2,12 +2,12 @@
 id = "01a26bbd-1421-719d-989b-c68dec08e84a"
 number = 343
 title = "A status change on 10,000 tasks back to 0.48.0 speed, with phase timings and bench targets"
-status = "open"
+status = "approved"
 tasks = ["ATM-986"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-12T19:31:23Z
-updated = 2026-12-12T19:31:23Z
+updated = 2026-12-13T02:01:12Z
 +++
 
 ## What changed
