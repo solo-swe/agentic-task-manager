@@ -2,12 +2,12 @@
 id = "01a26ea7-856f-75f1-8cf7-532cdf5a8db8"
 number = 364
 title = "No AI attribution in commit messages: hook and CI check"
-status = "open"
+status = "approved"
 tasks = ["ATM-1018"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T09:06:42Z
-updated = 2026-12-13T09:06:42Z
+updated = 2026-12-13T09:10:46Z
 +++
 
 One check, `.githooks/attribution.mjs`, refuses AI attribution in a commit message:

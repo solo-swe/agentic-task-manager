@@ -2,12 +2,12 @@
 id = "01a26ea4-b705-72a7-bf48-230225aeba6e"
 number = 363
 title = "CI installs cargo-nextest pre-built"
-status = "open"
+status = "approved"
 tasks = ["ATM-1000"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T09:03:38Z
-updated = 2026-12-13T09:03:38Z
+updated = 2026-12-13T09:08:10Z
 +++
 
 CI no longer compiles cargo-nextest; it installs the published binary instead.

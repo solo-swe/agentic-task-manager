@@ -17367,11 +17367,11 @@
       "description": "In a code review, split view shows a file's old version on the left and its new one on the right. For a document added in the review there is no old version, so the left side stays empty and the document gets only half the window (ATM-IN-38).\n\n## Change\n- When a file has no old version (added) or no new one (deleted), split view shows the one version it has across the full width, labeled **New file** or **Deleted**.\n- The split toggle stays where it is, and split view comes back as soon as a file has both sides.\n- It covers the rendered view and the raw view.\n\n## Tests\n- Component tests: an added, a deleted and a changed file in split view, each in the rendered and the raw view.\n- An e2e with a review of one new document.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-12T10:27:14Z",
-      "updated_at": "2026-12-13T08:32:23Z",
+      "updated_at": "2026-12-13T09:07:53Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17389,7 +17389,13 @@
       "number": 985,
       "from": [
         "IN-38"
-      ]
+      ],
+      "started_at": "2026-12-13T09:07:53Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26bab-fac8-7054-a804-15d1aed046a9",
@@ -18365,14 +18371,14 @@
       "description": "CI compiles cargo-nextest from source in every Rust job (`cargo install`, 6.7 min on Windows). Install the published binary of the same pinned version instead, its checksum checked, through an action pinned by commit SHA (as the CI rules in AGENTS.md ask), on Linux, macOS and Windows.\n\n## Change\n- `.github/workflows/ci.yml`: the nextest install step.\n- `dashboard/tests/checks/ci-workflow.test.ts`: checks the pinned version and that nextest is not compiled.\n\n## Done when\nThe install step takes under 30 s on every platform (measured with new-1's script).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         ".github/workflows/ci.yml",
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T09:03:38Z",
+      "updated_at": "2026-12-13T09:11:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18407,15 +18413,39 @@
         }
       ],
       "review_requested_at": "2026-12-13T09:03:38Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-13T09:03:38Z",
           "kind": "review",
           "text": "CR-363: CI installs cargo-nextest pre-built",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T09:08:10Z",
+          "kind": "note",
+          "text": "Approved: in CR-363 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T09:11:01Z",
+          "kind": "outcome",
+          "text": "CR-363 approved. The nextest install takes 1 s on Linux and macOS, 2 s on Windows, instead of a cargo install build.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-13T09:03:38Z",
+          "to": "2026-12-13T09:08:10Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T09:11:01Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c5437d0b54",
@@ -19158,7 +19188,7 @@
       "description": "AGENTS.md and CLAUDE.md say a commit message carries no AI attribution, but an agent can skip them: 22 commits with `Co-Authored-By` trailers reached `main` in 0.49.0 (retrospective P9, [the retrospective](docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md)). Enforce it.\n\n## Change\n- A `commit-msg` hook kept in the repository (for example `.githooks/commit-msg`, a small Node or shell script) that refuses a message with an AI attribution trailer (`Co-Authored-By` naming an AI model or assistant), a session trailer (`Claude-Session:`) or a link to an AI session, and says why.\n- `atm db init` sets it up for the clone, as it already registers atm's merge driver, so every machine gets it. Decide in the review whether atm sets `core.hooksPath` for the repository's hooks folder or installs the one hook, and what happens to a clone with hooks of its own.\n- A CI check on every push, in the lint job, that fails on such a message in the commits being pushed (the backstop for `--no-verify` or a clone without the hook).\n- `docs/security-architecture.md`: the rule, as an invariant with its checks.\n\n## Tests\nThe message check's cases as unit tests (each trailer form, a mention in the body that is not a trailer, an ordinary message); the hook and the CI check run that same check.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         ".githooks/commit-msg",
@@ -19167,7 +19197,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T08:17:08Z",
-      "updated_at": "2026-12-13T09:06:42Z",
+      "updated_at": "2026-12-13T09:11:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19202,15 +19232,39 @@
         }
       ],
       "review_requested_at": "2026-12-13T09:06:42Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-13T09:06:42Z",
           "kind": "review",
           "text": "CR-364: No AI attribution in commit messages: hook and CI check",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T09:10:46Z",
+          "kind": "note",
+          "text": "Approved: in CR-364 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T09:11:02Z",
+          "kind": "outcome",
+          "text": "CR-364 approved. The hook and CI check are for atm developers only, so atm db init installs nothing.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-13T09:06:42Z",
+          "to": "2026-12-13T09:10:46Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T09:11:02Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e7b-7e7a-72bd-b87f-239c0bb4b498",
