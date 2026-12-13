@@ -16773,14 +16773,14 @@
       "description": "Reported by FIG's agent with atm 0.48.0, on a fresh clone whose `tasks.json` already had a `meta.id`. `atm db init --dry-run` said it would give `tasks.json` a `meta.id` and register the merge driver. The real run only registered the merge driver, and said `.gitattributes` was already set.\n\n## Change\n- The dry run decides each step the same way the real run does.\n- It lists only the steps that would change something.\n- It names what is already in place: the `meta.id` and `.gitattributes`.\n\n## Tests\nOne table-driven test in `crates/atm-cli/src/commands/db/tests.rs`. For each starting state (fresh; a `meta.id`; `.gitattributes` set; both), it runs the dry run and then the real run on the same folder. It checks that the steps the dry run announced are the ones the real run took.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/commands/db.rs",
         "crates/atm-cli/src/commands/db/tests.rs"
       ],
       "created_at": "2026-12-12T09:39:15Z",
-      "updated_at": "2026-12-13T08:32:23Z",
+      "updated_at": "2026-12-13T08:42:26Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 971,
@@ -16793,7 +16793,13 @@
           "from": "2026-12-13T08:32:23Z"
         }
       ],
-      "sprint": "Remote Projects"
+      "sprint": "Remote Projects",
+      "started_at": "2026-12-13T08:42:26Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269a1-4a6f-7334-a8a8-f7c358bd4dc7",
@@ -18659,14 +18665,14 @@
       "description": "Dependabot's high alert on `main`: `cross-spawn` 7.1.0, a transitive development dependency of the dashboard (`dashboard/pnpm-lock.yaml`), allows command injection on Windows when the command is not a plain program name. Fixed in 7.1.1.\n\n## Change\nAn override in `pnpm-workspace.yaml` raising it to `>=7.1.1`, with the reason beside the other security pins; the lockfile updated by one `pnpm install` (the override is a deliberate change), then `pnpm install --frozen-lockfile` passing.\n\n## Checks\n`pnpm --dir dashboard run check` and the unit tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "pnpm-workspace.yaml",
         "dashboard/pnpm-lock.yaml"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T08:42:19Z",
+      "updated_at": "2026-12-13T08:48:00Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18699,15 +18705,39 @@
         }
       ],
       "review_requested_at": "2026-12-13T08:42:19Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-13T08:42:19Z",
           "kind": "review",
           "text": "CR-360: cross-spawn raised to 7.1.1",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T08:47:52Z",
+          "kind": "note",
+          "text": "Approved: in CR-360 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T08:48:00Z",
+          "kind": "outcome",
+          "text": "cross-spawn pinned to 7.1.1, CR-360 approved",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-13T08:42:19Z",
+          "to": "2026-12-13T08:47:52Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T08:48:00Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cf1a30ebc2",
