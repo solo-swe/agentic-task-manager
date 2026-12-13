@@ -18365,14 +18365,14 @@
       "description": "CI compiles cargo-nextest from source in every Rust job (`cargo install`, 6.7 min on Windows). Install the published binary of the same pinned version instead, its checksum checked, through an action pinned by commit SHA (as the CI rules in AGENTS.md ask), on Linux, macOS and Windows.\n\n## Change\n- `.github/workflows/ci.yml`: the nextest install step.\n- `dashboard/tests/checks/ci-workflow.test.ts`: checks the pinned version and that nextest is not compiled.\n\n## Done when\nThe install step takes under 30 s on every platform (measured with new-1's script).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         ".github/workflows/ci.yml",
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T08:59:42Z",
+      "updated_at": "2026-12-13T09:03:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18398,7 +18398,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "674bba95dd8ea0566ddc660d7c34af7f4186a722",
+      "code_reviews": [
+        {
+          "id": "01a26ea4-b705-72a7-bf48-230225aeba6e",
+          "ref": "CR-363"
+        }
+      ],
+      "review_requested_at": "2026-12-13T09:03:38Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T09:03:38Z",
+          "kind": "review",
+          "text": "CR-363: CI installs cargo-nextest pre-built",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c5437d0b54",
