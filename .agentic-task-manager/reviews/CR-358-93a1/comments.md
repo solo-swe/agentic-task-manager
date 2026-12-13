@@ -75,7 +75,7 @@
 ## docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md:131 · round 6 · t9
 > | P9 | **No AI attribution in any commit reaching the shared branch**, whoever's machine made it: a check in CI that fails on such a trailer, or a note to contributors. | A task (a CI change, your call) or a note |
 
-- [ ] **Hakan Serce** · 2026-12-13T08:12:35Z · c16
+- [x] **Hakan Serce** · 2026-12-13T08:12:35Z · c16
   can this turn into a git hook or something that is shared with the registry? We already have Agents.md/claude.md with this inforamtion, but agents can skip it.
   - **claude:04883633** · 2026-12-13T08:15:57Z · c23
     Yes. P9 now proposes enforcing it instead of advising it:

@@ -16720,13 +16720,13 @@
       "description": "A retrospective with the user once release 0.49.0 is out: what worked in this sprint and what can be improved.\n\n## To prepare\n- What the sprint set out to do (its goal) and what it delivered: done, skipped, carried over.\n- Where time went: tasks that took several review rounds, blocked tasks, rework.\n- What the release found late:\n  - about 45 tasks without changelog entries;\n  - 72 stale screenshots;\n  - the unverified macOS printing.\n- The pain points raised during the sprint: orphaned reviews and approvals that had to be redone (ATM-974), agents going around the skills (ATM-IN-48), working alone instead of with subagents.\n\n## The hours spent on CI during the release (the user wants to discuss this)\nEach CI run takes about 25 minutes, and each one found new problems, so fixing them was a serial loop of fix, push, dispatch and wait. Every problem, with why it wasn't found earlier:\n\n| # | Problem | Where | Why it wasn't found earlier |\n|---|---|---|---|\n| 1 | The app's CompMD files embedded in the wrong order (ATM-966's `build.rs`), failing an app integration test | Linux, macOS, Windows | ATM-966 was verified with the dashboard's tests and the app's unit tests, not the app's integration tests |\n| 2 | Playwright's WebKit can't fulfill a 304: the e2e fixture broke the contents-corner test after leaving Settings | Playwright | Tasks ran the functional e2e in Chromium; the `webkit` and `timed` projects weren't run |\n| 3 | The build ID check (`cross-checks.test.ts`, ATM-918) failed in CI's lint job, which runs the checks before building the page | Lint | Locally the page is always built, so the check always found it |\n| 4 | Windows clippy: imports used only on Unix (atm-fs's lock and processes, atm-common's and atm-db's tests), then `unnecessary_wraps` in atm-api's `StopSignal` | Windows | No Windows check locally. The `x86_64-pc-windows-gnu` target helps for most crates, but crates using `ring` need a Windows C compiler, so atm-lib, atm-api, atm-cli, atm-docs and the app can't be checked |\n| 5 | The app's REST and command test compared \"you\" from two environments: the runner's user against the app's fake one | Linux, macOS | Locally both are the same user |\n| 6 | Two native-menu tests: macOS makes a native menu only on the main thread, and a test runs on another | macOS | No macOS machine to run them on |\n| 7 | Three app unit tests (ATM-918's coverage work) call a command through the app's page without the Windows skip the integration tests have (T-482, the page's origin differs there) | Windows | Windows only, and no Windows run before the release |\n| 8 | An agents test built an expected path with `/`; atm joins with `\\` on Windows | Windows | Windows only |\n| 9 | The CLI benchmark: a status change on 10,000 tasks took 9.83 s and 9.69 s against an 8 s limit | Linux | A real 2.5× regression (release build: 1.16 s against 0.48.0's 0.46 s), fixed in ATM-986. One command read and checked `tasks.json` four times after the typed records (ATM-932 to ATM-935). I first called it runner noise, and the user stopped that. It wasn't found earlier because no task ran the benchmark, nothing measured where a command's time goes, and `perf` is blocked on this machine. ATM-986 added `ATM_TIMINGS`, `cargo make bench` and `cargo make bench-profile` |\n| 10 | The screenshots: 26 Linux baselines had changed | Playwright | No Docker locally; CI's `update-snapshots` run made them |\n| 11 | atm-common's tests used Unix absolute paths (`/abs`, `/h`, `/s/atm`) where atm makes a path absolute: on Windows atm put a drive in front | Windows | Windows only |\n| 12 | The same in atm-db's worktree test (`/work/main`), and in atm-review's counter test, which the sweep found before CI reached it (ATM-988) | Windows | Windows only, and `cargo test` showed one crate a round |\n| 13 | A macOS unit test of `atm service start` failed once: the server lock was still held (ATM-987) | macOS | Flaky, and a sign of something bigger: unit tests start real git (about ten atm-lib calls to `Git::system()` go around the runtime's seam). Under `cargo test`, another thread's git fork inherits the lock until exec, and the fake clock makes the lock's wait take no real time. Not seen before because forks are slower on macOS and the window is microseconds. It then failed on Linux too (run 49019018111). I first reported \"passed on the rerun\", and the user stopped that. Fixed in ATM-987 (CR-345): every layer runs the runtime's git, a check lets only the runtime name the machine's git outside integration tests, and the start lock is a part of the server record's store (a flag in memory for unit tests). Fixing it showed 20 more atm-review unit tests that had been starting git |\n| 15 | atm-fs's process test expected a SIGTERM on Windows, which has none (atm's stop already ends the server there instead) | Windows | Windows only, and reached only once atm-db passed |\n| 14 | Two unit-coverage gaps from this sprint (ATM-964's menu test lost its submenu behind the feature flag; ATM-967 left an unreachable arm) | Local | CI doesn't run `cargo make coverage-rust`, so nothing failed until the release ran it |\n\n### Causes to discuss\n- **CI never ran on the sprint branch.** CI runs on `main`, `dev/**` and pull requests. This sprint's branch, `simple-multi-user-ui-simplifications`, isn't under `dev/` and had no PR, so nothing ran it until the release dispatched runs by hand. Every problem above built up over the sprint, unseen. AGENTS.md says work happens on a release branch such as `dev/v4`.\n- **Failures sat unnoticed.** The run from Dec 11 already failed on several of these, and no one looked at it.\n- **Windows and macOS can't be reproduced locally**, so each of their problems costs a full CI round.\n- **A task's checks are narrower than CI's**: unit tests and Chromium's e2e, not the app's integration tests, WebKit, or another platform.\n- **No way to see where time goes, and ad-hoc scripts stall the agent.** `perf` is blocked by the kernel's setting, and\n  an agent's one-off scripts each ask for permission, so profiling stalled until `cargo make` targets did it\n  (`bench`, `bench-profile`). Worth asking which other checks should be cargo-make targets.\n- **Unit tests that aren't unit tests.** Rows 13 and 14: real git in unit tests, and a coverage gate CI doesn't run.\n- **The CI loop is serial and slow**: about 25 minutes a run. Clippy stops at the first crate that fails, and so does `cargo test` (without `--no-fail-fast`), so each Windows round showed one crate's problems at a time: atm-api's clippy, then the app's tests, then atm-cli's, then atm-common's. Changing that is a CI workflow change, the user's call.\n\n## With the user\nGo through it together: keep, change, try. Each agreed change becomes a task, or a note in `AGENTS.md` or a skill, as the user decides.\n\n## Done when\nThe outcome is written down where the user wants it, and the agreed follow-up tasks are proposed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a26963-9601-7494-8b3b-e29dc3f48566"
       ],
       "files": [],
       "created_at": "2026-12-12T10:05:10Z",
-      "updated_at": "2026-12-13T08:17:26Z",
+      "updated_at": "2026-12-13T08:17:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16748,15 +16748,39 @@
         }
       ],
       "review_requested_at": "2026-12-13T06:36:10Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-13T06:36:10Z",
           "kind": "review",
           "text": "CR-358: Retrospective: Simple Multi-user and UI Simplifications",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T08:17:42Z",
+          "kind": "note",
+          "text": "Approved: in CR-358 (round 8)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T08:17:54Z",
+          "kind": "outcome",
+          "text": "Retrospective approved (CR-358), in docs/retrospectives. P9 became ATM-1018, P10 is ATM-974, 976 and 977, P2 to P8 need nothing new. P1 is proposed to Hakan as a task.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-13T06:36:10Z",
+          "to": "2026-12-13T08:17:42Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T08:17:54Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269b6-b341-738b-8151-98b5f0257592",

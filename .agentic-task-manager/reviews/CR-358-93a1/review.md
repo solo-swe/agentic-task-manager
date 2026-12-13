@@ -2,12 +2,12 @@
 id = "01a26e1d-b557-70be-95e0-bbaa68e793a1"
 number = 358
 title = "Retrospective: Simple Multi-user and UI Simplifications"
-status = "open"
+status = "approved"
 tasks = ["ATM-975"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T06:36:10Z
-updated = 2026-12-13T08:17:26Z
+updated = 2026-12-13T08:17:42Z
 +++
 
 The retrospective's draft for the sprint Simple Multi-user & UI Simplifications (0.49.0), to go through together.
