@@ -17627,13 +17627,13 @@
       "description": "CR-348 mechanism P. `a_detached_process_logs_and_is_stopped_by_its_signal` assumes SIGTERM, which Windows doesn't have (`atm service stop` ends the server there instead, `maintenance.rs`). The test checks what each platform does: the signal on Unix, ending the process on Windows. Not switched off on any platform.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-fs/src/processes/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:17:20Z",
+      "updated_at": "2026-12-13T04:17:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17643,7 +17643,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 996
+      "number": 996,
+      "started_at": "2026-12-13T04:17:37Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a26d99-e739-72e7-b37e-b578fca858aa",

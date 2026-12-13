@@ -70,10 +70,11 @@ fn the_shell_and_the_user_are_found() {
     assert_eq!(processes.user(), None);
 }
 
-/// A process started detached writes to its log, runs in the folder given, is stopped by its SIGTERM, and is gone
-/// then; a second signal finds nothing to send to
+/// A process started detached writes to its log, runs in the folder given, and is stopped as its platform stops one:
+/// by its SIGTERM on Unix; on Windows, which has no SIGTERM, the request isn't sent and it runs on until it is ended
+/// (`atm service stop` goes straight to ending it there). Gone then, a signal finds nothing to send to
 #[test]
-fn a_detached_process_logs_and_is_stopped_by_its_signal() {
+fn a_detached_process_logs_and_is_stopped_as_its_platform_stops_one() {
     let dir = TestDir::new();
     let log = dir.path().join("sleeper.log");
     let processes = SystemProcesses;
@@ -86,8 +87,15 @@ fn a_detached_process_logs_and_is_stopped_by_its_signal() {
         std::fs::read_to_string(&log).is_ok_and(|t| t.contains("running 1 test"))
     });
     assert!(logged, "its output (the test harness's) is in its log");
-    assert!(processes.signal(pid, false));
-    assert!(ends(pid), "gone after its SIGTERM");
+    if cfg!(unix) {
+        assert!(processes.signal(pid, false), "its SIGTERM is sent");
+        assert!(ends(pid), "gone after its SIGTERM");
+    } else {
+        assert!(!processes.signal(pid, false), "no SIGTERM to send");
+        assert!(processes.started(pid).is_some(), "it runs on");
+        assert!(processes.signal(pid, true), "ended instead");
+        assert!(ends(pid), "gone once ended");
+    }
     // Not reaped (no one waits for it): there, without a start time; or reaped, not there at all
     let _ = processes.exists(pid);
     // Without a log, its output goes nowhere; a SIGKILL ends it too

@@ -23,7 +23,8 @@ pub trait Processes: Send + Sync {
     /// What process `pid` runs; none when there is no such process, or its program can't be read.
     fn command_line(&self, pid: u32) -> Option<CommandLine>;
 
-    /// Asks process `pid` to stop (SIGTERM), or with `kill` ends it (SIGKILL). Whether the signal was sent.
+    /// Asks process `pid` to stop (SIGTERM), or with `kill` ends it (SIGKILL; on Windows, terminates it). Whether the
+    /// signal was sent: a request to stop never is on Windows, which has no SIGTERM.
     fn signal(&self, pid: u32, kill: bool) -> bool;
 
     /// The shell that ran atm, 0 when it can't be found.
