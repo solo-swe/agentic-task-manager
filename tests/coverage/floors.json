@@ -139,8 +139,20 @@
     },
     {
       "file": "app/src-tauri/src/menu/bar.rs",
-      "why": "sets the native menu bar, which Tauri's mock runtime hasn't; the menus it sets are front_menus', unit-tested (ATM-955)",
-      "tested_by": "the app started by hand: its menu bar on macOS, hidden on Linux and Windows",
+      "why": "makes the native menu bar and sets it, which Tauri's mock runtime hasn't, and macOS does only on the main thread, where no unit test runs; the menus it sets are front_menus', unit-tested (ATM-955, ATM-997)",
+      "tested_by": "the app started by hand: its menu bar on macOS, hidden on Linux and Windows; made again after a workspace is added",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/menu/native.rs",
+      "why": "makes a menu's entries from the menus' definition (definition, unit-tested) as Tauri's menu items, for bar.rs's build; macOS makes one only on the process's main thread, where no unit test runs (ATM-997)",
+      "tested_by": "the app started by hand: every menu and submenu on macOS, the menus drawn by the page on Linux and Windows",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/menu/system_items.rs",
+      "why": "makes the system's own menu items (Undo, Copy, Hide, …) for the native menu, on the main thread as native.rs does (ATM-997)",
+      "tested_by": "the app started by hand: the Edit and Window menus' system items on macOS",
       "run_by": "program"
     },
     {

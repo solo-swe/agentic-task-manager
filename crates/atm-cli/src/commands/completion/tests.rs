@@ -153,13 +153,14 @@ fn the_tree_is_settled_with_its_completers_only_for_completion() {
         tree.find_subcommand("task")
             .and_then(|t| t.find_subcommand("state"))
             .and_then(|s| s.get_arguments().find(|a| a.get_id() == "task_id"))
-            .is_some_and(|a| {
+            .and_then(|a| {
                 a.get::<clap_complete::engine::ArgValueCandidates>()
-                    .is_some()
+                    .map(clap_complete::engine::ArgValueCandidates::candidates)
             })
     };
-    assert!(completer(&completing));
-    assert!(!completer(&crate::cli::cli_command()));
+    // The completing tree's completer runs on its runtime (in memory here); the plain tree has none
+    assert!(completer(&completing).is_some());
+    assert!(completer(&crate::cli::cli_command()).is_none());
 }
 
 #[test]

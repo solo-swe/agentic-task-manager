@@ -26,6 +26,24 @@ const FRAMES_AND_FILES: [(&str, &str); 4] = [
     ("http", "atm.localhost"),
 ];
 
+/// The app's page as this platform serves it, for the tests' calls (ATM-997): Tauri counts a call as the page's own
+/// (local, under the window's capability) only from its platform's form, so a test calling from `tauri://localhost`
+/// on Windows is a remote page there, refused before the app's guard sees it.
+#[cfg(test)]
+pub(crate) const PLATFORM_PAGE: &str = if cfg!(any(windows, target_os = "android")) {
+    "http://tauri.localhost"
+} else {
+    "tauri://localhost"
+};
+
+/// The `CompMD` frames' origin as this platform serves them, for the tests' calls ([`PLATFORM_PAGE`]'s reason).
+#[cfg(test)]
+pub(crate) const PLATFORM_FRAMES: &str = if cfg!(any(windows, target_os = "android")) {
+    "http://compmd.localhost"
+} else {
+    "compmd://localhost"
+};
+
 /// A development build's page, from the dev server on this machine.
 fn dev_page(url: &Url) -> bool {
     cfg!(debug_assertions)
@@ -161,10 +179,6 @@ mod tests {
     /// The guarded handler answers a call from the app's page (or one without an origin) and refuses one from any
     /// other origin, saying so, without calling the command
     #[test]
-    #[cfg_attr(
-        windows,
-        ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-    )]
     fn only_the_apps_page_reaches_a_command() {
         let app = tauri::test::mock_builder()
             .invoke_handler(guarded(tauri::generate_handler![ping]))
@@ -184,7 +198,7 @@ mod tests {
                     cmd: "ping".into(),
                     callback: tauri::ipc::CallbackFn(0),
                     error: tauri::ipc::CallbackFn(1),
-                    url: url("tauri://localhost"),
+                    url: url(PLATFORM_PAGE),
                     body: tauri::ipc::InvokeBody::default(),
                     headers,
                     invoke_key: tauri::test::INVOKE_KEY.to_string(),
@@ -193,7 +207,7 @@ mod tests {
             .map(|body| body.deserialize::<String>().expect("text"))
         };
         assert_eq!(call(None), Ok("pong".to_string()));
-        assert_eq!(call(Some("tauri://localhost")), Ok("pong".to_string()));
+        assert_eq!(call(Some(PLATFORM_PAGE)), Ok("pong".to_string()));
         assert_eq!(
             call(Some("https://example.com")),
             Err(serde_json::json!(

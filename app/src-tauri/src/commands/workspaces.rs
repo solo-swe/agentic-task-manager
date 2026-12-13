@@ -181,12 +181,7 @@ fn changed<R: Runtime>(
     made: Result<Value, AppError>,
 ) -> Result<Json, AppError> {
     let value = made?;
-    // Made again where there is one (the app sets it as it starts), on the main thread, where menus are made; the
-    // answer doesn't wait for it
-    if app.menu().is_some() {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || crate::menu::refresh(&handle));
-    }
+    crate::menu::remake(app);
     Ok(Json(value))
 }
 

@@ -17595,7 +17595,7 @@
         "crates/atm-common/src/test_support/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:34:19Z",
+      "updated_at": "2026-12-13T04:47:18Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17608,7 +17608,7 @@
       "number": 994,
       "started_at": "2026-12-13T04:29:27Z",
       "started_by": "claude:04883633",
-      "commit": "a3b93e854fcf9c24c6fcfca8506d14b11dfec612",
+      "commit": "644fec830ecee6501214ea11d53637387995997e",
       "code_reviews": [
         {
           "id": "01a26dae-258c-7041-9769-4b16ae3e827a",

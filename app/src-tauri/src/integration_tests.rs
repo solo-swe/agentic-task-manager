@@ -8,6 +8,7 @@ use super::commands::{
     reviews_of, search_in, stats_of, workspaces_of,
 };
 use super::*;
+use crate::navigation::{PLATFORM_FRAMES, PLATFORM_PAGE};
 use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -586,10 +587,6 @@ const ELSEWHERE: [&str; 5] = [
 /// capability alone lets a call from the `CompMD` frames through; the app's guard refuses it by its `Origin`, and still
 /// answers the app's page
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
     let home = scratch("frames");
     let from = |origin: &str| {
@@ -616,7 +613,7 @@ fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
         .build()
         .expect("a window");
     assert!(
-        tauri::test::get_ipc_response(&window, from("compmd://localhost")).is_ok(),
+        tauri::test::get_ipc_response(&window, from(PLATFORM_FRAMES)).is_ok(),
         "Tauri counts compmd: as local: without the guard a frame calls the app"
     );
     // With it, as the app runs: refused, and the page still answered
@@ -627,22 +624,18 @@ fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
     let window = tauri::WebviewWindowBuilder::new(&guarded, "main", tauri::WebviewUrl::default())
         .build()
         .expect("a window");
-    let refused = tauri::test::get_ipc_response(&window, from("compmd://localhost"))
+    let refused = tauri::test::get_ipc_response(&window, from(PLATFORM_FRAMES))
         .expect_err("a call from CompMD's frames");
     assert!(
         refused.to_string().contains("only the app's page"),
         "{refused}"
     );
-    assert!(tauri::test::get_ipc_response(&window, from("tauri://localhost")).is_ok());
+    assert!(tauri::test::get_ipc_response(&window, from(PLATFORM_PAGE)).is_ok());
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 
 /// Through the app's own context, so its capability is what lets the window call them
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_main_windows_capability_lets_it_call_the_commands() {
     let home = a_state_with_a_project("ipc");
     let workspaces = workspaces_in(&home);
@@ -654,9 +647,8 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
         .opened(&workspace_named("work"))
         .expect("recent.json");
     for (command, args, expected) in expected_answers(&workspaces, &head_of(&home)) {
-        let answer =
-            tauri::test::get_ipc_response(&window, request(command, &args, "tauri://localhost"))
-                .expect(command);
+        let answer = tauri::test::get_ipc_response(&window, request(command, &args, PLATFORM_PAGE))
+            .expect(command);
         assert_eq!(
             answer.deserialize::<Value>().expect("json"),
             expected,
@@ -675,21 +667,15 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
     // Connecting agents (T-458): the status reads the harnesses atm knows; connecting reaches atm-lib's install,
     // which refuses a harness it doesn't know before writing anything (so this test writes nowhere), and a page
     // from anywhere else can't ask for it
-    let status = tauri::test::get_ipc_response(
-        &window,
-        request("agents_status", &json!({}), "tauri://localhost"),
-    )
-    .expect("agents_status")
-    .deserialize::<Value>()
-    .expect("json");
+    let status =
+        tauri::test::get_ipc_response(&window, request("agents_status", &json!({}), PLATFORM_PAGE))
+            .expect("agents_status")
+            .deserialize::<Value>()
+            .expect("json");
     assert_eq!(status[0]["harness"], json!("claude"), "{status}");
     let unknown = tauri::test::get_ipc_response(
         &window,
-        request(
-            "connect_agents",
-            &json!({"harness": "nope"}),
-            "tauri://localhost",
-        ),
+        request("connect_agents", &json!({"harness": "nope"}), PLATFORM_PAGE),
     )
     .expect_err("an unknown harness");
     assert_eq!(unknown["kind"], json!("invalid"), "{unknown}");
@@ -709,15 +695,11 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
 /// the command parses, as the route refuses it (a name that moves, ATM-671; a path atm never serves). A workspace or
 /// project that can't be an ID is refused as an argument, by Tauri
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn a_commands_refusal_reaches_the_page_as_atms_kind() {
     let home = a_state_with_a_project("ipc-refused");
     let (_app, window) = app_with_the_reads(&home);
     let refused = |command: &str, args: Value| {
-        tauri::test::get_ipc_response(&window, ipc_request(command, &args, "tauri://localhost"))
+        tauri::test::get_ipc_response(&window, ipc_request(command, &args, PLATFORM_PAGE))
             .expect_err("refused")
     };
     assert_eq!(
@@ -802,10 +784,6 @@ fn ipc_request(command: &str, args: &Value, url: &str) -> tauri::webview::Invoke
 /// The review commands (ATM-572) reach atm-lib's review requests, which refuse a body that isn't the request and
 /// a review that isn't there before changing anything; a page from anywhere else can't call them
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("review-ipc");
     let app = tauri::test::mock_builder()
@@ -856,9 +834,8 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
         ("set_review_tasks", on(json!({"tasks": []}))),
     ];
     for (command, args) in &calls {
-        let missing =
-            tauri::test::get_ipc_response(&window, request(command, args, "tauri://localhost"))
-                .expect_err(command);
+        let missing = tauri::test::get_ipc_response(&window, request(command, args, PLATFORM_PAGE))
+            .expect_err(command);
         assert_eq!(missing["kind"], json!("not_found"), "{command}: {missing}");
         for elsewhere in ELSEWHERE {
             assert!(
@@ -872,7 +849,7 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
         request(
             "add_review_comment",
             &on(json!({"comment": {"body": "x", "author": "claude:x"}})),
-            "tauri://localhost",
+            PLATFORM_PAGE,
         ),
     )
     .expect_err("not a comment");
@@ -883,10 +860,6 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
 /// I25, T-511: a window the app opens (`window-<n>`) may call the commands as the main window does; a window by any
 /// other label may call none
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn a_window_the_app_opens_has_the_main_windows_capability_and_no_other() {
     let home = scratch("windows");
     let app = tauri::test::mock_builder()
@@ -915,7 +888,7 @@ fn a_window_the_app_opens_has_the_main_windows_capability_and_no_other() {
             cmd: command.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "tauri://localhost".parse().expect("a URL"),
+            url: PLATFORM_PAGE.parse().expect("a URL"),
             body: tauri::ipc::InvokeBody::Json(args.clone()),
             headers: tauri::http::HeaderMap::default(),
             invoke_key: tauri::test::INVOKE_KEY.to_string(),
@@ -936,10 +909,6 @@ fn a_window_the_app_opens_has_the_main_windows_capability_and_no_other() {
 /// mail link with a typed error; the opener plugin's own commands are refused, as the page has no permission of
 /// the plugin's. (Only refusals are asked for here: an accepted URL would open the browser.)
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_window_opens_links_only_through_open_url() {
     let home = scratch("open-url");
     let app = with_plugins(tauri::test::mock_builder())
@@ -965,19 +934,17 @@ fn the_window_opens_links_only_through_open_url() {
         "javascript:alert(1)",
     ] {
         let refused =
-            tauri::test::get_ipc_response(&window, request("open_url", url, "tauri://localhost"))
+            tauri::test::get_ipc_response(&window, request("open_url", url, PLATFORM_PAGE))
                 .expect_err(url);
         assert_eq!(refused["kind"], json!("refused"), "{url}: {refused}");
     }
-    let invalid = tauri::test::get_ipc_response(
-        &window,
-        request("open_url", "/projects/abc", "tauri://localhost"),
-    )
-    .expect_err("a path");
+    let invalid =
+        tauri::test::get_ipc_response(&window, request("open_url", "/projects/abc", PLATFORM_PAGE))
+            .expect_err("a path");
     assert_eq!(invalid["kind"], json!("invalid"), "{invalid}");
     // The plugins' own commands: no permission, from the window or anywhere else; the dialog's (ATM-844) and the file
     // system's it brings too, which the page reaches only through `choose_folder`
-    for from in std::iter::once("tauri://localhost").chain(ELSEWHERE) {
+    for from in std::iter::once(PLATFORM_PAGE).chain(ELSEWHERE) {
         for command in [
             "plugin:opener|open_url",
             "plugin:opener|open_path",
@@ -1027,7 +994,7 @@ fn call(
     command: &str,
     args: &Value,
 ) -> Result<Value, Value> {
-    tauri::test::get_ipc_response(window, ipc_request(command, args, "tauri://localhost"))
+    tauri::test::get_ipc_response(window, ipc_request(command, args, PLATFORM_PAGE))
         .map(|answer| answer.deserialize::<Value>().expect("json"))
 }
 
@@ -1035,10 +1002,6 @@ fn call(
 /// change the review, the review's and the comment's IDs for those on a comment (a reply's with the comment it
 /// answers)
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn each_review_command_answers_what_the_page_reads() {
     let home = a_state_with_a_project("review-flow");
     let (_app, windows) = mock_app(
@@ -1143,10 +1106,6 @@ fn each_review_command_answers_what_the_page_reads() {
 /// ATM-612: the user's drafts on a review, as atm-lib answers: listed (none here, so the test writes nothing to the
 /// state folder, which it doesn't pick), and each change refused as atm-lib refuses it, before it keeps anything
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_draft_commands_answer_as_atm_lib_does() {
     let home = a_state_with_a_project("review-drafts");
     let (_app, windows) = mock_app(
@@ -1209,10 +1168,6 @@ fn the_draft_commands_answer_as_atm_lib_does() {
 /// T-518: a window's page saves its tabs (checked: none of the dashboard's pages is refused) and asks, once, for
 /// those it comes back with
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
     let home = scratch("tabs");
     let (app, windows) = mock_app(
@@ -1269,10 +1224,6 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
 /// ATM-842: the pinned tabs are the workspace's, the app's windows' alike: one window sets them, every window reads
 /// them; a workspace that can't be an ID is refused as an argument, an address that isn't a page dropped
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_pinned_tabs_are_set_by_one_window_and_read_by_every_one() {
     let home = scratch("pins");
     let (_app, windows) = mock_app(
@@ -1312,10 +1263,6 @@ fn the_pinned_tabs_are_set_by_one_window_and_read_by_every_one() {
 /// T-520: the app reads what needs the user from the workspace itself (the page names only the workspace), and
 /// keeps what it saw for the next notification; an unknown workspace is its error
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
     let home = a_state_with_a_project("needs-you");
     let (app, windows) = mock_app(&home, tauri::generate_handler![needs_you], &["main"]);
@@ -1384,10 +1331,6 @@ fn the_go_menus_places_are_the_workspaces_and_the_shown_ones_projects() {
 /// T-512, T-513: each window's page reports its own menu state, and gets its own menus with it checked and its
 /// workspace's projects in Go; a window not in front doesn't remake the menu bar
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn each_windows_menu_shows_what_its_page_reports() {
     let home = a_state_with_a_project("menus");
     let workspaces = workspaces_in(&home);
@@ -1429,10 +1372,6 @@ fn each_windows_menu_shows_what_its_page_reports() {
 
 /// T-513: the page's window buttons and title reach its own window; the title as the window can show it
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_window_commands_act_on_the_calling_window() {
     let home = scratch("window-commands");
     let (_app, windows) = mock_app(
@@ -1470,10 +1409,6 @@ fn the_window_commands_act_on_the_calling_window() {
 /// ATM-761: the inbox's commands, as its REST routes: the items, an item added as the user, its text changed, a
 /// person's decision; a body that isn't the request refused; a page from anywhere else can't call them
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("inbox-flow");
     let (_app, windows) = mock_app(
@@ -1576,10 +1511,6 @@ fn the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page() {
 /// ATM-811: a reply, as its REST route: a question and its answer as the user, in the item's thread; a body naming
 /// another project or a kind there isn't refused; a page from anywhere else can't call it
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("inbox-replies");
     let (_app, windows) = mock_app(
@@ -1657,10 +1588,6 @@ fn the_reply_command_writes_the_thread_as_the_user_and_only_from_the_apps_page()
 /// ATM-814: *Asked of you*, as its REST route: read only; no other project registered, nothing asked; an unknown
 /// project its error; a page from anywhere else can't call it
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_asked_command_reads_what_other_projects_ask_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("inbox-asked");
     let (_app, windows) = mock_app(&home, tauri::generate_handler![inbox_asked], &["main"]);
@@ -1688,10 +1615,6 @@ fn the_asked_command_reads_what_other_projects_ask_and_only_from_the_apps_page()
 /// (each project's sprints and releases); a window or bucket that isn't one refused; a page from anywhere else can't
 /// call them
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_timeline_commands_answer_what_their_routes_do_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("timeline");
     let (_app, windows) = mock_app(
@@ -1789,10 +1712,6 @@ fn workspace_files(home: &Path) -> std::collections::BTreeMap<String, Value> {
 /// ATM-840: each workspace command writes what `atm workspace`'s command writes: the same atm-lib call, made here on a
 /// twin of the state folder, leaves the same files after every step
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_workspace_commands_write_what_atm_workspace_writes() {
     let home = a_state_with_a_project("ws-flow");
     let twin = scratch("ws-twin");
@@ -1981,10 +1900,6 @@ fn folder_source(path: &Path) -> Value {
 /// look that isn't one (no workspace left behind), nothing to change, a file or a relative path for a folder, a
 /// symlinked task folder (I6), a project not in the workspace, a source that is neither kind
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_workspace_commands_refuse_and_write_nothing() {
     let home = a_state_with_a_project("ws-refused");
     let (_app, window) = workspace_app(&home);
@@ -2144,10 +2059,6 @@ fn workspace_refusals(home: &Path, file: &Path) -> Vec<(&'static str, Value, &'s
 /// ATM-840: what the workspace commands answer: a workspace made with its look, edited and moved; a folder with no
 /// project says so, writing nothing, until it is set up there; a page from anywhere else can't call them
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
-)]
 fn the_workspace_commands_answer_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("ws-answers");
     let (_app, window) = workspace_app(&home);

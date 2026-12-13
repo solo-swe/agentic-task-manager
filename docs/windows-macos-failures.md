@@ -95,6 +95,14 @@ disagree and should be one (question 4).
   checked whether the real app on Windows is affected. It seems to work in the manual test, so probably only the
   mock is, but that is unverified.
 
+*Fixed in ATM-997.* On Windows Tauri counts a call as the page's own only from its platform's page,
+`http://tauri.localhost`. The tests called from `tauri://localhost`, a remote page there, which Tauri refused before
+the app's guard saw it. The real app's page is `http://tauri.localhost` there, local, and the guard lets it through,
+so the real app was never affected. The tests now call from the platform's page (`navigation::PLATFORM_PAGE`), and
+every one of them runs on Windows (24 were `ignore`d there, not three). The native menu, which macOS makes only on the
+main thread, is made in adapters (`menu/bar.rs`, `native.rs`, `system_items.rs`), not unit-tested: the two tests that
+made one are gone, on Hakan's word.
+
 **L. Lints on code compiled only for one platform.** `#[cfg(windows)]` code isn't compiled, or linted, on a Linux
 machine. The release task fixed these (badge, stop signal, lock, process start, imports); they are kept.
 

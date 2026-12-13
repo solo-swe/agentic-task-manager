@@ -14,15 +14,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
 use tauri::ipc::Channel;
-use tauri::menu::{
-    CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID,
-};
 use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
 
 use crate::commands::{AppError, AppState};
 
 mod bar;
-pub use bar::refresh;
+mod native;
+mod system_items;
+pub use bar::{build, refresh, remake};
 
 /// The name users see (T-531): the menus, the window, the notifications, macOS's menu bar (`Info.plist`'s
 /// `CFBundleName`) and the bundle's file (`productName`: `Agentic Task Manager.app`, which the Dock and ⌘-Tab show,
@@ -606,79 +605,6 @@ impl Menus {
         inner.0.remove(window);
         inner.1.remove(window);
     }
-}
-
-fn add<R: Runtime>(
-    app: &AppHandle<R>,
-    entries: &[MenuEntry],
-    to: &dyn Fn(&dyn IsMenuItem<R>) -> tauri::Result<()>,
-) -> tauri::Result<()> {
-    for entry in entries {
-        match entry {
-            MenuEntry::Item {
-                action,
-                label,
-                accelerator,
-                checked: None,
-            } => MenuItem::with_id(app, action.id(), label, true, accelerator.as_deref())
-                .and_then(|item| to(&item))?,
-            MenuEntry::Item {
-                action,
-                label,
-                accelerator,
-                checked: Some(on),
-            } => CheckMenuItem::with_id(app, action.id(), label, true, *on, accelerator.as_deref())
-                .and_then(|item| to(&item))?,
-            MenuEntry::System { item } => to(&predefined(app, *item)?)?,
-            MenuEntry::Separator => to(&PredefinedMenuItem::separator(app)?)?,
-            MenuEntry::Submenu { label, entries } => {
-                let submenu = Submenu::new(app, label, true)?;
-                add(app, entries, &|item| submenu.append(item))?;
-                to(&submenu)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn predefined<R: Runtime>(
-    app: &AppHandle<R>,
-    item: SystemItem,
-) -> tauri::Result<PredefinedMenuItem<R>> {
-    use SystemItem as S;
-    match item {
-        S::Undo => PredefinedMenuItem::undo(app, None),
-        S::Redo => PredefinedMenuItem::redo(app, None),
-        S::Cut => PredefinedMenuItem::cut(app, None),
-        S::Copy => PredefinedMenuItem::copy(app, None),
-        S::Paste => PredefinedMenuItem::paste(app, None),
-        S::SelectAll => PredefinedMenuItem::select_all(app, None),
-        S::Services => PredefinedMenuItem::services(app, None),
-        S::Hide => PredefinedMenuItem::hide(app, Some(&format!("Hide {APP_NAME}"))),
-        S::HideOthers => PredefinedMenuItem::hide_others(app, None),
-        S::ShowAll => PredefinedMenuItem::show_all(app, None),
-        S::Minimize => PredefinedMenuItem::minimize(app, None),
-        S::Zoom => PredefinedMenuItem::maximize(app, Some("Zoom")),
-        S::Fullscreen => PredefinedMenuItem::fullscreen(app, None),
-    }
-}
-
-/// The native menu of `menus`.
-///
-/// # Errors
-/// When Tauri can't make an item (an accelerator it can't read).
-pub fn build<R: Runtime>(app: &AppHandle<R>, menus: &[MenuDef]) -> tauri::Result<Menu<R>> {
-    let bar = Menu::new(app)?;
-    for def in menus {
-        let submenu = if def.windows {
-            Submenu::with_id(app, WINDOW_SUBMENU_ID, &def.label, true)?
-        } else {
-            Submenu::new(app, &def.label, true)?
-        };
-        add(app, &def.entries, &|item| submenu.append(item))?;
-        bar.append(&submenu)?;
-    }
-    Ok(bar)
 }
 
 /// The menus of the window in front, with what its page reports checked (nothing before it reports, or with no

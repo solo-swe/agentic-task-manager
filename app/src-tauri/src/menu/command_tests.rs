@@ -1,7 +1,8 @@
-//! The menu on a mock app: its places from the app's workspaces, the native menu built for each platform's
-//! definition, set when the window in front says what it shows, an item chosen reaching the page in front (a new
-//! window made by the app), and the commands a page calls. The definition itself (§6's table) is the inline tests'.
-//! Quit is the app's start's to do: `chosen` only says so.
+//! The menu on a mock app: its places from the app's workspaces, set when the window in front says what it shows, an
+//! item chosen reaching the page in front (a new window made by the app), and the commands a page calls. The
+//! definition itself (§6's table) is the inline tests'. Quit is the app's start's to do: `chosen` only says so. The
+//! native menu made from a definition is an adapter's, never a unit test's (ATM-997: macOS makes one only on the
+//! main thread).
 
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::workspaces::NewWorkspace;
@@ -76,40 +77,6 @@ fn the_places_are_the_workspaces_and_the_shown_ones_projects() {
             places_of(workspaces, Some(&workspace(shown))).projects,
             Vec::new(),
             "{shown}"
-        );
-    }
-}
-
-/// Each platform's menus build into a native menu, every item and the system's own, and a submenu (the Workspaces
-/// menu's Select Workspace, there with the feature on: ATM-964)
-#[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "macOS makes a native menu only on the main thread, and a test runs on another"
-)]
-fn each_platforms_menus_build() {
-    let (app, _) = app();
-    let places = places_of(app.state::<AppState>().inner().workspaces(), None);
-    for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
-        let shown = MenuState {
-            view: Some("kanban".into()),
-            sidebar: true,
-            workspaces: true,
-            ..MenuState::default()
-        };
-        let menus = definition(platform, &shown, &places);
-        assert!(
-            menus.iter().any(|m| m
-                .entries
-                .iter()
-                .any(|e| matches!(e, MenuEntry::Submenu { .. }))),
-            "{platform:?}: a submenu to build"
-        );
-        let built = build(app.handle(), &menus).expect("built");
-        assert_eq!(
-            built.items().expect("its menus").len(),
-            menus.len(),
-            "{platform:?}"
         );
     }
 }
