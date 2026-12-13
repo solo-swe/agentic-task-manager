@@ -1,0 +1,322 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 74d7bf85..f2a2dfd6 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -247,6 +247,77 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
+   padding: 0;
+   background: none;
+ }
++/* A code block's frame (CompMD 0.20.0: a bar over the code naming its language and its lines, with Copy, and Show
++   code on a `render=both` block; ATM-1025), styled after compmd.dev's blog: one bordered box, the bar a quiet strip
++   over the code, its label in the code's font, Copy a text button that shows its edge on hover. CompMD's base rules
++   lay the bar out and word it; these give it the page's tokens, in every theme */
++.compmd-page .compmd-code {
++  margin: var(--space-3) 0;
++  border: 1px solid var(--border);
++  border-radius: var(--radius-md);
++  overflow: hidden;
++}
++.compmd-page .compmd-code > pre {
++  margin: 0;
++  border-radius: 0;
++  border-top: 1px solid var(--border);
++}
++.compmd-code-bar {
++  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-5);
++  background: var(--surface);
++  color: var(--text-muted);
++  font-family: var(--font-sans);
++  font-size: var(--text-xs);
++  line-height: 1.6;
++}
++.compmd-code-bar::before {
++  color: var(--text);
++  font-family: 'SF Mono', Menlo, Consolas, monospace;
++  font-weight: 600;
++}
++.compmd-code-bar:not([data-language=''])::after {
++  content: '· ' attr(data-lines);
++}
++.compmd-code-bar button {
++  display: inline-flex;
++  align-items: center;
++  gap: var(--space-2);
++  padding: var(--space-1) var(--space-4);
++  border: 1px solid transparent;
++  border-radius: var(--radius-sm);
++  background: none;
++  color: var(--text-muted);
++  font: 600 var(--text-xs) / 1.6 var(--font-sans);
++  cursor: pointer;
++}
++.compmd-code-bar button:hover {
++  border-color: var(--border);
++  background: var(--surface2);
++  color: var(--text);
++}
++.compmd-code-bar button:focus-visible {
++  outline: 2px solid var(--accent);
++  outline-offset: 1px;
++}
++.compmd-code-copy[data-copied] {
++  color: var(--green);
++}
++.compmd-code-bar .compmd-code-toggle {
++  color: var(--accent);
++}
++.compmd-code-toggle::after {
++  content: '▸';
++  order: -1;
++  transition: transform 0.15s;
++}
++.compmd-code-toggle[aria-expanded='true']::after {
++  transform: rotate(90deg);
++}
++@media (prefers-reduced-motion: reduce) {
++  .compmd-code-toggle::after {
++    transition: none;
++  }
++}
+ .compmd-page blockquote {
+   color: var(--text-muted);
+ }
+diff --git a/dashboard/src/lib/reviews/DiffCode.svelte b/dashboard/src/lib/reviews/DiffCode.svelte
+index 75632039..0007afc4 100644
+--- a/dashboard/src/lib/reviews/DiffCode.svelte
++++ b/dashboard/src/lib/reviews/DiffCode.svelte
+@@ -338,6 +338,20 @@
+   .diff-code :global(.compmd-page pre > code) {
+     display: block;
+   }
++  /* A run's code frame (ATM-1025): the bar over its lines, without the box a code block has in a text, as the run fills
++     its column edge to edge; the bar's line under it is the code's top */
++  .diff-code :global(.compmd-page .compmd-code) {
++    margin: 0;
++    border: 0;
++    border-radius: 0;
++  }
++  .diff-code :global(.compmd-code-bar) {
++    background: transparent;
++    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
++  }
++  .diff-code :global(.compmd-page .compmd-code > pre) {
++    border-top: 0;
++  }
+   /* Wrapped (ATM-588): long lines break at the column's width, anywhere if they must; no sideways scroll */
+   .diff-code.wrap :global(.compmd-page pre),
+   .diff-code.wrap :global(.compmd-plain) {
+diff --git a/dashboard/src/themes/doc-styles.css b/dashboard/src/themes/doc-styles.css
+index 16b8ee7f..4287e273 100644
+--- a/dashboard/src/themes/doc-styles.css
++++ b/dashboard/src/themes/doc-styles.css
+@@ -369,3 +369,10 @@
+     font-size: 0.85em;
+   }
+ }
++
++/* A code block's frame in every style (ATM-1025, app.css): the style's own code block is the code under the frame's
++   bar, so it takes no margin or corners of its own there; the frame keeps the style's margin */
++:is(.doc-viewer, .doc-sheet)[data-doc-style] .doc-page[data-kind='markdown'] .compmd-page .compmd-code > pre {
++  margin: 0;
++  border-radius: 0;
++}
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index b9690edf..80e03c6b 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -1649,6 +1649,58 @@ test.describe('a review’s page', () => {
+     await expect(diffOf(page, 'src/a.rs').locator('.diff-run').first().locator('.diff-column')).toHaveCount(2);
+   });
+ 
++  // ATM-1025: CompMD's code-block bar over each run (since CompMD 0.20.0) in the page's style, not the browser's
++  test('a run’s code bar: its language and lines, and Copy a text button in the page’s style', async ({
++    page,
++    tasksServer,
++  }) => {
++    await openDiffs(page, tasksServer);
++    const bar = diffOf(page, 'src/a.rs').locator('.compmd-code-bar').first();
++    await expect(bar).toBeVisible();
++    const label = await bar.evaluate((el) => ({
++      language: getComputedStyle(el, '::before').content,
++      lines: getComputedStyle(el, '::after').content,
++    }));
++    expect(label).toEqual({ language: '"rust"', lines: '"· 2 lines"' });
++    const copy = bar.locator('.compmd-code-copy');
++    const style = () =>
++      copy.evaluate((el) => {
++        const s = getComputedStyle(el);
++        const page = getComputedStyle(document.documentElement);
++        return {
++          background: s.backgroundColor,
++          border: s.borderTopColor,
++          radius: s.borderTopLeftRadius,
++          font: s.fontFamily === getComputedStyle(document.body).fontFamily,
++          // The theme's border color, as a computed color (a token's value is as written)
++          themeBorder: (() => {
++            const probe = document.createElement('div');
++            probe.style.color = page.getPropertyValue('--border');
++            document.body.append(probe);
++            const color = getComputedStyle(probe).color;
++            probe.remove();
++            return color;
++          })(),
++        };
++      });
++    const resting = await style();
++    // No fill and no edge at rest: a text button, not the browser's gray one
++    expect(resting).toMatchObject({
++      background: 'rgba(0, 0, 0, 0)',
++      border: 'rgba(0, 0, 0, 0)',
++      radius: '4px',
++      font: true,
++    });
++    // On hover, the theme's edge
++    await copy.hover();
++    await expect
++      .poll(async () => {
++        const hovered = await style();
++        return hovered.border === hovered.themeBorder && hovered.background !== 'rgba(0, 0, 0, 0)';
++      })
++      .toBe(true);
++  });
++
+   // ATM-596 (Hakan: CompMD's CR-1 had pnpm-lock.yaml last in the tree, mid-way in the diffs)
+   test('the diffs come in the tree’s order, not git’s; the next file is the tree’s next', async ({
+     page,
+diff --git a/docs/test-reports/ATM-1025/01-diff-split-light-after.png b/docs/test-reports/ATM-1025/01-diff-split-light-after.png
+new file mode 100644
+index 00000000..b9dbb061
+Binary files /dev/null and b/docs/test-reports/ATM-1025/01-diff-split-light-after.png differ
+diff --git a/docs/test-reports/ATM-1025/01-diff-split-light-before.png b/docs/test-reports/ATM-1025/01-diff-split-light-before.png
+new file mode 100644
+index 00000000..8b29a6d3
+Binary files /dev/null and b/docs/test-reports/ATM-1025/01-diff-split-light-before.png differ
+diff --git a/docs/test-reports/ATM-1025/02-diff-split-dark-after.png b/docs/test-reports/ATM-1025/02-diff-split-dark-after.png
+new file mode 100644
+index 00000000..4db83cab
+Binary files /dev/null and b/docs/test-reports/ATM-1025/02-diff-split-dark-after.png differ
+diff --git a/docs/test-reports/ATM-1025/02-diff-split-dark-before.png b/docs/test-reports/ATM-1025/02-diff-split-dark-before.png
+new file mode 100644
+index 00000000..682def5a
+Binary files /dev/null and b/docs/test-reports/ATM-1025/02-diff-split-dark-before.png differ
+diff --git a/docs/test-reports/ATM-1025/03-diff-unified-dark-after.png b/docs/test-reports/ATM-1025/03-diff-unified-dark-after.png
+new file mode 100644
+index 00000000..c3dc9694
+Binary files /dev/null and b/docs/test-reports/ATM-1025/03-diff-unified-dark-after.png differ
+diff --git a/docs/test-reports/ATM-1025/03-diff-unified-dark-before.png b/docs/test-reports/ATM-1025/03-diff-unified-dark-before.png
+new file mode 100644
+index 00000000..66e2fc5d
+Binary files /dev/null and b/docs/test-reports/ATM-1025/03-diff-unified-dark-before.png differ
+diff --git a/docs/test-reports/ATM-1025/04-summary-dark-after.png b/docs/test-reports/ATM-1025/04-summary-dark-after.png
+new file mode 100644
+index 00000000..90b4fcde
+Binary files /dev/null and b/docs/test-reports/ATM-1025/04-summary-dark-after.png differ
+diff --git a/docs/test-reports/ATM-1025/04-summary-dark-before.png b/docs/test-reports/ATM-1025/04-summary-dark-before.png
+new file mode 100644
+index 00000000..2036aa06
+Binary files /dev/null and b/docs/test-reports/ATM-1025/04-summary-dark-before.png differ
+diff --git a/docs/test-reports/ATM-1025/05-task-text-light-after.png b/docs/test-reports/ATM-1025/05-task-text-light-after.png
+new file mode 100644
+index 00000000..8d67de35
+Binary files /dev/null and b/docs/test-reports/ATM-1025/05-task-text-light-after.png differ
+diff --git a/docs/test-reports/ATM-1025/05-task-text-light-before.png b/docs/test-reports/ATM-1025/05-task-text-light-before.png
+new file mode 100644
+index 00000000..e0f7dd4a
+Binary files /dev/null and b/docs/test-reports/ATM-1025/05-task-text-light-before.png differ
+diff --git a/docs/test-reports/ATM-1025/06-doc-markdown-light-after.png b/docs/test-reports/ATM-1025/06-doc-markdown-light-after.png
+new file mode 100644
+index 00000000..5a24ae6e
+Binary files /dev/null and b/docs/test-reports/ATM-1025/06-doc-markdown-light-after.png differ
+diff --git a/docs/test-reports/ATM-1025/06-doc-markdown-light-before.png b/docs/test-reports/ATM-1025/06-doc-markdown-light-before.png
+new file mode 100644
+index 00000000..ea0061c4
+Binary files /dev/null and b/docs/test-reports/ATM-1025/06-doc-markdown-light-before.png differ
+diff --git a/docs/test-reports/ATM-1025/07-doc-source-dark-after.png b/docs/test-reports/ATM-1025/07-doc-source-dark-after.png
+new file mode 100644
+index 00000000..e54ac8c5
+Binary files /dev/null and b/docs/test-reports/ATM-1025/07-doc-source-dark-after.png differ
+diff --git a/docs/test-reports/ATM-1025/07-doc-source-dark-before.png b/docs/test-reports/ATM-1025/07-doc-source-dark-before.png
+new file mode 100644
+index 00000000..03d0561d
+Binary files /dev/null and b/docs/test-reports/ATM-1025/07-doc-source-dark-before.png differ
+diff --git a/docs/test-reports/ATM-1025/08-bar-hover-dark-after.png b/docs/test-reports/ATM-1025/08-bar-hover-dark-after.png
+new file mode 100644
+index 00000000..27a7abb7
+Binary files /dev/null and b/docs/test-reports/ATM-1025/08-bar-hover-dark-after.png differ
+diff --git a/docs/test-reports/ATM-1025/report.md b/docs/test-reports/ATM-1025/report.md
+new file mode 100644
+index 00000000..9bb7e0db
+--- /dev/null
++++ b/docs/test-reports/ATM-1025/report.md
+@@ -0,0 +1,71 @@
++# Test report: ATM-1025, the code-block bar in the page's style
++
++Tested on 2026-12-13 in Chromium (Playwright) against this branch's build, in light and dark mode (the Default
++theme). The screenshots come from the e2e fixture: review CR-2 (its diffs, and a summary with a Rust block), a task
++whose description has a TypeScript block, a Markdown document with a shell block, and a TypeScript source file in the
++document viewer. The e2e test "a run's code bar: its language and lines, and Copy a text button in the page's style"
++checks the bar's label and the Copy button's look by computed style.
++
++The style follows the code blocks on compmd.dev's blog. The block is one bordered box, and the bar is a quiet strip
++above the code: the language in bold monospace, then "· N lines", with Copy at the right as a text button. Copy has
++no fill and no edge until hovered; on hover it gets the theme's border and a raised fill. Everything is in the
++page's tokens and the theme's colors. In the diff, a run fills its column edge to edge, so it gets the bar without
++the box.
++
++## Results
++
++| Check | Result |
++|---|---|
++| The diff, split and unified: bar with language and lines; Copy styled, not the browser's button | ✅ |
++| Task text and a review's summary: the code block in a bordered box with the bar | ✅ |
++| A Markdown document (the GitHub document style): the same box, with the style's code under the bar and no gap between them | ✅ |
++| A source file in the document viewer: one bar over the whole file, the viewer's line numbers beside the code | ✅ |
++| Light and dark mode | ✅ |
++| Copy on hover: the theme's edge and fill | ✅ |
++| e2e: reviews, documents and details specs (176 tests) | ✅ |
++| Repository checks (tokens, American English, …), 900 tests | ✅ |
++
++## Screenshots
++
++### The diff, split (light)
++
++Before, then after:
++
++![Before](01-diff-split-light-before.png)
++![After](01-diff-split-light-after.png)
++
++### The diff, split (dark)
++
++![Before](02-diff-split-dark-before.png)
++![After](02-diff-split-dark-after.png)
++
++### The diff, unified (dark)
++
++![Before](03-diff-unified-dark-before.png)
++![After](03-diff-unified-dark-after.png)
++
++### A review's summary (dark)
++
++![Before](04-summary-dark-before.png)
++![After](04-summary-dark-after.png)
++
++### Task text (light)
++
++![Before](05-task-text-light-before.png)
++![After](05-task-text-light-after.png)
++
++### A Markdown document in the viewer (light)
++
++![Before](06-doc-markdown-light-before.png)
++![After](06-doc-markdown-light-after.png)
++
++### A source file in the viewer (dark)
++
++One bar over the whole file:
++
++![Before](07-doc-source-dark-before.png)
++![After](07-doc-source-dark-after.png)
++
++### Copy on hover (dark)
++
++![Copy hovered](08-bar-hover-dark-after.png)

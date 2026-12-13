@@ -19810,14 +19810,14 @@
       "description": "Since CompMD 0.20.0 (ATM-965) every run of a diff draws CompMD's code-block header (the language, the line count, a Copy button), in split and unified layouts. Keep the headers (Hakan, 2026-12-13), but make them look good: today the Copy button is the browser's plain gray button and the header sits unstyled over each run ([ATM-985's report](docs/test-reports/ATM-985/report.md) shows it).\n\n## Change\n- Style the code-block header after the code blocks of the blog posts on compmd.dev (look at one there): its label, line count and Copy button in the page's tokens (`var(--space-N)`, `var(--radius-…)`, `var(--text-…)`, the themes' colors), in light and dark and the themes.\n- The same header wherever CompMD draws code: the diff, task text, documents (and the document viewer's source files: check how one header over a whole file looks).\n\n## Tests\nAn e2e check of the header's look (the Copy button has the page's button style, not the browser's); a test report with before and after screenshots in `docs/test-reports/`, light and dark.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/DiffCode.svelte",
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-13T21:09:42Z",
-      "updated_at": "2026-12-13T21:13:29Z",
+      "updated_at": "2026-12-13T21:22:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19833,7 +19833,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "dff7325115a90de15636524f3fb362d1d7348ead",
+      "code_reviews": [
+        {
+          "id": "01a27148-c75b-76e6-9f87-4b7d40cf1a60",
+          "ref": "CR-373"
+        }
+      ],
+      "review_requested_at": "2026-12-13T21:22:04Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T21:22:04Z",
+          "kind": "review",
+          "text": "CR-373: Code-block bars in the page style, after compmd.dev",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27144-ddcd-7400-9538-57c4ebc0c8ba",

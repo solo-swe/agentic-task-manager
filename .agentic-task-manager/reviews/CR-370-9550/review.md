@@ -2,12 +2,12 @@
 id = "01a27105-c096-7486-ae10-86b61a309550"
 number = 370
 title = "The release ships the app for Windows as an NSIS installer"
-status = "open"
+status = "approved"
 tasks = ["ATM-1011"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T20:08:52Z
-updated = 2026-12-13T20:46:42Z
+updated = 2026-12-13T21:21:22Z
 +++
 
 Round 2: tested in the Windows VM, with a test report, and one fix.
