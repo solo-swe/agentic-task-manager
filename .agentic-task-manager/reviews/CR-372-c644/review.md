@@ -7,9 +7,10 @@ tasks = ["ATM-519"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T20:59:27Z
-updated = 2026-12-13T21:09:55Z
+updated = 2026-12-13T21:18:05Z
 +++
 
-Round 2 writes your decisions into the design doc:
-- **Snap layouts on hover:** keep the page's title bar as it is for now, with neither the fallback nor the hack (§2).
-- **Shortcuts:** the page handles the menu's keys from its definition. That work is ATM-1024 (§6).
+Round 3: the Windows title bar decision changed (Hakan, 2026-12-13). Windows keeps the system's title bar, with the page's menus and tabs under it, so snap layouts on hovering maximize come from the system. This was the fallback §2 already named. The page draws no window buttons there.
+
+- `docs/app-desktop-ui-design.md` §2: the decision paragraph now says this, and the "On Windows and Linux" paragraph points to it.
+- ATM-1026 was added to build it. The menu's shortcuts are still ATM-1024's, because the native menu stays hidden.
