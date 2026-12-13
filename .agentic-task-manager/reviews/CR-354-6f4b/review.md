@@ -2,12 +2,12 @@
 id = "01a26da9-854a-76d0-bb7b-8efc9ebf6f4b"
 number = 354
 title = "Every path atm prints is tested in the form atm shows, and printed so"
-status = "open"
+status = "approved"
 tasks = ["ATM-995"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T04:29:15Z
-updated = 2026-12-13T04:29:15Z
+updated = 2026-12-13T04:53:08Z
 +++
 
 CR-348 mechanism S: every output atm makes that names a path gets the test that should have caught the mixed separators on Windows, a path joined from several parts, expecting `shown()`'s form (`/` between every part). Then each output those tests cover goes through `shown()`.
