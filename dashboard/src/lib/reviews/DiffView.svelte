@@ -157,10 +157,18 @@
     });
   });
 
+  /** A file with one side only (ATM-985): added (no old version) or deleted (no new one); none while loading */
+  const oneSide = $derived<'added' | 'deleted' | null>(
+    !loaded || problem ? null : !oldDoc && newDoc ? 'added' : oldDoc && !newDoc ? 'deleted' : null,
+  );
+  /** The layout drawn: split shows a one-sided file in one column, across the width, as unified does; the switch keeps
+   * split, which comes back with the next file that has both sides */
+  const layout = $derived<DiffMode>(mode === 'split' && oneSide ? 'unified' : mode);
+
   const blocks = $derived<Block<SplitRow | UnifiedRow>[]>(
-    mode === 'split'
+    layout === 'split'
       ? splitBlocks(hunks, newText, expanded)
-      : mode === 'final'
+      : layout === 'final'
         ? finalBlocks(hunks, newDoc?.text ?? null)
         : unifiedBlocks(hunks, newText, expanded),
   );
@@ -355,7 +363,7 @@
           return;
         }
         // Picked in its side's column in split; unified has the one column, the new side's
-        const column = mode === 'split' ? at.side : 'new';
+        const column = layout === 'split' ? at.side : 'new';
         picked = { block: found.block, side: column, at: found.from, from: found.from, to: found.to };
       }
       draft = kept.text;
@@ -446,13 +454,15 @@
 
   // The rendered view: both sides in split, the new one (the old, for a file deleted) in unified, the new one alone
   // and unmarked in final (a file deleted has none)
-  const changed = $derived(mode === 'final' ? { old: new Set<number>(), new: new Set<number>() } : changedLines(hunks));
+  const changed = $derived(
+    layout === 'final' ? { old: new Set<number>(), new: new Set<number>() } : changedLines(hunks),
+  );
   const sides = $derived<Side[]>(
-    mode === 'final'
+    layout === 'final'
       ? newDoc
         ? ['new']
         : []
-      : mode === 'unified'
+      : layout === 'unified'
         ? newDoc
           ? ['new']
           : oldDoc
@@ -515,7 +525,15 @@
   </form>
 {/snippet}
 
-<div class="diff-view" class:framed={header} bind:this={root} data-mode={mode} data-view={shownView} data-path={path}>
+<div
+  class="diff-view"
+  class:framed={header}
+  bind:this={root}
+  data-mode={mode}
+  data-view={shownView}
+  data-path={path}
+  data-one-side={oneSide}
+>
   {#if header}
     <header class="diff-header">
       <span class="diff-path">{oldPath !== path ? `${oldPath} → ${path}` : path}</span>
@@ -543,6 +561,9 @@
   {:else if mode === 'final' && !newDoc}
     <p class="diff-loading diff-gone">Deleted by this change: nothing after it.</p>
   {:else if shownView === 'source'}
+    {#if oneSide && mode !== 'final'}
+      <p class="diff-one-side">{oneSide === 'added' ? 'New file' : 'Deleted'}</p>
+    {/if}
     {#each drawnItems as item (`${item.b}-${item.kind === 'fold' ? 'fold' : item.segment.first}`)}
       {@const b = item.b}
       {#if item.kind === 'fold'}
@@ -560,7 +581,7 @@
         {@const isPicked = (s: Side) => pickedIn(b, segment.first, segment.rows.length, s)}
         {@const changes = changesIn(b, segment.first, segment.rows.length)}
         <div class="diff-run" data-keys={keys.join(' ')}>
-          {#if mode === 'split'}
+          {#if layout === 'split'}
             {#each ['old', 'new'] as const as s (s)}
               {@const run = `${b}-${segment.first}`}
               <div class="diff-column diff-{s}">
@@ -586,7 +607,7 @@
                 lines={unifiedLines(segment.rows as UnifiedRow[])}
                 {language}
                 {wrap}
-                numbers={mode === 'final' ? 'new' : 'both'}
+                numbers={layout === 'final' ? 'new' : 'both'}
                 {keys}
                 {changes}
                 picked={isPicked('new')}
@@ -624,15 +645,17 @@
             chains={chains.filter((c) => c.anchor.side === s && c.anchor.lines)}
             {chainBox}
             composer={renderedPick?.side === s && oncomment ? renderedComposer : undefined}
-            label={mode === 'final'
+            label={layout === 'final'
               ? 'After the change'
-              : sides.length < 2
-                ? s === 'old'
-                  ? 'Before (deleted)'
-                  : 'After, the changes marked'
-                : s === 'old'
-                  ? 'Before'
-                  : 'After'}
+              : oneSide === 'added'
+                ? 'New file'
+                : oneSide === 'deleted'
+                  ? 'Deleted'
+                  : sides.length < 2
+                    ? 'After, the changes marked'
+                    : s === 'old'
+                      ? 'Before'
+                      : 'After'}
             onpick={oncomment
               ? (p) => {
                   renderedPick = p;
@@ -849,6 +872,15 @@
   .diff-problem,
   .diff-loading {
     padding: var(--space-6);
+    color: var(--text-muted);
+  }
+  /* A file with one side (ATM-985): what it is, above its one column */
+  .diff-one-side {
+    margin: 0;
+    padding: var(--space-1) var(--space-3);
+    border-bottom: 1px solid var(--border);
+    font-size: var(--text-xs);
+    font-weight: 600;
     color: var(--text-muted);
   }
   .diff-elsewhere {

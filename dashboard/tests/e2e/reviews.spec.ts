@@ -1627,6 +1627,28 @@ test.describe('a review’s page', () => {
       .toEqual(['docs/b.md@head3']);
   });
 
+  // ATM-985 (ATM-IN-38): a new document in split view gets the whole width, not half of it beside an empty side
+  test('split, a new document: one column across the card, labeled New file; a changed file is split', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDiffs(page, tasksServer);
+    const added = diffOf(page, 'docs/b.md');
+    await expect(added).toHaveAttribute('data-mode', 'split');
+    await expect(added).toHaveAttribute('data-one-side', 'added');
+    await expect(added.locator('.diff-one-side')).toHaveText('New file');
+    await expect(added.locator('.diff-old')).toHaveCount(0);
+    const column = await added.locator('.diff-run .diff-column').first().boundingBox();
+    const card = await added.boundingBox();
+    expect(column!.width).toBeGreaterThan(card!.width * 0.9);
+    // Rendered, the same: one page across the card
+    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Rendered' }).click();
+    await expect(added.locator('.diff-pane')).toHaveCount(1);
+    await expect(added.getByText('New file')).toBeVisible();
+    // A file with both sides keeps its two
+    await expect(diffOf(page, 'src/a.rs').locator('.diff-run').first().locator('.diff-column')).toHaveCount(2);
+  });
+
   // ATM-596 (Hakan: CompMD's CR-1 had pnpm-lock.yaml last in the tree, mid-way in the diffs)
   test('the diffs come in the tree’s order, not git’s; the next file is the tree’s next', async ({
     page,

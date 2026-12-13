@@ -183,6 +183,46 @@ describe('DiffView: the layout', () => {
     expect(container.querySelectorAll('.diff-line')).toHaveLength(0);
   });
 
+  // ATM-985: a file with one side gets the whole width in split, not half of it beside an empty side
+  describe('split, a file with one side', () => {
+    const added = { before: null, after: at('head', 'a\nb\nc\n'), patch: '@@ -0,0 +1,3 @@\n+a\n+b\n+c\n' };
+    const deleted = { before: at('base', 'a\nb\nc\n'), after: null, patch: '@@ -1,3 +0,0 @@\n-a\n-b\n-c\n' };
+
+    it.each([
+      ['added', added, 'New file', 'diff-added'],
+      ['deleted', deleted, 'Deleted', 'diff-removed'],
+    ] as const)('%s: one column across the width, labeled, the Split switch kept', async (side, props, label, mark) => {
+      const { container } = show(props);
+      await numbers();
+      const view = container.querySelector('.diff-view');
+      expect(view).toHaveAttribute('data-one-side', side);
+      expect(view).toHaveAttribute('data-mode', 'split');
+      expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'true');
+      expect(container.querySelector('.diff-one-side')).toHaveTextContent(label);
+      expect(container.querySelectorAll('.diff-run .diff-column')).toHaveLength(1);
+      expect(container.querySelectorAll('.diff-old, .diff-new')).toHaveLength(0);
+      expect(container.querySelectorAll(`.diff-line.${mark}`)).toHaveLength(3);
+    });
+
+    it('a file with both sides is split again, unlabeled', async () => {
+      const { container, rerender } = show(added);
+      await numbers();
+      await rerender({ path: 'g.txt', before: at('base', OLD), after: at('head', NEW), patch: PATCH });
+      await vi.waitFor(() => expect(container.querySelector('.diff-new')).not.toBeNull());
+      expect(container.querySelector('.diff-view')).not.toHaveAttribute('data-one-side');
+      expect(container.querySelector('.diff-one-side')).toBeNull();
+      expect(container.querySelectorAll('.diff-run')[0].querySelectorAll('.diff-column')).toHaveLength(2);
+    });
+
+    it('a comment on an added file’s line is on its new side', async () => {
+      const { container } = show(added);
+      await numbers();
+      expect(container.querySelector('.diff-new')).toBeNull();
+      await press(screen.getAllByRole('button', { name: 'Line 2' })[0]);
+      expect(composer()).toHaveAccessibleName('Comment on line 2');
+    });
+  });
+
   it('marks the first line of each change for the page’s Prev and Next: the new side’s in split, every one in unified', async () => {
     const { container, unmount } = show();
     await numbers();
@@ -217,13 +257,12 @@ describe('DiffView: the layout', () => {
       after: at('head', 'a\nb\n'),
     });
     await numbers();
-    expect(container.querySelectorAll('.diff-new .diff-line.diff-added')).toHaveLength(2);
-    expect(container.querySelectorAll('.diff-old .diff-line.diff-pad')).toHaveLength(2);
-    // Hakan: no line between two lines. The two added lines are tinted by one box, the two padding lines by another
-    expect(container.querySelectorAll('.diff-new .diff-tint')).toHaveLength(1);
-    expect(container.querySelector('.diff-new .diff-tint')).toHaveClass('diff-added');
-    expect(container.querySelectorAll('.diff-old .diff-tint')).toHaveLength(1);
-    expect(container.querySelector('.diff-old .diff-tint')).toHaveClass('diff-pad');
+    // One column, no padding beside it (ATM-985)
+    expect(container.querySelectorAll('.diff-line.diff-added')).toHaveLength(2);
+    expect(container.querySelectorAll('.diff-line.diff-pad')).toHaveLength(0);
+    // Hakan: no line between two lines. The two added lines are tinted by one box
+    expect(container.querySelectorAll('.diff-tint')).toHaveLength(1);
+    expect(container.querySelector('.diff-tint')).toHaveClass('diff-added');
     unmount();
     show({ after: at('head', null) });
     expect(await screen.findByRole('alert')).toHaveTextContent('f.txt: not in head');
@@ -252,7 +291,7 @@ describe('DiffView: the layout', () => {
         after: at('head', lines.join('\n') + '\n'),
       });
       await numbers();
-      const drawn = () => container.querySelectorAll('.diff-new .diff-line.diff-added').length;
+      const drawn = () => container.querySelectorAll('.diff-line.diff-added').length;
       expect(drawn()).toBe(100);
       expect(container.querySelector('.diff-more')).toHaveStyle({ height: `${150 * 20}px` });
       idle.shift()!();
@@ -595,7 +634,20 @@ describe('DiffView: the rendered view', () => {
     const { container } = show({ ...markdown, after: null, view: 'rendered', mode: 'unified' });
     await vi.waitFor(() => expect(container.querySelectorAll('.diff-pane')).toHaveLength(1));
     expect(container.querySelector('.diff-pane')).toHaveClass('diff-old');
-    expect(screen.getByText('Before (deleted)')).toBeInTheDocument();
+    expect(screen.getByText('Deleted')).toBeInTheDocument();
+  });
+
+  // ATM-985: split, a document with one side shows it whole, across the width
+  it.each([
+    ['added', { before: null }, 'diff-new', 'New file'],
+    ['deleted', { after: null }, 'diff-old', 'Deleted'],
+  ] as const)('split, a Markdown file %s: its one side across the width, labeled', async (_, side, pane, label) => {
+    const { container } = show({ ...markdown, ...side, view: 'rendered' });
+    await vi.waitFor(() => expect(container.querySelectorAll('.diff-pane')).toHaveLength(1));
+    expect(container.querySelector('.diff-pane')).toHaveClass(pane);
+    expect(container.querySelector('.diff-rendered')).toHaveClass('single');
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('a file that isn’t Markdown has no rendered view, even when asked for', async () => {
