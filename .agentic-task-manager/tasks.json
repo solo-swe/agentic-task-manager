@@ -19570,7 +19570,7 @@
       "description": "The `atm.exe` the release builds for Windows (`x86_64-pc-windows-msvc`) links the Visual C++ runtime as a DLL, so on a Windows 11 without the VC++ redistributable it exits at once with `0xC0000135` (a DLL not found), printing nothing. Found in the Windows VM while testing ATM-1016. The app doesn't have the problem: tauri-build links the runtime statically.\n\n## Change\n- Link the C runtime statically for the MSVC target, for every build of it (release, CI, local): `.cargo/config.toml`, `[target.x86_64-pc-windows-msvc] rustflags = [\"-C\", \"target-feature=+crt-static\"]`.\n- A repository check that keeps it (`dashboard/tests/checks/`).\n- The packaging README and the changelog.\n\n## Check\nA build cross-compiled with the setting starts on the clean Windows 11 VM (`atm version`), where the current one fails.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/tests/checks/ci-workflow.test.ts",
@@ -19581,7 +19581,7 @@
         "crates/atm-cli/build.rs"
       ],
       "created_at": "2026-12-13T18:37:34Z",
-      "updated_at": "2026-12-13T18:49:25Z",
+      "updated_at": "2026-12-13T18:49:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19597,7 +19597,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "8a17cc09bfcba1d72ed1a5553fe12570724d58b9",
+      "code_reviews": [
+        {
+          "id": "01a270bd-6780-749a-92b6-5f93479db72f",
+          "ref": "CR-369"
+        }
+      ],
+      "review_requested_at": "2026-12-13T18:49:50Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T18:49:50Z",
+          "kind": "review",
+          "text": "CR-369: atm.exe starts on a clean Windows: the VC runtime linked in",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
