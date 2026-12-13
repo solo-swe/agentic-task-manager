@@ -593,7 +593,7 @@
         class="app-sidebar-top"
         class:system-buttons={shell?.system_window_buttons}
         id="app-sidebar-top"
-        onmousedown={onBarMouseDown}
+        onmousedown={shell?.system_title_bar ? undefined : onBarMouseDown}
       >
         <SidebarToggle />
         <HistoryArrows />

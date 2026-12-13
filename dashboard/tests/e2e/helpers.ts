@@ -1439,8 +1439,9 @@ export class TasksServer {
   agentCalls: string[] = [];
   /** The titles the page gave its window (`set_title`, T-511), in order */
   windowTitles: string[] = [];
-  /** What the window has of the platform's own (`shell`): macOS's by default, `{false, false}` for Windows' */
-  windowShell = { system_menu_bar: true, system_window_buttons: true };
+  /** What the window has of the platform's own (`shell`): macOS's by default; Linux's has none of it, Windows' its
+   * title bar (`system_title_bar`, ATM-1026) */
+  windowShell = { system_menu_bar: true, system_window_buttons: true, system_title_bar: false };
   /** The window commands the page called (T-513), in order */
   windowCalls: string[] = [];
   /** The addresses the page opened a new window at (`open_window`), in order */

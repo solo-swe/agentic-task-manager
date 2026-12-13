@@ -10,10 +10,17 @@ export interface AppShell {
   system_menu_bar: boolean;
   /** The system draws the window's buttons over the page (macOS): the page leaves room for them */
   system_window_buttons: boolean;
+  /** The system draws the window's title bar above the page (Windows, ATM-1026): its buttons, dragging and a double
+   * click are the system's, so the page draws no window buttons and drags nothing */
+  system_title_bar: boolean;
 }
 
 /** In the browser, and when the app can't say: the page's own shell, as now */
-export const NO_SHELL: AppShell = { system_menu_bar: false, system_window_buttons: false };
+export const NO_SHELL: AppShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: false };
+
+/** Whether the page draws the window's frame: its buttons, and its bars drag the window (Linux; the app's
+ * `page_draws_frame`) */
+export const pageDrawsFrame = (shell: AppShell): boolean => !shell.system_window_buttons && !shell.system_title_bar;
 
 let asked: Promise<AppShell> | null = null;
 

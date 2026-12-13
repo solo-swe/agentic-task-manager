@@ -1,7 +1,7 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { render, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resetAppShell } from '../../src/lib/api/shell';
+import { resetAppShell, type AppShell } from '../../src/lib/api/shell';
 import { appTabs } from '../../src/lib/app-tabs.svelte';
 import AppTitleBar from '../../src/lib/shell/AppTitleBar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
@@ -14,13 +14,30 @@ vi.mock('../../src/lib/api/http', async (original) => ({
   inApp: true,
 }));
 
+const MACOS: AppShell = { system_menu_bar: true, system_window_buttons: true, system_title_bar: false };
+const LINUX: AppShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: false };
+const WINDOWS: AppShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: true };
+
+/** The window commands the page sent */
+let sent: string[] = [];
+
 /** The app answers `shell` with `shell`, a short menu for `menu`, and nothing else */
-function app(shell: { system_menu_bar: boolean; system_window_buttons: boolean }) {
+function app(shell: AppShell) {
+  sent = [];
   mockIPC((command) => {
     if (command === 'shell') return shell;
     if (command === 'menu') return [{ label: 'View', windows: false, entries: [] }];
+    sent.push(command);
     return null;
   });
+}
+
+/** A press on the bar's free space: the window commands it sent */
+async function pressBar(container: HTMLElement): Promise<string[]> {
+  sent = [];
+  await fireEvent.mouseDown(container.querySelector('#app-titlebar-title')!, { button: 0, detail: 1 });
+  await Promise.resolve();
+  return sent.filter((c) => c !== 'set_title');
 }
 
 describe('AppTitleBar (T-513)', () => {
@@ -32,7 +49,7 @@ describe('AppTitleBar (T-513)', () => {
   afterEach(() => clearMocks());
 
   it('on macOS leaves room for the system’s buttons while the sidebar is closed, and draws no menus (T-535)', async () => {
-    app({ system_menu_bar: true, system_window_buttons: true });
+    app(MACOS);
     dashboard.sidebarOpen = false;
     const { container } = render(AppTitleBar, { title: 'Standard Project' });
     await waitFor(() => expect(container.querySelector('.app-titlebar.system-buttons')).not.toBeNull());
@@ -49,7 +66,7 @@ describe('AppTitleBar (T-513)', () => {
   });
 
   it('shows the active tab’s title and icon, no strip of tabs and no New Tab (ATM-807, ATM-961)', () => {
-    app({ system_menu_bar: true, system_window_buttons: true });
+    app(MACOS);
     appTabs.open('/projects/fixture/reviews');
     const { container } = render(AppTitleBar, { title: 'Standard Project' });
     expect(container.querySelector('.title-bar-tab')).toBeNull();
@@ -60,13 +77,24 @@ describe('AppTitleBar (T-513)', () => {
     );
   });
 
-  it('on Windows and Linux draws its own buttons and the app’s menus', async () => {
-    app({ system_menu_bar: false, system_window_buttons: false });
+  it('on Linux draws its own buttons and the app’s menus, and the bar drags the window', async () => {
+    app(LINUX);
     const { container } = render(AppTitleBar, { title: 'Standard Project' });
     await waitFor(() => expect(container.querySelector('#window-buttons')).not.toBeNull());
     expect(container.querySelector('#app-menus')).not.toBeNull();
     expect(container.querySelector('.app-titlebar.system-buttons')).toBeNull();
     for (const id of ['#window-minimize', '#window-maximize', '#window-close'])
       expect(container.querySelector(id), id).not.toBeNull();
+    expect(await pressBar(container)).toEqual(['start_dragging']);
+  });
+
+  it('under Windows’ own title bar (ATM-1026): the app’s menus, no buttons of its own, no dragging', async () => {
+    app(WINDOWS);
+    const { container } = render(AppTitleBar, { title: 'Standard Project' });
+    await waitFor(() => expect(container.querySelector('#app-menus')).not.toBeNull());
+    expect(container.querySelector('#window-buttons')).toBeNull();
+    expect(container.querySelector('.app-titlebar.system-buttons')).toBeNull();
+    expect(container.querySelector('#dashboard-title')).toHaveTextContent('fixture - Tasks');
+    expect(await pressBar(container)).toEqual([]);
   });
 });

@@ -24,7 +24,9 @@ const part = (id: string, text: string) =>
 describe('InTitleBar (ATM-830)', () => {
   beforeEach(() => {
     resetAppShell();
-    mockIPC((command) => (command === 'shell' ? { system_menu_bar: true, system_window_buttons: true } : null));
+    mockIPC((command) =>
+      command === 'shell' ? { system_menu_bar: true, system_window_buttons: true, system_title_bar: false } : null,
+    );
     loadIntoDashboard(standard);
     appTabs.start('/projects/fixture/kanban');
   });

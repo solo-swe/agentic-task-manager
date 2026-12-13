@@ -172,8 +172,8 @@ test.describe('the dashboard in the atm app', () => {
       await page.mouse.click(sidebar.x + sidebar.width - 10, strip.y + 10);
       await expect.poll(() => tasksServer.windowCalls).toContain('start_dragging');
 
-      // Windows and Linux: the page's window buttons and its menus
-      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false };
+      // Linux: the page's window buttons and its menus
+      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: false };
       tasksServer.windowCalls = [];
       await page.reload();
       await expect(page.locator('#window-buttons')).toBeVisible();
@@ -183,6 +183,21 @@ test.describe('the dashboard in the atm app', () => {
       await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
       await page.getByRole('menuitemcheckbox', { name: /List/ }).click();
       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
+
+      // Windows, under its own title bar (ATM-1026): the page's menus, no buttons of its own, and its bars drag nothing
+      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: true };
+      await page.reload();
+      await expect(page.locator('#app-menus')).toBeVisible();
+      await expect(page.locator('#window-buttons')).toHaveCount(0);
+      tasksServer.windowCalls = [];
+      const title = (await page.locator('#app-titlebar-title').boundingBox())!;
+      await page.mouse.click(title.x + 5, title.y + title.height / 2);
+      await page.mouse.dblclick(title.x + 5, title.y + title.height / 2);
+      const top = (await page.locator('#app-sidebar-top').boundingBox())!;
+      await page.mouse.click(top.x + top.width - 10, top.y + 10);
+      expect(tasksServer.windowCalls).toEqual([]);
+      await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
+      await expect(page.getByRole('menuitemcheckbox', { name: /List/ })).toBeVisible();
     },
   );
 

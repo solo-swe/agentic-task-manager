@@ -23,8 +23,12 @@ pub struct Shell {
     /// The system's menu bar has the app's menus (macOS): the page draws none.
     pub system_menu_bar: bool,
     /// The system draws the window's buttons over the page (macOS's traffic lights): the page leaves room for them;
-    /// otherwise it draws its own (Windows and Linux, once their windows have no decorations, T-513).
+    /// otherwise it draws its own (Linux, whose window has no decorations, T-513).
     pub system_window_buttons: bool,
+    /// The system draws the window's title bar above the page (Windows, ATM-1026: its snap layouts come only with the
+    /// system's maximize button): its buttons, dragging and a double click are the system's, so the page draws none
+    /// and drags nothing; its menus and tabs keep their row.
+    pub system_title_bar: bool,
 }
 
 /// This platform's shell.
@@ -33,6 +37,7 @@ pub const fn shell_of() -> Shell {
     Shell {
         system_menu_bar: cfg!(target_os = "macos"),
         system_window_buttons: cfg!(target_os = "macos"),
+        system_title_bar: cfg!(target_os = "windows"),
     }
 }
 
@@ -84,13 +89,19 @@ pub fn build_window<R: Runtime>(
 }
 
 /// The window's frame as the page's title bar wants it (T-513, §2): on macOS the configuration's overlay title bar
-/// (the system's buttons over the page); on Windows and Linux no decorations, the page draws its own buttons, and
-/// Windows 11 gives it rounded corners and a border with a shadow.
+/// (the system's buttons over the page); on Windows the system's title bar, the configuration's decorations kept
+/// (ATM-1026); on Linux no decorations, the page draws its own buttons.
 pub fn dress<R: Runtime>(window: &WebviewWindow<R>) {
-    if !shell_of().system_window_buttons {
+    if page_draws_frame(shell_of()) {
         let _ = window.set_decorations(false);
         let _ = window.set_shadow(true);
     }
+}
+
+/// Whether the page draws the window's frame (its buttons, and drags it), the system drawing none of it.
+#[must_use]
+pub const fn page_draws_frame(shell: Shell) -> bool {
+    !shell.system_window_buttons && !shell.system_title_bar
 }
 
 /// The window in front: the last focused, else `main`, else any; none when no window is open.

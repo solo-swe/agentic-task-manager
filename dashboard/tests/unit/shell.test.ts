@@ -8,6 +8,7 @@ import {
   onBarMouseDown,
   openUrl,
   openWindow,
+  pageDrawsFrame,
   reloadWindow,
   resetAppShell,
   reportNeedsYou,
@@ -28,11 +29,27 @@ describe('the app’s window (T-511)', () => {
     const asked: string[] = [];
     mockIPC((command) => {
       asked.push(command);
-      return { system_menu_bar: true, system_window_buttons: true };
+      return { system_menu_bar: true, system_window_buttons: true, system_title_bar: false };
     });
-    expect(await appShell()).toEqual({ system_menu_bar: true, system_window_buttons: true });
-    expect(await appShell()).toEqual({ system_menu_bar: true, system_window_buttons: true });
+    const macos = { system_menu_bar: true, system_window_buttons: true, system_title_bar: false };
+    expect(await appShell()).toEqual(macos);
+    expect(await appShell()).toEqual(macos);
     expect(asked).toEqual(['shell']);
+  });
+
+  it('the page draws the window’s frame only when the system draws none of it (ATM-1026)', () => {
+    const shell = (system_window_buttons: boolean, system_title_bar: boolean) => ({
+      system_menu_bar: false,
+      system_window_buttons,
+      system_title_bar,
+    });
+    expect(pageDrawsFrame(NO_SHELL)).toBe(true);
+    // Linux
+    expect(pageDrawsFrame(shell(false, false))).toBe(true);
+    // macOS: its buttons over the page
+    expect(pageDrawsFrame(shell(true, false))).toBe(false);
+    // Windows: its title bar above the page
+    expect(pageDrawsFrame(shell(false, true))).toBe(false);
   });
 
   it('the tabs it comes back with are the dashboard’s pages only; keeping them and the badge (T-518)', async () => {
