@@ -2,7 +2,7 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
-## [0.49.0] - 2026-12-12
+## [0.49.0] - 2026-12-13
 
 - Settings and Help are pages of their own: every setting in one place, with a search, and the dark and light switch
   still a click away in the ⋯ menu.

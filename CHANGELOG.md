@@ -4,7 +4,7 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
-## [0.49.0] - 2026-12-12
+## [0.49.0] - 2026-12-13
 
 The sprint _Simple Multi-user & UI Simplifications_: several people, each with their agents, on one shared branch;
 a simpler shell, with flat tabs, one layout in the app, the sidebar's Projects rows, Customization, Features, and
@@ -162,9 +162,20 @@ atm's stored records and strings typed, and per-user state in stores.
   the window shows: they went to `/workspaces`, `default`'s, so a window in another workspace switched back to
   `default`. Coming back to a workspace left from the screen opens the page it showed before, or its landing page,
   never the screen.
+- **The README's getting started, per platform** (ATM-992): a quick start for the CLI and one for the app on each
+  of macOS, Windows and Linux, and _Your first project_ ending with the dashboard opened (`/atm-serve --open` or `atm
+  service --open`, or the app).
 
 ### Fixed
 
+- **Paths are printed with `/` on every platform** (ATM-995, T-480): the settings file `atm agents` names, the files
+  `atm service` refuses to remove, a process atm can't start and its log, a draft that can't be kept, a folder that
+  isn't a project or a folder, `--dir`'s missing folder and a folder project's address were written with `\` on
+  Windows. Each goes through `PathText::shown`, and each test expects that form.
+- **A project opened through a link has its files inside it** (ATM-998): `atm vcs commit` and the paths a review
+  lists refused a file of a project whose folder was named through a symbolic link ("… is outside the repository"),
+  as version control compared the file's real path with the root as given. Both sides are resolved now; a path kept
+  or shown still follows T-480 (`pathtext::real`).
 - **No console windows on Windows** (ATM-990): the dashboard (its server runs detached, with no console) and the app
   opened a console window for every git atm ran, several a refresh. Git is now started with `CREATE_NO_WINDOW`. The
   repository check `no-console-windows.test.ts` lists where atm starts a process and fails when one doesn't tell
@@ -283,6 +294,17 @@ atm's stored records and strings typed, and per-user state in stores.
   `ids::first_task_uuid`. The process-wide `LABELING`, the thread's `LABELER` cache, `label_in`, `labeled_with`,
   `relabeled` and `output::for_people` are gone. A repository check (`no-unlabeled-prints.test.ts`) keeps the plain
   macros to the files that print nothing naming a task, each with its reason. Unit tests check keys in printed lines.
+- **CI runs on every branch, and a run lists every failure** (ATM-993, ADR-015): a push to any branch runs CI, but
+  one that changes only `.agentic-task-manager/` (ADR-014's sprint branch, named outside `dev/**`, ran none from
+  2026-12-06 to 12-11). The Rust tests run under cargo-nextest with `--no-fail-fast`, so each platform's job names
+  every failing test.
+- **Windows and macOS tests, fixed by kind** (CR-348's failures): unit tests get made-up absolute paths from
+  `atm_common::test_path` (`/repo` on Unix, `C:/repo` on Windows), never a Unix literal code takes as a real path
+  (ATM-994); the process test says what each platform does to stop a process, a SIGTERM on Unix and an end on Windows
+  (ATM-996); the app's IPC tests call from the platform's page (`http://tauri.localhost` on Windows, which Tauri counts
+  as local; the real app was never affected) and the 24 switched off on Windows run there, and the native menu is
+  made in adapters (`menu/bar.rs`, `native.rs`, `system_items.rs`), its two tests that macOS can't run off the main
+  thread removed (ATM-997). No test is switched off on any platform.
 - **Names for what the data is** (ATM-899): about 90 types renamed to nouns across the crates, the app and the
   dashboard, by AGENTS.md's Naming and types; no wire or disk name changed.
 - A decision's check on a task with another project's dependency no longer hangs on a project in memory (ATM-957, a
