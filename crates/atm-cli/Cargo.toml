@@ -25,6 +25,10 @@ terminal_size.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[build-dependencies]
+# On Windows, the VC runtime linked into atm.exe (ATM-1023): build.rs
+static_vcruntime.workspace = true
+
 [dev-dependencies]
 # A folder of a test's own (ATM-922)
 atm-common = { workspace = true, features = ["test-dir"] }

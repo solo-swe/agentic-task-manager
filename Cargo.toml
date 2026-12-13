@@ -71,6 +71,10 @@ dirs = "7"
 serde = { version = "1", features = ["derive"] }
 tauri = "2.12.5"
 tauri-build = "2.7.4"
+# atm.exe starts on a Windows without the Visual C++ redistributable (ATM-1023; for Hakan's approval in its review):
+# the VC runtime linked in, the UCRT (part of Windows) not, as tauri-build does it for the app. Already in the tree
+# through tauri-build. Not `+crt-static`: it links the UCRT too, and with tauri-build's flags the app links neither
+static_vcruntime = "3"
 # The app's build script fills Tauri's asset cache once, before the app is compiled twice at once by `cargo test` and
 # `clippy --all-targets` (ATM-559, approved by Hakan 2026-11-17): the version tauri-macros uses, exactly, so its files
 # are the ones generate_context! looks for. Already in the tree through Tauri

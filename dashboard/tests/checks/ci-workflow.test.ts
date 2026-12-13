@@ -122,6 +122,19 @@ describe('release workflows (I18, I19; T-452)', () => {
   const release = read('release.yml');
   const homebrew = read('homebrew.yml');
 
+  it('atm.exe links the VC runtime in, as the app does, and nothing asks for +crt-static (ATM-1023)', () => {
+    // Without it, atm.exe needs the Visual C++ redistributable and exits with 0xC0000135 on a clean Windows
+    const repo = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+    expect(repo('crates/atm-cli/build.rs')).toMatch(/^fn main\(\) \{\n {4}static_vcruntime::metabuild\(\);$/m);
+    expect(repo('crates/atm-cli/Cargo.toml')).toMatch(
+      /^\[build-dependencies\]\n(#.*\n)*static_vcruntime\.workspace = true$/m,
+    );
+    // +crt-static links the UCRT statically, and with static_vcruntime's flags (the app's, through tauri-build) the
+    // app then links no UCRT at all: none in the builds
+    const scripts = readFileSync(new URL('../../package.json', import.meta.url), 'utf8');
+    for (const text of [workflow, release, scripts, repo('Makefile.toml')]) expect(text).not.toMatch(/crt-static/);
+  });
+
   it('the token is read-only, and only the job that drafts the release can write (its contents)', () => {
     for (const w of [release, homebrew]) expect(w).toMatch(/^permissions:\n {2}contents: read$/m);
     const grants = release.split('\n').filter((line) => /^\s+contents: write$/.test(line));

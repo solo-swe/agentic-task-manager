@@ -58,7 +58,8 @@ every `cargo build`). Locally, without signing: `cargo build --release -p atm-cl
    the tagged commit's `Cargo.toml`, or whose commit isn't on `main`. A wrong tag is deleted with
    `git push origin :refs/tags/v0.33.0` and `git tag -d v0.33.0`, and made again.
 3. `.github/workflows/release.yml` builds atm for macOS (arm64, x86_64), Linux (x86_64, arm64, in a pinned Debian 11
-   image, so glibc 2.31 is enough to run it) and Windows (x86_64), signs and notarizes the macOS builds; builds the app as one universal DMG
+   image, so glibc 2.31 is enough to run it) and Windows (x86_64, the VC runtime linked in by `static_vcruntime`, as the
+   app's, so it needs no Visual C++ redistributable), signs and notarizes the macOS builds; builds the app as one universal DMG
    (arm64 and x86_64, its CLI a universal binary made with `lipo`), signed and notarized, its ticket stapled; and
    drafts a GitHub release with `atm-<version>-<target>.tar.gz` (`.zip` for Windows),
    `atm-app-<version>-universal.dmg`, the app's update (`atm-app-<version>-universal.app.tar.gz`, signed with the

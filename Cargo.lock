@@ -309,6 +309,7 @@ dependencies = [
  "clap_complete",
  "serde",
  "serde_json",
+ "static_vcruntime",
  "terminal_size",
 ]
 

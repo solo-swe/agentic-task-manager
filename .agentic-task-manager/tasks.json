@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1023,
+    "next_number": 1024,
     "review": "async"
   },
   "tasks": [
@@ -19557,6 +19557,47 @@
       ],
       "review_requested_at": "2026-12-13T09:32:51Z",
       "review_state": "waiting"
+    },
+    {
+      "id": "01a270b2-2d36-7541-bbef-52c2111179cf",
+      "name": "The Windows atm.exe starts on a clean Windows: link the C runtime statically",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "windows",
+        "release"
+      ],
+      "description": "The `atm.exe` the release builds for Windows (`x86_64-pc-windows-msvc`) links the Visual C++ runtime as a DLL, so on a Windows 11 without the VC++ redistributable it exits at once with `0xC0000135` (a DLL not found), printing nothing. Found in the Windows VM while testing ATM-1016. The app doesn't have the problem: tauri-build links the runtime statically.\n\n## Change\n- Link the C runtime statically for the MSVC target, for every build of it (release, CI, local): `.cargo/config.toml`, `[target.x86_64-pc-windows-msvc] rustflags = [\"-C\", \"target-feature=+crt-static\"]`.\n- A repository check that keeps it (`dashboard/tests/checks/`).\n- The packaging README and the changelog.\n\n## Check\nA build cross-compiled with the setting starts on the clean Windows 11 VM (`atm version`), where the current one fails.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/tests/checks/ci-workflow.test.ts",
+        "packaging/README.md",
+        "CHANGELOG.md",
+        "Cargo.toml",
+        "crates/atm-cli/Cargo.toml",
+        "crates/atm-cli/build.rs"
+      ],
+      "created_at": "2026-12-13T18:37:34Z",
+      "updated_at": "2026-12-13T18:49:25Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T18:37:34Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1023,
+      "started_at": "2026-12-13T18:37:41Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
