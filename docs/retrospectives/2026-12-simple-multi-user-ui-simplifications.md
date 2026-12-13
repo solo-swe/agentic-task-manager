@@ -72,7 +72,7 @@ What each run found, and why it wasn't found earlier:
 
 - **About 45 tasks had no changelog entry.** The release task wrote them all at the end, from the commit log. Not
   a real problem (P4).
-- **72 stale screenshots**, regenerated at the end.
+- **72 stale screenshots**, regenerated at the end, as planned (P5).
 - **macOS printing** (ATM-909) had never been tried on a Mac. It works (checked by Hakan).
 - **The agent sandbox** wasn't run: it needs a model API key, which nobody handles per release. Not decided yet
   (ATM-1002 asks).
@@ -124,7 +124,7 @@ session ended, a claim got in the way, or the task had been moved back (ATM-974,
 | P2 | ~~A task's done checks include what CI would catch~~ **Decided: done never waits on slow checks.** Done keeps today's quick local checks (`cargo make dev`); CI, now on every push (ATM-993), runs the rest in the background, and a red run becomes a P0 task (P1). Already set up this way. | Nothing new |
 | P3 | ~~The Rust coverage gate in CI~~ **Dropped:** the gate already stops the local build. `cargo make dev` runs it, and it has since ATM-946 (Dec 11). The two gaps of row 14 came from work done before the gate existed or without running `cargo make dev`, so the fix is that every task runs it before done, as AGENTS.md already says. | Nothing new |
 | P4 | ~~A changelog line in each task's commit~~ **Dropped:** not a real problem. The release task wrote the missing entries from the commit log and the tasks' names, which made nothing fail and cost little; the release keeps doing it that way. | Nothing new |
-| P5 | **Screenshots updated in the task that changes them**, from CI's `update-snapshots` artifact, not all at the release. | A note in AGENTS.md |
+| P5 | ~~Screenshots updated in the task that changes them~~ **Dropped:** they stay regenerated once, in the release task, as AGENTS.md says. Doing it per task costs more than it saves. | Nothing new |
 | P6 | **Manual checks listed when a task is created** (printing on macOS, the installers on Windows and Linux), as a `with: user` check task, not found at the release. | A note in the atm-create-tasks skill |
 | P7 | **A big cleanup gets its own sprint**, not grown inside another's. | A note in the atm-plan-sprint skill |
 | P8 | **The agent sandbox**: in CI with a GitHub secret, scheduled, or retired. | Part of ATM-1002 |
