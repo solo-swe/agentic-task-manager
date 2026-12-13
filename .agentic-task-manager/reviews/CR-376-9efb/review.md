@@ -2,12 +2,12 @@
 id = "01a271ad-4d51-7437-b655-761a4da29efb"
 number = 376
 title = "Mermaid on Windows: the app freezes its page only (option A)"
-status = "open"
+status = "approved"
 tasks = ["ATM-1016"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T23:11:52Z
-updated = 2026-12-13T23:11:52Z
+updated = 2026-12-13T23:17:30Z
 +++
 
 Option A from CR-368, built. Tauri's `freezePrototype` is off, and the app freezes `Object.prototype` in its own page only, so CompMD's frames draw Mermaid on Windows.
