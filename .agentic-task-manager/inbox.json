@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 54,
+  "next": 55,
   "items": [
     {
       "id": "IN-2",
@@ -973,6 +973,15 @@
       ],
       "decided_at": "2026-12-12T22:38:04Z",
       "decided_by": "claude:04883633"
+    },
+    {
+      "id": "IN-54",
+      "text": "Get rid of baseless conditions, which only makes our life harder when edge cases occur. Do a full scan of our rules and see if there are any other such rules. Some examples below:\n- only a CRs initial owner can add rounds. Why? The problem is, what if we decided to hand the task over to another agent? Or what if the computer crashed, restarted and now we have a different agent?\n- I have to reject a task before skipping? It is just additional work for the user. And does it save anything? An agent could have skipped it before getting into review anyway.\n- and for anything a user has to do, it should be possible to do this with users consent as a proof (not sure which harnesses support this)\n- we cannot list submodule files in a diff. Why?",
+      "state": "created",
+      "created_at": "2026-12-13T03:29:50Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-13T03:45:32Z",
+      "updated_by": "Hakan Serce"
     }
   ]
 }
