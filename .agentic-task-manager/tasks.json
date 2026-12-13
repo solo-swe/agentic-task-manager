@@ -18679,16 +18679,21 @@
         "docs/tests/compmd-components.comp.md"
       ],
       "created_at": "2026-12-13T07:44:53Z",
-      "updated_at": "2026-12-13T07:45:05Z",
+      "updated_at": "2026-12-13T07:54:09Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
-          "from": "2026-12-13T07:44:53Z"
+          "from": "2026-12-13T07:44:53Z",
+          "to": "2026-12-13T07:54:09Z"
+        },
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T07:54:09Z"
         }
       ],
-      "sprint": "Simple Multi-user & UI Simplifications",
+      "sprint": "Remote Projects",
       "with": "user",
       "number": 1017,
       "started_at": "2026-12-13T07:44:55Z",
