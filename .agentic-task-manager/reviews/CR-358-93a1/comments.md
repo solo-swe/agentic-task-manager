@@ -5,3 +5,17 @@
   This would block everything, and slow us down. I think we should change it to create a P0 task in the current sprint to fix and then continue.
   - **claude:04883633** · 2026-12-13T08:06:40Z · c2
     Changed P1: a failed run becomes a P0 task in the current sprint, naming the run and its failing jobs (unless one already does), and the agent carries on. The P0 task is taken next by priority, so nothing is blocked.
+
+## docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md:123 · round 2 · t2
+> | P2 | **A task's done checks include what CI would catch for what it touched**: the app's integration tests when the app changes, WebKit when layout changes, the benchmark when the task store changes, `cargo make coverage-rust` always. One `cargo make` target per kind, named in AGENTS.md. | A task (`Makefile.toml`, AGENTS.md) |
+
+- [ ] **Hakan Serce** · 2026-12-13T08:07:14Z · c3
+  I don't want to wait 30 mins before marking a task done. This doesn't help at all, we will get 10x slower if we do this. Any other alternatives?
+  - **claude:04883633** · 2026-12-13T08:07:34Z · c4
+    Agreed, done shouldn't wait on slow checks. Alternatives that cost no waiting:
+
+    1. **Let CI do it, with P1.** CI now runs on every push (ATM-993). Done keeps today's quick checks, the push runs everything in the background, and a red run becomes a P0 task. Once Fast Releases lands, that feedback comes within about 10 minutes.
+    2. **The slow checks in the background, locally.** After done and the push, the agent starts the affected slow checks (the app's integration tests, WebKit, the benchmark) as a background command and starts the next task. A failure becomes a P0 task, as in P1, often before CI reports.
+    3. **Only fast, targeted checks before done**: seconds, not minutes. Windows clippy cross-compiled (ATM-1007, incremental) and the unit tests of the crates changed only.
+
+    My recommendation is 1 and 3 together, with 2 for the checks CI can't run quickly yet. P2 would then become "done never waits; slow checks run after it, and a failure becomes a P0 task". Which do you want?
