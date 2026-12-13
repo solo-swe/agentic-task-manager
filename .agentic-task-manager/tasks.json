@@ -2484,7 +2484,7 @@
         "app/src-tauri/tauri.conf.json"
       ],
       "created_at": "2026-11-09T23:14:59Z",
-      "updated_at": "2026-12-13T20:59:27Z",
+      "updated_at": "2026-12-13T21:09:50Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "components": [
@@ -2528,7 +2528,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "f0297f2ee145e3c06fbcf36af2fbb67a5d23a59c",
+      "commit": "a303c139ae8d8e59f9d26e6bb8e6dd2bc3fbb026",
       "code_reviews": [
         {
           "id": "01a27134-11e3-71b7-8d7c-973d4420c644",
