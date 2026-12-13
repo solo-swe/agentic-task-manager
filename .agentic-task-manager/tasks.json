@@ -19977,7 +19977,7 @@
       "description": "Decided (Hakan, 2026-12-13), after ATM-519: on Windows the app's window keeps the system's title bar, the fallback of [the design's §2](docs/app-desktop-ui-design.md#2-the-title-bar), so it has snap layouts on hovering maximize, which the page's own button can't have. The page's two rows (its menus and the tabs) stay under it, as they are. macOS and Linux don't change.\n\n## Change\n- `app/src-tauri/src/windows.rs`: `Shell` says what the window has of the system's in one more case: a system title bar above the page (Windows), besides the buttons over the page (macOS's overlay). Name the field after what it is. `dress` keeps the decorations on Windows (no `set_decorations(false)`, no `set_shadow`); Linux as it is.\n- The page (`dashboard/src/lib/shell/AppTitleBar.svelte`, `Sidebar.svelte`, `dashboard/src/lib/api/shell.ts`): with a system title bar, no minimize, maximize and close of its own, no dragging the window by its bars and no double click maximizing (the system's title bar does those); the menus and tabs keep their row.\n- The bindings (`.generated/app/bindings.ts`) follow from the app's tests.\n- `docs/app-desktop-ui-design.md` §2 says it is built.\n\nThe menu's shortcuts are ATM-1024's: the native menu stays hidden.\n\n## Tests\n- Rust unit tests of `shell_of` per platform's fields; the page's component tests of the title bar with each shell (no buttons with a system title bar; the menus still there).\n- In the Windows VM, the installed app: the system's title bar with the page's rows under it, snap layouts on hovering maximize, dragging, double click, resizing, Alt+Space. A test report with screenshots in `docs/test-reports/`, added to the task's review.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "app/src-tauri/src/windows.rs",
@@ -19987,7 +19987,7 @@
         "docs/app-desktop-ui-design.md"
       ],
       "created_at": "2026-12-13T21:17:48Z",
-      "updated_at": "2026-12-13T22:54:46Z",
+      "updated_at": "2026-12-13T23:07:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20004,7 +20004,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "97144ece5d4fd8117aeb921ea8d3efe9047043dc"
+      "commit": "c04aaa64305cfb7f17fe189aa2e34e372738b766",
+      "code_reviews": [
+        {
+          "id": "01a271a9-31e5-730a-91ab-43297635506c",
+          "ref": "CR-375"
+        }
+      ],
+      "review_requested_at": "2026-12-13T23:07:23Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T23:07:23Z",
+          "kind": "review",
+          "text": "CR-375: Windows keeps the system title bar",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27190-86ea-7497-99f4-92871f463ef9",
