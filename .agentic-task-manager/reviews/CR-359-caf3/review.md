@@ -7,7 +7,7 @@ tasks = ["ATM-1017"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T07:45:04Z
-updated = 2026-12-13T07:45:04Z
+updated = 2026-12-13T07:53:09Z
 +++
 
 A test document with four CompMD packs atm doesn't bundle, so they load from the registry (ATM-897).
