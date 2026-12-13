@@ -17000,13 +17000,13 @@
       "description": "Remote access comes in two directions. Both have to stay as safe as atm on localhost is today. One design covers both before any remote work is built.\n\n## The two directions\n1. **A project on another machine, in my local atm.** The corridor plan: a host program on the remote machine, reached over SSH or Tailscale ([remote projects](docs/remote-projects-design.md), [remote bridge](docs/remote-bridge-design.md); its tasks ATM-848 to ATM-856 were skipped).\n2. **A remotely served atm, in my browser.** `atm service` on one machine, opened from another on the LAN, Tailscale or a VPN (ATM-IN-50). Start with a `--dangerously-accept-remote-connections` flag, then add authentication in layers: the logged-in user for local connections, a password store, OAuth.\n\nThey may be two answers to the same need. The design says where they share parts (identity, transport, encryption) and where they differ.\n\n## The design covers\n- The threat model of each: today the server is safe because it listens only on localhost (`docs/security-architecture.md`). What a non-local listener exposes, every write route included.\n- What the flag protects even as a first step: read-only by default? Host and Origin checks? Which network interfaces it binds?\n- The authentication layers, and how a remote caller becomes a person or an agent for atm's rules (I23).\n- Transport: TLS, or relying on SSH's or Tailscale's encryption.\n- Whether the corridor tunnel already covers direction 2, keeping the server on localhost.\n- The build tasks each direction splits into, in order.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with the user, and its build tasks are proposed. Nothing is built before then: this design blocks the other remote work.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "docs/remote-access-design.md"
       ],
       "created_at": "2026-12-12T09:45:42Z",
-      "updated_at": "2026-12-13T20:26:38Z",
+      "updated_at": "2026-12-13T20:26:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
@@ -17027,6 +17027,12 @@
           "kind": "note",
           "text": "Hakan, 2026-12-12: corridor is now implemented in part, so the old remote projects tasks (ATM-857 to ATM-877) are skipped as stale. This design starts from what corridor is today, and proposes the new build tasks for both directions.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T20:26:51Z",
+          "kind": "review",
+          "text": "CR-371: Design: remote access, both ways",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-13T20:09:07Z",
@@ -17034,7 +17040,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "0488be4c98f4010a50fff29978ac5f8ccb2d638d",
+      "code_reviews": [
+        {
+          "id": "01a27116-3866-723d-a869-c3bf96de9a68",
+          "ref": "CR-371"
+        }
+      ],
+      "review_requested_at": "2026-12-13T20:26:51Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a269aa-e40e-7798-a17f-b083e78a5d19",
