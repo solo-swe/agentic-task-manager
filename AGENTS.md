@@ -55,6 +55,10 @@ These hold in every language here (Rust, TypeScript, Svelte); the guides say how
 ## Security
 `docs/security-architecture.md` holds the threat model and the invariants every change keeps, each with its check.
 
+**No AI attribution in a commit message** (I36): no `Co-Authored-By` naming an assistant, no session trailer or link.
+`.githooks/commit-msg` refuses one (a clone turns it on with `git config core.hooksPath .githooks`), and CI checks
+every commit a push adds (`.githooks/check-commits.mjs`).
+
 **Agent sandbox** (before merging a PR that changes a skill, `docs/agent/` or atm output agents act on):
 `ANTHROPIC_API_KEY=... ATM_SANDBOX_BIN=<a Linux atm> node tests/sandbox/run.mjs` with Docker running (a release
 archive's `atm`, or the `atm-linux` artifact of CI's run on your branch). It builds a container with that atm and its

@@ -78,6 +78,13 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
     expect(lines.filter((line) => /cargo install cargo-nextest/.test(line))).toEqual([]);
     expect(workflow).toMatch(/^ {6}- run: cargo nextest run --workspace --locked --no-fail-fast$/m);
   });
+
+  it('every commit not on main yet is checked for AI attribution, with the history fetched (I36, ATM-1018)', () => {
+    expect(workflow).toMatch(
+      /^ {6}- name: No AI attribution in the commits\n {8}working-directory: \.\n {8}run: node \.githooks\/check-commits\.mjs origin\/main\.\.HEAD$/m,
+    );
+    expect(workflow).toMatch(/^ {10}fetch-depth: 0$/m);
+  });
 });
 
 // The ruleset requires checks by their names (I21): a job renamed in ci.yml would block every merge to main
