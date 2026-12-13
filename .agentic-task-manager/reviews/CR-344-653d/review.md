@@ -2,12 +2,12 @@
 id = "01a26bbd-97c4-7075-ad88-6c35c487653d"
 number = 344
 title = "Windows: two tests built paths that are not absolute there"
-status = "open"
+status = "approved"
 tasks = ["ATM-988"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-12T19:31:56Z
-updated = 2026-12-12T22:43:02Z
+updated = 2026-12-13T01:55:03Z
 +++
 
 ## What changed
