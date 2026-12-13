@@ -2474,7 +2474,7 @@
       "description": "The spike of [the desktop app design](docs/app-desktop-ui-design.md) [§2](docs/app-desktop-ui-design.md#2-the-title-bar) and §6 on Windows 11, with Hakan on his Windows machine, using the installer from ATM-1011. With the page's own title bar (`decorations: false`), check\n- Windows 11's snap layouts from the page's maximize button;\n- resizing the window from its edges;\n- the system window menu (Alt+Space);\n- the menu's accelerators firing while the native menu is hidden (`hide_menu`).\n\nAlso a smoke test of the installed app: the installer runs (past SmartScreen while unsigned), `atm` is on PATH in a new terminal, a project opens, printing works, and Check for Updates answers.\n\nRecord the results in the design doc. Where one can't be had without a hack, Windows switches to the system's title bar with the same two rows under it (the decided fallback); if the accelerators don't fire, the page handles those keys from the menu's definition.\n\nThe Linux half is ATM-1014.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "533cb942-ef69-88be-99b9-a1a613dafc31",
         "9153a747-c75d-8428-b697-bb04fcd9768c"
@@ -2484,7 +2484,7 @@
         "app/src-tauri/tauri.conf.json"
       ],
       "created_at": "2026-11-09T23:14:59Z",
-      "updated_at": "2026-12-13T20:47:01Z",
+      "updated_at": "2026-12-13T20:59:27Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "components": [
@@ -2512,6 +2512,12 @@
           "kind": "note",
           "text": "Back to the backlog (Hakan, 2026-11-17): it needs a Windows 11 and a Linux desktop (X11 and Wayland) to try the window on; CI can’t. Its dependencies are done.",
           "by": "claude:0f56a916"
+        },
+        {
+          "at": "2026-12-13T20:59:27Z",
+          "kind": "review",
+          "text": "CR-372: Windows 11 spike: results and two decisions",
+          "by": "claude:04883633"
         }
       ],
       "sprint": "Remote Projects",
@@ -2521,7 +2527,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "f0297f2ee145e3c06fbcf36af2fbb67a5d23a59c",
+      "code_reviews": [
+        {
+          "id": "01a27134-11e3-71b7-8d7c-973d4420c644",
+          "ref": "CR-372"
+        }
+      ],
+      "review_requested_at": "2026-12-13T20:59:27Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a1e83f-8c1c-74d3-83f6-0e29c7ba9fca",
