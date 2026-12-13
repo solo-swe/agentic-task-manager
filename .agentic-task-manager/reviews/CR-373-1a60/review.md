@@ -2,12 +2,12 @@
 id = "01a27148-c75b-76e6-9f87-4b7d40cf1a60"
 number = 373
 title = "Code-block bars in the page style, after compmd.dev"
-status = "open"
+status = "approved"
 tasks = ["ATM-1025"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T21:22:04Z
-updated = 2026-12-13T21:22:04Z
+updated = 2026-12-13T21:26:31Z
 +++
 
 CompMD's code-block bar (its language, line count and Copy, drawn on every code block since CompMD 0.20.0, and on every run of a diff) is now styled after the code blocks on compmd.dev's blog, using the page's tokens and the theme's colors.

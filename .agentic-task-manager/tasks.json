@@ -17504,13 +17504,13 @@
       "description": "In a code review, split view shows a file's old version on the left and its new one on the right. For a document added in the review there is no old version, so the left side stays empty and the document gets only half the window (ATM-IN-38).\n\n## Change\n- When a file has no old version (added) or no new one (deleted), split view shows the one version it has across the full width, labeled **New file** or **Deleted**.\n- The split toggle stays where it is, and split view comes back as soon as a file has both sides.\n- It covers the rendered view and the raw view.\n\n## Tests\n- Component tests: an added, a deleted and a changed file in split view, each in the rendered and the raw view.\n- An e2e with a review of one new document.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-12T10:27:14Z",
-      "updated_at": "2026-12-13T22:50:44Z",
+      "updated_at": "2026-12-13T22:51:01Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -17541,7 +17541,6 @@
         }
       ],
       "review_requested_at": "2026-12-13T09:18:46Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-13T09:18:46Z",
@@ -17560,9 +17559,27 @@
           "kind": "note",
           "text": "Approved: in CR-365 (round 2)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T22:51:01Z",
+          "kind": "outcome",
+          "text": "Approved (CR-365). Its screenshots show from ATM-1027 on.",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-13T22:50:44Z"
+      "reviews": [
+        {
+          "from": "2026-12-13T09:18:46Z",
+          "to": "2026-12-13T22:50:44Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T22:51:01Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26bab-fac8-7054-a804-15d1aed046a9",
@@ -19995,7 +20012,7 @@
       "description": "A later round made of the review's own commits (`RoundKind::Commits`, ATM-786) is rebuilt from the round before and the commits' text diffs. Binary files never travel in a text diff, so the round's tree leaves them out and its file list doesn't name them: a test report's screenshots, added in such a round, show as broken images (CR-365, CR-366, CR-368, CR-370).\n\n## Change\n- `crates/atm-vcs`: a tree with some files as they are in a commit (`tree_with`), so binary files are taken from the commits that changed them.\n- `crates/atm-review/src/rounds.rs`: when the round is recorded (`own_commits_applied`) and when its tree is rebuilt (`round_tree`), each own commit's binary files come from that commit. The rebuild reads them from the commits, not the stored file list, so rounds recorded before the fix show their images too.\n\n## Tests\nUnit tests of the rebuild on the mocked version control, an integration test in a throwaway repository (a round of own commits adding a PNG lists it and serves it), and a check that CR-365's report shows its screenshots in the dashboard.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-vcs/src/diff.rs",
@@ -20003,7 +20020,7 @@
         "crates/atm-review/src/rounds.rs"
       ],
       "created_at": "2026-12-13T22:40:26Z",
-      "updated_at": "2026-12-13T22:40:28Z",
+      "updated_at": "2026-12-13T22:51:15Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20019,7 +20036,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "494db706267810c8afe97f3de857db21e3b524ba",
+      "code_reviews": [
+        {
+          "id": "01a2719a-6e0a-77db-ada5-bf2361efb199",
+          "ref": "CR-374"
+        }
+      ],
+      "review_requested_at": "2026-12-13T22:51:15Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T22:51:15Z",
+          "kind": "review",
+          "text": "CR-374: Rounds of a review’s own commits carry their binary files",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
