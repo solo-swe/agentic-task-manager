@@ -17416,13 +17416,13 @@
       "description": "Takes over ATM-989 (skipped): its README (6119a3d6) was reviewed in CR-346, and the revision answering CR-346's comments c1 to c7 is dd0ae3c. This task gets a review of its own for that revision, because only a review's author can add a round, and CR-346's author was another session.\n\n## Change (dd0ae3c)\n- Two quick starts linked under the title: one with the CLI, one with the desktop app, each linking the Prerequisites (c3, c7).\n- Linux installs from the release archive first (download, checksum, `~/.local/bin`, the PATH), Homebrew as an aside; the Installation section matches (c1, c4).\n- A paragraph on how atm works, then *Your first project*: an example repository, the harness (Claude Code, and the others `atm agents install --harness` writes for), a first `/atm-create-tasks` prompt, then doing or looping the tasks (c5).\n- *Moving from the plugin* and the note pointing to it removed (c6).\n\n## Review\nOpen its review on `dd0ae3c^..dd0ae3c`, naming CR-346 for the first round's comments and replies. Further rounds answer the review's comments.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "README.md"
       ],
       "created_at": "2026-12-13T03:43:46Z",
-      "updated_at": "2026-12-13T03:53:37Z",
+      "updated_at": "2026-12-13T03:54:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17442,16 +17442,36 @@
         }
       ],
       "review_requested_at": "2026-12-13T03:43:56Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-13T03:43:56Z",
           "kind": "review",
           "text": "CR-350: README revision for CR-346: two quick starts, Linux without Homebrew, a first project",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T03:54:35Z",
+          "kind": "note",
+          "text": "Approved: in CR-350 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T03:54:46Z",
+          "kind": "outcome",
+          "text": "CR-350 approved: the README’s two quick starts, Linux from the release archive, and a first project that ends by opening the dashboard.",
+          "by": "claude:04883633"
         }
       ],
-      "commit": "ec2d636f9b9f3c044c60b11d3c1b7c5099c6459f"
+      "commit": "ec2d636f9b9f3c044c60b11d3c1b7c5099c6459f",
+      "reviews": [
+        {
+          "from": "2026-12-13T03:43:56Z",
+          "to": "2026-12-13T03:54:35Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T03:54:46Z",
+      "completed_by": "claude:04883633"
     }
   ]
 }

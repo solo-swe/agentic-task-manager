@@ -2,12 +2,12 @@
 id = "01a26d80-05c5-7549-be62-aa4f46aa1715"
 number = 350
 title = "README revision for CR-346: two quick starts, Linux without Homebrew, a first project"
-status = "open"
+status = "approved"
 tasks = ["ATM-992"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T03:43:56Z
-updated = 2026-12-13T03:53:45Z
+updated = 2026-12-13T03:54:35Z
 +++
 
 The README revision that answers CR-346's comments c1 to c7 (dd0ae3c). It continues ATM-989's README (6119a3d6, reviewed in CR-346). CR-346 was closed so that this revision gets a review whose rounds can be added, because atm lets only a review's author add rounds.
