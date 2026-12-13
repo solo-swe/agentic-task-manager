@@ -170,7 +170,9 @@ to answer Windows' hit test with `HTMAXBUTTON` over the page's button. **Decided
 on Windows** (ATM-1026): the system's title bar, with the page's two rows (its menus and the tabs) under it, so
 snap layouts, the buttons, dragging and a double click are the system's own; the page draws no window buttons there
 and doesn't drag the window. Not the hack. macOS and Linux stay as above. The menu's shortcuts are unchanged by it:
-the native menu stays hidden, so the page handles them (§6, ATM-1024).
+the native menu stays hidden, so the page handles them (§6, ATM-1024). Built in ATM-1026: the app tells the page
+`system_title_bar` in its shell (`windows.rs`), keeps the window decorated, and the page's bars neither draw buttons
+nor start a drag; checked in the Windows 11 VM (`docs/test-reports/ATM-1026/`).
 
 ## 3. Tabs
 
