@@ -17316,7 +17316,7 @@
       "description": "From CR-345 (ATM-987). Lines atm prints for people show tasks by key rather than UUID (ATM-557). Today the crate's print macros (`crates/atm-cli/src/macros.rs`) label every line through process-wide state: `output::process`'s `LABELING` (the folder and the runtime `main` hands to `output::label_in`) and the thread-local `LABELER` cache in `commands.rs` (ATM-679). That state opens a second copy of the project beside the command's own, notices the command's writes by `tasks.json`'s size and modification time (which can't work for a memory project), and isn't set in unit tests, so no unit test sees a printed line's keys. `WorkingFolder::labeled` and `WorkingFolder::say` already label with the command's own project, and a few places use them.\n\n## Change\n- Every command prints its lines for people through its `WorkingFolder` (`say`, or a small output part of it for `print`/`eprint` and tables), labeled by the command's own project. Helpers that print take the folder, or return lines for the command to print.\n- The print macros only clean text (`output::clean`, I30) and no longer label it.\n- `LABELING`, `output::label_in`, `labeled_with`, `relabeled`, `LABELER`, `Labeler` and the task-file stamp go, and so does `main`'s call to `label_in`.\n- JSON output stays as it is.\n- A repository check fails when a command prints a line for people other than through its folder, unless the line can't name a task (to settle while doing the task: the check's exact form, and an allowlist with reasons).\n\n## Tests\n- Unit tests of the commands that print task references (task state, details, deps, list, loop next, review, claim, sprint, inbox) check the printed lines show keys, not UUIDs, using memory projects (`test_project.rs`).\n- The `labeled_with`/`relabeled` tests go along with their code.\n- The CLI suite's `keys.test.mjs` (every line for people names tasks by key) still passes.\n- Clippy, the repository checks, atm-cli's unit tests and the CLI suite.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/macros.rs",
@@ -17327,7 +17327,7 @@
         "tests/coverage/floors.json"
       ],
       "created_at": "2026-12-13T02:13:13Z",
-      "updated_at": "2026-12-13T02:13:19Z",
+      "updated_at": "2026-12-13T02:29:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17339,7 +17339,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 991,
       "started_at": "2026-12-13T02:13:19Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "79ec81e29e77fc187b7622792cea293387a91a51",
+      "code_reviews": [
+        {
+          "id": "01a26d3c-2e5e-717d-907a-c57ae0e86b5c",
+          "ref": "CR-349"
+        }
+      ],
+      "review_requested_at": "2026-12-13T02:29:50Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T02:29:50Z",
+          "kind": "review",
+          "text": "CR-349: Printed lines labeled by the command project or folder, no process-wide labeler",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
