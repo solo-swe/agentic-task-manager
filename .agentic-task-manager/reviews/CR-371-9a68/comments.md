@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-14T05:43:26Z · c1
+- [x] **Hakan Serce** · 2026-12-14T05:43:26Z · c1
   Document Needs cleanup and better organization, it is very hard to follow. Have the following sections: Introduction, Executive Summary, Problem Statement, Context, Proposal, Risks, Open Issues, Alternatives Considered (comparing with the proposed, and explaining why it isn't chosen), Implementation Plan
   - **claude:04883633** · 2026-12-14T05:54:59Z · c2
     Rewritten into the nine sections you listed, in that order (round 2):
@@ -59,7 +59,24 @@
 ## docs/remote-access-design.md:266 · round 6 · t5
 > | **Another local user on the server reaches atm's socket** | low | acts as the SSH user | the socket is 0600 in a 0700 folder; a test checks its mode |
 
-- [ ] **Hakan Serce** · 2026-12-14T06:35:16Z · c11
+- [x] **Hakan Serce** · 2026-12-14T06:35:16Z · c11
   this is not a risk of this proposal, this is a risk today as well
   - **claude:04883633** · 2026-12-14T06:35:48Z · c12
     Agreed: any local user can reach today's loopback port already, and the new socket is owner-only, so the proposal adds no such risk. Removed in round 7. The socket's mode stays in I39 and its test.
+
+## docs/remote-access-design.md:194-195 · round 7 · t6
+> **The endpoint: a Unix socket that `atm service` serves**, `~/.local/share/atm/corridor.sock`, owner-only (0600, in
+> the 0700 state folder). The server already runs per user and holds the file watchers, its path doesn't depend on the
+
+- [ ] **Hakan Serce** · 2026-12-14T06:36:12Z · c13
+  why unix sockets are a better alternative than say directly calling the atm-lib?
+  - **claude:04883633** · 2026-12-14T06:36:40Z · c14
+    atm-lib is what answers in every option; the socket isn't instead of it. Nothing can call atm-lib directly from the laptop: the app can't, because the project's files are on the server, and corridor's bridge can't, because it is corridor's generic program (shared by every app) that only passes the stream to an endpoint. So the real choice is which process on the server runs atm-lib:
+
+    - **a socket:** `atm service`, already running;
+    - **a command:** a new `atm` process per stream;
+    - **a shared library:** the bridge itself, loading atm-lib, which is the closest to "calling atm-lib directly".
+
+    The socket wins because `atm service` already holds the file watchers that subscriptions need, has no `PATH` problem, costs no process start, and serves the REST routes it mirrors. The shared library would need a C ABI around atm-lib, `unsafe` code in the bridge, and an artifact corridor doesn't install.
+
+    Round 8 says this in §5.3, with the three as a table; §8 keeps the comparison.
