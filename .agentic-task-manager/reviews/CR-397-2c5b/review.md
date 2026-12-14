@@ -2,12 +2,12 @@
 id = "01a2755f-b315-73d9-8d2e-90c03ea52c5b"
 number = 397
 title = "Addresses for remote projects: /projects/<id>@<machine>/…"
-status = "open"
+status = "approved"
 tasks = ["ATM-1040"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T16:25:35Z
-updated = 2026-12-14T16:25:35Z
+updated = 2026-12-14T16:26:05Z
 +++
 
 A remote project's pages are under `/projects/<id>@<machine>/…` (design §5.3). Test report with screenshots: `docs/test-reports/ATM-1040/report.md`.
