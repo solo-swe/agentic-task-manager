@@ -339,7 +339,7 @@ The two things proposed: remote access to the dashboard through a tunnel, and re
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` at login later (task 11) |
+| **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` at login later (task 7) |
 | **Version skew** between the app and the server's atm | high over time | the page asks for a route the server's atm doesn't have, or reads an older reply | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message, `VERSION` moving with the REST API; the page already handles an older `atm serve` |
 | **Polling over SSH is slow** for a large project | medium | the remote project updates late | `ETag`s make an unchanged poll cheap; a corridor subscription that pushes changes can be added later without changing the routes |
 | **corridor is young** (0.4, our own; a Windows remote not tested yet) | medium | bugs on the connection path | we own it and fix it there; `cargo deny` covers its dependencies |
@@ -353,37 +353,26 @@ are listed so those steps are judged with them.
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | **The user opens a listener on a network they don't control** (a café's Wi-Fi) | medium | every project readable by strangers | public addresses and `0.0.0.0` refused; the flag is named *dangerously*, never saved and never passed by an agent; the start line and a page banner say it plainly |
-| **Every registered project is exposed** when one is meant to be shared | high, without a limit | confidentiality of unrelated projects | serve only one workspace remotely (open issue 4) |
-| **Plain HTTP on a LAN is read on the wire** | medium | task text, documents and diffs seen by the network | read-only and anonymous only there: no password or cookie crosses it; the start line says *no encryption*; TLS later (open issue 5) |
+| **Every registered project is exposed** when one is meant to be shared | high, without a limit | confidentiality of unrelated projects | serve only one workspace remotely (B.5 question 2) |
+| **Plain HTTP on a LAN is read on the wire** | medium | task text, documents and diffs seen by the network | read-only and anonymous only there: no password or cookie crosses it; the start line says *no encryption*; TLS later (B.5 question 3) |
 | **`tailscale serve` lets the whole tailnet in**: every device the tailnet's policy allows reaches the server | medium | without identities, each would act as the machine's user and could decide reviews as Hakan | offered only with layer 1, so each caller is a person on the allowlist or anonymous (read-only); `--allow-host` names its tailnet name on each start |
 | **An identity is forged** | low | a stranger writes as someone allowed to | only `tailscaled`'s answer is trusted for a tailnet peer, and `tailscale serve`'s headers only on loopback; no header from the network is trusted |
-| **The scope grows into a hosted service** | medium | a large attack surface for a local tool | the plan stops at passwords unless someone asks for OAuth (open issue 6); no public listener at any step |
+| **The scope grows into a hosted service** | medium | a large attack surface for a local tool | the plan stops at passwords unless someone asks for OAuth (B.5 question 4); no public listener at any step |
 
 ## 7. Open issues
 
-1. **Direction 2's order:** tunnels first, then the flag, then layer 1 (proposed)? Or the flag first, as ATM-IN-50
-   asks?
-2. **`atm service` at login:** start it at login (a login item, a systemd user unit), so a server answers without
+1. **`atm service` at login:** start it at login (a login item, a systemd user unit), so a server answers without
    anyone running `atm service start` there? (The endpoint is decided: the socket, §5.4.)
-3. **Remote writes before authentication:** none (proposed: step 2 is read-only), or allowed behind the flag with a
-   warning?
-4. **What a remote listener serves:** every registered project (simplest), or one workspace's (`--workspace W`,
-   proposed as part of step 2)?
-5. **TLS:** none of atm's own until a password layer needs it off a tailnet (proposed); then user-provided
-   certificates (`--tls-cert`, `--tls-key`)?
-6. **OAuth:** keep it in the plan, or drop it until someone asks?
-7. **The older designs:** mark [atm over corridor](remote-bridge-design.md) §3 and §5 as replaced, and update
-   [remote projects](remote-projects-design.md) §3.2, §3.3 and §11, in the first direction-1 task (proposed)?
+2. **The older designs:** mark [atm over corridor](remote-bridge-design.md) §3 and §5 as replaced, and update
+   [remote projects](remote-projects-design.md) §2.2, §3.2, §3.3 and §11, in the first remote-projects task
+   (proposed)?
 
 ## 8. Alternatives considered
 
 | Alternative | Compared with the proposal | Why it isn't chosen |
 |---|---|---|
-| **Open the listener first** (the flag before tunnels, as ATM-IN-50 asks) | gives a LAN browser access in one step, but opens a port before atm can tell who is calling | tunnels give the same result for the user's own devices with no port opened and no new attack surface; the flag follows right after, still read-only (open issue 1 lets Hakan choose otherwise) |
-| **Allow remote writes behind the flag**, with a warning | lets a LAN browser change tasks and reviews at once | an anonymous write acts as the machine's user: anyone on the network could approve a review as Hakan, against I23. Writes wait for an identity (step 3) |
-| **atm's own TLS with a self-signed certificate** | encrypts a plain LAN | it trains the user to click through certificate warnings, which is worse than plain HTTP stated plainly; SSH, WireGuard and VPNs already encrypt every recommended path. User-provided certificates stay possible later (open issue 5) |
-| **Passwords or OAuth before the tailnet's identity** | works off a tailnet | both need secrets, sessions and TLS; the tailnet layer needs none of them, can't be forged from another machine, and is where the user already works |
-| **Serve browsers through corridor**, with a local relay on machine B | one transport for both directions | a browser can't speak corridor's wire, so the relay would serve HTTP on B's loopback and forward it: that is `ssh -L` (step 1) rebuilt, with more code to keep. And for someone with the app, direction 1 already is a remote atm in their UI |
+| **A network listener instead of tunnels** (`--dangerously-accept-remote-connections`, as ATM-IN-50 asks) | a LAN browser reaches atm with no `ssh` command | it opens a port before atm can tell who is calling; an SSH tunnel gives the same to the user's own devices with no port opened. Its design is kept in Appendix B, for when other people need access |
+| **Serve browsers through corridor**, with a local relay on machine B | one transport for both directions | a browser can't speak corridor's wire, so the relay would serve HTTP on B's loopback and forward it: that is the SSH tunnel rebuilt, with more code to keep. And for someone with the app, direction 1 already is a remote atm in their UI |
 | **Keep the uploaded host program** (atm over corridor §3) | atm controls what runs on the remote | corridor 0.4 owns the bridge (its ADR 0002), installed and versioned by corridor itself; a second program of ours would duplicate that and need its own updates. atm must be installed on the remote, which users with remote machines already do |
 | **A command endpoint** (`["atm", "corridor"]`) instead of the socket | nothing runs between connections | `atm` must be on a non-interactive SSH shell's `PATH` (Homebrew's isn't on a Mac), each call starts a process that builds atm's runtime again; the socket has none of these, at the cost of `atm service` running and of Windows servers (§5.4). A command (or a loopback TCP port) stays the way to add Windows servers later |
 | **A typed message per use case** (atm over corridor §6: `Call`, `Reply`, `Watch`, `Change`), answered by atm-lib | typed, checked replies, and pushed changes from the start | a second implementation beside the REST routes, kept in step with them: every route needs its message and its handler, with the same checks written twice. Carrying the routes themselves needs neither |
@@ -397,36 +386,29 @@ are listed so those steps are judged with them.
 Each a task through `/atm-create-tasks` once this design is approved; each security entry goes with the task that
 ships it (§5.6, and B.4 for the later steps).
 
-**Direction 2:**
-1. **SSH tunnels (step 1):** I10's loopback on any port; `atm service status` printing the `ssh -L` line; the README's
-   guide; I10's entry. *Small.*
-2. **`--dangerously-accept-remote-connections <address>` (step 2):** the address rules, the second listener, remote
-   writes refused, `whoami` saying read-only, the page's banner and hidden write controls, refused from an agent,
-   `--workspace` if open issue 4 says so; I37, B8 and the actors.
-3. **Identity and allowlist, layer 1:** `tailscaled`'s whois for a tailnet peer, `tailscale serve` with
-   `--allow-host` and its identity headers on loopback, its guide, `atm service user allow`, writes recorded as the
-   person, `--require-auth`; I38.
-4. **Layer 2, passwords and sessions:** Argon2id, the sign-in page, the cookie, refused over plain HTTP; TLS from
-   user-provided certificates if open issue 5 says so.
-5. **Layer 3, OAuth:** only if open issue 6 keeps it.
+**Dashboard through an SSH tunnel:**
+1. **The README section and the forwarded port:** a README section on reaching `atm service` from another machine
+   through `ssh -L`, with an example command; `atm service status` printing that command for its port. And the fix
+   it needs: today the laptop must forward to the **same port** number the server uses, or the server refuses the
+   request (its `Host` check wants its own port). The check accepts `localhost` and `127.0.0.1` on any port (I10
+   changed), so `ssh -L 8765:127.0.0.1:7340` works. I10's entry. *Small.*
 
-**Direction 1** (then [remote projects](remote-projects-design.md) §11's tasks, updated):
+**Remote projects** (then [remote projects](remote-projects-design.md) §11's tasks, updated):
 
-6. **The older designs updated** (open issue 7).
-7. **`AtmProtocol`:** corridor 0.4 as a dependency, the protocol with its one HTTP call, `cargo deny` for corridor and
+2. **The older designs updated** (open issue 2).
+3. **`AtmProtocol`:** corridor 0.4 as a dependency, the protocol with its one HTTP call, `cargo deny` for corridor and
    its dependencies. *Small.*
-8. **The remote side:** `atm service` serving the socket (owner-only), its handler passing each call to the REST
+4. **The remote side:** `atm service` serving the socket (owner-only), its handler passing each call to the REST
    router in-process; its tests; I39.
-9. **The app's side:** one `corridor::Client` per machine, an app command sending a remote project's REST requests
+5. **The app's side:** one `corridor::Client` per machine, an app command sending a remote project's REST requests
    through it, the page's REST client used for remote projects, the connection state as events,
    `EndpointUnavailable` shown as *atm isn't running there*; integration tests over corridor's `Local` transport.
-10. **Remote projects' screens and CLI:** [remote projects](remote-projects-design.md) §11's tasks 1 to 11, as updated
-    by task 6.
-11. **`atm service` at login** (if open issue 2 says so): a login item on macOS, a systemd user unit on Linux,
+6. **Remote projects' screens and CLI:** [remote projects](remote-projects-design.md) §11's tasks 1 to 11, as updated
+    by task 2.
+7. **`atm service` at login** (if open issue 1 says so): a login item on macOS, a systemd user unit on Linux,
     `atm service install` and `uninstall`, the user's to run.
 
-**Order:** tasks 1 and 7 can start at once. Task 2 waits on 1, task 3 on 2, task 4 on 3; tasks 8 and 9 wait on 7, and
-10 on 8 and 9.
+**Order:** tasks 1, 2 and 3 can start at once; tasks 4 and 5 wait on 3, and 6 on 4 and 5.
 
 ## Appendix A. Background
 
@@ -517,7 +499,7 @@ VPN), the server also listens on one address:
 | Saved? | **never**: given on each start, never in a config file, never passed by a skill; refused from an agent |
 | Shown? | the start line and `atm service status` say *listening on 192.168.1.20, read-only, no authentication*; the page shows remote callers a banner |
 | Encryption? | the network's on a tailnet or VPN; none on a LAN, which the start line says |
-| Which projects? | every registered one, or one workspace's (open issue 4) |
+| Which projects? | every registered one, or one workspace's (B.5 question 2) |
 
 **Sign-in, in layers** (step 3). A remote request is authenticated by the first layer that knows it, otherwise it
 is anonymous: read-only under step 2, refused once `--require-auth` is given.
@@ -574,3 +556,33 @@ One rule for both directions, extending I23:
   password store in a test folder); `serve.test.mjs` for each refusal.
 - **I10, step 3:** `--allow-host` names, exact only. *Checks:* `serve.test.mjs` (an allowed name accepted, a pattern
   refused).
+
+### B.5 Their open questions
+
+1. **Remote writes before authentication:** none (proposed: step 2 is read-only), or allowed behind the flag with a
+   warning?
+2. **What a remote listener serves:** every registered project (simplest), or one workspace's (`--workspace W`,
+   proposed as part of step 2)?
+3. **TLS:** none of atm's own until a password layer needs it off a tailnet (proposed); then user-provided
+   certificates (`--tls-cert`, `--tls-key`)?
+4. **OAuth:** keep it in the plan, or drop it until someone asks?
+
+### B.6 Their alternatives
+
+| Alternative | Compared with the proposal | Why it isn't chosen |
+|---|---|---|
+| **Allow remote writes behind the flag**, with a warning | lets a LAN browser change tasks and reviews at once | an anonymous write acts as the machine's user: anyone on the network could approve a review as Hakan, against I23. Writes wait for an identity (step 3) |
+| **atm's own TLS with a self-signed certificate** | encrypts a plain LAN | it trains the user to click through certificate warnings, which is worse than plain HTTP stated plainly; SSH, WireGuard and VPNs already encrypt every recommended path. User-provided certificates stay possible later (B.5 question 3) |
+| **Passwords or OAuth before the tailnet's identity** | works off a tailnet | both need secrets, sessions and TLS; the tailnet layer needs none of them, can't be forged from another machine, and is where the user already works |
+
+### B.7 Their tasks, once proposed
+
+1. **`--dangerously-accept-remote-connections <address>` (step 2):** the address rules, the second listener, remote
+   writes refused, `whoami` saying read-only, the page's banner and hidden write controls, refused from an agent,
+   `--workspace` if B.5 question 2 says so; I37, B8 and the actors.
+2. **Identity and allowlist, layer 1:** `tailscaled`'s whois for a tailnet peer, `tailscale serve` with
+   `--allow-host` and its identity headers on loopback, its guide, `atm service user allow`, writes recorded as the
+   person, `--require-auth`; I38.
+3. **Layer 2, passwords and sessions:** Argon2id, the sign-in page, the cookie, refused over plain HTTP; TLS from
+   user-provided certificates if B.5 question 3 says so.
+4. **Layer 3, OAuth:** only if B.5 question 4 keeps it.
