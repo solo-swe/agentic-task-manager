@@ -21528,7 +21528,7 @@
       "description": "Hakan, on [CR-384](#review=CR-384): a remote project should be told of its changes as a local one is, not poll. [Remote access](docs/remote-access-design.md) §5.4 left subscriptions for later; this brings them in.\n\n## Change\n- **The protocol** (`atm-protocol`): `Subscription` and `Event` get variants. A subscription names what a page shows: a workspace of the machine (its list and its projects' summaries) or one project in it, each by the machine's workspace and project ID. An event says what changed (the workspace's list, a project's tasks, its reviews, its inbox, its working copy for a live review), with nothing of the data: the page then asks the REST route again, with its `ETag`. Still unreleased, so `VERSION` stays 1 unless 0.50.0 ships first.\n- **The server** (`atm service`'s socket, from [ATM-1033](#task=ATM-1033)): `Handle::subscribe` hands each subscription to atm-lib's own (`Workspace::subscribe`, `Member::subscribe`, `subscribe_working_copy`), sends an event per change they report (only what the page shows, as ATM-767 filters it), and drops them when the stream ends. A subscription to something the machine doesn't list is refused with a `RemoteError`.\n- **The app** (the client from [ATM-1035](#task=ATM-1035)): the page's remote projects subscribe as local ones do through the app's events, so the page reloads on a change instead of polling. Polling stays only as the fallback while a subscription isn't open (connecting, reconnecting), and a reconnect subscribes again and reloads once.\n- **The designs:** remote access §5.4 (\"Live updates come by polling\"), §7's risk on polling, and remote projects §5.1 and §5.2 say changes are pushed.\n\n## Tests\nUnit tests: the protocol's new values round-tripping and refused when malformed; the handler's subscriptions on a runtime of memory parts (a change told, a lease renewal alone not, an unknown project refused, the stream's end dropping the subscription). An integration test over corridor's `Local` transport: a change on the server reaches the client as an event.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27368-ca29-7420-874b-4073e93924e4",
         "01a27368-ca29-7420-874b-40756e85cfda"
@@ -21539,7 +21539,7 @@
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-12-14T08:14:44Z",
-      "updated_at": "2026-12-14T09:52:01Z",
+      "updated_at": "2026-12-14T10:10:58Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21555,7 +21555,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "7925b7c216f323cd1e36083b1e6ee3179dfce60a",
+      "code_reviews": [
+        {
+          "id": "01a27408-b9a5-74b0-872f-eeb6db09f3cc",
+          "ref": "CR-390"
+        }
+      ],
+      "review_requested_at": "2026-12-14T10:10:58Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T10:10:58Z",
+          "kind": "review",
+          "text": "CR-390: A remote project's changes pushed over corridor",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
