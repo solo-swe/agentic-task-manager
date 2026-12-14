@@ -188,3 +188,17 @@
     One addition to the remote projects design (in Appendix A.3): a workspace entry also names the server's workspace, so the picker can group projects by the server's workspaces and requests use that workspace's routes.
 
     The flows say *atm on the server* for whatever answers at corridor's endpoint, since the command-or-socket question (c22) is still open.
+
+## docs/remote-access-design.md:364-365 · round 14 · t12
+> 1. **Direction 2's order:** tunnels first, then the flag, then layer 1 (proposed)? Or the flag first, as ATM-IN-50
+>    asks?
+
+- [ ] **Hakan Serce** · 2026-12-14T07:08:50Z · c29
+  just ssh tunnel, a section on the README explains this option and gives example command. One issue was, client has to use the same port as the service uses on  the remote machine (or else service doesn't respond). Maybe we can fix that as a task.
+  - **claude:04883633** · 2026-12-14T07:09:53Z · c30
+    Done in round 14's follow-up (round 15):
+
+    - **§7:** open issue 1 (the order of direction 2) is gone: it's the SSH tunnel only. The listener, writes, TLS and OAuth questions moved to Appendix B.5, with the later steps. Two open issues are left: `atm service` at login, and updating the older designs.
+    - **§9, task 1:** the README section on reaching `atm service` through `ssh -L`, with an example command, and `atm service status` printing that command for its port. Plus the fix you mention: today the laptop must forward to the same port number the server uses, because the server's `Host` check wants its own port. The check will accept `localhost` and `127.0.0.1` on any port, so `ssh -L 8765:127.0.0.1:7340` works.
+    - **The later steps' four tasks** moved to Appendix B.7, and their alternatives to B.6. The remote projects tasks are renumbered 2 to 7.
+    - **§8:** the listener alternative now reads *a network listener instead of tunnels*, its design kept in Appendix B.
