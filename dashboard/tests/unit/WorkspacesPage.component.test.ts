@@ -534,6 +534,19 @@ describe('WorkspacesPage', () => {
     expect(container.querySelector('#workspace-project-count')).toHaveTextContent('1');
   });
 
+  it('reads its projects again when the workspaces are, so a project added elsewhere shows', async () => {
+    api.members.work = [];
+    const { container } = show();
+    await waitFor(() => expect(container.querySelector('.workspace-empty')).not.toBeNull());
+    // The Add machine dialog adds one, then reloads the workspaces
+    api.remote.work = [
+      { machine: 'gone', machineName: 'gone', workspace: 'default', all: false, id: 'om', name: 'omega' },
+    ];
+    dashboard.workspaces = dashboard.workspaces.map((w) => ({ ...w }));
+    await waitFor(() => expect(container.querySelector('.workspace-machine-group h3')).toHaveTextContent('On gone'));
+    expect(container.querySelector('#workspace-project-count')).toHaveTextContent('1');
+  });
+
   it('a workspace with no projects says how to add one', async () => {
     api.members.work = [];
     const { container } = show();

@@ -22006,14 +22006,14 @@
       "description": "Test [remote projects](docs/remote-projects-design.md) end to end on real SSH connections to Docker containers, as a user would: by hand and with a script kept in the repository, **never run by CI** (no workflow, no `cargo make ci` or `pnpm run verify` step calls it).\n\n## Setup\n- `tests/remote-e2e/`: a Docker Compose file with two or three Linux containers, each running `sshd` and `atm service` (a Linux `atm`, as `pnpm run build:atm-linux` makes it), seeded with a workspace or two of projects with tasks, reviews and documents.\n- A throwaway SSH key and known-hosts file made for the run in a scratch folder, given to `ssh` through a config of the run's own: never the user's `~/.ssh` keys or config, and no credential committed.\n- One container on a port other than 22, reached through a `Host` entry; one that is stopped mid-run.\n- A `README.md` there saying how to run it and what it needs (Docker).\n\n## What it covers\n- The app (a debug build, driven through its window as the UI test reports do) and the CLI (`atm machine add|list|projects|rename|remove`, `atm workspace add-project --machine`): adding a machine, confirming its new host key, refusing a changed one, listing its projects, adding one and a whole workspace of them.\n- Remote projects at work: their pages through the machine (board, task details, documents, reviews), the `@ machine` marks, a change made there showing here, a write from here reaching there.\n- The connection's states: a container stopped (offline, dimmed and read-only, *Retry now*), started again, a write in flight when it drops.\n- Removing a machine: its projects leave the workspaces, nothing on it changes.\n\n## Deliverable\nA test report with screenshots in `docs/test-reports/<this task>/` (`report.md`: each step, what was expected, what happened, the screenshots), added to the task's review. Anything that fails becomes a finding in the report, and a follow-up task proposed to the user.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "tests/remote-e2e/README.md",
         "tests/remote-e2e/compose.yaml"
       ],
       "created_at": "2026-12-14T16:12:12Z",
-      "updated_at": "2026-12-14T18:24:47Z",
+      "updated_at": "2026-12-14T18:32:58Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22082,7 +22082,13 @@
           "to": "2026-12-14T18:07:27Z",
           "outcome": "changes_requested"
         }
-      ]
+      ],
+      "started_at": "2026-12-14T18:32:58Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2758a-2f40-73d3-a6a0-22d537a9296f",
@@ -22405,7 +22411,7 @@
         "dashboard/src/lib/machine-link.ts"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:30:01Z",
+      "updated_at": "2026-12-14T18:32:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22424,7 +22430,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "597be88b6747f633bf41253f472c59b6d9cb26f4"
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-2a012f77d68a",

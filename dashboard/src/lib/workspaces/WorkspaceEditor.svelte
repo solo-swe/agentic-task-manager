@@ -5,7 +5,7 @@
   // (never `default`). Below, its projects as cards (each removable; a missing one marked), Add project (a project atm
   // knows, or a folder in the app) and Remove missing projects (the app's). Each change is saved as it is made. Remove
   // and Delete confirm first, saying folders and tasks stay; they close the workspace's tabs in this window.
-  import { onMount, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { inApp } from '../api/http';
   import {
     deleteWorkspace,
@@ -79,7 +79,12 @@
     members = new Map(all);
     remote = listed;
   }
-  onMount(() => void readMembers());
+  // Read as it opens, and again each time the workspaces are: a project added elsewhere (the Add machine dialog's
+  // projects, another window) shows here too
+  $effect(() => {
+    void dashboard.workspaces;
+    void untrack(readMembers);
+  });
 
   /** A change made: its refusal shown, or the lists read again */
   async function changed(result: { ok: true } | { ok: false; message: string }) {
