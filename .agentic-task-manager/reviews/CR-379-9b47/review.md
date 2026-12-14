@@ -7,7 +7,7 @@ tasks = ["ATM-1029"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T04:49:52Z
-updated = 2026-12-14T04:49:52Z
+updated = 2026-12-14T05:12:42Z
 +++
 
 atm no longer writes what a host page must allow for CompMD by hand. The dashboard's CompMD build asks `cspFor` for each origin atm serves the bundle at, and writes `dist/compmd-csp.json` (`dashboard/build/compmd-csp.ts`). Each host adds those sources to its own part:
