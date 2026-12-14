@@ -68,7 +68,7 @@
 > **The endpoint: a Unix socket that `atm service` serves**, `~/.local/share/atm/corridor.sock`, owner-only (0600, in
 > the 0700 state folder). The server already runs per user and holds the file watchers, its path doesn't depend on the
 
-- [ ] **Hakan Serce** · 2026-12-14T06:36:12Z · c13
+- [x] **Hakan Serce** · 2026-12-14T06:36:12Z · c13
   why unix sockets are a better alternative than say directly calling the atm-lib?
   - **claude:04883633** · 2026-12-14T06:36:40Z · c14
     atm-lib is what answers in every option; the socket isn't instead of it. Nothing can call atm-lib directly from the laptop: the app can't, because the project's files are on the server, and corridor's bridge can't, because it is corridor's generic program (shared by every app) that only passes the stream to an endpoint. So the real choice is which process on the server runs atm-lib:
@@ -100,7 +100,29 @@
 ## docs/remote-access-design.md:56 · round 9 · t7
 > ## 4. Context
 
-- [ ] **Hakan Serce** · 2026-12-14T06:48:10Z · c17
+- [x] **Hakan Serce** · 2026-12-14T06:48:10Z · c17
   Move this section to the appendix, too much unrelated detail too early for the reader
   - **claude:04883633** · 2026-12-14T06:48:42Z · c18
     Moved in round 10. The detail (today's defenses and what a reachable port exposes, corridor 0.4's features, the earlier designs it changes) is now Appendix A, at the end. §4 keeps three bullets, one per topic, each pointing to its part of the appendix.
+
+## docs/remote-access-design.md:105 · round 10 · t8
+> ## 5. Proposal
+
+- [ ] **Hakan Serce** · 2026-12-14T06:49:22Z · c19
+  Start your proposal with the proposal. Give me a diagram showing what new pieces or changes you introduce. Show me a few sequence diagrams and explain how a representative set of operations actually work between components of the proposal
+  - **claude:04883633** · 2026-12-14T06:54:48Z · c20
+    Restructured §5 in round 11:
+
+    - **5.1 What we propose:** the two parts, first.
+    - **5.2 What is new:** a component diagram of the laptop and the development server, with new pieces in green and changed ones in yellow, and a table of each piece.
+    - **5.3 How it works:** five sequence diagrams:
+      - opening the dashboard through an SSH tunnel;
+      - connecting the app to a server (installing corridor's bridge, the version check);
+      - reading a remote project's tasks (a poll with `ETag`s);
+      - approving a review on a remote project (allowed, and refused);
+      - `atm service` not running on the server.
+    - **5.4 to 5.7:** the details (why the REST routes and the socket, what a caller may do, the tunnel's `Host` change), then the threat model and security entries for the proposal only.
+
+    The later steps' design (the read-only listener, sign-in, remote people) moved to Appendix B, as it isn't proposed now.
+
+    I checked every diagram renders in the dashboard's document viewer.
