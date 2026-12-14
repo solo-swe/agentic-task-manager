@@ -7,7 +7,7 @@ tasks = ["ATM-1049"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T17:51:15Z
-updated = 2026-12-14T18:07:59Z
+updated = 2026-12-14T18:24:52Z
 +++
 
 Remote projects tested end to end on real SSH connections to Docker machines, run by hand and never by CI. The

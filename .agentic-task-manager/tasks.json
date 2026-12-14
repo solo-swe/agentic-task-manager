@@ -22006,16 +22006,16 @@
       "description": "Test [remote projects](docs/remote-projects-design.md) end to end on real SSH connections to Docker containers, as a user would: by hand and with a script kept in the repository, **never run by CI** (no workflow, no `cargo make ci` or `pnpm run verify` step calls it).\n\n## Setup\n- `tests/remote-e2e/`: a Docker Compose file with two or three Linux containers, each running `sshd` and `atm service` (a Linux `atm`, as `pnpm run build:atm-linux` makes it), seeded with a workspace or two of projects with tasks, reviews and documents.\n- A throwaway SSH key and known-hosts file made for the run in a scratch folder, given to `ssh` through a config of the run's own: never the user's `~/.ssh` keys or config, and no credential committed.\n- One container on a port other than 22, reached through a `Host` entry; one that is stopped mid-run.\n- A `README.md` there saying how to run it and what it needs (Docker).\n\n## What it covers\n- The app (a debug build, driven through its window as the UI test reports do) and the CLI (`atm machine add|list|projects|rename|remove`, `atm workspace add-project --machine`): adding a machine, confirming its new host key, refusing a changed one, listing its projects, adding one and a whole workspace of them.\n- Remote projects at work: their pages through the machine (board, task details, documents, reviews), the `@ machine` marks, a change made there showing here, a write from here reaching there.\n- The connection's states: a container stopped (offline, dimmed and read-only, *Retry now*), started again, a write in flight when it drops.\n- Removing a machine: its projects leave the workspaces, nothing on it changes.\n\n## Deliverable\nA test report with screenshots in `docs/test-reports/<this task>/` (`report.md`: each step, what was expected, what happened, the screenshots), added to the task's review. Anything that fails becomes a finding in the report, and a follow-up task proposed to the user.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "tests/remote-e2e/README.md",
         "tests/remote-e2e/compose.yaml"
       ],
       "created_at": "2026-12-14T16:12:12Z",
-      "updated_at": "2026-12-14T18:07:27Z",
+      "updated_at": "2026-12-14T18:24:47Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -22035,6 +22035,11 @@
         {
           "from": "2026-12-14T16:16:22Z",
           "to": "2026-12-14T16:16:39Z",
+          "by": "claude:04883633"
+        },
+        {
+          "from": "2026-12-14T18:24:47Z",
+          "to": "2026-12-14T18:24:47Z",
           "by": "claude:04883633"
         }
       ],
@@ -22056,14 +22061,14 @@
           "kind": "rejection",
           "text": "CR-399 round 1: 1 open comment",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T18:24:47Z",
+          "kind": "handoff",
+          "text": "Back to to do, as asked on CR-399. Left: the rerun once ATM-1051 to ATM-1056 are done (1051, 1053 and 1054 committed, 1052 in review), its report updated, then a round on CR-399.",
+          "by": "claude:04883633"
         }
       ],
-      "started_at": "2026-12-14T17:15:33Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
       "commit": "7c584a98546c9b106f917838541cdd3b78a01a90",
       "code_reviews": [
         {
@@ -22071,9 +22076,13 @@
           "ref": "CR-399"
         }
       ],
-      "review_requested_at": "2026-12-14T17:51:15Z",
-      "review_state": "changes_requested",
-      "reviewed_at": "2026-12-14T18:07:27Z"
+      "reviews": [
+        {
+          "from": "2026-12-14T17:51:15Z",
+          "to": "2026-12-14T18:07:27Z",
+          "outcome": "changes_requested"
+        }
+      ]
     },
     {
       "id": "01a2758a-2f40-73d3-a6a0-22d537a9296f",
@@ -22250,7 +22259,7 @@
         "dashboard/src/lib/workspaces/"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:16:17Z",
+      "updated_at": "2026-12-14T18:24:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22269,7 +22278,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "fcfe198f7f27eacd4630c76b1df842b029d7f51e"
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-29ffecb776d7",
@@ -22358,14 +22368,14 @@
       "description": "Found by ATM-1049 (F6): `atm workspace add-project --machine` takes a project's ID only (the name `atm machine projects` prints beside it is refused), and a machine is named by its ID only (the name given with `--name` is refused). Take the name too where it names exactly one, refusing an ambiguous one with the IDs it could be. And `atm workspace projects` prints *all projects of default  on alt* with a doubled space.\n\n## Tests\nUnit tests of the lookup (ID, unique name, ambiguous name, none) and the listing's line.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/commands/machine.rs",
         "crates/atm-cli/src/commands/workspace.rs"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:07:54Z",
+      "updated_at": "2026-12-14T18:24:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22378,7 +22388,13 @@
       "related": [
         "01a27553-7046-701a-ace7-d97516b1af6c"
       ],
-      "number": 1056
+      "number": 1056,
+      "started_at": "2026-12-14T18:24:17Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
