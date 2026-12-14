@@ -21,7 +21,7 @@ Terms used throughout:
 | **Machine A** | the machine where the project's files are and atm runs |
 | **Machine B** | the machine the user sits at |
 | **Loopback** | `127.0.0.1` and `[::1]`: reachable only from the same machine |
-| **Tunnel** | something that already authenticates and encrypts, carrying B's connection to A's loopback: `ssh -L`, `tailscale serve` |
+| **Tunnel** | something that already authenticates and encrypts, carrying B's connection to A's loopback: here `ssh -L` |
 | **corridor** | our Rust library that runs an app's protocol over SSH to an endpoint on a remote machine (0.4.0 on crates.io) |
 | **Endpoint** | where corridor's bridge, on machine A, hands over the connection: here, a Unix socket that `atm service` serves |
 
@@ -29,8 +29,8 @@ Terms used throughout:
 
 We propose two things:
 
-1. **Secure remote access to the dashboard:** a browser on another machine opens `atm service` through an SSH tunnel
-   (or `tailscale serve`), explained in the README, while the server stays on loopback.
+1. **Secure remote access to the dashboard:** a browser on another machine opens `atm service` through an SSH tunnel,
+   explained in the README, while the server stays on loopback.
 2. **Remote projects through corridor:** users add a project from a development server to their local atm app, over
    their own SSH login.
 
@@ -125,25 +125,21 @@ New trust boundaries:
 
 ### 5.2 Direction 2: atm in a browser on another machine
 
-**Step 1, a tunnel, with the server still on loopback.** No listener is added: machine B reaches A's loopback through
-something that already authenticates and encrypts.
-
-| Tunnel | How | Who can reach it | Encryption |
-|---|---|---|---|
-| SSH local forward | `ssh -L 8765:127.0.0.1:<port> machine-a`, then `http://localhost:8765` on B | whoever can SSH to A as the user | SSH |
-| `tailscale serve` | `tailscale serve --bg <port>` on A, then `https://machine-a.<tailnet>.ts.net` | the tailnet, as its policy says | WireGuard, with Tailscale's certificate |
+**Step 1, an SSH tunnel, with the server still on loopback (the proposal).** No listener is added: machine B reaches
+A's loopback through the user's own SSH login, `ssh -L 8765:127.0.0.1:<port> machine-a`, then opens
+`http://localhost:8765`. Only whoever can SSH to A as the user reaches it, and SSH encrypts it. A tailnet machine is
+reached the same way, through Tailscale SSH or `sshd`.
 
 What atm changes for it:
 - **Loopback `Host` and `Origin` on any port** (I10 changed): through `-L` the browser says `localhost:8765`, which is
   refused today. DNS rebinding gives an attacker a *name*, never `localhost`, so I10 still does its job, and a write
   still needs the token, which another origin can't read.
-- **`--allow-host <name>`** for `tailscale serve`, which forwards the tailnet name as the `Host`: an exact name, never
-  a pattern, added to the `Host` and `Origin` checks, shown in `atm service status`, given on each start.
-- **Who acts:** the machine's user, as today: the tunnel is their own login. Until atm reads `tailscale serve`'s
-  identity (step 3), the guide says a served atm is for the user's own devices.
-- **A guide** in `docs/` and the README, and `atm service status` printing the `ssh -L` line for its port.
+- **Who acts:** the machine's user, as today: the tunnel is their own login.
+- **A guide** in the README, and `atm service status` printing the `ssh -L` line for its port.
 
-That is enough for *my own atm from my other laptop*.
+That is enough for *my own atm from my other laptop*. **`tailscale serve` is not part of it:** it hands the server to
+every device the tailnet's policy allows, each acting as the machine's user, and needs its tailnet name accepted as a
+`Host` (`--allow-host`). It comes with step 3, once atm reads who called (§8).
 
 **Step 2, `--dangerously-accept-remote-connections <address>`.** For a network without SSH or Tailscale (a LAN, a
 VPN), the server also listens on one address:
@@ -152,7 +148,7 @@ VPN), the server also listens on one address:
 |---|---|
 | Which address? | **one the user names**, beside loopback: a tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), private (RFC 1918, `fc00::/7`) or link-local address. **`0.0.0.0`, `::` and public addresses are refused.** A name is resolved once and must be one of the machine's own addresses |
 | Writes? | **refused for every caller not on loopback** (403, *read-only remote access*), until step 3 gives them an identity allowed to write. The page hides its write controls when `whoami` says read-only |
-| `Host` and `Origin` checks? | kept: the listened address and `--allow-host` names join loopback in I10's list |
+| `Host` and `Origin` checks? | kept: the listened address joins loopback in I10's list |
 | The session token? | kept, as CSRF protection, not authentication |
 | Saved? | **never**: given on each start, never in a config file, never passed by a skill; refused from an agent |
 | Shown? | the start line and `atm service status` say *listening on 192.168.1.20, read-only, no authentication*; the page shows remote callers a banner |
@@ -171,14 +167,16 @@ is anonymous: read-only under step 2, refused once `--require-auth` is given.
 
 Each layer is off unless configured, and gives only an identity; what that person may do is the allowlist's (§5.4).
 Layer 1 comes first: no secret to keep, unforgeable from another machine (Tailscale vouches for the peer address),
-and the user is already on a tailnet.
+and the user is already on a tailnet. It is also when `tailscale serve` becomes usable: `--allow-host <name>` accepts
+its tailnet name as a `Host` (an exact name, never a pattern, given on each start), and its callers are people, not
+the machine's user.
 
 **Transport.** atm adds no encryption of its own:
 
 | Path | Encryption | Enough? |
 |---|---|---|
 | SSH forward | SSH | yes |
-| `tailscale serve`, or a tailnet address | WireGuard | yes |
+| `tailscale serve` (step 3), or a tailnet address | WireGuard | yes |
 | A VPN | the VPN's | yes, on the user's word |
 | A plain LAN | none | for anonymous reading only: no password or cookie crosses it |
 
@@ -242,8 +240,9 @@ One rule for both directions, extending I23:
 ### 5.6 The entries for `docs/security-architecture.md`
 
 Each added by the build task that ships it, with its checks:
-- **I10, changed (step 1):** loopback `Host` and `Origin` on any port; `--allow-host` names, exact only. *Checks:*
-  `serve.test.mjs` (a forwarded port accepted, a rebinding name refused, an allowed name accepted, a pattern refused).
+- **I10, changed (step 1):** loopback `Host` and `Origin` on any port. *Checks:* `serve.test.mjs` (a forwarded port
+  accepted, a rebinding name refused). Step 3 adds `--allow-host` names, exact only (an allowed name accepted, a
+  pattern refused).
 - **I37: a non-loopback listener only on the user's word, read-only for remote callers** (step 2). *Checks:* atm-api
   unit tests of the address and peer rules; `serve.test.mjs` on a second loopback address standing in for a remote one.
 - **I38: a remote caller is a person or nobody** (§5.4). *Checks:* identity tests per layer (a fake `tailscaled`, a
@@ -260,7 +259,6 @@ The two things proposed: remote access to the dashboard through a tunnel, and re
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| **`tailscale serve` lets the whole tailnet act as the user**: until atm reads who called, every tailnet device that can reach it is treated as the machine's user, writes included | medium | anyone on the tailnet (a shared one, a compromised node) reads every project and decides reviews as Hakan | the guide says it is for the user's own devices and to limit it with the tailnet's access policy; `--allow-host` must name the address on each start; atm reading Tailscale's identity is the later sign-in step |
 | **A remote write bypasses a rule** that only one front end checks | medium | a review decided or a task changed against atm's rules | corridor's handler calls the same atm-lib functions as the REST routes (§5.3); its tests run every refusal |
 | **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` at login later (task 11) |
 | **Version skew** between the app and the server's atm | high over time | calls refused, or misread | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message; replies are decoded strictly |
@@ -277,6 +275,7 @@ are listed so those steps are judged with them.
 | **The user opens a listener on a network they don't control** (a café's Wi-Fi) | medium | every project readable by strangers | public addresses and `0.0.0.0` refused; the flag is named *dangerously*, never saved and never passed by an agent; the start line and a page banner say it plainly |
 | **Every registered project is exposed** when one is meant to be shared | high, without a limit | confidentiality of unrelated projects | serve only one workspace remotely (open issue 4) |
 | **Plain HTTP on a LAN is read on the wire** | medium | task text, documents and diffs seen by the network | read-only and anonymous only there: no password or cookie crosses it; the start line says *no encryption*; TLS later (open issue 5) |
+| **`tailscale serve` lets the whole tailnet in**: every device the tailnet's policy allows reaches the server | medium | without identities, each would act as the machine's user and could decide reviews as Hakan | offered only with layer 1, so each caller is a person on the allowlist or anonymous (read-only); `--allow-host` names its tailnet name on each start |
 | **An identity is forged** | low | a stranger writes as someone allowed to | only `tailscaled`'s answer is trusted for a tailnet peer, and `tailscale serve`'s headers only on loopback; no header from the network is trusted |
 | **The scope grows into a hosted service** | medium | a large attack surface for a local tool | the plan stops at passwords unless someone asks for OAuth (open issue 6); no public listener at any step |
 
@@ -309,6 +308,7 @@ are listed so those steps are judged with them.
 | **A command endpoint** (`["atm", "corridor"]`) instead of the socket | nothing runs between connections | `atm` must be on a non-interactive SSH shell's `PATH` (Homebrew's isn't on a Mac), each call starts a process, and each subscription runs its own watcher; the socket has none of these, at the cost of `atm service` running (open issue 2) |
 | **A loopback TCP endpoint** to `atm service` | reuses the HTTP server | corridor's endpoint must speak corridor's wire, not HTTP, and a loopback port is open to every local user, where a socket is the owner's alone |
 | **A shared-library endpoint** (atm-lib as a `cdylib` the bridge loads) | no daemon, state per connection | an artifact corridor doesn't install, a C ABI around atm-lib, and `unsafe` code in the bridge's process |
+| **`tailscale serve` as the first step**, beside or instead of `ssh -L` | an HTTPS address with a real certificate, no `ssh` command to run | until atm reads Tailscale's identity, every device the tailnet allows acts as the machine's user, writes included; `ssh -L` gives the same for the user's own devices with only their own login, and works over Tailscale SSH too. It comes with layer 1 (step 3) |
 | **Do nothing; log in and use the remote's browser** | no new code or risk | doesn't meet the need: no access from the app, from a tablet, or for other people |
 
 ## 9. Implementation plan
@@ -317,13 +317,14 @@ Each a task through `/atm-create-tasks` once this design is approved; each secur
 ships it (§5.6).
 
 **Direction 2:**
-1. **Tunnels (step 1):** I10's loopback on any port; `--allow-host`; `atm service status` printing the `ssh -L` line;
-   the guide (SSH forward, `tailscale serve`); I10's entry. *Small.*
+1. **SSH tunnels (step 1):** I10's loopback on any port; `atm service status` printing the `ssh -L` line; the README's
+   guide; I10's entry. *Small.*
 2. **`--dangerously-accept-remote-connections <address>` (step 2):** the address rules, the second listener, remote
    writes refused, `whoami` saying read-only, the page's banner and hidden write controls, refused from an agent,
    `--workspace` if open issue 4 says so; I37, B8 and the actors.
-3. **Identity and allowlist, layer 1:** `tailscaled`'s whois for a tailnet peer, `tailscale serve`'s headers on
-   loopback, `atm service user allow`, writes recorded as the person, `--require-auth`; I38.
+3. **Identity and allowlist, layer 1:** `tailscaled`'s whois for a tailnet peer, `tailscale serve` with
+   `--allow-host` and its identity headers on loopback, its guide, `atm service user allow`, writes recorded as the
+   person, `--require-auth`; I38.
 4. **Layer 2, passwords and sessions:** Argon2id, the sign-in page, the cookie, refused over plain HTTP; TLS from
    user-provided certificates if open issue 5 says so.
 5. **Layer 3, OAuth:** only if open issue 6 keeps it.
