@@ -111,7 +111,7 @@ fn status_says_whether_the_server_runs_and_which_others_answer() {
     service(&args("status"), JSON, &folder).unwrap();
     assert_eq!(
         printed_json(),
-        json!({"running": false, "url": null, "unrecorded": [], "older_atms": []})
+        json!({"running": false, "url": null, "tunnel": null, "unrecorded": [], "older_atms": []})
     );
 
     let dir = TestDir::new();
@@ -124,15 +124,27 @@ fn status_says_whether_the_server_runs_and_which_others_answer() {
     assert_eq!(
         printed(),
         format!(
-            "Dashboard server running: http://localhost:7777/ (pid 42, dashboard {version}, up 1h 0m)\nAlso \
-             running, without a record: pid 43 on port 7778 (dashboard {version}); `atm service stop` stops it.\n"
+            "Dashboard server running: http://localhost:7777/ (pid 42, dashboard {version}, up 1h 0m)\nFrom \
+             another machine of yours: ssh -N -L 7777:127.0.0.1:7777 <this machine>, then open \
+             http://localhost:7777/ there.\nAlso running, without a record: pid 43 on port 7778 (dashboard \
+             {version}); `atm service stop` stops it.\n"
         )
     );
     service(&args("status"), JSON, &folder).unwrap();
     let said = printed_json();
     assert_eq!(
-        (&said["running"], &said["pid"], &said["url"]),
-        (&json!(true), &json!(42), &json!("http://localhost:7777/"))
+        (
+            &said["running"],
+            &said["pid"],
+            &said["url"],
+            &said["tunnel"]
+        ),
+        (
+            &json!(true),
+            &json!(42),
+            &json!("http://localhost:7777/"),
+            &json!("ssh -N -L 7777:127.0.0.1:7777 <this machine>")
+        )
     );
     assert_eq!(
         said["unrecorded"],

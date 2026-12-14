@@ -2481,8 +2481,60 @@ describe('serve', () => {
     assert.deepEqual(JSON.parse(refused.body), {
       error: 'unexpected Host header',
     });
-    assert.equal((await rawGet(port, '/', `localhost:${port + 1}`)).status, 403);
+    assert.equal((await rawGet(port, '/', `localhost.evil.example:${port}`)).status, 403);
     atm(['service', 'stop'], root);
+  });
+
+  // ATM-1030: an SSH tunnel's local end is another port than the server's (`ssh -L 9000:127.0.0.1:<port>`); here a
+  // TCP forwarder plays it. The page, the API and a change from that page all work through it; a rebinding name, or a
+  // change from the server's own port's page sent through it, is still refused
+  test('through a tunnel on another port: the page, reads and its changes work; another name or origin is refused', async () => {
+    const atmHome = home();
+    const atm = atmIn(atmHome);
+    const root = project({ meta: { id: 'abcd1234', project: 'Serve' }, tasks: [] });
+    const port = ports();
+    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+    const forwarder = net.createServer((client) => {
+      const server = net.connect(port, '127.0.0.1');
+      client.pipe(server).pipe(client);
+      const close = () => {
+        client.destroy();
+        server.destroy();
+      };
+      client.on('error', close);
+      server.on('error', close);
+    });
+    await new Promise((resolve) => forwarder.listen(0, '127.0.0.1', resolve));
+    const local = forwarder.address().port;
+    try {
+      assert.notEqual(local, port);
+      const origin = `http://localhost:${local}`;
+      const r = await fetch(`${origin}/projects/abcd1234/inbox`);
+      assert.equal(r.status, 200);
+      assert.match(r.headers.get('content-security-policy'), new RegExp(`http://localhost:${local}`));
+      const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(await r.text())?.[1];
+      assert.ok(token, 'the page has the session token');
+      const inbox = `${origin}/api/v2/workspaces/default/projects/abcd1234/inbox`;
+      assert.equal((await fetch(inbox)).status, 200);
+      const add = (from) =>
+        fetch(inbox, {
+          method: 'POST',
+          headers: { Origin: from, 'Content-Type': 'application/json', 'X-Atm-Session': token },
+          body: JSON.stringify({ text: 'Through the tunnel' }),
+        });
+      let added = await add(origin);
+      assert.equal(added.status, 201, await added.clone().text());
+      for (const other of [`http://localhost:${port}`, 'http://localhost:5173', `http://127.0.0.1:${local}`]) {
+        added = await add(other);
+        assert.deepEqual([added.status, (await added.json()).error], [403, "a change comes from atm's own page"], other);
+      }
+      assert.equal((await rawGet(local, '/', `evil.example:${local}`)).status, 403);
+      const status = JSON.parse(atm(['service', 'status', '--json'], root).stdout);
+      assert.equal(status.tunnel, `ssh -N -L ${port}:127.0.0.1:${port} <this machine>`);
+    } finally {
+      forwarder.close();
+      atm(['service', 'stop'], root);
+    }
   });
 
   test('api/search: every word, in any field or the project name, case-insensitive, read-only, capped (T-258)', async () => {

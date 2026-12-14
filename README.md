@@ -761,6 +761,23 @@ same local server, loaded the first time a page shows Markdown; nothing is fetch
 Run `/atm-serve --open` (see [Skills Reference](#atm-serve)). The dashboard needs atm's server: it loads the list of
 projects and their files from it, so opening the HTML file another way doesn't work.
 
+### Opening the dashboard from another machine
+
+atm's server listens on this machine only (`127.0.0.1`): nothing on the network can reach it. To open the dashboard
+of a development server from your laptop, forward a port of the laptop to it over SSH. On the laptop:
+
+```bash
+ssh -N -L 8765:127.0.0.1:8765 build-box
+```
+
+then open `http://localhost:8765/` in the laptop's browser. `build-box` is the server's name as you reach it over
+SSH, and `8765` the server's port: `atm service status`, run on the server, prints this command with its port. The
+laptop's side may be any free port (`-L 9000:127.0.0.1:8765`, then `http://localhost:9000/`). Leave the command
+running while you use the dashboard; Ctrl-C closes the tunnel.
+
+This is for your own machines: anyone who can use the tunnel acts as you on the server, through the dashboard
+(reviews, the inbox, your workspaces). `atm service start` on the server must be running first.
+
 ### Watching live progress
 
 1. Start the dashboard (auto-refresh is on by default, every 5s)

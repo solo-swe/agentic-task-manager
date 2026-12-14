@@ -698,8 +698,17 @@ struct ServiceStatus<'a> {
     #[serde(flatten)]
     record: Option<&'a ServerRecord>,
     url: Option<String>,
+    /// The SSH command that opens it from another machine (ATM-1030), this machine's name left for the user to write
+    tunnel: Option<String>,
     unrecorded: Vec<ListedServer<'a>>,
     older_atms: Vec<ListedServer<'a>>,
+}
+
+/// The SSH command another machine runs to open the dashboard on `port` (ATM-1030; the README's section): its port
+/// forwarded to this server's on `127.0.0.1`, any local port, as the server takes any. This machine's name is the
+/// user's to write: the one it is known by over SSH, which atm can't know.
+fn tunnel_command(port: u16) -> String {
+    format!("ssh -N -L {port}:127.0.0.1:{port} <this machine>")
 }
 
 impl DashboardService<'_> {
@@ -714,6 +723,7 @@ impl DashboardService<'_> {
                 running: record.is_some(),
                 record: record.as_ref(),
                 url: record.as_ref().map(|r| server_url(r.server.port, None)),
+                tunnel: record.as_ref().map(|r| tunnel_command(r.server.port)),
                 unrecorded: strays.iter().map(listed).collect(),
                 older_atms: older.iter().map(listed).collect(),
             });
@@ -734,6 +744,11 @@ impl DashboardService<'_> {
                     record.server.pid,
                     shown(record.server.version.as_deref()),
                     super::claim::format_duration(up)
+                );
+                println!(
+                    "From another machine of yours: {}, then open {} there.",
+                    tunnel_command(record.server.port),
+                    server_url(record.server.port, None)
                 );
             }
         }

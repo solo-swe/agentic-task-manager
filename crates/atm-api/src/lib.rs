@@ -1,6 +1,7 @@
 //! The dashboard server (the REST API): one per user, a detached process serving
 //! every registered project, on axum. It holds the dashboard page and its assets in memory (embedded in the binary)
-//! and answers GET and HEAD (and POST, PATCH and PUT on a project's reviews, from its own page only: ATM-572), only for the Host `localhost:<port>` or `127.0.0.1:<port>` (DNS rebinding), with
+//! and answers GET and HEAD (and POST, PATCH and PUT on a project's reviews, from its own page only: ATM-572), only for the Host `localhost`, `127.0.0.1` or `[::1]`, on any port (DNS
+//! rebinding; any port for an SSH tunnel's local end, ATM-1030), with
 //! the security headers and the page's Content-Security-Policy of docs/security-architecture.md I12–I13. Its routes
 //! and record are described in docs/multi-project-api.md. It never depends on the CLI: `atm service` starts it as a
 //! process (`atm _serve <home> <port>`).
@@ -81,13 +82,26 @@ impl ServerFacts {
     fn version(&self) -> &str {
         self.identity.version.as_deref().unwrap_or_default()
     }
+}
 
-    /// Whether `host` (a Host header, or an Origin without its scheme) is this server's own: `localhost:<port>` or
-    /// `127.0.0.1:<port>`, never another name pointed at it (DNS rebinding). ATM-682: the one check, for both.
-    fn is_own_host(&self, host: &str) -> bool {
-        let port = self.identity.port;
-        host == format!("localhost:{port}") || host == format!("127.0.0.1:{port}")
-    }
+/// Whether `host` (a Host header, or an Origin without its scheme) names this machine: `localhost`, `127.0.0.1` or
+/// `[::1]`, never another name pointed at it (DNS rebinding). ATM-682: the one check, for both. On any port, or none
+/// (ATM-1030): an SSH tunnel's local end (`ssh -L 9000:127.0.0.1:<port>`) is another port than the server's, and the
+/// browser names that one; a page of another site, or of another port, is still refused a change by its `Origin`,
+/// which must be the Host's own (`review_change_refused`).
+fn is_loopback_host(host: &str) -> bool {
+    // `[::1]` has colons of its own: its port is after the `]`
+    let (name, port) = match host.rsplit_once(':') {
+        Some((name, port)) if !port.ends_with(']') => (name, Some(port)),
+        _ => (host, None),
+    };
+    let port_ok = port.is_none_or(|p| {
+        !p.is_empty()
+            && p.len() <= 5
+            && p.bytes().all(|b| b.is_ascii_digit())
+            && p.parse::<u16>().is_ok_and(|n| n > 0)
+    });
+    port_ok && matches!(name, "localhost" | "127.0.0.1" | "[::1]")
 }
 
 /// The header a review change carries the session token in.
@@ -161,11 +175,10 @@ fn review_change_refused(
     headers: &HeaderMap,
 ) -> Option<Response> {
     let value = |name: header::HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
-    // The request's Origin is this server's own (the page atm serves; never another site, never none)
+    // The request's Origin is this server's own, as the browser reached it (the page atm serves, through a tunnel's
+    // port too; never another site or another port's page, never none)
     let origin_ok = value(header::ORIGIN).is_some_and(|o| {
-        o == format!("http://{host}")
-            && o.strip_prefix("http://")
-                .is_some_and(|own| served.is_own_host(own))
+        o == format!("http://{host}") && o.strip_prefix("http://").is_some_and(is_loopback_host)
     });
     if !origin_ok {
         return Some(send_error(
@@ -356,7 +369,7 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
         .and_then(|h| h.to_str().ok())
         .unwrap_or_default()
         .to_string();
-    if !served.is_own_host(&host) {
+    if !is_loopback_host(&host) {
         // A page on another site that points its own domain at 127.0.0.1 (DNS rebinding) is refused
         return send_error(StatusCode::FORBIDDEN, "unexpected Host header");
     }
