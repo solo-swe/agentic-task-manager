@@ -954,6 +954,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a294a01b8a2d037e4621c317e4fb46c04200353d3e343f4d11b3ec1279c24b59"
 dependencies = [
  "bytes",
+ "corridor-bridges",
  "rustix",
  "serde",
  "serde_json",
@@ -962,6 +963,12 @@ dependencies = [
  "tokio",
  "tracing",
 ]
+
+[[package]]
+name = "corridor-bridges"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dd901fc2c8b49f7faac10d69707bd7847bc929b6ec05d4903ef317611d8a78c"
 
 [[package]]
 name = "cpufeatures"

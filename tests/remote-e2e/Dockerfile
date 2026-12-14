@@ -5,7 +5,7 @@ FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates curl git openssh-server openssh-client procps \
+      ca-certificates git openssh-server openssh-client procps \
       libwebkit2gtk-4.1-0 libgtk-3-0 webkitgtk-webdriver xvfb fonts-dejavu-core dbus-x11 \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /run/sshd \

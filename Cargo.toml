@@ -30,7 +30,7 @@ atm-api = { path = "crates/atm-api" }
 atm-protocol = { path = "crates/atm-protocol" }
 # Remote projects (docs/remote-access-design.md, approved in ATM-973): our SSH library, which carries atm's protocol
 # (atm-protocol) to `atm service` on a development server. Its default feature embeds its bridge builds, which only the
-# app needs, so it is off here
+# crate opening connections needs: atm-lib turns it on (ATM-1052), the server side (atm-api) goes without
 corridor = { version = "0.4", default-features = false }
 # atm-protocol's bodies in JSON (ATM-1032, approved by Hakan in CR-384). Already in the tree through Tauri
 base64 = "0.22"
