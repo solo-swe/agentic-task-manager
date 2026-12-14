@@ -544,6 +544,27 @@ async fn a_connections_failure_is_the_requests_in_words_naming_the_machine() {
     assert_eq!(failed, Error::failed(words));
 }
 
+/// ATM-1054: a request lost under a connection that stopped on a changed host key says so, not that it was lost
+#[tokio::test]
+async fn a_request_lost_under_a_stopped_connection_says_why_it_stopped() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::LinkLost)));
+    link.set_state(LinkState::HostKeyChanged);
+    let memory = MemoryRuntime::default()
+        .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+    let runtime = runtime(&memory);
+    runtime
+        .machines()
+        .keep(&address("box"), Some("Build box"))
+        .unwrap();
+    let failed = runtime
+        .machines()
+        .request(&id("box"), whoami())
+        .await
+        .unwrap_err();
+    let words = LinkState::HostKeyChanged.words("Build box").unwrap();
+    assert_eq!(failed, Error::failed(words));
+}
+
 #[tokio::test]
 async fn a_machines_connection_state_is_told_and_an_unknown_machine_has_none() {
     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));

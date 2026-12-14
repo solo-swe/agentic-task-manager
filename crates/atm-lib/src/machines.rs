@@ -15,8 +15,8 @@ use atm_common::{
 };
 
 use crate::remote::{
-    LinkState, MachineLink, RemoteReply, RemoteRequest, RemoteWatch, call_failure, tell_states,
-    tell_updates,
+    LOSS_TOLD_WITHIN, LinkState, MachineLink, RemoteReply, RemoteRequest, RemoteWatch, after_loss,
+    call_failure, call_failure_in, tell_states, tell_updates,
 };
 use crate::workspaces::{RemoteListEntry, remote_entries};
 use crate::{AtmRuntime, OnChange, Subscription};
@@ -183,13 +183,20 @@ impl<'a> Machines<'a> {
     ///
     /// # Errors
     /// As [`Self::link`]; a request that can't be carried ([`RemoteRequest::call`]); the connection's failure, in the
-    /// words of what the user can do about it ([`crate::remote::call_failure`]).
+    /// words of what the user can do about it ([`crate::remote::call_failure`]); one lost under a connection that
+    /// stopped, in the words of why it stopped (ATM-1054, [`crate::remote::call_failure_in`]).
     pub async fn request(&self, id: &MachineId, request: RemoteRequest) -> Result<RemoteReply> {
         let call = request.call()?;
         let machine = self.get(id)?;
         let link = self.runtime.links().link(&machine)?;
-        let reply = link.request(call).await;
-        Ok(reply.map_err(|e| call_failure(machine.name(), &e))?.into())
+        match link.request(call).await {
+            Ok(reply) => Ok(reply.into()),
+            Err(lost @ (::corridor::Error::LinkLost | ::corridor::Error::Canceled)) => {
+                let now = after_loss(link.states(), LOSS_TOLD_WITHIN).await;
+                Err(call_failure_in(machine.name(), &lost, &now))
+            }
+            Err(e) => Err(call_failure(machine.name(), &e)),
+        }
     }
 
     /// Tell `tell` the state of the connection to the machine `id` now and at each change, until the subscription is

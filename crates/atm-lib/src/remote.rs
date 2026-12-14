@@ -487,6 +487,61 @@ impl Drop for TaskEnd {
     }
 }
 
+impl LinkState {
+    /// Whether the connection stopped on something only the user can fix: it isn't trying again on its own.
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        matches!(
+            self,
+            Self::EndpointUnavailable
+                | Self::VersionMismatch { .. }
+                | Self::HostKeyUnknown { .. }
+                | Self::HostKeyChanged
+                | Self::AuthFailed { .. }
+                | Self::UnsupportedPlatform { .. }
+                | Self::InstallFailed { .. }
+                | Self::Failed { .. }
+        )
+    }
+
+    /// Whether it is still on its way (connected, connecting, installing): a call lost under it hasn't been told why.
+    fn underway(&self) -> bool {
+        matches!(
+            self,
+            Self::Connected | Self::Connecting | Self::Installing { .. }
+        )
+    }
+}
+
+/// How long a call lost under a connection waits to be told why it stopped (corridor fails the call as it goes).
+pub const LOSS_TOLD_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The state of a connection `states` tells once a call was lost under it: the one it is in, unless that is still
+/// underway, then the first one past it told `within` (or the one it is in then).
+pub async fn after_loss(
+    mut states: watch::Receiver<LinkState>,
+    within: std::time::Duration,
+) -> LinkState {
+    if states.borrow_and_update().underway() {
+        let _ = tokio::time::timeout(within, states.wait_for(|s| !s.underway())).await;
+    }
+    states.borrow().clone()
+}
+
+/// A call's failure on the machine called `machine` whose connection is `now` in that state (ATM-1054): a call lost
+/// under a connection that stopped is told in the words of why it stopped (a changed host key, the login refused);
+/// any other as [`call_failure`] tells it.
+#[must_use]
+pub fn call_failure_in(machine: &str, error: &::corridor::Error, now: &LinkState) -> Error {
+    use ::corridor::Error as E;
+    match error {
+        E::LinkLost | E::Canceled if now.stopped() => {
+            Error::failed(now.words(machine).unwrap_or_else(|| error.to_string()))
+        }
+        _ => call_failure(machine, error),
+    }
+}
+
 /// A call's failure on the machine called `machine`, as atm's error: the handler's refusal by its code (`too_large`,
 /// `bad_request`), a request too large for corridor, else the words of the state it leaves the connection in.
 #[must_use]

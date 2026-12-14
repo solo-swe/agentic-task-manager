@@ -563,6 +563,114 @@ fn a_calls_failure_is_atms_error_the_handlers_refusals_by_their_code() {
     );
 }
 
+// ATM-1054: a call lost under a connection that stopped says why it stopped
+#[test]
+fn a_call_lost_under_a_stopped_connection_is_told_in_the_words_of_why() {
+    let stopped = [
+        LinkState::HostKeyChanged,
+        LinkState::AuthFailed {
+            reason: "no key".into(),
+        },
+        LinkState::EndpointUnavailable,
+        LinkState::Failed {
+            message: "gone".into(),
+        },
+    ];
+    for state in stopped {
+        for lost in [CorridorError::LinkLost, CorridorError::Canceled] {
+            assert_eq!(
+                call_failure_in("box", &lost, &state),
+                Error::failed(state.words("box").unwrap()),
+                "{state:?} {lost:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_call_lost_while_the_connection_goes_on_or_another_failure_is_told_as_before() {
+    let retrying = LinkState::Reconnecting {
+        retry_in: 3,
+        why: "reset".into(),
+    };
+    for state in [LinkState::Connected, LinkState::Connecting, retrying] {
+        assert_eq!(
+            call_failure_in("box", &CorridorError::LinkLost, &state),
+            call_failure("box", &CorridorError::LinkLost),
+            "{state:?}"
+        );
+    }
+    // Not a loss: the call's own failure, whatever the state
+    let refused = CorridorError::Remote(RemoteError::new("bad_request", "said"));
+    assert_eq!(
+        call_failure_in("box", &refused, &LinkState::HostKeyChanged),
+        Error::Invalid("said".into())
+    );
+}
+
+#[test]
+fn which_states_stopped_and_which_go_on() {
+    let stopped = [
+        LinkState::EndpointUnavailable,
+        LinkState::VersionMismatch {
+            update: UpdateSide::Machine,
+        },
+        LinkState::HostKeyUnknown {
+            fingerprint: "SHA256:x".into(),
+        },
+        LinkState::HostKeyChanged,
+        LinkState::AuthFailed { reason: "r".into() },
+        LinkState::UnsupportedPlatform {
+            os: "FreeBSD".into(),
+            arch: "amd64".into(),
+        },
+        LinkState::InstallFailed { reason: "r".into() },
+        LinkState::Failed {
+            message: "m".into(),
+        },
+    ];
+    assert!(stopped.iter().all(LinkState::stopped));
+    let going = [
+        LinkState::Connecting,
+        LinkState::Installing {
+            attempt: 1,
+            sent: 0,
+            total: 0,
+        },
+        LinkState::AwaitingApproval { url: "u".into() },
+        LinkState::Connected,
+        LinkState::Reconnecting {
+            retry_in: 1,
+            why: "w".into(),
+        },
+        LinkState::Offline,
+    ];
+    assert!(!going.iter().any(LinkState::stopped));
+}
+
+#[tokio::test]
+async fn after_a_loss_the_state_it_is_in_or_the_first_past_underway() {
+    // Already told why: at once
+    let (tell, states) = watch::channel(LinkState::HostKeyChanged);
+    assert_eq!(
+        after_loss(states, Duration::from_secs(3600)).await,
+        LinkState::HostKeyChanged
+    );
+    drop(tell);
+    // Still connected when the call was lost: the next state told
+    let (tell, states) = watch::channel(LinkState::Connected);
+    let told = tokio::spawn(after_loss(states, Duration::from_secs(3600)));
+    tell.send_replace(LinkState::Connecting);
+    tell.send_replace(LinkState::HostKeyChanged);
+    assert_eq!(told.await.unwrap(), LinkState::HostKeyChanged);
+    // Nothing told within the time: the state it is in then
+    let (_tell, states) = watch::channel(LinkState::Connecting);
+    assert_eq!(
+        after_loss(states, Duration::ZERO).await,
+        LinkState::Connecting
+    );
+}
+
 #[test]
 fn ssh_is_given_the_host_with_its_user_and_never_a_port() {
     assert_eq!(ssh_destination(&machine(None, None)).unwrap(), "box.lan");
