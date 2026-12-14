@@ -2,12 +2,12 @@
 id = "01a27375-22ce-7316-8d58-8b3e480254b5"
 number = 382
 title = "The older remote designs updated to the remote access design"
-status = "open"
+status = "approved"
 tasks = ["ATM-1031"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T07:29:46Z
-updated = 2026-12-14T08:20:48Z
+updated = 2026-12-14T08:24:34Z
 +++
 
 The two older remote designs brought in line with the approved [remote access](docs/remote-access-design.md) design (its §9, and Appendix A.3).

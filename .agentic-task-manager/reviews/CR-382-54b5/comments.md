@@ -29,7 +29,7 @@
 ## docs/remote-projects-design.md:317 · round 3 · t3
 > ```wireframe {alt="The Workspaces screen's Machines section: each machine with its route, state and projects"}
 
-- [ ] **Hakan Serce** · 2026-12-14T08:19:52Z · c5
+- [x] **Hakan Serce** · 2026-12-14T08:19:52Z · c5
   No need to say Danger. It is easy to add and remove. Removing doesn't remove anything on the remote machine itself.
   - **claude:04883633** · 2026-12-14T08:20:47Z · c7
     Done.
@@ -40,7 +40,7 @@
 ## docs/remote-projects-design.md:230 · round 3 · t4
 > ```wireframe {alt="Choosing build-box's projects: all of them, or some, each with its key, name and path"}
 
-- [ ] **Hakan Serce** · 2026-12-14T08:19:53Z · c6
+- [x] **Hakan Serce** · 2026-12-14T08:19:53Z · c6
   this doesn't draw wireframe any more
   - **claude:04883633** · 2026-12-14T08:20:48Z · c8
     Fixed. The hint line I added had `icon="info"`, which the wireframe pack's `text` doesn't take, so the whole block failed to draw. I removed the attribute and the wireframe draws again; the tooltip is still described in the annotation.

@@ -20531,14 +20531,14 @@
       "description": "[Remote access](docs/remote-access-design.md) §9, task 2, and its Appendix A.3.\n\n- [atm over corridor](docs/remote-bridge-design.md): mark §3 (the host program) and §5 (its security entry) as replaced by corridor 0.4's endpoint, and §6's typed messages as replaced by the REST routes carried over corridor; point to the remote access design.\n- [Remote projects](docs/remote-projects-design.md): §2.2 (a workspace entry also names the server's workspace), §3.2 (route finding: a tailnet machine is a host like any other), §3.3 (corridor's *Installing* of its bridge, and the new failure *atm isn't running on build-box*), §11 (its tasks replaced by the new ones, named by key).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/remote-bridge-design.md",
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:20:49Z",
+      "updated_at": "2026-12-14T08:25:25Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20581,6 +20581,18 @@
           "kind": "review",
           "text": "CR-382: round 4",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T08:24:34Z",
+          "kind": "note",
+          "text": "Approved: in CR-382 (round 4)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T08:25:25Z",
+          "kind": "outcome",
+          "text": "The older remote designs updated, approved in CR-382",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -20588,9 +20600,19 @@
           "from": "2026-12-14T07:29:46Z",
           "to": "2026-12-14T08:19:53Z",
           "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-14T08:20:49Z",
+          "to": "2026-12-14T08:24:34Z",
+          "outcome": "approved"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-14T08:25:25Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-4072cdc0b1d2",
