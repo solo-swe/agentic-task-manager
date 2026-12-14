@@ -14,8 +14,8 @@ const APP_VERSION: &str = "/_app/version.json";
 mod assets;
 /// atm over corridor (ATM-1033): a Unix socket, so on Linux and macOS only (docs/remote-access-design.md §5.4)
 #[cfg(unix)]
-#[cfg(unix)]
 mod corridor_handler;
+#[cfg(unix)]
 mod corridor_link;
 #[cfg(unix)]
 mod corridor_socket;

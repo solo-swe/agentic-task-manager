@@ -70,7 +70,8 @@ impl Projects {
         Self { workspaces }
     }
 
-    /// The workspaces it shows.
+    /// The workspaces it shows: what corridor's subscriptions check (Linux and macOS only, as the socket).
+    #[cfg(unix)]
     pub(crate) fn workspaces(&self) -> &Workspaces {
         &self.workspaces
     }
