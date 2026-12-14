@@ -20507,14 +20507,14 @@
       "description": "[Remote access](docs/remote-access-design.md) §9, task 2, and its Appendix A.3.\n\n- [atm over corridor](docs/remote-bridge-design.md): mark §3 (the host program) and §5 (its security entry) as replaced by corridor 0.4's endpoint, and §6's typed messages as replaced by the REST routes carried over corridor; point to the remote access design.\n- [Remote projects](docs/remote-projects-design.md): §2.2 (a workspace entry also names the server's workspace), §3.2 (route finding: a tailnet machine is a host like any other), §3.3 (corridor's *Installing* of its bridge, and the new failure *atm isn't running on build-box*), §11 (its tasks replaced by the new ones, named by key).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "docs/remote-bridge-design.md",
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:27:58Z",
+      "updated_at": "2026-12-14T07:29:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20530,7 +20530,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "200196a3aab14449715bfba650eb776a03b5def5",
+      "code_reviews": [
+        {
+          "id": "01a27375-22ce-7316-8d58-8b3e480254b5",
+          "ref": "CR-382"
+        }
+      ],
+      "review_requested_at": "2026-12-14T07:29:46Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T07:29:46Z",
+          "kind": "review",
+          "text": "CR-382: The older remote designs updated to the remote access design",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27368-ca29-7420-874b-4072cdc0b1d2",
