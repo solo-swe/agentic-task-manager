@@ -2,12 +2,12 @@
 id = "01a275ae-2022-749b-87db-05e0dc84ce6b"
 number = 399
 title = "Remote projects end to end against Docker machines, with its report"
-status = "open"
+status = "approved"
 tasks = ["ATM-1049"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T17:51:15Z
-updated = 2026-12-14T19:19:34Z
+updated = 2026-12-14T19:20:39Z
 +++
 
 Remote projects tested end to end on real SSH connections to Docker machines, run by hand and never by CI. The
