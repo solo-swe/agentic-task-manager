@@ -74,7 +74,52 @@ ID, so both can be in one workspace, each marked with where it is (§5.1).
 
 ### 3.1 Where it starts
 
-The Workspaces screen's *Add project…* popover (workspaces design §5.1) gets a third way in, in the app only:
+Machines live on the **Workspaces screen** ([workspaces design](workspaces-sidebar-design.md) §5.1), in the app only:
+a *Machines* section under the workspaces in its left column lists each machine with its state, and its *Add a
+machine* button opens the Add machine dialog (§3.2). Selecting a machine shows its details (§6). A workspace's
+*Projects* list shows its remote projects grouped by machine, after its local ones:
+
+```wireframe {alt="The Workspaces screen with the Machines section under the workspaces, and a workspace whose projects are grouped by machine"}
+window "Workspaces" device=desktop:
+  row:
+    col 240:
+      section "Workspaces":
+        list:
+          item "💼 Work · 5 projects · active" chevron
+          item "🏠 Home · 2 projects" chevron
+        button "New workspace" icon="plus"
+      section "Machines" id=machines:
+        list:
+          item "build-box · connected" chevron
+          item "home-server · offline" chevron
+        button "Add a machine" icon="plus" id=addmachine
+    col fill:
+      header:
+        row justify=between:
+          text "💼 Work" bold size=large
+          button "Make active" disabled
+      section "Projects" badge="5":
+        list:
+          item "ATM · Agentic Task Manager · ~/workplace/agentic-task-manager"
+          item "CMD · CompMD · ~/workplace/compmd"
+        section "On build-box" id=group:
+          list:
+            item "ATM · Agentic Task Manager · /home/me/agentic-task-manager"
+            item "LAB · Lab · /home/me/lab"
+        section "On home-server · offline":
+          list:
+            item "All projects of its default workspace"
+        row:
+          button "Add project…" primary id=add
+          button "Remove missing projects"
+annotation "Each machine you added, with its state; select one for its details (§6)" target="machines" position=right
+annotation "Opens the Add machine dialog (§3.2)" target="addmachine" position=right
+annotation "A machine's projects in this workspace, together: the workspace file keeps them by machine (§2.2)" target="group" position=left
+annotation "A project atm knows, a folder, or from another machine (below)" target="add" position=right
+```
+
+The workspace's *Add project…* popover (workspaces design §5.1) gets a third way in, for adding a machine's projects
+from where they will be shown:
 
 ```wireframe {alt="The Add project popover with three ways in: a project atm knows, a folder, and from another machine"}
 window "Add project to Work" device=desktop:
@@ -93,7 +138,9 @@ window "Add project to Work" device=desktop:
 annotation "Opens the Add machine dialog (§3.2)" target="remote" position=right
 ```
 
-Machines already added are listed under it: picking one goes straight to choosing its projects (§3.4).
+Machines already added are listed under it: picking one goes straight to choosing its projects (§3.4). *From another
+machine…* opens the same Add machine dialog as the Workspaces screen's *Add a machine*, and once the machine answers,
+goes on to choosing its projects for this workspace.
 
 ### 3.2 Choosing the machine
 
