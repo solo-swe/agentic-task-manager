@@ -1628,6 +1628,25 @@ their newest). No dependency added or removed, on either side. At atm's boundary
 - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.20.0`, the same as at `v0.17.0`: only the copy's
   header names the new version.
 
+**CompMD 1.0.0 (ATM-1028).** The `@compmd/*` packages at 1.0.0 (`@compmd/host` with them), the crates at `=1.0.0`
+(`compmd-pack` with them); the packs stay (Mermaid and wireframe 0.4.1, card and columns 0.3.0, still their newest).
+No dependency added or removed, on either side. From 1.0.0 a 1.x release only adds to what CompMD names its stable
+surface. At atm's boundary:
+- **The serving contract and the plugin:** `compmd-host` serves `/frames/<hash>/` for each frames' build the
+  bundle's manifest names (one, in atm's bundle) and `/packs/<place>` as before, each path still a `FilePath` that
+  can't leave its folder; a registry release is checked against its integrity in a type of its own
+  (`VerifiedRelease`); its public types are `non_exhaustive`, so atm's server builds the proxy's `Options` with its
+  constructor (`crates/atm-api/src/assets.rs`), its pack size cap as before. `tauri-plugin-compmd`'s changes are
+  renames. The routes, the registry proxy, its cap and what it passes on, and I26 are as before.
+- **The frames** speak the sandbox protocol's version 9 (a scheme switch in one message, with the box's type). The
+  page and the frame documents come from one build (`vite.compmd.config.ts`); their policies and origins are as
+  before.
+- **The host page's policy:** `cspFor` is unchanged, and `runCheck` still requires the page's `frame-src` to refuse
+  another origin, so a provider's page in a box (embeds) still never loads in atm and shows the use's fallback
+  (ATM-1017 waits on CompMD for how a host allows one).
+- **CompMD's guide for agents** is its `spec/llms.txt` at `v1.0.0`, the same as at `v0.20.0`: only the copy's
+  header names the new version.
+
 **A text's relative images, resolved by its view (ATM-898).** CompMD 0.18.0's `open()` takes a resolver per view, so
 atm no longer rewrites a relative image in the tree (`projectTree`'s `localImage` is gone): each view of a project's
 text resolves its relative destinations itself (`documentFolder` in `dashboard/src/lib/compmd.ts`). No entry point,

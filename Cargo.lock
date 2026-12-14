@@ -815,9 +815,9 @@ dependencies = [
 
 [[package]]
 name = "compmd-host"
-version = "0.20.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3423a5b0d4d3b78c7f55e58dcf883415487f766fb70802f300ba3c6944fa4f7"
+checksum = "77c49b9f668b1665186931f7ee4ce80f1b2ec4fe72ed9cfe6c215dd24dd5d3f0"
 dependencies = [
  "base64 0.22.1",
  "compmd-pack",
@@ -835,9 +835,9 @@ dependencies = [
 
 [[package]]
 name = "compmd-pack"
-version = "0.20.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "efe62f35cd5ce1567b57c4f26908369070e2e07b886e156fe8943ac990e93504"
+checksum = "2af12a006a47584dfab4e9a2586c0efe2d5e221235cdc9fa2a1be94c116dbed3"
 dependencies = [
  "semver",
  "serde",
@@ -4579,9 +4579,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-compmd"
-version = "0.20.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ff34e42c2ab2d4ebb82361a952bd3563eef1f850bcb354aa4388a120c805635"
+checksum = "df0a1f32cb0b39febb775ae1194e13e35ae2ebcd2fa000b2524fe67f44db9341"
 dependencies = [
  "compmd-host",
  "serde_json",

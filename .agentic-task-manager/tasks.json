@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1028,
+    "next_number": 1030,
     "review": "async"
   },
   "tasks": [
@@ -19411,13 +19411,13 @@
       "description": "A test with Hakan: a code review of `docs/tests/compmd-components.comp.md`, a document using four CompMD packs that atm doesn't bundle, loaded from the registry (ATM-897):\n- `@comp-markdown/chart` (a bar chart of the 0.49.0 release's CI runs),\n- `@comp-markdown/data-table` (the same rows, sortable and searchable),\n- `@comp-markdown/embed-spotify` (Today's Top Hits),\n- `@comp-markdown/embed-youtube`.\n\nCheck in the review page and the document viewer that each draws, and that the embeds ask before opening the player (the packs are strict by default). Whatever doesn't work becomes a task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "docs/tests/compmd-components.comp.md"
       ],
       "created_at": "2026-12-13T07:44:53Z",
-      "updated_at": "2026-12-13T23:26:01Z",
+      "updated_at": "2026-12-14T03:44:39Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19434,7 +19434,7 @@
       "sprint": "Remote Projects",
       "with": "user",
       "number": 1017,
-      "commit": "edbde08c6f2670cd4ca07bb4a0a3a3762a50fd1a",
+      "commit": "7f58ff8fdd50599d5fcab29bdc87eb975f762bd2",
       "code_reviews": [
         {
           "id": "01a26e5c-cbd1-7702-b751-02ac5ee2caf3",
@@ -19465,6 +19465,17 @@
           "kind": "answer",
           "text": "Is the next CompMD release out, so the embeds test can run again? → Hakan, 2026-12-13: no CompMD release needed. The embeds draw with 0.20.0, and the player is refused by atm’s own frame-src. Allow any https: page in frame-src (option 2), CompMD asks before opening one.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T03:44:35Z",
+          "kind": "note",
+          "text": "Title fix committed (7f58ff8). The https: frame-src option was not shipped: it fails CompMD’s runCheck and its self-navigation rule.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T03:44:36Z",
+          "kind": "failure",
+          "text": "lease expired (claude:04883633)"
         }
       ],
       "reviews": [
@@ -19486,14 +19497,25 @@
           "from": "2026-12-13T08:38:41Z",
           "to": "2026-12-13T08:38:44Z",
           "by": "claude:04883633"
+        },
+        {
+          "from": "2026-12-13T23:26:01Z",
+          "to": "2026-12-14T03:44:35Z",
+          "outcome": "lapsed",
+          "by": "claude:04883633"
         }
       ],
-      "started_at": "2026-12-13T23:26:01Z",
+      "started_at": "2026-12-14T03:44:39Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "waiting_on": "user",
+      "questions": [
+        "Embeds (the YouTube and Vimeo players) wait on CompMD defining how a host page allows a provider page’s frame: as of 1.0.0, cspFor gives frame-src the frames’ origin only, and runCheck fails a page whose frame-src lets another origin in. Unblock when a CompMD release defines it (ATM-1029 then brings it in)."
+      ],
+      "blocked_at": "2026-12-14T03:44:39Z"
     },
     {
       "id": "01a26e7a-269b-76bd-845d-1d125d09cc6f",
@@ -19913,7 +19935,7 @@
       "description": "On Windows 11 the hidden native menu's accelerators never fire: WebView2 has the keyboard ([ATM-519's report](docs/test-reports/ATM-519/report.md)). The design's decided fallback ([§6](docs/app-desktop-ui-design.md#6-menus-and-shortcuts)): the page handles the menu's keys from its definition.\n\n## Change\n- Where the app hides its menu (Windows, Linux), the page reads the shortcuts from the menu's definition it already gets (the `menu` command) and, on a matching keydown, sends the same `MenuAction` an item's click sends.\n- Every item with a shortcut: Ctrl+T, Ctrl+W, Ctrl+B, Ctrl+,, Alt+Ctrl+1–6, Ctrl+R, Alt+←/→, F1, Ctrl+Tab, …\n- macOS unchanged: the system menu bar keeps its accelerators.\n- No key fires twice: the keys the page handles already (Ctrl+1–9 for tabs, Find) are reconciled with the menu's.\n- In a field you type in, its own keys stay (Ctrl+A, Ctrl+C, …).\n\n## Tests\nUnit tests of matching a keydown against the definition (modifiers, Alt+arrows, F-keys, a key in a field); a component test that a matching key sends its action; then a check in the Windows VM, with a test report in `docs/test-reports/`.\n\nLinux: whether its hidden menu's accelerators fire is ATM-1014's check; the page's handling covers it either way.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "todo",
       "dependencies": [
         "552bb19e-0754-86d6-8368-4716563bc7e4"
       ],
@@ -19923,7 +19945,7 @@
         "docs/app-desktop-ui-design.md"
       ],
       "created_at": "2026-12-13T21:09:42Z",
-      "updated_at": "2026-12-13T23:17:30Z",
+      "updated_at": "2026-12-14T03:44:36Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19934,12 +19956,21 @@
       ],
       "sprint": "Remote Projects",
       "number": 1024,
-      "started_at": "2026-12-13T23:17:30Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      }
+      "attempts": [
+        {
+          "from": "2026-12-13T23:17:30Z",
+          "to": "2026-12-13T23:17:30Z",
+          "outcome": "lapsed",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-14T03:44:36Z",
+          "kind": "failure",
+          "text": "lease expired (claude:04883633)"
+        }
+      ]
     },
     {
       "id": "01a2713d-7515-7018-bb19-f0f44b1a7100",
@@ -20178,6 +20209,80 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a272a6-d180-76e3-a5cf-019182d1e34f",
+      "name": "Upgrade CompMD to 1.0.0",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "compmd"
+      ],
+      "description": "Move the dashboard's `@compmd/*` packages (`sandbox`, `render`, `processor`, `registry`, `vite`) from 0.20.0 to 1.0.0 together.\n\n## Why\nThe frames speak the sandbox protocol's version 9 in 1.0.0 (8 in 0.20.0), so the page and the frame documents it serves move together. From 1.0.0 a 1.x release only adds to CompMD's *Stable surface*, so later 1.x upgrades need no atm change.\n\n## What changes in 1.0.0\n- A scheme switch reaches a frame in one message (one redraw per switch)\n- `@compmd/vite`: a library pack named in an installed pack's `peerDependencies` is offered without `libraries` listing it; the manifest names every frames' build (`moreFrames`)\n- `cspFor` is unchanged\n\n## Check\nThe dashboard's build, unit, integration and e2e suites (documents, reviews, details), the app's CompMD scheme (`app/src-tauri`), and `docs/tests/compmd-components.comp.md` drawing in the dashboard. Update the CompMD version wherever atm names it (docs, release notes).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/package.json",
+        "pnpm-lock.yaml",
+        "CHANGELOG.md",
+        "WHATS-NEW.md"
+      ],
+      "created_at": "2026-12-14T03:44:24Z",
+      "updated_at": "2026-12-14T03:44:43Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T03:44:24Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1028,
+      "started_at": "2026-12-14T03:44:43Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a272a6-d180-76e3-a5cf-0192120c146c",
+      "name": "atm's CompMD page policy comes from CompMD's cspFor",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "compmd",
+        "security"
+      ],
+      "description": "The CompMD part of atm's page policies (`frame-src`, `script-src`, `connect-src` for CompMD's frames and runtime) is written by hand in three places today: the server's page policy (`page_csp` in `crates/atm-common/src/dashboard.rs`), the app's `tauri.conf.json` (`csp` and `devCsp`), and the dev server's (`dashboard/build/security-headers.ts`), with the e2e copy in `dashboard/tests/e2e/csp.mjs`.\n\n## Change\nTake those sources from `@compmd/vite`'s `cspFor(origin, config)` at the dashboard's build, for each origin atm serves CompMD at (the server's `assets/compmd/`, the app's `compmd://localhost` and `http://compmd.localhost`), and merge them with atm's own entries, so a CompMD release that changes what a host page must allow (embeds' frames, once CompMD defines them) needs no atm change. atm adds nothing of its own on top of what CompMD asks for.\n\n## Keep\nThe invariants I13 and I26 (`docs/security-architecture.md`) and their checks: `the_windows_csp_is_strict` in `app/src-tauri/src/tests.rs`, `security.spec.ts`, `security-headers.test.ts`. Update the document where it describes the policy.\n\n## Tests\nUnit tests of the merge (each origin, a `cspFor` that adds a source, one that removes one), and the existing policy checks against the generated policy.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a272a6-d180-76e3-a5cf-019182d1e34f"
+      ],
+      "files": [
+        "crates/atm-common/src/dashboard.rs",
+        "app/src-tauri/tauri.conf.json",
+        "dashboard/build/security-headers.ts",
+        "dashboard/tests/e2e/csp.mjs",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-14T03:44:24Z",
+      "updated_at": "2026-12-14T03:44:24Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T03:44:24Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1029
     }
   ]
 }
