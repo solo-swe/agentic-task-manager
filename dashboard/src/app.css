@@ -1534,6 +1534,16 @@ button.menu-trigger:hover,
 .workspace-project.picked .workspace-project-top {
   color: var(--accent);
 }
+/* A machine's projects in the workspace, after its own (ATM-1053) */
+.workspace-machine-group {
+  margin-top: var(--space-7);
+}
+.workspace-machine-heading {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  margin: 0 0 var(--space-4);
+}
 .workspace-empty {
   border: 1px dashed var(--border);
   border-radius: var(--radius-lg);

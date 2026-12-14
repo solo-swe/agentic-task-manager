@@ -1009,7 +1009,11 @@ export class TasksServer {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', members: this.membersOf(id) }),
+        body: JSON.stringify({
+          generated_at: '2026-01-01T00:00:00Z',
+          members: this.membersOf(id),
+          remote: this.remote,
+        }),
       });
     });
     await this.page.route(WORKSPACE_CHANGES, (route) => {
@@ -2179,7 +2183,7 @@ export class TasksServer {
       }
       // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
       case 'workspace_members':
-        return { ok: { members: this.membersOf(String(args.workspace ?? '')) } };
+        return { ok: { members: this.membersOf(String(args.workspace ?? '')), remote: this.remote } };
       // A project atm knows added to a workspace (ATM-845: a project's right-click), as its route is
       case 'add_workspace_project': {
         const to = String(args.workspace ?? '');

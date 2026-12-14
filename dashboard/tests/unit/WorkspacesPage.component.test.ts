@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceMember } from '../../src/lib/api/workspace-changes';
+import type { RemoteProject } from '../../src/lib/load';
 import { machineLinks } from '../../src/lib/machines/links.svelte';
 import { machineList } from '../../src/lib/machines/machine-list.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
@@ -21,6 +22,8 @@ vi.mock('../../src/lib/api/http', async (actual) => ({
 const api = vi.hoisted(() => ({
   members: {} as Record<string, WorkspaceMember[]>,
   loadMembers: vi.fn(async (id: string) => api.members[id] ?? []),
+  remote: {} as Record<string, RemoteProject[]>,
+  loadRemoteMembers: vi.fn(async (id: string) => api.remote[id] ?? []),
   createWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
   editWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
   deleteWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
@@ -67,6 +70,7 @@ describe('WorkspacesPage', () => {
       default: [member('a', 'Alpha'), member('b', 'Beta')],
       work: [member('a', 'Alpha'), member('g', 'Gone', true)],
     };
+    api.remote = {};
     vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
     for (const fn of Object.values(api)) if (typeof fn === 'function') (fn as ReturnType<typeof vi.fn>).mockClear();
     navigate.mockClear();
@@ -480,6 +484,54 @@ describe('WorkspacesPage', () => {
         'Every project atm knows is in this workspace.',
       ),
     );
+  });
+
+  // ATM-1053: its remote projects, after its own, by machine; counted with them
+  it('lists its remote projects by machine after its own, a machine not connected saying so, and counts them', async () => {
+    const remote = (machine: string, machineName: string, over: Partial<RemoteProject> = {}): RemoteProject => ({
+      machine,
+      machineName,
+      workspace: 'default',
+      all: false,
+      id: 'atm',
+      name: 'ATM',
+      ...over,
+    });
+    api.remote.work = [
+      remote('box', 'Build box'),
+      remote('home', 'home-server', { all: true, id: null, name: null }),
+      remote('box', 'Build box', { id: 'lab', name: 'Lab' }),
+    ];
+    machineLinks.states = {
+      box: { state: { kind: 'connected' }, words: null },
+      home: { state: { kind: 'offline' }, words: 'home-server is offline' },
+    };
+    const { container } = show();
+    const groups = () => [...container.querySelectorAll<HTMLElement>('.workspace-machine-group')];
+    await waitFor(() => expect(groups()).toHaveLength(2));
+    expect(groups().map((g) => g.querySelector('h3')?.textContent)).toEqual([
+      'On Build box',
+      'On home-server · offline',
+    ]);
+    expect([...groups()[0].querySelectorAll('.workspace-project-name')].map((n) => n.textContent)).toEqual([
+      'ATM',
+      'Lab',
+    ]);
+    expect(groups()[1]).toHaveTextContent('All projects of its default workspace');
+    expect(container.querySelector('#workspace-project-count')).toHaveTextContent('5');
+    expect(container.querySelector('.workspace-sub')).toHaveTextContent('5 projects, 1 missing');
+    expect(api.loadRemoteMembers).toHaveBeenCalledWith('work');
+    machineLinks.states = {};
+  });
+
+  it('a workspace with only remote projects lists them, without saying it has none', async () => {
+    api.members.work = [];
+    api.remote.work = [{ machine: 'box', machineName: 'box', workspace: 'default', all: true, id: null, name: null }];
+    const { container } = show();
+    await waitFor(() => expect(container.querySelector('.workspace-machine-group')).not.toBeNull());
+    expect(container.querySelector('.workspace-machine-group h3')).toHaveTextContent('On box');
+    expect(container.querySelector('.workspace-empty')).toBeNull();
+    expect(container.querySelector('#workspace-project-count')).toHaveTextContent('1');
   });
 
   it('a workspace with no projects says how to add one', async () => {

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { AppTab } from '../../src/lib/app-tabs.svelte';
-import type { WorkspaceEntry } from '../../src/lib/load';
+import type { RemoteProject, WorkspaceEntry } from '../../src/lib/load';
 import {
+  byMachine,
   closingTabs,
   draftProblem,
   dropOrder,
   firstUnusedColor,
   knownElsewhere,
+  remoteEntryLabel,
   stepOrder,
   workspaceId,
 } from '../../src/lib/workspace-screen';
@@ -116,5 +118,52 @@ describe('the Workspaces screen', () => {
     expect(ids(closingTabs(tabs, 'work'))).toEqual({ open: ['t1', 't5'], pinned: ['t2', 't3'] });
     expect(ids(closingTabs(tabs, 'default', 'a'))).toEqual({ open: ['t4'], pinned: [] });
     expect(ids(closingTabs(tabs, 'home'))).toEqual({ open: [], pinned: [] });
+  });
+
+  // ATM-1053: a workspace's remote entries, after its own projects, by machine
+  const entry = (machine: string, over: Partial<RemoteProject> = {}): RemoteProject => ({
+    machine,
+    machineName: machine === 'box' ? 'Build box' : machine,
+    workspace: 'default',
+    all: false,
+    id: 'atm',
+    name: 'ATM',
+    ...over,
+  });
+
+  it('says what a remote entry is: its name there, else its ID, or all of a workspace’s', () => {
+    expect(remoteEntryLabel(entry('box'))).toBe('ATM');
+    expect(remoteEntryLabel(entry('box', { name: null }))).toBe('atm');
+    expect(remoteEntryLabel(entry('box', { name: null, id: null }))).toBe('A project');
+    expect(remoteEntryLabel(entry('box', { all: true, id: null, name: null }))).toBe(
+      'All projects of its default workspace',
+    );
+    expect(remoteEntryLabel(entry('box', { all: true, workspace: 'work', id: null, name: null }))).toBe(
+      'All projects of its work workspace',
+    );
+  });
+
+  it('groups the remote entries by machine, each where its first entry is, in their order', () => {
+    expect(byMachine([])).toEqual([]);
+    const groups = byMachine([
+      entry('box'),
+      entry('home', { all: true, id: null, name: null }),
+      entry('box', { id: 'lab', name: 'Lab', workspace: 'work' }),
+    ]);
+    expect(groups).toEqual([
+      {
+        machine: 'box',
+        machineName: 'Build box',
+        entries: [
+          { key: 'default atm', label: 'ATM', all: false },
+          { key: 'work lab', label: 'Lab', all: false },
+        ],
+      },
+      {
+        machine: 'home',
+        machineName: 'home',
+        entries: [{ key: 'default *', label: 'All projects of its default workspace', all: true }],
+      },
+    ]);
   });
 });

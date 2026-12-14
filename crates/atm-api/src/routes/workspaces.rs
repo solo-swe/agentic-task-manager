@@ -88,10 +88,11 @@ struct ProjectsAnswer<T, R> {
     remote: R,
 }
 
-/// `GET …/<w>/members`'s body.
+/// `GET …/<w>/members`'s body: its projects, and its remote ones as its file lists them (ATM-1053).
 #[derive(Serialize)]
-struct MembersAnswer<T> {
+struct MembersAnswer<T, R> {
     members: T,
+    remote: R,
 }
 
 /// The answer to a change: `status` with what atm-lib answered, stamped `now`; or its refusal.
@@ -217,11 +218,13 @@ pub(super) fn get_projects(workspace: &Workspace, request: &HeaderMap) -> Respon
 }
 
 /// `GET …/<w>/members` (ATM-844): a workspace's projects as its file lists them, `{members: [{id, name, path,
-/// missing, …}]}`, for the Workspaces screen, which lists any workspace's projects. Unlike `…/<w>/projects` it doesn't
-/// open the workspace and reads no project's tasks; tagged by the list, so a poll of it unchanged is a 304.
+/// missing, …}], remote: [{machine, machine_name, workspace, all, id, name}]}`, for the Workspaces screen, which lists
+/// any workspace's projects, its remote ones too (ATM-1053). Unlike `…/<w>/projects` it doesn't open the workspace,
+/// reads no project's tasks and reaches no machine; tagged by the list, so a poll of it unchanged is a 304.
 pub(super) fn get_members(workspace: &Workspace, request: &HeaderMap) -> Response {
     let members = workspace.members();
-    let body = MembersAnswer { members };
+    let remote = workspace.remote_members();
+    let body = MembersAnswer { members, remote };
     let tag = etag(&("members", &body));
     send_conditional(
         request,

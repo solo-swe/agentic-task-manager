@@ -118,6 +118,19 @@ test.describe('remote projects in the app', () => {
     await expect(page).toHaveURL(/\/workspaces/);
   });
 
+  // ATM-1053 (§3.1): the Workspaces screen lists them after the workspace's own, by machine, and counts them
+  test('on the Workspaces screen, by machine after its own, counted with them', async ({ page, tasksServer }) => {
+    await withRemote(tasksServer);
+    tasksServer.machines = [{ id: 'box', name: 'Build box', host: 'box.lan' }];
+    tasksServer.machineStates = { box: { state: { kind: 'offline' }, words: 'Build box is offline' } };
+    await page.goto('/workspaces?w=default');
+    const group = page.locator('#workspace-editor .workspace-machine-group[data-machine="box"]');
+    await expect(group.locator('h3')).toHaveText('On Build box · offline');
+    await expect(group.locator('.workspace-project-name')).toHaveText(['ATM']);
+    const own = await page.locator('#workspace-projects > li').count();
+    await expect(page.locator('#workspace-project-count')).toHaveText(String(own + 1));
+  });
+
   // ATM-1041 (§5.4): the views across projects take the remote ones too; an offline machine's are left out, said so
   test('in the views across projects with the others; left out, said so, while its machine is offline', async ({
     page,

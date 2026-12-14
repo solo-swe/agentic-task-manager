@@ -134,7 +134,7 @@ fn a_workspaces_members_are_its_files_list() {
         .members();
     assert_eq!(
         block_on(workspace_members(app.state(), default())),
-        Ok(as_json(&json!({"members": members})))
+        Ok(as_json(&json!({"members": members, "remote": []})))
     );
 }
 

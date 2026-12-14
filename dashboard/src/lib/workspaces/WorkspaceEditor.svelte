@@ -11,19 +11,22 @@
     deleteWorkspace,
     editWorkspace,
     loadMembers,
+    loadRemoteMembers,
     pruneWorkspace,
     removeProject,
     type WorkspaceLook,
     type WorkspaceMember,
   } from '../api/workspace-changes';
   import { appTabs } from '../app-tabs.svelte';
-  import type { WorkspaceEntry } from '../load';
+  import type { RemoteProject, WorkspaceEntry } from '../load';
+  import { stateWord } from '../machine-uses';
+  import { machineLinks } from '../machines/links.svelte';
   import { navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
   import Icon from '../ui/Icon.svelte';
   import { workspaceName } from '../ui/WorkspaceMark.svelte';
-  import { closingTabs, knownElsewhere } from '../workspace-screen';
+  import { byMachine, closingTabs, knownElsewhere, type MachineEntries } from '../workspace-screen';
   import { makeActive } from './active';
   import WorkspaceAddProject from './WorkspaceAddProject.svelte';
   import WorkspaceLookPicker from './WorkspaceLookPicker.svelte';
@@ -46,6 +49,17 @@
   const active = $derived(id === dashboard.workspace);
   let members = $state.raw(new Map<string, WorkspaceMember[]>());
   const own = $derived(members.get(id) ?? []);
+  // Its remote projects, by machine, after its own (ATM-1053): listed here, opened and removed from the sidebar
+  let remote = $state.raw<RemoteProject[]>([]);
+  const machines = $derived(byMachine(remote));
+  const count = $derived(own.length + remote.length);
+  /** A machine's group heading: its name, and its connection's state while it isn't connected */
+  function machineHeading(group: MachineEntries): string {
+    const state = machineLinks.of(group.machine)?.state;
+    return state && state.kind !== 'connected'
+      ? `On ${group.machineName} · ${stateWord(state)}`
+      : `On ${group.machineName}`;
+  }
   const missing = $derived(own.filter((m) => m.missing));
   const known = $derived(
     knownElsewhere(
@@ -58,8 +72,12 @@
 
   /** Every workspace's members: this one's, and those another could add from */
   async function readMembers() {
-    const all = await Promise.all(dashboard.workspaces.map(async (w) => [w.id, await loadMembers(w.id)] as const));
+    const [all, listed] = await Promise.all([
+      Promise.all(dashboard.workspaces.map(async (w) => [w.id, await loadMembers(w.id)] as const)),
+      loadRemoteMembers(id),
+    ]);
     members = new Map(all);
+    remote = listed;
   }
   onMount(() => void readMembers());
 
@@ -181,7 +199,7 @@
         </h1>
       {/if}
       <p class="workspace-sub">
-        {plural(own.length, 'project')}{#if missing.length}, {missing.length} missing{/if}{#if active}<span
+        {plural(count, 'project')}{#if missing.length}, {missing.length} missing{/if}{#if active}<span
             class="workspace-active-badge">Active in this window</span
           >{/if}
       </p>
@@ -223,7 +241,7 @@
 
   <section class="workspace-section" aria-label="Projects">
     <div class="workspace-section-head">
-      <h2>Projects <span class="workspace-count" id="workspace-project-count">{own.length}</span></h2>
+      <h2>Projects <span class="workspace-count" id="workspace-project-count">{count}</span></h2>
       <div class="workspace-head-actions">
         {#if missing.length}
           <button
@@ -267,9 +285,24 @@
           </li>
         {/each}
       </ul>
-    {:else}
+    {:else if !remote.length}
       <p class="workspace-empty">No projects yet. Add one atm knows, or a folder.</p>
     {/if}
+    {#each machines as group (group.machine)}
+      <section class="workspace-machine-group" data-machine={group.machine} aria-label={machineHeading(group)}>
+        <h3 class="workspace-machine-heading">{machineHeading(group)}</h3>
+        <ul class="workspace-projects">
+          {#each group.entries as entry (entry.key)}
+            <li class="workspace-project remote" data-entry={entry.key}>
+              <div class="workspace-project-top">
+                <Icon name={entry.all ? 'layers' : 'server'} size={16} />
+                <span class="workspace-project-name">{entry.label}</span>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/each}
   </section>
 </article>
 

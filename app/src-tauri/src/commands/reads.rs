@@ -26,13 +26,14 @@ pub fn workspaces_of(workspaces: &Workspaces) -> Value {
     json!(workspaces.summary())
 }
 
-/// `GET /api/v2/workspaces/<w>/members` (ATM-844): its projects as its file lists them, each with `missing`, for the
-/// Workspaces screen; it doesn't open the workspace.
+/// `GET /api/v2/workspaces/<w>/members` (ATM-844): its projects as its file lists them, each with `missing`, and its
+/// remote ones (ATM-1053), for the Workspaces screen; it doesn't open the workspace or reach a machine.
 ///
 /// # Errors
 /// No such workspace.
 pub fn members_of(workspaces: &Workspaces, w: &WorkspaceId) -> Result<Value, AppError> {
-    Ok(json!({"members": workspaces.workspace(w)?.members()}))
+    let workspace = workspaces.workspace(w)?;
+    Ok(json!({"members": workspace.members(), "remote": workspace.remote_members()}))
 }
 
 /// `GET /api/v2/workspaces/<w>/projects`: its projects with their summaries, worktrees and logos, for a reload

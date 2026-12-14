@@ -380,10 +380,11 @@ old parameters from its hash and moves to the new address.
   dashboard's `/` opens it (T-457), and a switcher next to the project selector lists the workspaces when there is
   more than one. The dashboard reads `default` from the v1 routes and any other workspace from its v2 ones.
 - **`GET /api/v2/workspaces/<w>/members`** (ATM-844): a workspace's projects as its file lists them,
-  `{members: [{id, name, path, missing, …}]}`, for the Workspaces screen, which lists any workspace's projects. Unlike
-  `…/<w>/projects` it doesn't open the workspace (no `recent.json`) and reads no project's tasks beyond whether its
-  task file is there; tagged by the list, so a poll of it unchanged is a `304`. The app's `workspace_members` answers
-  the same.
+  `{members: [{id, name, path, missing, …}], remote: [{machine, machine_name, workspace, all, id, name}]}`, for the
+  Workspaces screen, which lists any workspace's projects, its remote ones too (ATM-1053: as its file lists them, by
+  machine, reaching no machine). Unlike `…/<w>/projects` it doesn't open the workspace (no `recent.json`) and reads no
+  project's tasks beyond whether its task file is there; tagged by the list, so a poll of it unchanged is a `304`. The
+  app's `workspace_members` answers the same.
 - A workspace's routes answer as the v1 ones do, for its own projects: an unknown workspace gets `404` with
   `{"error": "unknown workspace"}`, an unknown project `{"error": "unknown project"}`. A project's ID is unique within
   a workspace; its logo is at `api/v2/workspaces/<w>/projects/<id>/logo` (in `default`, `p/<id>/logo`).

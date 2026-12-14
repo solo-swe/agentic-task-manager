@@ -314,6 +314,9 @@ fn a_workspaces_listing_has_its_remote_projects_and_its_stamp_follows_them() {
         .add_to_workspace(&workspace, &box_id, &all)
         .unwrap();
     let default = runtime.workspaces().default_workspace();
+    // ATM-1053: the Workspaces screen's read of them, as the listing has them, and counted with its projects
+    assert_eq!(default.remote_members(), default.listing().remote());
+    assert_eq!(runtime.workspaces().summary().workspaces[0].projects, 1);
     let listing = default.listing();
     assert_eq!(listing.projects(), []);
     assert_eq!(

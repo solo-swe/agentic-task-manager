@@ -166,6 +166,39 @@ fn a_workspaces_remote_projects_are_listed_and_move_its_etag() {
     assert_eq!(got.unstamped()["projects"].as_array().unwrap().len(), 2);
 }
 
+/// ATM-1053: a workspace's members list its remote projects too, with their machine's name, and adding one moves the
+/// members' `ETag`
+#[test]
+fn a_workspaces_members_list_its_remote_projects_and_one_added_moves_the_etag() {
+    let fixture = two_projects();
+    let workspaces = fixture.workspaces();
+    let default = workspaces.default_workspace();
+    let tag = answer(get_members(&default, &plain())).tag();
+    let runtime = workspaces.runtime();
+    let address = atm_lib::machines::MachineAddress {
+        host: atm_common::MachineHost::parse("box.lan").unwrap(),
+        user: None,
+        port: None,
+    };
+    let added = runtime
+        .machines()
+        .keep(&address, Some("Build box"))
+        .unwrap();
+    let all = atm_common::RemoteEntry::all(workspace_named("default"), MemoryRuntime::NOW);
+    runtime
+        .machines()
+        .add_to_workspace(default.id(), added.id(), &all)
+        .unwrap();
+    let got = answer(get_members(&default, &having(&tag)));
+    assert_eq!(got.status, StatusCode::OK);
+    assert_ne!(got.tag(), tag);
+    assert_eq!(
+        got.unstamped()["remote"],
+        json!([{"machine": "box", "machine_name": "Build box", "workspace": "default", "all": true, "id": null, "name": null}])
+    );
+    assert_eq!(got.unstamped()["members"].as_array().unwrap().len(), 2);
+}
+
 /// Per project, the working tasks every word of `q` (decoded, the first) is in; nothing for an empty query
 #[test]
 fn search_is_the_q_parameters_matches_per_project_never_cached() {
@@ -212,7 +245,7 @@ fn a_workspaces_members_are_listed_a_304_until_they_change() {
     assert_eq!(got.status, StatusCode::OK);
     assert_eq!(
         got.unstamped(),
-        json!({"members": projects.workspaces.default_workspace().members()})
+        json!({"members": projects.workspaces.default_workspace().members(), "remote": []})
     );
     assert_eq!(listed_in(&projects, "default"), ["p1", "p2"]);
     let tag = got.tag();

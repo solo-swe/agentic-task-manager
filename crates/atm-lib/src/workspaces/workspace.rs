@@ -13,7 +13,7 @@ use atm_common::{
 };
 use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
 
-use super::listing::SummaryRecord;
+use super::listing::{RemoteListEntry, SummaryRecord, remote_entries};
 use super::{MAX_SERVED_BYTES, Member};
 use crate::project::ProjectRuntime;
 use crate::settings::get_logo;
@@ -116,6 +116,13 @@ impl Workspace {
                 entry,
             })
             .collect()
+    }
+
+    /// Its remote projects as its file lists them, each with its machine's name (ATM-1053: the Workspaces screen lists
+    /// them after its own, by machine). Read as [`Self::members`] is, reaching no machine.
+    #[must_use]
+    pub fn remote_members(&self) -> Vec<RemoteListEntry> {
+        remote_entries(&self.machine_groups(), &self.runtime().machines().list())
     }
 
     /// Whether `entry`'s project isn't there to read now: a folder's, without a readable task file (looked at, not

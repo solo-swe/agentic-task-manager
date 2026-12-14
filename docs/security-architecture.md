@@ -1901,7 +1901,9 @@ writes are ATM-840's commands and ATM-841's routes, unchanged:
   `pages.rs`, I12). Its query (`?w=`, `&add`, `?draft`) is text the page reads. The app's deep links take it
   (`links.rs`), checked as every link is (I28).
 - **The read:** `GET /api/v2/workspaces/<w>/members` and the app's `workspace_members` answer a workspace's entries
-  (`Workspace::members`): each project's ID, name, folder and whether its task file is there. It is read without the
+  (`Workspace::members`): each project's ID, name, folder and whether its task file is there, and its remote entries
+  as its file lists them (`Workspace::remote_members`, ATM-1053: each one's machine and its name, the machine's
+  workspace, and the project's ID and name there; no machine is reached). It is read without the
   state folder's lock and writes nothing, not even `recent.json`. Behind the read routes' checks (I10, I11): the Host,
   and refused from another site. The folders it names are those the user's own workspaces list, as `api/projects`
   already answers.
