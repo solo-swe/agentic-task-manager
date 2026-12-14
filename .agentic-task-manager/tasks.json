@@ -20975,14 +20975,14 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §7 and §11 task 2; [remote access](docs/remote-access-design.md) §5.3, flows 1 to 3.\n\n- `list_machines`, `add_machine` (connect, confirm an unknown host key, `__atm/whoami`, then write `machines.json`: nothing is saved until it answers), `rename_machine`, `remove_machine`.\n- `machine_projects(machine)`: the server's workspaces (`api/v2/workspaces`), then each one's projects, through `remote_request`, marking those already in the laptop's workspace.\n- `add_remote_projects(workspace, machine, server workspace, projects | all)`: workspace entries on the laptop only.\n- I27's rows for the new commands.\n\n## Tests\nUnit tests of each command on fakes of the client and the store: what each writes, and that a failed connection writes nothing.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27368-ca29-7420-874b-40746717c7f4",
         "01a27368-ca29-7420-874b-40756e85cfda"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T09:51:44Z",
+      "updated_at": "2026-12-14T09:59:31Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21007,15 +21007,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T09:51:44Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T09:51:44Z",
           "kind": "review",
           "text": "CR-389: The app's machine commands",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T09:59:04Z",
+          "kind": "note",
+          "text": "Approved: in CR-389 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T09:59:31Z",
+          "kind": "outcome",
+          "text": "The app’s machine commands: add (once atm answers, a new host key confirmed first), list, rename, remove, a machine’s catalog, and chosen projects added here. CR-389 approved.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T09:51:44Z",
+          "to": "2026-12-14T09:59:04Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T09:59:31Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-407747a90ecd",
@@ -21212,13 +21236,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §8 and §11 task 9.\n\n`atm serve` lists a workspace's remote entries as *on <machine>: open it in the app*, without their pages; the server connects to no other machine.\n\n## Tests\nThe projects route's tests with a remote entry; a component test of the row.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27368-ca29-7420-874b-40746717c7f4"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T09:35:56Z",
+      "updated_at": "2026-12-14T09:59:43Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21243,15 +21267,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T09:35:56Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T09:35:56Z",
           "kind": "review",
           "text": "CR-388: The webapp lists remote entries as open it in the app",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T09:59:14Z",
+          "kind": "note",
+          "text": "Approved: in CR-388 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T09:59:43Z",
+          "kind": "outcome",
+          "text": "The projects answer lists a workspace’s remote projects with their machine, and the web dashboard shows them as on a machine, to open in the app. CR-388 approved.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T09:35:56Z",
+          "to": "2026-12-14T09:59:14Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T09:59:43Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-407ee98959f1",
@@ -21480,7 +21528,7 @@
       "description": "Hakan, on [CR-384](#review=CR-384): a remote project should be told of its changes as a local one is, not poll. [Remote access](docs/remote-access-design.md) §5.4 left subscriptions for later; this brings them in.\n\n## Change\n- **The protocol** (`atm-protocol`): `Subscription` and `Event` get variants. A subscription names what a page shows: a workspace of the machine (its list and its projects' summaries) or one project in it, each by the machine's workspace and project ID. An event says what changed (the workspace's list, a project's tasks, its reviews, its inbox, its working copy for a live review), with nothing of the data: the page then asks the REST route again, with its `ETag`. Still unreleased, so `VERSION` stays 1 unless 0.50.0 ships first.\n- **The server** (`atm service`'s socket, from [ATM-1033](#task=ATM-1033)): `Handle::subscribe` hands each subscription to atm-lib's own (`Workspace::subscribe`, `Member::subscribe`, `subscribe_working_copy`), sends an event per change they report (only what the page shows, as ATM-767 filters it), and drops them when the stream ends. A subscription to something the machine doesn't list is refused with a `RemoteError`.\n- **The app** (the client from [ATM-1035](#task=ATM-1035)): the page's remote projects subscribe as local ones do through the app's events, so the page reloads on a change instead of polling. Polling stays only as the fallback while a subscription isn't open (connecting, reconnecting), and a reconnect subscribes again and reloads once.\n- **The designs:** remote access §5.4 (\"Live updates come by polling\"), §7's risk on polling, and remote projects §5.1 and §5.2 say changes are pushed.\n\n## Tests\nUnit tests: the protocol's new values round-tripping and refused when malformed; the handler's subscriptions on a runtime of memory parts (a change told, a lease renewal alone not, an unknown project refused, the stream's end dropping the subscription). An integration test over corridor's `Local` transport: a change on the server reaches the client as an event.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27368-ca29-7420-874b-4073e93924e4",
         "01a27368-ca29-7420-874b-40756e85cfda"
@@ -21491,7 +21539,7 @@
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-12-14T08:14:44Z",
-      "updated_at": "2026-12-14T08:14:44Z",
+      "updated_at": "2026-12-14T09:52:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21501,7 +21549,13 @@
         }
       ],
       "sprint": "Remote Projects",
-      "number": 1048
+      "number": 1048,
+      "started_at": "2026-12-14T09:52:01Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

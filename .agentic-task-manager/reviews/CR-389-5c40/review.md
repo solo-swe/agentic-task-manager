@@ -2,12 +2,12 @@
 id = "01a273f7-1bf0-7733-851e-a318b2a35c40"
 number = 389
 title = "The app's machine commands"
-status = "open"
+status = "approved"
 tasks = ["ATM-1036"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T09:51:44Z
-updated = 2026-12-14T09:51:44Z
+updated = 2026-12-14T09:59:04Z
 +++
 
 The app's machine commands (docs/remote-access-design.md §5.3, flows 1 to 3).

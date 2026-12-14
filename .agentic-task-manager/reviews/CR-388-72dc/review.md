@@ -2,12 +2,12 @@
 id = "01a273e8-a617-7736-8f14-5e3616b072dc"
 number = 388
 title = "The webapp lists remote entries as open it in the app"
-status = "open"
+status = "approved"
 tasks = ["ATM-1043"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T09:35:56Z
-updated = 2026-12-14T09:35:56Z
+updated = 2026-12-14T09:59:14Z
 +++
 
 The web dashboard lists a workspace's remote projects as *on <machine>: open it in the app*, without their pages; `atm serve` reaches no other machine.
