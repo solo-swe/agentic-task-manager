@@ -281,6 +281,16 @@ Paste, …), and `AboutMetadata` for About.
   work from the page's menus and the keys reach the page (Ctrl+A selects it). WebView2 has the keyboard, and the hidden
   menu never sees the keys. So on Windows, the decided fallback applies: the page handles the menu's keys from its
   definition (ATM-1024).
+  **Built (ATM-1024), on Windows and Linux alike:** where the page draws the menus (`AppMenus.svelte`), it reads each
+  item's shortcut from the definition (`lib/menu-keys.ts`: the key by its place, `KeyboardEvent.code`, as Tauri reads
+  an accelerator; exactly its modifiers) and runs the item's action on a keydown, as its click does, stopping the
+  webview's own use of the key (Ctrl+R, Ctrl+F, F1). The hidden native bar is made without shortcuts there
+  (`menu::system_bar`), so a key never runs its item twice, whether or not Linux's hidden menu would hear it
+  (ATM-1014). A key the page took first stays the page's: the document viewer's and a review's Find (Ctrl+F) take it
+  before the menu's (the review's now in the capture phase, as the viewer's). A key held down runs once, except Next
+  and Previous Tab, Back and Forward. In a field you type in, its editing keys stay its own (Ctrl+A, C, V, X, Y, Z,
+  the arrows, Home, End, Backspace, Delete); the menu's others still run. A key pressed while a CompMD frame has the
+  focus stays in the frame. macOS's menu bar keeps its own accelerators, and the page runs none there.
 
 Either way an item sends the page an action on a channel, as the deep links do (`subscribe_links`): `subscribe_menu`
 gives the page a channel of `MenuAction`s (a closed enum, generated into the page's types by tauri-specta), which the

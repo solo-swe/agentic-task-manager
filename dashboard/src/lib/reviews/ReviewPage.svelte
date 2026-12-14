@@ -709,13 +709,18 @@
     foundElsewhere.length ? `in ${foundElsewhere.length} more file${foundElsewhere.length === 1 ? '' : 's'}` : null,
   );
 
+  /** The diffs' find, taken before the page's other keys: never the browser's, nor the menu's Find, which the page
+   * runs from its keys on Windows and Linux (ATM-1024). A document open over the review keeps its own. */
+  function findKey(e: KeyboardEvent) {
+    if (tab !== 'diffs' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return;
+    if (document.getElementById('doc-viewer')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
+    finding = true;
+  }
+
   function onkeydown(e: KeyboardEvent) {
-    if (tab === 'diffs' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
-      e.preventDefault();
-      if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
-      finding = true;
-      return;
-    }
     if (finding && e.key === 'Escape') {
       closeFind();
       return;
@@ -894,6 +899,7 @@
 </script>
 
 <svelte:window {onkeydown} />
+<svelte:document onkeydowncapture={findKey} />
 
 <article class="review-page" id="review-page" data-review={review.reference} data-tab={tab} aria-busy={busy}>
   <header class="review-top">

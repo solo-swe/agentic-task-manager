@@ -1855,9 +1855,16 @@ export class TasksServer {
               entries: [
                 {
                   type: 'item',
+                  action: { kind: 'show_kanban' },
+                  label: 'Kanban',
+                  accelerator: 'Alt+CmdOrCtrl+Digit2',
+                  checked: false,
+                },
+                {
+                  type: 'item',
                   action: { kind: 'show_list' },
                   label: 'List',
-                  accelerator: 'CmdOrCtrl+Digit3',
+                  accelerator: 'Alt+CmdOrCtrl+Digit3',
                   checked: false,
                 },
                 { type: 'separator' },

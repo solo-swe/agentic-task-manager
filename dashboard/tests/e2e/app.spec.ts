@@ -167,6 +167,10 @@ test.describe('the dashboard in the atm app', () => {
       await expect(page.locator('#app-menus')).toHaveCount(0);
       await openView(page, 'list');
       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
+      // The menu bar's shortcuts are its own: the page runs none (ATM-1024)
+      await page.keyboard.press('Control+Alt+Digit2');
+      await page.keyboard.press('Meta+Alt+Digit2');
+      await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
       // A drag on the sidebar's top strip moves the window, as the bar's free space does
       const strip = (await page.locator('#app-sidebar-top').boundingBox())!;
       const sidebar = (await page.locator('#app-sidebar').boundingBox())!;
@@ -184,6 +188,9 @@ test.describe('the dashboard in the atm app', () => {
       await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
       await page.getByRole('menuitemcheckbox', { name: /List/ }).click();
       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
+      // Its shortcuts are the page's (ATM-1024): Kanban's, Ctrl+Alt+2
+      await page.keyboard.press('Control+Alt+Digit2');
+      await expect.poll(() => addressOf(page)).toMatch(/\/kanban(\?|$)/);
 
       // Windows, under its own title bar (ATM-1026): the page's menus, no buttons of its own, and its bars drag nothing
       tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: true };
@@ -199,6 +206,9 @@ test.describe('the dashboard in the atm app', () => {
       expect(tasksServer.windowCalls).toEqual([]);
       await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
       await expect(page.getByRole('menuitemcheckbox', { name: /List/ })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+Alt+Digit3');
+      await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
     },
   );
 
