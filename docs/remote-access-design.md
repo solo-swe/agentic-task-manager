@@ -191,11 +191,23 @@ the machine's user.
 - **The app's client:** one `corridor::Client<AtmProtocol>` per machine; the app's commands answered through it for a
   remote project ([remote projects](remote-projects-design.md)' screens).
 
-**The endpoint: a Unix socket that `atm service` serves**, `~/.local/share/atm/corridor.sock`, owner-only (0600, in
-the 0700 state folder). The server already runs per user and holds the file watchers, its path doesn't depend on the
-SSH shell's `PATH`, a call costs no process start, and the handler sits beside the routes it mirrors. One process per
-machine then answers both directions. When `atm service` isn't running, corridor reports `EndpointUnavailable`, which
-the app shows as *atm isn't running on build-box*, with what to run there; corridor retries by itself.
+**The endpoint: which process runs atm-lib on the server.** atm-lib answers every call whichever endpoint is chosen:
+the app can't call it directly, because the project's files are on the other machine, and corridor's bridge can't
+either, because it is corridor's own generic program, shared by every app, that only hands the stream to the endpoint
+the protocol names. So the choice is which process on the server holds atm-lib and receives that stream:
+
+| Endpoint | The process running atm-lib |
+|---|---|
+| **A Unix socket** (proposed) | `atm service`, already running per user |
+| A command | a new `atm` process for each stream |
+| A shared library | the bridge itself, loading atm-lib |
+
+**Proposed: a Unix socket that `atm service` serves**, `~/.local/share/atm/corridor.sock`, owner-only (0600, in the
+0700 state folder). `atm service` already holds the file watchers a subscription needs, its path doesn't depend on
+the SSH shell's `PATH`, a call costs no process start, and the handler sits beside the REST routes it mirrors, so one
+process per machine answers both directions. The other two are compared in §8. When `atm service` isn't running,
+corridor reports `EndpointUnavailable`, which the app shows as *atm isn't running on build-box*, with what to run
+there; corridor retries by itself.
 
 **What a remote caller may do:** the caller is the SSH user, who could run `atm` in a shell there anyway, so:
 - changes act as that machine's user (its git identity), never as an agent: the handler refuses an agent identity, as
