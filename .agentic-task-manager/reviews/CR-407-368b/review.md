@@ -2,12 +2,12 @@
 id = "01a2760a-430e-74ff-89d3-ff7523d2368b"
 number = 407
 title = "CI and release times measured against the 10-minute targets"
-status = "open"
+status = "approved"
 tasks = ["ATM-999"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T19:31:53Z
-updated = 2026-12-14T19:31:53Z
+updated = 2026-12-14T19:38:44Z
 +++
 
 CI and release times measured against the 10-minute targets.

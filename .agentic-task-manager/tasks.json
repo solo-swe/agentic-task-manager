@@ -18545,14 +18545,14 @@
       "description": "Measure where CI and the release spend their time, so every later task in the sprint can show what it saved.\n\n## Change\n- A script, `tests/ci/timings.mjs`, that reads a workflow run with `gh run view <id> --json jobs` and prints each job's steps with their durations, longest first, and the job's total.\n- `docs/ci-timings.md`: the table for the last three green CI runs on the sprint branch and the release runs of 0.48.0 and 0.49.0, with the targets: every CI job under 10 minutes, and a pushed tag to a drafted release under 10 minutes.\n\n## Known baseline\nThe green 0.49.0 run's Windows job took 43 min (clippy 10.5, the nextest install 6.7, the test compile 13, the tests 2.2, the build and the CLI suite 9). Linux and macOS took about 20 min, and the 0.48.0 release 27 min.\n\n## Tests\nThe script's table formatting has unit tests on a saved `gh` JSON sample.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "tests/ci/timings.mjs",
         "docs/ci-timings.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-14T19:31:53Z",
+      "updated_at": "2026-12-14T19:38:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18590,6 +18590,18 @@
           "kind": "review",
           "text": "CR-407: CI and release times measured against the 10-minute targets",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T19:38:44Z",
+          "kind": "note",
+          "text": "Approved: in CR-407 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T19:38:50Z",
+          "kind": "outcome",
+          "text": "CR-407 approved. The baseline is in docs/ci-timings.md and the script in tests/ci/timings.mjs.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-14T19:28:53Z",
@@ -18606,7 +18618,19 @@
         }
       ],
       "review_requested_at": "2026-12-14T19:31:53Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-14T19:31:53Z",
+          "to": "2026-12-14T19:38:44Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T19:38:50Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c4a7e78dbd",
