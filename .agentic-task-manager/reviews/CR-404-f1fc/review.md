@@ -2,12 +2,12 @@
 id = "01a275dc-4391-74c7-af18-574f9c32f1fc"
 number = 404
 title = "The app writes to a remote project through its machine"
-status = "open"
+status = "approved"
 tasks = ["ATM-1051"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T18:41:39Z
-updated = 2026-12-14T19:17:54Z
+updated = 2026-12-14T19:21:03Z
 +++
 
 The app's changes to a remote project (review comments, replies, decisions, inbox changes) go to its machine, as its reads do, instead of to the app's local command with the page's `<id>@<machine>` ID, which refused them (ATM-1049's F1).

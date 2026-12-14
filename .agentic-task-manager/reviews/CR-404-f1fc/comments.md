@@ -9,7 +9,7 @@
 ## docs/test-reports/ATM-1051/report.md:16 · round 2 · t2
 > - the dropped write's words show twice, in the page's banner and under the comment box;
 
-- [ ] **Hakan Serce** · 2026-12-14T19:12:53Z · c2
+- [x] **Hakan Serce** · 2026-12-14T19:12:53Z · c2
   what does this mean?
   - **claude:04883633** · 2026-12-14T19:13:01Z · c4
     When a comment's connection drops before the machine answers, the page says the same thing in two places at once (screenshot 14-write-in-flight.png):
