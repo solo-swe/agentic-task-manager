@@ -21286,7 +21286,7 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §5.3 and §11 task 6.\n\nThe page reads and writes `/projects/<id>@<machine>/…` (`src/lib/address.ts`); atm-api's `pages.rs` and `PAGE_PATH` take the form; a link to a machine that isn't listed opens a page saying so, with *Add a machine*. `docs/multi-project-api.md` §2.7 updated.\n\n## Tests\nUnit tests of the address parsing and writing; the page route test in atm-api.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27368-ca29-7420-874b-407951627075"
       ],
@@ -21294,7 +21294,7 @@
         "docs/multi-project-api.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:16:39Z",
+      "updated_at": "2026-12-14T16:25:35Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21310,7 +21310,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "7654a21f187919987f02b5ee64033c393db4a450",
+      "code_reviews": [
+        {
+          "id": "01a2755f-b315-73d9-8d2e-90c03ea52c5b",
+          "ref": "CR-397"
+        }
+      ],
+      "review_requested_at": "2026-12-14T16:25:35Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T16:25:35Z",
+          "kind": "review",
+          "text": "CR-397: Addresses for remote projects: /projects/<id>@<machine>/…",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27368-ca29-7420-874b-407bde827aa0",
