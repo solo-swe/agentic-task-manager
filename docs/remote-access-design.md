@@ -263,7 +263,6 @@ The two things proposed: remote access to the dashboard through a tunnel, and re
 | **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` at login later (task 11) |
 | **Version skew** between the app and the server's atm | high over time | calls refused, or misread | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message; replies are decoded strictly |
 | **corridor is young** (0.4, our own; no Windows remote) | medium | bugs on the connection path; a Windows machine can't be the server | we own it and fix it there; Windows servers wait on corridor; `cargo deny` covers its dependencies |
-| **Another local user on the server reaches atm's socket** | low | acts as the SSH user | the socket is 0600 in a 0700 folder; a test checks its mode |
 
 ### 6.2 Risks of the later steps
 
