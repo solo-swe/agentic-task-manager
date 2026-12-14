@@ -108,7 +108,7 @@
 ## docs/remote-access-design.md:105 · round 10 · t8
 > ## 5. Proposal
 
-- [ ] **Hakan Serce** · 2026-12-14T06:49:22Z · c19
+- [x] **Hakan Serce** · 2026-12-14T06:49:22Z · c19
   Start your proposal with the proposal. Give me a diagram showing what new pieces or changes you introduce. Show me a few sequence diagrams and explain how a representative set of operations actually work between components of the proposal
   - **claude:04883633** · 2026-12-14T06:54:48Z · c20
     Restructured §5 in round 11:
@@ -126,3 +126,31 @@
     The later steps' design (the read-only listener, sign-in, remote people) moved to Appendix B, as it isn't proposed now.
 
     I checked every diagram renders in the dashboard's document viewer.
+
+## docs/remote-access-design.md:80-81 · round 11 · t9
+> Two machines: the **laptop**, where the user sits, and the **development server**, where the project's files are and
+> `atm service` runs. New pieces are green, changed ones yellow; the rest exists today.
+
+- [ ] **Hakan Serce** · 2026-12-14T06:56:38Z · c21
+  can you make it two lanes one for each solution. in its' current form the paths are mixed
+
+## docs/remote-access-design.md:129 · round 11 · t10
+> | `corridor.sock` and its handler | new, in `atm service` | receives each call from corridor's bridge and hands it to the REST router in-process |
+
+- [ ] **Hakan Serce** · 2026-12-14T06:57:37Z · c22
+  .sock is what I am trying to avoid. If we have this already then this can wrap REST as well. The problem is it doesn't work on Windows, right?
+  - **claude:04883633** · 2026-12-14T06:59:31Z · c23
+    Partly. From corridor's public README and design:
+
+    - **No Windows server works with corridor 0.4 today, by any endpoint.** Its remotes are Linux and macOS only ("Windows: not yet"). But a `.sock` would be the one endpoint that stays Unix-only once corridor adds Windows.
+    - **corridor can't reach the REST port directly.** Its Unix and TCP endpoints both have to speak corridor's own wire (the bridge refuses anything else as `NotCorridor`), so either one is a second listener in `atm service`.
+    - **Its command endpoint can wrap REST with no listener at all.** The bridge runs a program once per stream, with the request as JSON on its stdin and the reply as JSON on its stdout.
+
+    So, without a `.sock`, two options:
+
+    1. **A command endpoint (my recommendation):** `atm` run per call, which forwards the HTTP request to the running `atm service` on its loopback port and prints the response. `atm service` itself doesn't change, it works wherever corridor runs (Windows too, later), and the only listener stays the one we have.
+       - Costs: one short process per call, so a poll every few seconds starts `atm` each time. And corridor finds the program on the non-interactive SSH `PATH`, which on a Mac doesn't include Homebrew's folder, so the endpoint must name a fixed path that atm keeps, such as a link under the state folder.
+    2. **A loopback TCP endpoint in `atm service`:** a second port speaking corridor's wire, fixed in the protocol.
+       - Costs: a second listener, a fixed port that can collide, and a port any local user can reach (as today's is).
+
+    Which do you want? I'll update §5 to match.
