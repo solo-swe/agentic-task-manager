@@ -35,7 +35,7 @@
 ## docs/remote-access-design.md:255 · round 4 · t3
 > ## 6. Risks
 
-- [ ] **Hakan Serce** · 2026-12-14T06:29:50Z · c7
+- [x] **Hakan Serce** · 2026-12-14T06:29:50Z · c7
   Are all of these risks of the proposal?
   - **claude:04883633** · 2026-12-14T06:30:43Z · c8
     No. Five were risks of the later steps (the network listener and sign-in), not of the two things proposed: a listener on an untrusted network, every project exposed, plain HTTP on a LAN, a forged identity, and the scope growing. And one risk of the proposal was missing: `tailscale serve` treats every tailnet device as the user until atm reads who called.
@@ -45,7 +45,7 @@
 ## docs/remote-access-design.md:263 · round 5 · t4
 > | **`tailscale serve` lets the whole tailnet act as the user**: until atm reads who called, every tailnet device that can reach it is treated as the machine's user, writes included | medium | anyone on the tailnet (a shared one, a compromised node) reads every project and decides reviews as Hakan | the guide says it is for the user's own devices and to limit it with the tailnet's access policy; `--allow-host` must name the address on each start; atm reading Tailscale's identity is the later sign-in step |
 
-- [ ] **Hakan Serce** · 2026-12-14T06:32:32Z · c9
+- [x] **Hakan Serce** · 2026-12-14T06:32:32Z · c9
   is the proposal tailnet serve or ssh tunnel?
   - **claude:04883633** · 2026-12-14T06:33:49Z · c10
     SSH tunnel. Round 6 makes that the whole proposal: `ssh -L` only, which reaches a tailnet machine too, through Tailscale SSH or `sshd`.
@@ -55,3 +55,9 @@
     - its risk moved from §6.1 to §6.2;
     - `--allow-host` moved from task 1 to task 3;
     - §8 has a new alternative, *`tailscale serve` as the first step*, saying why not now.
+
+## docs/remote-access-design.md:266 · round 6 · t5
+> | **Another local user on the server reaches atm's socket** | low | acts as the SSH user | the socket is 0600 in a 0700 folder; a test checks its mode |
+
+- [ ] **Hakan Serce** · 2026-12-14T06:35:16Z · c11
+  this is not a risk of this proposal, this is a risk today as well
