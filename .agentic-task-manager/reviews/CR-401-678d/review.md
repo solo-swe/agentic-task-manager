@@ -2,12 +2,12 @@
 id = "01a275cd-91d6-74de-aac5-a64cd13f678d"
 number = 401
 title = "The CLI says why a machine's connection stopped"
-status = "open"
+status = "approved"
 tasks = ["ATM-1054"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T18:25:36Z
-updated = 2026-12-14T18:25:36Z
+updated = 2026-12-14T18:26:18Z
 +++
 
 ATM-1049's F4: with a machine's host key changed, `atm machine projects <m>` said *the link to the remote was lost* (the call's error), where the app says the key changed and what to do.
