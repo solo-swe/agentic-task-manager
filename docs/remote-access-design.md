@@ -27,10 +27,16 @@ Terms used throughout:
 
 ## 2. Executive summary
 
-We reach a remote project only through connections that already prove who is calling and encrypt the traffic: the
-app over the user's own SSH login (corridor), and a browser over an SSH or Tailscale tunnel to a server that stays on
-loopback, with a read-only network listener and real sign-in added later. This way no port is opened before atm can
-tell who is calling, every change is still made by a known person, and atm builds no login or encryption of its own.
+We propose two things:
+
+1. **Secure remote access to the dashboard:** a browser on another machine opens `atm service` through an SSH tunnel
+   (or `tailscale serve`), explained in the README, while the server stays on loopback.
+2. **Remote projects through corridor:** users add a project from a development server to their local atm app, over
+   their own SSH login.
+
+Both reuse connections that already prove who is calling and encrypt the traffic, so atm opens no port to the
+network, every change is still made by a known person, and atm builds no login or encryption of its own. A read-only
+network listener and sign-in come later, as separate steps.
 
 ## 3. Problem statement
 
