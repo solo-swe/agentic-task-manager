@@ -121,4 +121,4 @@ None of these failed a step. Each is for you to decide whether it becomes a task
 **F9. A comment made from the client is the machine's user's** (observation) ([09](09-remote-comment.png)).
 - The comment written in the client's app shows as *Dev on box*: atm on the machine writes it, as its own git
   user.
-- If the design means that, nothing is to do; otherwise who wrote it should travel with the write.
+- **Decided on CR-404: this is fine.** No task.
