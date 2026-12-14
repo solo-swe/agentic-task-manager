@@ -22179,7 +22179,7 @@
       "description": "Found by ATM-1049 (F2): the workspace's `Cargo.toml` turns corridor's default features off, `embedded-bridges` with them, and neither the app nor the CLI turns it back on. A machine without curl or wget, or without access to github.com, can't be added: *corridor's bridge couldn't be installed*.\n\n## Change\nTurn `embedded-bridges` on where connections are opened (atm-lib's corridor dependency), and say why in `Cargo.toml`. Note the binary's size before and after in the commit.\n\n## Tests\nThe ATM-1049 run with machines without curl.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "Cargo.toml",
@@ -22187,7 +22187,7 @@
         "tests/remote-e2e/Dockerfile"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:08:07Z",
+      "updated_at": "2026-12-14T18:09:07Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22206,7 +22206,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "0b45701c16a1a96af92d2040eeed74e545e77058",
+      "code_reviews": [
+        {
+          "id": "01a275be-7bcc-76e7-9ed9-4dfd1248f791",
+          "ref": "CR-400"
+        }
+      ],
+      "review_requested_at": "2026-12-14T18:09:07Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T18:09:07Z",
+          "kind": "review",
+          "text": "CR-400: atm carries corridor's bridge builds",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-29fe9177297d",
