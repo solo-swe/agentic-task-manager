@@ -81,6 +81,42 @@ test.describe('remote projects in the app', () => {
     await expect(page.locator('#remote-retry')).toHaveText('Retry');
   });
 
+  // ATM-1040 (§5.3): its pages are /projects/<id>@<machine>/…, the @ as it is
+  test('its address keeps its machine, readable, from page to page', async ({ page, tasksServer }) => {
+    await withRemote(tasksServer);
+    await page.goto('/projects/atm%40box/kanban');
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+    await expect(page).toHaveURL(/\/projects\/atm@box\/kanban(\?|$)/);
+    await page.locator('#kanban .kanban-card').first().click();
+    // In the app's tabs, a task opens its own page, under the same project
+    await expect(page).toHaveURL(/\/projects\/atm@box\/tasks\/T-001$/);
+  });
+
+  test('a link to a machine the app doesn’t list says so, and Add a machine… opens its dialog', async ({
+    page,
+    tasksServer,
+  }) => {
+    await withRemote(tasksServer);
+    tasksServer.machines = [{ id: 'box', name: 'Build box', host: 'box.lan' }];
+    await page.goto('/projects/atm@home/kanban');
+    const note = page.locator('#unknown-machine');
+    await expect(note.locator('h2')).toHaveText('No machine “home”');
+    await page.locator('#unknown-machine-add').click();
+    await expect(page.locator('#add-machine-host')).toBeVisible();
+  });
+
+  test('a project its machine has that the workspace doesn’t list: by the machine’s name, to add it', async ({
+    page,
+    tasksServer,
+  }) => {
+    await withRemote(tasksServer);
+    tasksServer.machines = [{ id: 'box', name: 'Build box', host: 'box.lan' }];
+    await page.goto('/projects/other@box');
+    await expect(page.locator('#unknown-project h2')).toHaveText('No project “other” on Build box');
+    await page.locator('#unknown-project-configure').click();
+    await expect(page).toHaveURL(/\/workspaces/);
+  });
+
   test('its right-click: Copy path on its machine, no workspace changes', async ({ page, context, tasksServer }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await withRemote(tasksServer);

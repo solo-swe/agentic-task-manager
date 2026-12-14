@@ -819,3 +819,49 @@ describe('a review’s sub-tab, a comment in view, the Reviews list’s filter (
     expect(REVIEW_SECTION_PATHS).toEqual(REVIEW_SECTIONS.filter((s) => s !== 'overview'));
   });
 });
+
+// ATM-1040 (docs/remote-projects-design.md §5.3): a remote project's pages are under /projects/<id>@<machine>/…
+describe('a remote project in the address', () => {
+  it.each([
+    ['/projects/1f3a9c2e@build-box/kanban', '1f3a9c2e@build-box', 'kanban'],
+    ['/projects/atm%40box/list', 'atm@box', 'list'],
+    ['/w/work/projects/atm@box', 'atm@box', null],
+  ])('%s is project %s', (address, project, view) => {
+    const params = addressParams(address);
+    expect([params.get('project'), params.get('view')]).toEqual([project, view]);
+  });
+
+  it('is written with its @ readable, on each of its pages; an ID that isn’t the form is encoded', () => {
+    const at = (entries: Record<string, string>) => formatAddress(new URLSearchParams(entries));
+    expect(at({ project: 'atm@build-box', view: 'kanban' })).toBe('/projects/atm@build-box/kanban');
+    expect(at({ workspace: 'work', project: 'atm@box', view: 'tasks', taskpage: 'ATM-7' })).toBe(
+      '/w/work/projects/atm@box/tasks/ATM-7',
+    );
+    expect(at({ project: 'atm@box', view: 'reviews', review: 'CR-7', section: 'diffs' })).toBe(
+      '/projects/atm@box/reviews/CR-7/diffs',
+    );
+    expect(taskPageAddress('/projects/atm@box/kanban', 'atm@box', 'ATM-7')).toBe('/projects/atm@box/tasks/ATM-7');
+    expect(at({ project: 'a@b@c' })).toBe('/projects/a%40b%40c');
+    expect(at({ project: 'atm@-box' })).toBe('/projects/atm%40-box');
+  });
+
+  it('is a page as atm serve answers one: @ only as the form, after the project’s ID', () => {
+    for (const page of [
+      '/projects/atm@box',
+      '/projects/1f3a9c2e@build-box/kanban',
+      '/w/work/projects/atm@box/reviews/CR-7/comments',
+      '/projects/atm@box/documents/docs/x.md',
+      '/projects/atm%40box/list',
+    ])
+      expect(isPagePath(page), page).toBe(true);
+    for (const other of [
+      '/projects/@box',
+      '/projects/atm@',
+      '/projects/atm@-box',
+      '/projects/atm@box@other',
+      '/projects/atm@b_x',
+      `/projects/atm@${'m'.repeat(33)}`,
+    ])
+      expect(isPagePath(other), other).toBe(false);
+  });
+});

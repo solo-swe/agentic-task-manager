@@ -370,6 +370,13 @@ copies of one project stay apart and a link names where it is. The `@` and the m
 the rest of the address (multi-project-api.md §2.7); `PAGE_PATH` and atm-api's `pages.rs` take the form. A link to a
 machine that isn't listed opens a page saying so, with *Add a machine*.
 
+**As built (ATM-1040):** the `@` is written as it is, and `%40` is read too. The server's pages, the page's
+`PAGE_PATH` and the app's `atm://` links take `@` only in this form, the machine's ID as atm takes one. The app's link
+check, used by `open_window` and the saved tabs, refused any `@` before, so a remote project's page couldn't open in a
+new window or come back with its tab. A project the workspace doesn't list (`UnknownProjectNote`) gets one of three
+pages: on a machine the app doesn't list, *No machine “…”* with *Add a machine…*; on one it lists, *No project “…” on
+<machine>* with *Configure Workspaces…*; in the browser, that projects on other machines open in the app.
+
 ### 5.4 Views across projects
 
 The Projects overview, the Board, Agents, Progress, the timeline and search cover the workspace's local and remote

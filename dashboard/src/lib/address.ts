@@ -74,6 +74,10 @@ const isSection = (value: unknown): value is ReviewSection => REVIEW_SECTIONS.in
 /** Parameters an old `#…` link may hold (the hash routes before T-429) */
 const LEGACY_KEYS = ['project', 'overview', 'view', 'sprint', 'doc', 'about', 'help'];
 const PROJECTS = 'projects';
+/** A remote project's ID in the page (`<id>@<machine>`, ATM-1040): an ID, one `@`, and a machine's ID as atm takes one
+ * (1 to 32 letters, digits and `-`, not starting with `-`) */
+export const REMOTE_PROJECT = /^([^@/]+)@([A-Za-z0-9][A-Za-z0-9-]{0,31})$/;
+
 /** The workspace an address without `/w/<w>` is in */
 const DEFAULT_WORKSPACE = 'default';
 
@@ -166,7 +170,8 @@ export function formatAddress(params: URLSearchParams): string {
   const docPage = view === DOCUMENTS ? params.get('docpage') : null;
   if (project) {
     path =
-      `${prefix}/${PROJECTS}/${encodeURIComponent(project)}` +
+      // A remote project's `@` stays readable (`/projects/atm@build-box`, ATM-1040)
+      `${prefix}/${PROJECTS}/${REMOTE_PROJECT.test(project) ? encodeURIComponent(project).replace('%40', '@') : encodeURIComponent(project)}` +
       (view ? `/${encodeURIComponent(view)}` : '') +
       (review ? `/${encodeURIComponent(review)}` : '') +
       (isSection(section) && section !== 'overview' ? `/${section}` : '') +
@@ -225,9 +230,10 @@ export function formatAddress(params: URLSearchParams): string {
  * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
  * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), `/workspaces` (ATM-844),
  * `/settings` (and `/settings/<section>`, one of `SETTINGS_SECTIONS`) and `/help` (ATM-964), each also under `/w/<w>`
- * (and `/w/<w>` itself) */
+ * (and `/w/<w>` itself). A remote project's `<id>` is `<id>@<machine>` (ATM-1040, docs/remote-projects-design.md §5.3),
+ * its machine's ID as atm takes one: `@` nowhere else */
 export const PAGE_PATH = new RegExp(
-  String.raw`^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces|settings(?:\/(?:` +
+  String.raw`^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/@]+(?:@[A-Za-z0-9][A-Za-z0-9-]{0,31})?(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces|settings(?:\/(?:` +
     SETTINGS_SECTIONS.join('|') +
     String.raw`))?|help)?\/?)?$`,
 );
