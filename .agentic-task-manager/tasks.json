@@ -2376,7 +2376,12 @@
       },
       {
         "id": "0.50.0",
-        "state": "planned"
+        "state": "released",
+        "pr": {
+          "number": 82,
+          "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+        },
+        "released_at": "2026-12-14T21:29:44Z"
       }
     ],
     "migrations": [
@@ -2484,7 +2489,7 @@
         "app/src-tauri/tauri.conf.json"
       ],
       "created_at": "2026-11-09T23:14:59Z",
-      "updated_at": "2026-12-13T22:45:11Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "components": [
@@ -2566,7 +2571,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a1e83f-8c1c-74d3-83f6-0e29c7ba9fca",
@@ -2622,7 +2632,7 @@
         "dashboard/package.json"
       ],
       "created_at": "2026-11-17T06:54:52Z",
-      "updated_at": "2026-12-13T19:52:09Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "components": [
@@ -2703,7 +2713,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a1ed23-6191-76ce-bb12-1632b6d23986",
@@ -16897,7 +16912,7 @@
         "crates/atm-cli/src/commands/db/tests.rs"
       ],
       "created_at": "2026-12-12T09:39:15Z",
-      "updated_at": "2026-12-13T09:02:26Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 971,
@@ -16957,7 +16972,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a269a1-4a6f-7334-a8a8-f7c358bd4dc7",
@@ -16976,7 +16996,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-12T09:41:47Z",
-      "updated_at": "2026-12-13T09:02:33Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 972,
@@ -17036,7 +17056,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a269a4-e092-7189-a052-a3cbca95edd2",
@@ -17056,7 +17081,7 @@
         "docs/remote-access-design.md"
       ],
       "created_at": "2026-12-12T09:45:42Z",
-      "updated_at": "2026-12-14T07:20:35Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
@@ -17123,7 +17148,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a269aa-e40e-7798-a17f-b083e78a5d19",
@@ -17532,7 +17562,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-12T10:27:14Z",
-      "updated_at": "2026-12-13T22:51:01Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17603,7 +17633,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a26bab-fac8-7054-a804-15d1aed046a9",
@@ -18552,7 +18587,7 @@
         "docs/ci-timings.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-14T19:38:50Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18630,7 +18665,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c4a7e78dbd",
@@ -18651,7 +18691,7 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T09:11:01Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18718,7 +18758,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c5437d0b54",
@@ -19086,7 +19131,7 @@
         "dashboard/pnpm-lock.yaml"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T08:48:00Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19151,7 +19196,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cf1a30ebc2",
@@ -19180,7 +19230,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T21:21:31Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19247,7 +19297,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08d07033002f",
@@ -19404,7 +19459,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T07:32:11Z",
-      "updated_at": "2026-12-13T23:17:45Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19486,7 +19541,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a26e5c-9e1c-71ba-8ff6-ecd90ab1b8c3",
@@ -19627,7 +19687,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T08:17:08Z",
-      "updated_at": "2026-12-13T09:11:02Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19694,7 +19754,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a26e7b-7e7a-72bd-b87f-239c0bb4b498",
@@ -19841,7 +19906,7 @@
         "dashboard/tests/e2e/visual.spec.ts"
       ],
       "created_at": "2026-12-13T08:36:11Z",
-      "updated_at": "2026-12-13T21:24:14Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19927,7 +19992,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a270b2-2d36-7541-bbef-52c2111179cf",
@@ -19952,7 +20022,7 @@
         "crates/atm-cli/build.rs"
       ],
       "created_at": "2026-12-13T18:37:34Z",
-      "updated_at": "2026-12-13T19:52:40Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20009,7 +20079,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a2713d-7515-7018-bb19-f0f34d0f2a05",
@@ -20034,7 +20109,7 @@
         "docs/app-desktop-ui-design.md"
       ],
       "created_at": "2026-12-13T21:09:42Z",
-      "updated_at": "2026-12-14T05:39:51Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20104,7 +20179,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a2713d-7515-7018-bb19-f0f44b1a7100",
@@ -20125,7 +20205,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-13T21:09:42Z",
-      "updated_at": "2026-12-13T21:26:49Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20182,7 +20262,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27144-ddcd-7400-9538-57c4ebc0c8ba",
@@ -20207,7 +20292,7 @@
         "docs/app-desktop-ui-design.md"
       ],
       "created_at": "2026-12-13T21:17:48Z",
-      "updated_at": "2026-12-13T23:17:19Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20264,7 +20349,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27190-86ea-7497-99f4-92871f463ef9",
@@ -20285,7 +20375,7 @@
         "crates/atm-review/src/rounds.rs"
       ],
       "created_at": "2026-12-13T22:40:26Z",
-      "updated_at": "2026-12-13T22:57:08Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20342,7 +20432,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a272a6-d180-76e3-a5cf-019182d1e34f",
@@ -20364,7 +20459,7 @@
         "WHATS-NEW.md"
       ],
       "created_at": "2026-12-14T03:44:24Z",
-      "updated_at": "2026-12-14T03:52:34Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20421,7 +20516,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a272a6-d180-76e3-a5cf-0192120c146c",
@@ -20447,7 +20547,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T03:44:24Z",
-      "updated_at": "2026-12-14T05:53:06Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20504,7 +20604,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-4070c771ae26",
@@ -20526,7 +20631,7 @@
         "tests/scripts/serve.test.mjs"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:05:28Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20583,7 +20688,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-40713771649a",
@@ -20603,7 +20713,7 @@
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:25:25Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20677,7 +20787,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-4072cdc0b1d2",
@@ -20697,7 +20812,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:12:26Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20774,7 +20889,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-4073e93924e4",
@@ -20796,7 +20916,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:36:05Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20853,7 +20973,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-40746717c7f4",
@@ -20873,7 +20998,7 @@
         "docs/adr/ADR-003-workspaces.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:20:40Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20950,7 +21075,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-40756e85cfda",
@@ -20970,7 +21100,7 @@
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T09:23:11Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21027,7 +21157,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-4076d3aacedc",
@@ -21047,7 +21182,7 @@
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T09:59:31Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21104,7 +21239,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-407747a90ecd",
@@ -21124,7 +21264,7 @@
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:13:54Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21181,7 +21321,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-407857caf2f5",
@@ -21204,7 +21349,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:12:21Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21261,7 +21406,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-407951627075",
@@ -21281,7 +21431,7 @@
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:10:00Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21338,7 +21488,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-407ae137f138",
@@ -21359,7 +21514,7 @@
         "docs/multi-project-api.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:26:13Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21416,7 +21571,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-407bde827aa0",
@@ -21435,7 +21595,7 @@
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T17:07:54Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21492,7 +21652,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-407c2c8fefbc",
@@ -21513,7 +21678,7 @@
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:14:49Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21570,7 +21735,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-407d721381ff",
@@ -21589,7 +21759,7 @@
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T09:59:43Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21646,7 +21816,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-407ee98959f1",
@@ -21667,7 +21842,7 @@
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:15:35Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21724,7 +21899,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-407f949b9f49",
@@ -21747,7 +21927,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:26:41Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21804,7 +21984,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-40809cdaf02e",
@@ -21824,7 +22009,7 @@
         "README.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:10:58Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21881,7 +22066,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27369-8a56-7622-b224-c1f5d4d9f7c0",
@@ -21899,7 +22089,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-14T07:17:06Z",
-      "updated_at": "2026-12-14T08:10:00Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21956,7 +22146,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a2739e-4f39-71c2-bab1-1b59a8b010b8",
@@ -21980,7 +22175,7 @@
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-12-14T08:14:44Z",
-      "updated_at": "2026-12-14T10:18:55Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22037,7 +22232,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27553-7046-701a-ace7-d97516b1af6c",
@@ -22058,7 +22258,7 @@
         "tests/remote-e2e/compose.yaml"
       ],
       "created_at": "2026-12-14T16:12:12Z",
-      "updated_at": "2026-12-14T19:21:03Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22163,7 +22363,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a2758a-2f40-73d3-a6a0-22d537a9296f",
@@ -22250,7 +22455,7 @@
         "dashboard/src/lib/api/remote.ts"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T19:21:24Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22327,7 +22532,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-29fd09a0937a",
@@ -22348,7 +22558,7 @@
         "tests/remote-e2e/Dockerfile"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:25:08Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22408,7 +22618,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-29fe9177297d",
@@ -22428,7 +22643,7 @@
         "dashboard/src/lib/workspaces/"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T19:13:33Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22488,7 +22703,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-29ffecb776d7",
@@ -22509,7 +22729,7 @@
         "crates/atm-cli/src/commands/machine.rs"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:26:28Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22569,7 +22789,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-2a00cc95aab4",
@@ -22590,7 +22815,7 @@
         "dashboard/src/lib/machine-link.ts"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T19:13:46Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22650,7 +22875,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-2a012f77d68a",
@@ -22671,7 +22901,7 @@
         "crates/atm-cli/src/commands/workspace.rs"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T19:13:56Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22731,7 +22961,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27600-1b2e-7015-9c89-968e46df7a39",
@@ -22751,7 +22986,7 @@
         "crates/atm-lib/src/machines.rs"
       ],
       "created_at": "2026-12-14T19:20:48Z",
-      "updated_at": "2026-12-14T19:29:30Z",
+      "updated_at": "2026-12-14T21:29:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -22812,7 +23047,12 @@
       "completed_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "pr": {
+        "number": 82,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+      },
+      "merged_at": "2026-12-14T21:29:44Z"
     },
     {
       "id": "01a27611-b70a-76bc-83fc-afbd3563b944",
@@ -22837,7 +23077,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-14T19:40:02Z",
-      "updated_at": "2026-12-14T20:23:05Z",
+      "updated_at": "2026-12-14T22:25:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22854,7 +23094,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "cddca6b0e1c1dc7b5a039484d8278a0e7b830da5",
+      "commit": "af3c4065ecbc9121e7b1272d82187bfb59bf3a4e",
       "code_reviews": [
         {
           "id": "01a2761c-5efe-70a6-a490-5d473754ae70",
@@ -22902,8 +23142,8 @@
         "email": "hakanserce@gmail.com"
       },
       "pr": {
-        "number": 82,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
+        "number": 83,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/83"
       }
     }
   ]
