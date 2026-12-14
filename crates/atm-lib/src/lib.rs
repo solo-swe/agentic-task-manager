@@ -24,6 +24,7 @@ pub mod lifecycle;
 pub mod login_item;
 mod lookup;
 pub mod loop_rules;
+pub mod machines;
 pub mod maintenance;
 pub mod project;
 pub mod query;

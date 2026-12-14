@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{LookField, WorkspaceListing, WorkspaceLook, WorkspaceRecord};
-use crate::{Instant, ProjectEntry, ProjectId};
+use crate::{Instant, MachineGroup, MachineId, ProjectEntry, ProjectId, RemoteEntry, WorkspaceId};
 
 const AT: &str = "2026-12-09T10:00:00Z";
 
@@ -250,4 +250,123 @@ fn a_workspace_names_its_malformed_fields_not_those_it_doesnt_know() {
         crate::json_record::held_by_name(&read.projects()[0].malformed_fields()),
         [("added_at", "5".into())]
     );
+}
+
+fn machine(id: &str) -> MachineId {
+    MachineId::parse(id).unwrap()
+}
+
+fn remote(path: &str) -> RemoteEntry {
+    RemoteEntry::project(
+        WorkspaceId::default_workspace(),
+        project_id("p1"),
+        "P1",
+        path,
+        at(),
+    )
+}
+
+fn groups(groups: &[MachineGroup]) -> Vec<(&str, usize)> {
+    groups
+        .iter()
+        .map(|g| (g.machine().as_str(), g.entries().len()))
+        .collect()
+}
+
+#[test]
+fn remote_projects_are_grouped_by_machine_in_the_order_added() {
+    let mut workspace = WorkspaceRecord::empty();
+    assert!(workspace.add_remote(&machine("build-box"), remote("/a")));
+    assert!(workspace.add_remote(
+        &machine("home"),
+        RemoteEntry::all(WorkspaceId::default_workspace(), at())
+    ));
+    assert!(workspace.add_remote(&machine("build-box"), remote("/b")));
+    assert!(
+        !workspace.add_remote(&machine("build-box"), remote("/a")),
+        "listed already"
+    );
+    assert_eq!(
+        groups(workspace.machine_groups()),
+        [("build-box", 2), ("home", 1)]
+    );
+    assert!(
+        workspace.projects().is_empty(),
+        "local projects are another list"
+    );
+
+    let written = serde_json::to_value(&workspace).unwrap();
+    assert_eq!(
+        written,
+        json!({"version": 1, "projects": [], "machines": [
+            {"machine": "build-box", "projects": [
+                {"workspace": "default", "id": "p1", "name": "P1", "path": "/a", "added_at": AT},
+                {"workspace": "default", "id": "p1", "name": "P1", "path": "/b", "added_at": AT}]},
+            {"machine": "home", "projects": [{"workspace": "default", "all": true, "added_at": AT}]}]})
+    );
+    assert_eq!(record(written.clone()), workspace);
+    assert_eq!(
+        groups(listing(written).machine_groups()),
+        [("build-box", 2), ("home", 1)]
+    );
+
+    let gone = workspace.take_remote(&machine("build-box"), |e| e.kind() == remote("/a").kind());
+    assert_eq!(gone.len(), 1);
+    assert_eq!(
+        groups(workspace.machine_groups()),
+        [("build-box", 1), ("home", 1)]
+    );
+    let gone = workspace.take_remote(&machine("build-box"), |_| true);
+    assert_eq!(gone.len(), 1);
+    assert_eq!(
+        groups(workspace.machine_groups()),
+        [("home", 1)],
+        "a group left empty goes"
+    );
+    assert_eq!(
+        workspace.take_remote(&machine("nowhere"), |_| true).len(),
+        0
+    );
+    assert_eq!(workspace.take_remote(&machine("home"), |_| false).len(), 0);
+    assert_eq!(groups(workspace.machine_groups()), [("home", 1)]);
+
+    workspace.take_remote(&machine("home"), |_| true);
+    assert_eq!(
+        serde_json::to_string(&workspace).unwrap(),
+        r#"{"version":1,"projects":[]}"#,
+        "no machines written when there are none"
+    );
+}
+
+/// Older atm (0.49 and before) keeps a key it doesn't know as the file had it (Layout): the machines are such a key,
+/// never entries of `projects`, so the file stays one it can use, and nothing of them is pruned as a missing folder.
+#[test]
+fn remote_projects_leave_the_file_one_older_atm_uses_and_keep_what_this_atm_cant_read() {
+    let stored = json!({"version": 1, "projects": [{"id": "p1", "name": "P1", "path": "/work/p1"}], "machines": [
+        {"machine": "build-box", "projects": [{"path": "/srv/a"}, {"kind": "later"}]},
+        {"machine": "-not-an-id", "projects": []},
+        "not a group"]});
+    let read = record(stored.clone());
+    assert_eq!(ids(&read), ["p1"]);
+    assert_eq!(groups(read.machine_groups()), [("build-box", 2)]);
+    assert_eq!(read.machine_groups()[0].entries()[1].kind(), None);
+    assert_eq!(
+        serde_json::to_value(&read).unwrap(),
+        stored,
+        "written back as it was"
+    );
+
+    let mut changed = read;
+    changed.add(entry("p2"));
+    let written = serde_json::to_value(&changed).unwrap();
+    assert_eq!(
+        written["machines"], stored["machines"],
+        "a change of the local projects leaves them be"
+    );
+
+    for unusable in [json!(5), json!({"machine": "build-box"})] {
+        let read = record(json!({"projects": [], "machines": unusable}));
+        assert_eq!(read.machine_groups(), []);
+        assert_eq!(serde_json::to_value(&read).unwrap()["machines"], unusable);
+    }
 }

@@ -11,8 +11,9 @@ use atm_common::{
     SystemEnvironment,
 };
 use atm_db::{
-    CustomizationStore, DraftStore, FileCustomizationStore, FileDraftStore, FileServerRecordStore,
-    FileWatchStore, FileWorkspaceStore, WatchStore, WorkspaceStore,
+    CustomizationStore, DraftStore, FileCustomizationStore, FileDraftStore, FileMachineStore,
+    FileServerRecordStore, FileWatchStore, FileWorkspaceStore, MachineStore, WatchStore,
+    WorkspaceStore,
 };
 use atm_fs::git::Git;
 use atm_fs::processes::SystemProcesses;
@@ -51,6 +52,8 @@ pub struct AtmRuntime {
     watches: Arc<dyn WatchStore>,
     /// The user's dashboard server's record
     server_record: Arc<dyn ServerRecordStore>,
+    /// The machines the user reaches remote projects on (ATM-1034)
+    machines: Arc<dyn MachineStore>,
 }
 
 impl AtmRuntime {
@@ -95,6 +98,7 @@ impl AtmRuntime {
             drafts: Arc::new(FileDraftStore::at(config.state_dir())),
             watches: Arc::new(FileWatchStore::at(config.state_dir())),
             server_record: Arc::new(FileServerRecordStore::at(config.state_dir())),
+            machines: Arc::new(FileMachineStore::at(config.state_dir())),
             config,
             workspaces,
             schemes: ProjectSchemes::files(),
@@ -139,6 +143,24 @@ impl AtmRuntime {
     pub fn with_server_record(mut self, record: Arc<dyn ServerRecordStore>) -> Self {
         self.server_record = record;
         self
+    }
+
+    /// The same, keeping its user's machines in `machines`.
+    #[must_use]
+    pub fn with_machines(mut self, machines: Arc<dyn MachineStore>) -> Self {
+        self.machines = machines;
+        self
+    }
+
+    /// Where the user's machines are kept (their reading and changing: [`crate::machines`]).
+    pub(crate) fn machine_store(&self) -> &dyn MachineStore {
+        &*self.machines
+    }
+
+    /// The user's machines, to list, add, rename and remove.
+    #[must_use]
+    pub fn machines(&self) -> crate::machines::Machines<'_> {
+        crate::machines::Machines::of(self)
     }
 
     /// Where the user's dashboard server's record is kept: written by the server, read by `atm service`.

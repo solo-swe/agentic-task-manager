@@ -27,7 +27,7 @@ fn the_protocol_is_atm_on_its_socket() {
         assert!(
             AtmProtocol::COMPATIBLE <= AtmProtocol::VERSION,
             "corridor refuses COMPATIBLE above VERSION"
-        )
+        );
     };
 }
 

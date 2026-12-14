@@ -46,14 +46,29 @@ atomically under the folder's lock as the other files are:
 
 ### 2.2 Remote projects in a workspace
 
-A workspace's `projects` ([ADR-003](adr/ADR-003-workspaces.md), the format in multi-project-api.md §5.1) gain two kinds
-of entry beside today's local ones:
+A workspace's file ([ADR-003](adr/ADR-003-workspaces.md), the format in multi-project-api.md §5.1) gains a key of its
+own beside `projects`, `machines`: a group per machine, in the order the workspace shows them, each listing that
+machine's projects in the workspace (Hakan, ATM-1034: kept by machine, so the sidebar and the Workspaces screen can
+show them grouped, §3.1). An entry is one of two kinds:
 
 ```json
-{ "machine": "build-box", "workspace": "default", "id": "1f3a9c2e", "name": "Agentic Task Manager", "path": "/home/me/agentic-task-manager", "added_at": "…" }
-{ "machine": "build-box", "workspace": "work", "all": true, "added_at": "…" }
+{
+  "version": 1,
+  "projects": [ { "id": "c0ffee12", "name": "CompMD", "path": "/Users/me/workplace/compmd", "added_at": "…" } ],
+  "machines": [
+    { "machine": "build-box", "projects": [
+      { "workspace": "default", "id": "1f3a9c2e", "name": "Agentic Task Manager", "path": "/home/me/agentic-task-manager", "added_at": "…" },
+      { "workspace": "work", "all": true, "added_at": "…" }
+    ] }
+  ]
+}
 ```
 
+- **Why a key of its own, not entries of `projects`:** atm 0.49 and older refuse a workspace file whose `projects`
+  has an entry without a `path` (its next change sets the file aside and empties the workspace), and prune a `path`
+  that isn't a folder on this machine. A key they don't know they keep as it is, so the file stays one they can use.
+- **The order:** local projects first, in theirs, then each machine's group, in the groups' order; no order across
+  local and remote projects is kept.
 - **The server's workspace** (`workspace`, `default` when not given; [remote access](remote-access-design.md) Appendix A.3): the machine's own
   workspace the project is listed in, so its requests go to that workspace's routes
   (`api/v2/workspaces/<workspace>/projects/<id>/…`). *All* follows that one workspace of the machine.
@@ -61,8 +76,9 @@ of entry beside today's local ones:
   copied from the remote's answer and kept up to date, as for local projects.
 - **All of a machine's projects** is one entry: the workspace shows whatever that machine lists, now and later. A
   project the user also added by itself is listed once.
-- An older atm that reads the file skips the entries it doesn't know (an entry without `path` is already skipped);
-  that is checked before the format changes. ADR-003 gets a note for the new entries.
+- **Read leniently:** a group without a machine ID, or an entry that is neither kind (a newer atm's), isn't shown and
+  stays in the file as it was until its list changes. Removing a machine takes its group out of every workspace
+  first (§4). The schema is `crates/atm-common/schema/machines.schema.json`; ADR-003 has a note.
 
 ### 2.3 The same project in two places
 
