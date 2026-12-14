@@ -21189,13 +21189,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §8 and §11 task 9.\n\n`atm serve` lists a workspace's remote entries as *on <machine>: open it in the app*, without their pages; the server connects to no other machine.\n\n## Tests\nThe projects route's tests with a remote entry; a component test of the row.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27368-ca29-7420-874b-40746717c7f4"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:55:27Z",
+      "updated_at": "2026-12-14T09:35:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21211,7 +21211,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "6c7f85b124455e7e023822e8f8567b332e98dc1b",
+      "code_reviews": [
+        {
+          "id": "01a273e8-a617-7736-8f14-5e3616b072dc",
+          "ref": "CR-388"
+        }
+      ],
+      "review_requested_at": "2026-12-14T09:35:56Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T09:35:56Z",
+          "kind": "review",
+          "text": "CR-388: The webapp lists remote entries as open it in the app",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27368-ca29-7420-874b-407ee98959f1",
