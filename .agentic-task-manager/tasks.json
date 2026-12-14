@@ -23077,7 +23077,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-14T19:40:02Z",
-      "updated_at": "2026-12-14T22:25:48Z",
+      "updated_at": "2026-12-14T22:30:59Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23144,7 +23144,8 @@
       "pr": {
         "number": 83,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/83"
-      }
+      },
+      "merged_at": "2026-12-14T22:30:59Z"
     }
   ]
 }
