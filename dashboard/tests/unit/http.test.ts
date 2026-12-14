@@ -127,6 +127,11 @@ vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => fakes.tauri }));
 vi.mock('../../src/lib/api/ipc', () => ({
   ipcFetch: async (input: string) => (fakes.asked.push(`ipc ${input}`), new Response('ipc')),
 }));
+// A remote project's routes (ATM-1039): `/r/…` is one, sent to its machine
+vi.mock('../../src/lib/api/remote', () => ({
+  remoteRoute: (url: string) => (url.includes('/r/') ? { home: 'box', path: url.split('/r/')[1] } : null),
+  remoteFetch: async (route: { path: string }) => (fakes.asked.push(`remote ${route.path}`), new Response('remote')),
+}));
 
 describe('browserFetch', () => {
   afterEach(() => {
@@ -152,6 +157,16 @@ describe('browserFetch', () => {
     expect(http.inApp).toBe(true);
     expect(await (await http.browserFetch('/a')).text()).toBe('ipc');
     expect(fakes.asked).toEqual(['ipc /a']);
+  });
+
+  it('in the app, a remote project’s route goes to its machine, whatever fetch was given (ATM-1039)', async () => {
+    fakes.tauri = true;
+    vi.resetModules();
+    const http = await import('../../src/lib/api/http');
+    expect(await (await http.browserFetch('/r/x')).text()).toBe('remote');
+    await http.browserFetch(new URL('http://h/r/y'));
+    await http.browserFetch(new Request('http://h/r/z'));
+    expect(fakes.asked).toEqual(['remote x', 'remote y', 'remote z']);
   });
 });
 

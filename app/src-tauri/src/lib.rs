@@ -48,7 +48,7 @@ use commands::{
 };
 use commands::{customization, customize};
 use commands::{project_timeline, timeline};
-use commands::{remote_request, subscribe_machine, subscribe_remote};
+use commands::{remote_request, retry_machine, subscribe_machine, subscribe_remote};
 use external::opener::open_url;
 use menu::{menu, menu_state, subscribe_menu};
 use updates::check::check_update;
@@ -134,6 +134,7 @@ macro_rules! app_commands {
             customize,
             remote_request,
             subscribe_machine::<$runtime>,
+            retry_machine,
             subscribe_remote::<$runtime>,
             list_machines,
             machine_suggestions,

@@ -1,5 +1,9 @@
 import { browserFetch, inApp } from './api/http';
+import { listRemoteProjects, onWriteLost, remoteHome, setRemoteHomes, type RemoteListing } from './api/remote';
 import { keepProjects, keptProjects } from './kept-projects';
+import { linkDown } from './machine-link';
+import { machineLinks } from './machines/links.svelte';
+import { onMachine, remoteEntries, remoteSources, sourceKey, type RemoteEntry } from './remote-projects';
 import {
   checkAppUpdate,
   installAppUpdate,
@@ -142,6 +146,8 @@ interface KeptProject {
 const KEPT_PROJECTS = 8;
 
 const RELOAD_SPIN_MS = 400;
+/** How long the list waits for a machine's projects (ATM-1039): one slower, or away, shows its last answer */
+const REMOTE_LIST_MS = 3000;
 /** A filter group with nothing selected ("All"), for the groups the Progress tab doesn't apply */
 const NO_VALUES = emptyFilters().status;
 
@@ -487,7 +493,14 @@ export class DashboardState {
   /** In the atm app the page reacts to the app's changes instead of polling (T-506): no refresh settings there, and
    * the stored ones are ignored, not deleted */
   live = $state(inApp);
-  /** Whether the page polls: in the browser, with auto-refresh on */
+  /** A remote project is shown and its machine isn't connected (ATM-1039, docs/remote-projects-design.md §5.2): its
+   * page keeps its last answer, dimmed and read-only, and reads again on a timer until the machine is back */
+  remoteDown = $derived.by(() => {
+    const home = this.projectId ? remoteHome(this.projectId) : undefined;
+    return !!home && linkDown(machineLinks.of(home.machine)?.state);
+  });
+  /** Whether the page polls: in the browser, with auto-refresh on (a remote page whose machine is away reads again on
+   * its own timer: machines/RemoteStatus.svelte) */
   polls = $derived(!this.live && this.autoRefresh);
 
   // The last tasks.json's ETag / Last-Modified: polls ask whether it changed, and skip the work when it hasn't
@@ -616,6 +629,8 @@ export class DashboardState {
       setApiWorkspace(workspace);
       this.#projectsValidators = undefined;
       this.projects = [];
+      this.#local = [];
+      this.#remoteShown = '[]';
       this.remote = [];
       this.listedIn = null;
       this.projectSources = [];
@@ -626,12 +641,52 @@ export class DashboardState {
     if (!ticket.current()) return undefined;
     if (!result.unchanged) {
       this.#projectsValidators = result.validators;
-      this.projects = result.projects;
+      this.#local = result.projects;
       this.remote = result.remote;
       this.listedIn = workspace;
-      if (inApp) keepProjects(workspace, result.listed, result.validators);
+      if (inApp) keepProjects(workspace, result.listed, result.remoteListed, result.validators);
+    }
+    // In the app, its remote projects too, read through their machines (ATM-1039); the browser's server reaches none
+    const remote = inApp && this.remote.length ? await this.listRemote(this.remote) : [];
+    if (!ticket.current()) return undefined;
+    if (!remote.length) setRemoteHomes([]);
+    const shown = JSON.stringify(remote);
+    if (!result.unchanged || shown !== this.#remoteShown) {
+      this.#remoteShown = shown;
+      this.projects = [...this.#local, ...remote];
     }
     return this.showRoute();
+  }
+
+  /** The remote projects shown, as text: the list is replaced only when they change */
+  #remoteShown = '[]';
+
+  /** The workspace's own projects, as its list gives them, before its remote ones */
+  #local: ProjectEntry[] = [];
+  /** Each machine's workspace's last answer (its tag and projects), by source key: what its projects show while the
+   * machine can't be read (§5.2: kept in memory only) */
+  #remoteListed: Record<string, { tag: string | null; projects: unknown }> = {};
+
+  /** The workspace's remote projects as page projects, each machine's workspace read once (its last answer while it
+   * can't be read, or doesn't answer within REMOTE_LIST_MS); the transport told where each is */
+  private async listRemote(remote: readonly RemoteProject[]): Promise<RemoteEntry[]> {
+    const read = await Promise.all(
+      remoteSources(remote).map(async (source) => {
+        const key = sourceKey(source);
+        const known = this.#remoteListed[key];
+        const answer = await Promise.race([
+          listRemoteProjects(source.machine, source.workspace, known?.tag ?? undefined),
+          new Promise<RemoteListing>((resolve) =>
+            setTimeout(() => resolve({ ok: false, message: 'no answer' }), REMOTE_LIST_MS),
+          ),
+        ]);
+        if (answer.ok && !answer.unchanged) this.#remoteListed[key] = { tag: answer.tag, projects: answer.projects };
+        return remoteEntries(source, this.#remoteListed[key]?.projects ?? null);
+      }),
+    );
+    const entries = read.flat();
+    setRemoteHomes(entries.map((e) => [e.id, e.home] as const));
+    return entries;
   }
 
   /** The page decided from the projects the page knows, before the fresh list (ATM-776, ATM-777): those listed already
@@ -648,7 +703,9 @@ export class DashboardState {
       setApiWorkspace(workspace);
       this.workspace = workspace;
       this.projects = kept.projects;
-      this.remote = [];
+      this.#local = kept.projects;
+      this.#remoteShown = '[]';
+      this.remote = kept.remote;
       this.listedIn = workspace;
       this.projectSources = [];
       this.projectId = null;
@@ -661,6 +718,8 @@ export class DashboardState {
     if (!kept) return undefined;
     this.workspace = workspace;
     this.projects = kept.projects;
+    this.#local = kept.projects;
+    this.remote = kept.remote;
     this.listedIn = workspace;
     this.#projectsValidators = kept.validators;
     return this.showRoute();
@@ -719,12 +778,18 @@ export class DashboardState {
     return this.keptNames[this.#keptKey(id)] ?? this.projects.find((p) => p.id === id)?.name;
   }
 
+  /** Project `id`'s own name as its page shows it: a remote one's with its machine's (`ATM @ build-box`, ATM-1039) */
+  #named(id: string | null, name: string): string {
+    const home = id ? remoteHome(id) : undefined;
+    return home ? onMachine(name, home.machineName) : name;
+  }
+
   /** Keep project `id` as loaded now, the latest of the few kept */
   #keep(id: string) {
     if (!this.#loaded) return;
     const key = this.#keptKey(id);
-    if (this.keptNames[key] !== this.#loaded.projectName)
-      this.keptNames = { ...this.keptNames, [key]: this.#loaded.projectName };
+    const name = this.#named(id, this.#loaded.projectName);
+    if (this.keptNames[key] !== name) this.keptNames = { ...this.keptNames, [key]: name };
     this.#kept.delete(key);
     this.#kept.set(key, {
       loaded: this.#loaded,
@@ -1577,7 +1642,7 @@ export class DashboardState {
     this.tasks = loaded.tasks;
     this.taskMap = loaded.taskMap;
     this.mergeWorktrees();
-    this.projectName = loaded.projectName;
+    this.projectName = this.#named(this.projectId, loaded.projectName);
     this.claims = claims;
     this.loadedAt = Date.now();
   }
@@ -1599,3 +1664,7 @@ function prefersLight(): boolean {
 }
 
 export const dashboard = new DashboardState();
+
+// A change to a remote project whose link dropped before its answer may or may not have been made: the page reads
+// again before it is offered again (ATM-1039, docs/remote-projects-design.md §5.2)
+onWriteLost(() => void dashboard.reload());

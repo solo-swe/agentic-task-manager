@@ -795,6 +795,11 @@ Don't see your project? Run `atm db migrate` once in its folder on that machine:
 has met, so a clone nobody ran atm in yet is missing (`atm db init` for a folder with no tasks yet). The app doesn't
 create projects on another machine.
 
+Another machine's projects then work as your own, named with their machine (`ATM @ build-box`), atm on that machine
+answering for them. While the machine is away, a project's page keeps what it last showed, dimmed and read-only, says
+what happened, and has **Retry now**; its right-click has **Copy path on build-box**. In the browser, the dashboard
+only lists them.
+
 ### Watching live progress
 
 1. Start the dashboard (auto-refresh is on by default, every 5s)

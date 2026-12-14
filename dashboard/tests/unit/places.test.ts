@@ -65,6 +65,14 @@ describe('tabTitle', () => {
     expect(scopeName(null, undefined)).toBe('All');
   });
 
+  it('a remote project’s, its machine’s mark after it, whole, the name cut before it (ATM-1039)', () => {
+    expect(scopeName('atm@box', { key: 'ATM', name: 'ATM @ Build box', machine: 'Build box' })).toBe('ATM @ Build box');
+    expect(scopeName('p@box', { name: 'A project with a long name @ Build box', machine: 'Build box' })).toBe(
+      'A project with … @ Build box',
+    );
+    expect(scopeName('p@box', { name: 'Blog', machine: 'Build box' })).toBe('Blog @ Build box');
+  });
+
   it('the new tab is New Tab', () => {
     expect(title('/new')).toEqual({ title: 'New Tab', icon: 'plus' });
     expect(title('/w/work/new').title).toBe('New Tab');

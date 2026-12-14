@@ -22,6 +22,8 @@ const {
   machineCatalog,
   machineSuggestions,
   renameMachine,
+  retryMachine,
+  watchMachine,
 } = await import('../../src/lib/api/machines');
 
 beforeEach(() => {
@@ -161,5 +163,64 @@ describe('renaming a machine', () => {
     expect(app.invoke).toHaveBeenCalledWith('rename_machine', { machine: 'box', name: 'Build box' });
     app.invoke.mockRejectedValueOnce({ kind: 'invalid', message: 'a name can’t be empty' });
     expect(await renameMachine('box', ' ')).toEqual({ ok: false, message: 'a name can’t be empty' });
+  });
+});
+
+describe('a machine’s connection (ATM-1039)', () => {
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+  /** The channel the app was given by the last subscribe_machine */
+  const channel = () => app.invoke.mock.calls.find(([c]) => c === 'subscribe_machine')![1].channel;
+  const notice = { machine: 'box', state: { kind: 'offline' }, words: 'box offline' };
+
+  it('is told as the app tells it, until ended, which unsubscribes', async () => {
+    app.invoke.mockResolvedValueOnce(7).mockResolvedValue(undefined);
+    const told = vi.fn();
+    const end = watchMachine('box', told);
+    await settle();
+    expect(app.invoke).toHaveBeenCalledWith('subscribe_machine', { machine: 'box', channel: expect.anything() });
+    channel().onmessage(notice);
+    expect(told).toHaveBeenCalledWith(notice);
+    end();
+    expect(app.invoke).toHaveBeenLastCalledWith('unsubscribe', { id: 7 });
+    channel().onmessage(notice);
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it('ended before the app answered: unsubscribed once it has, nothing told', async () => {
+    let answer!: (id: number) => void;
+    app.invoke.mockReturnValueOnce(new Promise((resolve) => (answer = resolve))).mockResolvedValue(undefined);
+    const told = vi.fn();
+    watchMachine('box', told)();
+    answer(9);
+    await settle();
+    expect(app.invoke).toHaveBeenLastCalledWith('unsubscribe', { id: 9 });
+    expect(told).not.toHaveBeenCalled();
+  });
+
+  it('one the app can’t watch says why, as a failed state; ended, nothing', async () => {
+    app.invoke.mockRejectedValueOnce({ kind: 'not_found', message: 'no machine box' });
+    const told = vi.fn();
+    watchMachine('box', told);
+    await settle();
+    expect(told).toHaveBeenCalledWith({
+      machine: 'box',
+      state: { kind: 'failed', message: 'no machine box' },
+      words: 'no machine box',
+    });
+    app.invoke.mockRejectedValueOnce(new Error('no'));
+    const late = vi.fn();
+    watchMachine('box', late)();
+    await settle();
+    expect(late).not.toHaveBeenCalled();
+  });
+
+  it('Retry now is the app’s retry_machine, or why not', async () => {
+    app.invoke.mockResolvedValueOnce(undefined);
+    expect(await retryMachine('box')).toEqual({ ok: true });
+    expect(app.invoke).toHaveBeenCalledWith('retry_machine', { machine: 'box' });
+    app.invoke.mockRejectedValueOnce({ kind: 'not_found', message: 'no machine box' });
+    expect(await retryMachine('box')).toEqual({ ok: false, message: 'no machine box' });
   });
 });

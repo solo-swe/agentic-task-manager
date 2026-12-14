@@ -1,0 +1,100 @@
+// Remote projects in the app's shell (ATM-1039, docs/remote-projects-design.md §5.1, §5.2): another machine's
+// projects listed with the workspace's own, marked with their machine, their pages read through the app's
+// remote_request; while the machine is away, what happened over the page's last answer, and Retry now. The fixture
+// plays the app's machine commands and atm on the machine.
+import { expect, test, type TasksServer } from './helpers';
+
+/** The default workspace lists `atm` of Build box's workspace `work`, which holds it and another */
+async function withRemote(tasksServer: TasksServer) {
+  await tasksServer.asApp();
+  tasksServer
+    .use('standard')
+    .remoteProject({ machine: 'box', machine_name: 'Build box', workspace: 'work', all: false, id: 'atm', name: 'ATM' })
+    .remoteWorkspace('box', 'work', [
+      { id: 'atm', name: 'ATM', path: '/home/me/atm', data: 'minimal' },
+      { id: 'other', name: 'Other', path: '/home/me/other', data: 'minimal' },
+    ]);
+}
+
+test.describe('remote projects in the app', () => {
+  test('listed with the workspace’s own, marked with their machine; a page read from there', async ({
+    page,
+    tasksServer,
+  }) => {
+    await withRemote(tasksServer);
+    await page.goto('/');
+    const row = page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"]');
+    await expect(row).toContainText('ATM @ Build box');
+    // Only the one the workspace names
+    await expect(page.locator('#app-sidebar-projects .app-sidebar-row[data-row="other@box"]')).toHaveCount(0);
+    await row.locator('[role="tab"]').click();
+    // Its own name marked too (the title bar shortens it)
+    await expect(page).toHaveTitle(/Minimal Project @ Build box/);
+    await page.locator('#tab-kanban').click();
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+    expect(tasksServer.remoteRequests).toContain('box GET api/v2/workspaces/work/projects');
+    expect(
+      tasksServer.remoteRequests.some((r) => r.startsWith('box GET api/v2/workspaces/work/projects/atm/tasks')),
+    ).toBe(true);
+    // Connected: nothing over the page
+    await expect(page.locator('#remote-status')).toHaveCount(0);
+  });
+
+  test('its machine away: what happened over the last answer, dimmed; Retry now connects again', async ({
+    page,
+    tasksServer,
+  }) => {
+    await withRemote(tasksServer);
+    await page.goto('/projects/atm@box/kanban');
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+    await tasksServer.tellMachine(
+      'box',
+      { kind: 'reconnecting', retry_in: 10, why: 'connection lost' },
+      'Build box offline · retrying in 10 s',
+    );
+    const banner = page.locator('#remote-status');
+    await expect(banner).toContainText('Build box offline · retrying in 10 s');
+    await expect(banner).toContainText('read-only');
+    await expect(page.locator('#app-main')).toHaveClass(/remote-down/);
+    // The last answer stays
+    await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+
+    await page.locator('#remote-retry').click();
+    await expect.poll(() => tasksServer.machineCalls.map((c) => c.command)).toContain('retry_machine');
+    await expect(banner).toHaveCount(0);
+    await expect(page.locator('#app-main')).not.toHaveClass(/remote-down/);
+  });
+
+  test('connecting is a quiet line; a stopped connection says what to do', async ({ page, tasksServer }) => {
+    await withRemote(tasksServer);
+    tasksServer.machineStates = { box: { state: { kind: 'connecting' }, words: 'Connecting to Build box…' } };
+    await page.goto('/projects/atm@box/kanban');
+    const banner = page.locator('#remote-status');
+    await expect(banner).toHaveClass(/quiet/);
+    await expect(banner).toHaveText('Connecting to Build box…');
+    await tasksServer.tellMachine(
+      'box',
+      { kind: 'endpoint_unavailable' },
+      'atm isn’t running on Build box: run atm service start there',
+    );
+    await expect(banner).toHaveClass(/stopped/);
+    await expect(page.locator('#remote-retry')).toHaveText('Retry');
+  });
+
+  test('its right-click: Copy path on its machine, no workspace changes', async ({ page, context, tasksServer }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await withRemote(tasksServer);
+    await page.goto('/');
+    await page
+      .locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"] [role="tab"]')
+      .click({ button: 'right' });
+    const menu = page.locator('#app-context-menu');
+    await expect(menu.locator('.app-context-item')).toHaveText([
+      'Open in New Tab',
+      'Copy Link',
+      'Copy path on Build box',
+    ]);
+    await menu.locator('[data-item="copy-path"]').click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('/home/me/atm');
+  });
+});

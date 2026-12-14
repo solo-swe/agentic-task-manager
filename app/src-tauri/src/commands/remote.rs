@@ -119,6 +119,17 @@ pub async fn subscribe_machine<R: Runtime>(
     Ok(state.keep(window.label(), subscription))
 }
 
+/// Connect to `machine` again now (a remote page's *Retry now*, ATM-1039): a new connection, which starts at once. The
+/// page subscribes again to its state and changes, as they were the old connection's.
+///
+/// # Errors
+/// No such machine (`NotFound`); one this atm can't reach (`Refused`).
+#[tauri::command]
+#[specta::specta]
+pub async fn retry_machine(state: State<'_, AppState>, machine: MachineId) -> Result<(), AppError> {
+    Ok(state.workspaces.runtime().machines().retry(&machine)?)
+}
+
 /// What a page shows of a machine's, to be told of each change to (ATM-1048): one of its workspaces, a project in one,
 /// or that project's working copy (a live review's), by their IDs there.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]

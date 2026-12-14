@@ -31,19 +31,24 @@ export const ITEM_NAMES: Record<Item, string> = {
 export interface ProjectNaming {
   key?: string | null;
   name: string;
+  /** The machine it is on, as the user calls it, for a remote project (ATM-1039): its name may say it already */
+  machine?: string;
 }
 
 /** A scope's name cut to this many characters, when it has no key */
 const SCOPE_MAX = 16;
 
 /** A tab's scope (docs/sidebar-overhaul-design.md §3, ATM-754): the project's key (`ATM`), else its name cut to 16
- * characters (its ID while the projects aren't listed); All projects is `All` */
+ * characters (its ID while the projects aren't listed); All projects is `All`. A remote project's, its machine's
+ * mark after it, whole (`ATM @ build-box`, docs/remote-projects-design.md §5.1) */
 export function scopeName(id: string | null, project: ProjectNaming | undefined): string {
   if (id === null) return 'All';
+  const mark = project?.machine ? ` @ ${project.machine}` : '';
   const key = project?.key?.trim();
-  if (key) return key;
-  const name = project?.name.trim() || id;
-  return name.length > SCOPE_MAX ? `${name.slice(0, SCOPE_MAX - 1)}…` : name;
+  if (key) return `${key}${mark}`;
+  let name = project?.name.trim() || id;
+  if (mark && name.endsWith(mark)) name = name.slice(0, -mark.length);
+  return `${name.length > SCOPE_MAX ? `${name.slice(0, SCOPE_MAX - 1)}…` : name}${mark}`;
 }
 
 /** A tab's title and icon (ATM-754) */

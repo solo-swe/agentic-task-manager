@@ -277,6 +277,8 @@ describe('loadProjects', () => {
       { machine: 'box', machineName: 'Build box', workspace: 'work', all: false, id: 'atm', name: 'ATM' },
       { machine: 'box', machineName: 'box', workspace: 'default', all: true, id: null, name: null },
     ]);
+    // As the answer gave it too, for the app to keep (ATM-1039)
+    expect(!result.unchanged && result.remoteListed).toEqual(remote);
     const odd = await loadProjects(vi.fn().mockResolvedValue(jsonResponse({ projects: [], remote: 'odd' })));
     expect(!odd.unchanged && odd.remote).toEqual([]);
   });

@@ -139,6 +139,20 @@ impl<'a> Machines<'a> {
         self.runtime.links().link(&self.get(id)?)
     }
 
+    /// Connect to the machine `id` again now (a remote page's *Retry now*, docs/remote-projects-design.md §5.2): its
+    /// connection is closed, once what holds it lets it go, and a new one opened, which starts connecting at once
+    /// rather than at its next retry, or after a failure that doesn't retry by itself. Who watched the old one watches
+    /// again.
+    ///
+    /// # Errors
+    /// As [`Self::link`].
+    pub fn retry(&self, id: &MachineId) -> Result<()> {
+        let machine = self.get(id)?;
+        let links = self.runtime.links();
+        links.forget(machine.id());
+        links.link(&machine).map(|_| ())
+    }
+
     /// Send `request` to `atm service` on the machine `id`, through its connection (opened if it isn't yet), and its
     /// answer: any status, a refusal's too, as a browser gets it.
     ///

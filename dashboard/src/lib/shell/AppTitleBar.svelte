@@ -21,6 +21,7 @@
   import { dashboard } from '../state.svelte';
   import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
   import { tabTitle, type ProjectNaming } from '../places';
+  import { remoteHome } from '../api/remote';
   import AppMenus from './AppMenus.svelte';
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
@@ -58,7 +59,7 @@
     const listed = dashboard.projectIn(workspace, id);
     if (!listed) return undefined;
     const shown = workspace === dashboard.workspace ? dashboard.nameOf(id) : undefined;
-    return { key: listed.summary?.key, name: shown ?? listed.name };
+    return { key: listed.summary?.key, name: shown ?? listed.name, machine: remoteHome(id)?.machineName };
   }
 
   /** A tab's title and icon, by its own address (ATM-754, docs/sidebar-overhaul-design.md §3: `ATM - Tasks`, `All -

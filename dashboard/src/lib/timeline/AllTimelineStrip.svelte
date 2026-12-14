@@ -46,26 +46,30 @@
     if (key !== asked) validators = {};
     asked = key;
     const ask = loads.ask();
-    try {
-      const answers = await Promise.all(
-        ids.map((id) => loadTimeline(id, from, to, 'day', undefined, validators[id]).then((r) => [id, r] as const)),
-      );
-      if (!ask.current()) return;
-      const next: Record<string, Timeline> = {};
-      for (const [id, result] of answers) {
-        if (result.unchanged) {
-          if (timelines[id]) next[id] = timelines[id];
-        } else {
-          next[id] = result.timeline;
-          validators[id] = result.validators;
-        }
+    // Each project on its own (ATM-1039): one that can't be read now (a remote project whose machine is away) keeps
+    // its last answer, the others drawn; only none read is a problem
+    const answers = await Promise.allSettled(
+      ids.map((id) => loadTimeline(id, from, to, 'day', undefined, validators[id])),
+    );
+    if (!ask.current()) return ask.done();
+    const next: Record<string, Timeline> = {};
+    let failed: string | null = null;
+    for (const [i, answer] of answers.entries()) {
+      const id = ids[i];
+      if (answer.status === 'rejected') {
+        failed ??= (answer.reason as Error).message;
+        if (timelines[id]) next[id] = timelines[id];
+      } else if (answer.value.unchanged) {
+        if (timelines[id]) next[id] = timelines[id];
+      } else {
+        next[id] = answer.value.timeline;
+        validators[id] = answer.value.validators;
       }
-      [timelines, problem, loaded] = [next, null, true];
-    } catch (e) {
-      if (ask.current()) problem = (e as Error).message;
-    } finally {
-      ask.done();
     }
+    // None read: why, and what was drawn stays
+    if (ids.length > 0 && answers.every((a) => a.status === 'rejected')) problem = failed;
+    else [timelines, problem, loaded] = [next, null, true];
+    ask.done();
   }
   // Asked again when the projects shown or the minute change
   const ids = $derived(projects.filter((p) => !p.missing).map((p) => p.id));

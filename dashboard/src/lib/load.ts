@@ -163,6 +163,8 @@ export type ProjectsResult =
       validators: Validators;
       /** The list as the answer gave it, before `projectsFrom`: what the app keeps for its next start (ATM-776) */
       listed: unknown;
+      /** Its remote list as the answer gave it, before `remoteFrom`: kept with it (ATM-1039) */
+      remoteListed: unknown;
     };
 
 /**
@@ -180,6 +182,7 @@ export async function loadProjects(fetchFn: Fetch = browserFetch, since?: Valida
     remote: remoteFrom(data?.remote),
     validators: file.validators,
     listed,
+    remoteListed: data?.remote,
   };
 }
 

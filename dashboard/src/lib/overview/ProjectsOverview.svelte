@@ -25,6 +25,7 @@
   import OverviewReviews from './OverviewReviews.svelte';
   import ProjectCard from './ProjectCard.svelte';
   import RemoteProjects from './RemoteProjects.svelte';
+  import { inApp } from '../api/http';
 
   const ordered = $derived(orderProjects(dashboard.projects));
   const active = $derived(ordered.filter((p) => isActive(p, dashboard.loadedAt)));
@@ -168,7 +169,8 @@
           <ProjectCard {project} />
         {/each}
       </div>
-      <RemoteProjects remote={dashboard.remote} />
+      <!-- Listed only in the browser: in the app they are projects of the page, with the others (ATM-1039) -->
+      {#if !inApp}<RemoteProjects remote={dashboard.remote} />{/if}
     {/if}
   </div>
 </section>

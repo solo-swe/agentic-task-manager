@@ -318,6 +318,17 @@ annotation "Offline: the page keeps what it showed, read-only, and says since wh
   project's are (ATM-1048), and read again with `ETag`s. It polls only while the machine can't be reached.
 - **What doesn't:** *Show in Finder* and *Open in editor* become *Copy path on build-box*. A document link to a file
   outside the project doesn't open.
+- **As built (ATM-1039):** in the app, the workspace's remote entries become projects of the page
+  (`lib/remote-projects.ts`), after its own: each machine's workspace read once through `remote_request`
+  (`api/v2/workspaces/<w>/projects`, with its `ETag`; a machine that doesn't answer within 3 s, or can't be read,
+  shows its last answer, else the projects the workspace names), only the ones it names (all of a workspace's for an
+  `all` entry), one the machine no longer lists shown as missing. Each is `<id>@<machine>` in the page, named
+  `<name> @ <machine>` (a tab's scope keeps the mark whole, cutting the name before it), with no logo. The page's
+  transport (`api/http.ts`'s `browserFetch`) sends a remote project's routes, v1, v2 and `p/<id>/…`, to its machine
+  (`api/remote.ts`) on its own workspace's v2 routes; its changes come through `subscribe_remote`, its live reviews'
+  working copy too. The browser's server reaches no machine: there they stay a list (ATM-1043). The dashboard has no
+  *Show in Finder* or *Open in editor*: a remote project's right-click offers *Copy path on build-box* in place of the
+  workspace items (adding, moving and removing a remote entry are ATM-1042's).
 
 ### 5.2 States
 
@@ -339,6 +350,18 @@ annotation "Offline: the page keeps what it showed, read-only, and says since wh
   disk beyond the workspace entries.
 - **A change in flight when the link drops** (a review decision, an inbox reply) reports that it may not have been
   made, and reloads before offering it again (corridor never resends a call after a drop).
+- **As built (ATM-1039):** the page watches the connection of each machine the workspace's remote entries are on
+  (`subscribe_machine`, `machines/links.svelte.ts`) and shows atm-lib's words for its state over a remote project's
+  page (`machines/RemoteStatus.svelte`, the rules in `lib/machine-link.ts`): a quiet line while connecting or
+  installing; the approval banner with *Open approval page*; while reconnecting or offline, the words, *Showing what
+  it last answered, at 10:42, read-only*, and *Retry now*; any stopped state (not running there, the versions, a host
+  key, the login, unsupported, a failure), its words and *Retry*. Not connected, the page under it is dimmed and reads
+  again on the auto-refresh interval. *Retry now* is the app's `retry_machine` (atm-lib's `Machines::retry`: the
+  connection dropped and opened again), after which the page watches the new one and reads once. A write while the
+  machine isn't connected is refused before it leaves (*nothing was changed*); one whose connection dropped before
+  its answer says it may not have been made and reloads the page. The list kept for the app's next start keeps the
+  workspace's remote entries with it, so an unchanged answer still lists them; nothing read from the machine is kept
+  on disk. The all-projects strip draws the projects that answered, one that can't be read now left out.
 
 ### 5.3 Addresses
 

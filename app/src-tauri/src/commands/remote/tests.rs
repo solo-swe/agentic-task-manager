@@ -163,6 +163,22 @@ fn a_machine_that_isnt_listed_has_no_state_to_tell() {
     assert_eq!(app.state::<AppState>().unwatch_window("main"), 0);
 }
 
+/// ATM-1039: *Retry now* opens a new connection to the machine; one that isn't listed opens none
+#[test]
+fn a_retry_connects_again_and_an_unknown_machine_is_refused() {
+    let link = not_modified();
+    let opener = FakeLinkOpener::default().with(&box_id(), Arc::clone(&link));
+    let atm = MemoryRuntime::default().reaching(opener);
+    let (app, _) = app(&atm);
+    block_on(remote_request(app.state(), box_id(), page_request("GET"))).unwrap();
+    block_on(retry_machine(app.state(), box_id())).unwrap();
+    assert_eq!(atm.link_opener().opened(), [box_id(), box_id()]);
+    let gone = MachineId::parse("gone").unwrap();
+    let refused = block_on(retry_machine(app.state(), gone)).unwrap_err();
+    assert!(matches!(refused, AppError::NotFound(_)), "{refused:?}");
+    assert_eq!(atm.link_opener().opened().len(), 2);
+}
+
 fn page_watch(value: &Value) -> PageWatch {
     serde_json::from_value(value.clone()).expect("a watch")
 }

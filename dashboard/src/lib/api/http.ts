@@ -6,7 +6,9 @@
 
 import { isTauri } from '@tauri-apps/api/core';
 import { dashboardVersion } from '../release-notes';
+import { idSegment } from './id-segment';
 import { ipcFetch } from './ipc';
+import { remoteFetch, remoteRoute } from './remote';
 import { workspacePrefix } from './workspace';
 
 /** How the dashboard makes a request: the browser's fetch, or a test's */
@@ -16,19 +18,23 @@ export type Fetch = typeof fetch;
  * commands (api/ipc.ts), not HTTP */
 export const inApp = typeof window !== 'undefined' && isTauri();
 
-/** The transport: the browser's fetch to atm serve, or in the app the IPC one */
-export const browserFetch: Fetch = (input, init) => (inApp ? ipcFetch(input, init) : fetch(input, init));
+/** The transport: the browser's fetch to atm serve, or in the app the IPC one, a remote project's route sent to its
+ * machine (api/remote.ts, ATM-1039) */
+export const browserFetch: Fetch = (input, init) => {
+  if (!inApp) return fetch(input, init);
+  const route = remoteRoute(urlOf(input));
+  return route ? remoteFetch(route, init) : ipcFetch(input, init);
+};
+
+/** A request's URL, whatever `fetch` was given */
+function urlOf(input: RequestInfo | URL): string {
+  return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+}
 
 /** What atm serve computes for a project under p/<id>/ (the task files themselves come only through the v1 route) */
 export type ProjectFile = 'claims.json' | 'worktrees.json';
 
-/** An ID (a workspace's, a project's, a review's) as a segment of an API path. `.` and `..` (and empty) are refused
- * (ATM-676, audit D7): the URL parser works them out, `%2E%2E` too, so `/projects/../reviews` would be another route,
- * and a write would go there */
-export function idSegment(id: string): string {
-  if (id === '' || id === '.' || id === '..') throw new Error(`${JSON.stringify(id)} isn't an ID`);
-  return encodeURIComponent(id);
-}
+export { idSegment };
 
 /** A project's own route in the current workspace: `default`'s v1 one, or another workspace's v2 one */
 function projectRoute(project: string, route: string): string {

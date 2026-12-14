@@ -16,6 +16,7 @@
   import type { ProjectEntry } from '../load';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import { tabTitle, type ProjectNaming } from '../places';
+  import { remoteHome } from '../api/remote';
   import { getPref, setPref } from '../prefs';
   import { projectColor, projectColors } from '../project-colors';
   import { monogram } from '../projects';
@@ -140,7 +141,8 @@
   /** How a row names a project: its key, else its name as its page titles it (as the strip's tabs, T-525) */
   function naming(id: string): ProjectNaming | undefined {
     const listed = dashboard.projects.find((p) => p.id === id);
-    return listed ? { key: listed.summary?.key, name: dashboard.nameOf(id) ?? listed.name } : undefined;
+    const machine = remoteHome(id)?.machineName;
+    return listed ? { key: listed.summary?.key, name: dashboard.nameOf(id) ?? listed.name, machine } : undefined;
   }
   const shownOf = (tab: AppTab) => tabTitle(tab.address, naming);
   /** The project a tab shows when the workspace shown doesn't list it (a link followed from another workspace's

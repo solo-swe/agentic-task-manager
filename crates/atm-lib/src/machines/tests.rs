@@ -362,6 +362,40 @@ fn a_machines_connection_is_opened_on_first_use_kept_and_closed_when_it_goes() {
     );
 }
 
+/// ATM-1039: *Retry now* opens a new connection to the machine, the one kept from then on; an unknown machine opens
+/// none
+#[test]
+fn a_retry_opens_a_new_connection_kept_from_then_on() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
+    let memory = MemoryRuntime::default()
+        .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+    let runtime = runtime(&memory);
+    runtime.machines().keep(&address("box"), None).unwrap();
+    let first = runtime.machines().link(&id("box")).unwrap();
+
+    runtime.machines().retry(&id("box")).unwrap();
+    assert_eq!(
+        memory.link_opener().opened(),
+        [id("box"), id("box")],
+        "a new connection, opened at once"
+    );
+    runtime.machines().link(&id("box")).unwrap();
+    assert_eq!(
+        memory.link_opener().opened(),
+        [id("box"), id("box")],
+        "the new one is kept"
+    );
+    drop(first);
+
+    let unknown = runtime.machines().retry(&id("gone")).unwrap_err();
+    assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
+    assert_eq!(
+        memory.link_opener().opened().len(),
+        2,
+        "nothing opened for it"
+    );
+}
+
 fn whoami() -> RemoteRequest {
     RemoteRequest {
         method: "GET".into(),

@@ -1519,6 +1519,11 @@ export class TasksServer {
       }, UPGRADED_WORKSPACES);
     }
     this.page.on('request', (r) => {
+      // A new page: its channels are its own, numbered from the start (ATM-1039)
+      if (r.isNavigationRequest() && r.frame() === this.page.mainFrame()) {
+        this.machineChannels.clear();
+        this.channelIndex.clear();
+      }
       const { pathname } = new URL(r.url());
       if (/^\/(api|p)\//.test(pathname)) this.httpRequests.push(pathname);
     });
@@ -1527,6 +1532,8 @@ export class TasksServer {
       this.commands.push({ command, project: typeof args.project === 'string' ? args.project : null });
       if (command === 'install_update') return this.answerInstall(args);
       if (command === 'add_machine') return this.answerAddMachine(args);
+      if (command === 'subscribe_machine') return this.answerSubscribeMachine(args);
+      if (command === 'retry_machine') return this.answerRetryMachine(args);
       if (command === 'list_projects') await this.listProjectsHeld;
       return this.reload(command, args);
     });
@@ -1598,6 +1605,107 @@ export class TasksServer {
     }
     await script.held;
     return script.error ? { error: { kind: 'failed', message: script.error } } : { ok: script.ok };
+  }
+
+  /** Each machine's workspaces as atm there answers them through `remote_request` (ATM-1039): their projects, each
+   * with its task file */
+  private remoteMachines: Record<string, Record<string, { id: string; name: string; path: string; body: string }[]>> =
+    {};
+
+  /** Machine `machine`'s workspace `workspace` holds these projects (a fixture by name or inline tasks each) */
+  remoteWorkspace(
+    machine: string,
+    workspace: string,
+    projects: { id: string; name: string; path: string; data: string | TasksData }[],
+  ) {
+    this.remoteMachines[machine] = {
+      ...this.remoteMachines[machine],
+      [workspace]: projects.map(({ data, ...p }) => ({ ...p, body: toBody(data) })),
+    };
+    return this;
+  }
+  /** Each machine's connection, as `subscribe_machine` tells it (connected unless set) */
+  machineStates: Record<string, { state: Record<string, unknown>; words: string | null }> = {};
+  /** The requests the page sent through `remote_request`, as `<machine> <method> <path>` */
+  remoteRequests: string[] = [];
+  /** The pages' machine watches: each machine's channels */
+  private machineChannels = new Map<string, number[]>();
+  /** The next index of each channel's message, as Tauri's channels number them */
+  private channelIndex = new Map<number, number>();
+
+  /** A message on the page's channel `id`, numbered after the last */
+  private async sendOn(id: number, message: unknown) {
+    const at = this.channelIndex.get(id) ?? 0;
+    this.channelIndex.set(id, at + 1);
+    await this.page.evaluate(
+      ([id, message, at]) => {
+        const callbacks = (window as unknown as { __atmCallbacks: Record<number, (m: unknown) => void> })
+          .__atmCallbacks;
+        callbacks[id as number]?.({ index: at, message });
+      },
+      [id, message, at] as const,
+    );
+  }
+
+  /** Machine `machine`'s connection is now `state`, told to the pages watching it */
+  async tellMachine(machine: string, state: Record<string, unknown>, words: string | null) {
+    this.machineStates[machine] = { state, words };
+    for (const id of this.machineChannels.get(machine) ?? []) await this.sendOn(id, { machine, state, words });
+  }
+
+  private async answerSubscribeMachine(args: Record<string, unknown>): Promise<{ ok?: unknown; error?: unknown }> {
+    const machine = String(args.machine);
+    const id = channelId(args.channel);
+    this.machineCalls.push({ command: 'subscribe_machine', args: { machine } });
+    this.machineChannels.set(machine, [...(this.machineChannels.get(machine) ?? []), id]);
+    const now = this.machineStates[machine] ?? { state: { kind: 'connected' }, words: null };
+    await this.sendOn(id, { machine, ...now });
+    return { ok: ++this.nextSubscription };
+  }
+
+  /** *Retry now*: the machine connected again */
+  private async answerRetryMachine(args: Record<string, unknown>): Promise<{ ok?: unknown; error?: unknown }> {
+    const machine = String(args.machine);
+    this.machineCalls.push({ command: 'retry_machine', args: { machine } });
+    this.machineChannels.delete(machine);
+    this.machineStates[machine] = { state: { kind: 'connected' }, words: null };
+    return { ok: null };
+  }
+
+  /** `remote_request`: atm on the machine's answer, from `remoteMachines`; a machine not connected fails it */
+  private remoteAnswer(args: Record<string, unknown>): { ok?: unknown; error?: unknown } {
+    const machine = String(args.machine);
+    const request = args.request as { method: string; path: string };
+    this.remoteRequests.push(`${machine} ${request.method} ${request.path}`);
+    const state = this.machineStates[machine]?.state.kind ?? 'connected';
+    if (state !== 'connected') return { error: { kind: 'failed', message: `${machine} isn’t connected` } };
+    const answer = (status: number, body: unknown) => ({
+      ok: {
+        status,
+        headers: [['content-type', 'application/json']],
+        body: [...Buffer.from(JSON.stringify(body))],
+      },
+    });
+    const [, workspace, rest] = /^api\/v2\/workspaces\/([^/]+)\/projects(.*)$/.exec(request.path.split('?')[0]) ?? [];
+    const projects = workspace ? this.remoteMachines[machine]?.[decodeURIComponent(workspace)] : undefined;
+    if (!projects) return answer(404, { error: 'not found' });
+    if (!rest) return answer(200, { projects: projects.map(({ id, name, path }) => ({ id, name, path })) });
+    const [, id, route] = /^\/([^/]+)\/(.+)$/.exec(rest) ?? [];
+    const project = projects.find((p) => p.id === decodeURIComponent(id ?? ''));
+    if (!project) return answer(404, { error: 'unknown project' });
+    if (route === 'tasks') {
+      const parsed = JSON.parse(asTaskViews(project.body)) as Record<string, unknown>;
+      delete parsed.generated_at;
+      return answer(200, parsed);
+    }
+    if (route === 'timeline') {
+      const parsed = JSON.parse(asTimeline(project.body, null, new URLSearchParams(request.path.split('?')[1] ?? '')));
+      delete parsed.generated_at;
+      return answer(200, parsed);
+    }
+    if (route === 'claims') return answer(200, { claims: [] });
+    if (route === 'worktrees') return answer(200, { worktrees: [] });
+    return answer(404, { error: 'not found' });
   }
 
   /** `install_update` (T-526): its progress on the page's channel (`updateProgress`, in order), then, once
@@ -1690,9 +1798,14 @@ export class TasksServer {
         };
       // Another workspace's list (`workspaces`): none of the fixture's projects are in it
       case 'list_projects':
-        return {
-          ok: { projects: (args.workspace ?? 'default') === 'default' ? this.projectList() : [] },
-        };
+        return (args.workspace ?? 'default') === 'default'
+          ? { ok: { projects: this.projectList(), remote: this.remote } }
+          : { ok: { projects: [], remote: [] } };
+      // A remote project's routes, answered by atm on its machine (ATM-1039)
+      case 'remote_request':
+        return this.remoteAnswer(args);
+      case 'subscribe_remote':
+        return { ok: ++this.nextSubscription };
       case 'search':
         return { ok: this.search(String(args.q ?? '')) };
       case 'project_tasks': {

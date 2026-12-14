@@ -21162,13 +21162,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §5.1, §5.2 and §11 task 5; [remote access](docs/remote-access-design.md) §5.3, flows 4 to 6.\n\n- For a remote project, the page's REST client (the one it uses with `atm serve`) sends through `remote_request` instead of `fetch`; polling with `ETag`s as in a browser.\n- `ATM @ build-box` wherever a project's name shows; the connection's states; offline: the last answer kept in memory, dimmed and read-only, *Retry now*; a write in flight when the link drops says it may not have been made and reloads.\n- *Show in Finder* and *Open in editor* become *Copy path on <machine>*.\n\n## Tests\nUnit tests of the client's routing; component tests of the marks and states. A UI test report with screenshots.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27368-ca29-7420-874b-40756e85cfda"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T10:44:32Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21178,7 +21178,13 @@
         }
       ],
       "sprint": "Remote Projects",
-      "number": 1039
+      "number": 1039,
+      "started_at": "2026-12-14T10:44:32Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-407ae137f138",

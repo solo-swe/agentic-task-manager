@@ -151,6 +151,48 @@ export async function addRemoteProjects(
   }
 }
 
+/** What the app tells of a machine's connection (`MachineNotice`, ATM-1039): its state, and the words the page shows
+ * for it (none once connected) */
+export interface MachineLinkNotice {
+  machine: string;
+  state: ConnectionState;
+  words: string | null;
+}
+
+/** Be told `onNotice` of machine `machine`'s connection now and at each change; the function returned ends it (called
+ * before the app has answered, it ends it as soon as it has). A machine the app can't watch says why, as a notice */
+export function watchMachine(machine: string, onNotice: (notice: MachineLinkNotice) => void): () => void {
+  let ended = false;
+  let id: number | null = null;
+  const channel = new Channel<MachineLinkNotice>();
+  channel.onmessage = (notice) => {
+    if (!ended) onNotice(notice);
+  };
+  invoke<number>('subscribe_machine', { machine, channel }).then(
+    (subscribed) => {
+      if (ended) void invoke('unsubscribe', { id: subscribed }).catch(() => {});
+      else id = subscribed;
+    },
+    (e: unknown) => {
+      if (!ended) onNotice({ machine, state: { kind: 'failed', message: message(e) }, words: message(e) });
+    },
+  );
+  return () => {
+    ended = true;
+    if (id !== null) void invoke('unsubscribe', { id }).catch(() => {});
+  };
+}
+
+/** Connect to machine `machine` again now (*Retry now*): its watchers then watch again */
+export async function retryMachine(machine: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    await invoke('retry_machine', { machine });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: message(e) };
+  }
+}
+
 /** Machine `id` called `name` now */
 export async function renameMachine(id: string, name: string): Promise<{ ok: true } | { ok: false; message: string }> {
   try {
