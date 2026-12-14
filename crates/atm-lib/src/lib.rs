@@ -21,6 +21,7 @@ pub mod foreign;
 pub mod inbox;
 pub mod leases;
 pub mod lifecycle;
+pub mod login_item;
 mod lookup;
 pub mod loop_rules;
 pub mod maintenance;

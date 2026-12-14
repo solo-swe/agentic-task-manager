@@ -171,7 +171,8 @@ describe('serve', () => {
     });
     assert.equal(alive(r.pid), false);
     assert.equal(record(atmHome), null);
-    assert.equal(atm(['service', 'status'], root).stdout, 'Dashboard server is not running.\n');
+    // Then whether it starts at login, in this machine's home folder (ATM-1046)
+    assert.match(atm(['service', 'status'], root).stdout, /^Dashboard server is not running\.\n/);
     assert.equal(atm(['service', 'stop'], root).stdout, 'Dashboard server is not running.\n');
     assert.deepEqual(JSON.parse(atm(['service', 'stop', '--json'], root).stdout), { stopped: [], stale_record: null });
   });
@@ -2858,7 +2859,7 @@ describe('serve', () => {
       started_at: 'x',
     };
     fs.writeFileSync(path.join(atmHome, 'server.json'), JSON.stringify(stale));
-    assert.equal(atm(['service', 'status'], root).stdout, 'Dashboard server is not running.\n');
+    assert.match(atm(['service', 'status'], root).stdout, /^Dashboard server is not running\.\n/);
     assert.equal(record(atmHome), null);
     fs.writeFileSync(path.join(atmHome, 'server.json'), JSON.stringify(stale));
     assert.match(atm(['service', '--port', String(port)], root).stdout, /Dashboard server started/);

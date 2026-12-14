@@ -287,7 +287,10 @@ fn a_service_command_refuses_a_bad_folder_and_a_dry_run_does_nothing() {
     let mut here = args("status");
     here.dir = Some(".".into());
     service(&here, TEXT, &folder).unwrap();
-    assert_eq!(printed(), "Dashboard server is not running.\n");
+    assert!(
+        printed().starts_with("Dashboard server is not running.\n"),
+        "ran there"
+    );
     for (action, refresh, line) in [
         (
             "start",

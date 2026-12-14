@@ -117,8 +117,8 @@ enum Command {
     },
     /// Run the dashboard server in the background.
     Service {
-        /// start, stop or status
-        #[arg(default_value = "start", value_parser = ["start", "stop", "status"])]
+        /// start, stop or status; install or uninstall its start at login
+        #[arg(default_value = "start", value_parser = ["start", "stop", "status", "install", "uninstall"])]
         action: String,
         /// Also open the dashboard in the browser
         #[arg(long)]

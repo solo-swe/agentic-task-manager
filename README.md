@@ -761,6 +761,11 @@ same local server, loaded the first time a page shows Markdown; nothing is fetch
 Run `/atm-serve --open` (see [Skills Reference](#atm-serve)). The dashboard needs atm's server: it loads the list of
 projects and their files from it, so opening the HTML file another way doesn't work.
 
+To have it start whenever you log in, run `atm service install` once (on macOS and Linux): it writes a login item, a
+LaunchAgent on macOS or a systemd user unit on Linux, that runs `atm service start --all` from your next login on.
+`atm service status` says whether it is installed, and `atm service uninstall` removes it. A Homebrew atm's login item
+starts the atm Homebrew keeps up to date, so it lasts across upgrades.
+
 ### Opening the dashboard from another machine
 
 atm's server listens on this machine only (`127.0.0.1`): nothing on the network can reach it. To open the dashboard
@@ -776,7 +781,8 @@ laptop's side may be any free port (`-L 9000:127.0.0.1:8765`, then `http://local
 running while you use the dashboard; Ctrl-C closes the tunnel.
 
 This is for your own machines: anyone who can use the tunnel acts as you on the server, through the dashboard
-(reviews, the inbox, your workspaces). `atm service start` on the server must be running first.
+(reviews, the inbox, your workspaces). atm's server must be running there first: `atm service start` on the server,
+or `atm service install` once, so it starts whenever you log in there.
 
 ### Watching live progress
 
@@ -914,6 +920,7 @@ Merge each branch back as usual (or open a PR per branch).
 | `atm claim list`, `atm claim heartbeat <id>`                                                                        | Who works on what, with time left on each lease; extend your claim's lease                                                                                                                |
 | `atm db init`                                                                                                | Register the `tasks.json` merge driver (the skills do this automatically)                                                                                                                 |
 | `atm service [start\|stop\|status] [--open] [--all]`                                                        | The dashboard server, one for all your projects                                                                                                                                           |
+| `atm service install`, `atm service uninstall`                                                               | Start the dashboard server whenever you log in (macOS and Linux), or stop doing so                                                                                                        |
 | `atm workspace list \| create \| delete \| rename \| projects \| add-project \| remove-project \| prune`        | The workspaces, named lists of the projects the dashboard shows (`default` always there)                                                                                                  |
 | `atm vcs repository [URL [--from OLD]]`                                                                   | The repository's web address, for commit and PR links (`atm db init` takes it from `origin`); after a move, setting the new one also moves the tasks' recorded PR links from the old address |
 

@@ -295,8 +295,9 @@ start. The other two are compared in §8.
 
 **One service, nothing new to start.** The socket is part of `atm service`, as its HTTP listener is: the same
 process opens both when it starts and closes both when it stops. On the server there is still exactly one thing to
-run, `atm service`, as today, and it starts at login ([ATM-1046](#task=ATM-1046)), so after a reboot the server answers without anyone
-logging in to start it. If it isn't running anyway (stopped, or never installed at login), the app says so with the
+run, `atm service`, as today, and `atm service install` has it start at login ([ATM-1046](#task=ATM-1046)). On Linux
+that is any login, an SSH one too (the user's systemd starts with it, and its unit with it; `loginctl enable-linger`
+starts it at boot, before anyone logs in); on macOS, a login to the desktop (a LaunchAgent). If it isn't running anyway (stopped, or never installed at login), the app says so with the
 command to run there, `atm service start` (§5.3, 6).
 
 **Its shortcoming: Windows servers.** A Unix socket is the one endpoint that is Unix-only. corridor hasn't tested a

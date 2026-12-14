@@ -241,7 +241,7 @@ annotation "Offline: the page keeps what it showed, read-only, and says since wh
 | Connected | nothing extra |
 | Reconnecting | *build-box offline · retrying in 30 s* in the page's header; the page keeps its last answer, dimmed and read-only; *Retry now* |
 | Offline (the app stopped trying: no network) | the same, *waiting for the network* |
-| EndpointUnavailable (atm isn't running there) | *atm isn't running on build-box: run atm service start there*, with *Retry* |
+| EndpointUnavailable (atm isn't running there) | *atm isn't running on build-box: run atm service start there (atm service install starts it at every login)*, with *Retry* |
 | VersionMismatch | *atm on build-box is older (or newer) than this app's*, naming the side to update |
 | Failed (a changed key, authentication) | the page says what happened and what to do, with *Retry*; it doesn't retry by itself |
 

@@ -95,6 +95,24 @@ fn starts_meanwhile(runtime: &MemoryRuntime, home: &Path, port: u16) {
     });
 }
 
+/// What status says of the login item when it isn't installed: nothing on Windows, where atm has none (ATM-1046)
+fn not_at_login() -> &'static str {
+    if cfg!(any(target_os = "macos", target_os = "linux")) {
+        "It doesn't start at login (`atm service install` makes it).\n"
+    } else {
+        ""
+    }
+}
+
+/// `starts_at_login` in status's `--json` when the item isn't installed
+fn not_at_login_json() -> Value {
+    if cfg!(any(target_os = "macos", target_os = "linux")) {
+        json!(false)
+    } else {
+        Value::Null
+    }
+}
+
 fn overview(action: &str) -> ServiceArgs {
     ServiceArgs {
         all: true,
@@ -107,11 +125,15 @@ fn status_says_whether_the_server_runs_and_which_others_answer() {
     let dir = TestDir::new();
     let (folder, _) = among(&dir, FakeProcesses::default(), None);
     service(&args("status"), TEXT, &folder).unwrap();
-    assert_eq!(printed(), "Dashboard server is not running.\n");
+    assert_eq!(
+        printed(),
+        format!("Dashboard server is not running.\n{}", not_at_login())
+    );
     service(&args("status"), JSON, &folder).unwrap();
     assert_eq!(
         printed_json(),
-        json!({"running": false, "url": null, "tunnel": null, "unrecorded": [], "older_atms": []})
+        json!({"running": false, "url": null, "tunnel": null, "starts_at_login": not_at_login_json(),
+               "unrecorded": [], "older_atms": []})
     );
 
     let dir = TestDir::new();
@@ -126,8 +148,9 @@ fn status_says_whether_the_server_runs_and_which_others_answer() {
         format!(
             "Dashboard server running: http://localhost:7777/ (pid 42, dashboard {version}, up 1h 0m)\nFrom \
              another machine of yours: ssh -N -L 7777:127.0.0.1:7777 <this machine>, then open \
-             http://localhost:7777/ there.\nAlso running, without a record: pid 43 on port 7778 (dashboard \
-             {version}); `atm service stop` stops it.\n"
+             http://localhost:7777/ there.\n{}Also running, without a record: pid 43 on port 7778 (dashboard \
+             {version}); `atm service stop` stops it.\n",
+            not_at_login()
         )
     );
     service(&args("status"), JSON, &folder).unwrap();
@@ -173,9 +196,10 @@ fn an_older_atms_server_is_reported() {
     assert_eq!(
         printed(),
         format!(
-            "Dashboard server is not running.\nAlso running: an older atm's server, still on ~/.agentic-task-manager: \
-             pid 44 on port 7777 (dashboard {version}). It shows only the projects that atm listed; upgrade it, or \
-             stop it with its own `atm service stop`.\n"
+            "Dashboard server is not running.\n{}Also running: an older atm's server, still on \
+             ~/.agentic-task-manager: pid 44 on port 7777 (dashboard {version}). It shows only the projects that atm \
+             listed; upgrade it, or stop it with its own `atm service stop`.\n",
+            not_at_login()
         )
     );
 }
@@ -617,4 +641,113 @@ fn the_start_lock_is_waited_for_then_refused() {
         take_start_lock(records, clock).is_ok(),
         "let go while waiting"
     );
+}
+
+/// ATM-1046: install writes atm's login item in the home folder the environment names, starting this atm; status says
+/// it starts at login; install again changes nothing; uninstall removes it, and again finds nothing to remove. A dry run
+/// names the file and writes nothing. Nothing is started or stopped
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn install_and_uninstall_write_and_remove_the_login_item() {
+    let dir = TestDir::new();
+    let (folder, runtime) = among(&dir, FakeProcesses::default(), None);
+    let item = LoginItem::on(std::env::consts::OS, &**runtime.runtime().environment()).unwrap();
+    assert!(
+        item.file.starts_with(dir.path().join("home")),
+        "the test's home"
+    );
+    let file = item.file.shown();
+    service(&args("install"), DRY, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        format!("[dry-run] would install atm's login item: {file}\n")
+    );
+    assert!(!item.installed());
+
+    service(&args("install"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        format!(
+            "atm service now starts at login: {file}. From your next login on; `atm service start` starts it now.\n"
+        )
+    );
+    assert!(item.installed());
+    let program = lasting_program(&std::env::current_exe().unwrap());
+    assert_eq!(
+        std::fs::read_to_string(&item.file).unwrap(),
+        item.text(&program)
+    );
+    service(&args("install"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        format!(
+            "atm service already starts at login: {file}. From your next login on; `atm service start` starts it \
+             now.\n"
+        )
+    );
+    // Another atm's item (an older install, say) is written again for this one
+    std::fs::write(&item.file, item.text(Path::new("/elsewhere/atm"))).unwrap();
+    service(&args("install"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        format!(
+            "atm service now starts at login (its login item rewritten for this atm): {file}. From your next login \
+             on; `atm service start` starts it now.\n"
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(&item.file).unwrap(),
+        item.text(&program)
+    );
+    service(&args("install"), JSON, &folder).unwrap();
+    assert_eq!(
+        printed_json(),
+        json!({"action": "unchanged", "file": file, "link": item.link.as_deref().map(PathText::shown)})
+    );
+    service(&args("status"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        "Dashboard server is not running.\nIt starts at login (`atm service uninstall` stops that).\n"
+    );
+    service(&args("status"), JSON, &folder).unwrap();
+    assert_eq!(printed_json()["starts_at_login"], json!(true));
+
+    service(&args("uninstall"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        format!(
+            "atm service no longer starts at login: {file} removed. A server running now runs on; `atm service stop` \
+             stops it.\n"
+        )
+    );
+    assert!(!item.installed() && !item.file.exists());
+    service(&args("uninstall"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        "atm service wasn't starting at login: nothing to remove.\n"
+    );
+    service(&args("uninstall"), JSON, &folder).unwrap();
+    assert_eq!(printed_json(), json!({"removed": false, "file": file}));
+    assert_eq!(
+        runtime.processes().started_processes().len(),
+        0,
+        "nothing started"
+    );
+}
+
+/// Where atm has no login item (Windows), install and uninstall are refused, and status says nothing of it
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn install_is_refused_where_atm_has_no_login_item() {
+    let dir = TestDir::new();
+    let (folder, _) = among(&dir, FakeProcesses::default(), None);
+    for action in ["install", "uninstall"] {
+        let refused = service(&args(action), TEXT, &folder).unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .starts_with("atm can't start at login on "),
+            "{refused}"
+        );
+    }
 }

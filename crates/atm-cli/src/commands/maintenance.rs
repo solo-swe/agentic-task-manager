@@ -16,6 +16,7 @@ use atm_common::{
 };
 use atm_lib::AtmRuntime;
 use atm_lib::check::check_project;
+use atm_lib::login_item::{LoginItem, LoginItemAction, lasting_program};
 use atm_lib::runtime::{ServerRecordStore, ServerStartLock};
 use serde::Serialize;
 
@@ -138,7 +139,7 @@ fn is_task_reference(word: &str) -> bool {
 /// What `atm service` is asked to do.
 #[derive(Debug, Clone)]
 pub struct ServiceArgs {
-    /// `start`, `stop` or `status`.
+    /// `start`, `stop`, `status`, `install` or `uninstall`.
     pub action: String,
     /// Also open the dashboard in the browser.
     pub open: bool,
@@ -700,6 +701,8 @@ struct ServiceStatus<'a> {
     url: Option<String>,
     /// The SSH command that opens it from another machine (ATM-1030), this machine's name left for the user to write
     tunnel: Option<String>,
+    /// Whether atm's login item starts it at login (ATM-1046); none on a system where atm has none
+    starts_at_login: Option<bool>,
     unrecorded: Vec<ListedServer<'a>>,
     older_atms: Vec<ListedServer<'a>>,
 }
@@ -711,6 +714,64 @@ fn tunnel_command(port: u16) -> String {
     format!("ssh -N -L {port}:127.0.0.1:{port} <this machine>")
 }
 
+/// What `atm service install` did, `--json`.
+#[derive(Serialize)]
+struct LoginItemInstall {
+    action: LoginItemAction,
+    file: String,
+    link: Option<String>,
+}
+
+/// What `atm service uninstall` did, `--json`.
+#[derive(Serialize)]
+struct LoginItemUninstall {
+    removed: bool,
+    file: String,
+}
+
+fn login_item_installed(item: &LoginItem, action: LoginItemAction, as_json: bool) {
+    if as_json {
+        print_json(&LoginItemInstall {
+            action,
+            file: item.file.shown(),
+            link: item.link.as_deref().map(PathText::shown),
+        });
+        return;
+    }
+    let done = match action {
+        LoginItemAction::Installed => "now starts at login",
+        LoginItemAction::Updated => "now starts at login (its login item rewritten for this atm)",
+        LoginItemAction::Unchanged => "already starts at login",
+    };
+    println!(
+        "atm service {done}: {}. From your next login on; `atm service start` starts it now.",
+        item.file.shown()
+    );
+}
+
+fn login_item_uninstalled(item: &LoginItem, removed: bool, as_json: bool) {
+    if as_json {
+        print_json(&LoginItemUninstall {
+            removed,
+            file: item.file.shown(),
+        });
+    } else if removed {
+        println!(
+            "atm service no longer starts at login: {} removed. A server running now runs on; `atm service stop` stops it.",
+            item.file.shown()
+        );
+    } else {
+        println!("atm service wasn't starting at login: nothing to remove.");
+    }
+}
+
+/// Whether atm's login item is installed on this system: none where atm has none (Windows), or no home folder.
+fn starts_at_login(runtime: &AtmRuntime) -> Option<bool> {
+    LoginItem::on(std::env::consts::OS, &**runtime.environment())
+        .ok()
+        .map(|item| item.installed())
+}
+
 impl DashboardService<'_> {
     fn serve_status(&self, as_json: bool, port: u16) {
         let home = &self.home;
@@ -718,12 +779,14 @@ impl DashboardService<'_> {
         let servers = self.servers_on(port);
         let strays = unrecorded_servers(home, &servers, record.as_ref().map(|r| r.server.pid));
         let older = older_atms_servers(self.legacy.as_deref(), &servers);
+        let at_login = starts_at_login(self.runtime);
         if as_json {
             print_json(&ServiceStatus {
                 running: record.is_some(),
                 record: record.as_ref(),
                 url: record.as_ref().map(|r| server_url(r.server.port, None)),
                 tunnel: record.as_ref().map(|r| tunnel_command(r.server.port)),
+                starts_at_login: at_login,
                 unrecorded: strays.iter().map(listed).collect(),
                 older_atms: older.iter().map(listed).collect(),
             });
@@ -751,6 +814,11 @@ impl DashboardService<'_> {
                     server_url(record.server.port, None)
                 );
             }
+        }
+        match at_login {
+            Some(true) => println!("It starts at login (`atm service uninstall` stops that)."),
+            Some(false) => println!("It doesn't start at login (`atm service install` makes it)."),
+            None => {}
         }
         for info in &strays {
             println!(
@@ -797,7 +865,8 @@ fn open_browser(processes: &dyn Processes, url: &str, cwd: &Path) {
     }
 }
 
-/// `atm service [start|stop|status]`: run the dashboard server in the background.
+/// `atm service [start|stop|status|install|uninstall]`: run the dashboard server in the background, or have it start at
+/// login (ATM-1046).
 ///
 /// # Errors
 /// A `--dir` that isn't a folder, no task file to serve, a server that wouldn't start or stop.
@@ -855,6 +924,23 @@ pub fn service(args: &ServiceArgs, ctx: Context, folder: &WorkingFolder) -> Resu
                 return Ok(());
             }
             dashboard.serve_stop(args.port)?.print(ctx.json);
+        }
+        "install" | "uninstall" => {
+            let item = LoginItem::on(std::env::consts::OS, &**runtime.environment())?;
+            if ctx.dry_run {
+                println!(
+                    "[dry-run] would {} atm's login item: {}",
+                    args.action,
+                    item.file.shown()
+                );
+                return Ok(());
+            }
+            if args.action == "install" {
+                let program = lasting_program(&own_program()?);
+                login_item_installed(&item, item.install(&program)?, ctx.json);
+            } else {
+                login_item_uninstalled(&item, item.uninstall()?, ctx.json);
+            }
         }
         _ => dashboard.serve_status(ctx.json, args.port),
     }
