@@ -80,3 +80,19 @@
     The socket wins because `atm service` already holds the file watchers that subscriptions need, has no `PATH` problem, costs no process start, and serves the REST routes it mirrors. The shared library would need a C ABI around atm-lib, `unsafe` code in the bridge, and an artifact corridor doesn't install.
 
     Round 8 says this in §5.3, with the three as a table; §8 keeps the comparison.
+    - **Hakan Serce** · 2026-12-14T06:40:47Z · c15
+      Then why can't we use atm service REST routes and need another implementation?
+      - **claude:04883633** · 2026-12-14T06:43:29Z · c16
+        We can, and round 9 proposes exactly that. corridor's public README and design (solo-swe/corridor) say:
+
+        - the endpoint must speak corridor's wire: the bridge reads the endpoint's HELLO and reports `NotCorridor` otherwise, so it can't be pointed at the HTTP port;
+        - but a corridor call carries whatever request the protocol defines (a bytes stream goes one way only, so it can't carry HTTP both ways).
+
+        So `AtmProtocol` has one call, an HTTP request in and its response out. The socket's handler in `atm service` passes it to the same REST router in-process. The routes stay the only implementation, with the same checks, limits and `ETag`s, and a new route works remotely with no change. In the app, the page uses the REST client it already has for `atm serve`, sending requests through an app command to corridor instead of `fetch`.
+
+        Changed in round 9:
+
+        - §5.3: rewritten to say this.
+        - §6.1: the risk of a rule bypassed by a second implementation is gone. A new risk replaces it: polling over SSH may be slow (`ETag`s keep it cheap, and pushed changes can come later).
+        - §8: the typed messages per use case are a rejected alternative.
+        - §9: tasks 7 to 9 are smaller.
