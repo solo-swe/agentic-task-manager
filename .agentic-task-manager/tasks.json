@@ -22825,7 +22825,7 @@
       "description": "Ship the sprint *Remote Projects* as 0.50.0, as AGENTS.md's *Versions* and *CI* sections describe. It contains:\n- remote projects over corridor: machines added over SSH, a machine's projects in a workspace, their pages, writes and changes pushed through the machine, the offline page and its countdown, `atm machine` and `atm workspace add-project --machine`, `atm service install`;\n- the app on Windows: the installer (unsigned), the system title bar, the menu's shortcuts, Mermaid diagrams, atm.exe on a clean Windows;\n- CompMD 1.0.0 and its page policy from `cspFor`;\n- the review fixes (the Submit popup, the diff's code-block headers, split view of a new document, binary files in a round, a comment saved as a draft when it loses focus);\n- CI: cargo-nextest pre-built, the timings baseline, the commit attribution check; cross-spawn 7.1.1.\n\n## Change\n- **The version:** 0.50.0 in `Cargo.toml` (`[workspace.package]`), and `Cargo.lock` agreeing.\n- **`CHANGELOG.md` and `WHATS-NEW.md`:** the `[0.50.0]` entries, dated the release day. The changelog has every done sprint task, with a Security section (cross-spawn 7.1.1, ATM-1010; the machines and remote projects invariants, ATM-1045; the attribution check, ATM-1018; the glib alert dismissed, ATM-1050). WHATS-NEW keeps 3-6 plain-language bullets.\n- **Help:** `docs/help.md` gets what a user needs about machines and remote projects, if it has no topic for them yet.\n- **Screenshots:** regenerate the Linux baselines the sprint changed with `pnpm run test:e2e:visual:update` (Docker), look at them, commit them, and delete baselines whose test is gone.\n- **The security checklist** (`docs/security-architecture.md` §3): the 0.50.0 entry. This release changes `docs/agent/` and `skills/claude-code.json`, so the agent sandbox is due before the release PR merges; it needs a model API key, so Hakan runs it or decides to release without it. The new entry points (corridor.sock, the machine routes and commands) are in the document from ATM-1045: check them there.\n- **Verify:** in `dashboard/`, `pnpm run verify` (the screenshots included); `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all --check` and `cargo deny check`.\n\n## Push\nPushing this task's commits to the sprint branch is fine. The release PR to `main`, merging, tagging and publishing are Hakan's, unless he says to go on.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "Cargo.toml",
@@ -22837,7 +22837,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-14T19:40:02Z",
-      "updated_at": "2026-12-14T19:51:40Z",
+      "updated_at": "2026-12-14T20:22:34Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22862,15 +22862,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T19:51:40Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T19:51:40Z",
           "kind": "review",
           "text": "CR-408: Release 0.50.0",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T20:22:27Z",
+          "kind": "note",
+          "text": "Approved: in CR-408 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T20:22:34Z",
+          "kind": "outcome",
+          "text": "CR-408 approved. 0.50.0 prepared on remote-projects. The agent sandbox, the release PR, the merge and the tag are left to Hakan.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T19:51:40Z",
+          "to": "2026-12-14T20:22:27Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T20:22:34Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

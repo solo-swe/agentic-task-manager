@@ -2,12 +2,12 @@
 id = "01a2761c-5efe-70a6-a490-5d473754ae70"
 number = 408
 title = "Release 0.50.0"
-status = "open"
+status = "approved"
 tasks = ["ATM-1058"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T19:51:40Z
-updated = 2026-12-14T19:51:40Z
+updated = 2026-12-14T20:22:27Z
 +++
 
 Release 0.50.0, the sprint Remote Projects.
