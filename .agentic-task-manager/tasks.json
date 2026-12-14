@@ -20560,14 +20560,14 @@
       "description": "[Remote access](docs/remote-access-design.md) §5.4 and §9, task 3.\n\n- Add `corridor` 0.4 (crates.io) as a dependency where both sides reach it (a small crate of its own, or atm-common if the layer rule allows: say which in the commit), and check it and its dependencies with `cargo deny`.\n- `AtmProtocol`: `NAME = \"atm\"`, `VERSION` and `COMPATIBLE` (moving with the REST API), `ENDPOINT = Endpoint::unix(\"~/.local/share/atm/corridor.sock\")`, one call `Call::Http { method, path, headers, body }` and its reply `Reply::Http { status, headers, body }`. No subscriptions or byte streams yet.\n\n## Tests\nThe protocol's values (name, endpoint pattern accepted by corridor), a request and a reply round-tripping through serde, the size limit.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "Cargo.toml",
         "deny.toml"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:31:31Z",
+      "updated_at": "2026-12-14T07:56:10Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20578,17 +20578,34 @@
       ],
       "sprint": "Remote Projects",
       "number": 1032,
-      "started_at": "2026-12-14T07:30:01Z",
+      "blocks": [
+        {
+          "from": "2026-12-14T07:31:31Z",
+          "to": "2026-12-14T07:56:09Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-14T07:30:01Z",
+          "to": "2026-12-14T07:31:31Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-14T07:56:09Z",
+          "kind": "answer",
+          "text": "corridor’s ENDPOINT is one constant path, sent before the server’s OS is known, but atm’s state folder differs by platform and can be moved (ATM_STATE_DIR, state.dir). Proposed: a fixed ~/.local/share/atm/corridor.sock on Linux and macOS, in a 0700 folder of its own outside the state folder, served by the atm service using the default state folder (one with ATM_STATE_DIR set, as in tests, serves none unless asked). Agree, or another place? → Agreed: a fixed ~/.local/share/atm/corridor.sock on Linux and macOS, in a private folder outside atm’s state folder.",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-14T07:56:10Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "corridor’s ENDPOINT is one constant path, sent before the server’s OS is known, but atm’s state folder differs by platform and can be moved (ATM_STATE_DIR, state.dir). Proposed: a fixed ~/.local/share/atm/corridor.sock on Linux and macOS, in a 0700 folder of its own outside the state folder, served by the atm service using the default state folder (one with ATM_STATE_DIR set, as in tests, serves none unless asked). Agree, or another place?"
-      ],
-      "blocked_at": "2026-12-14T07:31:31Z"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-4073e93924e4",
@@ -20634,13 +20651,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §2 and §11 task 1, with [remote access](docs/remote-access-design.md) Appendix A.3.\n\n- `machines.json` in the state folder (no credentials, no host keys), written atomically under the folder's lock: `id`, `name`, `host`, `user`, `port`, `route`, `added_at`; the id's pattern; host, user and port checked so they can only reach `ssh` as separate arguments.\n- Two workspace entry kinds: one project (`machine`, `workspace` on the server, default `default`, `id`, `name`, `path`) and all of a machine's (`machine`, `workspace`, `all: true`). Schema in `crates/atm-common/schema/`, ADR-003's note, and an older atm skipping them (checked).\n\n## Tests\nUnit tests in a `TestDir`: each check, each entry kind, malformed values read as missing, the older-atm skip.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "docs/adr/ADR-003-workspaces.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:32:33Z",
+      "updated_at": "2026-12-14T07:59:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20651,17 +20668,28 @@
       ],
       "sprint": "Remote Projects",
       "number": 1034,
-      "started_at": "2026-12-14T07:31:35Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Remote entries in projects are unsafe for atm 0.49 and older. An All entry (no path) makes WorkspaceRecord refuse the file, so its next write moves the file aside and empties the workspace. A one-project entry’s server path reads as a missing local folder that prune removes. Proposed: remote entries under a new key, remote_projects, which older atm keeps untouched, with the project order across both kept in its own field. Agree?"
+      "blocks": [
+        {
+          "from": "2026-12-14T07:32:33Z",
+          "to": "2026-12-14T07:59:44Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-14T07:32:33Z"
+      "attempts": [
+        {
+          "from": "2026-12-14T07:31:35Z",
+          "to": "2026-12-14T07:32:33Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-14T07:59:44Z",
+          "kind": "answer",
+          "text": "Remote entries in projects are unsafe for atm 0.49 and older. An All entry (no path) makes WorkspaceRecord refuse the file, so its next write moves the file aside and empties the workspace. A one-project entry’s server path reads as a missing local folder that prune removes. Proposed: remote entries under a new key, remote_projects, which older atm keeps untouched, with the project order across both kept in its own field. Agree? → Grouped by machine (Hakan, 2026-12-14): a remote entry keeps its machine, and the workspace file lists them under a new key older atm leaves alone, one group per machine (its machine id, then its projects, or all of them from a server workspace), in the order shown. The sidebar may show them grouped by machine, as Herdr does, so no order field across local and remote projects is needed.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27368-ca29-7420-874b-40756e85cfda",

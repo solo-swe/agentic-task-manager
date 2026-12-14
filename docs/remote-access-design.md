@@ -289,7 +289,11 @@ names). So the choice is which process on the server receives the stream:
 | A command | a new `atm` process for each stream |
 | A shared library | the bridge itself, loading atm-lib |
 
-The socket, `~/.local/share/atm/corridor.sock`, is owner-only (0600, in the 0700 state folder). Only `atm service`
+The socket, `~/.local/share/atm/corridor.sock`, is owner-only (0600, in a 0700 folder of its own). The path is fixed
+on Linux and macOS because corridor sends it before it knows the server's platform, so it can't follow atm's state
+folder, which differs by platform and can be moved (`ATM_STATE_DIR`, `state.dir`): the `atm service` of the default
+state folder serves it, and one with `ATM_STATE_DIR` set, as in the tests, serves none unless asked (agreed in
+[ATM-1032](#task=ATM-1032), whose crate `atm-protocol` holds `AtmProtocol`). Only `atm service`
 holds the router to hand calls to; its path doesn't depend on the SSH shell's `PATH`, and a call costs no process
 start. The other two are compared in §8.
 

@@ -9,6 +9,7 @@
     "crates/atm-docs": 100,
     "crates/atm-fs": 100,
     "crates/atm-lib": 100,
+    "crates/atm-protocol": 100,
     "crates/atm-review": 100,
     "crates/atm-vcs": 100
   },

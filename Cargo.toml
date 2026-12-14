@@ -27,6 +27,13 @@ atm-review = { path = "crates/atm-review" }
 atm-docs = { path = "crates/atm-docs" }
 atm-lib = { path = "crates/atm-lib" }
 atm-api = { path = "crates/atm-api" }
+atm-protocol = { path = "crates/atm-protocol" }
+# Remote projects (docs/remote-access-design.md, approved in ATM-973): our SSH library, which carries atm's protocol
+# (atm-protocol) to `atm service` on a development server. Its default feature embeds its bridge builds, which only the
+# app needs, so it is off here
+corridor = { version = "0.4", default-features = false }
+# atm-protocol's bodies in JSON (ATM-1032, for Hakan's approval in its review). Already in the tree through Tauri
+base64 = "0.22"
 # CompMD in a Tauri app (ADR-006, T-524): CompMD's own plugin serves the bundle the page's build wrote (the frames and
 # the packs) on a compmd: scheme, embedded by the app's build.rs (the `build` feature). Its version is
 # @compmd/sandbox's (dashboard/package.json): they are released together
