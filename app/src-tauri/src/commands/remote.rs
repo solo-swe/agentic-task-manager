@@ -1,9 +1,12 @@
 //! Remote projects (docs/remote-access-design.md §5, ATM-1035): the page's request for a route of a project on another
 //! machine, sent to `atm service` there through the machine's connection (atm-lib's, opened on first use and kept for
-//! the app's life), and that connection's state, told to the page per machine as it changes.
+//! the app's life), that connection's state, told to the page per machine as it changes, and each change to a remote
+//! project or workspace, pushed by `atm service` there (ATM-1048).
 
-use atm_common::MachineId;
-use atm_lib::remote::{LinkState, RemoteReply, RemoteRequest};
+use std::sync::Arc;
+
+use atm_common::{MachineId, ProjectId, WorkspaceId};
+use atm_lib::remote::{LinkState, RemoteReply, RemoteRequest, RemoteWatch};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use specta::Type;
@@ -113,6 +116,91 @@ pub async fn subscribe_machine<R: Runtime>(
     let subscription = machines.watch_link(&machine, move |link| {
         let _ = channel.send(MachineNotice::of(&id, &name, &link));
     })?;
+    Ok(state.keep(window.label(), subscription))
+}
+
+/// What a page shows of a machine's, to be told of each change to (ATM-1048): one of its workspaces, a project in one,
+/// or that project's working copy (a live review's), by their IDs there.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PageWatch {
+    Workspace {
+        workspace: WorkspaceId,
+    },
+    Project {
+        workspace: WorkspaceId,
+        project: ProjectId,
+    },
+    WorkingCopy {
+        workspace: WorkspaceId,
+        project: ProjectId,
+    },
+}
+
+impl From<PageWatch> for RemoteWatch {
+    fn from(watch: PageWatch) -> Self {
+        match watch {
+            PageWatch::Workspace { workspace } => Self::Workspace(workspace),
+            PageWatch::Project { workspace, project } => Self::Project(workspace, project),
+            PageWatch::WorkingCopy { workspace, project } => Self::WorkingCopy(workspace, project),
+        }
+    }
+}
+
+/// What a remote subscription's channel says: what it watches on `machine` changed, or may have while its connection
+/// was lost (atm there opened it again), so the page reads it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct RemoteChangeNotice {
+    pub machine: MachineId,
+    /// The workspace there the subscription watches.
+    pub workspace: WorkspaceId,
+    /// The project there, for a project's or its working copy's subscription.
+    pub project: Option<ProjectId>,
+}
+
+impl RemoteChangeNotice {
+    /// The notice of a change to what `watch` names on `machine`.
+    #[must_use]
+    pub fn of(machine: &MachineId, watch: &RemoteWatch) -> Self {
+        let (workspace, project) = match watch {
+            RemoteWatch::Workspace(w) => (w.clone(), None),
+            RemoteWatch::Project(w, p) | RemoteWatch::WorkingCopy(w, p) => {
+                (w.clone(), Some(p.clone()))
+            }
+        };
+        Self {
+            machine: machine.clone(),
+            workspace,
+            project,
+        }
+    }
+}
+
+/// Be told on `channel` of each change to what `watch` names on `machine`, pushed by `atm service` there, and once
+/// after each reconnect (its connection opened if it isn't yet), instead of polling. The subscription's ID, for
+/// `unsubscribe`; it also ends when the window closes or reloads.
+///
+/// # Errors
+/// No such machine (`NotFound`); one this atm can't reach (`Refused`), or a connection that can't open one.
+#[tauri::command]
+#[specta::specta]
+pub async fn subscribe_remote<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, AppState>,
+    machine: MachineId,
+    watch: PageWatch,
+    channel: Channel<RemoteChangeNotice>,
+) -> Result<u32, AppError> {
+    let watch = RemoteWatch::from(watch);
+    let message = RemoteChangeNotice::of(&machine, &watch);
+    let machines = state.workspaces.runtime().machines();
+    let subscription = machines.subscribe(
+        &machine,
+        &watch,
+        Arc::new(move || {
+            let _ = channel.send(message.clone());
+        }),
+    )?;
     Ok(state.keep(window.label(), subscription))
 }
 

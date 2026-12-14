@@ -14,11 +14,11 @@ use atm_common::{
     RemoteEntryKind, Result, WorkspaceId,
 };
 
-use crate::AtmRuntime;
-use crate::Subscription;
 use crate::remote::{
-    LinkState, MachineLink, RemoteReply, RemoteRequest, call_failure, tell_states,
+    LinkState, MachineLink, RemoteReply, RemoteRequest, RemoteWatch, call_failure, tell_states,
+    tell_updates,
 };
+use crate::{AtmRuntime, OnChange, Subscription};
 
 pub mod catalog;
 
@@ -133,6 +133,30 @@ impl<'a> Machines<'a> {
         tell: impl Fn(LinkState) + Send + 'static,
     ) -> Result<Subscription> {
         Ok(tell_states(self.link(id)?.states(), tell))
+    }
+
+    /// Be told by `on_change` of each change to what `watch` names on the machine `id` (ATM-1048), and once more after
+    /// each reconnect, until the subscription is dropped ([`crate::remote::tell_updates`]); its connection is opened if
+    /// it isn't yet. What the machine doesn't list ends it there unannounced: the page's reads say so.
+    ///
+    /// # Errors
+    /// As [`Self::link`]; a connection that can't open one, in the words of what the user can do.
+    ///
+    /// # Panics
+    /// Outside a tokio runtime.
+    pub fn subscribe(
+        &self,
+        id: &MachineId,
+        watch: &RemoteWatch,
+        on_change: OnChange,
+    ) -> Result<Subscription> {
+        let subscription = watch.subscription()?;
+        let machine = self.get(id)?;
+        let link = self.runtime.links().link(&machine)?;
+        let events = link
+            .subscribe(subscription)
+            .map_err(|e| call_failure(machine.name(), &e))?;
+        Ok(tell_updates(events, on_change))
     }
 
     /// Add the machine at `address`, called `name` (its ID without one), once `atm service` there answers

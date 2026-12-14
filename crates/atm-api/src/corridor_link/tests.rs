@@ -4,6 +4,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use atm_common::FakeEnvironment;
 use atm_common::home::state_dir_in;
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::routes;
+use crate::routes::test_support;
 
 const PORT: u16 = 7781;
 
@@ -309,4 +311,133 @@ fn a_response_too_large_is_refused_and_a_header_not_text_left_out() {
     let names: Vec<_> = headers.as_slice().iter().map(HttpHeader::name).collect();
     assert_eq!(names, ["x-text"]);
     assert_eq!(body.as_bytes().len(), MAX_BODY, "at the limit, carried");
+}
+
+/// A handler of a server of `atm`'s memory parts
+fn link_of(atm: &MemoryRuntime) -> CorridorLink {
+    CorridorLink::new(Arc::new(ServerFacts::of(&atm.runtime(), PORT)))
+}
+
+/// An `OnChange` counting its calls, and the count
+fn counted() -> (OnChange, Arc<AtomicUsize>) {
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&count);
+    (
+        Arc::new(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        }),
+        count,
+    )
+}
+
+fn remote(id: &str) -> RemoteId {
+    RemoteId::new(id).unwrap()
+}
+
+fn project_p1() -> Subscription {
+    Subscription::Project {
+        workspace: remote("default"),
+        project: remote("p1"),
+    }
+}
+
+/// An atm listing `p1` with T-1 in progress, claimed by `claude:a` until 10:00
+fn claimed() -> MemoryRuntime {
+    let atm = MemoryRuntime::of(test_support::project(&json!([
+        {"id": "T-1", "name": "One", "status": "in_progress"}
+    ])));
+    test_support::claim(&atm, "T-1", "claude:a", "main", "2026-05-01T10:00:00Z");
+    atm
+}
+
+/// ATM-1048: a project's subscription is told of what its page shows changing, as the server's own page's would be:
+/// a task added or a new holder, never a lease renewed alone; dropped, it tells nothing more
+#[test]
+fn a_projects_subscription_is_told_what_its_page_shows_changing_until_dropped() {
+    let atm = claimed();
+    let (on_change, count) = counted();
+    let watching = link_of(&atm).watch(&project_p1(), on_change).unwrap();
+    test_support::claim(&atm, "T-1", "claude:a", "main", "2026-05-01T10:05:00Z");
+    assert_eq!(count.load(Ordering::SeqCst), 0, "a lease renewed alone");
+    test_support::claim(&atm, "T-1", "claude:b", "main", "2026-05-01T10:05:00Z");
+    assert_eq!(count.load(Ordering::SeqCst), 1, "a new holder");
+    test_support::add_task(&atm, &json!({"id": "T-2", "name": "Two"}));
+    assert_eq!(count.load(Ordering::SeqCst), 2, "a task added");
+    drop(watching);
+    test_support::add_task(&atm, &json!({"id": "T-3", "name": "Three"}));
+    assert_eq!(count.load(Ordering::SeqCst), 2, "dropped: nothing more");
+}
+
+/// ATM-1048: a workspace's subscription is told of its projects' changes
+#[test]
+fn a_workspaces_subscription_is_told_of_its_projects_changes() {
+    let atm = claimed();
+    let (on_change, count) = counted();
+    let workspace = Subscription::Workspace {
+        workspace: remote("default"),
+    };
+    let _watching = link_of(&atm).watch(&workspace, on_change).unwrap();
+    test_support::add_task(&atm, &json!({"id": "T-2", "name": "Two"}));
+    assert!(count.load(Ordering::SeqCst) >= 1, "told");
+}
+
+/// ATM-1048: what the server doesn't list, an ID atm wouldn't take, or a working copy a project in memory hasn't, is
+/// refused with atm's error kind, and nothing is watched
+#[test]
+fn a_subscription_to_what_isnt_there_is_refused_by_its_kind() {
+    let atm = claimed();
+    let link = link_of(&atm);
+    let refusals = [
+        (
+            Subscription::Workspace {
+                workspace: remote("elsewhere"),
+            },
+            "not_found",
+        ),
+        (
+            Subscription::Project {
+                workspace: remote("default"),
+                project: remote("p9"),
+            },
+            "not_found",
+        ),
+        (
+            Subscription::Project {
+                // The protocol carries it; atm's IDs stop at 64
+                workspace: remote(&"w".repeat(100)),
+                project: remote("p1"),
+            },
+            "invalid",
+        ),
+        (
+            Subscription::WorkingCopy {
+                workspace: remote("default"),
+                project: remote("p1"),
+            },
+            "refused",
+        ),
+    ];
+    for (subscription, kind) in refusals {
+        let (on_change, _) = counted();
+        let refused = link.watch(&subscription, on_change).expect_err("refused");
+        assert_eq!(refused.code(), kind, "{subscription:?}: {refused:?}");
+        assert_ne!(refused.message(), "");
+    }
+}
+
+/// Each of atm's error kinds is named as the app's commands name it
+#[test]
+fn each_error_kind_has_its_code() {
+    use atm_common::Error as E;
+    let kinds = [
+        (E::NotFound(String::new()), "not_found"),
+        (E::Invalid(String::new()), "invalid"),
+        (E::Refused(String::new()), "refused"),
+        (E::TooLarge(String::new()), "too_large"),
+        (E::Conflict(String::new()), "conflict"),
+        (E::failed(""), "failed"),
+    ];
+    for (error, code) in kinds {
+        assert_eq!(error_kind(&error), code);
+    }
 }

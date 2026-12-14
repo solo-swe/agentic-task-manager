@@ -1,7 +1,8 @@
 //! atm's protocol over corridor (docs/remote-access-design.md §5.4): the app sends a remote project's REST requests
 //! through corridor to `atm service` on the development server, which hands each to its REST router in-process and
 //! sends back the response. The routes stay the one implementation, with their checks, limits and `ETag`s; this crate
-//! only carries them.
+//! only carries them. A subscription (ATM-1048) names what a page shows there, and its events say only that it
+//! changed: the page reads it again through the routes.
 //!
 //! Every value is checked as it is made and as it is read off the wire (`try_from`), so a call that reaches the
 //! server's handler is one the router can be given, and fits in one corridor message.
@@ -76,14 +77,74 @@ pub enum Reply {
     },
 }
 
-/// No subscription yet: live updates come by polling the routes, as in a browser (§5.4). Nothing can be made of it,
-/// so a client can't send one and a server refuses one it reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Subscription {}
+/// What a page in the app shows of the server's, to be told of each change to (ATM-1048): the server's own
+/// subscription to it, as its page's in a browser. Each names its workspace and project as the server lists them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Subscription {
+    /// A workspace: its list of projects and each one's data.
+    Workspace { workspace: RemoteId },
+    /// One project's data: its tasks, reviews, inbox and documents, as its page shows them.
+    Project {
+        workspace: RemoteId,
+        project: RemoteId,
+    },
+    /// One project's working copy, as a live review shows it.
+    WorkingCopy {
+        workspace: RemoteId,
+        project: RemoteId,
+    },
+}
 
-/// No subscription's events yet (`Subscription`).
+/// What a subscription tells: what it watches changed, so the page asks the routes again, with its `ETag`s. It
+/// carries none of the data, as the app's own `ChangeNotice` doesn't.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Event {}
+#[serde(rename_all = "snake_case")]
+pub enum Event {
+    Changed,
+}
+
+/// The longest workspace or project ID a subscription names.
+pub const MAX_ID: usize = 128;
+
+/// A workspace's or project's ID as the server lists it: ASCII letters, digits, `-`, `_` and `.`, at most [`MAX_ID`]
+/// long, so every one atm makes is carried. It names, never reaches, a file: which ones exist is the server's to say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct RemoteId(String);
+
+impl RemoteId {
+    /// # Errors
+    /// An empty ID, one over [`MAX_ID`], or one with another character (`ProtocolError::Id`).
+    pub fn new(id: impl Into<String>) -> Result<Self, ProtocolError> {
+        let id = id.into();
+        let allowed = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+        let fits = !id.is_empty() && id.len() <= MAX_ID && id.chars().all(allowed);
+        if fits {
+            Ok(Self(id))
+        } else {
+            Err(ProtocolError::Id(id))
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for RemoteId {
+    type Error = ProtocolError;
+    fn try_from(id: String) -> Result<Self, Self::Error> {
+        Self::new(id)
+    }
+}
+
+impl From<RemoteId> for String {
+    fn from(id: RemoteId) -> Self {
+        id.0
+    }
+}
 
 /// The methods atm's routes answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +195,10 @@ pub enum ProtocolError {
     BodyEncoding,
     #[error("{0} isn't an HTTP status (100 to 599)")]
     Status(u16),
+    #[error(
+        "{0:?} isn't a workspace or project ID: 1 to {MAX_ID} letters, digits, `-`, `_` or `.`"
+    )]
+    Id(String),
 }
 
 /// A request's path from the server's root, as the page's API URLs are (`api/v2/workspaces?x=1`): no leading slash,

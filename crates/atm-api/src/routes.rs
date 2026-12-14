@@ -24,7 +24,7 @@ mod reviews;
 mod stats;
 mod tasks;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod timeline;
 mod workspaces;
 
@@ -68,6 +68,11 @@ impl Projects {
     #[must_use]
     pub fn of(workspaces: Workspaces) -> Self {
         Self { workspaces }
+    }
+
+    /// The workspaces it shows.
+    pub(crate) fn workspaces(&self) -> &Workspaces {
+        &self.workspaces
     }
 
     /// The runtime they are kept and opened with.

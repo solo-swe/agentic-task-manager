@@ -272,10 +272,99 @@ fn the_largest_call_and_reply_fit_in_a_corridor_message() {
     assert_eq!(get("api/v2/workspaces"), get("api/v2/workspaces"));
 }
 
+fn id(text: &str) -> RemoteId {
+    RemoteId::new(text).unwrap()
+}
+
+/// ATM-1048: each subscription and the event round-trip as their JSON
 #[test]
-fn no_subscription_can_be_read() {
-    assert!(serde_json::from_value::<Subscription>(json!("anything")).is_err());
+fn subscriptions_and_their_event_round_trip_as_json() {
+    let cases = [
+        (
+            Subscription::Workspace {
+                workspace: id("default"),
+            },
+            json!({"kind": "workspace", "workspace": "default"}),
+        ),
+        (
+            Subscription::Project {
+                workspace: id("default"),
+                project: id("atm"),
+            },
+            json!({"kind": "project", "workspace": "default", "project": "atm"}),
+        ),
+        (
+            Subscription::WorkingCopy {
+                workspace: id("w_2"),
+                project: id("my.project-1"),
+            },
+            json!({"kind": "working_copy", "workspace": "w_2", "project": "my.project-1"}),
+        ),
+    ];
+    for (subscription, written) in cases {
+        assert_eq!(serde_json::to_value(&subscription).unwrap(), written);
+        assert_eq!(
+            serde_json::from_value::<Subscription>(written).unwrap(),
+            subscription
+        );
+    }
+    assert_eq!(
+        serde_json::to_value(Event::Changed).unwrap(),
+        json!("changed")
+    );
+    assert_eq!(
+        serde_json::from_value::<Event>(json!("changed")).unwrap(),
+        Event::Changed
+    );
+}
+
+/// ATM-1048: a subscription or event that isn't one is refused as it is read, an ID that isn't one among them
+#[test]
+fn malformed_subscriptions_and_events_are_refused() {
+    let refused = [
+        json!("anything"),
+        json!({"kind": "machine", "workspace": "default"}),
+        json!({"kind": "workspace"}),
+        json!({"kind": "project", "workspace": "default"}),
+        json!({"kind": "workspace", "workspace": 7}),
+        json!({"kind": "workspace", "workspace": "../etc"}),
+        json!({"kind": "workspace", "workspace": "a b"}),
+        json!({"kind": "project", "workspace": "default", "project": ""}),
+    ];
+    for written in refused {
+        assert!(
+            serde_json::from_value::<Subscription>(written.clone()).is_err(),
+            "{written}"
+        );
+    }
     assert!(serde_json::from_value::<Event>(json!({"changed": 1})).is_err());
+    assert!(serde_json::from_value::<Event>(json!("deleted")).is_err());
+}
+
+/// ATM-1048: IDs of letters, digits, `-`, `_` and `.`, up to the limit: every ID atm makes (a project's may start with
+/// `-` or `.`)
+#[test]
+fn ids_are_short_plain_tokens() {
+    for good in [
+        "a",
+        "default",
+        "My_Project.2",
+        "x-y",
+        "-x",
+        ".x",
+        &"a".repeat(MAX_ID),
+    ] {
+        assert_eq!(id(good).as_str(), good);
+        assert_eq!(String::from(id(good)), good);
+    }
+    let too_long = "a".repeat(MAX_ID + 1);
+    for bad in ["", "a b", "a/b", "a\\b", "é", "a\n", too_long.as_str()] {
+        assert_eq!(
+            RemoteId::new(bad),
+            Err(ProtocolError::Id(bad.into())),
+            "{bad:?}"
+        );
+    }
 }
 
 #[test]
@@ -307,5 +396,9 @@ fn errors_say_what_is_wrong() {
     assert_eq!(
         ProtocolError::Status(600).to_string(),
         "600 isn't an HTTP status (100 to 599)"
+    );
+    assert_eq!(
+        ProtocolError::Id("a b".into()).to_string(),
+        "\"a b\" isn't a workspace or project ID: 1 to 128 letters, digits, `-`, `_` or `.`"
     );
 }

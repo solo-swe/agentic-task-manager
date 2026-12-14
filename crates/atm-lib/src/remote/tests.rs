@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use ::corridor::Error as CorridorError;
 use ::corridor::{BuildSource, Fix, RemoteError, State, Versions};
-use atm_common::{Error, Instant, Machine, MachineHost, MachineId, MachineUser};
+use atm_common::{
+    Error, Instant, Machine, MachineHost, MachineId, MachineUser, ProjectId, WorkspaceId,
+};
 use atm_protocol::{Call, HttpBody, HttpHeaders, HttpMethod, HttpStatus, Reply, RequestPath};
 
 use super::*;
@@ -515,4 +517,104 @@ fn ssh_is_given_the_host_with_its_user_and_never_a_port() {
         matches!(&unknown, Error::Refused(m) if m.contains("newer atm")),
         "{unknown}"
     );
+}
+
+fn workspace_id(text: &str) -> WorkspaceId {
+    WorkspaceId::parse(text).unwrap()
+}
+
+fn project_id(text: &str) -> ProjectId {
+    ProjectId::parse(text).unwrap()
+}
+
+/// ATM-1048: each watch is carried by its subscription, by its IDs there, a project's starting with `-` or `.` too
+#[test]
+fn a_watch_is_carried_by_its_subscription() {
+    use atm_protocol::Subscription as S;
+    let remote = |text: &str| RemoteId::new(text).unwrap();
+    let cases = [
+        (
+            RemoteWatch::Workspace(workspace_id("default")),
+            S::Workspace {
+                workspace: remote("default"),
+            },
+        ),
+        (
+            RemoteWatch::Project(workspace_id("w"), project_id("-odd.one")),
+            S::Project {
+                workspace: remote("w"),
+                project: remote("-odd.one"),
+            },
+        ),
+        (
+            RemoteWatch::WorkingCopy(workspace_id("w"), project_id(".p")),
+            S::WorkingCopy {
+                workspace: remote("w"),
+                project: remote(".p"),
+            },
+        ),
+    ];
+    for (watch, subscription) in cases {
+        assert_eq!(watch.subscription().unwrap(), subscription, "{watch:?}");
+    }
+    // What the protocol won't carry is invalid; atm's own IDs never are
+    assert!(matches!(remote_id("a b"), Err(Error::Invalid(_))));
+}
+
+/// A fake subscription's updates, sent from a test
+struct SentEvents(
+    tokio::sync::mpsc::UnboundedReceiver<std::result::Result<Update<Event>, CorridorError>>,
+);
+
+impl RemoteEvents for SentEvents {
+    fn next(
+        &mut self,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Option<std::result::Result<Update<Event>, CorridorError>>>
+                + Send
+                + '_,
+        >,
+    > {
+        Box::pin(async move { self.0.recv().await })
+    }
+}
+
+/// ATM-1048: each update is told, an event and a resubscription alike, one that can't be read not; dropped, the
+/// subscription drops its updates (ending it there), and once they end nothing more is told
+#[tokio::test]
+async fn each_update_is_told_until_the_subscription_is_dropped() {
+    let (send, updates) = tokio::sync::mpsc::unbounded_channel();
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let subscription = tell_updates(
+        Box::new(SentEvents(updates)),
+        Arc::new(move || {
+            let _ = tell.send(());
+        }),
+    );
+    send.send(Ok(Update::Event(Event::Changed))).unwrap();
+    send.send(Err(CorridorError::ProtocolViolation {
+        reason: "not an event".into(),
+    }))
+    .unwrap();
+    send.send(Ok(Update::Resubscribed)).unwrap();
+    assert_eq!(told.recv().await, Some(()));
+    assert_eq!(told.recv().await, Some(()));
+    tokio::task::yield_now().await;
+    assert!(told.try_recv().is_err(), "the unreadable one told nothing");
+    drop(subscription);
+    tokio::task::yield_now().await;
+    assert!(send.is_closed(), "dropped: its updates dropped");
+    assert_eq!(told.recv().await, None, "and its callback");
+
+    let (send, updates) = tokio::sync::mpsc::unbounded_channel();
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let _subscription = tell_updates(
+        Box::new(SentEvents(updates)),
+        Arc::new(move || {
+            let _ = tell.send(());
+        }),
+    );
+    drop(send);
+    assert_eq!(told.recv().await, None, "ended: nothing more told");
 }

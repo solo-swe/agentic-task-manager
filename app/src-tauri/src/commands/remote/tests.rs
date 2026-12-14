@@ -162,3 +162,121 @@ fn a_machine_that_isnt_listed_has_no_state_to_tell() {
     assert!(matches!(refused, AppError::NotFound(_)), "{refused:?}");
     assert_eq!(app.state::<AppState>().unwatch_window("main"), 0);
 }
+
+fn page_watch(value: &Value) -> PageWatch {
+    serde_json::from_value(value.clone()).expect("a watch")
+}
+
+/// ATM-1048: the page's watch, read from its JSON, is atm-lib's, and each one's notice names its workspace and, for a
+/// project or its working copy, its project; a watch that isn't one isn't read
+#[test]
+fn a_pages_watch_is_atm_libs_and_its_notice_names_what_it_watches() {
+    let (w, p) = (
+        WorkspaceId::parse("default").unwrap(),
+        ProjectId::parse("atm").unwrap(),
+    );
+    let cases = [
+        (
+            json!({"kind": "workspace", "workspace": "default"}),
+            RemoteWatch::Workspace(w.clone()),
+            json!({"machine": "box", "workspace": "default", "project": null}),
+        ),
+        (
+            json!({"kind": "project", "workspace": "default", "project": "atm"}),
+            RemoteWatch::Project(w.clone(), p.clone()),
+            json!({"machine": "box", "workspace": "default", "project": "atm"}),
+        ),
+        (
+            json!({"kind": "working_copy", "workspace": "default", "project": "atm"}),
+            RemoteWatch::WorkingCopy(w, p),
+            json!({"machine": "box", "workspace": "default", "project": "atm"}),
+        ),
+    ];
+    for (written, watch, notice) in cases {
+        assert_eq!(RemoteWatch::from(page_watch(&written)), watch, "{written}");
+        assert_eq!(
+            serde_json::to_value(RemoteChangeNotice::of(&box_id(), &watch)).unwrap(),
+            notice
+        );
+    }
+    for bad in [
+        json!({"kind": "machine"}),
+        json!({"kind": "project", "workspace": "default"}),
+        json!({"kind": "workspace", "workspace": "a b"}),
+    ] {
+        assert!(
+            serde_json::from_value::<PageWatch>(bad.clone()).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+/// ATM-1048: a remote project's subscription goes through its machine's connection, and each change atm there pushes
+/// is told on its channel, until the window ends it (which ends it there)
+#[test]
+fn a_remote_projects_changes_are_told_until_the_window_ends_it() {
+    let link = not_modified();
+    let atm = reaching(&link);
+    let (app, main) = app(&atm);
+    let (channel, received) = recorded();
+    let watch = json!({"kind": "project", "workspace": "default", "project": "atm"});
+    let id = block_on(subscribe_remote(
+        main.clone(),
+        app.state(),
+        box_id(),
+        page_watch(&watch),
+        channel,
+    ))
+    .unwrap();
+    assert_eq!(link.subscriptions().len(), 1);
+    link.tell_change();
+    assert_eq!(
+        json_of(
+            received
+                .recv_timeout(Duration::from_secs(10))
+                .expect("told")
+        ),
+        json!({"machine": "box", "workspace": "default", "project": "atm"})
+    );
+    let ended = block_on(super::super::unsubscribe(main.clone(), app.state(), id));
+    assert_eq!(ended, Ok(true));
+    let mut open = link.subscriptions();
+    for _ in 0..100 {
+        if open.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        open = link.subscriptions();
+    }
+    assert_eq!(open, [], "ended there");
+}
+
+/// ATM-1048: a machine that isn't listed, or a connection that can't open one, keeps no subscription
+#[test]
+fn a_remote_subscription_refused_keeps_nothing() {
+    let link = not_modified();
+    let atm = reaching(&link);
+    let (app, main) = app(&atm);
+    let watch = json!({"kind": "workspace", "workspace": "default"});
+    let gone = MachineId::parse("gone").unwrap();
+    let unknown = block_on(subscribe_remote(
+        main.clone(),
+        app.state(),
+        gone,
+        page_watch(&watch),
+        recorded().0,
+    ))
+    .unwrap_err();
+    assert!(matches!(unknown, AppError::NotFound(_)), "{unknown:?}");
+    link.close();
+    let closed = block_on(subscribe_remote(
+        main,
+        app.state(),
+        box_id(),
+        page_watch(&watch),
+        recorded().0,
+    ))
+    .unwrap_err();
+    assert!(matches!(closed, AppError::Failed(_)), "{closed:?}");
+    assert_eq!(app.state::<AppState>().unwatch_window("main"), 0);
+}

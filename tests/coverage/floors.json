@@ -26,8 +26,13 @@
     },
     {
       "file": "crates/atm-api/src/corridor_socket.rs",
-      "why": "makes corridor's Unix socket and its folder owner-only, looks at what is in its place, serves it with corridor on tokio and removes its own; where it is, what is done about a file there and every call's answer are corridor_link's, unit-tested (ATM-1033)",
+      "why": "makes corridor's Unix socket and its folder owner-only, looks at what is in its place, serves it with corridor on tokio and removes its own; where it is and what is done about a file there are corridor_link's, unit-tested (ATM-1033)",
       "tested_by": "atm-api's integration_tests: the modes, a stale socket replaced, a live one and another file left, only its own removed, a call over corridor's Local transport"
+    },
+    {
+      "file": "crates/atm-api/src/corridor_handler.rs",
+      "why": "corridor's handler on the socket: a call handed to corridor_link's answer, a subscription's changes sent as events on corridor's sink until corridor drops it; every call's answer and what a subscription watches are corridor_link's, unit-tested (ATM-1033, ATM-1048)",
+      "tested_by": "atm-api's integration_tests: a call over corridor's Local transport, a change reaching a subscription as an event, and one refused"
     },
     {
       "file": "crates/atm-api/src/stop_signal.rs",
@@ -97,8 +102,13 @@
     },
     {
       "file": "crates/atm-lib/src/remote/corridor_client.rs",
-      "why": "a machine's connection with corridor's client, which starts ssh: hands it calls and a confirmed host key; which states and failures are which, their words and the states' forwarding are remote.rs's, unit-tested on a fake connection (ATM-1035, ATM-1036)",
-      "tested_by": "atm-api's integration_tests: a read, a 304 and a refused write over corridor's Local transport to atm service's socket, a machine with no atm service, and a host key no connection waits on refused"
+      "why": "a machine's connection with corridor's client, which starts ssh: hands it calls, a confirmed host key and subscriptions; which states and failures are which, their words and the states' forwarding are remote.rs's, unit-tested on a fake connection (ATM-1035, ATM-1036, ATM-1048)",
+      "tested_by": "atm-api's integration_tests: a read, a 304 and a refused write over corridor's Local transport to atm service's socket, a machine with no atm service, a host key no connection waits on refused, and a subscription told of a change"
+    },
+    {
+      "file": "crates/atm-lib/src/remote/corridor_events.rs",
+      "why": "reads a subscription's updates from corridor's own subscription; what is done with each is tell_updates in remote.rs, unit-tested on a fake subscription (ATM-1048)",
+      "tested_by": "atm-api's integration_tests: a change on the server reaching a subscription as an event over corridor's Local transport, and one refused"
     },
     {
       "file": "crates/atm-lib/src/remote/corridor_opener.rs",

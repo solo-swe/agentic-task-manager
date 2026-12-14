@@ -116,7 +116,7 @@ flowchart TB
 | `AtmProtocol` | new | corridor's protocol type: one call, an HTTP request in, its response out |
 | `corridor.sock` and its handler | new, in `atm service` | receives each call from corridor's bridge and hands it to the REST router in-process |
 | `corridor-bridge` | new on the server, corridor's own | corridor installs, versions and starts it over SSH; atm writes none of it |
-| `corridor::Client`, the `remote_request` command | new: the clients in atm-lib (`remote`, ATM-1035), the command and the state events (`subscribe_machine`) in the app | one connection per server, opened on first use and kept, where the app and the CLI both reach it; sends a remote project's REST requests through it. corridor's route through the system's `ssh` takes no port, so a machine on another port is reached by a `Host` entry of `~/.ssh/config` (atm refuses the port rather than drop it) |
+| `corridor::Client`, the `remote_request` command | new: the clients in atm-lib (`remote`, ATM-1035), the command, the state events (`subscribe_machine`) and the pushed changes (`subscribe_remote`, ATM-1048) in the app | one connection per server, opened on first use and kept, where the app and the CLI both reach it; sends a remote project's REST requests through it. corridor's route through the system's `ssh` takes no port, so a machine on another port is reached by a `Host` entry of `~/.ssh/config` (atm refuses the port rather than drop it) |
 | Dashboard page | changed | for a remote project, its REST client (the one it uses with `atm serve`) sends through the app command instead of `fetch` |
 | REST router, atm-lib | unchanged | answer every request, local, tunneled or carried by corridor, with the same code |
 
@@ -209,7 +209,10 @@ opens, the app lists that workspace's projects on the server again, as in 2.
 
 **4. Working on a remote project's tasks.** The project's pages are at `/projects/1f3a9c2e@build-box/…`. The page
 asks what it asks `atm serve`; the only difference is that its REST client sends through the app's
-`remote_request` instead of `fetch`. It polls with `ETag`s, so an unchanged project costs a few bytes.
+`remote_request` instead of `fetch`. It is told of each change as a local project's page is: the app's
+`subscribe_remote` opens a corridor subscription to the project on the server, whose `atm service` sends an event per
+change atm-lib reports (ATM-1048), and the page asks again with its `ETag`s. While the connection is down it polls,
+and after a reconnect corridor opens the subscription again and the page reads once.
 
 ```mermaid
 sequenceDiagram
@@ -228,6 +231,24 @@ sequenceDiagram
     Router-->>Page: 200, the tasks with what atm derives, ETag "e2"
   end
   Note over Page: a task's details, a document, a review: the same, each its own route
+```
+
+```mermaid
+sequenceDiagram
+  participant Page as Dashboard page (app)
+  participant App as subscribe_remote (app)
+  participant Corridor as corridor
+  participant Server as atm service on the server
+  participant Lib as atm-lib (server)
+  Page->>App: build-box: watch project 1f3a9c2e of default
+  App->>Corridor: subscribe Project default 1f3a9c2e
+  Corridor->>Server: the subscription, over SSH
+  Server->>Lib: subscribe to the project (only what its page shows)
+  Lib-->>Server: a task changed
+  Server-->>Corridor: Event Changed
+  Corridor-->>Page: changed: read again
+  Page->>App: remote_request GET …/tasks with If-None-Match "e2"
+  Note over Corridor,Page: after a reconnect corridor subscribes again and says Resubscribed: the page reads once
 ```
 
 **5. Approving a review on a remote project.** A write goes the same way, and the server's routes decide as they do
@@ -276,8 +297,13 @@ sequenceDiagram
 refuses anything else as `NotCorridor`), so the bridge can't be pointed at the HTTP port itself. But a corridor *call*
 carries whatever request the protocol defines, so `AtmProtocol` has one: `Call::Http { method, path, headers, body }`
 and `Reply::Http { status, headers, body }`. The routes stay the only implementation, with their checks, size limits
-and `ETag`s, and a new route works remotely with no change. Live updates come by polling, as in a browser; a corridor
-subscription that pushes changes can come later if polling is too slow.
+and `ETag`s, and a new route works remotely with no change. Live updates are pushed (ATM-1048): `AtmProtocol`'s
+`Subscription` names a workspace on the server, a project in one or that project's working copy, by the server's IDs,
+and `atm service` hands it to atm-lib's own subscription (`Workspace::subscribe`, `Member::subscribe`, its working
+copy's), so it is told only what the page shows (a lease renewed alone tells nothing, ATM-767). Its `Event` is only
+`Changed`, carrying none of the data: the page asks the routes again, so the routes stay the one way data is read,
+with their checks. Changes told while an event waits to be sent are sent as one. Something the server doesn't list is
+refused with atm's error kind (`not_found`, `invalid`, `refused`). The page polls only while the connection is down.
 
 **Why a socket in `atm service`.** The app can't call atm-lib directly (the files are on the server), and corridor's
 bridge can't either (it is corridor's generic program, which only hands the stream to the endpoint the protocol
@@ -353,7 +379,7 @@ The two things proposed: remote access to the dashboard through a tunnel, and re
 |---|---|---|---|
 | **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` starts at login ([ATM-1046](#task=ATM-1046)) |
 | **Version skew** between the app and the server's atm | high over time | the page asks for a route the server's atm doesn't have, or reads an older reply | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message, `VERSION` moving with the REST API; the page already handles an older `atm serve` |
-| **Polling over SSH is slow** for a large project | medium | the remote project updates late | `ETag`s make an unchanged poll cheap; a corridor subscription that pushes changes can be added later without changing the routes |
+| **Updates over SSH are slow** for a large project | medium | the remote project updates late | changes are pushed by a corridor subscription (ATM-1048), so nothing polls while connected; the reread after an event uses `ETag`s, so an unchanged route costs a few bytes |
 | **corridor is young** (0.4, our own; a Windows remote not tested yet) | medium | bugs on the connection path | we own it and fix it there; `cargo deny` covers its dependencies |
 | **A Windows machine can't be the server**: the Unix socket is Unix-only (§5.4) | certain, by design | a project on a Windows machine can't be added to the app | a second endpoint for Windows (a loopback TCP port, or a command) when someone needs it; the handler and routes behind it stay the same |
 

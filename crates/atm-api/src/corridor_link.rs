@@ -2,16 +2,20 @@
 //! hands over each call the app sends a remote project. Each `Call::Http` becomes a request to the server's own
 //! router, in-process, as from the server's own page (its Host, Origin and session token filled in), so the routes
 //! decide it with their checks, limits and `ETag`s, as the machine's user; its response goes back as `Reply::Http`.
-//! Nothing else answers on the socket. Where the socket is and what the server does about a file already there are
+//! A subscription (ATM-1048) is atm-lib's own subscription to the workspace, project or working copy it names, each
+//! change told as an event. Nothing else answers on the socket. Where the socket is and what the server does about a file already there are
 //! decided here; opening it is `corridor_socket`'s.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atm_common::home::is_platform_state_dir;
-use atm_common::{Environment, PathText};
-use atm_lib::AtmRuntime;
-use atm_protocol::{Call, HttpBody, HttpHeader, HttpHeaders, HttpStatus, MAX_BODY, Reply, SOCKET};
+use atm_common::{Environment, PathText, ProjectId, WorkspaceId};
+use atm_lib::{AtmRuntime, OnChange};
+use atm_protocol::{
+    Call, HttpBody, HttpHeader, HttpHeaders, HttpStatus, MAX_BODY, RemoteId, Reply, SOCKET,
+    Subscription,
+};
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::header;
@@ -125,6 +129,43 @@ impl CorridorLink {
         reply(serve_request(State(Arc::clone(&self.served)), request).await).await
     }
 
+    /// atm-lib's own subscription to what `subscription` names (ATM-1048), telling `on_change` as the server's page's
+    /// would be told: a project's only of what its page shows (ATM-767). Held for as long as it tells.
+    ///
+    /// # Errors
+    /// A workspace or project the server doesn't list, an ID that isn't one, or one that can't be watched, as a
+    /// `RemoteError` of atm's error kind (`not_found`, `invalid`, …).
+    pub(crate) fn watch(
+        &self,
+        subscription: &Subscription,
+        on_change: OnChange,
+    ) -> Result<atm_lib::Subscription, RemoteError> {
+        self.subscribed(subscription, on_change)
+            .map_err(|e| RemoteError::new(error_kind(&e), e.to_string()))
+    }
+
+    fn subscribed(
+        &self,
+        subscription: &Subscription,
+        on_change: OnChange,
+    ) -> atm_common::Result<atm_lib::Subscription> {
+        let workspaces = self.served.projects.workspaces();
+        let workspace = |id: &RemoteId| workspaces.workspace(&WorkspaceId::parse(id.as_str())?);
+        let member =
+            |w: &RemoteId, p: &RemoteId| workspace(w)?.member(&ProjectId::parse(p.as_str())?);
+        match subscription {
+            Subscription::Workspace { workspace: w } => workspace(w)?.subscribe(on_change),
+            Subscription::Project {
+                workspace: w,
+                project: p,
+            } => member(w, p)?.subscribe(on_change),
+            Subscription::WorkingCopy {
+                workspace: w,
+                project: p,
+            } => member(w, p)?.subscribe_working_copy(on_change),
+        }
+    }
+
     /// `call` as the request the server's own page sends: to its Host, from its Origin, with its session token.
     fn request(&self, call: Call) -> Result<Request, RemoteError> {
         let Call::Http {
@@ -151,6 +192,19 @@ impl CorridorLink {
             .header(SESSION_HEADER, &self.served.session)
             .body(Body::from(body.into_bytes()))
             .map_err(|e| RemoteError::new("bad_request", format!("not a request: {e}")))
+    }
+}
+
+/// The code a `RemoteError` names an atm error by: its kind, as the app's commands name it.
+fn error_kind(error: &atm_common::Error) -> &'static str {
+    use atm_common::Error as E;
+    match error {
+        E::NotFound(_) => "not_found",
+        E::Invalid(_) => "invalid",
+        E::Refused(_) => "refused",
+        E::TooLarge(_) => "too_large",
+        E::Conflict(_) => "conflict",
+        E::Failed { .. } => "failed",
     }
 }
 

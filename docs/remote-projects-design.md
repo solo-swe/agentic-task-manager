@@ -300,7 +300,8 @@ annotation "Offline: the page keeps what it showed, read-only, and says since wh
 - **Wherever a project's name shows** (tabs, the project chooser, All projects' cards, the Board's lanes, search
   results), a remote one reads `ATM @ build-box`, with the machine's icon. A local one has no mark.
 - **Everything works as for a local project** ([remote access](remote-access-design.md) §5.3): tasks, documents, reviews and their decisions, the
-  inbox, each through the same REST route as on the machine itself; updates by polling with `ETag`s, as in a browser.
+  inbox, each through the same REST route as on the machine itself; its changes pushed by atm there as a local
+  project's are (ATM-1048), and read again with `ETag`s. It polls only while the machine can't be reached.
 - **What doesn't:** *Show in Finder* and *Open in editor* become *Copy path on build-box*. A document link to a file
   outside the project doesn't open.
 
@@ -317,6 +318,9 @@ annotation "Offline: the page keeps what it showed, read-only, and says since wh
 | VersionMismatch | *atm on build-box is older (or newer) than this app's*, naming the side to update |
 | Failed (a changed key, authentication) | the page says what happened and what to do, with *Retry*; it doesn't retry by itself |
 
+- **Changes are pushed while Connected** (ATM-1048): the page's subscription to the project on the machine tells it
+  of each change, and it reads again. In any other state it polls, and once Connected again corridor subscribes again
+  and the page reads once (changes made meanwhile may not have been told).
 - **The last answer is kept in memory only**, for the session: nothing from a remote machine is written to the local
   disk beyond the workspace entries.
 - **A change in flight when the link drops** (a review decision, an inbox reply) reports that it may not have been

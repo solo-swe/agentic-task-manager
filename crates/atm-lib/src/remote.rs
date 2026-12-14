@@ -9,15 +9,17 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-use atm_common::{Error, Machine, MachineId, MachineRoute, Result};
-use atm_db::subscription::Subscription;
+use atm_common::{Error, Machine, MachineId, MachineRoute, ProjectId, Result, WorkspaceId};
+use atm_db::subscription::{OnChange, Subscription};
 use atm_protocol::{
-    Call, HttpBody, HttpHeader, HttpHeaders, HttpMethod, ProtocolError, Reply, RequestPath,
+    Call, Event, HttpBody, HttpHeader, HttpHeaders, HttpMethod, ProtocolError, RemoteId, Reply,
+    RequestPath,
 };
-use corridor::Fix;
+use corridor::{Fix, Update};
 use tokio::sync::watch;
 
 mod corridor_client;
+mod corridor_events;
 mod corridor_opener;
 #[cfg(any(test, feature = "memory"))]
 mod fake;
@@ -51,6 +53,85 @@ pub trait MachineLink: Send + Sync {
 
     /// The connection's state now, telling each change.
     fn states(&self) -> watch::Receiver<LinkState>;
+
+    /// Subscribe to what `subscription` names there (ATM-1048): its updates, until it ends or is dropped. corridor
+    /// opens it again after a reconnect, telling [`Update::Resubscribed`] first.
+    ///
+    /// # Errors
+    /// corridor's, for a client that can't open one (closed).
+    fn subscribe(
+        &self,
+        subscription: atm_protocol::Subscription,
+    ) -> std::result::Result<Box<dyn RemoteEvents>, corridor::Error>;
+}
+
+/// A subscription's updates from a machine, in order; dropping it ends it there.
+pub trait RemoteEvents: Send {
+    /// The next update, or none once the subscription has ended (the server ended or refused it).
+    #[allow(clippy::type_complexity)] // reason: corridor's answer, spelled out rather than an alias
+    fn next(
+        &mut self,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Option<std::result::Result<Update<Event>, corridor::Error>>>
+                + Send
+                + '_,
+        >,
+    >;
+}
+
+/// What a page shows of a machine's, to be told of each change to: one of its workspaces, a project in one, or that
+/// project's working copy, by their IDs there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteWatch {
+    Workspace(WorkspaceId),
+    Project(WorkspaceId, ProjectId),
+    WorkingCopy(WorkspaceId, ProjectId),
+}
+
+impl RemoteWatch {
+    /// The subscription that carries it.
+    ///
+    /// # Errors
+    /// None for the IDs atm makes, which the protocol's take; `Invalid` otherwise.
+    pub fn subscription(&self) -> Result<atm_protocol::Subscription> {
+        use atm_protocol::Subscription as S;
+        Ok(match self {
+            Self::Workspace(w) => S::Workspace {
+                workspace: remote_id(w.as_str())?,
+            },
+            Self::Project(w, p) => S::Project {
+                workspace: remote_id(w.as_str())?,
+                project: remote_id(p.as_str())?,
+            },
+            Self::WorkingCopy(w, p) => S::WorkingCopy {
+                workspace: remote_id(w.as_str())?,
+                project: remote_id(p.as_str())?,
+            },
+        })
+    }
+}
+
+/// `id` as the protocol carries it.
+fn remote_id(id: &str) -> Result<RemoteId> {
+    RemoteId::new(id).map_err(|e| refusal(&e))
+}
+
+/// Call `on_change` at each update `events` tells, an event or a resubscription after a reconnect (events may have
+/// been missed: the page reads again), on a task of the tokio runtime it is called in, until the subscription is
+/// dropped (which ends it there) or the machine ends it. An update that can't be read tells nothing.
+///
+/// # Panics
+/// Outside a tokio runtime.
+pub fn tell_updates(mut events: Box<dyn RemoteEvents>, on_change: OnChange) -> Subscription {
+    let telling = tokio::spawn(async move {
+        while let Some(update) = events.next().await {
+            if update.is_ok() {
+                on_change();
+            }
+        }
+    });
+    Subscription::new(TaskEnd(telling))
 }
 
 /// The runtime's way to reach a machine: it opens a machine's connection, which starts connecting in the background.

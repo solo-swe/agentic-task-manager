@@ -15,17 +15,19 @@ use atm_common::home::state_dir_in;
 use atm_common::test_dir::TestDir;
 use atm_common::{FakeEnvironment, PathText};
 use atm_lib::remote::{
-    CorridorMachineLink, CorridorOpener, LinkOpener, LinkState, MachineLink, call_failure,
+    CorridorMachineLink, CorridorOpener, LinkOpener, LinkState, MachineLink, RemoteWatch,
+    call_failure,
 };
 use atm_lib::runtime::MemoryRuntime;
 use atm_protocol::{
-    AtmProtocol, Call, HttpBody, HttpHeader, HttpHeaders, HttpMethod, Reply, RequestPath,
+    AtmProtocol, Call, Event, HttpBody, HttpHeader, HttpHeaders, HttpMethod, Reply, RequestPath,
 };
-use corridor::{Client, Target};
+use corridor::{Client, Error as CorridorError, Target, Update};
 
 use crate::corridor_link::{CorridorLink, open_beside, socket_path};
 use crate::corridor_socket::OpenSocket;
 use crate::ports::{listen, port_in_use};
+use crate::routes::test_support;
 use crate::{ServerFacts, serve};
 
 /// A handler of a server of memory parts
@@ -251,6 +253,47 @@ async fn a_host_key_no_connection_waits_on_is_refused() {
         "{refused}"
     );
     assert_eq!(*machine.states().borrow(), LinkState::Connected);
+    OpenSocket::close(Some(socket));
+}
+
+/// ATM-1048: a subscription over corridor's `Local` transport to `atm service`'s socket: a change to the project on
+/// the server reaches the client as an event, and one to a project the server doesn't list ends with its refusal
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_on_the_server_reaches_a_subscription_as_an_event() {
+    let home = TestDir::new();
+    let atm = MemoryRuntime::of(test_support::project(&serde_json::json!([])));
+    let served = CorridorLink::new(Arc::new(ServerFacts::of(&atm.runtime(), 7781)));
+    let socket = OpenSocket::open(&socket_path(home.path()), served).unwrap();
+    let machine = CorridorMachineLink::open(Target::local(home.path())).unwrap();
+    let default = atm_common::WorkspaceId::default_workspace();
+    let project = |id: &str| {
+        RemoteWatch::Project(default.clone(), atm_common::ProjectId::parse(id).unwrap())
+            .subscription()
+            .unwrap()
+    };
+    let mut events = machine.subscribe(project("p1")).unwrap();
+    // The server is told of the subscription in the background: change until it tells one
+    let mut told = None;
+    for n in 0..60 {
+        let task = serde_json::json!({"id": format!("T-{n}"), "name": "A task"});
+        test_support::add_task(&atm, &task);
+        if let Ok(update) = tokio::time::timeout(Duration::from_secs(1), events.next()).await {
+            told = update;
+            break;
+        }
+    }
+    assert!(
+        matches!(told, Some(Ok(Update::Event(Event::Changed)))),
+        "{told:?}"
+    );
+    let mut refused = machine.subscribe(project("p9")).unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(60), refused.next())
+        .await
+        .expect("in time");
+    assert!(
+        matches!(&ended, Some(Err(CorridorError::Remote(e))) if e.code() == "not_found"),
+        "{ended:?}"
+    );
     OpenSocket::close(Some(socket));
 }
 

@@ -1,16 +1,18 @@
 //! Machines' connections in memory, for the unit tests of what uses them (the memory runtime's): each answers its calls
-//! as the test says and is in the state the test sets, and the opener keeps what it opened, so a test sees which
-//! machines were reached and how often.
+//! as the test says and is in the state the test sets, sends its subscriptions the updates the test tells, and the
+//! opener keeps what it opened, so a test sees which machines were reached and how often.
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use atm_common::{Error, Machine, MachineId, Result};
-use atm_protocol::{Call, Reply};
-use tokio::sync::watch;
+use atm_protocol::{Call, Event, Reply, Subscription};
+use corridor::Update;
+use tokio::sync::{mpsc, watch};
 
-use super::{LinkOpener, LinkState, MachineLink};
+use super::{LinkOpener, LinkState, MachineLink, RemoteEvents};
 
 /// A connection in memory: connected unless a test sets another state, answering each call as `answer` says (a
 /// reply, or corridor's failure). Stopped on an unknown host key, each call fails on it until the user trusts that
@@ -22,6 +24,28 @@ pub struct FakeMachineLink {
     calls: Mutex<Vec<Call>>,
     trusted: Mutex<Vec<String>>,
     states: watch::Sender<LinkState>,
+    /// Each subscription opened, and where its updates go while it is open
+    #[allow(clippy::type_complexity)]
+    // reason: a subscription and its sender, spelled out rather than an alias
+    subscriptions: Mutex<Vec<(Subscription, mpsc::UnboundedSender<Update<Event>>)>>,
+    closed: AtomicBool,
+}
+
+/// A fake subscription's updates: those its connection is told to send, until it ends them.
+struct FakeEvents(mpsc::UnboundedReceiver<Update<Event>>);
+
+impl RemoteEvents for FakeEvents {
+    fn next(
+        &mut self,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Option<std::result::Result<Update<Event>, corridor::Error>>>
+                + Send
+                + '_,
+        >,
+    > {
+        Box::pin(async move { self.0.recv().await.map(Ok) })
+    }
 }
 
 impl FakeMachineLink {
@@ -34,7 +58,54 @@ impl FakeMachineLink {
             calls: Mutex::new(Vec::new()),
             trusted: Mutex::new(Vec::new()),
             states: watch::Sender::new(LinkState::Connected),
+            subscriptions: Mutex::new(Vec::new()),
+            closed: AtomicBool::new(false),
         }
+    }
+
+    /// The subscriptions still open on it (none dropped or ended), in the order they were opened.
+    #[must_use]
+    pub fn subscriptions(&self) -> Vec<Subscription> {
+        let mut open = self
+            .subscriptions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        open.retain(|(_, sender)| !sender.is_closed());
+        open.iter().map(|(s, _)| s.clone()).collect()
+    }
+
+    /// A change sent to every subscription open on it, as atm there sends one.
+    pub fn tell_change(&self) {
+        self.tell(&Update::Event(Event::Changed));
+    }
+
+    /// Every subscription open on it opened again, as corridor does after a reconnect.
+    pub fn tell_resubscribed(&self) {
+        self.tell(&Update::Resubscribed);
+    }
+
+    fn tell(&self, update: &Update<Event>) {
+        for (_, sender) in self
+            .subscriptions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+        {
+            let _ = sender.send(update.clone());
+        }
+    }
+
+    /// Every subscription open on it ended, as by the machine.
+    pub fn end_subscriptions(&self) {
+        self.subscriptions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    /// It is closed from now on: a new subscription is refused, as corridor's closed client refuses it.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
     }
 
     /// The fingerprints the user confirmed on it, in order.
@@ -107,6 +178,21 @@ impl MachineLink for FakeMachineLink {
 
     fn states(&self) -> watch::Receiver<LinkState> {
         self.states.subscribe()
+    }
+
+    fn subscribe(
+        &self,
+        subscription: Subscription,
+    ) -> std::result::Result<Box<dyn RemoteEvents>, corridor::Error> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(corridor::Error::Canceled);
+        }
+        let (sender, updates) = mpsc::unbounded_channel();
+        self.subscriptions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((subscription, sender));
+        Ok(Box::new(FakeEvents(updates)))
     }
 }
 

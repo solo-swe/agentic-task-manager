@@ -1,42 +1,27 @@
-//! A machine's connection through corridor for real (ATM-1035): a `corridor::Client<AtmProtocol>` per machine, its
-//! states told as atm's. Which states and failures are which and their words, and the states' forwarding, are
-//! `remote.rs`'s, unit-tested; opening one for a machine is `corridor_opener.rs`'s.
+//! A machine's connection through corridor for real (ATM-1035): a `corridor::Client<AtmProtocol>` per machine, handed
+//! calls, a confirmed host key and subscriptions. Which states and failures are which and their words, and the states'
+//! forwarding, are `remote.rs`'s, unit-tested; opening one is `corridor_opener.rs`'s, a subscription's events
+//! `corridor_events.rs`'s.
 
 use std::{future::Future, io, pin::Pin};
 
-use atm_common::{Error, Result};
-use atm_protocol::{AtmProtocol, Call, Reply};
-use corridor::{Client, State, Target};
-use tokio::{sync::watch, time::Instant};
+use atm_protocol::{AtmProtocol, Call, Reply, Subscription};
+use corridor::Client;
+use tokio::sync::watch;
 
-use super::{LinkState, MachineLink, forwarded};
+use super::{LinkState, MachineLink, RemoteEvents};
 
 /// A connection through corridor to `atm service`'s socket at its target.
 pub struct CorridorMachineLink {
-    client: Client<AtmProtocol>,
-    states: watch::Receiver<LinkState>,
-}
-
-impl CorridorMachineLink {
-    /// Start connecting to `target`, in the tokio runtime this runs in.
-    ///
-    /// # Errors
-    /// corridor refuses the target.
-    pub fn open(target: Target) -> Result<Self> {
-        let client = Client::connect(target).map_err(|e| Error::failed(e.to_string()))?;
-        let states = forwarded(client.state(), |state: &State| {
-            LinkState::of(state, matches!(state, State::Connected(_)), Instant::now())
-        });
-        Ok(Self { client, states })
-    }
+    pub(super) client: Client<AtmProtocol>,
+    pub(super) states: watch::Receiver<LinkState>,
 }
 
 impl MachineLink for CorridorMachineLink {
     fn request(
         &self,
         call: Call,
-    ) -> Pin<Box<dyn Future<Output = std::result::Result<Reply, corridor::Error>> + Send + '_>>
-    {
+    ) -> Pin<Box<dyn Future<Output = Result<Reply, corridor::Error>> + Send + '_>> {
         Box::pin(self.client.call(call))
     }
 
@@ -49,5 +34,9 @@ impl MachineLink for CorridorMachineLink {
 
     fn states(&self) -> watch::Receiver<LinkState> {
         self.states.clone()
+    }
+
+    fn subscribe(&self, to: Subscription) -> Result<Box<dyn RemoteEvents>, corridor::Error> {
+        Ok(Box::new(self.client.subscribe(to)?))
     }
 }

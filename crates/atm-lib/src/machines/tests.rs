@@ -11,7 +11,9 @@ use atm_common::{
 
 use super::{ChosenProject, MachineAddition, MachineAddress, MachineRemoval, RemoteChoice};
 use crate::AtmRuntime;
-use crate::remote::{FakeLinkOpener, FakeMachineLink, LinkState, RemoteReply, RemoteRequest};
+use crate::remote::{
+    FakeLinkOpener, FakeMachineLink, LinkState, RemoteReply, RemoteRequest, RemoteWatch,
+};
 use crate::runtime::MemoryRuntime;
 use atm_protocol::{Call, HttpBody, HttpHeaders, HttpStatus, Reply};
 use corridor::Error as CorridorError;
@@ -30,6 +32,10 @@ fn id(text: &str) -> MachineId {
 
 fn workspace(text: &str) -> WorkspaceId {
     WorkspaceId::parse(text).unwrap()
+}
+
+fn project_id(text: &str) -> ProjectId {
+    ProjectId::parse(text).unwrap()
 }
 
 fn project(path: &str) -> RemoteEntry {
@@ -461,6 +467,67 @@ async fn a_machines_connection_state_is_told_and_an_unknown_machine_has_none() {
     assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
 }
 
+/// ATM-1048: a subscription to a machine's project goes through its connection, as the protocol's, and each update
+/// (a change, a resubscription after a reconnect) is told; dropped, it ends there; one the machine ends tells nothing
+/// more
+#[tokio::test]
+async fn a_machines_project_is_watched_through_its_connection_until_dropped() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
+    let runtime = runtime(&reaching(&link));
+    runtime.machines().keep(&address("box"), None).unwrap();
+    let (sender, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let watch = RemoteWatch::Project(workspace("default"), project_id("atm"));
+    let subscription = runtime
+        .machines()
+        .subscribe(
+            &id("box"),
+            &watch,
+            Arc::new(move || sender.send(()).unwrap()),
+        )
+        .unwrap();
+    assert_eq!(link.subscriptions(), [watch.subscription().unwrap()]);
+    link.tell_change();
+    link.tell_resubscribed();
+    assert_eq!(told.recv().await, Some(()));
+    assert_eq!(told.recv().await, Some(()));
+    drop(subscription);
+    tokio::task::yield_now().await;
+    assert_eq!(link.subscriptions(), [], "dropped: ended there");
+
+    let (sender, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let _ended = runtime
+        .machines()
+        .subscribe(
+            &id("box"),
+            &watch,
+            Arc::new(move || sender.send(()).unwrap()),
+        )
+        .unwrap();
+    link.end_subscriptions();
+    assert_eq!(told.recv().await, None, "ended: its callback dropped");
+}
+
+/// ATM-1048: an unknown machine, or a connection that can't open a subscription, is refused and nothing watched
+#[tokio::test]
+async fn a_subscription_is_refused_for_an_unknown_machine_or_a_closed_connection() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
+    let runtime = runtime(&reaching(&link));
+    let watch = RemoteWatch::Workspace(workspace("default"));
+    let unknown = runtime
+        .machines()
+        .subscribe(&id("box"), &watch, Arc::new(|| {}))
+        .unwrap_err();
+    assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
+    runtime.machines().keep(&address("box"), None).unwrap();
+    link.close();
+    let closed = runtime
+        .machines()
+        .subscribe(&id("box"), &watch, Arc::new(|| {}))
+        .unwrap_err();
+    assert!(matches!(closed, Error::Failed { .. }), "{closed}");
+    assert_eq!(link.subscriptions(), []);
+}
+
 #[test]
 fn machines_a_newer_atm_kept_are_listed_and_kept() {
     let newer = r#"{"version":1,"machines":[{"id":"phone","host":"phone","route":"direct","added_at":"2026-12-01T00:00:00Z"}]}"#;
@@ -617,7 +684,10 @@ async fn a_machine_kept_meanwhile_under_its_id_keeps_it_and_its_connection_is_it
     let other = Arc::clone(&meanwhile);
     let link = Arc::new(FakeMachineLink::answering(move |_| {
         let runtime = other.get().expect("the runtime");
-        runtime.machines().keep(&address("box"), Some("Other")).unwrap();
+        runtime
+            .machines()
+            .keep(&address("box"), Some("Other"))
+            .unwrap();
         Ok(reply(200, r#"{"atm": true}"#))
     }));
     let memory = reaching(&link);
