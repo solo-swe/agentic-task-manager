@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1048,
+    "next_number": 1049,
     "review": "async"
   },
   "tasks": [
@@ -21245,6 +21245,40 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a2739e-4f39-71c2-bab1-1b59a8b010b8",
+      "name": "AtmProtocol subscriptions: a remote project's changes pushed over corridor, not polled",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "Hakan, on [CR-384](#review=CR-384): a remote project should be told of its changes as a local one is, not poll. [Remote access](docs/remote-access-design.md) §5.4 left subscriptions for later; this brings them in.\n\n## Change\n- **The protocol** (`atm-protocol`): `Subscription` and `Event` get variants. A subscription names what a page shows: a workspace of the machine (its list and its projects' summaries) or one project in it, each by the machine's workspace and project ID. An event says what changed (the workspace's list, a project's tasks, its reviews, its inbox, its working copy for a live review), with nothing of the data: the page then asks the REST route again, with its `ETag`. Still unreleased, so `VERSION` stays 1 unless 0.50.0 ships first.\n- **The server** (`atm service`'s socket, from [ATM-1033](#task=ATM-1033)): `Handle::subscribe` hands each subscription to atm-lib's own (`Workspace::subscribe`, `Member::subscribe`, `subscribe_working_copy`), sends an event per change they report (only what the page shows, as ATM-767 filters it), and drops them when the stream ends. A subscription to something the machine doesn't list is refused with a `RemoteError`.\n- **The app** (the client from [ATM-1035](#task=ATM-1035)): the page's remote projects subscribe as local ones do through the app's events, so the page reloads on a change instead of polling. Polling stays only as the fallback while a subscription isn't open (connecting, reconnecting), and a reconnect subscribes again and reloads once.\n- **The designs:** remote access §5.4 (\"Live updates come by polling\"), §7's risk on polling, and remote projects §5.1 and §5.2 say changes are pushed.\n\n## Tests\nUnit tests: the protocol's new values round-tripping and refused when malformed; the handler's subscriptions on a runtime of memory parts (a change told, a lease renewal alone not, an unknown project refused, the stream's end dropping the subscription). An integration test over corridor's `Local` transport: a change on the server reaches the client as an event.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-4073e93924e4",
+        "01a27368-ca29-7420-874b-40756e85cfda"
+      ],
+      "files": [
+        "crates/atm-protocol/src/lib.rs",
+        "docs/remote-access-design.md",
+        "docs/remote-projects-design.md"
+      ],
+      "created_at": "2026-12-14T08:14:44Z",
+      "updated_at": "2026-12-14T08:14:44Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T08:14:44Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1048
     }
   ]
 }

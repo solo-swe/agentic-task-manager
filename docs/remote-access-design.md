@@ -425,6 +425,7 @@ the earlier remote tasks (ATM-857 to ATM-877, skipped).
 | [ATM-1044](#task=ATM-1044) | the `atm machine` commands and `atm workspace add-project --machine` | [ATM-1035](#task=ATM-1035), [ATM-1036](#task=ATM-1036) |
 | [ATM-1045](#task=ATM-1045) | security: machines and remote projects | [ATM-1036](#task=ATM-1036), [ATM-1039](#task=ATM-1039) |
 | [ATM-1046](#task=ATM-1046) | `atm service` starts at login: `atm service install` and `uninstall` | — |
+| [ATM-1048](#task=ATM-1048) | `AtmProtocol` subscriptions: a remote project's changes pushed to the app, not polled (Hakan, CR-384) | [ATM-1033](#task=ATM-1033), [ATM-1035](#task=ATM-1035) |
 
 **First:** [ATM-1030](#task=ATM-1030), [ATM-1031](#task=ATM-1031), [ATM-1032](#task=ATM-1032), [ATM-1034](#task=ATM-1034) and [ATM-1046](#task=ATM-1046) can start at once.
 
