@@ -22307,13 +22307,13 @@
       "description": "Found by ATM-1049 (F3): a workspace with remote entries shows *0 projects* and *No projects yet* on the Workspaces screen, while the sidebar lists them. The design ([§2](docs/remote-projects-design.md)) lists them after the local ones, grouped by machine (*On build-box*, *On home-server · offline*), an entry for all of a machine's workspace as *All projects of its default workspace*, and counts them.\n\n## Tests\nComponent and e2e tests of the list and its count.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/workspaces/"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:41:28Z",
+      "updated_at": "2026-12-14T19:13:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22341,15 +22341,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T18:41:28Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T18:41:28Z",
           "kind": "review",
           "text": "CR-403: The Workspaces screen lists a workspace's remote projects, by machine",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T19:13:26Z",
+          "kind": "note",
+          "text": "Approved: in CR-403 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T19:13:33Z",
+          "kind": "outcome",
+          "text": "The Workspaces screen lists a workspace’s remote projects by machine, counted, and reads them again when the workspaces reload. CR-403 approved.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T18:41:28Z",
+          "to": "2026-12-14T19:13:26Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T19:13:33Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-29ffecb776d7",

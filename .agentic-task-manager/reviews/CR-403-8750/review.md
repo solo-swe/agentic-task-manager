@@ -2,12 +2,12 @@
 id = "01a275dc-1891-72d1-b65d-a22b7af78750"
 number = 403
 title = "The Workspaces screen lists a workspace's remote projects, by machine"
-status = "open"
+status = "approved"
 tasks = ["ATM-1053"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T18:41:28Z
-updated = 2026-12-14T18:41:31Z
+updated = 2026-12-14T19:13:26Z
 +++
 
 The Workspaces screen lists a workspace's remote projects after its own, grouped by machine (*On box*), and counts them, in its heading and in the left column (ATM-1049's F3; docs/remote-projects-design.md §2).
