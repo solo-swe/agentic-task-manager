@@ -202,3 +202,16 @@
     - **§9, task 1:** the README section on reaching `atm service` through `ssh -L`, with an example command, and `atm service status` printing that command for its port. Plus the fix you mention: today the laptop must forward to the same port number the server uses, because the server's `Host` check wants its own port. The check will accept `localhost` and `127.0.0.1` on any port, so `ssh -L 8765:127.0.0.1:7340` works.
     - **The later steps' four tasks** moved to Appendix B.7, and their alternatives to B.6. The remote projects tasks are renumbered 2 to 7.
     - **§8:** the listener alternative now reads *a network listener instead of tunnels*, its design kept in Appendix B.
+
+## docs/remote-access-design.md:366-367 · round 15 · t13
+> 2. **`atm service` at login:** start it at login (a login item, a systemd user unit), so a server answers without
+>    anyone running `atm service start` there? (The endpoint is decided: the socket, §5.4.)
+
+- [ ] **Hakan Serce** · 2026-12-14T07:10:33Z · c31
+  are we starting two services: 1- linux socket, 2-atm service start (REST) ? Or are we leaving 2 to user?
+  - **claude:04883633** · 2026-12-14T07:11:01Z · c32
+    One service. The socket is part of `atm service`, beside its HTTP listener: the same process opens both when it starts and closes both when it stops. On the server there is still only `atm service start` (or `/atm-serve`) to run, as today.
+
+    Starting it is left to the user, once per boot. When it isn't running, the app says so with that command. Starting it at login instead is open issue 1.
+
+    Round 16 says this in §5.4 (*One service, nothing new to start*), and open issue 1 now says what it would change.
