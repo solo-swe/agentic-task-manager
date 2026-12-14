@@ -66,8 +66,8 @@ and task and review text stay data.
 
 ### 5.1 What we propose
 
-1. **Secure remote access to the dashboard through SSH tunnels.** A browser on another machine opens `atm service`
-   through `ssh -L`, explained in the README. The server stays on loopback; atm accepts the tunnel's forwarded port.
+1. **Secure remote access to the dashboard through SSH tunnels**, explained in the README (`ssh -L`; atm accepts the
+   forwarded port).
 2. **Remote projects through corridor.** The atm app on the laptop adds a project from a development server and shows
    it like a local one. corridor carries the app's REST requests over the user's SSH login to `atm service` on the
    server, which answers them with its own REST routes.
@@ -120,130 +120,155 @@ flowchart TB
 | Dashboard page | changed | for a remote project, its REST client (the one it uses with `atm serve`) sends through the app command instead of `fetch` |
 | REST router, atm-lib | unchanged | answer every request, local, tunneled or carried by corridor, with the same code |
 
-### 5.3 How it works
+### 5.3 How remote projects work
 
-Five operations cover the paths: a browser through a tunnel, connecting the app to a server, a read, a write and a
-failure.
+What the user sees is [remote projects](remote-projects-design.md)' screens (§3 to §6): *Add project…* gains *From
+another machine…*, a machine is added once, its projects are picked into a workspace, and they then work like local
+ones, marked `ATM @ build-box`. Below is what happens underneath, for each step.
 
-**Opening the dashboard through an SSH tunnel.** The browser talks to its own `localhost`; SSH carries the
-connection to the server's loopback. The only change in atm is that the forwarded port's `Host` is accepted.
+**What the laptop keeps, what the server keeps.** The laptop's atm keeps the list of machines (`machines.json`, no
+credentials) and, in its workspaces, entries naming a machine and one of its projects. The server keeps everything
+else: its projects, their tasks, reviews and inbox, and its own workspaces. Nothing from the server is written to the
+laptop's disk; every page of a remote project is a REST request to the server, carried by corridor.
+
+In the diagrams, *corridor* is the client in the app and the bridge on the server together, and *atm on the server*
+is whatever answers at corridor's endpoint (open issue in §7: a command or a socket); both hand the request to the
+server's REST routes.
+
+**1. Adding a machine.** The user types a host (and optionally a user and port) in the *Add a machine* dialog. The
+first connection installs corridor's bridge and pins the host key; the machine is saved only once it answers.
 
 ```mermaid
 sequenceDiagram
   actor User
-  participant Browser as Browser (laptop)
-  participant SSH as ssh -L / sshd
-  participant Service as atm service (server)
-  User->>SSH: ssh -L 8765:127.0.0.1:7340 build-box (the line atm service status prints)
-  User->>Browser: open http://localhost:8765
-  Browser->>SSH: GET / with Host: localhost:8765
-  SSH->>Service: same request, on 127.0.0.1:7340
-  Service->>Service: Host check: localhost on any port is accepted (a rebinding name still is not)
-  Service-->>Browser: the page, with its session token
-  Browser->>Service: GET api/projects, then each project's tasks
-  Service-->>Browser: JSON, as on the server itself
-```
-
-**Connecting the app to a server.** The first time, corridor installs its bridge (about 2 MiB, checked against its
-release's sums); then it starts it, and the bridge connects to atm's socket. The two sides' versions are checked
-before any request.
-
-```mermaid
-sequenceDiagram
-  participant App as atm app (laptop)
-  participant Client as corridor client
-  participant SSH as ssh / sshd
-  participant Bridge as corridor-bridge
-  participant Service as atm service, corridor.sock
-  App->>Client: connect("build-box", AtmProtocol)
-  Client->>SSH: open the SSH connection (the user's keys and config)
-  Client->>SSH: is corridor-bridge of this version installed?
-  alt not installed
-    Client->>SSH: upload or download the build, check its sum
-    Client-->>App: state Installing, with progress
+  participant Page as Dashboard page (app)
+  participant App as atm app (commands, atm-lib)
+  participant Corridor as corridor
+  participant Server as atm on the server
+  User->>Page: Add project, From another machine, host build-box.lan
+  Page->>App: add_machine(host, user, port)
+  App->>App: check host, user and port (never a shell, never an option)
+  App->>Corridor: connect(build-box.lan)
+  alt a host key not seen before
+    Corridor-->>Page: the fingerprint to confirm
+    User->>Page: Trust and connect
   end
-  Client->>SSH: start corridor-bridge on an exec channel
-  SSH->>Bridge: started, as the SSH user
-  Bridge->>Service: connect to ~/.local/share/atm/corridor.sock
-  Service-->>Bridge: HELLO: atm, VERSION, COMPATIBLE
-  Bridge-->>Client: the HELLO
-  Client->>Client: versions compatible both ways?
-  Client-->>App: state Connected (or VersionMismatch, naming which side to update)
+  opt first time on this machine
+    Corridor-->>Page: Installing corridor-bridge, with progress
+  end
+  Corridor->>Server: HELLO, versions checked both ways
+  Corridor->>Server: GET __atm/whoami
+  Server-->>Corridor: atm 0.51.0, Linux arm64
+  App->>App: write machines.json (id build-box, host, user, port, route)
+  App-->>Page: added, connected
 ```
 
-**Reading a remote project's tasks.** The page asks as it asks `atm serve`, and polls with `ETag`s, so an unchanged
-project costs a few bytes over SSH.
+A failure stops the dialog with what to do: a changed host key, authentication failed, no corridor build for that
+machine, atm not running there (5 below), or a version mismatch naming which side to update.
+
+**2. Listing the machine's workspaces and projects.** The picker shows the server's projects grouped by the server's
+own workspaces. Both are plain REST reads, the same ones the server's own page makes.
 
 ```mermaid
 sequenceDiagram
   participant Page as Dashboard page (app)
-  participant App as remote_request command
-  participant Client as corridor client
-  participant Bridge as corridor-bridge
-  participant Handler as atm service, socket handler
-  participant Router as REST router
-  Page->>App: GET api/v1/projects/p7/tasks, If-None-Match: "e1"
-  App->>Client: call Http { method, path, headers }
-  Client->>Bridge: OPEN call (over the SSH channel)
-  Bridge->>Handler: the call, over the socket
-  Handler->>Router: the request, in-process, as the machine's user
-  Router->>Router: read the tasks through atm-lib, compute the ETag
-  alt unchanged
-    Router-->>Handler: 304 Not Modified
-  else changed
-    Router-->>Handler: 200, the tasks' views, ETag "e2"
-  end
-  Handler-->>Bridge: Reply Http { status, headers, body }
-  Bridge-->>Client: the reply
-  Client-->>App: the reply
-  App-->>Page: the response, as fetch would give it
-```
-
-**Approving a review on a remote project.** A write goes the same way. The handler fills in what a request from the
-server's own page carries (its session token and `Origin`): those guard against another website in a browser, and
-this caller is the SSH user. The route's own rules then decide, exactly as on the server.
-
-```mermaid
-sequenceDiagram
-  participant Page as Dashboard page (app)
-  participant Client as corridor (client and bridge)
-  participant Handler as atm service, socket handler
-  participant Router as REST router
-  participant Lib as atm-lib
-  Page->>Client: POST api/v1/projects/p7/reviews/CR-12/decision {approved}
-  Client->>Handler: call Http { … }
-  Handler->>Router: the request, with the server's token and Origin, as the machine's user
-  Router->>Lib: decide CR-12 as the machine's git user
-  alt the user may decide it (a person, not the review's author)
-    Lib->>Lib: record the decision, move the task to done
-    Lib-->>Router: ok
-    Router-->>Handler: 200
-  else refused (the user is its author, or it is closed)
-    Lib-->>Router: refused, with the reason
-    Router-->>Handler: 409 or 403, the same body as over HTTP
-  end
-  Handler-->>Client: Reply Http { … }
-  Client-->>Page: the response
-```
-
-**When `atm service` isn't running on the server.** The bridge finds no socket; the app says so in plain words and
-corridor retries on its own.
-
-```mermaid
-sequenceDiagram
   participant App as atm app
-  participant Client as corridor client
-  participant Bridge as corridor-bridge
-  App->>Client: connect("build-box")
-  Client->>Bridge: start, over SSH
-  Bridge->>Bridge: connect to corridor.sock: nothing there
-  Bridge-->>Client: EndpointUnavailable
-  Client-->>App: state EndpointUnavailable
-  App->>App: show "atm isn't running on build-box: run atm service start there"
-  loop backing off
-    Client->>Bridge: try again
+  participant Corridor as corridor
+  participant Server as atm on the server
+  participant Router as REST router (server)
+  Page->>App: machine_projects(build-box)
+  App->>Corridor: call Http GET api/v2/workspaces
+  Corridor->>Server: the call
+  Server->>Router: GET api/v2/workspaces
+  Router-->>Page: the server's workspaces: default, Work, Lab
+  loop each workspace
+    App->>Corridor: call Http GET api/v2/workspaces/(w)/projects
+    Corridor->>Router: via atm on the server
+    Router-->>App: its projects with their summaries (key, name, path, counts)
   end
-  Bridge-->>Client: connected, once atm service runs
+  App->>App: mark the ones already in the laptop's workspace
+  App-->>Page: the picker: projects by the server's workspace
+```
+
+**3. Choosing and adding projects.** Adding is a change on the laptop only: a workspace entry naming the machine,
+the server's workspace and the project. Nothing on the server changes.
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant Page as Dashboard page (app)
+  participant App as atm app (atm-lib)
+  User->>Page: tick ATM and FIG (or All projects on build-box), Add 2 projects
+  Page->>App: add_remote_projects(workspace Work, build-box, [ATM, FIG])
+  App->>App: write Work's entries in the laptop's state folder
+  Note over App: machine build-box, server workspace default, project id 1f3a9c2e, path ~/agentic-task-manager
+  App-->>Page: Work's projects, now with ATM @ build-box and FIG @ build-box
+```
+
+An *All projects on build-box* entry stores the machine (and the server's workspace) only: each time the workspace
+opens, the app lists that workspace's projects on the server again, as in 2.
+
+**4. Working on a remote project's tasks.** The project's pages are at `/projects/1f3a9c2e@build-box/…`. The page
+asks what it asks `atm serve`; the only difference is that its REST client sends through the app's
+`remote_request` instead of `fetch`. It polls with `ETag`s, so an unchanged project costs a few bytes.
+
+```mermaid
+sequenceDiagram
+  participant Page as Dashboard page (app)
+  participant App as remote_request (app)
+  participant Corridor as corridor
+  participant Server as atm on the server
+  participant Router as REST router (server)
+  Page->>App: build-box: GET api/v2/workspaces/default/projects/1f3a9c2e/tasks
+  App->>Corridor: call Http with If-None-Match "e1"
+  Corridor->>Server: the call, over SSH
+  Server->>Router: the request, as the server's user
+  alt unchanged since "e1"
+    Router-->>Page: 304 Not Modified (the page keeps what it shows)
+  else changed
+    Router-->>Page: 200, the tasks with what atm derives, ETag "e2"
+  end
+  Note over Page: a task's details, a document, a review: the same, each its own route
+```
+
+**5. Approving a review on a remote project.** A write goes the same way, and the server's routes decide as they do
+for its own page: who may decide, whether it is still open. The decision is the server's user's, recorded there.
+
+```mermaid
+sequenceDiagram
+  participant Page as Dashboard page (app)
+  participant Corridor as corridor (via remote_request)
+  participant Server as atm on the server
+  participant Router as REST router (server)
+  participant Lib as atm-lib (server)
+  Page->>Corridor: POST api/v2/workspaces/default/projects/1f3a9c2e/reviews/CR-12/decision approved
+  Corridor->>Server: the call
+  Server->>Router: the request, as from the server's own page
+  Router->>Lib: decide CR-12 as the server's git user
+  alt allowed (a person, not the review's author, still open)
+    Lib->>Lib: record the decision, move the task to done
+    Router-->>Page: 200
+  else refused
+    Router-->>Page: 403 or 409, the same body as over HTTP
+  end
+  Note over Page: if the link drops mid-call, the page says it may not have been made, and reloads before offering it again
+```
+
+**6. When atm isn't running on the server.** corridor's bridge finds nothing at the endpoint; the app says so in
+plain words, keeps the last answer (dimmed, read-only), and corridor retries on its own.
+
+```mermaid
+sequenceDiagram
+  participant Page as Dashboard page (app)
+  participant Corridor as corridor
+  participant Server as atm on the server
+  Corridor->>Server: reach the endpoint: nothing answers
+  Corridor-->>Page: EndpointUnavailable
+  Page->>Page: build-box: atm isn't running there, run atm service start
+  loop backing off
+    Corridor->>Server: try again
+  end
+  Corridor-->>Page: Connected, and the page loads again
 ```
 
 ### 5.4 Remote projects: the details
@@ -275,19 +300,7 @@ start. The other two are compared in §8.
 - replies are data (B9): the page reads them as it reads `atm serve`'s, rendered under B4's rules, and a path in a
   reply never opens a local file.
 
-### 5.5 SSH tunnels: the details
-
-- **Loopback `Host` and `Origin` on any port** (I10 changed): through `-L` the browser says `localhost:8765`, which is
-  refused today. DNS rebinding gives an attacker a *name*, never `localhost`, so I10 still does its job, and a write
-  still needs the token, which another origin can't read.
-- **Who acts:** the machine's user, as today: the tunnel is their own login. Only whoever can SSH to the server as
-  the user reaches it, and SSH encrypts it. A tailnet machine is reached the same way, through Tailscale SSH or
-  `sshd`.
-- **The guide** in the README, and `atm service status` printing the `ssh -L` line for its port.
-- **`tailscale serve` is not part of it:** it hands the server to every device the tailnet's policy allows, each
-  acting as the machine's user. It comes with sign-in (Appendix B), once atm reads who called.
-
-### 5.6 The threat model it adds
+### 5.5 The threat model it adds
 
 | Actor | Trusted? | Reaches atm through |
 |---|---|---|
@@ -301,7 +314,7 @@ start. The other two are compared in §8.
 
 A tunnel adds no boundary: its caller is the machine's user, through their own login, as on the machine.
 
-### 5.7 The entries for `docs/security-architecture.md`
+### 5.6 The entries for `docs/security-architecture.md`
 
 Each added by the build task that ships it, with its checks:
 - **I10, changed:** loopback `Host` and `Origin` on any port. *Checks:* `serve.test.mjs` (a forwarded port accepted, a
@@ -310,7 +323,7 @@ Each added by the build task that ships it, with its checks:
   REST router and nothing else, as the machine's user; the socket is owner-only. *Checks:* the handler's tests (a
   request reaches the router with its method, path and body, and a refused request is refused the same way as over
   HTTP), the socket's mode, the integration tests over corridor's `Local` transport.
-- **§1's tables:** the actor and boundaries B9 and B10 of §5.6.
+- **§1's tables:** the actor and boundaries B9 and B10 of §5.5.
 
 ## 6. Risks
 
@@ -375,7 +388,7 @@ are listed so those steps are judged with them.
 ## 9. Implementation plan
 
 Each a task through `/atm-create-tasks` once this design is approved; each security entry goes with the task that
-ships it (§5.7, and B.4 for the later steps).
+ships it (§5.6, and B.4 for the later steps).
 
 **Direction 2:**
 1. **SSH tunnels (step 1):** I10's loopback on any port; `atm service status` printing the `ssh -L` line; the README's
@@ -455,7 +468,9 @@ What a reachable port would expose:
   REST routes themselves, carried over corridor (§5.4).
 - [Remote projects in the app](remote-projects-design.md): *Setting up atm on build-box* (§3.3) becomes corridor's
   *Installing* (the bridge, about 2 MiB) plus a new failure, *atm isn't running on build-box*. Route finding (§3.2)
-  is simpler: a tailnet machine is a host like any other.
+  is simpler: a tailnet machine is a host like any other. A workspace entry (§2.2) also names the server's workspace
+  the project is in (`default` when not given), so its requests use that workspace's routes, and its picker (§3.4)
+  groups the server's projects by the server's workspaces.
 
 ## Appendix B. The later steps (not proposed now)
 
