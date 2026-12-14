@@ -22013,7 +22013,7 @@
         "tests/remote-e2e/compose.yaml"
       ],
       "created_at": "2026-12-14T16:12:12Z",
-      "updated_at": "2026-12-14T19:13:07Z",
+      "updated_at": "2026-12-14T19:17:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22075,7 +22075,7 @@
           "by": "claude:04883633"
         }
       ],
-      "commit": "95105d0db4850c282516eaaeb710581dfc98500d",
+      "commit": "43ceb1781759b74e504af6c088d2252c4e92de65",
       "code_reviews": [
         {
           "id": "01a275ae-2022-749b-87db-05e0dc84ce6b",
@@ -22169,14 +22169,14 @@
       "description": "Found by ATM-1049 (F1, [report](docs/test-reports/ATM-1049/report.md)): in the app, every change to a remote project (a review's comments, rounds and decisions, the inbox) fails with *isn't a project ID*. `send` in `dashboard/src/lib/api/review-changes.ts` hands the change to the app's local command with the page's ID `<id>@<machine>`.\n\n## Change\n- A remote project's change goes to its machine as the REST request it is (`api/v2/workspaces/<w>/projects/<id>/<area><resource>`, its method and body), through the app's remote request, as its reads do (`api/remote.ts`).\n- While the machine isn't connected the change is refused before it leaves (*nothing was changed*); one whose connection dropped before its answer says it may not have been made and reloads the page ([design §5.2](docs/remote-projects-design.md)).\n- The same for `workspace-changes.ts` where it touches a project.\n\n## Tests\nUnit tests of the routing, an e2e spec writing a comment on a remote project through the fixture, and the ATM-1049 run's steps 23 and 28.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/api/review-changes.ts",
         "dashboard/src/lib/api/remote.ts"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T19:17:47Z",
+      "updated_at": "2026-12-14T19:17:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22215,6 +22215,12 @@
           "kind": "rejection",
           "text": "CR-404 round 2: 1 open comment",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T19:17:54Z",
+          "kind": "review",
+          "text": "CR-404: round 3",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -22223,7 +22229,9 @@
           "to": "2026-12-14T19:14:52Z",
           "outcome": "changes_requested"
         }
-      ]
+      ],
+      "review_requested_at": "2026-12-14T19:17:54Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-29fd09a0937a",

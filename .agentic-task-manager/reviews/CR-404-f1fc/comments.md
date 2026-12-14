@@ -18,3 +18,7 @@
     2. the same words under the comment box, starting with *Not saved:*
 
     Nothing is wrong, but it reads as two errors. I'd keep only the one under the comment box, next to what you typed, which stays there so you can send it again. Want a small task for that, or is it fine as it is?
+    - **Hakan Serce** · 2026-12-14T19:14:48Z · c5
+      sounds good let's fix
+      - **claude:04883633** · 2026-12-14T19:17:47Z · c6
+        Fixed in round 3. A refused comment, reply, edit, poke or draft is now said only under its box, which keeps what was typed. A decision's or a close's refusal still shows above the page, since nothing else says it there. The e2e spec checks the once-only message, and screenshot 14 in the report is from a fresh run in the real app after the fix (all 38 steps held).
