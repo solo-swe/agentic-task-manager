@@ -23077,7 +23077,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-14T19:40:02Z",
-      "updated_at": "2026-12-14T21:29:39Z",
+      "updated_at": "2026-12-14T22:25:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23094,7 +23094,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "acafdd11d4f0135f1f3c9f420366a1cc0da485b3",
+      "commit": "af3c4065ecbc9121e7b1272d82187bfb59bf3a4e",
       "code_reviews": [
         {
           "id": "01a2761c-5efe-70a6-a490-5d473754ae70",
@@ -23142,10 +23142,9 @@
         "email": "hakanserce@gmail.com"
       },
       "pr": {
-        "number": 82,
-        "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
-      },
-      "merged_at": "2026-12-14T21:29:39Z"
+        "number": 83,
+        "url": "https://github.com/solo-swe/agentic-task-manager/pull/83"
+      }
     }
   ]
 }
