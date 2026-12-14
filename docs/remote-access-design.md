@@ -293,6 +293,11 @@ The socket, `~/.local/share/atm/corridor.sock`, is owner-only (0600, in the 0700
 holds the router to hand calls to; its path doesn't depend on the SSH shell's `PATH`, and a call costs no process
 start. The other two are compared in §8.
 
+**One service, nothing new to start.** The socket is part of `atm service`, as its HTTP listener is: the same
+process opens both when it starts and closes both when it stops. On the server there is still exactly one thing to
+run, `atm service start` (or `/atm-serve`), as today. It is the user's to start there, once per boot; when it isn't
+running, the app says so with that command (§5.3, 6). Starting it at login instead is open issue 1.
+
 **Its shortcoming: Windows servers.** A Unix socket is the one endpoint that is Unix-only. corridor hasn't tested a
 Windows machine as the remote yet, but nothing stops a command or a loopback TCP endpoint from working there; a socket
 won't. So with this proposal a Windows machine can't be the server, even once corridor supports it, until atm adds a
@@ -361,8 +366,9 @@ are listed so those steps are judged with them.
 
 ## 7. Open issues
 
-1. **`atm service` at login:** start it at login (a login item, a systemd user unit), so a server answers without
-   anyone running `atm service start` there? (The endpoint is decided: the socket, §5.4.)
+1. **`atm service` at login:** the server's one service (HTTP and the socket together, §5.4) is the user's to start
+   today. Start it at login instead (a login item on macOS, a systemd user unit on Linux), so a server answers after
+   a reboot without anyone logging in to run `atm service start`?
 2. **The older designs:** mark [atm over corridor](remote-bridge-design.md) §3 and §5 as replaced, and update
    [remote projects](remote-projects-design.md) §2.2, §3.2, §3.3 and §11, in the first remote-projects task
    (proposed)?
