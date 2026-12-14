@@ -11,6 +11,9 @@ import { forgetAllUnsent, resumeUnsent } from '../../src/lib/reviews/unsent';
 // viewer's gutter beside it)
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
+/** The page's drafting, where a test gives one (ATM-1047); none otherwise, as on a page that can't keep drafts */
+const page = vi.hoisted(() => ({ drafts: undefined as undefined | Record<string, unknown> }));
+vi.mock('../../src/lib/reviews/drafts', async (actual) => ({ ...(await actual()), draftActions: () => page.drafts }));
 
 const OLD = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].join('\n') + '\n';
 const NEW =
@@ -104,6 +107,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   loadCompmd.mockReset();
+  page.drafts = undefined;
   // What a test's boxes kept: the next test's viewer starts with none
   forgetAllUnsent();
 });
@@ -382,6 +386,74 @@ describe('DiffView: picking lines and commenting', () => {
     await press(lineOn(container, 'new', 3));
     await press(lineOn(container, 'new', 9), true);
     expect(screen.getByText('Line 9')).toBeInTheDocument();
+  });
+
+  describe('other lines picked while a comment is being written (ATM-1047)', () => {
+    const drafting = () => {
+      const comment = vi.fn(async () => null);
+      page.drafts = { pending: 0, comment, reply: vi.fn(), edit: vi.fn(), remove: vi.fn() };
+      return comment;
+    };
+
+    it('what was written is added to the review as a draft at its lines; the box opens empty at the new ones', async () => {
+      const comment = drafting();
+      const { container, oncomment } = show();
+      await numbers();
+      await press(lineOn(container, 'new', 3));
+      await fireEvent.input(composer()!, { target: { value: '  Why upper case?  ' } });
+      await press(lineOn(container, 'new', 9));
+      expect(comment).toHaveBeenCalledExactlyOnceWith(
+        'f.txt',
+        { side: 'new', lines: [3, 3], quote: 'THREE' },
+        'Why upper case?',
+      );
+      expect(oncomment).not.toHaveBeenCalled();
+      expect(screen.getByText('Line 9')).toBeInTheDocument();
+      expect(composer()).toHaveValue('');
+    });
+
+    it('an empty box, or one of spaces only, keeps nothing', async () => {
+      const comment = drafting();
+      const { container } = show();
+      await numbers();
+      await press(lineOn(container, 'new', 3));
+      await press(lineOn(container, 'new', 8));
+      await fireEvent.input(composer()!, { target: { value: '   ' } });
+      await press(lineOn(container, 'new', 9));
+      expect(comment).not.toHaveBeenCalled();
+    });
+
+    it('Shift-press only extends the pick: the comment stays in its box, not saved', async () => {
+      const comment = drafting();
+      const { container } = show();
+      await numbers();
+      await press(lineOn(container, 'new', 8));
+      await fireEvent.input(composer()!, { target: { value: 'Both lines.' } });
+      await press(lineOn(container, 'new', 9), true);
+      expect(comment).not.toHaveBeenCalled();
+      expect(composer()).toHaveValue('Both lines.');
+    });
+
+    it('Cancel throws it away, as before', async () => {
+      const comment = drafting();
+      const { container } = show();
+      await numbers();
+      await press(lineOn(container, 'new', 3));
+      await fireEvent.input(composer()!, { target: { value: 'Never mind.' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await press(lineOn(container, 'new', 9));
+      expect(comment).not.toHaveBeenCalled();
+    });
+
+    it('where drafts can’t be kept, the new pick opens an empty box, as before', async () => {
+      const { container, oncomment } = show();
+      await numbers();
+      await press(lineOn(container, 'new', 3));
+      await fireEvent.input(composer()!, { target: { value: 'Lost.' } });
+      await press(lineOn(container, 'new', 9));
+      expect(oncomment).not.toHaveBeenCalled();
+      expect(composer()).toHaveValue('');
+    });
   });
 
   it('a pick extends across a chain shown between its lines, and the comment opens after its last line', async () => {

@@ -289,9 +289,8 @@
     if (extend && p && p.block === block && p.side === s) {
       picked = { ...p, from: Math.min(p.from, row), to: Math.max(p.to, row) };
     } else {
+      keepAsDraft();
       picked = { block, side: s, at: row, from: row, to: row };
-      draft = '';
-      forgetUnsent(`comment:${path}`);
     }
     dragging = true;
   }
@@ -396,6 +395,20 @@
   }
   /** What drafting does on this page (ATM-612); none where drafts can't be kept */
   const drafts = draftActions();
+
+  /**
+   * Other lines picked while a comment is being written (ATM-1047): what was written is not lost but added to the
+   * review as a draft at its own lines, as *Add to review* would, and the box opens empty at the new lines. An empty
+   * box keeps nothing; a page that can't keep drafts drops it, as before.
+   */
+  function keepAsDraft() {
+    const body = draft.trim();
+    const at = composing;
+    forgetUnsent(`comment:${path}`);
+    draft = '';
+    refused = null;
+    if (body && at && drafts) void drafts.comment(path, at, body);
+  }
   /** The form's submit and ⌘ Enter: the main action, adding a draft while the user has some */
   const drafting = $derived(!!drafts && drafts.pending > 0);
   const submit = () => void save(drafting);
@@ -658,9 +671,8 @@
                       : 'After'}
             onpick={oncomment
               ? (p) => {
+                  keepAsDraft();
                   renderedPick = p;
-                  draft = '';
-                  forgetUnsent(`comment:${path}`);
                 }
               : undefined}
           />

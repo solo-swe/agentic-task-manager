@@ -3066,6 +3066,31 @@ test.describe('the diff viewer on a review’s page', () => {
       .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'comment' } });
   });
 
+  // ATM-1047: a comment written and not sent isn't lost when other lines are picked: it becomes a draft at its lines
+  test('a comment being written becomes a draft when other lines are picked; the box opens empty there', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openReviews(page, tasksServer);
+    await page.goto(reviewPath(tasksServer, '/CR-2?file=src/a.rs'));
+    const view = diffOf(page, 'src/a.rs');
+    await view.locator('.diff-new').getByRole('button', { name: 'Line 2', exact: true }).first().click();
+    await page.locator('.diff-composer textarea').fill('Hold that thought.');
+    await view.locator('.diff-new').getByRole('button', { name: 'Line 4', exact: true }).first().click();
+    const kept = () =>
+      tasksServer.reviewChanges.find(
+        (c) => c.method === 'POST' && c.path === '/CR-2/drafts' && !(c.body as { unfinished?: boolean }).unfinished,
+      );
+    await expect
+      .poll(kept)
+      .toMatchObject({ body: { path: 'src/a.rs', lines: [2, 2], side: 'new', body: 'Hold that thought.' } });
+    await expect(page.locator('.diff-composer .diff-composer-where')).toHaveText(/Line 4/);
+    await expect(page.locator('.diff-composer textarea')).toHaveValue('');
+    // An empty box picked away from keeps nothing more
+    await view.locator('.diff-new').getByRole('button', { name: 'Line 3', exact: true }).first().click();
+    expect(tasksServer.reviewChanges.filter((c) => c.method === 'POST' && c.path === '/CR-2/drafts')).toHaveLength(1);
+  });
+
   // ATM-863 (inbox IN-20): tab-focused, with drafts written, Submit review opened its form and it closed at once
   test('tab-focused, with drafts, Submit review in the title bar opens its form and it stays open @webkit', async ({
     page,
