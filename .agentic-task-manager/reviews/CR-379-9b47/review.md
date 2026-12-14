@@ -2,12 +2,12 @@
 id = "01a272e2-c006-74de-87a0-c0037b039b47"
 number = 379
 title = "CompMD part of the page policies from cspFor"
-status = "open"
+status = "approved"
 tasks = ["ATM-1029"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T04:49:52Z
-updated = 2026-12-14T05:12:42Z
+updated = 2026-12-14T05:41:11Z
 +++
 
 atm no longer writes what a host page must allow for CompMD by hand. The dashboard's CompMD build asks `cspFor` for each origin atm serves the bundle at, and writes `dist/compmd-csp.json` (`dashboard/build/compmd-csp.ts`). Each host adds those sources to its own part:
