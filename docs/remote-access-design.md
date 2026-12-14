@@ -96,8 +96,8 @@ What a reachable port would expose:
 ### 4.3 Earlier designs this one changes
 
 - [atm over corridor](remote-bridge-design.md): its host program (§3, `atm corridor`, uploaded by the app) and its
-  security entry (§5) are replaced by corridor 0.4's endpoint. Its mapping of every use case to a call, a
-  subscription or bytes (§6) stands, as the protocol's messages.
+  security entry (§5) are replaced by corridor 0.4's endpoint, and its typed messages for every use case (§6) by the
+  REST routes themselves, carried over corridor (§5.3).
 - [Remote projects in the app](remote-projects-design.md): *Setting up atm on build-box* (§3.3) becomes corridor's
   *Installing* (the bridge, about 2 MiB) plus a new failure, *atm isn't running on build-box*. Route finding (§3.2)
   is simpler: a tailnet machine is a host like any other.
@@ -182,39 +182,44 @@ the machine's user.
 
 ### 5.3 Direction 1: a remote project in my app
 
-**What atm writes on corridor 0.4:**
-- **`atm-corridor-protocol`**, a crate: `AtmProtocol` (`NAME = "atm"`, `VERSION`, `COMPATIBLE`, `ENDPOINT`) and the
-  `Call`, `Reply`, `Watch` and `Change` messages of [atm over corridor](remote-bridge-design.md) §6, whose replies are
-  the REST routes' JSON views.
-- **The remote side:** a `corridor::remote::Handle` over atm-lib, answering each call with **the same atm-lib
-  function as the matching REST route and app command**, so the checks and refusals stay in one place.
-- **The app's client:** one `corridor::Client<AtmProtocol>` per machine; the app's commands answered through it for a
-  remote project ([remote projects](remote-projects-design.md)' screens).
+**The REST routes are the only implementation; corridor carries them.** corridor's endpoint must speak corridor's
+wire (the bridge refuses anything else as `NotCorridor`), so the bridge can't be pointed at the HTTP port itself. But
+a corridor *call* carries whatever request the protocol defines, so the protocol has one: an HTTP request in, its
+response out. What atm writes:
+- **`AtmProtocol`** (`NAME = "atm"`, `VERSION`, `COMPATIBLE`, `ENDPOINT`), with one call, `Call::Http { method, path,
+  headers, body }`, and its reply, `Reply::Http { status, headers, body }`. No message per use case: a new route works
+  remotely with no change here.
+- **The remote side:** a `corridor::remote::Handle` in `atm service` that hands each call to **the same REST router**
+  in-process, as a request from the machine's own user. The routes' checks, refusals, size limits and `ETag`s apply
+  unchanged, and nothing else answers.
+- **The app's side:** one `corridor::Client<AtmProtocol>` per machine. For a remote project, the page uses the REST
+  client it already has for `atm serve`, its requests sent through an app command to that machine's client instead of
+  `fetch` ([remote projects](remote-projects-design.md)' screens). Live updates come as they do in a browser, by
+  polling with `ETag`s; a corridor subscription that pushes changes can come later, if polling turns out too slow.
 
-**The endpoint: which process runs atm-lib on the server.** atm-lib answers every call whichever endpoint is chosen:
-the app can't call it directly, because the project's files are on the other machine, and corridor's bridge can't
-either, because it is corridor's own generic program, shared by every app, that only hands the stream to the endpoint
-the protocol names. So the choice is which process on the server holds atm-lib and receives that stream:
+**The endpoint: which process answers on the server.** The app can't call atm-lib directly, because the project's
+files are on the other machine, and corridor's bridge can't either, because it is corridor's own generic program,
+shared by every app, that only hands the stream to the endpoint the protocol names. So the choice is which process on
+the server receives that stream:
 
-| Endpoint | The process running atm-lib |
+| Endpoint | The process answering |
 |---|---|
-| **A Unix socket** (proposed) | `atm service`, already running per user |
+| **A Unix socket** (proposed) | `atm service`, already running per user, with its REST router |
 | A command | a new `atm` process for each stream |
 | A shared library | the bridge itself, loading atm-lib |
 
 **Proposed: a Unix socket that `atm service` serves**, `~/.local/share/atm/corridor.sock`, owner-only (0600, in the
-0700 state folder). `atm service` already holds the file watchers a subscription needs, its path doesn't depend on
-the SSH shell's `PATH`, a call costs no process start, and the handler sits beside the REST routes it mirrors, so one
-process per machine answers both directions. The other two are compared in §8. When `atm service` isn't running,
+0700 state folder). Only `atm service` holds the REST router to hand calls to; its path doesn't depend on the SSH
+shell's `PATH`, and a call costs no process start. The other two are compared in §8. When `atm service` isn't running,
 corridor reports `EndpointUnavailable`, which the app shows as *atm isn't running on build-box*, with what to run
 there; corridor retries by itself.
 
 **What a remote caller may do:** the caller is the SSH user, who could run `atm` in a shell there anyway, so:
-- changes act as that machine's user (its git identity), never as an agent: the handler refuses an agent identity, as
-  the routes do;
+- changes act as that machine's user (its git identity), as a request from its own page does, and never as an agent:
+  the routes' rules decide, as for any request;
 - the socket is the SSH user's alone (B10);
-- replies are data (B9): decoded strictly into atm-common's types, rendered under B4's rules, and a path in a reply
-  never opens a local file.
+- replies are data (B9): the page reads them as it reads `atm serve`'s, rendered under B4's rules, and a path in a
+  reply never opens a local file.
 
 ### 5.4 Who a remote caller is
 
@@ -245,7 +250,7 @@ One rule for both directions, extending I23:
 | Transport and encryption | SSH (the system's `ssh` or Tailscale SSH) | a tunnel, a tailnet or VPN address, or plain HTTP on a LAN (read-only) |
 | Authentication | SSH's | none (step 2), then the tailnet's, a password, OAuth |
 | Who acts | the remote machine's user | the machine's user (tunnel), or a remote person |
-| The operations | atm-lib, behind corridor's handler | atm-lib, behind the REST routes: **the same functions** |
+| The operations | the REST routes, carried by a corridor call | the REST routes: **the same code** |
 | On machine A | `atm service`, its socket | `atm service`, its HTTP listener |
 | Listens on the network | never | only in step 2, on one named address |
 
@@ -259,8 +264,10 @@ Each added by the build task that ships it, with its checks:
   unit tests of the address and peer rules; `serve.test.mjs` on a second loopback address standing in for a remote one.
 - **I38: a remote caller is a person or nobody** (§5.4). *Checks:* identity tests per layer (a fake `tailscaled`, a
   password store in a test folder); `serve.test.mjs` for each refusal.
-- **I39: remote projects over corridor** (direction 1), replacing atm over corridor §5's entry. *Checks:* the
-  handler's tests against a fake atm-lib, the socket's mode, the integration tests over corridor's `Local` transport.
+- **I39: remote projects over corridor** (direction 1), replacing atm over corridor §5's entry: the socket hands
+  each call to the REST router and nothing else, as the machine's user; the socket is owner-only. *Checks:* the
+  handler's tests (a request reaches the router with its method, path and body, and a refused request is refused
+  the same way as over HTTP), the socket's mode, the integration tests over corridor's `Local` transport.
 - **§1's tables:** the actors and boundaries B8 to B10 of §5.1.
 
 ## 6. Risks
@@ -271,9 +278,9 @@ The two things proposed: remote access to the dashboard through a tunnel, and re
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| **A remote write bypasses a rule** that only one front end checks | medium | a review decided or a task changed against atm's rules | corridor's handler calls the same atm-lib functions as the REST routes (§5.3); its tests run every refusal |
 | **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` at login later (task 11) |
-| **Version skew** between the app and the server's atm | high over time | calls refused, or misread | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message; replies are decoded strictly |
+| **Version skew** between the app and the server's atm | high over time | the page asks for a route the server's atm doesn't have, or reads an older reply | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message, `VERSION` moving with the REST API; the page already handles an older `atm serve` |
+| **Polling over SSH is slow** for a large project | medium | the remote project updates late | `ETag`s make an unchanged poll cheap; a corridor subscription that pushes changes can be added later without changing the routes |
 | **corridor is young** (0.4, our own; no Windows remote) | medium | bugs on the connection path; a Windows machine can't be the server | we own it and fix it there; Windows servers wait on corridor; `cargo deny` covers its dependencies |
 
 ### 6.2 Risks of the later steps
@@ -316,8 +323,9 @@ are listed so those steps are judged with them.
 | **Passwords or OAuth before the tailnet's identity** | works off a tailnet | both need secrets, sessions and TLS; the tailnet layer needs none of them, can't be forged from another machine, and is where the user already works |
 | **Serve browsers through corridor**, with a local relay on machine B | one transport for both directions | a browser can't speak corridor's wire, so the relay would serve HTTP on B's loopback and forward it: that is `ssh -L` (step 1) rebuilt, with more code to keep. And for someone with the app, direction 1 already is a remote atm in their UI |
 | **Keep the uploaded host program** (atm over corridor §3) | atm controls what runs on the remote | corridor 0.4 owns the bridge (its ADR 0002), installed and versioned by corridor itself; a second program of ours would duplicate that and need its own updates. atm must be installed on the remote, which users with remote machines already do |
-| **A command endpoint** (`["atm", "corridor"]`) instead of the socket | nothing runs between connections | `atm` must be on a non-interactive SSH shell's `PATH` (Homebrew's isn't on a Mac), each call starts a process, and each subscription runs its own watcher; the socket has none of these, at the cost of `atm service` running (open issue 2) |
-| **A loopback TCP endpoint** to `atm service` | reuses the HTTP server | corridor's endpoint must speak corridor's wire, not HTTP, and a loopback port is open to every local user, where a socket is the owner's alone |
+| **A command endpoint** (`["atm", "corridor"]`) instead of the socket | nothing runs between connections | `atm` must be on a non-interactive SSH shell's `PATH` (Homebrew's isn't on a Mac), each call starts a process that builds atm's runtime again; the socket has none of these, at the cost of `atm service` running (open issue 2) |
+| **A typed message per use case** (atm over corridor §6: `Call`, `Reply`, `Watch`, `Change`), answered by atm-lib | typed, checked replies, and pushed changes from the start | a second implementation beside the REST routes, kept in step with them: every route needs its message and its handler, with the same checks written twice. Carrying the routes themselves needs neither |
+| **A loopback TCP endpoint** to `atm service`'s HTTP port | reuses the HTTP server with no handler | corridor's endpoint must speak corridor's wire, not HTTP (the bridge refuses it as `NotCorridor`), and a loopback port is open to every local user, where a socket is the owner's alone |
 | **A shared-library endpoint** (atm-lib as a `cdylib` the bridge loads) | no daemon, state per connection | an artifact corridor doesn't install, a C ABI around atm-lib, and `unsafe` code in the bridge's process |
 | **`tailscale serve` as the first step**, beside or instead of `ssh -L` | an HTTPS address with a real certificate, no `ssh` command to run | until atm reads Tailscale's identity, every device the tailnet allows acts as the machine's user, writes included; `ssh -L` gives the same for the user's own devices with only their own login, and works over Tailscale SSH too. It comes with layer 1 (step 3) |
 | **Do nothing; log in and use the remote's browser** | no new code or risk | doesn't meet the need: no access from the app, from a tablet, or for other people |
@@ -343,13 +351,13 @@ ships it (§5.6).
 **Direction 1** (then [remote projects](remote-projects-design.md) §11's tasks, updated):
 
 6. **The older designs updated** (open issue 7).
-7. **`atm-corridor-protocol`:** the crate on corridor 0.4, `AtmProtocol` and its messages, `cargo deny` for corridor
-   and its dependencies.
-8. **The remote side:** the handler over atm-lib for every call, sharing the REST routes' functions; `atm service`
-   serving the socket (owner-only); subscriptions from its watcher; tests against a fake atm-lib; I39.
-9. **The app's client:** one `corridor::Client` per machine, the app's commands answered for remote projects, the
-   connection state as events, `EndpointUnavailable` shown as *atm isn't running there*; integration tests over
-   corridor's `Local` transport.
+7. **`AtmProtocol`:** corridor 0.4 as a dependency, the protocol with its one HTTP call, `cargo deny` for corridor and
+   its dependencies. *Small.*
+8. **The remote side:** `atm service` serving the socket (owner-only), its handler passing each call to the REST
+   router in-process; its tests; I39.
+9. **The app's side:** one `corridor::Client` per machine, an app command sending a remote project's REST requests
+   through it, the page's REST client used for remote projects, the connection state as events,
+   `EndpointUnavailable` shown as *atm isn't running there*; integration tests over corridor's `Local` transport.
 10. **Remote projects' screens and CLI:** [remote projects](remote-projects-design.md) §11's tasks 1 to 11, as updated
     by task 6.
 11. **`atm service` at login** (if open issue 2 says so): a login item on macOS, a systemd user unit on Linux,
