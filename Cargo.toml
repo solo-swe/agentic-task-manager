@@ -32,7 +32,7 @@ atm-protocol = { path = "crates/atm-protocol" }
 # (atm-protocol) to `atm service` on a development server. Its default feature embeds its bridge builds, which only the
 # app needs, so it is off here
 corridor = { version = "0.4", default-features = false }
-# atm-protocol's bodies in JSON (ATM-1032, for Hakan's approval in its review). Already in the tree through Tauri
+# atm-protocol's bodies in JSON (ATM-1032, approved by Hakan in CR-384). Already in the tree through Tauri
 base64 = "0.22"
 # CompMD in a Tauri app (ADR-006, T-524): CompMD's own plugin serves the bundle the page's build wrote (the frames and
 # the packs) on a compmd: scheme, embedded by the app's build.rs (the `build` feature). Its version is

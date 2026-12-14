@@ -2,12 +2,12 @@
 id = "01a27393-886d-74e4-bdc0-67fc2cbc1e9e"
 number = 384
 title = "AtmProtocol: corridor 0.4 and atm's one HTTP call"
-status = "open"
+status = "approved"
 tasks = ["ATM-1032"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T08:02:58Z
-updated = 2026-12-14T08:02:58Z
+updated = 2026-12-14T08:11:54Z
 +++
 
 `AtmProtocol`, atm's protocol over corridor 0.4 (remote access design §5.4), in a new crate, `atm-protocol`.

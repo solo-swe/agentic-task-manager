@@ -16,8 +16,8 @@ publish.workspace = true
 # Without its default feature, which embeds its bridge builds for Linux remotes (about 2 MiB each): only the app
 # installs the bridge, and turns the feature on there (ATM-1035)
 corridor = { workspace = true }
-# A request's or reply's body in the call's JSON as base64 rather than an array of numbers (for Hakan's approval in its
-# review, ATM-1032). Already in the tree through Tauri
+# A request's or reply's body in the call's JSON as base64 rather than an array of numbers (approved by Hakan in CR-384,
+# ATM-1032). Already in the tree through Tauri
 base64.workspace = true
 serde.workspace = true
 thiserror.workspace = true

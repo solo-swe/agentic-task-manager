@@ -20584,14 +20584,14 @@
       "description": "[Remote access](docs/remote-access-design.md) §5.4 and §9, task 3.\n\n- Add `corridor` 0.4 (crates.io) as a dependency where both sides reach it (a small crate of its own, or atm-common if the layer rule allows: say which in the commit), and check it and its dependencies with `cargo deny`.\n- `AtmProtocol`: `NAME = \"atm\"`, `VERSION` and `COMPATIBLE` (moving with the REST API), `ENDPOINT = Endpoint::unix(\"~/.local/share/atm/corridor.sock\")`, one call `Call::Http { method, path, headers, body }` and its reply `Reply::Http { status, headers, body }`. No subscriptions or byte streams yet.\n\n## Tests\nThe protocol's values (name, endpoint pattern accepted by corridor), a request and a reply round-tripping through serde, the size limit.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "Cargo.toml",
         "deny.toml"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:02:58Z",
+      "updated_at": "2026-12-14T08:12:26Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20628,6 +20628,18 @@
           "kind": "review",
           "text": "CR-384: AtmProtocol: corridor 0.4 and atm's one HTTP call",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T08:11:54Z",
+          "kind": "note",
+          "text": "Approved: in CR-384 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T08:12:26Z",
+          "kind": "outcome",
+          "text": "Approved in CR-384: AtmProtocol in the new crate atm-protocol, with corridor 0.4 and base64 approved as dependencies.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-14T07:56:10Z",
@@ -20644,7 +20656,19 @@
         }
       ],
       "review_requested_at": "2026-12-14T08:02:58Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-14T08:02:58Z",
+          "to": "2026-12-14T08:11:54Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T08:12:26Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-4073e93924e4",
