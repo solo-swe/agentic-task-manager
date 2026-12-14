@@ -132,8 +132,7 @@ else: its projects, their tasks, reviews and inbox, and its own workspaces. Noth
 laptop's disk; every page of a remote project is a REST request to the server, carried by corridor.
 
 In the diagrams, *corridor* is the client in the app and the bridge on the server together, and *atm on the server*
-is whatever answers at corridor's endpoint (open issue in §7: a command or a socket); both hand the request to the
-server's REST routes.
+is `atm service`'s socket and its handler (§5.4), which hands each request to the server's REST routes.
 
 **1. Adding a machine.** The user types a host (and optionally a user and port) in the *Add a machine* dialog. The
 first connection installs corridor's bridge and pins the host key; the machine is saved only once it answers.
@@ -294,6 +293,13 @@ The socket, `~/.local/share/atm/corridor.sock`, is owner-only (0600, in the 0700
 holds the router to hand calls to; its path doesn't depend on the SSH shell's `PATH`, and a call costs no process
 start. The other two are compared in §8.
 
+**Its shortcoming: Windows servers.** A Unix socket is the one endpoint that is Unix-only. corridor hasn't tested a
+Windows machine as the remote yet, but nothing stops a command or a loopback TCP endpoint from working there; a socket
+won't. So with this proposal a Windows machine can't be the server, even once corridor supports it, until atm adds a
+second endpoint for Windows (a loopback TCP port served by `atm service`, or a command). That is a new `ENDPOINT`
+for that platform, not a new design: the handler and the REST routes behind it stay as they are. Windows laptops
+are not affected: the app reaches a Linux or macOS server from any client corridor supports.
+
 **What a remote caller may do.** The caller is the SSH user, who could run `atm` in a shell there anyway:
 - changes act as that machine's user (its git identity), as from its own page, never as an agent;
 - the socket is the SSH user's alone (B10);
@@ -336,7 +342,8 @@ The two things proposed: remote access to the dashboard through a tunnel, and re
 | **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` at login later (task 11) |
 | **Version skew** between the app and the server's atm | high over time | the page asks for a route the server's atm doesn't have, or reads an older reply | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message, `VERSION` moving with the REST API; the page already handles an older `atm serve` |
 | **Polling over SSH is slow** for a large project | medium | the remote project updates late | `ETag`s make an unchanged poll cheap; a corridor subscription that pushes changes can be added later without changing the routes |
-| **corridor is young** (0.4, our own; no Windows remote) | medium | bugs on the connection path; a Windows machine can't be the server | we own it and fix it there; Windows servers wait on corridor; `cargo deny` covers its dependencies |
+| **corridor is young** (0.4, our own; a Windows remote not tested yet) | medium | bugs on the connection path | we own it and fix it there; `cargo deny` covers its dependencies |
+| **A Windows machine can't be the server**: the Unix socket is Unix-only (§5.4) | certain, by design | a project on a Windows machine can't be added to the app | a second endpoint for Windows (a loopback TCP port, or a command) when someone needs it; the handler and routes behind it stay the same |
 
 ### 6.2 Risks of the later steps
 
@@ -356,8 +363,8 @@ are listed so those steps are judged with them.
 
 1. **Direction 2's order:** tunnels first, then the flag, then layer 1 (proposed)? Or the flag first, as ATM-IN-50
    asks?
-2. **Direction 1's endpoint:** the Unix socket in `atm service` (proposed), or a command endpoint (nothing running
-   between connections, but `PATH` and a process per call)? And `atm service` at login, later?
+2. **`atm service` at login:** start it at login (a login item, a systemd user unit), so a server answers without
+   anyone running `atm service start` there? (The endpoint is decided: the socket, §5.4.)
 3. **Remote writes before authentication:** none (proposed: step 2 is read-only), or allowed behind the flag with a
    warning?
 4. **What a remote listener serves:** every registered project (simplest), or one workspace's (`--workspace W`,
@@ -378,7 +385,7 @@ are listed so those steps are judged with them.
 | **Passwords or OAuth before the tailnet's identity** | works off a tailnet | both need secrets, sessions and TLS; the tailnet layer needs none of them, can't be forged from another machine, and is where the user already works |
 | **Serve browsers through corridor**, with a local relay on machine B | one transport for both directions | a browser can't speak corridor's wire, so the relay would serve HTTP on B's loopback and forward it: that is `ssh -L` (step 1) rebuilt, with more code to keep. And for someone with the app, direction 1 already is a remote atm in their UI |
 | **Keep the uploaded host program** (atm over corridor §3) | atm controls what runs on the remote | corridor 0.4 owns the bridge (its ADR 0002), installed and versioned by corridor itself; a second program of ours would duplicate that and need its own updates. atm must be installed on the remote, which users with remote machines already do |
-| **A command endpoint** (`["atm", "corridor"]`) instead of the socket | nothing runs between connections | `atm` must be on a non-interactive SSH shell's `PATH` (Homebrew's isn't on a Mac), each call starts a process that builds atm's runtime again; the socket has none of these, at the cost of `atm service` running (open issue 2) |
+| **A command endpoint** (`["atm", "corridor"]`) instead of the socket | nothing runs between connections | `atm` must be on a non-interactive SSH shell's `PATH` (Homebrew's isn't on a Mac), each call starts a process that builds atm's runtime again; the socket has none of these, at the cost of `atm service` running and of Windows servers (§5.4). A command (or a loopback TCP port) stays the way to add Windows servers later |
 | **A typed message per use case** (atm over corridor §6: `Call`, `Reply`, `Watch`, `Change`), answered by atm-lib | typed, checked replies, and pushed changes from the start | a second implementation beside the REST routes, kept in step with them: every route needs its message and its handler, with the same checks written twice. Carrying the routes themselves needs neither |
 | **A loopback TCP endpoint** to `atm service`'s HTTP port | reuses the HTTP server with no handler | corridor's endpoint must speak corridor's wire, not HTTP (the bridge refuses it as `NotCorridor`), and a loopback port is open to every local user, where a socket is the owner's alone |
 | **A shared-library endpoint** (atm-lib as a `cdylib` the bridge loads) | no daemon, state per connection | an artifact corridor doesn't install, a C ABI around atm-lib, and `unsafe` code in the bridge's process |
