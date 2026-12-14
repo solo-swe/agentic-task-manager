@@ -2,12 +2,12 @@
 id = "01a27605-c720-75ea-8008-ea97252f4340"
 number = 406
 title = "The CLI says a machine isn't answering when its connection can't be opened"
-status = "open"
+status = "approved"
 tasks = ["ATM-1057"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T19:26:59Z
-updated = 2026-12-14T19:26:59Z
+updated = 2026-12-14T19:29:07Z
 +++
 
 A call lost while its machine's connection is still going says what the connection is doing, never corridor's *the link to the remote was lost* (ATM-1049's F7).
