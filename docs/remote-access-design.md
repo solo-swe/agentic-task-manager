@@ -77,44 +77,32 @@ then sign-in) are not proposed now: Appendix B keeps their design.
 
 ### 5.2 What is new
 
-Two machines: the **laptop**, where the user sits, and the **development server**, where the project's files are and
-`atm service` runs. New pieces are green, changed ones yellow; the rest exists today.
+One lane per part of the proposal, from the **laptop**, where the user sits, to the **development server**, where the
+project's files are and `atm service` runs; both end in the same REST routes. New pieces are green, changed ones
+yellow; the rest exists today.
 
 ```mermaid
 flowchart TB
-  subgraph Laptop["Laptop (machine B)"]
+  subgraph Corridor["2. Remote projects through corridor"]
+    direction TB
+    Page["atm app: dashboard page<br/>REST client for remote projects<br/>(laptop)"] -- "REST request" --> Command["atm app: command<br/>remote_request<br/>(laptop)"]
+    Command --> Client["corridor client<br/>AtmProtocol, one per server<br/>(laptop)"]
+    Client -- "SSH exec channel" --> Sshd2["sshd or Tailscale SSH<br/>(server)"]
+    Sshd2 --> Bridge["corridor-bridge<br/>corridor installs it<br/>(server)"]
+    Bridge -- "Unix socket" --> Socket["atm service: corridor.sock<br/>handler: call to request<br/>(server)"]
+  end
+  subgraph Tunnel["1. Dashboard through an SSH tunnel"]
+    direction TB
+    Browser["Browser<br/>(laptop)"] -- "http://localhost:8765" --> SshL["ssh -L<br/>(laptop, the user's own)"]
+    SshL -- "SSH, forwarded port" --> Sshd1["sshd or Tailscale SSH<br/>(server)"]
+    Sshd1 -- "127.0.0.1:port" --> Http["atm service: HTTP listener<br/>Host check: loopback on any port<br/>(server)"]
+  end
+  subgraph Shared["Shared by both, unchanged (server)"]
     direction LR
-    Browser["Browser"]
-    SshL["ssh -L<br/>(the user's own)"]
-    subgraph App["atm app"]
-      Page["Dashboard page<br/>REST client used for remote projects"]
-      Command["App command<br/>remote_request"]
-      Client["corridor client<br/>AtmProtocol, one per server"]
-    end
+    Router["atm service: REST router<br/>the routes and their checks"] --> Lib["atm-lib"] --> Files["Project files, git"]
   end
-  subgraph Server["Development server (machine A)"]
-    Sshd["sshd or Tailscale SSH"]
-    Bridge["corridor-bridge<br/>(corridor installs and starts it)"]
-    subgraph Service["atm service"]
-      Http["HTTP listener on loopback<br/>Host check: loopback on any port"]
-      Socket["corridor.sock (owner-only)<br/>handler: call to request"]
-      Router["REST router<br/>(the routes, their checks)"]
-    end
-    Lib["atm-lib"]
-    Files["Project files, git"]
-  end
-  Browser -- "http://localhost:8765" --> SshL
-  SshL -- "SSH, forwarded port" --> Sshd
-  Sshd -- "127.0.0.1:port" --> Http
-  Page -- "REST request" --> Command
-  Command --> Client
-  Client -- "SSH exec channel, corridor's wire" --> Sshd
-  Sshd --> Bridge
-  Bridge -- "Unix socket" --> Socket
-  Http --> Router
-  Socket -- "in-process" --> Router
-  Router --> Lib
-  Lib --> Files
+  Tunnel -- "the request" --> Shared
+  Corridor -- "the request, in-process" --> Shared
   classDef new fill:#d9f2d9,stroke:#2e7d32
   classDef changed fill:#fff4cc,stroke:#b38f00
   class Command,Client,Bridge,Socket new
