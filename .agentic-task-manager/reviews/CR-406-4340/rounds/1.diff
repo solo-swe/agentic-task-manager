@@ -1,0 +1,175 @@
+diff --git a/crates/atm-lib/src/machines/tests.rs b/crates/atm-lib/src/machines/tests.rs
+index 6edeecaf..77dc8629 100644
+--- a/crates/atm-lib/src/machines/tests.rs
++++ b/crates/atm-lib/src/machines/tests.rs
+@@ -567,6 +567,33 @@ async fn a_request_lost_under_a_stopped_connection_says_why_it_stopped() {
+     assert_eq!(failed, Error::failed(words));
+ }
+ 
++/// ATM-1057: a request lost while the connection tries again (a machine restarting, its sshd not listening yet) says
++/// the machine isn't answering, not that the link was lost
++#[tokio::test]
++async fn a_request_lost_while_the_connection_retries_says_the_machine_isnt_answering() {
++    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::LinkLost)));
++    link.set_state(LinkState::Reconnecting {
++        retry_in: 2,
++        why: "Connection refused".into(),
++    });
++    let memory = MemoryRuntime::default()
++        .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
++    let runtime = runtime(&memory);
++    runtime
++        .machines()
++        .keep(&address("box"), Some("Build box"))
++        .unwrap();
++    let failed = runtime
++        .machines()
++        .request(&id("box"), whoami())
++        .await
++        .unwrap_err();
++    assert_eq!(
++        failed,
++        Error::failed("Build box isn't answering (Connection refused): try again once it is back")
++    );
++}
++
+ #[tokio::test]
+ async fn a_machines_connection_state_is_told_and_an_unknown_machine_has_none() {
+     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
+diff --git a/crates/atm-lib/src/remote.rs b/crates/atm-lib/src/remote.rs
+index 49259e8d..b395b988 100644
+--- a/crates/atm-lib/src/remote.rs
++++ b/crates/atm-lib/src/remote.rs
+@@ -530,18 +530,28 @@ pub async fn after_loss(
+     states.borrow().clone()
+ }
+ 
+-/// A call's failure on the machine called `machine` whose connection is `now` in that state (ATM-1054): a call lost
+-/// under a connection that stopped is told in the words of why it stopped (a changed host key, the login refused);
+-/// any other as [`call_failure`] tells it.
++/// A call's failure on the machine called `machine` whose connection is `now` in that state: a call lost under a
++/// connection that stopped is told in the words of why it stopped (ATM-1054: a changed host key, the login refused);
++/// one lost while it goes on, in the words of what it is doing (ATM-1057: the machine not answering, the connection
++/// still opening), never as corridor's *the link to the remote was lost*; any other as [`call_failure`] tells it.
+ #[must_use]
+ pub fn call_failure_in(machine: &str, error: &::corridor::Error, now: &LinkState) -> Error {
+     use ::corridor::Error as E;
+-    match error {
+-        E::LinkLost | E::Canceled if now.stopped() => {
+-            Error::failed(now.words(machine).unwrap_or_else(|| error.to_string()))
+-        }
+-        _ => call_failure(machine, error),
++    if !matches!(error, E::LinkLost | E::Canceled) {
++        return call_failure(machine, error);
+     }
++    Error::failed(match now {
++        LinkState::Reconnecting { why, .. } => {
++            format!("{machine} isn't answering ({why}): try again once it is back")
++        }
++        LinkState::Connecting | LinkState::Installing { .. } => format!(
++            "{machine} isn't answering yet: its connection is still opening, try again in a moment"
++        ),
++        LinkState::Connected => {
++            format!("{machine}'s connection dropped during the call and is back: try again")
++        }
++        other => other.words(machine).unwrap_or_else(|| error.to_string()),
++    })
+ }
+ 
+ /// A call's failure on the machine called `machine`, as atm's error: the handler's refusal by its code (`too_large`,
+diff --git a/crates/atm-lib/src/remote/tests.rs b/crates/atm-lib/src/remote/tests.rs
+index 8d0d9fae..93f87218 100644
+--- a/crates/atm-lib/src/remote/tests.rs
++++ b/crates/atm-lib/src/remote/tests.rs
+@@ -594,25 +594,63 @@ fn a_call_lost_under_a_stopped_connection_is_told_in_the_words_of_why() {
+     }
+ }
+ 
++// ATM-1057: a call lost while the connection goes on says what it is doing, never "the link to the remote was lost"
+ #[test]
+-fn a_call_lost_while_the_connection_goes_on_or_another_failure_is_told_as_before() {
+-    let retrying = LinkState::Reconnecting {
+-        retry_in: 3,
+-        why: "reset".into(),
+-    };
+-    for state in [LinkState::Connected, LinkState::Connecting, retrying] {
++fn a_call_lost_while_the_connection_goes_on_is_told_in_the_words_of_what_it_is_doing() {
++    let cases = [
++        (
++            LinkState::Reconnecting {
++                retry_in: 3,
++                why: "Connection refused".into(),
++            },
++            "box isn't answering (Connection refused): try again once it is back",
++        ),
++        (
++            LinkState::Connecting,
++            "box isn't answering yet: its connection is still opening, try again in a moment",
++        ),
++        (
++            LinkState::Installing {
++                attempt: 1,
++                sent: 10,
++                total: 100,
++            },
++            "box isn't answering yet: its connection is still opening, try again in a moment",
++        ),
++        (
++            LinkState::Connected,
++            "box's connection dropped during the call and is back: try again",
++        ),
++        (LinkState::Offline, "box offline · waiting for the network"),
++        (
++            LinkState::AwaitingApproval { url: "u".into() },
++            "Approve the connection to box in your browser",
++        ),
++    ];
++    let lost_words = call_failure("box", &CorridorError::LinkLost);
++    for (state, words) in cases {
++        for lost in [CorridorError::LinkLost, CorridorError::Canceled] {
++            let told = call_failure_in("box", &lost, &state);
++            assert_eq!(told, Error::failed(words), "{state:?} {lost:?}");
++            assert_ne!(told, lost_words, "{state:?} {lost:?}");
++        }
++    }
++}
++
++#[test]
++fn a_failure_that_isnt_a_loss_is_the_calls_own_whatever_the_state() {
++    let refused = CorridorError::Remote(RemoteError::new("bad_request", "said"));
++    for state in [
++        LinkState::HostKeyChanged,
++        LinkState::Connecting,
++        LinkState::Connected,
++    ] {
+         assert_eq!(
+-            call_failure_in("box", &CorridorError::LinkLost, &state),
+-            call_failure("box", &CorridorError::LinkLost),
++            call_failure_in("box", &refused, &state),
++            Error::Invalid("said".into()),
+             "{state:?}"
+         );
+     }
+-    // Not a loss: the call's own failure, whatever the state
+-    let refused = CorridorError::Remote(RemoteError::new("bad_request", "said"));
+-    assert_eq!(
+-        call_failure_in("box", &refused, &LinkState::HostKeyChanged),
+-        Error::Invalid("said".into())
+-    );
+ }
+ 
+ #[test]
+diff --git a/docs/test-reports/ATM-1049/report.md b/docs/test-reports/ATM-1049/report.md
+index 0a7dc035..6769aa9a 100644
+--- a/docs/test-reports/ATM-1049/report.md
++++ b/docs/test-reports/ATM-1049/report.md
+@@ -113,7 +113,8 @@ None of these failed a step. Each is for you to decide whether it becomes a task
+   ran out, so the CLI fell back to the call's own error.
+ - Better words would be *gone isn't answering (connection refused)*, or the connection's state when it stopped
+   trying.
+-- **Decided on CR-399: ATM-1057, in the backlog.**
++- **Decided on CR-399: ATM-1057**, then pulled into the sprint and fixed. Asked right after box restarted, the CLI
++  now says *box isn't answering (ssh: connect to host box port 22: Connection refused): try again once it is back*.
+ 
+ **F8. A write that may not have been made says so twice** (low) ([14](14-write-in-flight.png)).
+ - Once in the review page's banner, and once under the comment box, as *Not saved: …*.
