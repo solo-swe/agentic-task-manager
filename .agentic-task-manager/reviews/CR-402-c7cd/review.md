@@ -2,12 +2,12 @@
 id = "01a275d1-7054-7770-9efc-40ca6ea1c7cd"
 number = 402
 title = "The CLI takes a machine's or a remote project's name"
-status = "open"
+status = "approved"
 tasks = ["ATM-1056"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T18:29:49Z
-updated = 2026-12-14T18:29:49Z
+updated = 2026-12-14T19:13:43Z
 +++
 
 ATM-1049's F6: `atm machine projects|rename|remove` and `atm workspace add-project --machine` took a machine's ID only, and a remote project's ID only, though the name is what `--name` gave and what `atm machine projects` prints.

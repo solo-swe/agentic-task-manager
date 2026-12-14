@@ -22549,16 +22549,16 @@
       "description": "Found by ATM-1049 (F6): `atm workspace add-project --machine` takes a project's ID only (the name `atm machine projects` prints beside it is refused), and a machine is named by its ID only (the name given with `--name` is refused). Take the name too where it names exactly one, refusing an ambiguous one with the IDs it could be. And `atm workspace projects` prints *all projects of default  on alt* with a doubled space.\n\n## Tests\nUnit tests of the lookup (ID, unique name, ambiguous name, none) and the listing's line.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/commands/machine.rs",
         "crates/atm-cli/src/commands/workspace.rs"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T19:13:43Z",
+      "updated_at": "2026-12-14T19:13:56Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -22584,7 +22584,6 @@
         }
       ],
       "review_requested_at": "2026-12-14T18:29:49Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-14T18:29:49Z",
@@ -22597,9 +22596,27 @@
           "kind": "note",
           "text": "Approved: in CR-402 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T19:13:56Z",
+          "kind": "outcome",
+          "text": "The CLI takes a machine’s or a remote project’s name wherever it took the ID, an ambiguous name refused with the IDs. CR-402 approved.",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-14T19:13:43Z"
+      "reviews": [
+        {
+          "from": "2026-12-14T18:29:49Z",
+          "to": "2026-12-14T19:13:43Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T19:13:56Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
