@@ -22169,14 +22169,14 @@
       "description": "Found by ATM-1049 (F1, [report](docs/test-reports/ATM-1049/report.md)): in the app, every change to a remote project (a review's comments, rounds and decisions, the inbox) fails with *isn't a project ID*. `send` in `dashboard/src/lib/api/review-changes.ts` hands the change to the app's local command with the page's ID `<id>@<machine>`.\n\n## Change\n- A remote project's change goes to its machine as the REST request it is (`api/v2/workspaces/<w>/projects/<id>/<area><resource>`, its method and body), through the app's remote request, as its reads do (`api/remote.ts`).\n- While the machine isn't connected the change is refused before it leaves (*nothing was changed*); one whose connection dropped before its answer says it may not have been made and reloads the page ([design §5.2](docs/remote-projects-design.md)).\n- The same for `workspace-changes.ts` where it touches a project.\n\n## Tests\nUnit tests of the routing, an e2e spec writing a comment on a remote project through the fixture, and the ATM-1049 run's steps 23 and 28.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/api/review-changes.ts",
         "dashboard/src/lib/api/remote.ts"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:41:39Z",
+      "updated_at": "2026-12-14T19:15:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22190,7 +22190,7 @@
         "01a27553-7046-701a-ace7-d97516b1af6c"
       ],
       "number": 1051,
-      "started_at": "2026-12-14T18:09:16Z",
+      "started_at": "2026-12-14T19:15:03Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
@@ -22203,14 +22203,25 @@
           "ref": "CR-404"
         }
       ],
-      "review_requested_at": "2026-12-14T18:41:39Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T18:41:39Z",
           "kind": "review",
           "text": "CR-404: The app writes to a remote project through its machine",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T19:14:52Z",
+          "kind": "rejection",
+          "text": "CR-404 round 2: 1 open comment",
+          "by": "Hakan Serce"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T18:41:39Z",
+          "to": "2026-12-14T19:14:52Z",
+          "outcome": "changes_requested"
         }
       ]
     },

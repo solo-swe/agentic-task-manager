@@ -209,13 +209,15 @@
     else go(address);
   }
 
-  /** A change made: the page as it is now; or why it was refused, shown and given back (a comment's box keeps it) */
-  async function change(made: Promise<ChangeResult>): Promise<string | null> {
+  /** A change made: the page as it is now; or why it was refused, given back (a comment's box keeps it), and shown
+   * above the page unless `inItsBox`: a box that says it under what was typed (a comment, a reply, an edit, a poke),
+   * where the page's line would only say it again (ATM-1049's F8) */
+  async function change(made: Promise<ChangeResult>, inItsBox = false): Promise<string | null> {
     busy = true;
     const result = await made;
     busy = false;
     if (!result.ok) {
-      problem = result.message;
+      if (!inItsBox) problem = result.message;
       return result.message;
     }
     problem = null;
@@ -357,14 +359,15 @@
                 round: path ? page.view.round : null,
                 body,
               }),
+              true,
             )}
-          onreply={(to, body) => change(replyTo(project, review, to, body))}
+          onreply={(to, body) => change(replyTo(project, review, to, body), true)}
           onresolve={(comment, resolved) => resolve(comment, resolved)}
-          onedit={(comment, body) => change(editComment(project, review, comment, body))}
+          onedit={(comment, body) => change(editComment(project, review, comment, body), true)}
           onsubmit={(decision, body) =>
             change(submitDecision(project, review, body ? { decision, body } : { decision }))}
           onclose={(reason) => change(closeReview(project, review, reason))}
-          onpoke={(body) => change(pokeReview(project, review, body))}
+          onpoke={(body) => change(pokeReview(project, review, body), true)}
           ondrafts={{
             comment: (path, picked, body) =>
               change(
@@ -376,9 +379,10 @@
                   round: path ? page.view.round : null,
                   body,
                 }),
+                true,
               ),
-            reply: (to, body) => change(addDraft(project, review, { reply_to: to, body })),
-            edit: (id, body) => change(updateDraft(project, review, id, body)),
+            reply: (to, body) => change(addDraft(project, review, { reply_to: to, body }), true),
+            edit: (id, body) => change(updateDraft(project, review, id, body), true),
             remove: (id) => change(removeDraft(project, review, id)),
           }}
           onautosave={{

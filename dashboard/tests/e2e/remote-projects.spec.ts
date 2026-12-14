@@ -225,14 +225,22 @@ test.describe('remote projects in the app', () => {
       expect(tasksServer.machineCalls.map((c) => c.command)).not.toContain('add_review_comment');
     });
 
-    test('while its machine is away, refused before it leaves', async ({ page, tasksServer }) => {
+    test('while its machine is away, refused before it leaves, said once under the box', async ({
+      page,
+      tasksServer,
+    }) => {
       await withRemote(tasksServer);
       tasksServer.setReview('CR-2', review);
       await page.goto('/projects/atm@box/reviews/CR-2');
       await expect(page.locator('body')).toContainText('The plan, on Build box.');
       await tasksServer.tellMachine('box', { kind: 'offline' }, 'Build box offline');
       await commentOnIt(page, 'While away.');
-      await expect(page.locator('body')).toContainText('Build box isn’t connected: nothing was changed.');
+      // Under the box, which keeps what was typed; not again above the page (ATM-1049's F8)
+      await expect(page.locator('.review-refused')).toContainText(
+        'Not saved: Build box isn’t connected: nothing was changed.',
+      );
+      await expect(page.locator('#review-comment-body')).toHaveValue('While away.');
+      await expect(page.locator('.review-problem')).toHaveCount(0);
       expect(tasksServer.reviewChanges).toEqual([]);
     });
   });
