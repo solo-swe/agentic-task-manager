@@ -1,0 +1,242 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "907281adbf25989fdd8d78fd547ae31f3b637333",
+    "head": "ba7903ae9e6b5db44beeec13e62dd725300b694c"
+  },
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/build.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/capabilities/main.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/commands/machines.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/commands/machines/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/lib.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/machines.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/machines/suggestions.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/machines/suggestions/tests.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/machines/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/remote.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/remote/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/App.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/add-machine.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/api/machines.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/dialogs.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/machines/AddMachineDialog.svelte",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/workspaces/WorkspacesPage.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/add-machine.spec.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/helpers.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/AddMachineDialog.component.test.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/WorkspacesPage.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/add-machine.test.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/api-machines.test.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/remote-projects-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/01-workspaces-screen.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/02-form-suggestions-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/02-form-suggestions-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/03-connecting-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/03-connecting-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/04-host-key-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/04-host-key-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/05-installing-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/05-installing-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/06-added-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/06-added-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/07-approval-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/07-approval-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/08-not-running-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/08-not-running-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/09-auth-failed-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/09-auth-failed-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/10-host-key-changed-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/10-host-key-changed-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1037/report.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-14T10:30:31Z"
+}
