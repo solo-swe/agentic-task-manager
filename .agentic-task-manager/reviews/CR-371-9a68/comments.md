@@ -37,3 +37,7 @@
 
 - [ ] **Hakan Serce** · 2026-12-14T06:29:50Z · c7
   Are all of these risks of the proposal?
+  - **claude:04883633** · 2026-12-14T06:30:43Z · c8
+    No. Five were risks of the later steps (the network listener and sign-in), not of the two things proposed: a listener on an untrusted network, every project exposed, plain HTTP on a LAN, a forged identity, and the scope growing. And one risk of the proposal was missing: `tailscale serve` treats every tailnet device as the user until atm reads who called.
+
+    Split now (round 5): §6.1 has the proposal's six risks, §6.2 the later steps' five, kept so those steps are judged with them.
