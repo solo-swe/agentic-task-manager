@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { compmd } from '@compmd/vite';
 import { defineConfig, type Plugin } from 'vite';
 import { compmdVersion } from './build/compmd.ts';
+import { writeCompmdPolicy } from './build/compmd-csp.ts';
 
 // The CompMD the dashboard loads (docs/compmd-rendering-design.md §2, §3c; ADR-006), in dist/assets/compmd/<version>/
 // (never committed: atm and the app embed it, T-477), one build for both hosts:
@@ -46,6 +47,8 @@ export default defineConfig({
   plugins: [
     freshVersionFolder(),
     compmd({ out: `dist/assets/compmd/${version}/compmd`, source: 'compmd://localhost/' }),
+    // What a host page must allow for this bundle, by CompMD's cspFor, for atm serve and the app (ATM-1029)
+    writeCompmdPolicy(assets),
   ],
   build: {
     outDir: assets + version,

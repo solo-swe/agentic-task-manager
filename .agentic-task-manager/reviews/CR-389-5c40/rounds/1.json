@@ -1,0 +1,122 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "a9a4d40d2e7b350fa40db1fbd6de422b73dd2dbd",
+    "head": "c0ce51f0ad966ac5570b3bfb8dbd1d3c64e41540"
+  },
+  "files": [
+    {
+      "path": "app/src-tauri/build.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/capabilities/main.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/commands.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/commands/machines.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/commands/machines/tests.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/commands/remote/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/lib.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/tests/ipc.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-api/src/integration_tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-api/src/routes/workspaces/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/machines.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/machines/catalog.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/machines/catalog/tests.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/machines/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/remote.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/remote/corridor_client.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/remote/corridor_opener.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/remote/fake.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/workspaces/listing/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/coverage/floors.json",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-14T09:51:44Z"
+}

@@ -73,7 +73,7 @@
     "args": ["db", "migrate"],
     "env": { "ATM_NOW": "2026-02-01T00:00:00Z" },
     "expect": {
-      "stdout": "Phases are now sprints: turned 4 phases into sprints (staged, not committed).\nClosed (all their tasks finished): Foundations.\nPlanned: Phase 1, Foundations (phase 2), Later.\nNone is active yet: plan one with /atm-plan-sprint.\n",
+      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills (staged, not committed).\nPhases are now sprints: turned 4 phases into sprints (staged, not committed).\nClosed (all their tasks finished): Foundations.\nPlanned: Phase 1, Foundations (phase 2), Later.\nNone is active yet: plan one with /atm-plan-sprint.\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
@@ -160,7 +160,11 @@
         }
       },
       "git": {
-        "staged": ["M .agentic-task-manager/tasks.json", "M .agentic-task-manager/tasks-archive.json"]
+        "staged": [
+          "M .agentic-task-manager/tasks.json",
+          "M .agentic-task-manager/tasks-archive.json",
+          "A .agentic-task-manager/README.md"
+        ]
       }
     }
   },
@@ -188,6 +192,7 @@
         "warning": null,
         "gitignore_updated": true,
         "config_created": { "staged": false },
+        "readme": { "was": "missing", "staged": false },
         "merge_driver_updated": false,
         "cleaned_up": null,
         "finish_times_filled": 0,
@@ -264,7 +269,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Moved the tasks' phases to their sprints (staged, not committed).\n",
+      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\nMoved the tasks' phases to their sprints (staged, not committed).\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
@@ -302,7 +307,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Nothing to migrate.\n",
+      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
           "tasks": [{ "id": "T-1", "status": "todo" }]

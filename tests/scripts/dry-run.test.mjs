@@ -86,7 +86,13 @@ const CASES = [
   [['project', 'key', 'set', 'DRY'], "[dry-run] would set the project's key to DRY\n"],
   // db
   [['db', 'unarchive', 'T-5'], '[dry-run] would unarchive T-5\n'],
-  [['db', 'init'], '[dry-run] would give tasks.json a meta.id and register the merge driver\n'],
+  [
+    ['db', 'init'],
+    '[dry-run] would give this project a meta.id in tasks.json\n' +
+      '[dry-run] would write .agentic-task-manager/README.md\n' +
+      '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
+      '[dry-run] would add .agentic-task-manager/.gitattributes (staged)\n',
+  ],
   // workspace
   [['workspace', 'create', 'work'], '[dry-run] would make the workspace work\n'],
   [['workspace', 'rename', 'old', 'new'], '[dry-run] would rename the workspace old to new\n'],
@@ -170,4 +176,49 @@ describe('--dry-run', () => {
       assert.deepEqual(snapshot(root), before);
     });
   }
+});
+
+// ATM-971: a fresh clone whose meta.id and .gitattributes are committed, its config without the merge driver. The dry
+// run announces only the driver, and the real run then does only that.
+describe('atm db init --dry-run on a fresh clone', () => {
+  let root;
+  before(() => {
+    root = makeProject({
+      commit: true,
+      files: {
+        '.agentic-task-manager/tasks.json': { meta: { project: 'Clone', id: '0123abcd' }, tasks: [] },
+        '.agentic-task-manager/.gitattributes': 'tasks.json merge=atm\n',
+      },
+    });
+  });
+  after(() => removeDir(root));
+
+  test('announces the steps the real run takes', () => {
+    const env = { ATM_HOME: path.join(root, '.atm-home') };
+    const before = snapshot(root);
+    const dry = runAtm(['db', 'init', '--dry-run'], root, env);
+    assert.equal(dry.code, 0, dry.stderr);
+    assert.equal(
+      dry.stdout,
+      '[dry-run] would write .agentic-task-manager/README.md\n' +
+        '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
+        "[dry-run] already in place: the project's meta.id (0123abcd), .gitattributes\n",
+    );
+    assert.deepEqual(snapshot(root), before);
+    const real = runAtm(['db', 'init', '--json'], root, env);
+    assert.equal(real.code, 0, real.stderr);
+    const done = JSON.parse(real.stdout);
+    assert.equal(done.project_id, null);
+    assert.equal(done.readme, 'missing');
+    assert.equal(done.driver_registered, true);
+    assert.equal(done.gitattributes_added, false);
+    // Now everything is in place
+    const again = runAtm(['db', 'init', '--dry-run'], root, env);
+    assert.equal(
+      again.stdout,
+      '[dry-run] nothing to do\n' +
+        "[dry-run] already in place: the project's meta.id (0123abcd), .agentic-task-manager/README.md, the merge " +
+        'driver in git config, .gitattributes\n',
+    );
+  });
 });

@@ -2,7 +2,8 @@
 // project is listed (New Tab's chooser, All projects' cards and chips, a project tab's row in the sidebar), *Add to
 // workspace ▸* and *Move to workspace ▸* (the other workspaces, and *New workspace…*) and *Remove from <workspace>…*
 // (the Workspaces screen's confirmation). A tab of a project the workspace shown doesn't list (a link followed from
-// another workspace's project) offers *Add <project> to <workspace>* instead, from the workspace that lists it.
+// another workspace's project) offers *Add <project> to <workspace>* instead, from the workspace that lists it. A
+// project on another machine offers *Copy path on <machine>* (ATM-1039).
 import type { MenuItem } from '../context-menus';
 import type { WorkspaceEntry } from '../load';
 import { workspaceName } from '../ui/WorkspaceMark.svelte';
@@ -27,6 +28,11 @@ export interface ProjectMenuDeps {
   changed(): Promise<void>;
   /** A change refused: say why; `null`, made: nothing to say any more */
   refused(message: string | null): void;
+  /** Where project `project` is, when it is on another machine (ATM-1039): the machine as the user calls it, and its
+   * folder there */
+  remote(project: string): { machineName: string; path: string } | null;
+  /** `text` on the clipboard */
+  copy(text: string): void;
 }
 
 /** The Workspaces screen's page: `screen` builds its addresses (address.ts `workspacesPage`) */
@@ -34,6 +40,12 @@ export type ScreenAt = (at: { selected?: string; draft?: boolean; removing?: str
 
 /** The items for project `project` */
 export function projectWorkspaceItems(project: string, deps: ProjectMenuDeps, screen: ScreenAt): MenuItem[] {
+  // On another machine (docs/remote-projects-design.md §5.1): its folder there, to copy, as nothing here opens it
+  const remote = deps.remote(project);
+  if (remote)
+    return remote.path
+      ? [{ id: 'copy-path', label: `Copy path on ${remote.machineName}`, run: () => deps.copy(remote.path) }]
+      : [];
   const here = deps.current();
   const workspaces = deps.workspaces();
   const hereName = workspaceName(workspaces.find((w) => w.id === here) ?? { id: here });

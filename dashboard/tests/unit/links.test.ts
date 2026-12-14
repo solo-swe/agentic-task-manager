@@ -6,9 +6,18 @@ describe('the app’s deep links (T-459)', () => {
   afterEach(() => clearMocks());
 
   it('go only to the dashboard’s own pages', () => {
-    for (const address of ['/projects/abc/list?task=T-1', '/w/work/board', '/', '/projects?about'])
+    for (const address of [
+      '/projects/abc/list?task=T-1',
+      '/w/work/board',
+      '/',
+      '/projects?about',
+      // A remote project's (ATM-1040)
+      '/projects/atm@build-box/kanban',
+    ])
       expect(linkTarget(address), address).toBe(address);
     for (const address of [
+      '/projects/atm@box@other',
+      '/board@box',
       'https://example.com/projects',
       '//example.com/projects',
       'projects/abc',

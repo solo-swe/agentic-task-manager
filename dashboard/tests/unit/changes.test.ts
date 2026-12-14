@@ -1,6 +1,7 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { watchChanges, watchWorkingCopy, type ChangeNotice } from '../../src/lib/api/changes';
+import { setRemoteHomes } from '../../src/lib/api/remote';
 
 describe('the app’s changes (T-506)', () => {
   afterEach(() => clearMocks());
@@ -20,7 +21,12 @@ describe('the app’s changes (T-506)', () => {
       }
       await answer();
       const id = ++next;
-      subscribed.push(`${command} ${String(a.workspace)}${a.project ? `/${String(a.project)}` : ''}`);
+      const watch = a.watch as { kind: string; workspace: string; project: string } | undefined;
+      subscribed.push(
+        watch
+          ? `${command} ${String(a.machine)} ${watch.kind} ${watch.workspace}/${watch.project}`
+          : `${command} ${String(a.workspace)}${a.project ? `/${String(a.project)}` : ''}`,
+      );
       channels.set(id, (a.channel as { id: number }).id);
       return id;
     });
@@ -90,6 +96,22 @@ describe('the app’s changes (T-506)', () => {
     await vi.waitFor(() => expect(mock.ended).toEqual([id]));
     send(channel, { workspace: 'default', project: 'abcd1234' }, 1);
     expect(told).toBe(1);
+  });
+
+  // ATM-1039: a remote project's data and working copy, pushed by atm on its machine
+  it('a remote project is watched on its machine, its workspace and ID there; its working copy too', async () => {
+    setRemoteHomes([['atm@box', { machine: 'box', machineName: 'Build box', workspace: 'work', project: 'atm' }]]);
+    const mock = app();
+    const seen: ChangeNotice[] = [];
+    const stop = watchChanges('default', 'atm@box', (c) => seen.push(c));
+    await vi.waitFor(() => expect(mock.subscribed).toHaveLength(2));
+    expect(mock.subscribed.sort()).toEqual(['subscribe_remote box project work/atm', 'subscribe_workspace default']);
+    for (const [, channel] of mock.channels) send(channel, { workspace: 'work', project: 'atm' });
+    expect(seen).toHaveLength(2);
+    stop();
+    watchWorkingCopy('default', 'atm@box', () => {});
+    await vi.waitFor(() => expect(mock.subscribed).toContain('subscribe_remote box working_copy work/atm'));
+    setRemoteHomes([]);
   });
 
   it('a subscription the app refuses, and an unsubscription that fails, are only logged', async () => {

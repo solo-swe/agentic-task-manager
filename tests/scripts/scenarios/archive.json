@@ -635,7 +635,7 @@
     "args": ["doctor"],
     "expect": {
       "exit": 1,
-      "stdout": "error: T-1: in both tasks.json and the archive (atm db archive keeps the tasks.json copy)\n"
+      "stdout": "error: T-1: in both tasks.json and the archive (atm db archive keeps the tasks.json copy)\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\n"
     }
   },
   {

@@ -9,6 +9,7 @@
     "crates/atm-docs": 100,
     "crates/atm-fs": 100,
     "crates/atm-lib": 100,
+    "crates/atm-protocol": 100,
     "crates/atm-review": 100,
     "crates/atm-vcs": 100
   },
@@ -22,6 +23,16 @@
       "file": "crates/atm-api/src/server.rs",
       "why": "the server process: listens, serves its routes on tokio, records itself, waits for its stop; the facts, routes and record are unit-tested in tests.rs (ATM-954)",
       "tested_by": "atm-api's integration_tests: the server records itself, answers whoami and stops on SIGTERM; the CLI suite's atm service"
+    },
+    {
+      "file": "crates/atm-api/src/corridor_socket.rs",
+      "why": "makes corridor's Unix socket and its folder owner-only, looks at what is in its place, serves it with corridor on tokio and removes its own; where it is and what is done about a file there are corridor_link's, unit-tested (ATM-1033)",
+      "tested_by": "atm-api's integration_tests: the modes, a stale socket replaced, a live one and another file left, only its own removed, a call over corridor's Local transport"
+    },
+    {
+      "file": "crates/atm-api/src/corridor_handler.rs",
+      "why": "corridor's handler on the socket: a call handed to corridor_link's answer, a subscription's changes sent as events on corridor's sink until corridor drops it; every call's answer and what a subscription watches are corridor_link's, unit-tested (ATM-1033, ATM-1048)",
+      "tested_by": "atm-api's integration_tests: a call over corridor's Local transport, a change reaching a subscription as an event, and one refused"
     },
     {
       "file": "crates/atm-api/src/stop_signal.rs",
@@ -90,6 +101,21 @@
       "tested_by": "atm-lib's reviews integration tests (tests/reviews/live.rs): a change in a real repository told, an ignored one not"
     },
     {
+      "file": "crates/atm-lib/src/remote/corridor_client.rs",
+      "why": "a machine's connection with corridor's client, which starts ssh: hands it calls, a confirmed host key and subscriptions; which states and failures are which, their words and the states' forwarding are remote.rs's, unit-tested on a fake connection (ATM-1035, ATM-1036, ATM-1048)",
+      "tested_by": "atm-api's integration_tests: a read, a 304 and a refused write over corridor's Local transport to atm service's socket, a machine with no atm service, a host key no connection waits on refused, and a subscription told of a change"
+    },
+    {
+      "file": "crates/atm-lib/src/remote/corridor_events.rs",
+      "why": "reads a subscription's updates from corridor's own subscription; what is done with each is tell_updates in remote.rs, unit-tested on a fake subscription (ATM-1048)",
+      "tested_by": "atm-api's integration_tests: a change on the server reaching a subscription as an event over corridor's Local transport, and one refused"
+    },
+    {
+      "file": "crates/atm-lib/src/remote/corridor_opener.rs",
+      "why": "opens a machine's connection over the system's ssh; how a machine is reached (ssh_destination) is remote.rs's, unit-tested (ATM-1035)",
+      "tested_by": "atm-api's integration_tests: the opener starting one over ssh or refusing a port"
+    },
+    {
       "file": "crates/atm-cli/src/main.rs",
       "why": "atm's start: the process's arguments, folder and stack handed to cli::run, unit-tested on a WorkingFolder (ATM-955)",
       "tested_by": "the CLI suite (tests/scripts), which runs every command through the built atm",
@@ -111,6 +137,12 @@
       "file": "crates/atm-cli/src/standard_input.rs",
       "why": "reads the process's standard input, which an agent hook's call arrives on; the commands read it from their WorkingFolder (ATM-955)",
       "tested_by": "the CLI suite's hook tests, which pipe a hook's JSON into the built atm",
+      "run_by": "program"
+    },
+    {
+      "file": "crates/atm-cli/src/terminal_question.rs",
+      "why": "asks the user a yes-or-no question on the terminal (atm machine add's new host key, ATM-1044); what is done with the answer is commands::machine's, unit-tested with the answer given",
+      "tested_by": "the CLI suite's atm machine scenarios (no terminal there: none asks); a host key confirmed by hand on a machine added from a terminal",
       "run_by": "program"
     },
     {

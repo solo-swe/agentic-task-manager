@@ -24,8 +24,12 @@
   import OverviewProgress from './OverviewProgress.svelte';
   import OverviewReviews from './OverviewReviews.svelte';
   import ProjectCard from './ProjectCard.svelte';
+  import RemoteProjects from './RemoteProjects.svelte';
+  import { absentLine, type AbsentMachine } from '../remote-projects';
+  import { inApp } from '../api/http';
 
-  const ordered = $derived(orderProjects(dashboard.projects));
+  // A machine that isn't connected leaves its projects out, with a line saying so (ATM-1041)
+  const ordered = $derived(orderProjects(dashboard.present));
   const active = $derived(ordered.filter((p) => isActive(p, dashboard.loadedAt)));
   const shown = $derived(dashboard.overviewActiveOnly ? active : ordered);
   // How many projects the option hides (or would): it shows only when there is one
@@ -56,6 +60,14 @@
     if (filtered && addressHidden === null && hidden.length) {
       untrack(() => navigate(withBoardHidden(currentAddress(), hidden), { replace: true }));
     }
+  });
+  // A machine connected again: its projects' tasks asked for, as a load while it was out left them out (ATM-1041)
+  let absentBefore: AbsentMachine[] = [];
+  $effect(() => {
+    const now = dashboard.absent;
+    const before = absentBefore;
+    absentBefore = now;
+    untrack(() => void dashboard.machinesChanged(before));
   });
 </script>
 
@@ -137,6 +149,9 @@
         Hide inactive projects <span class="projects-hidden" id="projects-hidden">({inactive})</span></label
       >
     {/if}
+    {#each dashboard.absent as absent (absent.machine)}
+      <span class="projects-hidden" data-absent={absent.machine}>{absentLine(absent)}</span>
+    {/each}
     {#if onTasks && noSprint.length}
       <!-- So the board isn't empty without a word: these projects have nothing in the active sprints view -->
       <span class="projects-hidden" id="board-no-active-sprint" title={noSprint.map((p) => p.name).join(', ')}
@@ -167,6 +182,8 @@
           <ProjectCard {project} />
         {/each}
       </div>
+      <!-- Listed only in the browser: in the app they are projects of the page, with the others (ATM-1039) -->
+      {#if !inApp}<RemoteProjects remote={dashboard.remote} />{/if}
     {/if}
   </div>
 </section>

@@ -12,7 +12,10 @@ mod membership;
 mod recent;
 mod workspace;
 
-pub use listing::{Listing, ListingStamp, ProjectListEntry, SearchResults, SummaryStamp};
+pub use listing::{
+    Listing, ListingStamp, ProjectListEntry, RemoteListEntry, SearchResults, SummaryStamp,
+    remote_entries,
+};
 pub use look::{
     NewWorkspace, WorkspaceChange, WorkspaceEdit, WorkspaceList, WorkspaceOrder, WorkspaceOverview,
 };
@@ -25,7 +28,7 @@ pub use atm_db::{CopyStamp, StoreStamp};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use atm_common::{Error, Order, ProjectId, Result, WorkspaceId};
+use atm_common::{Error, MachineGroup, Order, ProjectId, Result, WorkspaceId};
 use atm_db::WorkspaceStore;
 
 use crate::AtmRuntime;
@@ -90,7 +93,8 @@ impl Workspaces {
         self.store().workspaces(Order::Display)
     }
 
-    /// The workspaces, in the user's order, and the one opened last.
+    /// The workspaces, in the user's order, and the one opened last; each one's count with its remote entries, those
+    /// this atm can use (ATM-1053).
     #[must_use]
     pub fn summary(&self) -> WorkspaceList {
         WorkspaceList {
@@ -100,7 +104,12 @@ impl Workspaces {
                 .filter_map(|id| self.get(id))
                 .map(|w| WorkspaceOverview {
                     id: w.id().clone(),
-                    projects: w.entries().len(),
+                    projects: w.entries().len()
+                        + w.machine_groups()
+                            .iter()
+                            .flat_map(MachineGroup::entries)
+                            .filter(|e| e.kind().is_some())
+                            .count(),
                     look: w.look(),
                 })
                 .collect(),

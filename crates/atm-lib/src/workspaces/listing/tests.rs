@@ -7,8 +7,11 @@ use super::super::test_support::{
     a_project, a_project_with, in_folder, listing_in_default, project_named,
 };
 use super::super::{SEARCH_QUERY_CAP, Workspaces};
-use super::par_map;
+use super::{par_map, remote_entries};
+use crate::machines::MachineAddress;
+use crate::runtime::MemoryRuntime;
 use atm_common::test_dir::TestDir;
+use atm_common::{Machine, MachineGroup, MachineHost, MachineId, RemoteEntry, WorkspaceId};
 
 #[test]
 fn par_map_keeps_the_order_for_none_one_and_more_than_the_threads() {
@@ -242,4 +245,87 @@ fn a_workspace_search_finds_each_projects_tasks_and_ignores_a_blank_query() {
         json!(workspace.search("config")),
         json!({"one-id": ["T-1"]})
     );
+}
+
+/// A machine's group as a workspace's file keeps it: `entries` each as JSON
+fn group(machine: &str, entries: &Value) -> MachineGroup {
+    serde_json::from_value(json!({"machine": machine, "projects": entries})).unwrap()
+}
+
+fn a_machine(id: &str, name: &str) -> Machine {
+    Machine::new(
+        MachineId::parse(id).unwrap(),
+        name,
+        MachineHost::parse("box.lan").unwrap(),
+        None,
+        None,
+        MemoryRuntime::NOW,
+    )
+}
+
+/// ATM-1043: each remote entry is listed with its machine's name (its ID when the machine isn't listed), a project with
+/// its ID and name there, all of a workspace's with neither; one of a kind this atm doesn't know is left out
+#[test]
+fn remote_entries_are_listed_with_their_machines_names() {
+    let groups = [
+        group(
+            "box",
+            &json!([
+                {"workspace": "work", "id": "atm", "name": "ATM", "path": "/src/atm"},
+                {"all": true, "id": "ignored", "name": "ignored"},
+                {"kind": "a newer one"},
+            ]),
+        ),
+        group("gone", &json!([{"path": "/p"}])),
+    ];
+    let listed = remote_entries(&groups, &[a_machine("box", "Build box")]);
+    assert_eq!(
+        json!(listed),
+        json!([
+            {"machine": "box", "machine_name": "Build box", "workspace": "work", "all": false, "id": "atm", "name": "ATM"},
+            {"machine": "box", "machine_name": "Build box", "workspace": "default", "all": true, "id": null, "name": null},
+            {"machine": "gone", "machine_name": "gone", "workspace": "default", "all": false, "id": null, "name": null},
+        ])
+    );
+    assert_eq!(remote_entries(&[], &[a_machine("box", "Build box")]), []);
+}
+
+/// ATM-1043: a workspace's listing has its remote projects, and its stamp moves when they or their machine's name do
+#[test]
+fn a_workspaces_listing_has_its_remote_projects_and_its_stamp_follows_them() {
+    let memory = MemoryRuntime::default();
+    let runtime = memory.runtime();
+    let workspace = WorkspaceId::default_workspace();
+    let address = MachineAddress {
+        host: MachineHost::parse("box.lan").unwrap(),
+        user: None,
+        port: None,
+    };
+    runtime
+        .machines()
+        .keep(&address, Some("Build box"))
+        .unwrap();
+    let box_id = MachineId::parse("box").unwrap();
+    let before = runtime.workspaces().default_workspace().listing().stamp;
+    assert_eq!(before.remote, []);
+    let all = RemoteEntry::all(workspace.clone(), MemoryRuntime::NOW);
+    runtime
+        .machines()
+        .add_to_workspace(&workspace, &box_id, &all)
+        .unwrap();
+    let default = runtime.workspaces().default_workspace();
+    // ATM-1053: the Workspaces screen's read of them, as the listing has them, and counted with its projects
+    assert_eq!(default.remote_members(), default.listing().remote());
+    assert_eq!(runtime.workspaces().summary().workspaces[0].projects, 1);
+    let listing = default.listing();
+    assert_eq!(listing.projects(), []);
+    assert_eq!(
+        json!(listing.remote()),
+        json!([{"machine": "box", "machine_name": "Build box", "workspace": "default", "all": true, "id": null, "name": null}])
+    );
+    assert_ne!(listing.stamp, before);
+    runtime.machines().rename(&box_id, "Builder").unwrap();
+    let renamed = runtime.workspaces().default_workspace().listing().stamp;
+    assert_ne!(renamed, listing.stamp, "a machine renamed");
+    assert_eq!(renamed.remote[0].machine_name, "Builder");
 }

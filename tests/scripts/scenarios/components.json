@@ -142,7 +142,7 @@
     },
     "args": ["doctor"],
     "expect": {
-      "stdout": "warning: T-1: its files match no component (meta.components' paths)\ntasks.json is fine (3 tasks, 1 warnings)\n"
+      "stdout": "warning: T-1: its files match no component (meta.components' paths)\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\ntasks.json is fine (3 tasks, 2 warnings)\n"
     }
   },
   {

@@ -21,7 +21,9 @@
       }
     },
     "args": ["doctor"],
-    "expect": { "stdout": "tasks.json is fine (1 tasks)\n" }
+    "expect": {
+      "stdout": "warning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\ntasks.json is fine (1 tasks, 1 warnings)\n"
+    }
   },
   {
     "name": "only one sprint can be active",
@@ -67,7 +69,7 @@
     "args": ["doctor"],
     "expect": {
       "exit": 1,
-      "stdout": "error: the sprint 'Themes': 'state' holds 'finished', which atm can't read and leaves as it is\n"
+      "stdout": "error: the sprint 'Themes': 'state' holds 'finished', which atm can't read and leaves as it is\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\n"
     }
   },
   {
@@ -83,7 +85,7 @@
     "args": ["doctor"],
     "expect": {
       "exit": 1,
-      "stdout": "error: the sprint 'Themes': 'due' holds 'next week', which atm can't read and leaves as it is\n"
+      "stdout": "error: the sprint 'Themes': 'due' holds 'next week', which atm can't read and leaves as it is\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\n"
     }
   },
   {
@@ -292,7 +294,8 @@
       "json": {
         "errors": [],
         "warnings": [
-          "T-1: todo in the closed sprint 'Old', where the loop won't take it: atm sprint move T-1 --to backlog (or --to active)"
+          "T-1: todo in the closed sprint 'Old', where the loop won't take it: atm sprint move T-1 --to backlog (or --to active)",
+          ".agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)"
         ]
       }
     }

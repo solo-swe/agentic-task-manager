@@ -28,6 +28,7 @@ const {
   deleteWorkspace,
   editWorkspace,
   loadMembers,
+  loadRemoteMembers,
   moveProject,
   pruneWorkspace,
   removeProject,
@@ -184,6 +185,44 @@ describe('a workspace’s members', () => {
     expect(fetch).not.toHaveBeenCalled();
     app.browserFetch.mockResolvedValue(new Response('{"members":[{"id":"x"}]}'));
     expect(await loadMembers('w')).toEqual([{ id: 'x', name: 'x', path: '', missing: false }]);
+  });
+
+  // ATM-1053
+  it('reads a workspace’s remote projects from its members, each with its machine', async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            members: [],
+            remote: [
+              { machine: 'box', machine_name: 'Build box', workspace: 'default', all: true, id: null, name: null },
+              { machine_name: 'no machine' },
+            ],
+          }),
+        ),
+    );
+    expect(await loadRemoteMembers('my w', fetch as never)).toEqual([
+      { machine: 'box', machineName: 'Build box', workspace: 'default', all: true, id: null, name: null },
+    ]);
+    expect(fetch).toHaveBeenCalledWith('/api/v2/workspaces/my%20w/members', { cache: 'no-store' });
+  });
+
+  it('no remote projects when they can’t be read: an error, an older atm’s answer, a failed request, a bad ID', async () => {
+    expect(await loadRemoteMembers('w', (async () => new Response('{}', { status: 404 })) as never)).toEqual([]);
+    expect(await loadRemoteMembers('w', (async () => new Response('{"members":[]}')) as never)).toEqual([]);
+    expect(await loadRemoteMembers('w', (async () => new Response('null')) as never)).toEqual([]);
+    expect(
+      await loadRemoteMembers('w', (async () => {
+        throw new Error('offline');
+      }) as never),
+    ).toEqual([]);
+    const fetch = vi.fn();
+    expect(await loadRemoteMembers('..', fetch as never)).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+    app.browserFetch.mockResolvedValue(new Response('{"remote":[{"machine":"box"}]}'));
+    expect(await loadRemoteMembers('w')).toEqual([
+      { machine: 'box', machineName: 'box', workspace: 'default', all: false, id: null, name: null },
+    ]);
   });
 });
 

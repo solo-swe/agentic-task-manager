@@ -7,7 +7,7 @@ use tauri::menu::{Menu, Submenu, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::native::add;
-use super::{MenuDef, Platform, front_menus};
+use super::{MenuDef, Platform, front_menus, system_bar};
 
 /// The native menu of `menus`.
 ///
@@ -29,7 +29,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, menus: &[MenuDef]) -> tauri::Result
 
 /// Show the menu of the window in front.
 pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
-    match build(app, &front_menus(app)) {
+    match build(app, &system_bar(Platform::current(), front_menus(app))) {
         Ok(menu) => {
             let _ = app.set_menu(menu);
             if Platform::current() != Platform::Mac {

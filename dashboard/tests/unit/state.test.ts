@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LoadedTasks, ProjectEntry } from '../../src/lib/load';
+import type { LoadedTasks, ProjectEntry, RemoteProject } from '../../src/lib/load';
 import type { Task } from '../../src/lib/types';
 
 // The dashboard's state (lib/state.svelte.ts) alone. What it loads (load.ts, claims.ts, worktrees.ts, stats.ts,
@@ -23,6 +23,7 @@ const f = vi.hoisted(() => ({
   appTabs: { perWorkspace: false, switchTo: vi.fn<(id: string) => string | null>(() => '/x') },
   loadWorkspaces: vi.fn(),
   loadProjects: vi.fn(),
+  listRemote: vi.fn(),
   loadTasks: vi.fn(),
   loadArchive: vi.fn(),
   serverBuild: vi.fn(),
@@ -89,8 +90,14 @@ vi.mock('../../src/lib/customization.svelte', async () => {
   f.customization.value = (await import('../../src/lib/customization')).everything();
   return { customization: f.customization };
 });
+// A machine's projects (api/remote.ts, ATM-1039): what the test answers; the rest of the module its own
+vi.mock('../../src/lib/api/remote', async (actual) => ({
+  ...(await actual<typeof import('../../src/lib/api/remote')>()),
+  listRemoteProjects: f.listRemote,
+}));
 vi.mock('../../src/lib/load', async (actual) => ({
   DEFAULT_PROJECT_NAME: (await actual<typeof import('../../src/lib/load')>()).DEFAULT_PROJECT_NAME,
+  projectsFrom: (await actual<typeof import('../../src/lib/load')>()).projectsFrom,
   loadWorkspaces: f.loadWorkspaces,
   loadProjects: f.loadProjects,
   loadTasks: f.loadTasks,
@@ -135,6 +142,8 @@ const { DashboardState } = await import('../../src/lib/state.svelte');
 const { defaultView } = await import('../../src/lib/view-store');
 const { everything, readCustomization } = await import('../../src/lib/customization');
 const { setApiWorkspace, apiWorkspace } = await import('../../src/lib/api/workspace');
+const { remoteHome } = await import('../../src/lib/api/remote');
+const { machineLinks } = await import('../../src/lib/machines/links.svelte');
 
 const project = (id: string, missing = false): ProjectEntry => ({
   id,
@@ -166,6 +175,8 @@ const answered = (l: LoadedTasks, etag = '"t1"') => ({ unchanged: false, loaded:
 const listed = (...projects: ProjectEntry[]) => ({
   unchanged: false,
   projects,
+  remote: [] as RemoteProject[],
+  remoteListed: [],
   listed: projects,
   validators: { etag: '"l1"' },
 });
@@ -366,7 +377,7 @@ describe('loading', () => {
     f.inApp = true;
     let answer: (v: unknown) => void = () => {};
     f.loadProjects.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    f.keptProjects.mockReturnValue({ projects: [project('p1')], validators: { etag: '"k"' } });
+    f.keptProjects.mockReturnValue({ projects: [project('p1')], remote: [], validators: { etag: '"k"' } });
     const s = new DashboardState();
     const loading = s.load();
     await settle();
@@ -376,9 +387,174 @@ describe('loading', () => {
     answer(listed(project('p1')));
     await loading;
     expect(f.loadProjects).toHaveBeenCalledWith('the browser’s fetch', { etag: '"k"' });
-    expect(f.keepProjects).toHaveBeenCalledWith('default', [project('p1')], { etag: '"l1"' });
+    expect(f.keepProjects).toHaveBeenCalledWith('default', [project('p1')], [], { etag: '"l1"' });
     // The same page: not loaded again
     expect(f.loadTasks).toHaveBeenCalledTimes(1);
+  });
+
+  // ATM-1039 (docs/remote-projects-design.md §5.1): another machine's projects, read through it
+  describe('in the app, the workspace’s remote projects', () => {
+    const remote = (over: Partial<RemoteProject> = {}): RemoteProject => ({
+      machine: 'box',
+      machineName: 'Build box',
+      workspace: 'work',
+      all: false,
+      id: 'atm',
+      name: 'ATM',
+      ...over,
+    });
+    const withRemote = (...entries: RemoteProject[]) => ({ ...listed(project('p1')), remote: entries });
+    const there = (...ids: string[]) => ({
+      ok: true as const,
+      unchanged: false as const,
+      projects: ids.map((id) => ({ id, name: id.toUpperCase(), path: `/home/me/${id}` })),
+      tag: '"r1"',
+    });
+
+    beforeEach(() => {
+      f.inApp = true;
+      f.listRemote.mockReset();
+    });
+
+    it('come after its own, under their page IDs, marked with their machine, and requests find their home', async () => {
+      f.loadProjects.mockResolvedValue(withRemote(remote()));
+      f.listRemote.mockResolvedValue(there('atm', 'other'));
+      const s = new DashboardState();
+      await s.load();
+      expect(s.projects.map((p) => [p.id, p.name])).toEqual([
+        ['p1', 'p1'],
+        ['atm@box', 'ATM @ Build box'],
+      ]);
+      expect(f.listRemote).toHaveBeenCalledWith('box', 'work', undefined);
+      // ATM-1045 (I40): what is kept for the next start is atm's answer here (the workspace's entries), never the
+      // machine's: its projects' names and paths stay in memory
+      expect(f.keepProjects).toHaveBeenCalledOnce();
+      expect(f.keepProjects).toHaveBeenCalledWith('default', [project('p1')], [], { etag: '"l1"' });
+      expect(JSON.stringify(f.keepProjects.mock.calls)).not.toContain('/home/me/');
+      expect(remoteHome('atm@box')).toEqual({
+        machine: 'box',
+        machineName: 'Build box',
+        workspace: 'work',
+        project: 'atm',
+      });
+    });
+
+    it('asked again with the tag got; unchanged, or not read, the last answer stays; none listed, none known', async () => {
+      f.loadProjects.mockResolvedValue(withRemote(remote()));
+      f.listRemote.mockResolvedValueOnce(there('atm'));
+      const s = new DashboardState();
+      await s.load();
+      const shown = s.projects;
+      f.listRemote.mockResolvedValueOnce({ ok: true, unchanged: true });
+      await s.reload();
+      expect(f.listRemote).toHaveBeenLastCalledWith('box', 'work', '"r1"');
+      expect(s.projects).toEqual(shown);
+      f.listRemote.mockResolvedValueOnce({ ok: false, message: 'offline' });
+      await s.reload();
+      expect(s.projects.map((p) => [p.id, p.path])).toEqual([
+        ['p1', '/p1'],
+        ['atm@box', '/home/me/atm'],
+      ]);
+      f.loadProjects.mockResolvedValue(listed(project('p1')));
+      await s.reload();
+      expect([s.projects.map((p) => p.id), remoteHome('atm@box')]).toEqual([['p1'], undefined]);
+    });
+
+    it('started from the list kept, an unchanged answer still lists them, and their page opens', async () => {
+      f.address = '/projects/atm@box';
+      f.keptProjects.mockReturnValue({ projects: [project('p1')], remote: [remote()], validators: { etag: '"k"' } });
+      f.loadProjects.mockResolvedValue({ unchanged: true });
+      f.listRemote.mockResolvedValue(there('atm'));
+      const s = new DashboardState();
+      await s.load();
+      await settle();
+      expect(s.projects.map((p) => p.id)).toEqual(['p1', 'atm@box']);
+      expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined);
+    });
+
+    it('a machine that doesn’t answer in time shows what the workspace names', async () => {
+      vi.useFakeTimers();
+      f.loadProjects.mockResolvedValue(withRemote(remote()));
+      f.listRemote.mockReturnValue(new Promise(() => {}));
+      const s = new DashboardState();
+      const loading = s.load();
+      await vi.advanceTimersByTimeAsync(3000);
+      await loading;
+      vi.useRealTimers();
+      expect(s.projects.map((p) => [p.id, p.name, p.path])).toEqual([
+        ['p1', 'p1', '/p1'],
+        ['atm@box', 'ATM @ Build box', ''],
+      ]);
+    });
+
+    it('a remote project’s page: its own name marked; down while its machine isn’t connected', async () => {
+      f.address = '/projects/atm@box';
+      f.loadProjects.mockResolvedValue(withRemote(remote()));
+      f.listRemote.mockResolvedValue(there('atm'));
+      const s = new DashboardState();
+      await s.load();
+      expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined);
+      expect(s.projectName).toBe('One @ Build box');
+      expect(s.remoteDown).toBe(false);
+      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline', toldAt: 0 } };
+      expect(s.remoteDown).toBe(true);
+      machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
+      expect(s.remoteDown).toBe(false);
+      machineLinks.states = {};
+    });
+
+    // ATM-1041 (§5.4): a machine that isn't connected leaves its projects out of the views across projects
+    it('the views across projects: a machine not connected left out, said, and not asked for their sources', async () => {
+      f.loadProjects.mockResolvedValue(withRemote(remote(), remote({ id: 'other', name: 'Other' })));
+      f.listRemote.mockResolvedValue(there('atm', 'other'));
+      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline', toldAt: 0 } };
+      const s = new DashboardState();
+      await s.load();
+      expect(s.absent).toEqual([{ machine: 'box', machineName: 'Build box', projects: 2, why: 'offline' }]);
+      expect(s.present.map((p) => p.id)).toEqual(['p1']);
+      expect(f.loadProjectSources).toHaveBeenLastCalledWith([project('p1')], []);
+      const before = s.absent;
+      machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
+      expect([s.absent, s.present.map((p) => p.id)]).toEqual([[], ['p1', 'atm@box', 'other@box']]);
+      // Connected again: the machine's workspace read again, and their tasks asked for; nothing changed, nothing asked
+      f.loadProjectSources.mockClear();
+      f.listRemote.mockClear();
+      await s.machinesChanged(before);
+      expect(f.listRemote).toHaveBeenCalledTimes(1);
+      expect(f.loadProjectSources).toHaveBeenCalledTimes(1);
+      expect(f.loadProjectSources.mock.calls[0][0].map((p: { id: string }) => p.id)).toEqual([
+        'p1',
+        'atm@box',
+        'other@box',
+      ]);
+      await s.machinesChanged([]);
+      expect(f.loadProjectSources).toHaveBeenCalledTimes(1);
+
+      // While a load is out: done once it is over, not beside it
+      let answer: (v: unknown) => void = () => {};
+      f.loadProjects.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const out = s.reload();
+      await settle();
+      const asked = f.loadProjects.mock.calls.length;
+      await s.machinesChanged(before);
+      expect(f.loadProjects.mock.calls.length).toBe(asked);
+      answer({ unchanged: true });
+      await out;
+      await settle();
+      expect(f.loadProjects.mock.calls.length).toBe(asked + 1);
+      machineLinks.states = {};
+    });
+
+    it('a machine connected again off the overview: nothing asked until the overview loads', async () => {
+      f.address = '/projects/p1';
+      f.loadProjects.mockResolvedValue(withRemote(remote()));
+      f.listRemote.mockResolvedValue(there('atm'));
+      const s = new DashboardState();
+      await s.load();
+      f.loadProjectSources.mockClear();
+      await s.machinesChanged([{ machine: 'box', machineName: 'Build box', projects: 1, why: 'offline' }]);
+      expect(f.loadProjectSources).not.toHaveBeenCalled();
+    });
   });
 
   it('a project the address names that isn’t listed is its own page; none listed says how to add one', async () => {
@@ -833,7 +1009,7 @@ describe('pages, tabs and workspaces', () => {
     const s = new DashboardState();
     await s.load();
     expect(s.projectIn('default', 'p1')).toEqual(project('p1'));
-    f.keptProjects.mockReturnValue({ projects: [project('w1')], validators: {} });
+    f.keptProjects.mockReturnValue({ projects: [project('w1')], remote: [], validators: {} });
     expect(s.projectIn('work', 'w1')).toEqual(project('w1'));
     expect(f.keptProjects).toHaveBeenCalledWith('work');
     f.keptProjects.mockReturnValue(null);

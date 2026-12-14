@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use atm_common::{
-    FileStamp, FolderStamp, Instant, ProjectEntry, ProjectId, ProjectKey, ProjectUid, Revision,
-    TaskId,
+    FileStamp, FolderStamp, Instant, Machine, MachineGroup, MachineId, ProjectEntry, ProjectId,
+    ProjectKey, ProjectUid, RemoteEntryKind, Revision, TaskId, WorkspaceId,
 };
 use serde::{Serialize, Serializer};
 
@@ -50,6 +50,48 @@ impl ProjectListEntry {
             .or(self.id.as_ref().map(ProjectId::as_str))
             .unwrap_or_default()
     }
+}
+
+/// A remote project a workspace lists (ATM-1043), as a dashboard `atm serve` serves shows it: on its machine, to open in
+/// the app, as the server connects to no other machine (docs/remote-projects-design.md §8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RemoteListEntry {
+    pub machine: MachineId,
+    /// The machine as the user calls it: its ID when it isn't listed
+    pub machine_name: String,
+    /// The machine's own workspace the entry is in
+    pub workspace: WorkspaceId,
+    /// Every project of that workspace, rather than one
+    pub all: bool,
+    /// The project's ID and name there, as it last answered; none for all of a workspace's
+    pub id: Option<ProjectId>,
+    pub name: Option<String>,
+}
+
+/// A workspace's remote entries as listed (`machines`, a group per machine), each named by its machine's name in
+/// `machines` (the user's machines); an entry this atm can't use (a newer atm's kind) left out.
+#[must_use]
+pub fn remote_entries(groups: &[MachineGroup], machines: &[Machine]) -> Vec<RemoteListEntry> {
+    groups
+        .iter()
+        .flat_map(|group| {
+            let machine_name = machines
+                .iter()
+                .find(|m| m.id() == group.machine())
+                .map_or_else(|| group.machine().to_string(), |m| m.name().to_string());
+            group.entries().iter().filter_map(move |entry| {
+                let all = matches!(entry.kind()?, RemoteEntryKind::All);
+                Some(RemoteListEntry {
+                    machine: group.machine().clone(),
+                    machine_name: machine_name.clone(),
+                    workspace: entry.workspace(),
+                    all,
+                    id: entry.id().cloned().filter(|_| !all),
+                    name: entry.name().map(String::from).filter(|_| !all),
+                })
+            })
+        })
+        .collect()
 }
 
 /// The IDs of the tasks a search found, by project, in the workspace's order; served as an object. A project listed
@@ -116,6 +158,12 @@ impl Listing<'_> {
             })
             .collect()
     }
+
+    /// Its remote projects, in the workspace's order, each with its machine's name (ATM-1043).
+    #[must_use]
+    pub fn remote(&self) -> Vec<RemoteListEntry> {
+        self.stamp.remote.clone()
+    }
 }
 
 /// `f` of each of `items`, in their order, worked out on as many threads as the machine runs at once (ATM-776: a
@@ -175,6 +223,8 @@ pub struct ListingStamp {
     pub worktrees: Vec<Vec<WorkingCopy>>,
     pub logos: Vec<Option<FileStamp>>,
     pub others: Vec<Option<ProjectVersions>>,
+    /// Its remote projects as listed, their machines' names in them (a machine renamed is a new list)
+    pub remote: Vec<RemoteListEntry>,
 }
 
 impl Workspace {
@@ -254,6 +304,7 @@ impl Workspace {
             worktrees: trees.clone(),
             logos: logo_stamps,
             others,
+            remote: remote_entries(&self.machine_groups(), &self.runtime().machines().list()),
         };
         Listing {
             workspace: self,

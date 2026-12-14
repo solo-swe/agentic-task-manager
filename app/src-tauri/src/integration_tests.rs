@@ -88,7 +88,7 @@ fn an_empty_state_folder_has_only_default_with_no_projects() {
     );
     assert_eq!(
         projects_of(&workspaces, &WorkspaceId::default_workspace()),
-        Ok(json!({"projects": []}))
+        Ok(json!({"projects": [], "remote": []}))
     );
     assert_eq!(
         projects_of(&workspaces, &workspace_named("nope")),

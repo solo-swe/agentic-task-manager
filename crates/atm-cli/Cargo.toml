@@ -24,12 +24,20 @@ anstream.workspace = true
 terminal_size.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# `atm machine`'s calls through a machine's connection, which atm-lib makes on tokio (ATM-1044)
+tokio.workspace = true
+
+[build-dependencies]
+# On Windows, the VC runtime linked into atm.exe (ATM-1023): build.rs
+static_vcruntime.workspace = true
 
 [dev-dependencies]
 # A folder of a test's own (ATM-922)
 atm-common = { workspace = true, features = ["test-dir"] }
 # The commands run on a project in memory in their unit tests (ATM-918)
 atm-lib = { workspace = true, features = ["memory"] }
+# The replies a machine's fake connection gives `atm machine`'s tests (ATM-1044)
+atm-protocol.workspace = true
 
 [lints]
 workspace = true

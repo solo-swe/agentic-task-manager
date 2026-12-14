@@ -51,6 +51,55 @@ fn with_workspaces() -> MenuState {
     }
 }
 
+/// The menus of `platform` with a submenu whose item has a shortcut, to see that one too
+fn with_a_submenu(platform: Platform) -> Vec<MenuDef> {
+    let mut menus = definition(platform, &with_workspaces(), &Places::default());
+    menus[0].entries.push(MenuEntry::Submenu {
+        label: "More".into(),
+        entries: vec![item(MenuAction::Help, "Help", Some("F2"))],
+    });
+    menus
+}
+
+/// ATM-1024: on Windows and Linux the hidden bar has no shortcuts (the page handles them), everything else as the
+/// definition's; macOS's bar keeps them
+#[test]
+fn the_system_bar_has_shortcuts_on_macos_only() {
+    for platform in [Platform::Windows, Platform::Linux] {
+        let menus = with_a_submenu(platform);
+        let bar = system_bar(platform, menus.clone());
+        let (mut defined, mut made) = (Vec::new(), Vec::new());
+        for def in &menus {
+            every_item(&def.entries, &mut defined);
+        }
+        for def in &bar {
+            every_item(&def.entries, &mut made);
+        }
+        assert!(
+            defined
+                .iter()
+                .any(|(_, keys)| keys.as_deref() == Some("F2")),
+            "{platform:?}"
+        );
+        let actions = |items: &[(MenuAction, Option<String>)]| {
+            items.iter().map(|(a, _)| a.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            actions(&made),
+            actions(&defined),
+            "{platform:?}: the same items"
+        );
+        assert!(
+            made.iter().all(|(_, keys)| keys.is_none()),
+            "{platform:?}: no shortcut"
+        );
+        let labels = |defs: &[MenuDef]| defs.iter().map(|d| d.label.clone()).collect::<Vec<_>>();
+        assert_eq!(labels(&bar), labels(&menus), "{platform:?}: the same menus");
+    }
+    let mac = with_a_submenu(Platform::Mac);
+    assert_eq!(system_bar(Platform::Mac, mac.clone()), mac);
+}
+
 /// ATM-964: with the Workspaces feature off, the bar has no Workspaces menu, the rest as with it on
 #[test]
 fn with_the_workspaces_feature_off_there_is_no_workspaces_menu() {

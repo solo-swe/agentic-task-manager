@@ -130,7 +130,8 @@ overlay over the window's content", and `hiddenTitle: true`; in the window's con
 `WebviewWindowBuilder`): the traffic lights sit over the page's first row, and `trafficLightPosition` centers them in
 it (it requires the overlay and `decorations: true`). macOS keeps its own zoom, tiling and full-screen behavior.
 
-**On Windows and Linux** the window has no decorations (`decorations: false`), and the page draws minimize, maximize
+**On Windows and Linux** (Windows keeps the system's title bar since ATM-519's spike, below: ATM-1026) the window
+has no decorations (`decorations: false`), and the page draws minimize, maximize
 and close. They call the app's commands `minimize`, `toggle_maximize` (`is_maximized`, then `maximize` or
 `unmaximize`: Tauri has no toggle) and `close_window` (`Window::close`, "like a user-initiated close request", so the
 app's own close handling runs). Windows 11 gives undecorated windows rounded corners and a border with
@@ -154,6 +155,24 @@ click calls `toggle_maximize`. On Windows, Tauri's guide also gives the CSS `app
 
 If one of them can't be had without a hack, the fallback is the system's title bar on that platform with the same two
 rows under it: everything else stays the same.
+
+**On Windows 11** (ATM-519, 2026-12-13, the installed app of ATM-1011; [the test report](test-reports/ATM-519/report.md)):
+
+| Check | Result |
+|---|---|
+| Snap layouts on hovering the page's maximize button | **No.** The button shows its tooltip, not the layouts. Windows offers them only over a button its hit test calls a maximize button (`HTMAXBUTTON`), which a page's button isn't. Win+Z shows them for the window. |
+| Resizing from the edges | Yes, from every edge, with the system's resize cursors, and with the window menu's Size |
+| The system window menu (Alt+Space) | Yes: Restore, Move, Size, Minimize, Maximize, Close (Alt+F4) |
+| Dragging by the bars, a double click maximizing and restoring | Yes |
+
+So only snap layouts on hover are missing. The page's button can't get them without a hack: subclassing the window
+to answer Windows' hit test with `HTMAXBUTTON` over the page's button. **Decided (Hakan, 2026-12-13): the fallback
+on Windows** (ATM-1026): the system's title bar, with the page's two rows (its menus and the tabs) under it, so
+snap layouts, the buttons, dragging and a double click are the system's own; the page draws no window buttons there
+and doesn't drag the window. Not the hack. macOS and Linux stay as above. The menu's shortcuts are unchanged by it:
+the native menu stays hidden, so the page handles them (§6, ATM-1024). Built in ATM-1026: the app tells the page
+`system_title_bar` in its shell (`windows.rs`), keeps the window decorated, and the page's bars neither draw buttons
+nor start a drag; checked in the Windows 11 VM (`docs/test-reports/ATM-1026/`).
 
 ## 3. Tabs
 
@@ -258,6 +277,20 @@ Paste, …), and `AboutMetadata` for About.
   items, their labels, shortcuts and check marks). The native menu is attached to the window and hidden
   (`hide_menu`), so its accelerators still work. **To check** (with the title bar's spike): Tauri's accelerators fire
   while the menu is hidden; if they don't, the page handles those keys itself, from the same definition.
+  **On Windows 11 they don't** (ATM-519): with the menu hidden, Ctrl+B and Ctrl+, do nothing, while the same items
+  work from the page's menus and the keys reach the page (Ctrl+A selects it). WebView2 has the keyboard, and the hidden
+  menu never sees the keys. So on Windows, the decided fallback applies: the page handles the menu's keys from its
+  definition (ATM-1024).
+  **Built (ATM-1024), on Windows and Linux alike:** where the page draws the menus (`AppMenus.svelte`), it reads each
+  item's shortcut from the definition (`lib/menu-keys.ts`: the key by its place, `KeyboardEvent.code`, as Tauri reads
+  an accelerator; exactly its modifiers) and runs the item's action on a keydown, as its click does, stopping the
+  webview's own use of the key (Ctrl+R, Ctrl+F, F1). The hidden native bar is made without shortcuts there
+  (`menu::system_bar`), so a key never runs its item twice, whether or not Linux's hidden menu would hear it
+  (ATM-1014). A key the page took first stays the page's: the document viewer's and a review's Find (Ctrl+F) take it
+  before the menu's (the review's now in the capture phase, as the viewer's). A key held down runs once, except Next
+  and Previous Tab, Back and Forward. In a field you type in, its editing keys stay its own (Ctrl+A, C, V, X, Y, Z,
+  the arrows, Home, End, Backspace, Delete); the menu's others still run. A key pressed while a CompMD frame has the
+  focus stays in the frame. macOS's menu bar keeps its own accelerators, and the page runs none there.
 
 Either way an item sends the page an action on a channel, as the deep links do (`subscribe_links`): `subscribe_menu`
 gives the page a channel of `MenuAction`s (a closed enum, generated into the page's types by tauri-specta), which the

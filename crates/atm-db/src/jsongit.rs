@@ -10,6 +10,7 @@ pub mod logo;
 pub mod merge;
 pub mod migrate;
 pub mod paths;
+pub mod readme;
 pub mod setup;
 pub mod worktrees;
 

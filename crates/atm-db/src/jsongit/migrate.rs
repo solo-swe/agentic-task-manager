@@ -577,6 +577,14 @@ fn set_up_folder(paths: &Paths, result: &mut Map<String, Value>) -> Result<()> {
         }
         result.insert("config_created".into(), json!({"staged": staged}));
     }
+    let readme = super::readme::ensure_readme(&paths.dir)?;
+    if readme != super::readme::ReadmeState::Current {
+        let staged = in_git(paths);
+        if staged {
+            stage(paths, &[&paths.dir.join(super::readme::README_FILE)]);
+        }
+        result.insert("readme".into(), json!({"was": readme, "staged": staged}));
+    }
     result.insert(
         "merge_driver_updated".into(),
         json!(ensure_merge_driver(paths)?),
@@ -625,7 +633,7 @@ fn ensure_gitignore(task_dir: &Path) -> Result<bool> {
 
 /// Move a legacy `tasks.json` into the task folder (staged with `git mv` when git tracks it), set the folder up, and
 /// bring the task data up to date. What it did: `{moved, removed_dashboard, warning, gitignore_updated, config_created,
-/// merge_driver_updated, cleaned_up, finish_times_filled, sprints_from_phases, with_user_from_label,
+/// readme, merge_driver_updated, cleaned_up, finish_times_filled, sprints_from_phases, with_user_from_label,
 /// key_final_dropped, renumbered[, suggest]}`.
 ///
 /// # Errors
@@ -642,6 +650,7 @@ pub fn migrate(
         "warning": null,
         "gitignore_updated": false,
         "config_created": false,
+        "readme": null,
         "merge_driver_updated": false,
         "cleaned_up": null,
         "finish_times_filled": 0,
@@ -751,6 +760,25 @@ fn describe_config_created(r: &Map<String, Value>, paths: &Paths) -> Option<Stri
     ))
 }
 
+/// The line for the README a migration wrote or brought up to date, if it did (ATM-972).
+fn describe_readme(r: &Map<String, Value>, paths: &Paths) -> Option<String> {
+    let readme = r.get("readme").and_then(Value::as_object)?;
+    let file = rel(&paths.root, &paths.dir.join(super::readme::README_FILE));
+    let staged = if readme.get("staged") == Some(&Value::Bool(true)) {
+        " (staged, not committed)"
+    } else {
+        ""
+    };
+    let done = if readme.get("was").and_then(Value::as_str) == Some("missing") {
+        format!("Wrote {file}")
+    } else {
+        format!("Brought {file} up to date")
+    };
+    Some(format!(
+        "{done}, which tells agents to use atm through its skills{staged}."
+    ))
+}
+
 /// What a migration did, in words, a line each ("Nothing to migrate." when nothing).
 #[must_use]
 pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> {
@@ -779,6 +807,7 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
         lines.push("No tasks.json found. Run /atm-create-tasks to create one.".into());
     }
     lines.extend(describe_config_created(r, paths));
+    lines.extend(describe_readme(r, paths));
     if let Some(cleaned) = r.get("cleaned_up").and_then(Value::as_object) {
         let mut line = "Removed this project's old dashboard files".to_string();
         if let Some(pid) = cleaned.get("server").filter(|s| !s.is_null()) {

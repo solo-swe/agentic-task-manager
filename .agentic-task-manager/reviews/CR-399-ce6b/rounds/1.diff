@@ -1,0 +1,1061 @@
+diff --git a/docs/test-reports/ATM-1049/01-sidebar.png b/docs/test-reports/ATM-1049/01-sidebar.png
+new file mode 100644
+index 00000000..48464f7e
+Binary files /dev/null and b/docs/test-reports/ATM-1049/01-sidebar.png differ
+diff --git a/docs/test-reports/ATM-1049/02-add-machine-fingerprint.png b/docs/test-reports/ATM-1049/02-add-machine-fingerprint.png
+new file mode 100644
+index 00000000..de92a5a0
+Binary files /dev/null and b/docs/test-reports/ATM-1049/02-add-machine-fingerprint.png differ
+diff --git a/docs/test-reports/ATM-1049/03-add-machine-added.png b/docs/test-reports/ATM-1049/03-add-machine-added.png
+new file mode 100644
+index 00000000..7b94cdf9
+Binary files /dev/null and b/docs/test-reports/ATM-1049/03-add-machine-added.png differ
+diff --git a/docs/test-reports/ATM-1049/04-machine-projects.png b/docs/test-reports/ATM-1049/04-machine-projects.png
+new file mode 100644
+index 00000000..163fa300
+Binary files /dev/null and b/docs/test-reports/ATM-1049/04-machine-projects.png differ
+diff --git a/docs/test-reports/ATM-1049/05-remote-board.png b/docs/test-reports/ATM-1049/05-remote-board.png
+new file mode 100644
+index 00000000..bc7dde45
+Binary files /dev/null and b/docs/test-reports/ATM-1049/05-remote-board.png differ
+diff --git a/docs/test-reports/ATM-1049/06-remote-task.png b/docs/test-reports/ATM-1049/06-remote-task.png
+new file mode 100644
+index 00000000..66ebfb87
+Binary files /dev/null and b/docs/test-reports/ATM-1049/06-remote-task.png differ
+diff --git a/docs/test-reports/ATM-1049/07-remote-document.png b/docs/test-reports/ATM-1049/07-remote-document.png
+new file mode 100644
+index 00000000..7ecf591c
+Binary files /dev/null and b/docs/test-reports/ATM-1049/07-remote-document.png differ
+diff --git a/docs/test-reports/ATM-1049/08-remote-review.png b/docs/test-reports/ATM-1049/08-remote-review.png
+new file mode 100644
+index 00000000..ce64d301
+Binary files /dev/null and b/docs/test-reports/ATM-1049/08-remote-review.png differ
+diff --git a/docs/test-reports/ATM-1049/09-remote-comment.png b/docs/test-reports/ATM-1049/09-remote-comment.png
+new file mode 100644
+index 00000000..5a208e43
+Binary files /dev/null and b/docs/test-reports/ATM-1049/09-remote-comment.png differ
+diff --git a/docs/test-reports/ATM-1049/10-change-from-there.png b/docs/test-reports/ATM-1049/10-change-from-there.png
+new file mode 100644
+index 00000000..b61d1ae9
+Binary files /dev/null and b/docs/test-reports/ATM-1049/10-change-from-there.png differ
+diff --git a/docs/test-reports/ATM-1049/11-machine-offline.png b/docs/test-reports/ATM-1049/11-machine-offline.png
+new file mode 100644
+index 00000000..fba01a59
+Binary files /dev/null and b/docs/test-reports/ATM-1049/11-machine-offline.png differ
+diff --git a/docs/test-reports/ATM-1049/12-board-absent.png b/docs/test-reports/ATM-1049/12-board-absent.png
+new file mode 100644
+index 00000000..d97789c5
+Binary files /dev/null and b/docs/test-reports/ATM-1049/12-board-absent.png differ
+diff --git a/docs/test-reports/ATM-1049/13-machine-back.png b/docs/test-reports/ATM-1049/13-machine-back.png
+new file mode 100644
+index 00000000..9dbe438a
+Binary files /dev/null and b/docs/test-reports/ATM-1049/13-machine-back.png differ
+diff --git a/docs/test-reports/ATM-1049/14-write-in-flight.png b/docs/test-reports/ATM-1049/14-write-in-flight.png
+new file mode 100644
+index 00000000..f28ec629
+Binary files /dev/null and b/docs/test-reports/ATM-1049/14-write-in-flight.png differ
+diff --git a/docs/test-reports/ATM-1049/15-machine-detail.png b/docs/test-reports/ATM-1049/15-machine-detail.png
+new file mode 100644
+index 00000000..6f74de68
+Binary files /dev/null and b/docs/test-reports/ATM-1049/15-machine-detail.png differ
+diff --git a/docs/test-reports/ATM-1049/16-machine-renamed.png b/docs/test-reports/ATM-1049/16-machine-renamed.png
+new file mode 100644
+index 00000000..5d1c20d9
+Binary files /dev/null and b/docs/test-reports/ATM-1049/16-machine-renamed.png differ
+diff --git a/docs/test-reports/ATM-1049/17-machine-removed.png b/docs/test-reports/ATM-1049/17-machine-removed.png
+new file mode 100644
+index 00000000..c69be586
+Binary files /dev/null and b/docs/test-reports/ATM-1049/17-machine-removed.png differ
+diff --git a/docs/test-reports/ATM-1049/18-host-key-changed.png b/docs/test-reports/ATM-1049/18-host-key-changed.png
+new file mode 100644
+index 00000000..bfcfe74e
+Binary files /dev/null and b/docs/test-reports/ATM-1049/18-host-key-changed.png differ
+diff --git a/docs/test-reports/ATM-1049/report.md b/docs/test-reports/ATM-1049/report.md
+new file mode 100644
+index 00000000..245b1948
+--- /dev/null
++++ b/docs/test-reports/ATM-1049/report.md
+@@ -0,0 +1,127 @@
++# ATM-1049: remote projects end to end, against Docker machines
++
++Tested on 2026-12-14 with this branch's debug build (`remote-projects`, after ATM-1041), by
++[`tests/remote-e2e/run.mjs`](../../../tests/remote-e2e/README.md), which is kept in the repository and never run by CI.
++
++## How
++
++- **Machines:** three Docker containers of one Ubuntu 26.04 image (`tests/remote-e2e/`), each running `sshd` and
++  `atm service`:
++  - `box`, on port 22: `alpha` and `beta` in its default workspace, `gamma` in `team`;
++  - `alt`, with `sshd` on port 2222, reached through a `Host alt-ssh` entry: `delta`;
++  - `gone`, stopped and started during the run: `omega`.
++
++  Each project (`seed.sh`) is a git repository with three tasks (one in progress), a document and a review of its last
++  commit.
++- **Client:** a fourth container, holding the CLI and the real app (`atm-app`, a debug build) under Xvfb.
++  - The app is driven through its window over WebDriver: Ubuntu's WebKitWebDriver starts it in WebKitGTK automation
++    mode. That is what `tauri-driver` does, without installing it.
++  - Every screenshot below is of the app's own window. None is from a browser playing the app.
++- **SSH:** a throwaway ed25519 key, an ssh config and an empty known-hosts file, made in a fresh temporary folder for
++  the run.
++  - They are mounted as the client's `~/.ssh`, and deleted with the containers at the end.
++  - The machines' only authorized key is the key's public half.
++  - The machines make their host keys on their first start.
++  - Nothing of the user's `~/.ssh` is read or used, and no credential is committed.
++- **The machines need curl.** `Dockerfile` installs it so that corridor's bridge can be downloaded; why is finding
++  F2.
++
++## Result
++
++34 of the run's 36 checks held, but 4 of them didn't test what they named. One was the write-in-flight step: it was
++hard-coded to pass, and couldn't be tested anyway while F1 stands (the script now checks it properly). The other
++three only record what atm answered:
++- adding a project by its name;
++- adding a machine's projects by the name given to the machine;
++- the default workspace's listing.
++
++The 2 failures are real (F1, F4). Two more problems showed only in the screenshots (F3, F5), and the first runs
++found one in the install (F2). Six findings in all, F1 to F6 below.
++
++| # | Step | Expected | Happened | |
++|---|---|---|---|---|
++| 1 | `atm machine list`, before any | none | *No machines.* | ✅ |
++| 2 | `atm machine add box`, not on a terminal | refused: the new host key can't be confirmed | the fingerprint, then *atm's input isn't a terminal, so it can't be confirmed here … nothing was added* | ✅ |
++| 3 | the same on a terminal, answering `n` | nothing added | *box's host key wasn't confirmed: nothing was added* | ✅ |
++| 4 | answering `y` | the fingerprint is one of box's host keys (`ssh-keygen -lf` there); box added | box's ED25519 key's fingerprint; *Installing corridor's bridge on box… Added box (box): atm 0.49.0 answered there* | ✅ |
++| 5 | `atm machine add alt --port 2222` | refused, pointing to a `Host` entry | *alt is on port 2222, which atm can't give ssh yet: add a Host entry for it to ~/.ssh/config…* | ✅ |
++| 6 | `atm machine add alt-ssh --name alt` (the `Host` entry, port 2222) | added | added, its ID `alt-ssh`, its name `alt` | ✅ |
++| 7 | `atm machine list` | box and alt | both, each *in no workspace* | ✅ |
++| 8 | `atm machine projects box` | its workspaces' projects with their IDs | `default`: alpha, beta; `team`: gamma | ✅ |
++| 9 | `atm workspace add-project --machine box alpha` (by name) | (observed) | refused: *box's workspace default has no project alpha*; it takes the ID (F6) | — |
++| 10 | the same with alpha's ID | alpha of box in `default` | *Added to default: e9b92bf6 of default on box.* | ✅ |
++| 11 | `… --machine box --all --server-workspace team remote-team` | all of box's `team` in `remote-team` | *Added to remote-team: all of team's projects on box.* | ✅ |
++| 12 | `… --machine alt --all` (by the name given it) | (observed) | refused: *no machine alt*; machines are named by their ID (F6) | — |
++| 13 | `… --machine alt-ssh --all` | all of alt's default workspace | added | ✅ |
++| 14 | `atm workspace projects default` and `remote-team` | the remote entries, with their machines | listed, with a doubled space: *all projects of default␣␣on alt* (F6) | ✅ |
++| 15 | the app's sidebar | alpha @ box and delta @ alt, marked | *ALPHA · alpha @ box*, *DELTA · delta @ alt* ([01](01-sidebar.png)) | ✅ |
++| 16 | the app's Add a machine: `gone` | its new host key's fingerprint to confirm | gone's ED25519 fingerprint, *Trust and connect* ([02](02-add-machine-fingerprint.png)) | ✅ |
++| 17 | *Trust and connect* | gone added | *gone is added · atm 0.49.0 answered there* ([03](03-add-machine-added.png)) | ✅ |
++| 18 | `default`'s Add project → gone → omega | omega @ gone in the sidebar | added ([04](04-machine-projects.png)) | ✅ |
++| 19 | alpha @ box's board | its tasks, read from box, the title marked | *ALPHA @ box - Tasks*, its 3 tasks ([05](05-remote-board.png)) | ✅ |
++| 20 | ALPHA-1's page | its description | shown ([06](06-remote-task.png)) | ✅ |
++| 21 | `docs/notes.md` | the document as box has it | shown ([07](07-remote-document.png)) | ✅ |
++| 22 | CR-1 | the review, its round and diff | shown ([08](08-remote-review.png)) | ✅ |
++| 23 | a comment on CR-1, *Comment now* | on box's CR-1 | **not saved**: *invalid args `project` for command `add_review_comment`: "e9b92bf6@box" isn't a project ID* ([09](09-remote-comment.png), F1) | ❌ |
++| 24 | a task added on box (`atm task add` there) | on the board here, without a reload | ALPHA-4 *Made on box* appeared ([10](10-change-from-there.png)) | ✅ |
++| 25 | gone stopped (`docker compose stop`), on omega's board | offline, dimmed, read-only, the last answer kept, *Retry now* | all of it ([11](11-machine-offline.png)), the banner saying *retrying in 0 s* (F5) | ✅ |
++| 26 | All projects' board, gone away | omega left out, said so | *gone's 1 project isn't shown: offline* ([12](12-board-absent.png)) | ✅ |
++| 27 | gone started, *Retry now* | connected, the banner gone | so ([13](13-machine-back.png)) | ✅ |
++| 28 | a comment sent with gone paused, then stopped | *may not have been made*, the page reloaded (design §5.2) | **not testable**: the comment is refused before it leaves, as in step 23 ([14](14-write-in-flight.png), F1) | ❌ |
++| 29 | what reached gone | the comment once, or not at all | none | ✅ |
++| 30 | alt on the Workspaces screen | its route, host, atm's version, the workspaces using it | *SSH · alt-ssh · atm 0.49.0 · Linux x64*, used by *default: all projects* ([15](15-machine-detail.png)) | ✅ |
++| 31 | Rename alt to *Alt box* | the new name here and in the sidebar | *DELTA · delta @ Alt box* ([16](16-machine-renamed.png)) | ✅ |
++| 32 | Remove machine | alt and delta leave the app; nothing on alt changes | *Alt box is removed, and its projects from default. Nothing on Alt box changed.*; on alt, its workspace, tasks and git log the same before and after ([17](17-machine-removed.png)) | ✅ |
++| 33 | gone's host key made again, the CLI (`atm machine projects gone`) | refused, saying the key changed | **_gone: the link to the remote was lost_** (F4) | ❌ |
++| 34 | the same, in the app | the key changed, and what to do | *gone's host key changed since it was trusted: check with whoever runs it… atm won't connect until the old key is removed from atm's known hosts* ([18](18-host-key-changed.png)) | ✅ |
++
++In steps 25, 27 and 34, gone kept its host key across the stop and start, and atm reconnected on its own key. Step 33
++made a new key on purpose.
++
++## Findings
++
++Each is proposed as a follow-up task; none was fixed here.
++
++**F1. A remote project can't be written to from the app** (high).
++- `send` in `dashboard/src/lib/api/review-changes.ts` hands every change to the app's local command
++  (`add_review_comment`, …) with the page's ID `<id>@<machine>`. The command refuses it as a project ID.
++- So every review change and every inbox change on a remote project fails, though the design has writes reach the
++  machine (§5.2, *A write while the machine isn't connected is refused before it leaves*).
++- The fixture-based e2e specs read remote pages but never write to one, so nothing caught it.
++- It also leaves step 28, a write whose connection drops, untested.
++
++**F2. atm carries no corridor bridge to upload** (high, found on the first runs, before the image had curl).
++- The workspace's `Cargo.toml` turns corridor's default features off, its `embedded-bridges` with them. Its comment
++  says *which only the app needs*, but neither the app nor the CLI turns the feature back on.
++- On a machine without curl or wget, adding it failed, in the CLI and the app alike: *corridor's bridge couldn't be
++  installed on box (the download on the remote: the remote has neither curl nor wget; the download on this machine:
++  this machine has no curl)*.
++- A machine without access to github.com fails the same way.
++- Proposed: turn `embedded-bridges` on where a connection is opened (atm-lib, or the app and the CLI). It adds the
++  Linux bridge builds to the binary, so the size is a decision.
++
++**F3. The Workspaces screen shows no remote projects in a workspace** (medium).
++- `default` shows *0 projects* and *No projects yet* while it lists alpha @ box, delta @ alt and omega @ gone, all
++  in the sidebar ([02](02-add-machine-fingerprint.png), [17](17-machine-removed.png)).
++- The design's §2 has the workspace's *Projects* list show its remote projects grouped by machine, after its local
++  ones (*On build-box*), and count them.
++
++**F4. The CLI doesn't say a host key changed** (medium).
++- With gone's key made again, `atm machine projects gone` says *gone: the link to the remote was lost*. That is the
++  call's error, not the connection's state.
++- The app says the key changed and what to do (step 34). The CLI should say the same when a call fails because the
++  connection stopped.
++
++**F5. The offline banner's countdown stays at *retrying in 0 s*** (low) ([11](11-machine-offline.png)).
++- The words are the state's when it came, and nothing counts them down.
++- Seen twice. Each time, a reconnect attempt was already due when the screenshot was taken.
++
++**F6. The CLI's names for things** (low).
++- `atm workspace add-project --machine` takes a project's ID only (`e9b92bf6`). The name `machine projects` prints
++  beside it is refused (*has no project alpha*).
++- A machine is named by its ID only. The name given with `--name` is refused (*no machine alt*), where
++  `alt-ssh` is accepted.
++- `atm workspace projects` prints an entry for all of a workspace with a doubled space: *all projects of default␣␣on
++  alt*.
++- The first two may be by design. Taking the name too, where it names one thing, would match what `machine projects`
++  shows.
+diff --git a/tests/remote-e2e/.gitignore b/tests/remote-e2e/.gitignore
+new file mode 100644
+index 00000000..89f9ac04
+--- /dev/null
++++ b/tests/remote-e2e/.gitignore
+@@ -0,0 +1 @@
++out/
+diff --git a/tests/remote-e2e/Dockerfile b/tests/remote-e2e/Dockerfile
+new file mode 100644
+index 00000000..69cb3a44
+--- /dev/null
++++ b/tests/remote-e2e/Dockerfile
+@@ -0,0 +1,16 @@
++# One image for every container of the run (README.md): the machines (sshd and `atm service`) and the client (the
++# app under Xvfb, driven through WebKitWebDriver, and the CLI). It holds no atm: the run mounts this checkout's
++# debug build, which runs here because the image is the host's Ubuntu release. Never run by CI.
++FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
++
++RUN apt-get update \
++ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
++      ca-certificates curl git openssh-server openssh-client procps \
++      libwebkit2gtk-4.1-0 libgtk-3-0 webkitgtk-webdriver xvfb fonts-dejavu-core dbus-x11 \
++ && rm -rf /var/lib/apt/lists/* \
++ && mkdir -p /run/sshd \
++ && rm -f /etc/ssh/ssh_host_*
++
++# `ubuntu` (uid 1000) is the user on every container: the run's files, made by the host's user, are its own.
++COPY start.sh /usr/local/bin/remote-e2e-start
++ENTRYPOINT ["/usr/local/bin/remote-e2e-start"]
+diff --git a/tests/remote-e2e/README.md b/tests/remote-e2e/README.md
+new file mode 100644
+index 00000000..75e4d06d
+--- /dev/null
++++ b/tests/remote-e2e/README.md
+@@ -0,0 +1,56 @@
++# Remote projects end to end, against Docker machines
++
++[Remote projects](../../docs/remote-projects-design.md) tested on real SSH connections, as a user meets them: the CLI's
++`atm machine` and `atm workspace add-project --machine` commands, and the app, driven through its window. It is run by
++hand, before a release that changes remote projects, and **never by CI**: no workflow, no `cargo make ci` or
++`pnpm run verify` step calls it. Its last report is in [docs/test-reports/ATM-1049](../../docs/test-reports/ATM-1049/report.md).
++
++## What it needs
++
++- Docker with the Compose plugin, and your user allowed to use it.
++- Linux, on the same Ubuntu release as the image (`Dockerfile`, 26.04): the containers run this checkout's debug
++  build, so build it first, the dashboard before the binaries, as atm embeds it:
++
++  ```sh
++  pnpm --dir dashboard run build
++  cargo build -p atm-cli -p atm-app
++  ```
++
++  `ATM_BIN` and `ATM_APP_BIN` name other builds of `atm` and the app.
++- Node.js (the dashboard's), for `run.mjs`.
++
++## Running it
++
++```sh
++node tests/remote-e2e/run.mjs --out docs/test-reports/ATM-1049
++```
++
++It prints each step, what was expected and what happened, and saves the screenshots to `--out` (by default `out/`
++here, which git ignores). `--keep` leaves the containers running afterwards (`docker compose -p atm-remote-e2e down`
++stops them); `--cli-only` skips the app.
++
++## What it starts
++
++`compose.yaml`, all of one image (`Dockerfile`), with the user `ubuntu` on each:
++
++| Container | What it is |
++|---|---|
++| `box` | A machine: `sshd` on port 22 and `atm service`, seeded with `alpha` and `beta` in its default workspace and `gamma` in `team` |
++| `alt` | A machine with `sshd` on **port 2222**, reached through a `Host alt-ssh` entry: `delta` |
++| `gone` | A machine the run stops and starts again: `omega` |
++| `client` | Where you are: the CLI, and the app under Xvfb, started for each WebDriver session by WebKitWebDriver (port 4444, on the host's loopback only) |
++
++Each project (`seed.sh`) is a git repository with three tasks (one in progress), a document and a review of its last
++commit.
++
++## Its SSH key
++
++`run.mjs` makes a throwaway SSH key, an ssh config and an empty known-hosts file in a new temporary folder for each
++run, mounted as the client's `~/.ssh`; the machines get the key's public half as their only authorized key. It never
++reads or uses your `~/.ssh`, and nothing of it is committed. The machines make their host keys on their first start.
++The folder is deleted with the containers at the end of the run (kept with `--keep`).
++
++## By hand
++
++With `--keep`, the containers stay up: `docker compose -p atm-remote-e2e exec -u ubuntu client atm machine list`
++runs the CLI there, and `docker compose -p atm-remote-e2e stop gone` takes a machine away.
+diff --git a/tests/remote-e2e/compose.yaml b/tests/remote-e2e/compose.yaml
+new file mode 100644
+index 00000000..1ade0902
+--- /dev/null
++++ b/tests/remote-e2e/compose.yaml
+@@ -0,0 +1,41 @@
++# Remote projects end to end (README.md, ATM-1049): three machines reached over SSH and a client with the app and the
++# CLI, all of one image (Dockerfile). `run.mjs` starts it with RUN_DIR set to the run's scratch folder, which holds the
++# run's throwaway key, ssh config and known hosts: never the user's ~/.ssh. Never run by CI.
++name: atm-remote-e2e
++
++x-machine: &machine
++  build: .
++  image: atm-remote-e2e
++  environment:
++    ROLE: machine
++  volumes:
++    - ${ATM_BIN:-../../target/debug/atm}:/usr/local/bin/atm:ro
++    - ./seed.sh:/usr/local/bin/remote-e2e-seed:ro
++    - ${RUN_DIR:?run.mjs sets RUN_DIR}/authorized_keys:/run/remote-e2e/authorized_keys:ro
++
++services:
++  box:
++    <<: *machine
++    hostname: box
++  alt:
++    <<: *machine
++    hostname: alt
++    environment:
++      ROLE: machine
++      SSH_PORT: "2222"
++  gone:
++    <<: *machine
++    hostname: gone
++  client:
++    build: .
++    image: atm-remote-e2e
++    hostname: client
++    environment:
++      ROLE: client
++    volumes:
++      - ${ATM_BIN:-../../target/debug/atm}:/usr/local/bin/atm:ro
++      - ${ATM_APP_BIN:-../../target/debug/atm-app}:/usr/local/bin/atm-app:ro
++      - ${RUN_DIR:?run.mjs sets RUN_DIR}/ssh:/home/ubuntu/.ssh
++    ports:
++      - 127.0.0.1:4444:4444
++    depends_on: [box, alt, gone]
+diff --git a/tests/remote-e2e/run.mjs b/tests/remote-e2e/run.mjs
+new file mode 100644
+index 00000000..45184898
+--- /dev/null
++++ b/tests/remote-e2e/run.mjs
+@@ -0,0 +1,627 @@
++#!/usr/bin/env node
++// Remote projects end to end against Docker machines (README.md, ATM-1049). Never run by CI: no workflow, no
++// `cargo make ci` or `pnpm run verify` step calls it.
++//
++//   node tests/remote-e2e/run.mjs [--out <folder for the screenshots>] [--keep]
++//
++// It makes the run's own SSH key, ssh config and known hosts in a fresh temporary folder (never the user's ~/.ssh),
++// starts compose.yaml's containers, seeds the machines, and goes through the steps: the CLI's in the client
++// container, the app's through WebKitWebDriver there. Each step prints what was expected and what happened; the
++// screenshots go to --out. `--keep` leaves the containers running afterwards.
++
++import { execFileSync, spawnSync } from 'node:child_process';
++import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { dirname, join, resolve } from 'node:path';
++import { fileURLToPath } from 'node:url';
++
++const here = dirname(fileURLToPath(import.meta.url));
++const args = process.argv.slice(2);
++const out = resolve(args.includes('--out') ? args[args.indexOf('--out') + 1] : join(here, 'out'));
++const keep = args.includes('--keep');
++const runDir = mkdtempSync(join(tmpdir(), 'atm-remote-e2e-'));
++const env = { ...process.env, RUN_DIR: runDir };
++const results = [];
++
++/** The run's own key, ssh config and known hosts, in `runDir`: the client's ~/.ssh, the machines' authorized key. */
++function prepare() {
++  const ssh = join(runDir, 'ssh');
++  mkdirSync(ssh, { mode: 0o700 });
++  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'atm-remote-e2e', '-f', join(ssh, 'id_ed25519')]);
++  copyFileSync(join(ssh, 'id_ed25519.pub'), join(runDir, 'authorized_keys'));
++  chmodSync(join(runDir, 'authorized_keys'), 0o644);
++  writeFileSync(
++    join(ssh, 'config'),
++    [
++      'Host alt-ssh',
++      '  HostName alt',
++      '  Port 2222',
++      'Host *',
++      '  User ubuntu',
++      '  IdentityFile ~/.ssh/id_ed25519',
++      '  IdentitiesOnly yes',
++      '  IdentityAgent none',
++      '  UserKnownHostsFile ~/.ssh/known_hosts',
++      '',
++    ].join('\n'),
++    { mode: 0o600 },
++  );
++  writeFileSync(join(ssh, 'known_hosts'), '', { mode: 0o600 });
++  mkdirSync(out, { recursive: true });
++}
++
++/** `docker compose …` in this folder, with the run's folder; its output, or a throw with it. */
++function compose(...rest) {
++  const run = spawnSync('docker', ['compose', ...rest], { cwd: here, env, encoding: 'utf8' });
++  if (run.status !== 0) throw new Error(`docker compose ${rest.join(' ')}: ${run.stderr || run.stdout}`);
++  return run.stdout;
++}
++
++/** A command as `ubuntu` in `service`: its exit status and what it printed. `tty` runs it on a terminal (`script`)
++ * with `input` typed there, as a user answering a question would. */
++function inside(service, command, { input = '', tty = false } = {}) {
++  const argv = tty ? ['script', '-qec', command.map(quote).join(' '), '/dev/null'] : command;
++  const run = spawnSync('docker', ['compose', 'exec', '-T', '-u', 'ubuntu', service, ...argv], {
++    cwd: here,
++    env,
++    input,
++    encoding: 'utf8',
++  });
++  return { status: run.status, text: `${run.stdout}${run.stderr}`.trim() };
++}
++
++const quote = (word) => (/^[\w./:@=-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
++const atm = (...command) => inside('client', ['atm', ...command]);
++const atmOn = (machine, ...command) => inside(machine, ['atm', ...command]);
++
++/** Record a step: what was expected, whether it held, and what happened. */
++function step(title, expected, ok, happened, screenshot) {
++  results.push({ title, expected, ok, happened, screenshot });
++  console.log(`${ok ? 'PASS' : 'FAIL'}  ${title}\n      expected: ${expected}\n      happened: ${happened}`);
++}
++
++/** Wait for `check` to hold, up to `seconds`. */
++async function until(check, seconds = 30) {
++  const end = Date.now() + seconds * 1000;
++  for (;;) {
++    const value = await check();
++    if (value || Date.now() > end) return value;
++    await new Promise((r) => setTimeout(r, 500));
++  }
++}
++
++// ---- WebDriver, to the client's WebKitWebDriver, which starts the app (TAURI_WEBVIEW_AUTOMATION, start.sh) ----
++
++const DRIVER = 'http://127.0.0.1:4444';
++let session = null;
++
++async function wd(method, path, body) {
++  const response = await fetch(`${DRIVER}${path}`, {
++    method,
++    headers: { 'content-type': 'application/json' },
++    body: body === undefined ? undefined : JSON.stringify(body),
++  });
++  const reply = await response.json();
++  if (!response.ok) throw new Error(`${method} ${path}: ${JSON.stringify(reply.value)}`);
++  return reply.value;
++}
++
++async function openApp() {
++  const value = await wd('POST', '/session', {
++    capabilities: {
++      alwaysMatch: { 'webkitgtk:browserOptions': { binary: '/usr/local/bin/atm-app', args: ['--automation'] } },
++    },
++  });
++  session = value.sessionId;
++  await until(() => run('return document.readyState === "complete" && !!document.querySelector("#app, main")'), 60);
++}
++
++async function closeApp() {
++  if (session) await wd('DELETE', `/session/${session}`).catch(() => {});
++  session = null;
++}
++
++/** Run `script` in the app's page, `args` given to it. */
++const run = (script, ...rest) => wd('POST', `/session/${session}/execute/sync`, { script, args: rest });
++
++/** Click the first element `selector` matches whose text includes `text` (any, without one); whether there was one. */
++const click = (selector, text = '') =>
++  run(
++    `const [s, t] = arguments; const e = [...document.querySelectorAll(s)].find(e => e.textContent.includes(t));
++     if (e) e.click(); return !!e;`,
++    selector,
++    text,
++  );
++
++/** The first element `selector` matches, once there is one (WebDriver's reference to it), or null. */
++const element = (selector, seconds = 20) =>
++  until(
++    () =>
++      wd('POST', `/session/${session}/element`, { using: 'css selector', value: selector }).then(
++        (e) => e,
++        () => null,
++      ),
++    seconds,
++  );
++
++/** Click the element `selector` matches as a user would (WebDriver's click); whether there was one. */
++async function press(selector) {
++  const e = await element(selector);
++  if (!e) return false;
++  await wd('POST', `/session/${session}/element/${Object.values(e)[0]}/click`, {});
++  return true;
++}
++
++/** Type `text` into the element `selector` matches; whether there was one. */
++async function type(selector, text) {
++  const e = await element(selector);
++  if (!e) return false;
++  await wd('POST', `/session/${session}/element/${Object.values(e)[0]}/value`, { text });
++  return true;
++}
++
++/** Whether `selector` matches an element within `seconds` (its text including `text`, with one). */
++const seen = (selector, text = '', seconds = 20) =>
++  until(
++    () =>
++      run(
++        `const [s, t] = arguments; return [...document.querySelectorAll(s)].some(e => e.textContent.includes(t))`,
++        selector,
++        text,
++      ),
++    seconds,
++  );
++
++/** Whether `selector` matches nothing within `seconds`. */
++const gone = (selector, seconds = 20) =>
++  until(() => run('return !document.querySelector(arguments[0])', selector), seconds);
++
++/** The text of the elements `selector` matches. */
++const texts = (selector) =>
++  run(`return [...document.querySelectorAll(arguments[0])].map(e => e.textContent.trim())`, selector);
++
++/** Navigate the app to `path` (the dashboard's address), as its links do. */
++async function go(path) {
++  // A link clicked, as the app's own are: its router takes it in the page (the app serves only its root page)
++  await run(
++    `const a = document.createElement('a'); a.href = arguments[0]; document.body.append(a); a.click(); a.remove()`,
++    path,
++  );
++  const [bare] = path.split('?');
++  await until(() => run('return location.pathname === arguments[0]', bare), 10);
++}
++
++async function shot(name) {
++  const png = await wd('GET', `/session/${session}/screenshot`);
++  writeFileSync(join(out, `${name}.png`), Buffer.from(png, 'base64'));
++  return `${name}.png`;
++}
++
++// ---- The steps ----
++
++function seed() {
++  const seeded = [
++    ['box', ['default:alpha', 'default:beta', 'team:gamma']],
++    ['alt', ['default:delta']],
++    ['gone', ['default:omega']],
++  ].map(([machine, projects]) => {
++    const r = inside(machine, ['remote-e2e-seed', ...projects]);
++    if (r.status !== 0) throw new Error(`seeding ${machine}: ${r.text}`);
++    return `${machine}: ${projects.join(', ')}`;
++  });
++  step('Seed the machines', 'each machine has its projects', true, seeded.join('; '));
++}
++
++function hostKeys(machine) {
++  const r = inside(machine, ['sh', '-c', 'for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$k"; done']);
++  return r.text;
++}
++
++function cli() {
++  let r = atm('machine', 'list');
++  step('No machine yet', 'machine list says there is none', r.status === 0, r.text);
++
++  r = atm('machine', 'add', 'box');
++  step(
++    'Adding a machine without a terminal',
++    'refused: the new host key can’t be confirmed, nothing added',
++    r.status !== 0 && /isn't a terminal/.test(r.text),
++    r.text,
++  );
++
++  r = inside('client', ['atm', 'machine', 'add', 'box'], { tty: true, input: 'n\n' });
++  step('Declining the host key', 'nothing added', r.status !== 0 && /wasn't confirmed/.test(r.text), r.text);
++
++  r = inside('client', ['atm', 'machine', 'add', 'box'], { tty: true, input: 'y\n' });
++  const shown = r.text.match(/SHA256:[\w+/=]+/)?.[0];
++  const keys = hostKeys('box');
++  step(
++    'Adding box, confirming its host key',
++    'the fingerprint shown is one of box’s host keys, and box is added',
++    r.status === 0 && !!shown && keys.includes(shown),
++    `${r.text}\n(box’s host keys: ${keys})`,
++  );
++
++  r = atm('machine', 'add', 'alt', '--port', '2222');
++  step(
++    'A machine on port 2222, given as --port',
++    'refused, saying to add a Host entry to ~/.ssh/config',
++    r.status !== 0 && /Host entry/.test(r.text),
++    r.text,
++  );
++
++  r = inside('client', ['atm', 'machine', 'add', 'alt-ssh', '--name', 'alt'], { tty: true, input: 'y\n' });
++  step('Adding alt through its Host entry (port 2222)', 'added', r.status === 0, r.text);
++
++  r = atm('machine', 'list');
++  step(
++    'Listing the machines',
++    'box and alt',
++    r.status === 0 && ['box', 'alt'].every((m) => r.text.includes(m)),
++    r.text,
++  );
++
++  r = atm('machine', 'projects', 'box');
++  step(
++    'box’s projects',
++    'alpha and beta in its default workspace, gamma in team, each with its ID there',
++    r.status === 0 && /alpha/.test(r.text) && /beta/.test(r.text) && /team[\s\S]*gamma/.test(r.text),
++    r.text,
++  );
++  const alphaId = r.text.match(/(\w+)\s+alpha\s/)?.[1] ?? 'alpha';
++
++  r = atm('workspace', 'add-project', '--machine', 'box', 'alpha');
++  step(
++    'Adding one of box’s projects by its name',
++    'refused or added (the command takes the project’s ID)',
++    true,
++    r.text,
++  );
++
++  r = atm('workspace', 'add-project', '--machine', 'box', alphaId);
++  step('Adding one of box’s projects by its ID', 'alpha@box in the default workspace', r.status === 0, r.text);
++
++  atm('workspace', 'create', 'remote-team');
++  r = atm('workspace', 'add-project', '--machine', 'box', '--all', '--server-workspace', 'team', 'remote-team');
++  step('Adding box’s whole team workspace', 'gamma@box in remote-team', r.status === 0, r.text);
++
++  r = atm('workspace', 'add-project', '--machine', 'alt', '--all');
++  step(
++    'Adding all of alt’s projects, by the name given it',
++    'refused or added (machines are named by their ID)',
++    true,
++    r.text,
++  );
++
++  r = atm('workspace', 'add-project', '--machine', 'alt-ssh', '--all');
++  step(
++    'Adding all of alt’s projects, by its ID (alt-ssh)',
++    'all of alt’s default workspace in ours',
++    r.status === 0,
++    r.text,
++  );
++
++  r = atm('workspace', 'projects', 'default');
++  step(
++    'The default workspace',
++    'alpha on box, and all of alt’s default workspace',
++    r.status === 0 && /alpha/.test(r.text) && /alt/.test(r.text),
++    r.text,
++  );
++
++  r = atm('workspace', 'projects', 'remote-team');
++  step('The remote-team workspace', 'all of box’s team workspace', r.status === 0 && /team/.test(r.text), r.text);
++}
++
++const ROW = '#app-sidebar-projects .app-sidebar-row';
++
++/** The page ID (`<id>@<machine>`, the id the machine's workspace gives it) of the sidebar's row `label`
++ * (`alpha @ box`), once there is one, or null. */
++const pageOf = (label) =>
++  until(
++    () =>
++      run(
++        `const [s, l] = arguments; return [...document.querySelectorAll(s)].find(e => e.textContent.includes(l))?.dataset.row ?? null`,
++        ROW,
++        label,
++      ),
++    30,
++  );
++
++/** The app's steps, in one session (it keeps its connections across them). */
++async function app() {
++  const alpha = await pageOf('alpha @ box');
++  const delta = await pageOf('delta @ alt');
++  let ok = !!alpha && !!delta;
++  step(
++    'The app lists the machines’ projects with the workspace’s own',
++    'alpha @ box and delta @ alt in the sidebar, marked with their machines',
++    ok,
++    (await texts(ROW)).join(' | '),
++    await shot('01-sidebar'),
++  );
++
++  // Adding gone from the app: its host key confirmed in the window
++  await go('/workspaces');
++  await press('#workspaces-add-machine');
++  await type('#add-machine-host', 'gone');
++  await press('#add-machine-connect');
++  ok = await seen('#add-machine-fingerprint', 'SHA256:', 60);
++  const fingerprint = ok ? (await texts('#add-machine-fingerprint'))[0] : '';
++  const keys = hostKeys('gone');
++  step(
++    'Adding gone in the app: its new host key',
++    'the dialog shows a fingerprint of one of gone’s host keys, to confirm',
++    ok && keys.includes(fingerprint.split(' ').at(-1)),
++    `${fingerprint || (await texts('#add-machine-panel')).join(' ')}\n(gone’s host keys: ${keys})`,
++    await shot('02-add-machine-fingerprint'),
++  );
++  await press('#add-machine-trust');
++  ok = await seen('#add-machine-added', 'is added', 60);
++  step(
++    'Trusting it',
++    'gone is added',
++    ok,
++    (await texts('#add-machine-panel')).join(' '),
++    await shot('03-add-machine-added'),
++  );
++  await press('#add-machine-done');
++
++  await go('/workspaces?w=default');
++  await press('#workspace-add');
++  await press('#workspace-machines [data-machine="gone"]');
++  ok = await seen('#machine-projects label', 'omega', 30);
++  const picker = await shot('04-machine-projects');
++  await click('#machine-projects label', 'omega');
++  await press('#machine-projects-add');
++  const omega = await pageOf('omega @ gone');
++  ok = ok && !!omega;
++  step(
++    'Adding gone’s omega to the default workspace',
++    'omega @ gone in the sidebar',
++    ok,
++    (await texts(ROW)).join(' | '),
++    picker,
++  );
++
++  // A remote project's pages, through its machine
++  await go(`/projects/${alpha}/kanban`);
++  ok = await seen('#kanban .kanban-card', 'Sketch the alpha plan', 30);
++  step(
++    'alpha @ box’s board',
++    'its three tasks, read from box, the title marked with box',
++    ok,
++    `${await run('return document.title')}: ${(await texts('#kanban .kanban-card')).length} cards`,
++    await shot('05-remote-board'),
++  );
++
++  await go(`/projects/${alpha}/tasks/ALPHA-1`);
++  ok = await seen('body', 'Write the plan', 30);
++  step(
++    'A task’s details',
++    'ALPHA-1 with its description',
++    ok,
++    String(await run('return location.pathname')),
++    await shot('06-remote-task'),
++  );
++
++  await go(`/projects/${alpha}/documents/docs/notes.md`);
++  ok = await seen('body', 'Notes kept on box', 30);
++  step(
++    'A document',
++    'docs/notes.md as box has it',
++    ok,
++    String(await run('return location.pathname')),
++    await shot('07-remote-document'),
++  );
++
++  await go(`/projects/${alpha}/reviews/CR-1`);
++  ok = await seen('body', 'The alpha plan', 30);
++  step(
++    'A review',
++    'CR-1, the alpha plan, with its diff',
++    ok,
++    String(await run('return location.pathname')),
++    await shot('08-remote-review'),
++  );
++
++  // A write from here reaching there: a comment on the review
++  await click('button', 'Comment on the review');
++  await type('#review-comment-body', 'Looks right from the client.');
++  await click('.review-composer button', 'Comment');
++  let there = await until(() => {
++    const r = inside('box', ['sh', '-c', 'cd ~/work/alpha && atm review comments CR-1']);
++    return /Looks right from the client/.test(r.text) && r.text;
++  }, 30);
++  step(
++    'A comment written here',
++    'on box’s CR-1 (atm review comments there)',
++    !!there,
++    there || inside('box', ['sh', '-c', 'cd ~/work/alpha && atm review comments CR-1']).text,
++    await shot('09-remote-comment'),
++  );
++
++  // A change there showing here
++  await go(`/projects/${alpha}/kanban`);
++  await seen('#kanban .kanban-card', 'Sketch the alpha plan', 30);
++  inside('box', ['sh', '-c', 'cd ~/work/alpha && atm task add --name "Made on box" --type feature']);
++  ok = await seen('#kanban .kanban-card', 'Made on box', 30);
++  step(
++    'A task added on box',
++    'shows on the board here without a reload',
++    ok,
++    `${(await texts('#kanban .kanban-card')).length} cards`,
++    await shot('10-change-from-there'),
++  );
++
++  // The connection's states: gone stopped, then started again
++  await go(`/projects/${omega}/kanban`);
++  await seen('#kanban .kanban-card', 'Sketch the omega plan', 30);
++  compose('stop', 'gone');
++  ok = (await seen('#remote-status', 'offline', 60)) && (await seen('#app-main.remote-down', '', 5));
++  step(
++    'gone stopped',
++    'omega’s page says gone is offline and read-only, dimmed, its last answer kept, with Retry now',
++    ok && (await seen('#kanban .kanban-card', 'omega', 2)) && (await seen('#remote-retry', '', 2)),
++    (await texts('#remote-status')).join(' '),
++    await shot('11-machine-offline'),
++  );
++
++  await go('/board');
++  await click('#board-scope [data-scope="all"]');
++  ok = await seen('[data-absent="gone"]', 'offline', 10);
++  step(
++    'All projects’ board while gone is away',
++    'omega left out, said so',
++    ok,
++    (await texts('[data-absent]')).join(' '),
++    await shot('12-board-absent'),
++  );
++
++  compose('start', 'gone');
++  await until(() => atmOn('gone', 'service', 'status').status === 0, 30);
++  await go(`/projects/${omega}/kanban`);
++  await press('#remote-retry');
++  ok = await gone('#remote-status', 60);
++  step(
++    'gone started, Retry now',
++    'connected again: the banner goes, the page is live',
++    ok,
++    (await texts('#remote-status')).join(' ') || 'no banner',
++    await shot('13-machine-back'),
++  );
++
++  // A write in flight when the connection drops: gone paused, a comment sent, then gone stopped
++  await go(`/projects/${omega}/reviews/CR-1`);
++  await seen('body', 'The omega plan', 30);
++  compose('pause', 'gone');
++  await click('button', 'Comment on the review');
++  await type('#review-comment-body', 'Sent as gone went away.');
++  await click('.review-composer button', 'Comment');
++  await new Promise((r) => setTimeout(r, 3000));
++  compose('unpause', 'gone');
++  compose('stop', 'gone');
++  await new Promise((r) => setTimeout(r, 5000));
++  const said = `${(await texts('#remote-status')).join(' ')} | ${(await texts('.review-composer, [role="alert"], .toast')).join(' | ')}`;
++  step(
++    'A comment in flight when gone drops',
++    'it says the comment may not have been made, and reloads the page (docs/remote-projects-design.md §5.2)',
++    /may not have been/i.test(said),
++    said,
++    await shot('14-write-in-flight'),
++  );
++  compose('start', 'gone');
++  await until(() => atmOn('gone', 'service', 'status').status === 0, 30);
++  there = inside('gone', ['sh', '-c', 'cd ~/work/omega && atm review comments CR-1']).text;
++  step(
++    'What reached gone',
++    'the comment there once, or not at all',
++    !/Sent as gone went away[\s\S]*Sent as gone went away/.test(there),
++    there,
++  );
++
++  // The machines on the Workspaces screen; rename and remove
++  await go('/workspaces?machine=alt-ssh');
++  ok = await seen('#machine-line', 'alt', 30);
++  step(
++    'alt on the Workspaces screen',
++    'its route, user and host, atm’s version there, the workspaces using it',
++    ok,
++    `${(await texts('#machine-line')).join(' ')} | ${(await texts('#machine-uses li')).join(', ')}`,
++    await shot('15-machine-detail'),
++  );
++
++  await press('#machine-rename');
++  await run(`const e = document.querySelector('#machine-name'); e.select?.()`);
++  await type('#machine-name', 'Alt box');
++  ok = await seen('#machine-detail .workspace-title-name', 'Alt box', 10);
++  step(
++    'Renaming alt',
++    'Alt box, here and in the sidebar',
++    ok && (await seen(ROW, 'Alt box', 10)),
++    (await texts(ROW)).join(' | '),
++    await shot('16-machine-renamed'),
++  );
++
++  const before = inside('alt', [
++    'sh',
++    '-c',
++    'atm workspace projects default && cd ~/work/delta && atm task list && git log --oneline',
++  ]).text;
++  await press('#machine-remove');
++  ok = await seen('#machine-removed', 'Nothing on', 30);
++  const after = inside('alt', [
++    'sh',
++    '-c',
++    'atm workspace projects default && cd ~/work/delta && atm task list && git log --oneline',
++  ]).text;
++  step(
++    'Removing alt',
++    'alt and delta @ alt leave the app; nothing on alt changes',
++    ok && (await gone(`${ROW}[data-row="${delta}"]`, 10)) && before === after,
++    `${(await texts('#machine-removed')).join(' ')}\n(on alt, before and after the same: ${before === after})`,
++    await shot('17-machine-removed'),
++  );
++  return omega;
++}
++
++/** A host key changed: gone's made again; atm refuses it, in the app and the CLI. */
++async function changedKey(omega) {
++  spawnSync('docker', ['compose', 'exec', '-T', 'gone', 'sh', '-c', 'rm -f /etc/ssh/ssh_host_*'], { cwd: here, env });
++  compose('restart', 'gone');
++  await until(() => atmOn('gone', 'service', 'status').status === 0, 30);
++  const r = atm('machine', 'projects', 'gone');
++  step(
++    'gone’s host key changed: the CLI',
++    'refused, saying the key changed',
++    r.status !== 0 && /changed/i.test(r.text),
++    r.text,
++  );
++  await go(`/projects/${omega}/kanban`);
++  const ok = await seen('#remote-status', 'changed', 60);
++  step(
++    'gone’s host key changed: the app',
++    'omega’s page says the host key changed and what to do',
++    ok,
++    (await texts('#remote-status')).join(' '),
++    await shot('18-host-key-changed'),
++  );
++}
++
++async function main() {
++  prepare();
++  console.log(`run folder ${runDir}, screenshots to ${out}`);
++  try {
++    compose('up', '-d', '--build', '--wait');
++    await until(() => atmOn('gone', 'service', 'status').status === 0, 30);
++    seed();
++    cli();
++    if (!args.includes('--cli-only')) {
++      await openApp();
++      try {
++        await changedKey(await app());
++      } catch (error) {
++        step(
++          'The run went on',
++          'every step reached',
++          false,
++          String(error.stack ?? error),
++          session && (await shot('99-stopped').catch(() => undefined)),
++        );
++      } finally {
++        await closeApp();
++      }
++    }
++  } finally {
++    writeFileSync(join(runDir, 'results.json'), `${JSON.stringify(results, null, 2)}\n`);
++    console.log(
++      `\n${results.filter((r) => r.ok).length} of ${results.length} steps as expected; ${join(runDir, 'results.json')}`,
++    );
++    if (!keep) {
++      compose('down', '--volumes');
++      rmSync(runDir, { recursive: true, force: true });
++    }
++  }
++}
++
++await main();
+diff --git a/tests/remote-e2e/seed.sh b/tests/remote-e2e/seed.sh
+new file mode 100755
+index 00000000..fde0eb78
+--- /dev/null
++++ b/tests/remote-e2e/seed.sh
+@@ -0,0 +1,43 @@
++#!/bin/sh
++# Seed a machine of the run (README.md) with projects, as its `ubuntu` user: `remote-e2e-seed WORKSPACE:PROJECT…`,
++# each project a git repository under ~/work with tasks (one in progress), a document and a review of its last
++# commit, listed in WORKSPACE (made when it isn't `default`). Never run by CI.
++set -eu
++
++for entry in "$@"; do
++  workspace=${entry%%:*}
++  project=${entry#*:}
++  key=$(printf '%s' "$project" | tr '[:lower:]' '[:upper:]')
++  dir="$HOME/work/$project"
++  mkdir -p "$dir/docs"
++  cd "$dir"
++  git init -q -b main
++  git config user.name "Dev on $(hostname)"
++  git config user.email "dev@$(hostname).invalid"
++  printf '{"project":"%s","key":"%s","description":"%s on %s"}\n' "$project" "$key" "$project" "$(hostname)" > /tmp/meta.json
++  atm db init --meta-file /tmp/meta.json > /dev/null
++  printf '# %s\n\nNotes kept on %s.\n' "$project" "$(hostname)" > docs/notes.md
++  git add -A
++  git commit -q -m "Start $project"
++  cat > /tmp/tasks.json <<EOF
++[
++  {"id": "new-1", "name": "Sketch the $project plan", "type": "docs", "priority": "P1",
++   "description": "Write the plan in [the notes](docs/notes.md)."},
++  {"id": "new-2", "name": "Build the $project parser", "type": "feature", "priority": "P2",
++   "description": "Parse the input.", "dependencies": ["new-1"]},
++  {"id": "new-3", "name": "Fix the $project crash", "type": "bugfix", "priority": "P1",
++   "description": "It crashes on an empty file."}
++]
++EOF
++  atm task add --json-file /tmp/tasks.json > /dev/null
++  atm task state "$key-3" in_progress > /dev/null
++  printf '\n## Plan\n\nParse, then check.\n' >> docs/notes.md
++  git commit -q -a -m "Plan $project"
++  atm review create --title "The $project plan" --range HEAD~1..HEAD > /dev/null
++  if [ "$workspace" != default ]; then
++    atm workspace create "$workspace" > /dev/null 2>&1 || true
++    atm workspace add-project "$workspace" "$dir" > /dev/null
++    atm workspace remove-project default "$dir" > /dev/null
++  fi
++done
++atm workspace list
+diff --git a/tests/remote-e2e/start.sh b/tests/remote-e2e/start.sh
+new file mode 100755
+index 00000000..9427c3d0
+--- /dev/null
++++ b/tests/remote-e2e/start.sh
+@@ -0,0 +1,30 @@
++#!/bin/sh
++# What each container of the run starts as (compose.yaml's ROLE): a machine (sshd, and `atm service` for the
++# `ubuntu` user, whose socket corridor's bridge reaches), or the client (Xvfb, and WebKitWebDriver, which starts the
++# app for each session the run opens). Never run by CI.
++set -eu
++
++case "${ROLE:-machine}" in
++  machine)
++    # A host key of the container's own, made on its first start (none is in the image), kept across a stop.
++    ssh-keygen -A
++    cat > /etc/ssh/sshd_config.d/remote-e2e.conf <<EOF
++Port ${SSH_PORT:-22}
++PasswordAuthentication no
++KbdInteractiveAuthentication no
++PermitRootLogin no
++AuthorizedKeysFile /run/remote-e2e/authorized_keys
++EOF
++    (cd /home/ubuntu && runuser -u ubuntu -- atm service start --all)
++    exec /usr/sbin/sshd -D -e
++    ;;
++  client)
++    Xvfb :99 -screen 0 1440x900x24 -nolisten tcp &
++    exec runuser -u ubuntu -- env HOME=/home/ubuntu DISPLAY=:99 TAURI_WEBVIEW_AUTOMATION=true \
++      dbus-run-session -- WebKitWebDriver --host=0.0.0.0 --port=4444
++    ;;
++  *)
++    echo "unknown ROLE ${ROLE}" >&2
++    exit 64
++    ;;
++esac

@@ -74,6 +74,10 @@ const isSection = (value: unknown): value is ReviewSection => REVIEW_SECTIONS.in
 /** Parameters an old `#…` link may hold (the hash routes before T-429) */
 const LEGACY_KEYS = ['project', 'overview', 'view', 'sprint', 'doc', 'about', 'help'];
 const PROJECTS = 'projects';
+/** A remote project's ID in the page (`<id>@<machine>`, ATM-1040): an ID, one `@`, and a machine's ID as atm takes one
+ * (1 to 32 letters, digits and `-`, not starting with `-`) */
+export const REMOTE_PROJECT = /^([^@/]+)@([A-Za-z0-9][A-Za-z0-9-]{0,31})$/;
+
 /** The workspace an address without `/w/<w>` is in */
 const DEFAULT_WORKSPACE = 'default';
 
@@ -166,7 +170,8 @@ export function formatAddress(params: URLSearchParams): string {
   const docPage = view === DOCUMENTS ? params.get('docpage') : null;
   if (project) {
     path =
-      `${prefix}/${PROJECTS}/${encodeURIComponent(project)}` +
+      // A remote project's `@` stays readable (`/projects/atm@build-box`, ATM-1040)
+      `${prefix}/${PROJECTS}/${REMOTE_PROJECT.test(project) ? encodeURIComponent(project).replace('%40', '@') : encodeURIComponent(project)}` +
       (view ? `/${encodeURIComponent(view)}` : '') +
       (review ? `/${encodeURIComponent(review)}` : '') +
       (isSection(section) && section !== 'overview' ? `/${section}` : '') +
@@ -225,9 +230,10 @@ export function formatAddress(params: URLSearchParams): string {
  * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
  * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), `/workspaces` (ATM-844),
  * `/settings` (and `/settings/<section>`, one of `SETTINGS_SECTIONS`) and `/help` (ATM-964), each also under `/w/<w>`
- * (and `/w/<w>` itself) */
+ * (and `/w/<w>` itself). A remote project's `<id>` is `<id>@<machine>` (ATM-1040, docs/remote-projects-design.md §5.3),
+ * its machine's ID as atm takes one: `@` nowhere else */
 export const PAGE_PATH = new RegExp(
-  String.raw`^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces|settings(?:\/(?:` +
+  String.raw`^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/@]+(?:@[A-Za-z0-9][A-Za-z0-9-]{0,31})?(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces|settings(?:\/(?:` +
     SETTINGS_SECTIONS.join('|') +
     String.raw`))?|help)?\/?)?$`,
 );
@@ -271,21 +277,25 @@ export function itemOf(address: string): Item | null {
 /** The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): `/workspaces`, `?w=<id>` the workspace
  * selected, `?draft` a new, unsaved workspace, `&add` its Add project… open (ATM-846: the Workspaces menu's items),
  * `&delete` its deletion asked (ATM-843: the sidebar switcher's Delete workspace…), `&remove=<project>` that project's
- * removal asked (ATM-845: a project's right-click Remove from…) */
+ * removal asked (ATM-845: a project's right-click Remove from…); `?machine=<id>` a machine selected instead, in the
+ * app (ATM-1042, docs/remote-projects-design.md §6) */
 export function workspacesPage(at: {
   selected?: string;
   draft?: boolean;
   adding?: boolean;
   deleting?: boolean;
   removing?: string;
+  machine?: string;
 }): string {
   const query = new URLSearchParams();
   // `draft`, not `new`, which is the New Tab page's (a key in the path)
   if (at.draft) query.set('draft', '');
+  else if (at.machine) query.set('machine', at.machine);
   else if (at.selected) query.set('w', at.selected);
-  if (at.adding && !at.draft) query.set('add', '');
-  if (at.deleting && !at.draft) query.set('delete', '');
-  if (at.removing && !at.draft) query.set('remove', at.removing);
+  const onWorkspace = !at.draft && !at.machine;
+  if (at.adding && onWorkspace) query.set('add', '');
+  if (at.deleting && onWorkspace) query.set('delete', '');
+  if (at.removing && onWorkspace) query.set('remove', at.removing);
   const text = [...query].map(([key, value]) => (value === '' ? key : `${key}=${encodeURIComponent(value)}`)).join('&');
   return text ? `/workspaces?${text}` : '/workspaces';
 }
@@ -295,22 +305,27 @@ export function namesWorkspaces(address: string): boolean {
   return addressParams(address).has(WORKSPACES);
 }
 
-/** The Workspaces screen's selection (`?w=`, `?draft`, `&add`, `&delete`, `&remove=`), as its address names it */
+/** The Workspaces screen's selection (`?w=`, `?draft`, `&add`, `&delete`, `&remove=`, or `?machine=`), as its address
+ * names it */
 export function workspacesOf(address: string): {
   selected: string | null;
   draft: boolean;
   adding: boolean;
   deleting: boolean;
   removing: string | null;
+  machine: string | null;
 } {
   const params = addressParams(address);
   const draft = params.has('draft');
+  const machine = draft ? null : params.get('machine') || null;
+  const onWorkspace = !draft && !machine;
   return {
-    selected: draft ? null : params.get('w') || null,
+    selected: onWorkspace ? params.get('w') || null : null,
     draft,
-    adding: !draft && params.has('add'),
-    deleting: !draft && params.has('delete'),
-    removing: draft ? null : params.get('remove') || null,
+    adding: onWorkspace && params.has('add'),
+    deleting: onWorkspace && params.has('delete'),
+    removing: onWorkspace ? params.get('remove') || null : null,
+    machine,
   };
 }
 

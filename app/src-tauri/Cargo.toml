@@ -52,6 +52,8 @@ atm-lib = { workspace = true, features = ["memory"] }
 # The agreement test: each command answers what its REST route does (ADR-003 §5)
 atm-api.workspace = true
 axum.workspace = true
+# The replies a remote project's fake connection gives (ATM-1035)
+atm-protocol.workspace = true
 
 [lints]
 workspace = true

@@ -5,6 +5,8 @@ use std::sync::Arc;
 use atm_common::Instant;
 use axum::Router;
 
+#[cfg(unix)]
+use crate::corridor_socket::OpenSocket;
 use crate::ports::listen;
 use crate::stop_signal::StopSignal;
 use crate::{PORT_TRIES, ServerFacts, no_free_port, program_serving, serve_request};
@@ -33,12 +35,17 @@ pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), Strin
             let app = app.clone();
             tokio::spawn(async move { axum::serve(listener, app).await });
         }
+        // corridor's socket beside the port, for the app's remote projects (ATM-1033); a server without it still serves
+        #[cfg(unix)]
+        let socket = crate::corridor_link::open_beside(runtime, &served, OpenSocket::open);
         let stop = StopSignal::listen().map_err(|e| e.to_string())?;
         let kept = record.keep(&served.record(&program_serving(), Instant::now()));
         kept.map_err(|e| e.to_string())?;
         stop.received().await;
         // Its own record only: a newer server's is left alone
         record.forget(std::process::id());
+        #[cfg(unix)]
+        OpenSocket::close(socket);
         Ok(())
     })
 }

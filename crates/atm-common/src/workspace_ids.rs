@@ -137,6 +137,8 @@ macro_rules! text_id {
     };
 }
 
+pub(crate) use text_id;
+
 text_id!(WorkspaceId);
 text_id!(ProjectId);
 

@@ -5,7 +5,7 @@
   // project's name opens its own Timeline at the same window. The frame (TimelineFrame) has the window and moving in
   // time.
   import type { Snippet } from 'svelte';
-  import { loadAllTimeline } from '../api/timeline';
+  import { loadWorkspaceTimeline, remoteWorkspaces } from '../remote-views';
   import type { Validators } from '../api/http';
   import type { ProjectEntry } from '../load';
   import { currentAddress, navigate } from '../navigation';
@@ -43,8 +43,11 @@
     ),
   );
 
+  // The machines' workspaces of the remote projects shown, each asked its own lanes (ATM-1041)
+  const places = $derived(remoteWorkspaces(projects));
+
   async function read(from: string, to: string, _bucket: Bucket | null, since?: Validators) {
-    const result = await loadAllTimeline(from, to, undefined, since);
+    const result = await loadWorkspaceTimeline(from, to, places, since);
     return result.unchanged
       ? result
       : { unchanged: false as const, data: result.timeline, validators: result.validators };

@@ -14,83 +14,8 @@ fn main() {
     tauri_plugin_compmd::build::bundle(format!(
         "../../dashboard/dist/assets/compmd/{compmd}/compmd"
     ));
-    let manifest = tauri_build::AppManifest::new().commands(&[
-        "version",
-        "list_workspaces",
-        "list_projects",
-        "workspace_members",
-        "search",
-        "project_tasks",
-        "project_stats",
-        "claims",
-        "worktrees",
-        "document",
-        "file",
-        "logo",
-        "project_reviews",
-        "project_review",
-        "subscribe_workspace",
-        "subscribe_project",
-        "subscribe_working_copy",
-        "unsubscribe",
-        "agents_status",
-        "connect_agents",
-        "create_review",
-        "close_review",
-        "set_review_tasks",
-        "submit_review_decision",
-        "add_review_comment",
-        "update_review_comment",
-        "reply_to_review_comment",
-        "poke_review",
-        "list_review_drafts",
-        "add_review_draft",
-        "update_review_draft",
-        "remove_review_draft",
-        "project_inbox",
-        "project_documents",
-        "add_inbox_item",
-        "edit_inbox_item",
-        "decide_inbox_item",
-        "reply_inbox_item",
-        "inbox_asked",
-        "project_timeline",
-        "timeline",
-        "customization",
-        "customize",
-        "create_workspace",
-        "edit_workspace",
-        "delete_workspace",
-        "add_workspace_project",
-        "set_up_workspace_project",
-        "move_workspace_project",
-        "remove_workspace_project",
-        "prune_workspace",
-        "choose_folder",
-        "subscribe_links",
-        "check_update",
-        "install_update",
-        "restart_app",
-        "shell",
-        "set_title",
-        "open_window",
-        "subscribe_menu",
-        "menu",
-        "menu_state",
-        "minimize",
-        "print_window",
-        "toggle_maximize",
-        "close_window",
-        "start_dragging",
-        "save_tabs",
-        "restored_tabs",
-        "pinned_tabs",
-        "set_pinned_tabs",
-        "subscribe_pinned_tabs",
-        "reload_window",
-        "needs_you",
-        "open_url",
-    ]);
+    let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
+    let policies = with_compmd_policy(&compmd);
     let mut attributes = tauri_build::Attributes::new().app_manifest(manifest);
     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
     if msvc {
@@ -103,8 +28,99 @@ fn main() {
     }
     tauri_build::try_build(attributes).expect("the app's Tauri build");
     embed_assets(&compmd);
-    fill_tauri_asset_cache();
+    fill_tauri_asset_cache(&policies);
 }
+
+/// The app's commands, each a window's capability may allow (`allow-<name>`): the list `lib.rs`'s `app_commands!`
+/// gives Tauri, in the same order.
+const COMMANDS: &[&str] = &[
+    "version",
+    "list_workspaces",
+    "list_projects",
+    "workspace_members",
+    "search",
+    "project_tasks",
+    "project_stats",
+    "claims",
+    "worktrees",
+    "document",
+    "file",
+    "logo",
+    "project_reviews",
+    "project_review",
+    "subscribe_workspace",
+    "subscribe_project",
+    "subscribe_working_copy",
+    "unsubscribe",
+    "agents_status",
+    "connect_agents",
+    "create_review",
+    "close_review",
+    "set_review_tasks",
+    "submit_review_decision",
+    "add_review_comment",
+    "update_review_comment",
+    "reply_to_review_comment",
+    "poke_review",
+    "list_review_drafts",
+    "add_review_draft",
+    "update_review_draft",
+    "remove_review_draft",
+    "project_inbox",
+    "project_documents",
+    "add_inbox_item",
+    "edit_inbox_item",
+    "decide_inbox_item",
+    "reply_inbox_item",
+    "inbox_asked",
+    "project_timeline",
+    "timeline",
+    "customization",
+    "customize",
+    "remote_request",
+    "subscribe_machine",
+    "retry_machine",
+    "subscribe_remote",
+    "list_machines",
+    "machine_suggestions",
+    "add_machine",
+    "rename_machine",
+    "remove_machine",
+    "machine_projects",
+    "add_remote_projects",
+    "create_workspace",
+    "edit_workspace",
+    "delete_workspace",
+    "add_workspace_project",
+    "set_up_workspace_project",
+    "move_workspace_project",
+    "remove_workspace_project",
+    "prune_workspace",
+    "choose_folder",
+    "subscribe_links",
+    "check_update",
+    "install_update",
+    "restart_app",
+    "shell",
+    "set_title",
+    "open_window",
+    "subscribe_menu",
+    "menu",
+    "menu_state",
+    "minimize",
+    "print_window",
+    "toggle_maximize",
+    "close_window",
+    "start_dragging",
+    "save_tabs",
+    "restored_tabs",
+    "pinned_tabs",
+    "set_pinned_tabs",
+    "subscribe_pinned_tabs",
+    "reload_window",
+    "needs_you",
+    "open_url",
+];
 
 /// Tauri's asset cache, filled before the crate compiles (ATM-559). `generate_context!` compresses each of the
 /// dashboard's files into `OUT_DIR/tauri-codegen-assets/<hash>.<ext>`, writing a file in place when it isn't there yet.
@@ -112,16 +128,21 @@ fn main() {
 /// so one expansion could find the page there half-written by the other and embed it so: it wouldn't decompress, and
 /// the app would have no page. Running Tauri's own code generation here first, once, with what the macro uses (the
 /// config, and `dev` as Tauri's `custom-protocol` feature has it), writes every file whole before either compile; the
-/// macro then finds them all. Its generated code is thrown away.
-fn fill_tauri_asset_cache() {
+/// macro then finds them all, with the window's `policies` as the macro has them ([`with_compmd_policy`]). Its generated
+/// code is thrown away.
+fn fill_tauri_asset_cache(policies: &serde_json::Value) {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     // The dashboard's build, which the app embeds (the config's frontendDist)
     println!(
         "cargo:rerun-if-changed={}",
         manifest.join("../../dashboard/dist").display()
     );
-    let (config, config_parent) = tauri_codegen::get_config(&manifest.join("tauri.conf.json"))
+    let (mut config, config_parent) = tauri_codegen::get_config(&manifest.join("tauri.conf.json"))
         .expect("the app's tauri.conf.json");
+    config.app.security.csp =
+        Some(serde_json::from_value(policies["csp"].clone()).expect("the window's csp"));
+    config.app.security.dev_csp =
+        Some(serde_json::from_value(policies["devCsp"].clone()).expect("the window's devCsp"));
     // reason: the root path only names the crate in the code thrown away; its type is proc-macro2's, which would be
     // one more build-dependency just to spell `TokenStream::default()`
     #[allow(clippy::default_trait_access)]
@@ -135,6 +156,102 @@ fn fill_tauri_asset_cache() {
         test: false,
     })
     .expect("Tauri's code generation, as generate_context! runs it");
+}
+
+/// `CompMD`'s part of the window's policy (ATM-1029): atm's runtime of `version` by its exact path, then the sources
+/// `CompMD`'s `cspFor` names for the app's `CompMD` origins, which the dashboard's build wrote beside the page
+/// (`dashboard/build/compmd-csp.ts`), added to atm's own part, `tauri.conf.json`'s `csp` and `devCsp`, each source a
+/// directive lacks after its own. Given as `TAURI_CONFIG`,
+/// which `generate_context!` merges over the file as the crate compiles (Tauri's own build step reads no policy): a
+/// `TAURI_CONFIG` already set (`tauri build --config`) is kept, and its own policy, if it has one, is the one added
+/// to. Returns the two policies, `csp` and `devCsp`, for the asset cache's code generation.
+///
+/// # Panics
+/// When the dashboard's build wrote no policy, or `tauri.conf.json` or `TAURI_CONFIG` isn't JSON.
+fn with_compmd_policy(version: &str) -> serde_json::Value {
+    use serde_json::{Map, Value};
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let file = manifest.join("../../dashboard/dist/compmd-csp.json");
+    println!("cargo:rerun-if-changed={}", file.display());
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|error| {
+        panic!(
+            "{}: {error}: run `pnpm run build` in dashboard/ first",
+            file.display()
+        )
+    });
+    let compmd: Value =
+        serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+    let conf = manifest.join("tauri.conf.json");
+    let mut effective: Value = serde_json::from_str(
+        &std::fs::read_to_string(&conf).unwrap_or_else(|e| panic!("{}: {e}", conf.display())),
+    )
+    .unwrap_or_else(|error| panic!("{}: {error}", conf.display()));
+    let mut patch: Value = std::env::var("TAURI_CONFIG").map_or_else(
+        |_| Value::Object(Map::new()),
+        |given| serde_json::from_str(&given).expect("TAURI_CONFIG is JSON"),
+    );
+    merge_patch(&mut effective, &patch);
+    // atm's own runtime by its exact path, in both forms of its scheme: `atm:` serves the version embedded, nothing else
+    // there runs as a script
+    let runtime: Vec<Value> = ["atm://localhost", "http://atm.localhost"]
+        .iter()
+        .map(|origin| Value::String(format!("{origin}/assets/compmd/{version}/compmd.js")))
+        .collect();
+    let asked: Vec<(String, Value)> =
+        std::iter::once(("script-src".to_owned(), Value::Array(runtime)))
+            .chain(compmd["app"].as_object().cloned().unwrap_or_default())
+            .collect();
+    for key in ["csp", "devCsp"] {
+        let mut policy = effective["app"]["security"][key]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        for (directive, sources) in &asked {
+            let mut list: Vec<String> = policy
+                .get(directive)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect();
+            for source in sources
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                if !list.iter().any(|own| own == source) {
+                    list.push(source.to_owned());
+                }
+            }
+            policy.insert(directive.clone(), Value::String(list.join(" ")));
+        }
+        patch["app"]["security"][key] = Value::Object(policy);
+    }
+    println!("cargo:rustc-env=TAURI_CONFIG={patch}");
+    patch["app"]["security"].take()
+}
+
+/// `patch` merged over `target` as JSON Merge Patch (RFC 7396) has it, as Tauri merges `TAURI_CONFIG`.
+fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
+    let Some(fields) = patch.as_object() else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = serde_json::Value::Object(serde_json::Map::new());
+    }
+    let object = target.as_object_mut().expect("made an object above");
+    for (key, value) in fields {
+        if value.is_null() {
+            object.remove(key);
+        } else {
+            merge_patch(
+                object.entry(key.clone()).or_insert(serde_json::Value::Null),
+                value,
+            );
+        }
+    }
 }
 
 /// Where the dashboard's `CompMD` build is: `dashboard/dist/assets/compmd/<version>/`.

@@ -55,6 +55,13 @@ every store shares (§4).
   workspace), the server's record, log and lock, and the installed skills (`skills/`, `agents.json`). Everything in it
   is written under the folder's one lock, as the registry is today: agents add projects concurrently.
 
+> [!NOTE]
+> **Remote projects (ATM-1034, [remote projects](../remote-projects-design.md) §2).** A workspace's file may also have
+> `machines`: a group per machine of `machines.json` (the state folder's list of machines the app reaches over SSH),
+> each listing that machine's projects the workspace shows, one by its folder there or all of one of its workspaces.
+> They are a key of their own rather than entries of `projects`, which keep a local folder each: atm 0.49 and older
+> keep a key they don't know as it is, where an entry without a folder would make them set the file aside.
+
 ### 2. Where the state folder is: the platform's app data folder
 
 One function in atm-common gives it, and the CLI, the server and the app all call that function. The app never asks

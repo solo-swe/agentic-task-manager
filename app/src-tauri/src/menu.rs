@@ -481,6 +481,30 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
     menus
 }
 
+/// `menus` as the system's menu bar is made of them. On Windows and Linux the bar is hidden and the page draws the
+/// menus and handles their shortcuts (ATM-1024): the hidden bar has none, so a key never runs its item twice (Linux's
+/// hidden menu may still hear one; Windows' never does, `WebView2` has the keyboard). macOS's bar keeps them.
+#[must_use]
+pub fn system_bar(platform: Platform, mut menus: Vec<MenuDef>) -> Vec<MenuDef> {
+    if platform != Platform::Mac {
+        for def in &mut menus {
+            without_shortcuts(&mut def.entries);
+        }
+    }
+    menus
+}
+
+/// `entries`' items, a submenu's too, without their shortcuts.
+fn without_shortcuts(entries: &mut [MenuEntry]) {
+    for entry in entries {
+        match entry {
+            MenuEntry::Item { accelerator, .. } => *accelerator = None,
+            MenuEntry::Submenu { entries, .. } => without_shortcuts(entries),
+            MenuEntry::System { .. } | MenuEntry::Separator => {}
+        }
+    }
+}
+
 /// The Workspaces menu: Select Workspace (each, the one shown checked), Next and Previous Workspace, and Workspaces…,
 /// the Workspaces screen (named as the ⋯ menu's item, ATM-964).
 fn workspaces_menu(state: &MenuState, places: &Places) -> MenuDef {

@@ -1,0 +1,37 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "3b7f2b831361b13ca7d6e3ac5e5e78d004a92dd3",
+    "head": "b06f9edca4a1de0630d4255172864abfc0801a54"
+  },
+  "files": [
+    {
+      "path": "docs/ci-timings.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/ci/samples/ci-run-jobs.json",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/ci/samples/ci-run.json",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/ci/timings.mjs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/ci-timings.test.mjs",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-14T19:31:53Z"
+}

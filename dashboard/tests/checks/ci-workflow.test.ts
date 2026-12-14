@@ -71,8 +71,19 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
 
   it('the Rust tests run under a pinned cargo-nextest that doesn’t stop at the first failure', () => {
     expect(lines.filter((line) => /run: .*cargo test(?! --doc)/.test(line))).toEqual([]);
-    expect(workflow).toMatch(/^ {6}- run: cargo install cargo-nextest --locked --version \d+\.\d+\.\d+$/m);
+    // Its published binary at a pinned version, checksum-checked by the action, never compiled (ATM-1000)
+    expect(workflow).toMatch(
+      /^ {6}- uses: taiki-e\/install-action@[0-9a-f]{40} # v[\d.]+\n {8}with:\n {10}tool: cargo-nextest@\d+\.\d+\.\d+\n {10}fallback: none$/m,
+    );
+    expect(lines.filter((line) => /cargo install cargo-nextest/.test(line))).toEqual([]);
     expect(workflow).toMatch(/^ {6}- run: cargo nextest run --workspace --locked --no-fail-fast$/m);
+  });
+
+  it('every commit not on main yet is checked for AI attribution, with the history fetched (I36, ATM-1018)', () => {
+    expect(workflow).toMatch(
+      /^ {6}- name: No AI attribution in the commits\n {8}working-directory: \.\n {8}run: node \.githooks\/check-commits\.mjs origin\/main\.\.HEAD$/m,
+    );
+    expect(workflow).toMatch(/^ {10}fetch-depth: 0$/m);
   });
 });
 
@@ -110,6 +121,19 @@ describe('release workflows (I18, I19; T-452)', () => {
   const read = (name: string) => readFileSync(new URL(`../../../.github/workflows/${name}`, import.meta.url), 'utf8');
   const release = read('release.yml');
   const homebrew = read('homebrew.yml');
+
+  it('atm.exe links the VC runtime in, as the app does, and nothing asks for +crt-static (ATM-1023)', () => {
+    // Without it, atm.exe needs the Visual C++ redistributable and exits with 0xC0000135 on a clean Windows
+    const repo = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+    expect(repo('crates/atm-cli/build.rs')).toMatch(/^fn main\(\) \{\n {4}static_vcruntime::metabuild\(\);$/m);
+    expect(repo('crates/atm-cli/Cargo.toml')).toMatch(
+      /^\[build-dependencies\]\n(#.*\n)*static_vcruntime\.workspace = true$/m,
+    );
+    // +crt-static links the UCRT statically, and with static_vcruntime's flags (the app's, through tauri-build) the
+    // app then links no UCRT at all: none in the builds
+    const scripts = readFileSync(new URL('../../package.json', import.meta.url), 'utf8');
+    for (const text of [workflow, release, scripts, repo('Makefile.toml')]) expect(text).not.toMatch(/crt-static/);
+  });
 
   it('the token is read-only, and only the job that drafts the release can write (its contents)', () => {
     for (const w of [release, homebrew]) expect(w).toMatch(/^permissions:\n {2}contents: read$/m);
@@ -150,8 +174,9 @@ describe('release workflows (I18, I19; T-452)', () => {
     expect(tag).toMatch(/fetch-depth: 0/);
     expect(tag).toMatch(/grep -qx "version = \\"\$version\\"" Cargo\.toml/);
     expect(tag).toMatch(/git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/);
-    for (const name of ['build', 'app-macos']) expect(job(name)).toMatch(/^ {4}needs: tag$/m);
-    expect(job('release')).toMatch(/^ {4}needs: \[build, app-macos\]$/m);
+    for (const name of ['build', 'app-macos', 'app-windows']) expect(job(name)).toMatch(/^ {4}needs: tag$/m);
+    expect(job('updater-manifest')).toMatch(/^ {4}needs: \[app-macos, app-windows\]$/m);
+    expect(job('release')).toMatch(/^ {4}needs: \[build, app-macos, app-windows, updater-manifest\]$/m);
   });
 
   // ATM-661 (audit A1, A5, A11): the signing and deploy secrets are kept from everything that compiles
@@ -189,31 +214,88 @@ describe('release workflows (I18, I19; T-452)', () => {
     });
   }
 
-  it('the app compiles with no secret before it is bundled and signed', () => {
-    const app = jobsOf(release).find((j) => j.startsWith('app-macos:'))!;
-    const steps = stepsOf(app);
-    const compile = steps.findIndex((s) => /app:bundle --target universal-apple-darwin --no-bundle/.test(s));
-    const sign = steps.findIndex((s) => /app:bundle --target universal-apple-darwin 2>&1/.test(s));
-    expect(compile).toBeGreaterThan(0);
-    expect(steps[compile]).not.toMatch(/env:/);
-    expect(sign).toBeGreaterThan(compile);
+  // Each app job, with what its bundle command names (the macOS app's universal target, Windows' installer: ATM-1011)
+  const appJobs = [
+    ['app-macos', '--target universal-apple-darwin'],
+    ['app-windows', '--bundles nsis'],
+  ] as const;
+
+  for (const [name, bundle] of appJobs) {
+    it(`${name}: the app compiles with no secret before it is bundled and signed`, () => {
+      const app = jobsOf(release).find((j) => j.startsWith(`${name}:`))!;
+      const steps = stepsOf(app);
+      const compile = steps.findIndex((s) => s.includes(`app:bundle ${bundle} --no-bundle`));
+      const sign = steps.findIndex((s) => s.includes(`app:bundle ${bundle} 2>&1`));
+      expect(compile).toBeGreaterThan(0);
+      expect(steps[compile]).not.toMatch(/env:/);
+      expect(sign).toBeGreaterThan(compile);
+    });
+
+    // ATM-749: the first compile of a fresh checkout leaves atm-app dirty once (its generated permissions are newer
+    // than its build script's run), so one pass wasn't enough and the signing step compiled it with the secrets
+    it(`${name}: the no-secrets step compiles until a pass compiles nothing, and the signing step fails if anything compiles`, () => {
+      const app = jobsOf(release).find((j) => j.startsWith(`${name}:`))!;
+      const steps = stepsOf(app);
+      const compile = steps.find((s) => /--no-bundle/.test(s))!;
+      expect(compile).toMatch(/set -o pipefail/);
+      expect(compile).toMatch(/for pass in 1 2 3; do/);
+      expect(compile).toMatch(/--no-bundle 2>&1 \| tee "\$RUNNER_TEMP\/compile\.log"/);
+      expect(compile).toMatch(/grep -q 'Compiling ' "\$RUNNER_TEMP\/compile\.log" \|\| exit 0\n {10}done/);
+      expect(compile).toMatch(/exit 1$/m);
+      const sign = steps.find((s) => /secrets\.TAURI_SIGNING_PRIVATE_KEY/.test(s))!;
+      expect(sign).toMatch(/set -o pipefail/);
+      expect(sign).toContain(`app:bundle ${bundle} 2>&1 | tee "$RUNNER_TEMP/bundle.log"`);
+      expect(sign).toMatch(/if grep -q 'Compiling ' "\$RUNNER_TEMP\/bundle\.log"; then\n(.*\n){0,3} {12}exit 1/);
+    });
+  }
+
+  // ATM-1011: Check for Updates works on every platform the app ships on, from one manifest written with no secret
+  it('the update manifest names both apps, and is written by a read-only job with no secret', () => {
+    const manifest = jobsOf(release).find((j) => j.startsWith('updater-manifest:'))!;
+    expect(manifest).not.toMatch(/secrets\.|environment:|permissions:/);
+    expect(manifest).toMatch(/pattern: app-\*/);
+    expect(manifest).toContain(
+      'node packaging/updater-manifest.mjs "${GITHUB_REF_NAME#v}" WHATS-NEW.md apps > dist/latest.json',
+    );
+    for (const [name] of appJobs) {
+      const app = jobsOf(release).find((j) => j.startsWith(`${name}:`))!;
+      expect(app, name).toMatch(/\.sig" "dist\/atm-app-\$version-[\w.-]+\.sig"$/m);
+      expect(app, name).not.toMatch(/updater-manifest\.mjs/);
+    }
   });
 
-  // ATM-749: the first compile of a fresh checkout leaves atm-app dirty once (its generated permissions are newer
-  // than its build script's run), so one pass wasn't enough and the signing step compiled it with the secrets
-  it('the no-secrets step compiles until a pass compiles nothing, and the signing step fails if anything compiles', () => {
-    const app = jobsOf(release).find((j) => j.startsWith('app-macos:'))!;
-    const steps = stepsOf(app);
-    const compile = steps.find((s) => /--no-bundle/.test(s))!;
-    expect(compile).toMatch(/set -o pipefail/);
-    expect(compile).toMatch(/for pass in 1 2 3; do/);
-    expect(compile).toMatch(/--no-bundle 2>&1 \| tee "\$RUNNER_TEMP\/compile\.log"/);
-    expect(compile).toMatch(/grep -q 'Compiling ' "\$RUNNER_TEMP\/compile\.log" \|\| exit 0\n {10}done/);
-    expect(compile).toMatch(/exit 1$/m);
-    const sign = steps.find((s) => /secrets\.TAURI_SIGNING_PRIVATE_KEY/.test(s))!;
-    expect(sign).toMatch(/set -o pipefail/);
-    expect(sign).toMatch(/universal-apple-darwin 2>&1 \| tee "\$RUNNER_TEMP\/bundle\.log"/);
-    expect(sign).toMatch(/if grep -q 'Compiling ' "\$RUNNER_TEMP\/bundle\.log"; then\n(.*\n){0,3} {12}exit 1/);
+  // ATM-1011: the Windows installer is the user's own (no administrator), puts atm on their PATH, and stops a running
+  // `atm service` before it writes or deletes atm.exe (Windows keeps a running program's file: an update reported
+  // success with the old atm.exe left, an uninstall left the folder)
+  it('the Windows installer stops atm service, then puts atm on the PATH, and takes both back', () => {
+    const app = (path: string) => readFileSync(new URL(`../../../app/src-tauri/${path}`, import.meta.url), 'utf8');
+    const nsis = JSON.parse(app('tauri.release.conf.json')).bundle.windows.nsis;
+    expect(nsis).toEqual({ installMode: 'currentUser', installerHooks: 'windows/installer-hooks.nsh' });
+    const hooks = app('windows/installer-hooks.nsh');
+    const hook = (name: string) => hooks.match(new RegExp(`!macro ${name}\\n([\\s\\S]*?)!macroend`))?.[1].trim();
+    expect(hook('NSIS_HOOK_PREINSTALL')).toBe('!insertmacro ATM_STOP_SERVICE');
+    expect(hook('NSIS_HOOK_PREUNINSTALL')).toBe('!insertmacro ATM_STOP_SERVICE');
+    expect(hook('NSIS_HOOK_POSTINSTALL')).toBe('!insertmacro ATM_USER_PATH add');
+    expect(hook('NSIS_HOOK_POSTUNINSTALL')).toBe('!insertmacro ATM_USER_PATH remove');
+    expect(hooks).toContain('nsExec::ExecToLog `"$INSTDIR\\atm.exe" service stop`');
+  });
+
+  // ATM-578: glibc 2.31 is atm's floor on Linux. The release's Linux builds, CI's e2e binary and build:atm-linux (the
+  // screenshots' atm) are built in one image, Debian 11's, pinned by digest, whatever the runner's Ubuntu
+  it('every Linux build runs in the one pinned Debian 11 image (glibc 2.31)', () => {
+    const image = /rust:1-bullseye@sha256:[0-9a-f]{64}/;
+    const pinned = (text: string) => [...text.matchAll(new RegExp(image, 'g'))].map((m) => m[0]);
+    const releaseImages = [...release.matchAll(/target: ([\w-]+linux-gnu), container: "([^"]+)"/g)];
+    expect(releaseImages.map((m) => m[1])).toEqual(['x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu']);
+    const build = jobsOf(release).find((j) => j.startsWith('build:'))!;
+    expect(build).toMatch(/^ {4}container: \$\{\{ matrix\.container \}\}$/m);
+    const ciJob = workflow.slice(workflow.indexOf('\n  atm-linux:'), workflow.indexOf('\n  e2e:'));
+    const script = JSON.parse(read('../../dashboard/package.json')).scripts['build:atm-linux'] as string;
+    const all = [...releaseImages.map((m) => m[2]), ...pinned(ciJob), ...pinned(script)];
+    expect(all).toHaveLength(4);
+    for (const one of all) expect(one).toMatch(image);
+    expect(new Set(all).size).toBe(1);
+    expect(release + ciJob).not.toMatch(/ubuntu-22\.04/);
   });
 });
 

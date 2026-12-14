@@ -9,11 +9,11 @@ use atm_common::workspace_record::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, RemovedProject,
 };
 use atm_common::{
-    Error, FolderStamp, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId,
+    Error, FolderStamp, MachineGroup, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId,
 };
 use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
 
-use super::listing::SummaryRecord;
+use super::listing::{RemoteListEntry, SummaryRecord, remote_entries};
 use super::{MAX_SERVED_BYTES, Member};
 use crate::project::ProjectRuntime;
 use crate::settings::get_logo;
@@ -98,6 +98,12 @@ impl Workspace {
         self.store().projects(&self.id, Order::Display)
     }
 
+    /// Its remote projects, a group per machine, as its file lists them (ATM-1043).
+    #[must_use]
+    pub fn machine_groups(&self) -> Vec<MachineGroup> {
+        self.store().machine_groups(&self.id)
+    }
+
     /// Its projects as its file lists them, each with `missing` (no readable task file there now): `{id, name, path,
     /// missing, …}`. For the Workspaces screen (ATM-844), which lists any workspace's projects: read without the lock,
     /// never writing, and not opening it (no `recent.json`), unlike [`Self::listing`]'s readers.
@@ -110,6 +116,13 @@ impl Workspace {
                 entry,
             })
             .collect()
+    }
+
+    /// Its remote projects as its file lists them, each with its machine's name (ATM-1053: the Workspaces screen lists
+    /// them after its own, by machine). Read as [`Self::members`] is, reaching no machine.
+    #[must_use]
+    pub fn remote_members(&self) -> Vec<RemoteListEntry> {
+        remote_entries(&self.machine_groups(), &self.runtime().machines().list())
     }
 
     /// Whether `entry`'s project isn't there to read now: a folder's, without a readable task file (looked at, not

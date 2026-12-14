@@ -83,6 +83,11 @@ to watch). Before then: build them in a pinned container instead (as
 Ubuntu 22.04 users), or an older image (`rust:…-bullseye`, glibc 2.31). A task for the backlog, with the glibc floor
 to choose.
 
+**Done (ATM-578):** Hakan chose glibc 2.31. The release's Linux builds, CI's e2e binary and `build:atm-linux` all
+build in `rust:1-bullseye`, pinned by digest, on `ubuntu-24.04` runners; rustup in it installs the toolchain
+`rust-toolchain.toml` pins (the image's own Rust is older: its bullseye variant stopped being updated with Debian 11's
+support, in August 2026, so it is a build image only). The binary runs on Ubuntu 20.04 and Debian 11.
+
 ### 2.7 Screenshots: one step on their own
 Split `pnpm exec playwright test` into the functional specs and `visual`, as two steps, so a run whose only failures
 are the screenshots says so in its step list (and the functional suite's result isn't hidden). The rule stays as it

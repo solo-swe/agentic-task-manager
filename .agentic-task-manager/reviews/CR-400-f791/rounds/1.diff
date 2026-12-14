@@ -1,0 +1,68 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 4acf5096..692b84e1 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -954,6 +954,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a294a01b8a2d037e4621c317e4fb46c04200353d3e343f4d11b3ec1279c24b59"
+ dependencies = [
+  "bytes",
++ "corridor-bridges",
+  "rustix",
+  "serde",
+  "serde_json",
+@@ -963,6 +964,12 @@ dependencies = [
+  "tracing",
+ ]
+ 
++[[package]]
++name = "corridor-bridges"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0dd901fc2c8b49f7faac10d69707bd7847bc929b6ec05d4903ef317611d8a78c"
++
+ [[package]]
+ name = "cpufeatures"
+ version = "0.2.17"
+diff --git a/Cargo.toml b/Cargo.toml
+index 56279f9a..a56250bf 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -30,7 +30,7 @@ atm-api = { path = "crates/atm-api" }
+ atm-protocol = { path = "crates/atm-protocol" }
+ # Remote projects (docs/remote-access-design.md, approved in ATM-973): our SSH library, which carries atm's protocol
+ # (atm-protocol) to `atm service` on a development server. Its default feature embeds its bridge builds, which only the
+-# app needs, so it is off here
++# crate opening connections needs: atm-lib turns it on (ATM-1052), the server side (atm-api) goes without
+ corridor = { version = "0.4", default-features = false }
+ # atm-protocol's bodies in JSON (ATM-1032, approved by Hakan in CR-384). Already in the tree through Tauri
+ base64 = "0.22"
+diff --git a/crates/atm-lib/Cargo.toml b/crates/atm-lib/Cargo.toml
+index fad595d3..b9f43d08 100644
+--- a/crates/atm-lib/Cargo.toml
++++ b/crates/atm-lib/Cargo.toml
+@@ -21,9 +21,10 @@ atm-vcs.workspace = true
+ serde.workspace = true
+ serde_json.workspace = true
+ # A machine's connection for remote projects (ATM-1035): corridor's client, on atm's protocol, its states told on a
+-# tokio channel
++# tokio channel. With its bridge builds (ATM-1052), uploaded to a machine that can't download one (no curl or wget, no
++# way to github.com): the CLI and the app both open connections here
+ atm-protocol.workspace = true
+-corridor.workspace = true
++corridor = { workspace = true, features = ["embedded-bridges"] }
+ tokio.workspace = true
+ # The actor's host name (`user@host`, when nothing else names who works)
+ sysinfo.workspace = true
+diff --git a/tests/remote-e2e/Dockerfile b/tests/remote-e2e/Dockerfile
+index 69cb3a44..f147be5d 100644
+--- a/tests/remote-e2e/Dockerfile
++++ b/tests/remote-e2e/Dockerfile
+@@ -5,7 +5,7 @@ FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5
+ 
+ RUN apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+-      ca-certificates curl git openssh-server openssh-client procps \
++      ca-certificates git openssh-server openssh-client procps \
+       libwebkit2gtk-4.1-0 libgtk-3-0 webkitgtk-webdriver xvfb fonts-dejavu-core dbus-x11 \
+  && rm -rf /var/lib/apt/lists/* \
+  && mkdir -p /run/sshd \

@@ -19,6 +19,8 @@ const ALLOWED: Record<string, string> = {
     'the stores’ file backends, and what atm has read of other projects, are opened there',
   'crates/atm-lib/src/agents.rs': 'the skills’ copies, which the harnesses link to, are in a folder of their own there',
   'crates/atm-api/src/lib.rs': 'the server says which state folder it serves (its ID, never a path in it)',
+  'crates/atm-api/src/corridor_link.rs':
+    'only the server of the platform’s state folder serves corridor’s socket, whose path is outside it (ATM-1033)',
   'crates/atm-cli/src/commands/maintenance.rs': 'the server is started for the folder, its lock and log beside it',
 };
 

@@ -253,6 +253,19 @@ test.describe('the document viewer', () => {
     await expect(page.locator('#doc-repo')).toHaveCount(0);
   });
 
+  test('its title is the first heading as CompMD draws it: an expression in it evaluated (ATM-1017)', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setDocument(
+      projectDocument('docs/titled.md', '---\ntitle: From the frontmatter\n---\n\n# {{md.doc.title}}\n\nText.\n'),
+    );
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/titled.md');
+    await expect(viewer(page).locator('.compmd-page h1')).toHaveText('From the frontmatter');
+    await expect(page.locator('#doc-title')).toHaveText('From the frontmatter');
+  });
+
   test('says when a file is not in the project, or not shown', async ({ page, tasksServer }) => {
     tasksServer.refuseDocument('.env', 403, ".env: environment files aren't shown");
     await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });

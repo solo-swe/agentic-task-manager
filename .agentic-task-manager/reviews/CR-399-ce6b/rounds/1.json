@@ -1,0 +1,142 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "af6bbbb0d4e58bb3313df3524d524a5da0732a38",
+    "head": "7c584a98546c9b106f917838541cdd3b78a01a90"
+  },
+  "files": [
+    {
+      "path": "docs/test-reports/ATM-1049/01-sidebar.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/02-add-machine-fingerprint.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/03-add-machine-added.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/04-machine-projects.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/05-remote-board.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/06-remote-task.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/07-remote-document.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/08-remote-review.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/09-remote-comment.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/10-change-from-there.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/11-machine-offline.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/12-board-absent.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/13-machine-back.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/14-write-in-flight.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/15-machine-detail.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/16-machine-renamed.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/17-machine-removed.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/18-host-key-changed.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1049/report.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/remote-e2e/.gitignore",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/remote-e2e/Dockerfile",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/remote-e2e/README.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/remote-e2e/compose.yaml",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/remote-e2e/run.mjs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/remote-e2e/seed.sh",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "tests/remote-e2e/start.sh",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-14T17:51:15Z"
+}

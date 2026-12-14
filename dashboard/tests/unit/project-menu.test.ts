@@ -27,6 +27,8 @@ function fake(over: Partial<ProjectMenuDeps> = {}) {
     go: vi.fn((address: string) => void calls.push(`go ${address}`)),
     changed: vi.fn(async () => void calls.push('changed')),
     refused: vi.fn((message: string | null) => void calls.push(`refused ${message}`)),
+    remote: (id) => (id === 'atm@box' ? { machineName: 'Build box', path: '/home/me/atm' } : null),
+    copy: vi.fn((text: string) => void calls.push(`copy ${text}`)),
     ...over,
   };
   return { deps, calls };
@@ -105,5 +107,18 @@ describe('a project’s workspace items (ATM-845)', () => {
     await choose(items(deps, 'lfb'), 'add-here', deps);
     expect(deps.add).not.toHaveBeenCalled();
     expect(calls).toEqual(['refused No workspace lists lfb.', 'changed']);
+  });
+
+  it('a project on another machine (ATM-1039): only Copy path on it, which copies its folder there', async () => {
+    const { deps, calls } = fake();
+    const list = items(deps, 'atm@box');
+    expect(list.map((i) => i.label)).toEqual(['Copy path on Build box']);
+    find(list, 'copy-path').run();
+    expect(calls).toEqual(['copy /home/me/atm']);
+  });
+
+  it('a remote project whose folder there isn’t known yet: nothing to offer', () => {
+    const { deps } = fake({ remote: () => ({ machineName: 'Build box', path: '' }) });
+    expect(items(deps, 'atm@box')).toEqual([]);
   });
 });

@@ -9,6 +9,7 @@ pub mod customization_store;
 pub mod draft_store;
 pub mod interface;
 pub mod jsongit;
+pub mod machine_store;
 pub mod memory;
 pub mod open;
 pub mod registry;
@@ -25,6 +26,7 @@ pub use customization_store::{
 pub use draft_store::{DraftKey, DraftStore, FileDraftStore, MemoryDraftStore};
 pub use interface::Store;
 pub use jsongit::JsonGitStore;
+pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryStore, SharedMemoryStore};
 pub use open::{StoreKind, folder_config, open_store};
 pub use server_record_store::{

@@ -1,8 +1,9 @@
 <script lang="ts">
   // The atm app's title bar (T-513, docs/app-desktop-ui-design.md §2): one row, drawn by the page, the same on every
-  // desktop. Room for macOS's window buttons, or the page's menus and its own buttons on Windows and Linux; the tab's
-  // title (the tabs are the sidebar's, ATM-961: the one layout) and the tab's own bar (ATM-830); the ⋯ settings.
-  // Dragging the bar moves the window, a double click maximizes it. The browser keeps its own title bar.
+  // desktop. Room for macOS's window buttons, or the page's menus, and its own buttons on Linux; the tab's title (the
+  // tabs are the sidebar's, ATM-961: the one layout) and the tab's own bar (ATM-830); the ⋯ settings. Dragging the bar
+  // moves the window, a double click maximizes it. On Windows the system's title bar is above it (ATM-1026), with the
+  // buttons and the dragging: the bar keeps the menus and the rest. The browser keeps its own title bar.
   import { onMount, type Snippet } from 'svelte';
   import { reviewOf, workspaceOf } from '../address';
   import { reviewWindow } from '../reviews/window.svelte';
@@ -12,6 +13,7 @@
     closeWindow,
     minimizeWindow,
     onBarMouseDown,
+    pageDrawsFrame,
     setWindowTitle,
     toggleMaximizeWindow,
     type AppShell,
@@ -19,6 +21,7 @@
   import { dashboard } from '../state.svelte';
   import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
   import { tabTitle, type ProjectNaming } from '../places';
+  import { remoteHome } from '../api/remote';
   import AppMenus from './AppMenus.svelte';
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
@@ -56,7 +59,7 @@
     const listed = dashboard.projectIn(workspace, id);
     if (!listed) return undefined;
     const shown = workspace === dashboard.workspace ? dashboard.nameOf(id) : undefined;
-    return { key: listed.summary?.key, name: shown ?? listed.name };
+    return { key: listed.summary?.key, name: shown ?? listed.name, machine: remoteHome(id)?.machineName };
   }
 
   /** A tab's title and icon, by its own address (ATM-754, docs/sidebar-overhaul-design.md §3: `ATM - Tasks`, `All -
@@ -71,14 +74,15 @@
   }
 </script>
 
-<!-- A mouse-down on the bar's free space drags the window (a pointer gesture, as the system's title bar's) -->
+<!-- A mouse-down on the bar's free space drags the window (a pointer gesture, as the system's title bar's); not under
+     the system's own title bar (Windows, ATM-1026), which does that -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header
   class="app-titlebar"
   class:system-buttons={shell?.system_window_buttons && !sidebarOpen}
   class:flush={sidebarOpen && shell?.system_menu_bar !== false}
   id="app-titlebar"
-  onmousedown={onBarMouseDown}
+  onmousedown={shell?.system_title_bar ? undefined : onBarMouseDown}
 >
   {#if shell && !shell.system_menu_bar}<AppMenus />{/if}
   <!-- Show the sidebar (T-515; View ▸ Show Sidebar): here while it is closed; open, its own top strip has the button
@@ -106,7 +110,7 @@
   </div>
   <!-- At the bar's right end, on the tab's line: the workspace picker, the charts, the ⋯ -->
   <div class="app-titlebar-end" id="app-titlebar-end" data-no-drag>{@render end?.()}</div>
-  {#if shell && !shell.system_window_buttons}
+  {#if shell && pageDrawsFrame(shell)}
     <div class="window-buttons" id="window-buttons">
       <button class="window-button" id="window-minimize" title="Minimize" onclick={() => void minimizeWindow()}
         >─</button

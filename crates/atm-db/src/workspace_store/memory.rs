@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 use atm_common::{
-    AccessRecord, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId, WorkspaceLook,
-    WorkspaceRecord,
+    AccessRecord, MachineGroup, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId,
+    WorkspaceLook, WorkspaceRecord,
 };
 
 use super::{
@@ -191,6 +191,14 @@ impl WorkspaceStore for MemoryWorkspaceStore {
             state.written(workspace);
             Ok((look, true))
         })
+    }
+
+    fn machine_groups(&self, workspace: &WorkspaceId) -> Vec<MachineGroup> {
+        lock(&self.state)
+            .records
+            .get(workspace)
+            .map(|r| r.machine_groups().to_vec())
+            .unwrap_or_default()
     }
 
     fn projects(&self, workspace: &WorkspaceId, order: Order) -> Vec<ProjectEntry> {

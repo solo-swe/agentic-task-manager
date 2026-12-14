@@ -1,0 +1,231 @@
+diff --git a/docs/app-desktop-ui-design.md b/docs/app-desktop-ui-design.md
+index d6131c94..f7053313 100644
+--- a/docs/app-desktop-ui-design.md
++++ b/docs/app-desktop-ui-design.md
+@@ -155,6 +155,19 @@ click calls `toggle_maximize`. On Windows, Tauri's guide also gives the CSS `app
+ If one of them can't be had without a hack, the fallback is the system's title bar on that platform with the same two
+ rows under it: everything else stays the same.
+ 
++**On Windows 11** (ATM-519, 2026-12-13, the installed app of ATM-1011; [the test report](test-reports/ATM-519/report.md)):
++
++| Check | Result |
++|---|---|
++| Snap layouts on hovering the page's maximize button | **No.** The button shows its tooltip, not the layouts. Windows offers them only over a button its hit test calls a maximize button (`HTMAXBUTTON`), which a page's button isn't. Win+Z shows them for the window. |
++| Resizing from the edges | Yes, from every edge, with the system's resize cursors, and with the window menu's Size |
++| The system window menu (Alt+Space) | Yes: Restore, Move, Size, Minimize, Maximize, Close (Alt+F4) |
++| Dragging by the bars, a double click maximizing and restoring | Yes |
++
++So only snap layouts on hover are missing. The page's button can't get them without a hack: subclassing the window
++to answer Windows' hit test with `HTMAXBUTTON` over the page's button. Whether that is worth the fallback (the
++system's title bar on Windows) is the open decision.
++
+ ## 3. Tabs
+ 
+ > [!NOTE]
+@@ -258,6 +271,10 @@ Paste, …), and `AboutMetadata` for About.
+   items, their labels, shortcuts and check marks). The native menu is attached to the window and hidden
+   (`hide_menu`), so its accelerators still work. **To check** (with the title bar's spike): Tauri's accelerators fire
+   while the menu is hidden; if they don't, the page handles those keys itself, from the same definition.
++  **On Windows 11 they don't** (ATM-519): with the menu hidden, Ctrl+B and Ctrl+, do nothing, while the same items
++  work from the page's menus and the keys reach the page (Ctrl+A selects it). WebView2 has the keyboard, and the hidden
++  menu never sees the keys. So on Windows, the decided fallback applies: the page handles the menu's keys from its
++  definition.
+ 
+ Either way an item sends the page an action on a channel, as the deep links do (`subscribe_links`): `subscribe_menu`
+ gives the page a channel of `MenuAction`s (a closed enum, generated into the page's types by tauri-specta), which the
+diff --git a/docs/test-reports/ATM-519/00-first-launch.png b/docs/test-reports/ATM-519/00-first-launch.png
+new file mode 100644
+index 00000000..25304d6e
+Binary files /dev/null and b/docs/test-reports/ATM-519/00-first-launch.png differ
+diff --git a/docs/test-reports/ATM-519/01-maximize-hover.png b/docs/test-reports/ATM-519/01-maximize-hover.png
+new file mode 100644
+index 00000000..41855276
+Binary files /dev/null and b/docs/test-reports/ATM-519/01-maximize-hover.png differ
+diff --git a/docs/test-reports/ATM-519/02-win-z-snap-layouts.png b/docs/test-reports/ATM-519/02-win-z-snap-layouts.png
+new file mode 100644
+index 00000000..eec12fb0
+Binary files /dev/null and b/docs/test-reports/ATM-519/02-win-z-snap-layouts.png differ
+diff --git a/docs/test-reports/ATM-519/03-alt-space.png b/docs/test-reports/ATM-519/03-alt-space.png
+new file mode 100644
+index 00000000..f4e3c4d5
+Binary files /dev/null and b/docs/test-reports/ATM-519/03-alt-space.png differ
+diff --git a/docs/test-reports/ATM-519/04-size-from-system-menu.png b/docs/test-reports/ATM-519/04-size-from-system-menu.png
+new file mode 100644
+index 00000000..0663e0ab
+Binary files /dev/null and b/docs/test-reports/ATM-519/04-size-from-system-menu.png differ
+diff --git a/docs/test-reports/ATM-519/05-bottom-edge-drag.png b/docs/test-reports/ATM-519/05-bottom-edge-drag.png
+new file mode 100644
+index 00000000..071b58a0
+Binary files /dev/null and b/docs/test-reports/ATM-519/05-bottom-edge-drag.png differ
+diff --git a/docs/test-reports/ATM-519/06-ctrl-b-ctrl-comma-nothing.png b/docs/test-reports/ATM-519/06-ctrl-b-ctrl-comma-nothing.png
+new file mode 100644
+index 00000000..bfc78fb3
+Binary files /dev/null and b/docs/test-reports/ATM-519/06-ctrl-b-ctrl-comma-nothing.png differ
+diff --git a/docs/test-reports/ATM-519/07-view-menu.png b/docs/test-reports/ATM-519/07-view-menu.png
+new file mode 100644
+index 00000000..0b8d726f
+Binary files /dev/null and b/docs/test-reports/ATM-519/07-view-menu.png differ
+diff --git a/docs/test-reports/ATM-519/08-show-sidebar-clicked.png b/docs/test-reports/ATM-519/08-show-sidebar-clicked.png
+new file mode 100644
+index 00000000..44e2b628
+Binary files /dev/null and b/docs/test-reports/ATM-519/08-show-sidebar-clicked.png differ
+diff --git a/docs/test-reports/ATM-519/09-ctrl-a-reaches-page.png b/docs/test-reports/ATM-519/09-ctrl-a-reaches-page.png
+new file mode 100644
+index 00000000..2045dfc0
+Binary files /dev/null and b/docs/test-reports/ATM-519/09-ctrl-a-reaches-page.png differ
+diff --git a/docs/test-reports/ATM-519/10-help-menu.png b/docs/test-reports/ATM-519/10-help-menu.png
+new file mode 100644
+index 00000000..f47ab59d
+Binary files /dev/null and b/docs/test-reports/ATM-519/10-help-menu.png differ
+diff --git a/docs/test-reports/ATM-519/11-check-for-updates.png b/docs/test-reports/ATM-519/11-check-for-updates.png
+new file mode 100644
+index 00000000..9ce89aba
+Binary files /dev/null and b/docs/test-reports/ATM-519/11-check-for-updates.png differ
+diff --git a/docs/test-reports/ATM-519/12-document-viewer.png b/docs/test-reports/ATM-519/12-document-viewer.png
+new file mode 100644
+index 00000000..e60f8ff4
+Binary files /dev/null and b/docs/test-reports/ATM-519/12-document-viewer.png differ
+diff --git a/docs/test-reports/ATM-519/13-print-dialog.png b/docs/test-reports/ATM-519/13-print-dialog.png
+new file mode 100644
+index 00000000..e0d5d86e
+Binary files /dev/null and b/docs/test-reports/ATM-519/13-print-dialog.png differ
+diff --git a/docs/test-reports/ATM-519/14-left-edge-cursor.png b/docs/test-reports/ATM-519/14-left-edge-cursor.png
+new file mode 100644
+index 00000000..132fb243
+Binary files /dev/null and b/docs/test-reports/ATM-519/14-left-edge-cursor.png differ
+diff --git a/docs/test-reports/ATM-519/15-left-edge-drag.png b/docs/test-reports/ATM-519/15-left-edge-drag.png
+new file mode 100644
+index 00000000..74d45e9b
+Binary files /dev/null and b/docs/test-reports/ATM-519/15-left-edge-drag.png differ
+diff --git a/docs/test-reports/ATM-519/16-title-bar-drag.png b/docs/test-reports/ATM-519/16-title-bar-drag.png
+new file mode 100644
+index 00000000..b2b8ae21
+Binary files /dev/null and b/docs/test-reports/ATM-519/16-title-bar-drag.png differ
+diff --git a/docs/test-reports/ATM-519/17-double-click-maximizes.png b/docs/test-reports/ATM-519/17-double-click-maximizes.png
+new file mode 100644
+index 00000000..df7ad1ce
+Binary files /dev/null and b/docs/test-reports/ATM-519/17-double-click-maximizes.png differ
+diff --git a/docs/test-reports/ATM-519/18-right-edge-drag.png b/docs/test-reports/ATM-519/18-right-edge-drag.png
+new file mode 100644
+index 00000000..0a79a839
+Binary files /dev/null and b/docs/test-reports/ATM-519/18-right-edge-drag.png differ
+diff --git a/docs/test-reports/ATM-519/report.md b/docs/test-reports/ATM-519/report.md
+new file mode 100644
+index 00000000..f93faabc
+--- /dev/null
++++ b/docs/test-reports/ATM-519/report.md
+@@ -0,0 +1,114 @@
++# Test report: ATM-519, the desktop app on Windows 11
++
++Tested on 2026-12-13 in a Windows 11 VM (dockurr/windows), driven through its screen, with the app installed by the
++installer of ATM-1011 (cross-built from this branch; [its report](../ATM-1011/report.md) covers the installer, SmartScreen and `atm` on
++the PATH). The window has no decorations: the page draws the title bar, the menus and the window buttons. The project
++is a small test project, MER.
++
++## Results
++
++| Check (design §2, §6) | Result |
++|---|---|
++| Snap layouts on hovering the page's maximize button | ❌ not shown (Win+Z shows them for the window) |
++| Resizing from the edges | ✅ every edge, with the resize cursors; also the window menu's Size |
++| The system window menu, Alt+Space | ✅ |
++| Dragging by the title bar; a double click maximizes and restores | ✅ |
++| The menu's accelerators with the native menu hidden | ❌ they don't fire (the menus work when clicked) |
++| Smoke: the installer, `atm` on PATH in a new terminal | ✅ (ATM-1011's report) |
++| Smoke: a project opens | ✅ |
++| Smoke: printing | ✅ Windows' print dialog with the document alone |
++| Smoke: Check for Updates answers | ✅ "atm 0.49.0 is up to date" |
++
++The two ❌ are what the design asks to decide (recorded in [§2 and §6](../../app-desktop-ui-design.md#2-the-title-bar)):
++
++- **Snap layouts on hover.** Windows offers them only over what its hit test calls a maximize button. A page's button
++  gets them only by subclassing the window to answer `WM_NCHITTEST` with `HTMAXBUTTON` there, a hack by the design's
++  measure. The design's fallback is the system's title bar on Windows. The question is whether hover snap layouts are
++  worth that.
++- **Accelerators.** WebView2 has the keyboard, so a hidden menu's accelerators never fire. The design's decided fallback
++  is for the page to handle the menu's keys from its definition. That is a follow-up task to add.
++
++Also seen:
++
++- At first launch the window was taller than this VM's screen: the status bar was under the taskbar until the window
++  was maximized or resized. The size is the saved or default one (1280×860 at the VM's scaling). Whether a smaller
++  real screen gets the same wasn't tested.
++- On the document viewer, its toolbar fills the title bar's middle, so less of the bar is left to drag the window by.
++
++## Screenshots
++
++### The window
++
++First launch. The window is larger than the screen, so its status bar is hidden:
++
++![First launch](00-first-launch.png)
++
++Hovering the page's maximize button shows its tooltip, but no snap layouts:
++
++![Hovering maximize](01-maximize-hover.png)
++
++Win+Z shows the snap layouts for the same window, so the system has them:
++
++![Win+Z](02-win-z-snap-layouts.png)
++
++Alt+Space opens the system window menu:
++
++![Alt+Space](03-alt-space.png)
++
++The menu's Size resizes the window from the keyboard:
++
++![Size from the window menu](04-size-from-system-menu.png)
++
++Dragging the bottom edge:
++
++![Bottom edge](05-bottom-edge-drag.png)
++
++The left edge shows the resize cursor, and dragging it resizes the window:
++
++![Left edge cursor](14-left-edge-cursor.png)
++
++![Left edge](15-left-edge-drag.png)
++
++Dragging the window by an empty part of the title bar moves it:
++
++![Title bar drag](16-title-bar-drag.png)
++
++A double click on the title bar maximizes it, and a second one restores it:
++
++![Double click](17-double-click-maximizes.png)
++
++The right edge, once on screen:
++
++![Right edge](18-right-edge-drag.png)
++
++### The menus and their keys
++
++Ctrl+B (Show Sidebar), then Ctrl+, (Settings): nothing happens:
++
++![Ctrl+B and Ctrl+comma](06-ctrl-b-ctrl-comma-nothing.png)
++
++The page's View menu lists Show Sidebar with Ctrl+B:
++
++![The View menu](07-view-menu.png)
++
++Clicked, the item works (the sidebar folds to its rail):
++
++![Show Sidebar clicked](08-show-sidebar-clicked.png)
++
++Ctrl reaches the page: Ctrl+A selects it. So the keys arrive, and only the hidden native menu doesn't act on them:
++
++![Ctrl+A](09-ctrl-a-reaches-page.png)
++
++### Smoke test
++
++Help has About and Check for Updates…, where the design puts them on Windows:
++
++![The Help menu](10-help-menu.png)
++
++![Check for Updates](11-check-for-updates.png)
++
++A document opened from a task's link, then its Print button:
++
++![The document viewer](12-document-viewer.png)
++
++![The print dialog](13-print-dialog.png)

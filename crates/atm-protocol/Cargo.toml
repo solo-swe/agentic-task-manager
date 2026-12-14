@@ -1,0 +1,29 @@
+[package]
+name = "atm-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# atm's protocol over corridor (docs/remote-access-design.md §5.4, ATM-1032): the one call that carries a REST request
+# from the app to `atm service` on a development server, and its reply. A crate of its own, at the bottom with
+# atm-common, so the two sides reach the same type without atm-common, which every crate builds on, waiting for
+# corridor and tokio to compile. It holds no rule of atm's: the REST routes answer the requests it carries
+[dependencies]
+# Our SSH library (0.4, crates.io; approved in the remote access design, ATM-973): its protocol trait and endpoint.
+# Without its default feature, which embeds its bridge builds for Linux remotes (about 2 MiB each): only the app
+# installs the bridge, and turns the feature on there (ATM-1035)
+corridor = { workspace = true }
+# A request's or reply's body in the call's JSON as base64 rather than an array of numbers (approved by Hakan in CR-384,
+# ATM-1032). Already in the tree through Tauri
+base64.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

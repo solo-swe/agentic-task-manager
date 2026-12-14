@@ -8,6 +8,8 @@ use std::sync::Arc;
 use atm_common::{Clock, PathText, Processes, Result};
 use atm_db::WorkspaceStore;
 use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
+use atm_db::jsongit::readme;
+pub use atm_db::jsongit::readme::ReadmeState;
 use atm_fs::git::Git;
 use serde::Serialize;
 
@@ -30,13 +32,28 @@ impl std::fmt::Debug for StoreMaintenance {
     }
 }
 
-/// What `atm db init` set up in the store's working copy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What `atm db init` set up in the store's working copy (or, planned, would set up). `--json` prints it as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct StoreSetup {
     /// Whether the project is in a git repository.
     pub git: bool,
+    /// Whether the clone's git config gained the merge driver (it was missing, or pointed at another atm).
+    pub driver_registered: bool,
     /// Whether `.gitattributes` gained the merge driver's line (staged).
     pub gitattributes_added: bool,
+    /// Where the task folder's README stood before (written unless current, ATM-972); none without task data.
+    pub readme: Option<ReadmeState>,
+}
+
+impl StoreSetup {
+    fn of(setup: atm_db::jsongit::setup::MergeDriverSetup, readme: Option<ReadmeState>) -> Self {
+        Self {
+            git: setup.git,
+            driver_registered: setup.register,
+            gitattributes_added: setup.add_gitattributes,
+            readme,
+        }
+    }
 }
 
 /// What `atm db migrate` did: its result, the same in words, and whether there is a task file now.
@@ -161,12 +178,33 @@ impl StoreMaintenance {
     /// The task folder's checks, a `.gitattributes` that can't be written.
     pub fn set_up(&self) -> Result<StoreSetup> {
         let paths = self.paths()?;
-        let git = atm_vcs::GitVcs::with_git(&paths.root, self.git.clone()).in_repository();
-        let gitattributes_added = git && atm_db::jsongit::setup::ensure_merge_driver(&paths)?;
-        Ok(StoreSetup {
-            git,
-            gitattributes_added,
-        })
+        let driver = atm_db::jsongit::setup::set_up_merge_driver(&paths)?;
+        let readme = if paths.tasks.is_file() {
+            let state = readme::ensure_readme(&paths.dir)?;
+            if state != ReadmeState::Current {
+                atm_db::jsongit::setup::stage(&paths, &[&paths.dir.join(readme::README_FILE)]);
+            }
+            Some(state)
+        } else {
+            None
+        };
+        Ok(StoreSetup::of(driver, readme))
+    }
+
+    /// What [`StoreMaintenance::set_up`] would do now, changing nothing (`atm db init --dry-run`).
+    ///
+    /// # Errors
+    /// The task folder's checks.
+    pub fn set_up_plan(&self) -> Result<StoreSetup> {
+        let paths = self.paths()?;
+        let readme = paths
+            .tasks
+            .is_file()
+            .then(|| readme::readme_state(&paths.dir));
+        Ok(StoreSetup::of(
+            atm_db::jsongit::setup::merge_driver_setup(&paths),
+            readme,
+        ))
     }
 
     /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. With the

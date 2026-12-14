@@ -4,6 +4,112 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
+## [0.50.0] - 2026-12-14
+
+The sprint _Remote Projects_: the app shows projects from another machine, a build box or a server reached over SSH,
+in a workspace beside your own, through atm on that machine over [corridor](https://crates.io/crates/corridor) 0.4
+(`docs/remote-access-design.md`, `docs/remote-projects-design.md`); the dashboard through an SSH tunnel; the app for
+Windows as an installer, with the system's title bar; CompMD 1.0.0; and review fixes.
+
+### Added
+
+- **atm over corridor** (ATM-1032, ATM-1033): the new crate `atm-protocol` is `AtmProtocol`, corridor's protocol for
+  atm: one call, an HTTP request (`Call::Http`, its reply `Reply::Http`), and subscriptions (ATM-1048). `atm service`
+  serves it at `~/.local/share/atm/corridor.sock` (Linux and macOS; a private 0700 folder outside atm's state folder,
+  the socket 0600, a stale one replaced), handing each call to the same REST router its own page uses, in-process,
+  as the machine's user (I39).
+- **Machines** (ATM-1034, ATM-1036): `machines.json` in the state folder (`id`, `name`, `host`, `user`, `port`,
+  `route`, `added_at`; no credentials, no host keys), written atomically under the folder's lock, host, user and port
+  checked so they reach `ssh` only as separate arguments. A workspace file lists remote projects under a key of its
+  own, grouped by machine (one project, or all of a server workspace's, now and later), which atm 0.49.0 and older
+  leave alone. The app's commands `list_machines`, `add_machine` (saved only once atm answers there, an unknown host
+  key confirmed first), `rename_machine`, `remove_machine`, `machine_projects` and `add_remote_projects`.
+- **A corridor client per machine** (ATM-1035) in atm-lib, the layer the app and the CLI both reach, opened on first
+  use and kept; the app's `remote_request` sends a page's REST request through it, and `subscribe_machine` tells the
+  page its connection's state (connecting, installing the bridge, awaiting a Tailscale approval, connected,
+  reconnecting, atm not running there, a version mismatch, failed). A port other than 22 is refused for now.
+- **The Add machine dialog** (ATM-1037): host, user and port, the hosts of `~/.ssh/config` suggested; the first
+  connection's steps in place (a new host key's fingerprint to confirm, corridor installing its bridge, a Tailscale
+  approval), and each failure with what to do.
+- **Choosing a machine's projects** (ATM-1038): _From another machine…_ and the machines added before in _Add
+  project…_; the picker lists the server's projects by its workspaces, with _All projects on <machine>_, those already
+  in the workspace checked and disabled, and always ends with _Don't see your project? Run `atm db migrate` once in its
+  folder on <machine>_.
+- **Remote projects in the shell** (ATM-1039, ATM-1048, ATM-1051): a remote project's pages are read through its
+  machine (`remote_request` in place of `fetch`), its changes pushed over corridor as they happen rather than polled,
+  and what the page writes (comments, replies, drafts, decisions) sent the same way. _ATM @ build-box_
+  wherever its name shows; its connection's states over its pages; offline, the last answer kept, dimmed and read-only,
+  with _Retry now_ and a countdown to the next retry (ATM-1055). A write refused before it leaves is said under the box
+  that sent it, the text kept; one in flight when the link drops says it may not have been made, and the page reloads.
+  _Show in Finder_ and _Open in editor_ become _Copy path on <machine>_.
+- **Addresses for remote projects** (ATM-1040): `/projects/<id>@<machine>/…`, read and written by the page and taken
+  by `atm serve`'s `PAGE_PATH`; a link to a machine that isn't listed opens a page saying so, with _Add a machine_.
+- **Views across projects include remote ones** (ATM-1041); the web dashboard lists a workspace's remote projects
+  with their machine, to open in the app (ATM-1043).
+- **The Workspaces screen's machines** (ATM-1042): each with its route and connection, atm's version and platform
+  there and the workspaces using it; _Reconnect_, _Rename_ and _Remove machine_ (its projects leave every workspace at
+  once; nothing on the machine changes). A workspace's remote projects listed by machine (ATM-1053).
+- **`atm machine`** (ATM-1044): `list`, `add` (an unknown host key's fingerprint confirmed on the terminal, a Tailscale
+  approval's URL printed), `projects`, `rename` and `remove`; `atm workspace add-project --machine <machine>
+  (<project> | --all) [--server-workspace W]`; remote entries in `atm workspace projects`. A machine or a remote
+  project is named by its name or its ID (ATM-1056). The user's to run: no skill pre-approves them.
+- **`atm service install` and `uninstall`** (ATM-1046): start `atm service` at login (a LaunchAgent on macOS, a
+  systemd user unit on Linux); `atm service status` says whether it is installed.
+- **The dashboard through an SSH tunnel** (ATM-1030): `atm service` accepts `localhost`, `127.0.0.1` and `[::1]` on
+  any port, so a forwarded port needn't match its own (a DNS-rebinding name stays refused, I10); `atm service status`
+  prints the `ssh -L` line for it; the README's section on opening the dashboard from another of your devices.
+- **The app for Windows as an installer** (ATM-1011): the release builds Tauri's NSIS installer (x86_64, installed
+  for the user, no administrator), `atm-app-<version>-x86_64-setup.exe` and its updater signature, unsigned for now
+  (ATM-1012 signs it).
+- **The task folder's README** (ATM-972): `atm db init` and `atm db migrate` write `.agentic-task-manager/README.md`,
+  which says the folder's files are atm's, to use through its skills (listed from atm's own), never read or edited
+  directly; `atm doctor` warns when it is missing or out of date.
+
+### Changed
+
+- **CompMD 1.0.0** (ATM-1028): the dashboard's `@compmd/*` packages and the crates from 0.20.0 (the sandbox
+  protocol's version 9). From 1.0.0 a 1.x release only adds to CompMD's stable surface. The CompMD part of every page
+  policy (the server's, the app's, the dev server's) comes from CompMD's `cspFor` at the dashboard's build, and both
+  hosts load the runtime by its exact path (ATM-1029).
+- **On Windows, the app uses the system's title bar** (ATM-1026, after the ATM-519 spike), and on Windows and Linux
+  the page handles the menu's shortcuts (ATM-1024).
+- **atm carries corridor's bridge builds** (ATM-1052): a machine without curl or wget, or without access to GitHub,
+  gets the bridge uploaded. The binary is about 13 MB larger.
+- **The CLI says why a call to a machine failed** (ATM-1054, ATM-1057): a changed host key or a refused login in the
+  app's words; while the connection retries or is still opening, that the machine isn't answering, with ssh's reason.
+- **The diff view's code-block headers** look as compmd.dev's blog posts' do (ATM-1025).
+- **A comment being written is saved as a draft when it loses focus** (ATM-1047).
+
+### Fixed
+
+- The Windows `atm.exe` starts on a clean Windows: the C runtime is linked statically (ATM-1023).
+- Mermaid diagrams draw in the app on Windows (ATM-1016).
+- The Submit review popup's styling (ATM-1022). Split view of a new document shows it whole, not beside an empty side
+  (ATM-985). A round of a review's own commits carries their binary files (ATM-1027). The document viewer's title is
+  its first heading as CompMD draws it (ATM-1017).
+- The Workspaces screen reads its projects again when the workspaces change, so a project added elsewhere shows
+  (ATM-1053).
+- `atm db init --dry-run` decides each step as the real run does, and names what is already in place (ATM-971).
+
+### Security
+
+- **I39 and I40** (ATM-1033, ATM-1045, `docs/security-architecture.md`): corridor's socket answers only through the
+  REST router, as the machine's user; machines and remote projects are written only on the user's action, nothing
+  remote is written to disk, and remote document links stay in their project, each rule with its tests.
+- **No AI attribution in commit messages** (ATM-1018, I36): `.githooks/commit-msg` refuses one, and CI checks every
+  commit a push adds (`.githooks/check-commits.mjs`). For atm's developers: `atm db init` installs nothing.
+- cross-spawn 7.1.1, for Dependabot's high alert on Windows command injection (ATM-1010). glib's medium alert
+  (GHSA-wrw7-89jp-8q8g) is dismissed as tolerable risk until a stable Tauri leaves gtk 0.18 (ATM-1050).
+
+### Developer
+
+- **Remote projects end to end against Docker machines** (ATM-1049, `tests/remote-e2e/run.mjs`): the CLI and the app
+  against containers reached over SSH, with a throwaway key; never run by CI. Its report is
+  `docs/test-reports/ATM-1049/report.md`.
+- **CI installs cargo-nextest pre-built** (ATM-1000), and **`tests/ci/timings.mjs`** measures a run's jobs and steps
+  against the 10-minute targets; the baseline is `docs/ci-timings.md` (ATM-999).
+- The Linux release builds stay on Debian 11's glibc in the pinned `rust:1-bullseye` image (ATM-578).
+
 ## [0.49.0] - 2026-12-13
 
 The sprint _Simple Multi-user & UI Simplifications_: several people, each with their agents, on one shared branch;

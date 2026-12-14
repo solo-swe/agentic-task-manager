@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+// git's commit-msg hook (ATM-1018): refuses a commit message with AI attribution (./attribution.mjs says which).
+// git runs it with the message's file; CI's commit check (./check-commits.mjs) is the backstop for a clone without the
+// hook, or `git commit --no-verify`.
+import fs from 'node:fs';
+import { attributionProblems } from './attribution.mjs';
+
+const problems = attributionProblems(fs.readFileSync(process.argv[2], 'utf8'));
+if (problems.length > 0) {
+  process.stderr.write(
+    `commit refused: a commit message carries no AI attribution (AGENTS.md, docs/security-architecture.md I36)\n` +
+      problems.map((p) => `  ${p}\n`).join('') +
+      'Remove those lines and commit again.\n',
+  );
+  process.exit(1);
+}

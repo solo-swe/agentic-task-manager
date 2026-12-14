@@ -1,0 +1,41 @@
+# Remote projects end to end (README.md, ATM-1049): three machines reached over SSH and a client with the app and the
+# CLI, all of one image (Dockerfile). `run.mjs` starts it with RUN_DIR set to the run's scratch folder, which holds the
+# run's throwaway key, ssh config and known hosts: never the user's ~/.ssh. Never run by CI.
+name: atm-remote-e2e
+
+x-machine: &machine
+  build: .
+  image: atm-remote-e2e
+  environment:
+    ROLE: machine
+  volumes:
+    - ${ATM_BIN:-../../target/debug/atm}:/usr/local/bin/atm:ro
+    - ./seed.sh:/usr/local/bin/remote-e2e-seed:ro
+    - ${RUN_DIR:?run.mjs sets RUN_DIR}/authorized_keys:/run/remote-e2e/authorized_keys:ro
+
+services:
+  box:
+    <<: *machine
+    hostname: box
+  alt:
+    <<: *machine
+    hostname: alt
+    environment:
+      ROLE: machine
+      SSH_PORT: "2222"
+  gone:
+    <<: *machine
+    hostname: gone
+  client:
+    build: .
+    image: atm-remote-e2e
+    hostname: client
+    environment:
+      ROLE: client
+    volumes:
+      - ${ATM_BIN:-../../target/debug/atm}:/usr/local/bin/atm:ro
+      - ${ATM_APP_BIN:-../../target/debug/atm-app}:/usr/local/bin/atm-app:ro
+      - ${RUN_DIR:?run.mjs sets RUN_DIR}/ssh:/home/ubuntu/.ssh
+    ports:
+      - 127.0.0.1:4444:4444
+    depends_on: [box, alt, gone]

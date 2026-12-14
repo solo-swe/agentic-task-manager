@@ -1,0 +1,976 @@
+diff --git a/dashboard/src/lib/api/remote.ts b/dashboard/src/lib/api/remote.ts
+index 2d3e2ab9..a0c1c35c 100644
+--- a/dashboard/src/lib/api/remote.ts
++++ b/dashboard/src/lib/api/remote.ts
+@@ -146,6 +146,22 @@ export async function remoteFetch(route: RemoteRoute, init?: RequestInit): Promi
+   }
+ }
+ 
++/** What machine `machine` answers to a GET of `path` (a route from its server's root, its query included), read as
++ * JSON (ATM-1041: a workspace's search and timeline there); null when it can't be asked, answers anything but 2xx, or
++ * not JSON */
++export async function askMachine(machine: string, path: string): Promise<unknown> {
++  try {
++    const answer = await invoke<PageResponse>('remote_request', {
++      machine,
++      request: { method: 'GET', path, headers: [], body: [] },
++    });
++    if (answer.status < 200 || answer.status >= 300) return null;
++    return JSON.parse(new TextDecoder().decode(new Uint8Array(answer.body))) as unknown;
++  } catch {
++    return null;
++  }
++}
++
+ /** A machine's workspace's projects, as atm there lists them (`api/v2/workspaces/<w>/projects`), asked with the tag
+  * the page last got: unchanged, its answer and tag, or why it can't be read now */
+ export type RemoteListing =
+diff --git a/dashboard/src/lib/api/timeline.ts b/dashboard/src/lib/api/timeline.ts
+index ca70328e..d9444c3f 100644
+--- a/dashboard/src/lib/api/timeline.ts
++++ b/dashboard/src/lib/api/timeline.ts
+@@ -55,8 +55,14 @@ export async function loadAllTimeline(
+ ): Promise<AllTimelineResult> {
+   const file = await fetchFile(allTimelineUrl(from, to), fetchFn, since);
+   if (file.unchanged) return file;
+-  const data = (isObject(file.data) ? file.data : {}) as Record<string, unknown>;
+-  const timeline: AllTimeline = {
++  return { unchanged: false, timeline: allTimelineOf(file.data, from, to), validators: file.validators };
++}
++
++/** A workspace's timeline as its route answers it (this server's, or a machine's, ATM-1041), asked from `from` to `to`:
++ * a project without an ID and a name, a sprint or a release that isn't one, left out */
++export function allTimelineOf(answer: unknown, from: string, to: string): AllTimeline {
++  const data = (isObject(answer) ? answer : {}) as Record<string, unknown>;
++  return {
+     from: isText(data.from) ? data.from : from,
+     to: isText(data.to) ? data.to : to,
+     projects: listOf<Record<string, unknown>>(data.projects, (p) => isText(p.id) && isText(p.name)).map((p) => ({
+@@ -66,5 +72,4 @@ export async function loadAllTimeline(
+       releases: releasesOf(p.releases),
+     })),
+   };
+-  return { unchanged: false, timeline, validators: file.validators };
+ }
+diff --git a/dashboard/src/lib/overview/OverviewActivity.svelte b/dashboard/src/lib/overview/OverviewActivity.svelte
+index ccbf4ede..13b156da 100644
+--- a/dashboard/src/lib/overview/OverviewActivity.svelte
++++ b/dashboard/src/lib/overview/OverviewActivity.svelte
+@@ -10,7 +10,7 @@
+   // The projects the overview shows ("Hide inactive projects" applies here too)
+   const shownIds = $derived(
+     new Set(
+-      dashboard.projects
++      dashboard.present
+         .filter((p) => !dashboard.overviewActiveOnly || isActive(p, dashboard.loadedAt))
+         .map((p) => p.id),
+     ),
+diff --git a/dashboard/src/lib/overview/ProjectsOverview.svelte b/dashboard/src/lib/overview/ProjectsOverview.svelte
+index 2281a08d..ce6c8a84 100644
+--- a/dashboard/src/lib/overview/ProjectsOverview.svelte
++++ b/dashboard/src/lib/overview/ProjectsOverview.svelte
+@@ -25,9 +25,11 @@
+   import OverviewReviews from './OverviewReviews.svelte';
+   import ProjectCard from './ProjectCard.svelte';
+   import RemoteProjects from './RemoteProjects.svelte';
++  import { absentLine, type AbsentMachine } from '../remote-projects';
+   import { inApp } from '../api/http';
+ 
+-  const ordered = $derived(orderProjects(dashboard.projects));
++  // A machine that isn't connected leaves its projects out, with a line saying so (ATM-1041)
++  const ordered = $derived(orderProjects(dashboard.present));
+   const active = $derived(ordered.filter((p) => isActive(p, dashboard.loadedAt)));
+   const shown = $derived(dashboard.overviewActiveOnly ? active : ordered);
+   // How many projects the option hides (or would): it shows only when there is one
+@@ -59,6 +61,14 @@
+       untrack(() => navigate(withBoardHidden(currentAddress(), hidden), { replace: true }));
+     }
+   });
++  // A machine connected again: its projects' tasks asked for, as a load while it was out left them out (ATM-1041)
++  let absentBefore: AbsentMachine[] = [];
++  $effect(() => {
++    const now = dashboard.absent;
++    const before = absentBefore;
++    absentBefore = now;
++    untrack(() => void dashboard.machinesChanged(before));
++  });
+ </script>
+ 
+ <!-- On the board, the page doesn't scroll: the board takes the window's height and its columns scroll (T-265) -->
+@@ -139,6 +149,9 @@
+         Hide inactive projects <span class="projects-hidden" id="projects-hidden">({inactive})</span></label
+       >
+     {/if}
++    {#each dashboard.absent as absent (absent.machine)}
++      <span class="projects-hidden" data-absent={absent.machine}>{absentLine(absent)}</span>
++    {/each}
+     {#if onTasks && noSprint.length}
+       <!-- So the board isn't empty without a word: these projects have nothing in the active sprints view -->
+       <span class="projects-hidden" id="board-no-active-sprint" title={noSprint.map((p) => p.name).join(', ')}
+diff --git a/dashboard/src/lib/overview/board-search.svelte.ts b/dashboard/src/lib/overview/board-search.svelte.ts
+index 07c6b292..f2733fa8 100644
+--- a/dashboard/src/lib/overview/board-search.svelte.ts
++++ b/dashboard/src/lib/overview/board-search.svelte.ts
+@@ -1,9 +1,12 @@
+ // The All projects search (T-261), shared by the Omniboard and All's List (ATM-752): the server searches every
+-// project's tasks (api/search, their descriptions and notes too, which the summaries' cards don't carry), and the page
++// project's tasks (api/search, their descriptions and notes too, which the summaries' cards don't carry), each remote
++// project's machine its own (remote-views.ts, ATM-1041), and the page
+ // keeps its cards among the results. Asked once per pause in typing, and again when the cards change (not on every
+ // poll).
+ import { boardOf, BOARD_COLUMNS, type BoardMatch } from '../allboard';
++import { inApp } from '../api/http';
+ import { searchProjects, type ProjectEntry } from '../load';
++import { remoteWorkspaces, searchWorkspace } from '../remote-views';
+ import { dashboard } from '../state.svelte';
+ 
+ export const SEARCH_PAUSE_MS = 300;
+@@ -31,7 +34,8 @@ export function boardSearch(projects: () => readonly ProjectEntry[]): { readonly
+     let current = true;
+     const timer = setTimeout(
+       () =>
+-        searchProjects(query)
++        // In the app, the remote projects' machines too (ATM-1041): the browser's page has none
++        (inApp ? searchWorkspace(query, remoteWorkspaces(projects())) : searchProjects(query))
+           .then((found) => current && (match = found))
+           .catch((e) => console.error('Searching the projects failed:', e)),
+       SEARCH_PAUSE_MS,
+diff --git a/dashboard/src/lib/remote-projects.ts b/dashboard/src/lib/remote-projects.ts
+index c60f6a47..d4223a14 100644
+--- a/dashboard/src/lib/remote-projects.ts
++++ b/dashboard/src/lib/remote-projects.ts
+@@ -3,8 +3,10 @@
+ // projects under their own IDs (`<id>@<machine>`), named `ATM @ build-box` wherever a project's name shows. A machine
+ // that can't be read now keeps the projects the workspace names, as it last named them; all of a workspace's, which it
+ // can't know, wait for it.
++import type { ConnectionState } from './api/machines';
+ import { remotePageId, type RemoteHome } from './api/remote';
+ import { projectsFrom, type ProjectEntry, type RemoteProject } from './load';
++import { linkDown, linkShow } from './machine-link';
+ 
+ /** One machine's workspace the workspace here lists from: every project of it, or these (their IDs there, with the
+  * names the workspace file last gave them) */
+@@ -80,3 +82,62 @@ export function remoteEntries(source: RemoteSource, listed: unknown): RemoteEntr
+   // One the machine no longer lists is missing, as a local project whose folder is gone
+   return source.projects.map((p) => entry(there.find((t) => t.id === p.id) ?? named(p, true)));
+ }
++
++/** Where page project `project` is, when it is on another machine */
++export function homeOf(project: ProjectEntry): RemoteHome | undefined {
++  return (project as Partial<RemoteEntry>).home;
++}
++
++/** A machine the views across projects leave out now (§5.4, ATM-1041), as its connection says: how many of the
++ * projects it has, and why */
++export interface AbsentMachine {
++  machine: string;
++  machineName: string;
++  projects: number;
++  why: 'connecting' | 'offline' | 'stopped';
++}
++
++/** The machines of `projects` whose connection isn't up (`stateOf`: each one's as last told; one never told is taken
++ * as up, as a page takes it), in the order their projects come */
++export function absentMachines(
++  projects: readonly ProjectEntry[],
++  stateOf: (machine: string) => ConnectionState | undefined,
++): AbsentMachine[] {
++  const absent = new Map<string, AbsentMachine>();
++  for (const project of projects) {
++    const home = homeOf(project);
++    const state = home && stateOf(home.machine);
++    if (!home || !state || !linkDown(state)) continue;
++    const show = linkShow(state);
++    const why = show === 'quiet' || show === 'approval' ? 'connecting' : show === 'away' ? 'offline' : 'stopped';
++    const known = absent.get(home.machine);
++    if (known) known.projects += 1;
++    else absent.set(home.machine, { machine: home.machine, machineName: home.machineName, projects: 1, why });
++  }
++  return [...absent.values()];
++}
++
++/** `projects` without those on `absent`'s machines */
++export function presentProjects(projects: readonly ProjectEntry[], absent: readonly AbsentMachine[]): ProjectEntry[] {
++  const away = new Set(absent.map((a) => a.machine));
++  return projects.filter((p) => !away.has(homeOf(p)?.machine ?? ''));
++}
++
++/** The machines left out `before` that aren't `now`: connected again, their projects' tasks to be asked for (a load
++ * while they were out didn't) */
++export function returnedMachines(before: readonly AbsentMachine[], now: readonly AbsentMachine[]): string[] {
++  const still = new Set(now.map((a) => a.machine));
++  return before.map((a) => a.machine).filter((machine) => !still.has(machine));
++}
++
++const WHY: Record<AbsentMachine['why'], string> = {
++  connecting: 'connecting',
++  offline: 'offline',
++  stopped: 'not connected',
++};
++
++/** The line a view across projects says of a machine it leaves out: `home-server’s 2 projects aren’t shown: offline` */
++export function absentLine(absent: AbsentMachine): string {
++  const what = absent.projects === 1 ? 'project isn’t' : 'projects aren’t';
++  return `${absent.machineName}’s ${absent.projects} ${what} shown: ${WHY[absent.why]}`;
++}
+diff --git a/dashboard/src/lib/remote-views.ts b/dashboard/src/lib/remote-views.ts
+new file mode 100644
+index 00000000..6aabe2b3
+--- /dev/null
++++ b/dashboard/src/lib/remote-views.ts
+@@ -0,0 +1,109 @@
++// The views across projects with the workspace's remote ones (docs/remote-projects-design.md §5.4, ATM-1041): what this
++// server answers for all its projects at once (the search, All projects' timeline) covers only its own, so each
++// machine's workspace the page's remote projects are in is asked the same, through its connection, and its answer
++// kept for the projects listed here, under their page IDs. A machine that doesn't answer adds nothing.
++import { askMachine } from './api/remote';
++import { idSegment } from './api/id-segment';
++import { allTimelineOf, loadAllTimeline, type AllTimelineResult } from './api/timeline';
++import type { Fetch, Validators } from './api/http';
++import { searchProjects, type ProjectEntry } from './load';
++import type { AllTimeline } from './project-timeline';
++import { homeOf, onMachine } from './remote-projects';
++
++/** A machine's workspace that page projects are in: each of them by its ID there, to its page ID */
++export interface RemoteWorkspace {
++  machine: string;
++  machineName: string;
++  workspace: string;
++  pages: Map<string, string>;
++}
++
++/** The machines' workspaces of the remote projects among `projects`, in the order their projects come */
++export function remoteWorkspaces(projects: readonly ProjectEntry[]): RemoteWorkspace[] {
++  const places = new Map<string, RemoteWorkspace>();
++  for (const project of projects) {
++    const home = homeOf(project);
++    if (!home) continue;
++    const key = `${home.machine} ${home.workspace}`;
++    const place = places.get(key) ?? {
++      machine: home.machine,
++      machineName: home.machineName,
++      workspace: home.workspace,
++      pages: new Map<string, string>(),
++    };
++    place.pages.set(home.project, project.id);
++    places.set(key, place);
++  }
++  return [...places.values()];
++}
++
++/** A workspace's search answer there (`{<project>: [<task ID>…]}`), for the projects listed here, by page ID */
++export function remoteMatches(place: RemoteWorkspace, answer: unknown): Map<string, Set<string>> {
++  const found = new Map<string, Set<string>>();
++  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return found;
++  for (const [project, ids] of Object.entries(answer)) {
++    const page = place.pages.get(project);
++    if (page && Array.isArray(ids)) found.set(page, new Set(ids.filter((id): id is string => typeof id === 'string')));
++  }
++  return found;
++}
++
++/** A workspace's timeline there, from `from` to `to`: the lanes of the projects listed here, by page ID, each named
++ * with its machine */
++export function remoteLanes(
++  place: RemoteWorkspace,
++  answer: unknown,
++  from: string,
++  to: string,
++): AllTimeline['projects'] {
++  return allTimelineOf(answer, from, to).projects.flatMap((p) => {
++    const page = place.pages.get(p.id);
++    return page ? [{ ...p, id: page, name: onMachine(p.name, place.machineName) }] : [];
++  });
++}
++
++const route = (place: RemoteWorkspace, what: string, query: URLSearchParams) =>
++  `api/v2/workspaces/${idSegment(place.workspace)}/${what}?${query}`;
++
++/** The tasks matching `query` in every project of the workspace (this server's search) and in its remote ones on
++ * `places` (each machine's): their IDs per page project. This server's failing throws, as before; a machine's adds
++ * nothing */
++export async function searchWorkspace(
++  query: string,
++  places: readonly RemoteWorkspace[],
++  fetchFn?: Fetch,
++): Promise<Map<string, Set<string>>> {
++  const [local, ...remote] = await Promise.all([
++    searchProjects(query, fetchFn),
++    ...places.map(async (place) =>
++      remoteMatches(place, await askMachine(place.machine, route(place, 'search', new URLSearchParams({ q: query })))),
++    ),
++  ]);
++  for (const found of remote) for (const [page, ids] of found) local.set(page, ids);
++  return local;
++}
++
++/** All projects' timeline from `from` to `to`: this server's, asked with `since` (its tag), and with remote projects
++ * on `places` each machine's lanes for them, asked every time (their answers have no one tag) */
++export async function loadWorkspaceTimeline(
++  from: string,
++  to: string,
++  places: readonly RemoteWorkspace[],
++  since?: Validators,
++  fetchFn?: Fetch,
++): Promise<AllTimelineResult> {
++  if (!places.length) return loadAllTimeline(from, to, fetchFn, since);
++  const query = new URLSearchParams({ from, to });
++  const [local, ...lanes] = await Promise.all([
++    loadAllTimeline(from, to, fetchFn),
++    ...places.map(async (place) =>
++      remoteLanes(place, await askMachine(place.machine, route(place, 'timeline', query)), from, to),
++    ),
++  ]);
++  if (local.unchanged) return local;
++  return {
++    unchanged: false,
++    timeline: { ...local.timeline, projects: [...local.timeline.projects, ...lanes.flat()] },
++    validators: local.validators,
++  };
++}
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index a163dec6..ad775341 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -3,7 +3,17 @@ import { listRemoteProjects, onWriteLost, remoteHome, setRemoteHomes, type Remot
+ import { keepProjects, keptProjects } from './kept-projects';
+ import { linkDown } from './machine-link';
+ import { machineLinks } from './machines/links.svelte';
+-import { onMachine, remoteEntries, remoteSources, sourceKey, type RemoteEntry } from './remote-projects';
++import {
++  absentMachines,
++  onMachine,
++  presentProjects,
++  remoteEntries,
++  remoteSources,
++  returnedMachines,
++  sourceKey,
++  type AbsentMachine,
++  type RemoteEntry,
++} from './remote-projects';
+ import {
+   checkAppUpdate,
+   installAppUpdate,
+@@ -499,6 +509,11 @@ export class DashboardState {
+     const home = this.projectId ? remoteHome(this.projectId) : undefined;
+     return !!home && linkDown(machineLinks.of(home.machine)?.state);
+   });
++  /** The machines the views across projects leave out now, as their connections say (ATM-1041,
++   * docs/remote-projects-design.md §5.4): each with how many projects and why */
++  absent = $derived(absentMachines(this.projects, (machine) => machineLinks.of(machine)?.state));
++  /** The projects the views across projects show: the workspace's, but those on a machine that isn't connected */
++  present = $derived(presentProjects(this.projects, this.absent));
+   /** Whether the page polls: in the browser, with auto-refresh on (a remote page whose machine is away reads again on
+    * its own timer: machines/RemoteStatus.svelte) */
+   polls = $derived(!this.live && this.autoRefresh);
+@@ -1220,13 +1235,22 @@ export class DashboardState {
+     this.overviewTab = tab;
+   }
+ 
++  /** The machines left out of the views across projects changed from `before` (ATM-1041): one connected again has
++   * its workspace's projects read again (their summaries are its list's) and their tasks asked for, on the overview,
++   * as a load while it was out left them out. Never piled on a load still out: done once it is over, as a poll is */
++  async machinesChanged(before: readonly AbsentMachine[]) {
++    if (this.route.page !== 'overview' || !returnedMachines(before, this.absent).length) return;
++    if (this.#loads.busy) this.#pollMissed = true;
++    else await this.reload();
++  }
++
+   /** Every listed project's tasks and claims, for the overview's views across projects; a failure keeps what was
+-   * there */
++   * there. A machine that isn't connected isn't asked: its projects are left out of those views (ATM-1041) */
+   private async refreshProjectSources() {
+     const key = this.workspace;
+     const ticket = this.#sourcesLoads.ask();
+     try {
+-      const sources = await loadProjectSources(this.projects, this.projectSources);
++      const sources = await loadProjectSources(this.present, this.projectSources);
+       // Another workspace by now, or a newer answer already in (ATM-675)
+       if (!ticket.current(key)) return;
+       this.projectSources = sources;
+diff --git a/dashboard/src/lib/timeline/AllTimelinePage.svelte b/dashboard/src/lib/timeline/AllTimelinePage.svelte
+index 5b2436fc..a2dc64bf 100644
+--- a/dashboard/src/lib/timeline/AllTimelinePage.svelte
++++ b/dashboard/src/lib/timeline/AllTimelinePage.svelte
+@@ -5,7 +5,7 @@
+   // project's name opens its own Timeline at the same window. The frame (TimelineFrame) has the window and moving in
+   // time.
+   import type { Snippet } from 'svelte';
+-  import { loadAllTimeline } from '../api/timeline';
++  import { loadWorkspaceTimeline, remoteWorkspaces } from '../remote-views';
+   import type { Validators } from '../api/http';
+   import type { ProjectEntry } from '../load';
+   import { currentAddress, navigate } from '../navigation';
+@@ -43,8 +43,11 @@
+     ),
+   );
+ 
++  // The machines' workspaces of the remote projects shown, each asked its own lanes (ATM-1041)
++  const places = $derived(remoteWorkspaces(projects));
++
+   async function read(from: string, to: string, _bucket: Bucket | null, since?: Validators) {
+-    const result = await loadAllTimeline(from, to, undefined, since);
++    const result = await loadWorkspaceTimeline(from, to, places, since);
+     return result.unchanged
+       ? result
+       : { unchanged: false as const, data: result.timeline, validators: result.validators };
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index a646e827..39acf97a 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1689,10 +1689,44 @@ export class TasksServer {
+       },
+     });
+     if (request.path === '__atm/whoami') return answer(200, this.machineWhoami);
++    // A workspace's search and All projects' timeline there (ATM-1041), over its projects
++    const [whole, wholeWorkspace, across] =
++      /^api\/v2\/workspaces\/([^/]+)\/(search|timeline)$/.exec(request.path.split('?')[0]) ?? [];
++    if (whole) {
++      const listed = this.remoteMachines[machine]?.[decodeURIComponent(wholeWorkspace)];
++      if (!listed) return answer(404, { error: 'not found' });
++      const query = new URLSearchParams(request.path.split('?')[1] ?? '');
++      if (across === 'search') {
++        const words = (query.get('q') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
++        return answer(
++          200,
++          Object.fromEntries(
++            listed.map((p) => [
++              p.id,
++              (JSON.parse(p.body) as TasksData).tasks
++                .filter((t) => words.every((w) => `${t.id} ${t.name}`.toLowerCase().includes(w)))
++                .map((t) => t.id),
++            ]),
++          ),
++        );
++      }
++      return answer(200, {
++        from: query.get('from'),
++        to: query.get('to'),
++        projects: listed.map((p) => {
++          const { sprints, releases } = JSON.parse(asTimeline(p.body, null, query)) as Record<string, unknown>;
++          return { id: p.id, name: p.name, sprints, releases };
++        }),
++      });
++    }
+     const [, workspace, rest] = /^api\/v2\/workspaces\/([^/]+)\/projects(.*)$/.exec(request.path.split('?')[0]) ?? [];
+     const projects = workspace ? this.remoteMachines[machine]?.[decodeURIComponent(workspace)] : undefined;
+     if (!projects) return answer(404, { error: 'not found' });
+-    if (!rest) return answer(200, { projects: projects.map(({ id, name, path }) => ({ id, name, path })) });
++    // With each one's summary, as atm serve lists them (its Omniboard cards: ATM-1041)
++    if (!rest)
++      return answer(200, {
++        projects: projects.map(({ id, name, path, body }) => ({ id, name, path, summary: atmSummary(body) })),
++      });
+     const [, id, route] = /^\/([^/]+)\/(.+)$/.exec(rest) ?? [];
+     const project = projects.find((p) => p.id === decodeURIComponent(id ?? ''));
+     if (!project) return answer(404, { error: 'unknown project' });
+diff --git a/dashboard/tests/e2e/remote-projects.spec.ts b/dashboard/tests/e2e/remote-projects.spec.ts
+index 6b20bc4d..46706d80 100644
+--- a/dashboard/tests/e2e/remote-projects.spec.ts
++++ b/dashboard/tests/e2e/remote-projects.spec.ts
+@@ -117,6 +117,49 @@ test.describe('remote projects in the app', () => {
+     await expect(page).toHaveURL(/\/workspaces/);
+   });
+ 
++  // ATM-1041 (§5.4): the views across projects take the remote ones too; an offline machine's are left out, said so
++  test('in the views across projects with the others; left out, said so, while its machine is offline', async ({
++    page,
++    tasksServer,
++  }) => {
++    await withRemote(tasksServer);
++    await page.goto('/projects');
++    await expect(page.locator('.project-card[data-id="atm@box"]')).toBeVisible();
++    await page.goto('/board');
++    // The fixture's projects have no active sprint: every task
++    await page.locator('#board-scope [data-scope="all"]').click();
++    const cards = page.locator('#overview-panel [data-project="atm@box"]');
++    await expect(cards.first()).toBeVisible();
++
++    await tasksServer.tellMachine('box', { kind: 'offline' }, 'Build box offline');
++    await expect(page.locator('[data-absent="box"]')).toHaveText('Build box’s 1 project isn’t shown: offline');
++    await expect(cards).toHaveCount(0);
++
++    await tasksServer.tellMachine('box', { kind: 'connected' }, null);
++    await expect(page.locator('[data-absent="box"]')).toHaveCount(0);
++    await expect(cards.first()).toBeVisible();
++
++    // A page loaded while it was offline: its projects' tasks asked for once it connects
++    tasksServer.machineStates = { box: { state: { kind: 'offline' }, words: 'Build box offline' } };
++    await page.reload();
++    await expect(page.locator('[data-absent="box"]')).toBeVisible();
++    await expect(cards).toHaveCount(0);
++    await tasksServer.tellMachine('box', { kind: 'connected' }, null);
++    await expect(cards.first()).toBeVisible();
++  });
++
++  test('All projects’ search and timeline ask its machine', async ({ page, tasksServer }) => {
++    await withRemote(tasksServer);
++    await page.goto('/timeline');
++    await expect(page.locator('.tl-project[data-project="atm@box"]')).toBeVisible();
++    expect(tasksServer.remoteRequests.some((r) => r.startsWith('box GET api/v2/workspaces/work/timeline?'))).toBe(true);
++    await page.goto('/board');
++    await page.locator('#board-scope [data-scope="all"]').click();
++    await expect(page.locator('#overview-panel [data-project="atm@box"]').first()).toBeVisible();
++    await page.locator('#board-search').fill('only');
++    await expect.poll(() => tasksServer.remoteRequests).toContain('box GET api/v2/workspaces/work/search?q=only');
++  });
++
+   test('its right-click: Copy path on its machine, no workspace changes', async ({ page, context, tasksServer }) => {
+     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+     await withRemote(tasksServer);
+diff --git a/dashboard/tests/unit/api-remote.test.ts b/dashboard/tests/unit/api-remote.test.ts
+index 0ae4cb40..a8aae080 100644
+--- a/dashboard/tests/unit/api-remote.test.ts
++++ b/dashboard/tests/unit/api-remote.test.ts
+@@ -5,6 +5,7 @@ const app = vi.hoisted(() => ({ invoke: vi.fn() }));
+ vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke, isTauri: () => false }));
+ 
+ const {
++  askMachine,
+   listRemoteProjects,
+   offlineWrite,
+   onWriteLost,
+@@ -165,6 +166,27 @@ describe('a remote request', () => {
+   });
+ });
+ 
++// ATM-1041: a workspace's search and timeline there
++describe('a GET asked of a machine', () => {
++  it('its JSON answer, from the route given', async () => {
++    app.invoke.mockResolvedValue(answer(200, '{"atm":["ATM-1"]}'));
++    expect(await askMachine('box', 'api/v2/workspaces/work/search?q=x')).toEqual({ atm: ['ATM-1'] });
++    expect(app.invoke).toHaveBeenCalledWith('remote_request', {
++      machine: 'box',
++      request: { method: 'GET', path: 'api/v2/workspaces/work/search?q=x', headers: [], body: [] },
++    });
++  });
++
++  it('none when it can’t be asked, answers anything but 2xx, or not JSON', async () => {
++    app.invoke.mockRejectedValueOnce({ kind: 'not_found', message: 'no machine box' });
++    expect(await askMachine('box', 'x')).toBeNull();
++    app.invoke.mockResolvedValueOnce(answer(404, '{"error":"no"}'));
++    expect(await askMachine('box', 'x')).toBeNull();
++    app.invoke.mockResolvedValueOnce(answer(200, 'not json'));
++    expect(await askMachine('box', 'x')).toBeNull();
++  });
++});
++
+ describe('a machine’s workspace’s projects', () => {
+   it('are asked with the tag last got, and come with theirs', async () => {
+     app.invoke.mockResolvedValueOnce(answer(200, '{"projects":[{"id":"atm"}]}', [['etag', '"l2"']]));
+diff --git a/dashboard/tests/unit/remote-projects.test.ts b/dashboard/tests/unit/remote-projects.test.ts
+index 28610930..590133e6 100644
+--- a/dashboard/tests/unit/remote-projects.test.ts
++++ b/dashboard/tests/unit/remote-projects.test.ts
+@@ -1,6 +1,17 @@
+ import { describe, expect, it } from 'vitest';
++import type { ConnectionState } from '../../src/lib/api/machines';
+ import type { RemoteProject } from '../../src/lib/load';
+-import { onMachine, remoteEntries, remoteSources, sourceKey, type RemoteSource } from '../../src/lib/remote-projects';
++import {
++  absentLine,
++  absentMachines,
++  onMachine,
++  presentProjects,
++  remoteEntries,
++  remoteSources,
++  returnedMachines,
++  sourceKey,
++  type RemoteSource,
++} from '../../src/lib/remote-projects';
+ 
+ // ATM-1039: a workspace's remote projects as projects of the page
+ const entry = (over: Partial<RemoteProject>): RemoteProject => ({
+@@ -93,3 +104,78 @@ describe('a source’s page projects', () => {
+     expect(remoteEntries(source({ all: true, projects: [] }), null)).toEqual([]);
+   });
+ });
++
++// ATM-1041 (§5.4): a machine that isn't connected leaves its projects out of the views across projects
++describe('the machines the views across projects leave out', () => {
++  const local = { id: 'p1', name: 'P1', path: '/p1', missing: false, summary: null, worktrees: [] };
++  const [atm, lfb] = remoteEntries(
++    source({
++      projects: [
++        { id: 'atm', name: 'ATM' },
++        { id: 'lfb', name: 'LFB' },
++      ],
++    }),
++    null,
++  );
++  const [mini] = remoteEntries(
++    source({ machine: 'mini', machineName: 'Mini', projects: [{ id: 'x', name: 'X' }] }),
++    null,
++  );
++  const projects = [local, atm, lfb, mini];
++  const states = (told: Record<string, ConnectionState>) => (machine: string) => told[machine];
++
++  it('none while every machine is connected, or not told yet: every project shown', () => {
++    const everyone: Record<string, ConnectionState>[] = [
++      {},
++      { box: { kind: 'connected' }, mini: { kind: 'connected' } },
++    ];
++    for (const told of everyone) {
++      const absent = absentMachines(projects, states(told));
++      expect(absent).toEqual([]);
++      expect(presentProjects(projects, absent)).toEqual(projects);
++    }
++  });
++
++  it.each([
++    [{ kind: 'reconnecting', retry_in: 10, why: 'lost' }, 'offline'],
++    [{ kind: 'offline' }, 'offline'],
++    [{ kind: 'connecting' }, 'connecting'],
++    [{ kind: 'installing', attempt: 1, sent: 0, total: 9 }, 'connecting'],
++    [{ kind: 'awaiting_approval', url: 'https://login.example/a' }, 'connecting'],
++    [{ kind: 'endpoint_unavailable' }, 'stopped'],
++    [{ kind: 'host_key_changed' }, 'stopped'],
++    [{ kind: 'failed', message: 'no' }, 'stopped'],
++  ] as [ConnectionState, string][])('%o: its projects left out, %s', (state, why) => {
++    const absent = absentMachines(projects, states({ box: state, mini: { kind: 'connected' } }));
++    expect(absent).toEqual([{ machine: 'box', machineName: 'Build box', projects: 2, why }]);
++    expect(presentProjects(projects, absent).map((p) => p.id)).toEqual(['p1', 'x@mini']);
++  });
++
++  it('each machine on its own, in the order their projects come; local projects never', () => {
++    const absent = absentMachines(projects, states({ box: { kind: 'offline' }, mini: { kind: 'offline' } }));
++    expect(absent.map((a) => [a.machine, a.projects])).toEqual([
++      ['box', 2],
++      ['mini', 1],
++    ]);
++    expect(presentProjects(projects, absent)).toEqual([local]);
++  });
++
++  it('a machine out before and not now has returned; one still out, or out only now, hasn’t', () => {
++    const out = (machine: string) => ({ machine, machineName: machine, projects: 1, why: 'offline' as const });
++    expect(returnedMachines([out('box'), out('mini')], [out('mini')])).toEqual(['box']);
++    expect(returnedMachines([out('box')], [out('box'), out('mini')])).toEqual([]);
++    expect(returnedMachines([], [])).toEqual([]);
++  });
++
++  it('say so in a line, one project or more', () => {
++    expect(absentLine({ machine: 'box', machineName: 'home-server', projects: 2, why: 'offline' })).toBe(
++      'home-server’s 2 projects aren’t shown: offline',
++    );
++    expect(absentLine({ machine: 'box', machineName: 'Build box', projects: 1, why: 'connecting' })).toBe(
++      'Build box’s 1 project isn’t shown: connecting',
++    );
++    expect(absentLine({ machine: 'box', machineName: 'Build box', projects: 3, why: 'stopped' })).toBe(
++      'Build box’s 3 projects aren’t shown: not connected',
++    );
++  });
++});
+diff --git a/dashboard/tests/unit/remote-views.test.ts b/dashboard/tests/unit/remote-views.test.ts
+new file mode 100644
+index 00000000..077611ac
+--- /dev/null
++++ b/dashboard/tests/unit/remote-views.test.ts
+@@ -0,0 +1,145 @@
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++
++// ATM-1041 (docs/remote-projects-design.md §5.4): the views across projects with the remote ones. This server's search
++// and timeline, and each machine's answers, faked
++const f = vi.hoisted(() => ({
++  askMachine: vi.fn(),
++  searchProjects: vi.fn(),
++  loadAllTimeline: vi.fn(),
++}));
++vi.mock('../../src/lib/api/remote', async (actual) => ({ ...(await actual()), askMachine: f.askMachine }));
++vi.mock('../../src/lib/load', async (actual) => ({ ...(await actual()), searchProjects: f.searchProjects }));
++vi.mock('../../src/lib/api/timeline', async (actual) => ({ ...(await actual()), loadAllTimeline: f.loadAllTimeline }));
++vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }));
++
++const { loadWorkspaceTimeline, remoteLanes, remoteMatches, remoteWorkspaces, searchWorkspace } =
++  await import('../../src/lib/remote-views');
++const { remoteEntries } = await import('../../src/lib/remote-projects');
++
++const local = { id: 'p1', name: 'P1', path: '/p1', missing: false, summary: null, worktrees: [] };
++const onBox = remoteEntries(
++  {
++    machine: 'box',
++    machineName: 'Build box',
++    workspace: 'work',
++    all: false,
++    projects: [
++      { id: 'atm', name: 'ATM' },
++      { id: 'lfb', name: 'LFB' },
++    ],
++  },
++  null,
++);
++const onMini = remoteEntries(
++  { machine: 'mini', machineName: 'Mini', workspace: 'default', all: false, projects: [{ id: 'x', name: 'X' }] },
++  null,
++);
++const projects = [local, ...onBox, ...onMini];
++const [box, mini] = remoteWorkspaces(projects);
++
++const sprint = { name: 'S1', start: '2026-12-01T00:00:00Z' };
++const lane = (id: string, name: string) => ({ id, name, sprints: [sprint], releases: [] });
++
++beforeEach(() => {
++  f.askMachine.mockReset();
++  f.searchProjects.mockReset();
++  f.loadAllTimeline.mockReset();
++});
++
++describe('the machines’ workspaces of the remote projects', () => {
++  it('each with its projects there by page ID, in the order they come; local projects none', () => {
++    expect(remoteWorkspaces(projects)).toEqual([
++      {
++        machine: 'box',
++        machineName: 'Build box',
++        workspace: 'work',
++        pages: new Map([
++          ['atm', 'atm@box'],
++          ['lfb', 'lfb@box'],
++        ]),
++      },
++      { machine: 'mini', machineName: 'Mini', workspace: 'default', pages: new Map([['x', 'x@mini']]) },
++    ]);
++    expect(remoteWorkspaces([local])).toEqual([]);
++  });
++});
++
++describe('a machine’s answers', () => {
++  it('its search: the projects listed here, by page ID; others, and what isn’t an ID, left out', () => {
++    expect(remoteMatches(box, { atm: ['ATM-1', 7, 'ATM-2'], other: ['O-1'], lfb: 'LFB-1' })).toEqual(
++      new Map([['atm@box', new Set(['ATM-1', 'ATM-2'])]]),
++    );
++    for (const odd of [null, [], 'x', 5]) expect(remoteMatches(box, odd)).toEqual(new Map());
++  });
++
++  it('its timeline: the lanes of the projects listed here, by page ID, named with the machine', () => {
++    const answer = { from: 'a', to: 'b', projects: [lane('atm', 'ATM'), lane('other', 'OTHER'), { id: 'lfb' }] };
++    expect(remoteLanes(box, answer, 'a', 'b')).toEqual([{ ...lane('atm@box', 'ATM @ Build box') }]);
++    expect(remoteLanes(box, null, 'a', 'b')).toEqual([]);
++  });
++});
++
++describe('search across the workspace', () => {
++  it('this server’s matches and each machine’s, asked its workspace’s search there', async () => {
++    f.searchProjects.mockResolvedValue(new Map([['p1', new Set(['T-1'])]]));
++    f.askMachine.mockImplementation(async (machine: string) =>
++      machine === 'box' ? { atm: ['ATM-1'] } : { x: ['X-9'] },
++    );
++    const found = await searchWorkspace('fix login', [box, mini]);
++    expect(found).toEqual(
++      new Map([
++        ['p1', new Set(['T-1'])],
++        ['atm@box', new Set(['ATM-1'])],
++        ['x@mini', new Set(['X-9'])],
++      ]),
++    );
++    expect(f.askMachine.mock.calls).toEqual([
++      ['box', 'api/v2/workspaces/work/search?q=fix+login'],
++      ['mini', 'api/v2/workspaces/default/search?q=fix+login'],
++    ]);
++  });
++
++  it('a machine that doesn’t answer adds nothing; this server failing fails it, as before', async () => {
++    f.searchProjects.mockResolvedValue(new Map([['p1', new Set(['T-1'])]]));
++    f.askMachine.mockResolvedValue(null);
++    expect(await searchWorkspace('x', [box])).toEqual(new Map([['p1', new Set(['T-1'])]]));
++    f.searchProjects.mockRejectedValue(new Error('api/search: HTTP 500'));
++    await expect(searchWorkspace('x', [box])).rejects.toThrow('HTTP 500');
++  });
++
++  it('no remote project: this server alone, no machine asked', async () => {
++    f.searchProjects.mockResolvedValue(new Map());
++    await searchWorkspace('x', []);
++    expect(f.askMachine).not.toHaveBeenCalled();
++  });
++});
++
++describe('All projects’ timeline across the workspace', () => {
++  const here = { from: 'a', to: 'b', projects: [lane('p1', 'P1')] };
++
++  it('no remote project: this server’s, asked with its tag; unchanged stays unchanged', async () => {
++    f.loadAllTimeline.mockResolvedValue({ unchanged: true });
++    expect(await loadWorkspaceTimeline('a', 'b', [], { etag: '"t"' })).toEqual({ unchanged: true });
++    expect(f.loadAllTimeline).toHaveBeenCalledWith('a', 'b', undefined, { etag: '"t"' });
++    expect(f.askMachine).not.toHaveBeenCalled();
++  });
++
++  it('with remote ones: this server’s lanes, then each machine’s for its projects, asked every time', async () => {
++    f.loadAllTimeline.mockResolvedValue({ unchanged: false, timeline: here, validators: { etag: '"t2"' } });
++    f.askMachine.mockImplementation(async (machine: string) =>
++      machine === 'box' ? { projects: [lane('lfb', 'LFB')] } : null,
++    );
++    const result = await loadWorkspaceTimeline('a', 'b', [box, mini], { etag: '"t"' });
++    expect(result).toEqual({
++      unchanged: false,
++      timeline: { ...here, projects: [lane('p1', 'P1'), lane('lfb@box', 'LFB @ Build box')] },
++      validators: { etag: '"t2"' },
++    });
++    // Without the tag: the machines' answers have none to go with it
++    expect(f.loadAllTimeline).toHaveBeenCalledWith('a', 'b', undefined);
++    expect(f.askMachine.mock.calls).toEqual([
++      ['box', 'api/v2/workspaces/work/timeline?from=a&to=b'],
++      ['mini', 'api/v2/workspaces/default/timeline?from=a&to=b'],
++    ]);
++  });
++});
+diff --git a/dashboard/tests/unit/state.test.ts b/dashboard/tests/unit/state.test.ts
+index 043cf146..227429fa 100644
+--- a/dashboard/tests/unit/state.test.ts
++++ b/dashboard/tests/unit/state.test.ts
+@@ -502,6 +502,59 @@ describe('loading', () => {
+       expect(s.remoteDown).toBe(false);
+       machineLinks.states = {};
+     });
++
++    // ATM-1041 (§5.4): a machine that isn't connected leaves its projects out of the views across projects
++    it('the views across projects: a machine not connected left out, said, and not asked for their sources', async () => {
++      f.loadProjects.mockResolvedValue(withRemote(remote(), remote({ id: 'other', name: 'Other' })));
++      f.listRemote.mockResolvedValue(there('atm', 'other'));
++      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline' } };
++      const s = new DashboardState();
++      await s.load();
++      expect(s.absent).toEqual([{ machine: 'box', machineName: 'Build box', projects: 2, why: 'offline' }]);
++      expect(s.present.map((p) => p.id)).toEqual(['p1']);
++      expect(f.loadProjectSources).toHaveBeenLastCalledWith([project('p1')], []);
++      const before = s.absent;
++      machineLinks.states = { box: { state: { kind: 'connected' }, words: null } };
++      expect([s.absent, s.present.map((p) => p.id)]).toEqual([[], ['p1', 'atm@box', 'other@box']]);
++      // Connected again: the machine's workspace read again, and their tasks asked for; nothing changed, nothing asked
++      f.loadProjectSources.mockClear();
++      f.listRemote.mockClear();
++      await s.machinesChanged(before);
++      expect(f.listRemote).toHaveBeenCalledTimes(1);
++      expect(f.loadProjectSources).toHaveBeenCalledTimes(1);
++      expect(f.loadProjectSources.mock.calls[0][0].map((p: { id: string }) => p.id)).toEqual([
++        'p1',
++        'atm@box',
++        'other@box',
++      ]);
++      await s.machinesChanged([]);
++      expect(f.loadProjectSources).toHaveBeenCalledTimes(1);
++
++      // While a load is out: done once it is over, not beside it
++      let answer: (v: unknown) => void = () => {};
++      f.loadProjects.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
++      const out = s.reload();
++      await settle();
++      const asked = f.loadProjects.mock.calls.length;
++      await s.machinesChanged(before);
++      expect(f.loadProjects.mock.calls.length).toBe(asked);
++      answer({ unchanged: true });
++      await out;
++      await settle();
++      expect(f.loadProjects.mock.calls.length).toBe(asked + 1);
++      machineLinks.states = {};
++    });
++
++    it('a machine connected again off the overview: nothing asked until the overview loads', async () => {
++      f.address = '/projects/p1';
++      f.loadProjects.mockResolvedValue(withRemote(remote()));
++      f.listRemote.mockResolvedValue(there('atm'));
++      const s = new DashboardState();
++      await s.load();
++      f.loadProjectSources.mockClear();
++      await s.machinesChanged([{ machine: 'box', machineName: 'Build box', projects: 1, why: 'offline' }]);
++      expect(f.loadProjectSources).not.toHaveBeenCalled();
++    });
+   });
+ 
+   it('a project the address names that isn’t listed is its own page; none listed says how to add one', async () => {
+diff --git a/docs/remote-projects-design.md b/docs/remote-projects-design.md
+index cf4a2688..cec831e0 100644
+--- a/docs/remote-projects-design.md
++++ b/docs/remote-projects-design.md
+@@ -383,6 +383,18 @@ The Projects overview, the Board, Agents, Progress, the timeline and search cove
+ projects together: the app asks each machine's client and merges the answers. A machine that's offline leaves its
+ projects out of these views, with a line saying so (*home-server's 2 projects aren't shown: offline*).
+ 
++**As built (ATM-1041):** the views across projects take the page's projects but those on a machine whose connection
++isn't up (`dashboard.present`; `absentMachines` in `remote-projects.ts`, the rule a remote page dims by). A machine
++still connecting is *connecting*, one retrying or offline *offline*, one stopped (atm not running there, a changed host
++key, a failure) *not connected*. A machine the page hasn't been told about yet counts as up. Each one left out has its
++line on the Projects overview, and the page doesn't ask it for its projects' tasks. Once it connects again, the
++overview reads the project list and their tasks again, as a poll would. The Overview, the Omniboard, the Task List,
++Agents and Progress are made from those projects' own routes, which already reach the machine. Search and All
++projects' timeline are answered by this server for its own projects only, so `remote-views.ts` also asks each
++machine's workspace (`api/v2/workspaces/<w>/search`, `…/timeline`) through its connection. It keeps the projects the
++page lists, under their page IDs, and names the timeline's lanes with the machine. A machine that doesn't answer adds
++nothing. The timeline is then read whole each time, as the machines' answers share no tag with this server's.
++
+ ## 6. The Workspaces screen's machines
+ 
+ The Workspaces screen (workspaces design §5.1) lists the machines under the workspaces:
+diff --git a/docs/test-reports/ATM-1041/01-overview-with-remote.png b/docs/test-reports/ATM-1041/01-overview-with-remote.png
+new file mode 100644
+index 00000000..ba153e84
+Binary files /dev/null and b/docs/test-reports/ATM-1041/01-overview-with-remote.png differ
+diff --git a/docs/test-reports/ATM-1041/02-omniboard-with-remote.png b/docs/test-reports/ATM-1041/02-omniboard-with-remote.png
+new file mode 100644
+index 00000000..d8b6221e
+Binary files /dev/null and b/docs/test-reports/ATM-1041/02-omniboard-with-remote.png differ
+diff --git a/docs/test-reports/ATM-1041/03-search-finds-remote.png b/docs/test-reports/ATM-1041/03-search-finds-remote.png
+new file mode 100644
+index 00000000..131310dd
+Binary files /dev/null and b/docs/test-reports/ATM-1041/03-search-finds-remote.png differ
+diff --git a/docs/test-reports/ATM-1041/04-timeline-with-remote.png b/docs/test-reports/ATM-1041/04-timeline-with-remote.png
+new file mode 100644
+index 00000000..8a1a67f3
+Binary files /dev/null and b/docs/test-reports/ATM-1041/04-timeline-with-remote.png differ
+diff --git a/docs/test-reports/ATM-1041/05-overview-machine-offline.png b/docs/test-reports/ATM-1041/05-overview-machine-offline.png
+new file mode 100644
+index 00000000..4b4e1591
+Binary files /dev/null and b/docs/test-reports/ATM-1041/05-overview-machine-offline.png differ
+diff --git a/docs/test-reports/ATM-1041/06-omniboard-machine-offline.png b/docs/test-reports/ATM-1041/06-omniboard-machine-offline.png
+new file mode 100644
+index 00000000..0136febf
+Binary files /dev/null and b/docs/test-reports/ATM-1041/06-omniboard-machine-offline.png differ
+diff --git a/docs/test-reports/ATM-1041/07-omniboard-back.png b/docs/test-reports/ATM-1041/07-omniboard-back.png
+new file mode 100644
+index 00000000..8d4a5ec5
+Binary files /dev/null and b/docs/test-reports/ATM-1041/07-omniboard-back.png differ
+diff --git a/docs/test-reports/ATM-1041/report.md b/docs/test-reports/ATM-1041/report.md
+new file mode 100644
+index 00000000..92fe9e49
+--- /dev/null
++++ b/docs/test-reports/ATM-1041/report.md
+@@ -0,0 +1,42 @@
++# ATM-1041: views across projects with remote ones, a test report
++
++The dashboard's build was tested through the e2e fixture, which plays the atm app's machine commands and atm on the
++machine: the default workspace has the local _Standard Project_ and lists `ATM` of _Build box_'s (`box`) workspace
++`work`, which holds one task, _T-001 The only task_. It was tested on Linux in Chromium at 1280×800, on 2026-12-14.
++The screenshots were taken by a temporary spec, deleted since.
++
++| #   | Step                                      | Expected                                                                                     | Result                                                                                                               |
++| --- | ----------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
++| 1   | Open `/projects` (All - Overview)         | _ATM @ Build box_ among the projects                                                         | its card shows, beside the local one ([01](01-overview-with-remote.png))                                             |
++| 2   | Open the Omniboard, _All tasks_           | the remote project's tasks with the local ones, marked with the machine                      | _T-001_ under _ATM @ Build box_ ([02](02-omniboard-with-remote.png))                                                 |
++| 3   | Search `only`                             | the machine's workspace asked its search; its match shown                                    | `box GET api/v2/workspaces/work/search?q=only` asked; _T-001_ matches ([03](03-search-finds-remote.png))             |
++| 4   | Open the Timeline                         | a lane for the remote project, named with its machine, from the machine's workspace timeline | _ATM @ Build…_ lane ([04](04-timeline-with-remote.png))                                                              |
++| 5   | Build box goes offline, on the Overview   | its project left out, with a line saying so                                                  | _Build box’s 1 project isn’t shown: offline_; only _Standard Project_'s card ([05](05-overview-machine-offline.png)) |
++| 6   | The Omniboard, loaded while it is offline | no remote cards; the same line                                                               | as expected ([06](06-omniboard-machine-offline.png))                                                                 |
++| 7   | Build box connects again                  | the line gone; its projects read again and their cards back, without a reload                | _T-001_ back ([07](07-omniboard-back.png))                                                                           |
++
++## Found and fixed while testing
++
++Step 7 failed at first: a page loaded while the machine was offline never showed its projects once it connected, as
++nothing read its workspace again (the Omniboard's cards come from the projects' summaries in its list). Now a machine
++connected again, on the views across projects, reloads the project list and their tasks, as a poll would (and never
++beside a load still out). A unit test and the e2e test cover it.
++
++## Also checked
++
++- **The rule** (`absentMachines`): connecting, installing and awaiting approval are _connecting_; reconnecting and
++  offline are _offline_; atm not running there, a changed host key and a failure are _not connected_. A machine the page
++  hasn't been told about yet is shown. Local projects are never left out.
++- **A machine that doesn't answer** the search or the timeline adds nothing; this server failing the search fails it,
++  as before. With no remote project, no machine is asked and the timeline keeps its tag.
++- **The machine's answers** are kept only for the projects this workspace lists, under their page IDs.
++
++## Screenshots
++
++![The Overview with a remote project](01-overview-with-remote.png)
++![The Omniboard with a remote project](02-omniboard-with-remote.png)
++![Search finds a remote task](03-search-finds-remote.png)
++![The Timeline with a remote lane](04-timeline-with-remote.png)
++![The Overview, its machine offline](05-overview-machine-offline.png)
++![The Omniboard, its machine offline](06-omniboard-machine-offline.png)
++![The Omniboard, its machine back](07-omniboard-back.png)

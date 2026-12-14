@@ -9,7 +9,7 @@ resolver = "3"
 # atm's version, the one source (T-477): the dashboard is stamped with it, and CHANGELOG.md and WHATS-NEW.md need an
 # entry for it (dashboard/scripts/check-versions.mjs). The dashboard's About dialog shows the description, the author,
 # the license and the repository
-version = "0.49.0"
+version = "0.50.0"
 description = "File-based task management for agentic development. Decompose requirements into tasks, execute them in loops, and watch progress on a live HTML dashboard."
 authors = ["Hakan Serce <hakanserce@gmail.com>"]
 edition = "2024"
@@ -27,12 +27,19 @@ atm-review = { path = "crates/atm-review" }
 atm-docs = { path = "crates/atm-docs" }
 atm-lib = { path = "crates/atm-lib" }
 atm-api = { path = "crates/atm-api" }
+atm-protocol = { path = "crates/atm-protocol" }
+# Remote projects (docs/remote-access-design.md, approved in ATM-973): our SSH library, which carries atm's protocol
+# (atm-protocol) to `atm service` on a development server. Its default feature embeds its bridge builds, which only the
+# crate opening connections needs: atm-lib turns it on (ATM-1052), the server side (atm-api) goes without
+corridor = { version = "0.4", default-features = false }
+# atm-protocol's bodies in JSON (ATM-1032, approved by Hakan in CR-384). Already in the tree through Tauri
+base64 = "0.22"
 # CompMD in a Tauri app (ADR-006, T-524): CompMD's own plugin serves the bundle the page's build wrote (the frames and
 # the packs) on a compmd: scheme, embedded by the app's build.rs (the `build` feature). Its version is
 # @compmd/sandbox's (dashboard/package.json): they are released together
-tauri-plugin-compmd = "=0.20.0"
+tauri-plugin-compmd = "=1.0.0"
 # CompMD's serving contract, which atm serve answers its bundle with as the plugin does in the app (ADR-006)
-compmd-host = "=0.20.0"
+compmd-host = "=1.0.0"
 clap = { version = "4.5", features = ["derive"] }
 # Shell completion with atm's own values (task IDs, sprints, …), its dynamic engine (T-451, approved)
 clap_complete = { version = "4.5", features = ["unstable-dynamic"] }
@@ -71,6 +78,10 @@ dirs = "7"
 serde = { version = "1", features = ["derive"] }
 tauri = "2.12.5"
 tauri-build = "2.7.4"
+# atm.exe starts on a Windows without the Visual C++ redistributable (ATM-1023; for Hakan's approval in its review):
+# the VC runtime linked in, the UCRT (part of Windows) not, as tauri-build does it for the app. Already in the tree
+# through tauri-build. Not `+crt-static`: it links the UCRT too, and with tauri-build's flags the app links neither
+static_vcruntime = "3"
 # The app's build script fills Tauri's asset cache once, before the app is compiled twice at once by `cargo test` and
 # `clippy --all-targets` (ATM-559, approved by Hakan 2026-11-17): the version tauri-macros uses, exactly, so its files
 # are the ones generate_context! looks for. Already in the tree through Tauri

@@ -9,13 +9,17 @@ test('the dashboard is served with a strict Content-Security-Policy, nosniff and
   const headers = (await page.request.get('/')).headers();
   const csp = headers['content-security-policy'];
   expect(csp).toContain("default-src 'none'");
-  // The page's own scripts by hash, and the CompMD runtime from its asset folder only, which may compile WebAssembly
-  // (docs/compmd-rendering-design.md §2): no 'self', no eval, no inline scripts
+  // The page's own scripts by hash, and the CompMD runtime by its path, which may compile WebAssembly, then the frames'
+  // folder CompMD's cspFor names (docs/compmd-rendering-design.md §2, ATM-1029): no 'self', no eval, no inline scripts
+  const bundle = String.raw`http://localhost:\d+/assets/compmd/[^/]+/compmd/`;
   expect(csp).toMatch(
-    /script-src 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+' 'wasm-unsafe-eval' http:\/\/localhost:\d+\/assets\/compmd\/(;|$)/,
+    new RegExp(
+      String.raw`script-src 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+' 'wasm-unsafe-eval' http://localhost:\d+/assets/compmd/[^/]+/compmd\.js ${bundle}frames/(;|$)`,
+    ),
   );
-  // Its only frames: CompMD's sandbox frames, from the same folder (T-285)
-  expect(csp).toMatch(/frame-src http:\/\/localhost:\d+\/assets\/compmd\/(;|$)/);
+  // Its only frames: CompMD's sandbox frames, from its bundle (T-285); never the packs
+  expect(csp).toMatch(new RegExp(`frame-src ${bundle}(;|$)`));
+  expect(csp).not.toContain('packs');
   expect(csp).toContain("connect-src 'self'");
   expect(csp).toContain("frame-ancestors 'none'");
   expect(csp).not.toContain("'unsafe-eval'");

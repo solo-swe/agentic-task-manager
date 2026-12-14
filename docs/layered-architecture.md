@@ -74,7 +74,9 @@ and the built `atm.py` enters as one or the other (§11.1). §11 says where the 
 follows.
 
 **In the Rust port (ADR-003 §4, T-491 and T-492)** there is no boot layer: the front ends (`atm-cli`, `atm-api`, the
-app) depend on atm-lib and atm-common only, which their `Cargo.toml` files enforce. A front end builds the atm it runs
+app) depend on atm-lib and atm-common only, which their `Cargo.toml` files enforce; and on `atm-protocol`, atm's
+protocol over corridor (ATM-1032), a contract beside atm-common rather than a layer: the app's corridor client and
+`atm service`'s socket share its types, and it holds no rule of atm's. A front end builds the atm it runs
 in, an `AtmRuntime`, and opens a project through it by its address (`open_project`: a folder's, or a test's `memory:`
 one), its scheme reading the project's `ProjectConfig` (key=value: `.agentic-task-manager/config`'s `store`, `vcs` and
 `reviews`, and where the project is; ADR-013 §5) and calling `Project::open(config, runtime, …)`, which builds its

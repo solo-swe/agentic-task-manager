@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceMember } from '../../src/lib/api/workspace-changes';
+import type { RemoteProject } from '../../src/lib/load';
+import { machineLinks } from '../../src/lib/machines/links.svelte';
+import { machineList } from '../../src/lib/machines/machine-list.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import WorkspacesPage from '../../src/lib/workspaces/WorkspacesPage.svelte';
 
@@ -19,6 +22,8 @@ vi.mock('../../src/lib/api/http', async (actual) => ({
 const api = vi.hoisted(() => ({
   members: {} as Record<string, WorkspaceMember[]>,
   loadMembers: vi.fn(async (id: string) => api.members[id] ?? []),
+  remote: {} as Record<string, RemoteProject[]>,
+  loadRemoteMembers: vi.fn(async (id: string) => api.remote[id] ?? []),
   createWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
   editWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
   deleteWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
@@ -29,6 +34,21 @@ const api = vi.hoisted(() => ({
   setUpFolder: vi.fn(async () => ({ ok: false as const, message: 'A folder is added in the atm app.' })),
 }));
 vi.mock('../../src/lib/api/workspace-changes', () => api);
+// The machines' commands (ATM-1042): none unless a test lists some; each watch recorded, its notices told by the test
+const machines = vi.hoisted(() => ({
+  listed: { machines: [] as unknown[], uses: [] as unknown[] },
+  machinesInUse: vi.fn(async () => machines.listed),
+  machineFacts: vi.fn(async (): Promise<unknown> => null),
+  removeMachine: vi.fn(async (): Promise<unknown> => ({ ok: true, workspaces: ['work'] })),
+  renameMachine: vi.fn(async (): Promise<unknown> => ({ ok: true })),
+  retryMachine: vi.fn(async (): Promise<unknown> => ({ ok: true })),
+  watchers: {} as Record<string, (notice: unknown) => void>,
+  watchMachine: vi.fn((machine: string, told: (notice: unknown) => void) => {
+    machines.watchers[machine] = told;
+    return () => delete machines.watchers[machine];
+  }),
+}));
+vi.mock('../../src/lib/api/machines', async (actual) => ({ ...(await actual()), ...machines }));
 
 const member = (id: string, name: string, missing = false): WorkspaceMember => ({
   id,
@@ -50,6 +70,7 @@ describe('WorkspacesPage', () => {
       default: [member('a', 'Alpha'), member('b', 'Beta')],
       work: [member('a', 'Alpha'), member('g', 'Gone', true)],
     };
+    api.remote = {};
     vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
     for (const fn of Object.values(api)) if (typeof fn === 'function') (fn as ReturnType<typeof vi.fn>).mockClear();
     navigate.mockClear();
@@ -106,6 +127,192 @@ describe('WorkspacesPage', () => {
     expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=default', { replace: true });
     await fireEvent.click(container.querySelector('#workspaces-new')!);
     expect(navigate.mock.lastCall?.[0]).toMatch(/^\/w\/work\/workspaces\?.*draft/);
+  });
+
+  it('in the app, Add a machine opens its dialog; the web app has none (ATM-1037)', async () => {
+    const opened = vi.spyOn(dashboard, 'openDialog').mockImplementation(() => {});
+    const web = show();
+    expect(web.container.querySelector('#workspaces-add-machine')).toBeNull();
+    web.unmount();
+    page.inApp = true;
+    const { container } = show();
+    await fireEvent.click(container.querySelector('#workspaces-add-machine')!);
+    expect(opened).toHaveBeenCalledWith('add-machine');
+  });
+
+  describe('the machines, in the app (ATM-1042)', () => {
+    const box = { id: 'box', name: 'Build box', host: 'build-box.lan', user: 'me', route: 'ssh' };
+    const home = { id: 'home', name: 'home-server', host: 'home-server', route: 'ssh' };
+    const entry = (machine: string, extra: Record<string, unknown>) => ({
+      machine,
+      machine_name: machine,
+      workspace: 'default',
+      all: false,
+      ...extra,
+    });
+    const tell = (machine: string, state: unknown, words: string | null = null) =>
+      machines.watchers[machine]?.({ machine, state, words });
+    const machineRows = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('#machines-list .machine-row')];
+
+    beforeEach(() => {
+      page.inApp = true;
+      machines.listed = {
+        machines: [box, home],
+        uses: [
+          {
+            workspace: 'work',
+            entries: [entry('box', { id: 'atm', name: 'ATM' }), entry('box', { id: 'lab', name: 'LAB' })],
+          },
+          { workspace: 'default', entries: [entry('box', { all: true })] },
+        ],
+      };
+      for (const fn of Object.values(machines))
+        if (typeof fn === 'function') (fn as ReturnType<typeof vi.fn>).mockClear();
+      machines.watchers = {};
+      // The singletons the screen shares with the rest of the page
+      machineLinks.states = {};
+      machineLinks.problem = null;
+      machineList.facts = {};
+      machineList.notice = null;
+      machineList.problem = null;
+    });
+    afterEach(() => {
+      machines.listed = { machines: [], uses: [] };
+    });
+
+    it('lists each machine with its route and state, each watched while the screen shows', async () => {
+      const { container, unmount } = show();
+      await waitFor(() => expect(machineRows(container)).toHaveLength(2));
+      expect(machineRows(container).map((r) => r.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'Build box ssh · not connected',
+        'home-server ssh · not connected',
+      ]);
+      await waitFor(() => expect(Object.keys(machines.watchers).sort()).toEqual(['box', 'home']));
+      tell('box', { kind: 'connected' });
+      tell('home', { kind: 'offline' }, 'home-server is offline');
+      await waitFor(() => expect(machineRows(container)[0]).toHaveTextContent('ssh · connected'));
+      expect(machineRows(container)[1]).toHaveTextContent('ssh · offline');
+      expect(machineRows(container)[0].querySelector('.machine-row-mark')).toHaveAttribute('data-state', 'connected');
+      unmount();
+      expect(machines.watchers).toEqual({});
+    });
+
+    it('the web app lists none, and asks the app nothing', async () => {
+      page.inApp = false;
+      const { container } = show();
+      await Promise.resolve();
+      expect(container.querySelector('#machines-list')).toBeNull();
+      expect(machines.machinesInUse).not.toHaveBeenCalled();
+    });
+
+    it('a row opens the machine at its address, in place of a workspace', async () => {
+      const { container } = show();
+      await waitFor(() => expect(machineRows(container)).toHaveLength(2));
+      await fireEvent.click(machineRows(container)[0]);
+      expect(navigate).toHaveBeenLastCalledWith('/workspaces?machine=box', { replace: true });
+    });
+
+    it('a machine shows how it is reached, its state, what atm there says once connected, and the workspaces using it', async () => {
+      history.replaceState(null, '', '/workspaces?machine=box');
+      machines.machineFacts.mockResolvedValue({ version: '0.48.0', os: 'linux', arch: 'aarch64' });
+      const { container } = show();
+      await waitFor(() => expect(container.querySelector('#machine-detail')).toHaveAttribute('data-id', 'box'));
+      expect(container.querySelector('#workspace-editor[data-id="work"]')).toBeNull();
+      expect(machineRows(container)[0]).toHaveAttribute('aria-current', 'true');
+      expect(container.querySelector('.workspace-title-name')).toHaveTextContent('Build box');
+      expect(container.querySelector('#machine-line')).toHaveTextContent('SSH · me@build-box.lan');
+      expect(machines.machineFacts).not.toHaveBeenCalled();
+      tell('box', { kind: 'offline' }, 'build box is offline: retrying in 30 s');
+      await waitFor(() => expect(container.querySelector('#machine-words')).toHaveTextContent('retrying in 30 s'));
+      expect(container.querySelector('#machine-state')).toHaveTextContent('offline');
+      tell('box', { kind: 'connected' });
+      await waitFor(() =>
+        expect(container.querySelector('#machine-line')).toHaveTextContent(
+          'SSH · me@build-box.lan · atm 0.48.0 · Linux arm64',
+        ),
+      );
+      expect(machines.machineFacts).toHaveBeenCalledWith('box');
+      expect(container.querySelector('#machine-words')).toBeNull();
+      expect(
+        [...container.querySelectorAll('#machine-uses li')].map((li) => li.textContent?.replace(/\s+/g, ' ').trim()),
+      ).toEqual(['Work ATM, LAB', 'default all projects']);
+    });
+
+    it('a machine no workspace uses says how to add its projects', async () => {
+      history.replaceState(null, '', '/workspaces?machine=home');
+      const { container } = show();
+      await waitFor(() => expect(container.querySelector('#machine-unused')).toHaveTextContent('From another machine'));
+    });
+
+    it('Reconnect connects again, and watches the new connection', async () => {
+      history.replaceState(null, '', '/workspaces?machine=box');
+      const { container } = show();
+      await waitFor(() => expect(machines.watchMachine).toHaveBeenCalledTimes(2));
+      await fireEvent.click(container.querySelector('#machine-reconnect')!);
+      expect(machines.retryMachine).toHaveBeenCalledWith('box');
+      await waitFor(() => expect(machines.watchMachine.mock.calls.length).toBeGreaterThanOrEqual(4));
+    });
+
+    it('Rename renames it in place: Enter saves, Escape leaves it', async () => {
+      history.replaceState(null, '', '/workspaces?machine=box');
+      const reload = vi.spyOn(dashboard, 'reload').mockResolvedValue();
+      const { container } = show();
+      await waitFor(() => expect(container.querySelector('#machine-rename')).not.toBeNull());
+      await fireEvent.click(container.querySelector('#machine-rename')!);
+      const box_ = container.querySelector<HTMLInputElement>('#machine-name')!;
+      expect(box_).toHaveFocus();
+      await fireEvent.input(box_, { target: { value: 'Other' } });
+      await fireEvent.keyDown(box_, { key: 'Escape' });
+      expect(container.querySelector('#machine-name')).toBeNull();
+      expect(machines.renameMachine).not.toHaveBeenCalled();
+      await fireEvent.click(container.querySelector('#machine-rename')!);
+      const again = container.querySelector<HTMLInputElement>('#machine-name')!;
+      await fireEvent.input(again, { target: { value: 'Builder' } });
+      await fireEvent.keyDown(again, { key: 'Enter' });
+      await waitFor(() => expect(machines.renameMachine).toHaveBeenCalledWith('box', 'Builder'));
+      await waitFor(() => expect(reload).toHaveBeenCalled());
+    });
+
+    it('Remove machine removes it at once, then says what it did on the screen', async () => {
+      history.replaceState(null, '', '/workspaces?machine=box');
+      const reload = vi.spyOn(dashboard, 'reload').mockResolvedValue();
+      const { container } = show();
+      await waitFor(() => expect(container.querySelector('#machine-remove')).not.toBeNull());
+      machines.listed = { machines: [home], uses: [] };
+      await fireEvent.click(container.querySelector('#machine-remove')!);
+      await waitFor(() => expect(machines.removeMachine).toHaveBeenCalledWith('box'));
+      await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true }));
+      expect(dashboard.reloadWorkspaces).toHaveBeenCalled();
+      expect(reload).toHaveBeenCalled();
+      // The screen at its new address says what was done
+      const after = show();
+      await waitFor(() =>
+        expect(after.container.querySelector('#machine-removed')).toHaveTextContent(
+          'Build box is removed, and its projects from Work. Nothing on Build box changed.',
+        ),
+      );
+      await waitFor(() => expect(machineRows(after.container)).toHaveLength(1));
+    });
+
+    it('a refused removal says why and keeps the machine', async () => {
+      history.replaceState(null, '', '/workspaces?machine=box');
+      machines.removeMachine.mockResolvedValueOnce({ ok: false, message: 'no machine box' });
+      const { container } = show();
+      await waitFor(() => expect(container.querySelector('#machine-remove')).not.toBeNull());
+      await fireEvent.click(container.querySelector('#machine-remove')!);
+      await waitFor(() =>
+        expect(container.querySelector('#machine-detail [role="alert"]')).toHaveTextContent('no machine box'),
+      );
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('a machine that isn’t listed says so', async () => {
+      history.replaceState(null, '', '/workspaces?machine=gone');
+      const { container } = show();
+      await waitFor(() =>
+        expect(container.querySelector('#machine-none')).toHaveTextContent('There is no machine gone.'),
+      );
+    });
   });
 
   it('in the web app, which has no switcher, Open workspace opens its page (ATM-907)', async () => {
@@ -277,6 +484,67 @@ describe('WorkspacesPage', () => {
         'Every project atm knows is in this workspace.',
       ),
     );
+  });
+
+  // ATM-1053: its remote projects, after its own, by machine; counted with them
+  it('lists its remote projects by machine after its own, a machine not connected saying so, and counts them', async () => {
+    const remote = (machine: string, machineName: string, over: Partial<RemoteProject> = {}): RemoteProject => ({
+      machine,
+      machineName,
+      workspace: 'default',
+      all: false,
+      id: 'atm',
+      name: 'ATM',
+      ...over,
+    });
+    api.remote.work = [
+      remote('box', 'Build box'),
+      remote('home', 'home-server', { all: true, id: null, name: null }),
+      remote('box', 'Build box', { id: 'lab', name: 'Lab' }),
+    ];
+    machineLinks.states = {
+      box: { state: { kind: 'connected' }, words: null, toldAt: 0 },
+      home: { state: { kind: 'offline' }, words: 'home-server is offline', toldAt: 0 },
+    };
+    const { container } = show();
+    const groups = () => [...container.querySelectorAll<HTMLElement>('.workspace-machine-group')];
+    await waitFor(() => expect(groups()).toHaveLength(2));
+    expect(groups().map((g) => g.querySelector('h3')?.textContent)).toEqual([
+      'On Build box',
+      'On home-server · offline',
+    ]);
+    expect([...groups()[0].querySelectorAll('.workspace-project-name')].map((n) => n.textContent)).toEqual([
+      'ATM',
+      'Lab',
+    ]);
+    expect(groups()[1]).toHaveTextContent('All projects of its default workspace');
+    expect(container.querySelector('#workspace-project-count')).toHaveTextContent('5');
+    expect(container.querySelector('.workspace-sub')).toHaveTextContent('5 projects, 1 missing');
+    expect(api.loadRemoteMembers).toHaveBeenCalledWith('work');
+    machineLinks.states = {};
+  });
+
+  it('a workspace with only remote projects lists them, without saying it has none', async () => {
+    api.members.work = [];
+    api.remote.work = [{ machine: 'box', machineName: 'box', workspace: 'default', all: true, id: null, name: null }];
+    const { container } = show();
+    await waitFor(() => expect(container.querySelector('.workspace-machine-group')).not.toBeNull());
+    expect(container.querySelector('.workspace-machine-group h3')).toHaveTextContent('On box');
+    expect(container.querySelector('.workspace-empty')).toBeNull();
+    expect(container.querySelector('#workspace-project-count')).toHaveTextContent('1');
+  });
+
+  it('reads its projects again when the workspaces are, so a project added elsewhere shows', async () => {
+    api.members.work = [];
+    const { container } = show();
+    await waitFor(() => expect(container.querySelector('.workspace-empty')).not.toBeNull());
+    // The Add machine dialog adds one, then reloads the workspaces
+    api.remote.work = [
+      { machine: 'gone', machineName: 'gone', workspace: 'default', all: false, id: 'om', name: 'omega' },
+    ];
+    dashboard.workspaces = dashboard.workspaces.map((w) => ({ ...w }));
+    await waitFor(() => expect(container.querySelector('.workspace-machine-group h3')).toHaveTextContent('On gone'));
+    expect(container.querySelector('#workspace-project-count')).toHaveTextContent('1');
   });
 
   it('a workspace with no projects says how to add one', async () => {

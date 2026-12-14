@@ -1,12 +1,14 @@
 //! The dashboard's pages (T-429; `dashboard/src/lib/address.ts` `PAGE_PATH`): the same page at each, which shows the
 //! one its path names. Nothing else is served under them: a project's ID or tab is only text the page reads.
 
+use atm_common::MachineId;
+
 /// The Settings page's sections, each at `settings/<section>` (`address.ts` `SETTINGS_SECTIONS`)
 const SETTINGS_SECTIONS: [&str; 6] = ["look", "documents", "tabs", "features", "general", "about"];
 
 /// A page's path without its leading `/` and an optional trailing `/`: the root, `board`, `list` (every project's
 /// tasks as a list, ATM-751), `progress`, `agents`, `timeline` (ATM-818), `reviews` (every project's, ATM-575), `new` (the app's new tab,
-/// ATM-751), `workspaces` (ATM-844), `settings`, `settings/<section>` and `help` (ATM-964), `projects`, `projects/<id>`, `projects/<id>/<tab>` (a tab in lowercase letters: `inbox` and `documents`
+/// ATM-751), `workspaces` (ATM-844), `settings`, `settings/<section>` and `help` (ATM-964), `projects`, `projects/<id>` (a remote project's ID is `<id>@<machine>`, ATM-1040), `projects/<id>/<tab>` (a tab in lowercase letters: `inbox` and `documents`
 /// too) or a review's page, `projects/<id>/reviews/<CR>` (its reference: letters, digits, `-` and `.`, as `CR-8.2`),
 /// on its Overview, or `…/<CR>/diffs` or `…/<CR>/comments`, its other sub-tabs (ATM-697), or a task's page,
 /// `projects/<id>/tasks/<key>` (its key or ID, the same characters; ATM-805), or a document's page,
@@ -51,13 +53,18 @@ fn is_form(rest: &str) -> bool {
                 .iter()
                 .all(|s| !s.is_empty() && *s != "." && *s != "..")
     };
+    // A project's ID: any text, or a remote project's, `<id>@<machine>` (ATM-1040), its machine's ID as atm takes one
+    let project = |id: &str| match id.split_once('@') {
+        None => !id.is_empty(),
+        Some((local, machine)) => !local.is_empty() && MachineId::parse(machine).is_ok(),
+    };
     match parts.as_slice() {
-        [id] => !id.is_empty(),
-        [id, t] => !id.is_empty() && tab(t),
+        [id] => project(id),
+        [id, t] => project(id) && tab(t),
         [id, "reviews" | "tasks", r] | [id, "reviews", r, "diffs" | "comments"] => {
-            !id.is_empty() && reference(r)
+            project(id) && reference(r)
         }
-        [id, "documents", path @ ..] => !id.is_empty() && document(path),
+        [id, "documents", path @ ..] => project(id) && document(path),
         _ => false,
     }
 }
@@ -140,6 +147,12 @@ mod tests {
             "/w/work/settings/features",
             "/help",
             "/w/work/help/",
+            // A remote project's pages (ATM-1040)
+            "/projects/1f3a9c2e@build-box/kanban",
+            "/projects/atm@box",
+            "/w/work/projects/atm@box/reviews/CR-7/diffs",
+            "/projects/atm@box/tasks/ATM-7",
+            "/projects/atm@box/documents/docs/x.md",
         ] {
             assert!(is_page(page), "{page}");
         }
@@ -195,6 +208,12 @@ mod tests {
             "/projects/abcd1234/documents/docs/./x.md",
             "/projects/abcd1234/documents/docs//x.md",
             "/projects//documents/x.md",
+            // `@` only as a remote project's form: an ID before it, a machine's ID after it, once
+            "/projects/@box",
+            "/projects/atm@",
+            "/projects/atm@-box",
+            "/projects/atm@box@other",
+            "/projects/atm@b_x/list",
             "",
         ] {
             assert!(!is_page(other), "{other}");

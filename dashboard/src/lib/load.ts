@@ -109,14 +109,62 @@ const LOGO_URL = /^(?:p\/[^/?#:]+|api\/v2\/workspaces\/[^/?#:]+\/projects\/[^/?#
 const isProject = (p: unknown): p is ProjectEntry =>
   !!p && typeof p === 'object' && typeof (p as ProjectEntry).id === 'string' && !!(p as ProjectEntry).id;
 
+/** A remote project the workspace lists (ATM-1043): on another machine, which only the app reaches; atm serve lists it
+ * without its pages (docs/remote-projects-design.md §8) */
+export interface RemoteProject {
+  machine: string;
+  /** The machine as the user calls it */
+  machineName: string;
+  /** The machine's own workspace it is in */
+  workspace: string;
+  /** Every project of that workspace, rather than one */
+  all: boolean;
+  /** The project's ID and name there; null for all of a workspace's */
+  id: string | null;
+  name: string | null;
+}
+
+const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+/** The remote projects of a projects answer's `remote` list: an entry without a machine left out, anything else no
+ * entry (an older server sends none) */
+export function remoteFrom(list: unknown): RemoteProject[] {
+  return (Array.isArray(list) ? list : []).flatMap((r: unknown) => {
+    if (!r || typeof r !== 'object') return [];
+    const e = r as Record<string, unknown>;
+    const machine = text(e.machine);
+    if (!machine) return [];
+    return [
+      {
+        machine,
+        machineName: text(e.machine_name) ?? machine,
+        workspace: text(e.workspace) ?? DEFAULT_WORKSPACE,
+        all: e.all === true,
+        id: text(e.id),
+        name: text(e.name),
+      },
+    ];
+  });
+}
+
+/** What a remote project's row says it is: its name there (else its ID), or all of its workspace's projects */
+export function remoteLabel(remote: RemoteProject): string {
+  if (remote.all) return `All projects of ${remote.workspace}`;
+  return remote.name ?? remote.id ?? 'A project';
+}
+
 export type ProjectsResult =
   | { unchanged: true }
   | {
       unchanged: false;
       projects: ProjectEntry[];
+      /** Its remote projects (ATM-1043) */
+      remote: RemoteProject[];
       validators: Validators;
       /** The list as the answer gave it, before `projectsFrom`: what the app keeps for its next start (ATM-776) */
       listed: unknown;
+      /** Its remote list as the answer gave it, before `remoteFrom`: kept with it (ATM-1039) */
+      remoteListed: unknown;
     };
 
 /**
@@ -126,8 +174,16 @@ export type ProjectsResult =
 export async function loadProjects(fetchFn: Fetch = browserFetch, since?: Validators): Promise<ProjectsResult> {
   const file = await fetchFile(projectsUrl(), fetchFn, since);
   if (file.unchanged) return file;
-  const listed = (file.data as { projects?: unknown } | null)?.projects;
-  return { unchanged: false, projects: projectsFrom(listed), validators: file.validators, listed };
+  const data = file.data as { projects?: unknown; remote?: unknown } | null;
+  const listed = data?.projects;
+  return {
+    unchanged: false,
+    projects: projectsFrom(listed),
+    remote: remoteFrom(data?.remote),
+    validators: file.validators,
+    listed,
+    remoteListed: data?.remote,
+  };
 }
 
 /** The projects of api/projects' list, as the page uses them: entries without an id left out, a missing name the id,

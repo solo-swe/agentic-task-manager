@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::json_record::{Layout, json_record, lenient, lenient_elements};
+use crate::machine::MachineId;
+use crate::remote_entry::{MachineGroup, RemoteEntry};
 use crate::workspace_icons::is_workspace_icon;
 use crate::{ProjectEntry, ProjectId};
 
@@ -89,6 +91,8 @@ impl WorkspaceLook {
 pub struct WorkspaceListing {
     #[serde(default, deserialize_with = "lenient_elements")]
     projects: Vec<ProjectEntry>,
+    #[serde(default, deserialize_with = "lenient_elements")]
+    machines: Vec<MachineGroup>,
     #[serde(flatten)]
     look: WorkspaceLook,
 }
@@ -98,6 +102,12 @@ impl WorkspaceListing {
     #[must_use]
     pub fn projects(&self) -> &[ProjectEntry] {
         &self.projects
+    }
+
+    /// Its remote projects, a group per machine, in the file's order ([`WorkspaceRecord::machine_groups`]).
+    #[must_use]
+    pub fn machine_groups(&self) -> &[MachineGroup] {
+        &self.machines
     }
 
     /// The projects, taken out.
@@ -128,6 +138,14 @@ pub struct WorkspaceRecord {
     version: Option<u64>,
     /// Its projects, in the order they were added.
     projects: Vec<ProjectEntry>,
+    /// Its remote projects, a group per machine in the order shown ([`crate::remote_entry`]): a key of its own, which an
+    /// older atm keeps as it is.
+    #[serde(
+        default,
+        deserialize_with = "lenient_elements",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    machines: Vec<MachineGroup>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -166,6 +184,7 @@ impl WorkspaceRecord {
         Self {
             version: Some(VERSION),
             projects: Vec::new(),
+            machines: Vec::new(),
             name: None,
             icon: None,
             color: None,
@@ -241,6 +260,40 @@ impl WorkspaceRecord {
             .unwrap_or(self.projects.len());
         self.projects.insert(to, entry);
         Ok(to != from)
+    }
+
+    /// Its remote projects, a group per machine, in the order shown.
+    #[must_use]
+    pub fn machine_groups(&self) -> &[MachineGroup] {
+        &self.machines
+    }
+
+    /// `entry` is listed in `machine`'s group, made last when it has none, unless the group lists the same already:
+    /// whether it was added.
+    pub fn add_remote(&mut self, machine: &MachineId, entry: RemoteEntry) -> bool {
+        if let Some(group) = self.machines.iter_mut().find(|g| g.machine() == machine) {
+            return group.add(entry);
+        }
+        self.machines
+            .push(MachineGroup::new(machine.clone(), entry));
+        true
+    }
+
+    /// The entries `leaving` picks leave `machine`'s group, in their order; a group left empty goes. Nothing leaves
+    /// when no group is `machine`'s.
+    pub fn take_remote(
+        &mut self,
+        machine: &MachineId,
+        leaving: impl Fn(&RemoteEntry) -> bool,
+    ) -> Vec<RemoteEntry> {
+        let Some(at) = self.machines.iter().position(|g| g.machine() == machine) else {
+            return Vec::new();
+        };
+        let gone = self.machines[at].take(leaving);
+        if self.machines[at].entries().is_empty() {
+            self.machines.remove(at);
+        }
+        gone
     }
 
     /// How it looks. An icon that isn't one of the workspace icons (an emoji from before ATM-885) isn't given: the

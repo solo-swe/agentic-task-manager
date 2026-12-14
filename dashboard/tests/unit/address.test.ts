@@ -110,12 +110,19 @@ describe('the Workspaces screen’s address', () => {
     // ATM-845: a project's right-click Remove from… asks on the screen
     [{ selected: 'work', removing: 'atm' }, '/workspaces?w=work&remove=atm'],
     [{ draft: true, removing: 'atm' }, '/workspaces?draft'],
+    // ATM-1042: a machine selected instead of a workspace, with nothing of a workspace's
+    [{ machine: 'build-box' }, '/workspaces?machine=build-box'],
+    [
+      { machine: 'build-box', selected: 'work', adding: true, deleting: true, removing: 'atm' },
+      '/workspaces?machine=build-box',
+    ],
+    [{ draft: true, machine: 'build-box' }, '/workspaces?draft'],
   ])('%o is %s', (at, address) => {
     expect(workspacesPage(at)).toBe(address);
   });
 
   // ATM-844: the screen's page, and what it names, read back from its address
-  const none = { selected: null, draft: false, adding: false, deleting: false, removing: null };
+  const none = { selected: null, draft: false, adding: false, deleting: false, removing: null, machine: null };
   it.each([
     ['/workspaces', none],
     ['/workspaces?w=work', { ...none, selected: 'work' }],
@@ -125,6 +132,9 @@ describe('the Workspaces screen’s address', () => {
     ['/workspaces?draft', { ...none, draft: true }],
     ['/workspaces?draft&w=work&add', { ...none, draft: true }],
     ['/workspaces?w=my.work_2', { ...none, selected: 'my.work_2' }],
+    ['/workspaces?machine=build-box', { ...none, machine: 'build-box' }],
+    ['/workspaces?machine=build-box&w=work&add&remove=atm', { ...none, machine: 'build-box' }],
+    ['/workspaces?draft&machine=build-box', { ...none, draft: true }],
   ])('%s names %o', (address, named) => {
     expect(namesWorkspaces(address)).toBe(true);
     expect(workspacesOf(address)).toEqual(named);
@@ -807,5 +817,51 @@ describe('a review’s sub-tab, a comment in view, the Reviews list’s filter (
 
   it('the sub-tab route’s values are the address’s', () => {
     expect(REVIEW_SECTION_PATHS).toEqual(REVIEW_SECTIONS.filter((s) => s !== 'overview'));
+  });
+});
+
+// ATM-1040 (docs/remote-projects-design.md §5.3): a remote project's pages are under /projects/<id>@<machine>/…
+describe('a remote project in the address', () => {
+  it.each([
+    ['/projects/1f3a9c2e@build-box/kanban', '1f3a9c2e@build-box', 'kanban'],
+    ['/projects/atm%40box/list', 'atm@box', 'list'],
+    ['/w/work/projects/atm@box', 'atm@box', null],
+  ])('%s is project %s', (address, project, view) => {
+    const params = addressParams(address);
+    expect([params.get('project'), params.get('view')]).toEqual([project, view]);
+  });
+
+  it('is written with its @ readable, on each of its pages; an ID that isn’t the form is encoded', () => {
+    const at = (entries: Record<string, string>) => formatAddress(new URLSearchParams(entries));
+    expect(at({ project: 'atm@build-box', view: 'kanban' })).toBe('/projects/atm@build-box/kanban');
+    expect(at({ workspace: 'work', project: 'atm@box', view: 'tasks', taskpage: 'ATM-7' })).toBe(
+      '/w/work/projects/atm@box/tasks/ATM-7',
+    );
+    expect(at({ project: 'atm@box', view: 'reviews', review: 'CR-7', section: 'diffs' })).toBe(
+      '/projects/atm@box/reviews/CR-7/diffs',
+    );
+    expect(taskPageAddress('/projects/atm@box/kanban', 'atm@box', 'ATM-7')).toBe('/projects/atm@box/tasks/ATM-7');
+    expect(at({ project: 'a@b@c' })).toBe('/projects/a%40b%40c');
+    expect(at({ project: 'atm@-box' })).toBe('/projects/atm%40-box');
+  });
+
+  it('is a page as atm serve answers one: @ only as the form, after the project’s ID', () => {
+    for (const page of [
+      '/projects/atm@box',
+      '/projects/1f3a9c2e@build-box/kanban',
+      '/w/work/projects/atm@box/reviews/CR-7/comments',
+      '/projects/atm@box/documents/docs/x.md',
+      '/projects/atm%40box/list',
+    ])
+      expect(isPagePath(page), page).toBe(true);
+    for (const other of [
+      '/projects/@box',
+      '/projects/atm@',
+      '/projects/atm@-box',
+      '/projects/atm@box@other',
+      '/projects/atm@b_x',
+      `/projects/atm@${'m'.repeat(33)}`,
+    ])
+      expect(isPagePath(other), other).toBe(false);
   });
 });

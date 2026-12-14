@@ -134,7 +134,11 @@ atm agents install
   Or download `atm-app-<version>-universal.dmg` from the
   [releases](https://github.com/solo-swe/agentic-task-manager/releases) and drag the app to Applications. The app
   brings its own `atm` command, puts it on your PATH, and updates itself.
-- **Windows and Linux:** the app isn't released for them yet. Build it from source as
+- **Windows** (x86_64): download `atm-app-<version>-x86_64-setup.exe` from the
+  [releases](https://github.com/solo-swe/agentic-task-manager/releases) and run it. It isn't code-signed yet, so
+  SmartScreen warns first: **More info**, then **Run anyway**. The app brings its own `atm` command, puts it on your
+  PATH, and updates itself.
+- **Linux:** the app isn't released for it yet. Build it from source as
   [The Agentic Task Manager app](#the-agentic-task-manager-app) shows, and put the `atm` command it builds on your
   PATH.
 
@@ -190,17 +194,17 @@ for all your projects: each one appears in it as soon as atm runs there.
   `~/.agents/skills`)
 - `git`, for the project's history (atm runs it for commits and merges)
 
-The `atm` command is released for macOS (Apple silicon, Intel), Linux (x86_64, arm64; glibc 2.35 or later, Ubuntu
-22.04's) and Windows (x86_64). Every [release](https://github.com/solo-swe/agentic-task-manager/releases) has an
+The `atm` command is released for macOS (Apple silicon, Intel), Linux (x86_64, arm64; glibc 2.31 or later: Ubuntu
+20.04, Debian 11 and newer) and Windows (x86_64). Every [release](https://github.com/solo-swe/agentic-task-manager/releases) has an
 archive per platform (`atm-<version>-<target>.tar.gz`, `.zip` for Windows) and `SHA256SUMS`. The app is released for
-macOS only so far: on Linux and Windows you build it yourself
+macOS and Windows: on Linux you build it yourself
 ([The Agentic Task Manager app](#the-agentic-task-manager-app)).
 
 | Platform | The `atm` command                                                      | The app                   |
 | -------- | ---------------------------------------------------------------------- | ------------------------- |
 | macOS    | Homebrew, or `aarch64-apple-darwin` / `x86_64-apple-darwin`            | Homebrew cask, or the DMG |
 | Linux    | Homebrew, or `x86_64-unknown-linux-gnu` / `aarch64-unknown-linux-gnu` | From source               |
-| Windows  | `x86_64-pc-windows-msvc`                                               | From source               |
+| Windows  | `x86_64-pc-windows-msvc`, or the app's installer                       | The installer             |
 
 ### macOS
 
@@ -221,7 +225,7 @@ tar -xzf atm-<version>-aarch64-apple-darwin.tar.gz -C ~/.local/bin
 
 Download your machine's archive and `SHA256SUMS` from the
 [releases](https://github.com/solo-swe/agentic-task-manager/releases): `x86_64-unknown-linux-gnu`, or
-`aarch64-unknown-linux-gnu` on arm64 (glibc 2.35 or later). Check it, and unpack `atm` into a folder on your PATH:
+`aarch64-unknown-linux-gnu` on arm64 (glibc 2.31 or later). Check it, and unpack `atm` into a folder on your PATH:
 
 ```bash
 VERSION=0.49.0                    # the latest release's version
@@ -238,7 +242,7 @@ tar -xzf atm-$VERSION-$TARGET.tar.gz -C ~/.local/bin
 instead. A new version is a new download, unpacked over the old one.
 
 With [Homebrew](https://brew.sh) on Linux, `brew install solo-swe/tap/atm` installs it too, and `brew upgrade`
-updates it. For a machine without glibc 2.35 (an older distribution, or musl), build it
+updates it. For a machine without glibc 2.31 (an older distribution, or musl), build it
 [from source](#from-source).
 
 ### Windows
@@ -287,9 +291,17 @@ It brings its own `atm` and puts it on PATH, so it replaces the `atm` formula: u
 (`brew uninstall atm`). Or download `atm-app-<version>-universal.dmg` from a release and drag the app to
 Applications. The app updates itself, its `atm` with it.
 
-**Linux and Windows** (not released yet): build it from source, with the prerequisites in
-[Development](#development) (on Linux, WebKitGTK's development packages; on Windows, the MSVC build tools and the
-WebView2 runtime Windows 10 and 11 already have):
+**Windows** (released for x86_64, not code-signed yet): download `atm-app-<version>-x86_64-setup.exe` from a
+release and run it. Until the installer is signed, SmartScreen warns about an unknown publisher: **More info**, then
+**Run anyway** (check its hash against `SHA256SUMS` first, `Get-FileHash` as for the CLI below). It installs for you
+alone, without administrator rights, into `%LOCALAPPDATA%\Agentic Task Manager`, with a Start menu shortcut; it brings
+its own `atm` and adds its folder to your PATH, so it replaces the `.zip`'s `atm.exe`: take that one's folder off your
+PATH. Open a new terminal to get the new PATH. The app updates itself, its `atm` with it; uninstalling it (Settings,
+Apps) takes its folder off your PATH again.
+
+**Linux** (not released yet): build it from source, with the prerequisites in [Development](#development) (WebKitGTK's
+development packages). On Windows, the same builds it, with the MSVC build tools and the WebView2 runtime Windows 10
+and 11 already have:
 
 ```bash
 git clone https://github.com/solo-swe/agentic-task-manager.git
@@ -749,6 +761,45 @@ same local server, loaded the first time a page shows Markdown; nothing is fetch
 Run `/atm-serve --open` (see [Skills Reference](#atm-serve)). The dashboard needs atm's server: it loads the list of
 projects and their files from it, so opening the HTML file another way doesn't work.
 
+To have it start whenever you log in, run `atm service install` once (on macOS and Linux): it writes a login item, a
+LaunchAgent on macOS or a systemd user unit on Linux, that runs `atm service start --all` from your next login on.
+`atm service status` says whether it is installed, and `atm service uninstall` removes it. A Homebrew atm's login item
+starts the atm Homebrew keeps up to date, so it lasts across upgrades.
+
+### Opening the dashboard from another machine
+
+atm's server listens on this machine only (`127.0.0.1`): nothing on the network can reach it. To open the dashboard
+of a development server from your laptop, forward a port of the laptop to it over SSH. On the laptop:
+
+```bash
+ssh -N -L 8765:127.0.0.1:8765 build-box
+```
+
+then open `http://localhost:8765/` in the laptop's browser. `build-box` is the server's name as you reach it over
+SSH, and `8765` the server's port: `atm service status`, run on the server, prints this command with its port. The
+laptop's side may be any free port (`-L 9000:127.0.0.1:8765`, then `http://localhost:9000/`). Leave the command
+running while you use the dashboard; Ctrl-C closes the tunnel.
+
+This is for your own machines: anyone who can use the tunnel acts as you on the server, through the dashboard
+(reviews, the inbox, your workspaces). atm's server must be running there first: `atm service start` on the server,
+or `atm service install` once, so it starts whenever you log in there.
+
+### Adding another machine's projects (the app)
+
+In the atm app, a workspace's **Add project…** has **From another machine…**: it adds a machine you reach over SSH
+(its host, as in `~/.ssh/config`), installs what atm needs to talk to atm there on the first connection, then lists
+that machine's projects for you to choose, or all of one of its workspaces, now and later. A machine added before is
+listed there too, straight to its projects.
+
+Don't see your project? Run `atm db migrate` once in its folder on that machine: atm there lists only the projects it
+has met, so a clone nobody ran atm in yet is missing (`atm db init` for a folder with no tasks yet). The app doesn't
+create projects on another machine.
+
+Another machine's projects then work as your own, named with their machine (`ATM @ build-box`), atm on that machine
+answering for them. While the machine is away, a project's page keeps what it last showed, dimmed and read-only, says
+what happened, and has **Retry now**; its right-click has **Copy path on build-box**. In the browser, the dashboard
+only lists them.
+
 ### Watching live progress
 
 1. Start the dashboard (auto-refresh is on by default, every 5s)
@@ -885,6 +936,7 @@ Merge each branch back as usual (or open a PR per branch).
 | `atm claim list`, `atm claim heartbeat <id>`                                                                        | Who works on what, with time left on each lease; extend your claim's lease                                                                                                                |
 | `atm db init`                                                                                                | Register the `tasks.json` merge driver (the skills do this automatically)                                                                                                                 |
 | `atm service [start\|stop\|status] [--open] [--all]`                                                        | The dashboard server, one for all your projects                                                                                                                                           |
+| `atm service install`, `atm service uninstall`                                                               | Start the dashboard server whenever you log in (macOS and Linux), or stop doing so                                                                                                        |
 | `atm workspace list \| create \| delete \| rename \| projects \| add-project \| remove-project \| prune`        | The workspaces, named lists of the projects the dashboard shows (`default` always there)                                                                                                  |
 | `atm vcs repository [URL [--from OLD]]`                                                                   | The repository's web address, for commit and PR links (`atm db init` takes it from `origin`); after a move, setting the new one also moves the tasks' recorded PR links from the old address |
 

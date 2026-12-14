@@ -1,0 +1,293 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 1d4c184a..338319aa 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -815,9 +815,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "compmd-host"
+-version = "0.20.0"
++version = "1.0.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b3423a5b0d4d3b78c7f55e58dcf883415487f766fb70802f300ba3c6944fa4f7"
++checksum = "77c49b9f668b1665186931f7ee4ce80f1b2ec4fe72ed9cfe6c215dd24dd5d3f0"
+ dependencies = [
+  "base64 0.22.1",
+  "compmd-pack",
+@@ -835,9 +835,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "compmd-pack"
+-version = "0.20.0"
++version = "1.0.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "efe62f35cd5ce1567b57c4f26908369070e2e07b886e156fe8943ac990e93504"
++checksum = "2af12a006a47584dfab4e9a2586c0efe2d5e221235cdc9fa2a1be94c116dbed3"
+ dependencies = [
+  "semver",
+  "serde",
+@@ -4579,9 +4579,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "tauri-plugin-compmd"
+-version = "0.20.0"
++version = "1.0.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8ff34e42c2ab2d4ebb82361a952bd3563eef1f850bcb354aa4388a120c805635"
++checksum = "df0a1f32cb0b39febb775ae1194e13e35ae2ebcd2fa000b2524fe67f44db9341"
+ dependencies = [
+  "compmd-host",
+  "serde_json",
+diff --git a/Cargo.toml b/Cargo.toml
+index 3ada59a4..1a48a759 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -30,9 +30,9 @@ atm-api = { path = "crates/atm-api" }
+ # CompMD in a Tauri app (ADR-006, T-524): CompMD's own plugin serves the bundle the page's build wrote (the frames and
+ # the packs) on a compmd: scheme, embedded by the app's build.rs (the `build` feature). Its version is
+ # @compmd/sandbox's (dashboard/package.json): they are released together
+-tauri-plugin-compmd = "=0.20.0"
++tauri-plugin-compmd = "=1.0.0"
+ # CompMD's serving contract, which atm serve answers its bundle with as the plugin does in the app (ADR-006)
+-compmd-host = "=0.20.0"
++compmd-host = "=1.0.0"
+ clap = { version = "4.5", features = ["derive"] }
+ # Shell completion with atm's own values (task IDs, sprints, …), its dynamic engine (T-451, approved)
+ clap_complete = { version = "4.5", features = ["unstable-dynamic"] }
+diff --git a/crates/atm-api/src/assets.rs b/crates/atm-api/src/assets.rs
+index 0448ee47..295b8c97 100644
+--- a/crates/atm-api/src/assets.rs
++++ b/crates/atm-api/src/assets.rs
+@@ -96,12 +96,11 @@ fn proxy_of(bundle: &compmd_host::Bundle) -> Option<compmd_host::registry::Proxy
+     if manifest.fetch != compmd_host::FetchedBy::Host || manifest.registries.is_empty() {
+         return None;
+     }
+-    let options = compmd_host::registry::Options {
+-        max_pack_size: manifest
+-            .max_pack_size
+-            .unwrap_or(compmd_host::registry::DEFAULT_MAX_PACK_SIZE),
+-        ..compmd_host::registry::Options::new(manifest.registries.clone())
+-    };
++    // Options is non_exhaustive from CompMD 1.0.0: built by its constructor, then given the bundle's cap
++    let mut options = compmd_host::registry::Options::new(manifest.registries.clone());
++    options.max_pack_size = manifest
++        .max_pack_size
++        .unwrap_or(compmd_host::registry::DEFAULT_MAX_PACK_SIZE);
+     Some(compmd_host::registry::Proxy::new(
+         options,
+         compmd_host::registry::Client::new(REGISTRY_TIMEOUT),
+diff --git a/dashboard/package.json b/dashboard/package.json
+index 044057a4..f928021b 100644
+--- a/dashboard/package.json
++++ b/dashboard/package.json
+@@ -48,11 +48,11 @@
+     "@comp-markdown/columns": "0.3.0",
+     "@comp-markdown/mermaid": "0.4.1",
+     "@comp-markdown/wireframe": "0.4.1",
+-    "@compmd/processor": "0.20.0",
+-    "@compmd/registry": "0.20.0",
+-    "@compmd/render": "0.20.0",
+-    "@compmd/sandbox": "0.20.0",
+-    "@compmd/vite": "0.20.0",
++    "@compmd/processor": "1.0.0",
++    "@compmd/registry": "1.0.0",
++    "@compmd/render": "1.0.0",
++    "@compmd/sandbox": "1.0.0",
++    "@compmd/vite": "1.0.0",
+     "@dagrejs/dagre": "^3.1.3",
+     "@eslint/js": "^10.0.1",
+     "@playwright/test": "1.64",
+diff --git a/dashboard/pnpm-lock.yaml b/dashboard/pnpm-lock.yaml
+index 2e7c2d19..e63ef446 100644
+--- a/dashboard/pnpm-lock.yaml
++++ b/dashboard/pnpm-lock.yaml
+@@ -183,20 +183,20 @@ importers:
+         specifier: 0.4.1
+         version: 0.4.1
+       '@compmd/processor':
+-        specifier: 0.20.0
+-        version: 0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++        specifier: 1.0.0
++        version: 1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+       '@compmd/registry':
+-        specifier: 0.20.0
+-        version: 0.20.0(@compmd/processor@0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))
++        specifier: 1.0.0
++        version: 1.0.0(@compmd/processor@1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))
+       '@compmd/render':
+-        specifier: 0.20.0
+-        version: 0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++        specifier: 1.0.0
++        version: 1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+       '@compmd/sandbox':
+-        specifier: 0.20.0
+-        version: 0.20.0(@compmd/processor@0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
++        specifier: 1.0.0
++        version: 1.0.0(@compmd/processor@1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
+       '@compmd/vite':
+-        specifier: 0.20.0
+-        version: 0.20.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
++        specifier: 1.0.0
++        version: 1.0.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
+       '@dagrejs/dagre':
+         specifier: ^3.1.3
+         version: 3.1.3
+@@ -334,19 +334,19 @@ packages:
+   '@comp-markdown/wireframe@0.4.1':
+     resolution: {integrity: sha512-uWtmQYvoPE75Ckky5g1xTNabRGJxrr3silpWbbf7Ux9oMgqf/z77fDW9IUv/jRBceDzaz3UoyWP3CNib1uolow==}
+ 
+-  '@compmd/host@0.20.0':
+-    resolution: {integrity: sha512-y2gdvENmmW6XRd0w+OwyB//cqOAuID/lwZ8IGYRG7x4PxlXupmbIThU9l0wCSSUS2M7OyX0COrXQL82rJBpB5A==}
++  '@compmd/host@1.0.0':
++    resolution: {integrity: sha512-sAIx9fRmXk0xVdRrpPBiyaYz+dBoto8r61VeoZF6RMSxDUj1HqQZhUxGZpS6+NUbJroSXbPxXxw2a/LrenLKsA==}
+ 
+-  '@compmd/processor@0.20.0':
+-    resolution: {integrity: sha512-aNHCPXwMvRHUaxoFNIAqPm/O7Lp1JAjIAGhMotvhXOsXsrSEHsTpttdjsoJdcyI31Srbyw2a/E6H0amQaxwW6Q==}
++  '@compmd/processor@1.0.0':
++    resolution: {integrity: sha512-WZPwCyn9GHANB2UNZqfF8ySYDdrxWbHUH+BelYaDer7frvFjMEI4kxd5wfuxQGNFN9/m9Lrx94gLzoQE8ge5jA==}
+ 
+-  '@compmd/registry@0.20.0':
+-    resolution: {integrity: sha512-qfOlSumKrdyeCFFf2IuLuYx7bn118fo762nsCty1sGwa9sB/0wWkowTYxT091l/t3sz4f5meWyWzZQBgUARmJQ==}
++  '@compmd/registry@1.0.0':
++    resolution: {integrity: sha512-sh0IsCV3CldU+7FiB4YIIlt28Vk6wE8UpzQVLYDLIdOuftTHLlhtUoiuMLbXzF7M2is7ITvOyXvJzrhvzYwkKQ==}
+     peerDependencies:
+-      '@compmd/processor': ^0.20.0
++      '@compmd/processor': ^1.0.0
+ 
+-  '@compmd/render@0.20.0':
+-    resolution: {integrity: sha512-UB+AGA/2IrRPZ71U/B2OQHAL2GF5pPHxP0AzfdK+RVADjgdTJpyXiwnIr2h3ZcSAVqqcuU4xJRs7GRotH0ERNQ==}
++  '@compmd/render@1.0.0':
++    resolution: {integrity: sha512-vKCr8oxYaIVI3+yeKAsxZH1bgpmcHRt3xTKIesck5tn7LRN5HknR4BQeYiGvI+OGQ72sbcoNrYiddAcQQc4jSQ==}
+     peerDependencies:
+       react: ^19
+       react-dom: ^19
+@@ -359,10 +359,10 @@ packages:
+       svelte:
+         optional: true
+ 
+-  '@compmd/sandbox@0.20.0':
+-    resolution: {integrity: sha512-bZ3r2wSKMGTmTgov1joKYK6YpcH0snDUS66KRGk4FM+Bve06BmlmaQOKCIFc2N8+2dO4N9iQY/w4qHGSl8Dsog==}
++  '@compmd/sandbox@1.0.0':
++    resolution: {integrity: sha512-n5tw0RdGswqWW+e0tqulgQyBjm+6YQtmLqGzjw8+44qAU2nntG/vdRKnUdKK2cRh+nxuX4/peFnBKaxN2aBgpw==}
+     peerDependencies:
+-      '@compmd/processor': ^0.20.0
++      '@compmd/processor': ^1.0.0
+       vite: '>=8'
+     peerDependenciesMeta:
+       vite:
+@@ -371,8 +371,8 @@ packages:
+   '@compmd/textmate@0.5.0':
+     resolution: {integrity: sha512-6c1cC/FuQhGJYk1lYAMuwsF+vxHCz4LykXDv1jvPhELEdi/20lREWR/fcLA8eyZ5w1oLB08TJP+cZMoawAjjRQ==}
+ 
+-  '@compmd/vite@0.20.0':
+-    resolution: {integrity: sha512-HjgNlR+UWMQ/USlf+mODgW+SJ5qoozVq5hPOi/6nZAFC2Wm2qEwaYVglhH4hO2SkpTz/w1kgyrVtkz/tWvwSUQ==}
++  '@compmd/vite@1.0.0':
++    resolution: {integrity: sha512-CZkHJQt7uqrlVTy8yvK9/G/eqOZKuaYvriNd7MRQRhM9r54nF4bz2IzOmWCvoPjPv7+A8vgi3TWL7efonIVDWA==}
+     peerDependencies:
+       react: ^19
+       react-dom: ^19
+@@ -2152,33 +2152,33 @@ snapshots:
+ 
+   '@comp-markdown/wireframe@0.4.1': {}
+ 
+-  '@compmd/host@0.20.0': {}
++  '@compmd/host@1.0.0': {}
+ 
+-  '@compmd/processor@0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
++  '@compmd/processor@1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
+     dependencies:
+-      '@compmd/render': 0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/render': 1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+     transitivePeerDependencies:
+       - react
+       - react-dom
+       - svelte
+ 
+-  '@compmd/registry@0.20.0(@compmd/processor@0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))':
++  '@compmd/registry@1.0.0(@compmd/processor@1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))':
+     dependencies:
+-      '@compmd/host': 0.20.0
+-      '@compmd/processor': 0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/host': 1.0.0
++      '@compmd/processor': 1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+ 
+-  '@compmd/render@0.20.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))':
++  '@compmd/render@1.0.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))':
+     optionalDependencies:
+       svelte: 5.57.2(@typescript-eslint/types@8.72.1)
+ 
+-  '@compmd/render@0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
++  '@compmd/render@1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))':
+     optionalDependencies:
+       svelte: 5.57.3(@typescript-eslint/types@8.72.1)
+ 
+-  '@compmd/sandbox@0.20.0(@compmd/processor@0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
++  '@compmd/sandbox@1.0.0(@compmd/processor@1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
+     dependencies:
+-      '@compmd/processor': 0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+-      '@compmd/render': 0.20.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))
++      '@compmd/processor': 1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/render': 1.0.0(svelte@5.57.2(@typescript-eslint/types@8.72.1))
+       '@compmd/textmate': 0.5.0
+       '@shikijs/core': 4.5.0
+       '@shikijs/engine-javascript': 4.5.0
+@@ -2198,13 +2198,13 @@ snapshots:
+ 
+   '@compmd/textmate@0.5.0': {}
+ 
+-  '@compmd/vite@0.20.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
++  '@compmd/vite@1.0.0(@typescript-eslint/types@8.72.1)(svelte@5.57.3(@typescript-eslint/types@8.72.1))(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))':
+     dependencies:
+-      '@compmd/host': 0.20.0
+-      '@compmd/processor': 0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+-      '@compmd/registry': 0.20.0(@compmd/processor@0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))
+-      '@compmd/render': 0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
+-      '@compmd/sandbox': 0.20.0(@compmd/processor@0.20.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
++      '@compmd/host': 1.0.0
++      '@compmd/processor': 1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/registry': 1.0.0(@compmd/processor@1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))
++      '@compmd/render': 1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1))
++      '@compmd/sandbox': 1.0.0(@compmd/processor@1.0.0(svelte@5.57.3(@typescript-eslint/types@8.72.1)))(@typescript-eslint/types@8.72.1)(vite@8.3.5(@types/node@26.6.6)(yaml@2.9.1))
+       semver: 7.8.5
+       vite: 8.3.5(@types/node@26.6.6)(yaml@2.9.1)
+       yaml: 2.9.1
+diff --git a/docs/agent/compmd-llms.txt b/docs/agent/compmd-llms.txt
+index 572af4c0..427f77d7 100644
+--- a/docs/agent/compmd-llms.txt
++++ b/docs/agent/compmd-llms.txt
+@@ -1,4 +1,4 @@
+-<!-- CompMD's llms.txt, version 0.20.0 (github.com/comp-markdown/compmd, spec/llms.txt at tag v0.20.0, the same as 0.17.0's, which added CEL's extensions in place of md.sort and its kin, a document's own functions, md.encodeUriComponent, and a box's controls), as atm ships it: the CompMD version the dashboard renders with. In atm, task text gets no frontmatter of its own (the dashboard adds it, with the task as md.data.task), no imports, data files or URLs; skills/atm-create-tasks/SKILL.md says what renders. Update this copy with CompMD; agents read it with `atm docs compmd`. -->
++<!-- CompMD's llms.txt, version 1.0.0 (github.com/comp-markdown/compmd, spec/llms.txt at tag v1.0.0, the same as 0.17.0's, which added CEL's extensions in place of md.sort and its kin, a document's own functions, md.encodeUriComponent, and a box's controls), as atm ships it: the CompMD version the dashboard renders with. In atm, task text gets no frontmatter of its own (the dashboard adds it, with the task as md.data.task), no imports, data files or URLs; skills/atm-create-tasks/SKILL.md says what renders. Update this copy with CompMD; agents read it with `atm docs compmd`. -->
+ # CompMD
+ 
+ > CompMD (Component Markdown) is CommonMark + GFM with components, containers, named slots, typed params, data, inputs and CSS-like layout. Files end in `.comp.md`. Every construct is one line, so a document stays readable in any plain Markdown renderer. This file is everything you need to write valid CompMD; the normative spec is compmd-spec-v1.md.
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 6ef1e7dd..9ff6b86a 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1628,6 +1628,25 @@ their newest). No dependency added or removed, on either side. At atm's boundary
+ - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.20.0`, the same as at `v0.17.0`: only the copy's
+   header names the new version.
+ 
++**CompMD 1.0.0 (ATM-1028).** The `@compmd/*` packages at 1.0.0 (`@compmd/host` with them), the crates at `=1.0.0`
++(`compmd-pack` with them); the packs stay (Mermaid and wireframe 0.4.1, card and columns 0.3.0, still their newest).
++No dependency added or removed, on either side. From 1.0.0 a 1.x release only adds to what CompMD names its stable
++surface. At atm's boundary:
++- **The serving contract and the plugin:** `compmd-host` serves `/frames/<hash>/` for each frames' build the
++  bundle's manifest names (one, in atm's bundle) and `/packs/<place>` as before, each path still a `FilePath` that
++  can't leave its folder; a registry release is checked against its integrity in a type of its own
++  (`VerifiedRelease`); its public types are `non_exhaustive`, so atm's server builds the proxy's `Options` with its
++  constructor (`crates/atm-api/src/assets.rs`), its pack size cap as before. `tauri-plugin-compmd`'s changes are
++  renames. The routes, the registry proxy, its cap and what it passes on, and I26 are as before.
++- **The frames** speak the sandbox protocol's version 9 (a scheme switch in one message, with the box's type). The
++  page and the frame documents come from one build (`vite.compmd.config.ts`); their policies and origins are as
++  before.
++- **The host page's policy:** `cspFor` is unchanged, and `runCheck` still requires the page's `frame-src` to refuse
++  another origin, so a provider's page in a box (embeds) still never loads in atm and shows the use's fallback
++  (ATM-1017 waits on CompMD for how a host allows one).
++- **CompMD's guide for agents** is its `spec/llms.txt` at `v1.0.0`, the same as at `v0.20.0`: only the copy's
++  header names the new version.
++
+ **A text's relative images, resolved by its view (ATM-898).** CompMD 0.18.0's `open()` takes a resolver per view, so
+ atm no longer rewrites a relative image in the tree (`projectTree`'s `localImage` is gone): each view of a project's
+ text resolves its relative destinations itself (`documentFolder` in `dashboard/src/lib/compmd.ts`). No entry point,

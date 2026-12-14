@@ -11,6 +11,8 @@
   import WhatsNew from './lib/dialogs/WhatsNew.svelte';
   import Footer from './lib/shell/Footer.svelte';
   import AgentsDialog from './lib/dialogs/AgentsDialog.svelte';
+  import AddMachineDialog from './lib/machines/AddMachineDialog.svelte';
+  import RemoteStatus from './lib/machines/RemoteStatus.svelte';
   import HelpPage from './lib/help/HelpPage.svelte';
   import SettingsPage from './lib/settings/SettingsPage.svelte';
   import LandingPage from './lib/shell/LandingPage.svelte';
@@ -72,7 +74,7 @@
   const documents = $derived(documentProject ? projectDocuments(documentProject, () => dashboard.meta) : null);
   // Asked for again on the dashboard's refresh in the browser; in the app (T-506), each time the dashboard reloads
   const documentRefresh = $derived({
-    every: dashboard.polls ? dashboard.autoRefreshSeconds : null,
+    every: dashboard.polls || dashboard.remoteDown ? dashboard.autoRefreshSeconds : null,
     reloadedAt: dashboard.live ? dashboard.loadedAt : 0,
   });
 
@@ -164,7 +166,9 @@
   {#if dashboard.withSidebar}<Sidebar />{/if}
   <!-- One layout for every page: the title bar, a main area that takes the rest of the window, the status bar -->
   <Header ownPage={dashboard.route.page === 'project' && (!!taskPage || !!docPage)} />
-  <main class="app-main" id="app-main">
+  <!-- A remote project's page whose machine is away: its last answer, dimmed under what happened (ATM-1039) -->
+  <main class="app-main" id="app-main" class:remote-down={dashboard.route.page === 'project' && dashboard.remoteDown}>
+    {#if inApp && dashboard.route.page === 'project'}<RemoteStatus />{/if}
     {#if dashboard.route.page === 'project' && taskPage}
       <!-- A task's own page (/projects/<id>/tasks/<key>, ATM-805) -->
       <TaskPage reference={taskPage} />
@@ -206,6 +210,7 @@
 />
 <WhatsNew />
 <AgentsDialog />
+{#if inApp}<AddMachineDialog />{/if}
 <!-- Once, after the update, to someone whose earlier preferences got Show everything (ATM-961) -->
 <TryMinimal />
 
@@ -234,6 +239,10 @@
   /* The browser's footer at the review window's bottom, in it: none of the page's margins */
   .review-window > :global(.site-footer) {
     margin: 0;
+  }
+  /* A remote project's page whose machine is away (ATM-1039): what it last answered, dimmed; its status as it is */
+  .app-main.remote-down > :global(:not(#remote-status)) {
+    opacity: 0.55;
   }
   /* A document's own page (ATM-806): the viewer down to the status bar (basis 0, as the boards, T-265), scrolling
      inside it, up to a reading width */

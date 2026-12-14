@@ -20,6 +20,12 @@ atm-vcs.workspace = true
 # The review writes the app and the browser send, read from their JSON (ATM-572)
 serde.workspace = true
 serde_json.workspace = true
+# A machine's connection for remote projects (ATM-1035): corridor's client, on atm's protocol, its states told on a
+# tokio channel. With its bridge builds (ATM-1052), uploaded to a machine that can't download one (no curl or wget, no
+# way to github.com): the CLI and the app both open connections here
+atm-protocol.workspace = true
+corridor = { workspace = true, features = ["embedded-bridges"] }
+tokio.workspace = true
 # The actor's host name (`user@host`, when nothing else names who works)
 sysinfo.workspace = true
 

@@ -55,6 +55,10 @@ These hold in every language here (Rust, TypeScript, Svelte); the guides say how
 ## Security
 `docs/security-architecture.md` holds the threat model and the invariants every change keeps, each with its check.
 
+**No AI attribution in a commit message** (I36): no `Co-Authored-By` naming an assistant, no session trailer or link.
+`.githooks/commit-msg` refuses one (a clone turns it on with `git config core.hooksPath .githooks`), and CI checks
+every commit a push adds (`.githooks/check-commits.mjs`).
+
 **Agent sandbox** (before merging a PR that changes a skill, `docs/agent/` or atm output agents act on):
 `ANTHROPIC_API_KEY=... ATM_SANDBOX_BIN=<a Linux atm> node tests/sandbox/run.mjs` with Docker running (a release
 archive's `atm`, or the `atm-linux` artifact of CI's run on your branch). It builds a container with that atm and its
@@ -75,7 +79,7 @@ stamps it and writes it to `dist/`, where atm's build embeds it. The views are r
 the routes and `atm serve`'s `PAGE_PATH` are listed in `docs/multi-project-api.md` §2.7. Navigate with
 `lib/navigation.ts`, never `history` or `location` directly; API URLs are from the server's root. Components live by area in
 `src/lib/<area>/` (`shell/`, `ui/`, `kanban/`, `tasks/`, `graph/`, `details/`, `dialogs/`, `documents/`, `progress/`,
-`agents/`, `overview/`; T-430), beside the logic modules in `src/lib/`. Colors, spacing, radii and text sizes are
+`agents/`, `overview/`, `machines/`; T-430), beside the logic modules in `src/lib/`. Colors, spacing, radii and text sizes are
 tokens in `src/tokens.css` (T-433; the themes set the colors): use `var(--space-N)`, `var(--radius-…)`,
 `var(--text-…)`, never a px literal for a padding, margin, gap or radius (`tokens.test.ts`). Dialogs, menus and
 popovers are Bits UI's (T-431). The `atm-dashboard-version` meta tag is
@@ -221,9 +225,10 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
 - **Screenshots** (`visual.spec.ts`) have **Linux baselines only**, made and checked in the pinned Playwright
   container, the same as CI's; on macOS the tests skip. With Docker running: `pnpm run test:e2e:visual` compares,
   `pnpm run test:e2e:visual:update` regenerates the changed ones (delete a baseline whose test is gone). Both first
-  build a Linux atm for the fixture (`pnpm run build:atm-linux`: the official `rust` image at the pinned toolchain,
-  pinned by digest, into `target/linux/`; the Playwright container runs it as `ATM_E2E_BIN`), as CI's e2e job runs its
-  `atm-linux` build; bump that image's digest with the toolchain (T-485). They are of
+  build a Linux atm for the fixture (`pnpm run build:atm-linux`: the official `rust:1-bullseye` image, pinned by
+  digest, Debian 11's glibc 2.31, atm's floor on Linux (ATM-578), its rustup installing the pinned toolchain, into
+  `target/linux/`; the Playwright container runs it as `ATM_E2E_BIN`), as CI's e2e job builds its `atm-linux` and the
+  release its Linux archives, in the same image (`ci-workflow.test.ts` checks). They are of
   parts (a panel, a menu, a card, a theme's Kanban column) rather than whole pages, so one change touches few; a
   few dozen differing pixels pass (anti-aliasing), a real change doesn't.
 - A test that waits in real time is a slow test: the tests reduce motion (`reducedMotion`), so scrolls and fits are

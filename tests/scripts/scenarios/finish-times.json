@@ -54,7 +54,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Filled in the finish time of 3 finished tasks that had none, from the last update (completed_at/skipped_at).\n",
+      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\nFilled in the finish time of 3 finished tasks that had none, from the last update (completed_at/skipped_at).\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
           "tasks": [

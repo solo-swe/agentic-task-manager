@@ -1,0 +1,76 @@
+diff --git a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+index db2a0d15..13ee00c3 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceEditor.svelte
+@@ -5,7 +5,7 @@
+   // (never `default`). Below, its projects as cards (each removable; a missing one marked), Add project (a project atm
+   // knows, or a folder in the app) and Remove missing projects (the app's). Each change is saved as it is made. Remove
+   // and Delete confirm first, saying folders and tasks stay; they close the workspace's tabs in this window.
+-  import { onMount, untrack } from 'svelte';
++  import { untrack } from 'svelte';
+   import { inApp } from '../api/http';
+   import {
+     deleteWorkspace,
+@@ -79,7 +79,12 @@
+     members = new Map(all);
+     remote = listed;
+   }
+-  onMount(() => void readMembers());
++  // Read as it opens, and again each time the workspaces are: a project added elsewhere (the Add machine dialog's
++  // projects, another window) shows here too
++  $effect(() => {
++    void dashboard.workspaces;
++    void untrack(readMembers);
++  });
+ 
+   /** A change made: its refusal shown, or the lists read again */
+   async function changed(result: { ok: true } | { ok: false; message: string }) {
+diff --git a/dashboard/tests/unit/WorkspacesPage.component.test.ts b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+index 4202704e..1c7deec9 100644
+--- a/dashboard/tests/unit/WorkspacesPage.component.test.ts
++++ b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+@@ -534,6 +534,19 @@ describe('WorkspacesPage', () => {
+     expect(container.querySelector('#workspace-project-count')).toHaveTextContent('1');
+   });
+ 
++  it('reads its projects again when the workspaces are, so a project added elsewhere shows', async () => {
++    api.members.work = [];
++    const { container } = show();
++    await waitFor(() => expect(container.querySelector('.workspace-empty')).not.toBeNull());
++    // The Add machine dialog adds one, then reloads the workspaces
++    api.remote.work = [
++      { machine: 'gone', machineName: 'gone', workspace: 'default', all: false, id: 'om', name: 'omega' },
++    ];
++    dashboard.workspaces = dashboard.workspaces.map((w) => ({ ...w }));
++    await waitFor(() => expect(container.querySelector('.workspace-machine-group h3')).toHaveTextContent('On gone'));
++    expect(container.querySelector('#workspace-project-count')).toHaveTextContent('1');
++  });
++
+   it('a workspace with no projects says how to add one', async () => {
+     api.members.work = [];
+     const { container } = show();
+diff --git a/docs/test-reports/ATM-1053/report.md b/docs/test-reports/ATM-1053/report.md
+new file mode 100644
+index 00000000..f0e338bf
+--- /dev/null
++++ b/docs/test-reports/ATM-1053/report.md
+@@ -0,0 +1,19 @@
++# ATM-1053: the Workspaces screen lists a workspace's remote projects
++
++Tested on 2026-12-14 in the real app (a debug build), against Docker machines over SSH, by ATM-1049's run
++([its report](../ATM-1049/report.md), step 20). The screenshot is of the app's own window.
++
++The `default` workspace lists alpha on box (one project, added with the CLI), all of alt's default workspace (added
++with the CLI), and omega on gone (added in the app's Add machine dialog just before).
++
++| Step | Expected | Happened | |
++|---|---|---|---|
++| `default` on the Workspaces screen, right after omega was added through the Add machine dialog | its remote projects after its own, grouped by machine, and counted | *On box*: alpha; *On alt*: *All projects of its default workspace*; *On gone*: omega. *Projects 3*, and *3 projects* in the left column ([19](19-workspace-remote-projects.png)) | ✅ |
++
++The first time through, this step found a problem, now fixed in this task's second commit. The screen read the
++workspace's projects only when it opened, so it showed *2* while the left column said *3*: omega was added by the
++dialog after the screen had read them. The screen now reads them again whenever the workspaces are reloaded, by its
++own changes, the dialog's or another window's. A component test covers it (*reads its projects again when the
++workspaces are, so a project added elsewhere shows*).
++
++The remote-projects and Workspaces e2e specs pass (22 tests).

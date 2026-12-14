@@ -6,6 +6,7 @@
   // closes. The app only: the routes' layout mounts it there.
   import { DropdownMenu } from 'bits-ui';
   import { appTabs } from '../app-tabs.svelte';
+  import { remoteHome } from '../api/remote';
   import { openWindow } from '../api/shell';
   import { menuItems, menuTargetAt, type MenuDeps, type MenuItem } from '../context-menus';
   import { addKnownProject, editWorkspace, loadMembers, removeProject } from '../api/workspace-changes';
@@ -54,6 +55,13 @@
       void dashboard.reload();
     },
     refused: (message) => (dashboard.workspaceNotice = message),
+    remote: (id) => {
+      const home = remoteHome(id);
+      return home
+        ? { machineName: home.machineName, path: dashboard.projects.find((p) => p.id === id)?.path ?? '' }
+        : null;
+    },
+    copy: (text) => void pageActions.copy(text),
   };
   const deps: MenuDeps = {
     tabs: () => appTabs.tabs,

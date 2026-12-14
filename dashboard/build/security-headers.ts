@@ -1,36 +1,41 @@
 import { createHash } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import { compmdVersion } from './compmd.ts';
+import { bundlePath, compmdConfig, mergeSources, policyText, sourcesFor, type Sources } from './compmd-csp.ts';
 
 /**
  * What the dev page needs beyond `atm serve`'s policy (atm-common's `page_csp`, T-226), and nothing
  * else: its scripts and styles are the dev server's own files (`'self'`, which also covers the CompMD runtime the
- * server's policy names by its asset folder, forwarded by dev-api.ts), and Vite's client talks over a WebSocket.
+ * server's policy names by its path, forwarded by dev-api.ts), and Vite's client talks over a WebSocket.
  * tests/checks/security-headers.test.ts holds the two policies to this.
  */
-export const DEV_ADDITIONS: Record<string, string[]> = {
+export const DEV_ADDITIONS: Sources = {
   'script-src': ["'self'"],
-  // CompMD's sandbox frames, which the server's policy names by the asset folder (forwarded here)
-  'frame-src': ["'self'"],
   'style-src': ["'self'"],
   'connect-src': ['ws://localhost:*', 'ws://127.0.0.1:*'],
 };
 
-/** The dev page's Content-Security-Policy: the server's, for index.html's inline scripts (`hashes`), plus
- * DEV_ADDITIONS */
-export function devCsp(hashes: string[]): string {
-  return [
-    "default-src 'none'",
-    ["script-src 'self'", ...hashes, "'wasm-unsafe-eval'"].join(' '),
-    "frame-src 'self'",
-    "style-src 'self' 'unsafe-inline'",
-    // A document's images from anywhere; CompMD's image gate decides which show (atm-common's IMAGES)
-    "img-src 'self' data: blob: https: http:",
-    "connect-src 'self' ws://localhost:* ws://127.0.0.1:*",
-    "base-uri 'none'",
-    "form-action 'none'",
-    "frame-ancestors 'none'",
-  ].join('; ');
+/** atm's own part of the dev page's policy: the server's (`page_csp`'s OWN_POLICY) with DEV_ADDITIONS; the inline
+ * scripts' hashes join script-src */
+const DEV_OWN: Sources = {
+  'default-src': ["'none'"],
+  'script-src': ["'self'", "'wasm-unsafe-eval'"],
+  'style-src': ["'self'", "'unsafe-inline'"],
+  // A document's images from anywhere; CompMD's image gate decides which show
+  'img-src': ["'self'", 'data:', 'blob:', 'https:', 'http:'],
+  'connect-src': ["'self'", 'ws://localhost:*', 'ws://127.0.0.1:*'],
+  'base-uri': ["'none'"],
+  'form-action': ["'none'"],
+  'frame-ancestors': ["'none'"],
+};
+
+/** The dev page's Content-Security-Policy at `origin` (`http://<host>`): atm's own, for its inline scripts
+ * (`hashes`), and what CompMD's cspFor asks for its bundle there, which dev-api.ts forwards to atm (ATM-1029) */
+export function devCsp(hashes: string[], origin: string): string {
+  const own = { ...DEV_OWN, 'script-src': [DEV_OWN['script-src'][0], ...hashes, ...DEV_OWN['script-src'].slice(1)] };
+  const compmd = sourcesFor([origin + bundlePath(compmdVersion())], compmdConfig());
+  return policyText(mergeSources(own, compmd));
 }
 
 /** The hashes of a page's inline scripts, as the server computes them for the built page */
@@ -125,10 +130,12 @@ export function securityHeaders(): Plugin {
         // A page is rendered again on every load, never answered with a 304: its policy is its own inline scripts'
         // hashes, so it comes with the page
         if (/text\/html/i.test(req.headers.accept ?? '')) delete req.headers['if-none-match'];
-        res.setHeader('Content-Security-Policy', devCsp([]));
+        // A source with a path needs the origin the browser uses
+        const origin = `http://${req.headers.host ?? 'localhost'}`;
+        res.setHeader('Content-Security-Policy', devCsp([], origin));
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-        withPagePolicy(res, (html) => devCsp(inlineScriptHashes(html)));
+        withPagePolicy(res, (html) => devCsp(inlineScriptHashes(html), origin));
         next();
       });
     },

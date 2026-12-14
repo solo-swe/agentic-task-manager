@@ -11,14 +11,16 @@ use atm_common::{
     SystemEnvironment,
 };
 use atm_db::{
-    CustomizationStore, DraftStore, FileCustomizationStore, FileDraftStore, FileServerRecordStore,
-    FileWatchStore, FileWorkspaceStore, WatchStore, WorkspaceStore,
+    CustomizationStore, DraftStore, FileCustomizationStore, FileDraftStore, FileMachineStore,
+    FileServerRecordStore, FileWatchStore, FileWorkspaceStore, MachineStore, WatchStore,
+    WorkspaceStore,
 };
 use atm_fs::git::Git;
 use atm_fs::processes::SystemProcesses;
 
 use crate::foreign::ForeignProjectCache;
 use crate::project::{ListedWorkspace, ProjectRuntime};
+use crate::remote::{CorridorOpener, MachineLinks};
 use crate::schemes::{ProjectScheme, ProjectSchemes};
 use crate::{AtmConfig, Project, Workspaces};
 
@@ -51,6 +53,10 @@ pub struct AtmRuntime {
     watches: Arc<dyn WatchStore>,
     /// The user's dashboard server's record
     server_record: Arc<dyn ServerRecordStore>,
+    /// The machines the user reaches remote projects on (ATM-1034)
+    machines: Arc<dyn MachineStore>,
+    /// Their connections, each opened on first use and shared by every clone of the runtime (ATM-1035)
+    links: Arc<MachineLinks>,
 }
 
 impl AtmRuntime {
@@ -95,6 +101,8 @@ impl AtmRuntime {
             drafts: Arc::new(FileDraftStore::at(config.state_dir())),
             watches: Arc::new(FileWatchStore::at(config.state_dir())),
             server_record: Arc::new(FileServerRecordStore::at(config.state_dir())),
+            machines: Arc::new(FileMachineStore::at(config.state_dir())),
+            links: Arc::new(MachineLinks::new(Arc::new(CorridorOpener))),
             config,
             workspaces,
             schemes: ProjectSchemes::files(),
@@ -139,6 +147,36 @@ impl AtmRuntime {
     pub fn with_server_record(mut self, record: Arc<dyn ServerRecordStore>) -> Self {
         self.server_record = record;
         self
+    }
+
+    /// The same, keeping its user's machines in `machines`.
+    #[must_use]
+    pub fn with_machines(mut self, machines: Arc<dyn MachineStore>) -> Self {
+        self.machines = machines;
+        self
+    }
+
+    /// The same, its machines' connections `links` (another runtime's, or ones opened another way).
+    #[must_use]
+    pub fn with_links(mut self, links: Arc<MachineLinks>) -> Self {
+        self.links = links;
+        self
+    }
+
+    /// Its machines' connections (reached by a machine's ID: [`crate::machines::Machines::link`]).
+    pub(crate) fn links(&self) -> &MachineLinks {
+        &self.links
+    }
+
+    /// Where the user's machines are kept (their reading and changing: [`crate::machines`]).
+    pub(crate) fn machine_store(&self) -> &dyn MachineStore {
+        &*self.machines
+    }
+
+    /// The user's machines, to list, add, rename and remove.
+    #[must_use]
+    pub fn machines(&self) -> crate::machines::Machines<'_> {
+        crate::machines::Machines::of(self)
     }
 
     /// Where the user's dashboard server's record is kept: written by the server, read by `atm service`.

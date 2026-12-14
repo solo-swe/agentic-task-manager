@@ -145,7 +145,19 @@ describe('AllTimelineStrip', () => {
     expect(navigate).toHaveBeenCalledWith(href);
   });
 
-  it('a project that couldn’t be read says so, with no strip', async () => {
+  // ATM-1039: a remote project whose machine is away is one
+  it('one project that couldn’t be read is left out; the others drawn', async () => {
+    loadTimeline.mockImplementation(async (id: string) => {
+      if (id === 'lfb') throw new Error('HTTP 503');
+      return { unchanged: false, timeline: TIMELINES[id], validators: { etag: `"${id}"` } };
+    });
+    const { container } = render(AllTimelineStrip, { projects: PROJECTS });
+    const strip = await chart(container);
+    expect([...strip.querySelectorAll('[data-sprint]')].map((s) => s.textContent)).toEqual(['Tabs']);
+    expect(container.textContent).not.toContain('couldn’t be read');
+  });
+
+  it('no project that could be read says why, with no strip', async () => {
     loadTimeline.mockRejectedValue(new Error('HTTP 500'));
     const { container } = render(AllTimelineStrip, { projects: PROJECTS });
     await waitFor(() => expect(container.textContent).toContain('The timeline couldn’t be read: HTTP 500'));

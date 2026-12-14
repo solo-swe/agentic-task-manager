@@ -4,6 +4,7 @@
 // a project there); the webapp adds projects atm knows, by their ID.
 import { invoke } from '@tauri-apps/api/core';
 import { browserFetch, inApp } from './http';
+import { remoteFrom, type RemoteProject } from '../load';
 import { token, type ChangeResult } from './review-changes';
 
 /** How a workspace looks: each given is set, an empty one cleared */
@@ -208,6 +209,20 @@ export async function loadMembers(id: string, fetchFn = browserFetch): Promise<W
         path: typeof m.path === 'string' ? m.path : '',
         missing: m.missing === true,
       }));
+  } catch {
+    return [];
+  }
+}
+
+/** Workspace `id`'s remote projects, as its members list them (ATM-1053): read from its file, reaching no machine;
+ * none when it can't be read */
+export async function loadRemoteMembers(id: string, fetchFn = browserFetch): Promise<RemoteProject[]> {
+  if (dotted(id)) return [];
+  try {
+    const resp = await fetchFn(`/api/v2/workspaces${at(id)}/members`, { cache: 'no-store' });
+    if (!resp.ok) return [];
+    const data = (await resp.json()) as { remote?: unknown } | null;
+    return remoteFrom(data?.remote);
   } catch {
     return [];
   }

@@ -2,6 +2,16 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
+## [0.50.0] - 2026-12-14
+
+- Add a build box or a server you reach over SSH, and put its projects in a workspace beside your own, in the app.
+- Projects on another machine work as yours do: they update live and take your reviews, and while the machine is
+  away you still see them as last seen.
+- Open the dashboard from another of your devices through an SSH tunnel, and have atm start when you log in.
+- atm for Windows comes as an installer, and the app there uses Windows' own title bar.
+- Fixes for reviews: the Submit popup looks right again, and a comment you're writing is saved as a draft as soon as
+  you click away.
+
 ## [0.49.0] - 2026-12-13
 
 - Settings and Help are pages of their own: every setting in one place, with a search, and the dark and light switch

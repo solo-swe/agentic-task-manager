@@ -1,5 +1,6 @@
 // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
 // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
+import { fileURLToPath } from 'node:url';
 import { addressOf, expect, loadFixture, openSettings, openView, projectDocument, test } from './helpers';
 import { PREFS_KEY } from '../../src/lib/prefs';
 
@@ -166,14 +167,18 @@ test.describe('the dashboard in the atm app', () => {
       await expect(page.locator('#app-menus')).toHaveCount(0);
       await openView(page, 'list');
       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
+      // The menu bar's shortcuts are its own: the page runs none (ATM-1024)
+      await page.keyboard.press('Control+Alt+Digit2');
+      await page.keyboard.press('Meta+Alt+Digit2');
+      await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
       // A drag on the sidebar's top strip moves the window, as the bar's free space does
       const strip = (await page.locator('#app-sidebar-top').boundingBox())!;
       const sidebar = (await page.locator('#app-sidebar').boundingBox())!;
       await page.mouse.click(sidebar.x + sidebar.width - 10, strip.y + 10);
       await expect.poll(() => tasksServer.windowCalls).toContain('start_dragging');
 
-      // Windows and Linux: the page's window buttons and its menus
-      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false };
+      // Linux: the page's window buttons and its menus
+      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: false };
       tasksServer.windowCalls = [];
       await page.reload();
       await expect(page.locator('#window-buttons')).toBeVisible();
@@ -182,6 +187,27 @@ test.describe('the dashboard in the atm app', () => {
       expect(tasksServer.windowCalls).toEqual(['minimize', 'close_window']);
       await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
       await page.getByRole('menuitemcheckbox', { name: /List/ }).click();
+      await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
+      // Its shortcuts are the page's (ATM-1024): Kanban's, Ctrl+Alt+2
+      await page.keyboard.press('Control+Alt+Digit2');
+      await expect.poll(() => addressOf(page)).toMatch(/\/kanban(\?|$)/);
+
+      // Windows, under its own title bar (ATM-1026): the page's menus, no buttons of its own, and its bars drag nothing
+      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: true };
+      await page.reload();
+      await expect(page.locator('#app-menus')).toBeVisible();
+      await expect(page.locator('#window-buttons')).toHaveCount(0);
+      tasksServer.windowCalls = [];
+      const title = (await page.locator('#app-titlebar-title').boundingBox())!;
+      await page.mouse.click(title.x + 5, title.y + title.height / 2);
+      await page.mouse.dblclick(title.x + 5, title.y + title.height / 2);
+      const top = (await page.locator('#app-sidebar-top').boundingBox())!;
+      await page.mouse.click(top.x + top.width - 10, top.y + 10);
+      expect(tasksServer.windowCalls).toEqual([]);
+      await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
+      await expect(page.getByRole('menuitemcheckbox', { name: /List/ })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+Alt+Digit3');
       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
     },
   );
@@ -2669,6 +2695,28 @@ test.describe('the dashboard in the atm app', () => {
     expect(modules.length).toBeGreaterThan(0);
     expect(modules.every((by) => by === 'frame')).toBe(true);
     expect(tasksServer.httpRequests).toEqual([]);
+  });
+
+  test('the app’s freeze, run in every frame as WebView2 runs it, freezes the page only and the diagram draws (ATM-1016)', async ({
+    page,
+    tasksServer,
+  }) => {
+    // The file the app's plugin embeds; Playwright, like WebView2, runs an init script in every frame
+    await page.addInitScript({ path: fileURLToPath(new URL('../../../app/src-tauri/src/freeze.js', import.meta.url)) });
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    await page.goto('/');
+    await expect(page.locator('#dashboard-title')).not.toBeEmpty();
+    await tasksServer.chooseMenu({ kind: 'help' });
+    await expect(page.locator('#help-topic')).toBeVisible();
+    await page.getByRole('button', { name: 'The task details' }).click();
+    const svg = page.frameLocator('#help-topic iframe').locator('svg').first();
+    await expect(svg).toBeVisible({ timeout: 15_000 });
+    await expect(svg).toContainText('In progress');
+    expect(await page.evaluate(() => Object.isFrozen(Object.prototype))).toBe(true);
+    const frame = page.frames().find((f) => /\/strict\.html$/.test(f.url()));
+    expect(frame, 'CompMD’s strict frame').toBeDefined();
+    expect(await frame?.evaluate(() => Object.isFrozen(Object.prototype))).toBe(false);
   });
 
   test('external links open in the user’s browser through the app’s open_url; links within the page stay (T-551)', async ({

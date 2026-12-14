@@ -168,17 +168,35 @@ fn a_request_from_another_site_is_told_by_its_headers() {
     }
 }
 
-/// DNS rebinding: only `localhost:<port>` and `127.0.0.1:<port>` are this server
+/// DNS rebinding: only this machine's names are this server, on any port (an SSH tunnel's local end, ATM-1030)
 #[test]
-fn only_its_own_host_is_served() {
+fn only_this_machines_names_are_served_on_any_port() {
     let facts = Arc::new(facts());
     for (host, served) in [
         (HOST, true),
         ("127.0.0.1:7781", true),
-        ("localhost:7782", false),
-        ("localhost", false),
+        ("[::1]:7781", true),
+        // A tunnel's local end: another port than the server's
+        ("localhost:9000", true),
+        ("127.0.0.1:1", true),
+        ("[::1]:65535", true),
+        // The browser leaves out port 80
+        ("localhost", true),
+        ("[::1]", true),
+        // Another name pointed at this machine, or no name
         ("evil.example:7781", false),
+        ("localhost.evil.example:7781", false),
+        ("127.0.0.2:7781", false),
+        ("::1:7781", false),
         ("", false),
+        // Not a port
+        ("localhost:", false),
+        ("localhost:0", false),
+        ("localhost:65536", false),
+        ("localhost:123456", false),
+        ("localhost:+80", false),
+        ("localhost:80:80", false),
+        ("LOCALHOST:7781", false),
     ] {
         let answer = take(&facts, get(WHOAMI, &[("host", host)]));
         assert_eq!(answer.status == StatusCode::OK, served, "{host}");
@@ -226,7 +244,8 @@ fn the_page_whoami_and_the_version_are_this_servers() {
     assert_eq!(
         whoami.json(),
         json!({"atm": true, "pid": std::process::id(), "port": PORT, "version": facts.identity.version,
-            "build": facts.identity.build, "home": facts.identity.home})
+            "build": facts.identity.build, "home": facts.identity.home,
+            "os": std::env::consts::OS, "arch": std::env::consts::ARCH})
     );
     assert_eq!(
         take(&facts, get(APP_VERSION, &[])).json(),
@@ -331,6 +350,60 @@ fn a_change_is_checked_before_its_route_runs() {
     assert_eq!(
         refused(all(&own, &token, "Application/JSON; charset=utf-8"), "{}"),
         (StatusCode::NOT_FOUND, json!("unknown workspace"))
+    );
+}
+
+/// ATM-1030: through an SSH tunnel's local end (another port than the server's), a change from the page as the
+/// browser reached it is taken; one whose Origin is another port's page, or this server's own port, is not
+#[test]
+fn a_change_through_a_tunnels_port_comes_from_the_page_on_that_port() {
+    let facts = Arc::new(facts());
+    let token = facts.session.clone();
+    let through = |origin: &str| {
+        let headers = [
+            ("host", "localhost:9000"),
+            ("origin", origin),
+            (SESSION_HEADER, token.as_str()),
+            ("content-type", "application/json"),
+        ];
+        let answer = take(
+            &facts,
+            request(Method::DELETE, "/api/v2/workspaces/nope", &headers, "{}"),
+        );
+        (answer.status, answer.json()["error"].clone())
+    };
+    assert_eq!(
+        through("http://localhost:9000"),
+        (StatusCode::NOT_FOUND, json!("unknown workspace"))
+    );
+    for origin in [
+        "http://localhost:5173",
+        "http://localhost:7781",
+        "http://127.0.0.1:9000",
+    ] {
+        assert_eq!(
+            through(origin),
+            (
+                StatusCode::FORBIDDEN,
+                json!("a change comes from atm's own page")
+            ),
+            "{origin}"
+        );
+    }
+}
+
+/// ATM-1030: a page reached through a tunnel's port gets a policy naming that port, so its own requests are allowed
+#[test]
+fn the_page_through_a_tunnels_port_names_that_port_in_its_policy() {
+    let facts = Arc::new(facts());
+    let answer = take(&facts, get("/", &[("host", "localhost:9000")]));
+    assert_eq!(answer.status, StatusCode::OK);
+    assert!(
+        answer
+            .header("content-security-policy")
+            .contains("http://localhost:9000"),
+        "{}",
+        answer.header("content-security-policy")
     );
 }
 

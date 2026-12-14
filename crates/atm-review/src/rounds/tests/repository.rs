@@ -9,8 +9,8 @@ use atm_vcs::fake::{FakeRepository, id, tree_id};
 use atm_vcs::{Rev, Vcs};
 
 use super::super::{
-    Placement, RoundDiffs, RoundStart, TaskNames, as_increment, between, from_files, from_range,
-    from_working, place, repository, round_tree, tree,
+    Placement, RoundDiffs, RoundStart, TaskNames, as_increment, between, file_changes, from_files,
+    from_range, from_working, place, repository, round_tree, tree,
 };
 use crate::model::{
     Actor, Anchor, FileChange, FileStatus, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round,
@@ -330,6 +330,49 @@ fn a_round_of_own_commits_is_the_round_befores_tree_with_its_diff() {
         round_tree(&vcs, &diffs, &r, 9),
         Err(Error::NotFound(_))
     ));
+}
+
+/// ATM-1027: the binary files a round of own commits changes come from its commits, listed in it or not (an older
+/// atm's round lists none)
+#[test]
+fn a_round_of_own_commits_takes_its_binary_files_from_its_commits() {
+    let mut repo = history();
+    repo.commit_on_head(
+        "d",
+        "test(ATM-1): report",
+        &[("shot.png", Some(b"PNG\0d")), ("b.rs", Some(b"b\nd\n"))],
+    );
+    repo.commit_on_head("e", "test(ATM-1): again", &[("shot.png", Some(b"PNG\0e"))]);
+    let vcs = repo.handle();
+    let change = vcs.diff_range(&rev("c"), &rev("e"), &[TASK_DIR]).unwrap();
+    let commits = RoundKind::Commits {
+        base: id("c").to_string(),
+        head: id("e").to_string(),
+        commits: vec![id("d").to_string(), id("e").to_string()],
+    };
+    let listed = Round {
+        files: file_changes(change.files.clone()),
+        ..round(2, commits.clone())
+    };
+    assert!(listed.files.iter().any(|f| f.binary));
+    let diffs = FakeDiffs(HashMap::from([
+        (1, Patch::default()),
+        (2, Patch(change.patch.clone())),
+    ]));
+    for second in [listed, round(2, commits.clone())] {
+        let r = review(vec![round(1, range("b", "c")), second]);
+        let made = round_tree(&vcs, &diffs, &r, 2).unwrap();
+        assert_eq!(text(&vcs, &made, "shot.png").as_deref(), Some("PNG\0e"));
+        assert_eq!(text(&vcs, &made, "b.rs").as_deref(), Some("b\nd\n"));
+    }
+    // A commit it names that isn't here: refused
+    let gone = RoundKind::Commits {
+        base: id("c").to_string(),
+        head: id("e").to_string(),
+        commits: vec![id("nowhere").to_string()],
+    };
+    let r = review(vec![round(1, range("b", "c")), round(2, gone)]);
+    assert!(round_tree(&vcs, &diffs, &r, 2).is_err());
 }
 
 #[test]

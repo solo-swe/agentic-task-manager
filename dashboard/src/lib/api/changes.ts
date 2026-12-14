@@ -3,6 +3,7 @@
 // them changed; the page then reloads, with what it already has as validators. The browser keeps polling until atm
 // serve pushes changes too (T-507).
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { remoteHome } from './remote';
 
 /** What the app says changed: the workspace, and the project for a project's subscription */
 export interface ChangeNotice {
@@ -46,12 +47,24 @@ export function watchChanges(
   onChange: (changed: ChangeNotice) => void,
 ): () => void {
   return subscribeAll(
-    [
-      ['subscribe_workspace', { workspace }],
-      ...(project ? [['subscribe_project', { workspace, project }] as [string, Record<string, unknown>]] : []),
-    ],
+    [['subscribe_workspace', { workspace }], ...(project ? [projectWatch(workspace, project, 'project')] : [])],
     onChange,
   );
+}
+
+/** The subscription to project `project`'s data (`project`) or working copy: a local one's in this app, a remote
+ * one's pushed by atm on its machine (ATM-1048, ATM-1039: its notices only say to read again) */
+function projectWatch(
+  workspace: string,
+  project: string,
+  what: 'project' | 'working_copy',
+): [string, Record<string, unknown>] {
+  const home = remoteHome(project);
+  if (!home) return [`subscribe_${what}`, { workspace, project }];
+  return [
+    'subscribe_remote',
+    { machine: home.machine, watch: { kind: what, workspace: home.workspace, project: home.project } },
+  ];
 }
 
 /**
@@ -60,7 +73,7 @@ export function watchChanges(
  * of every few seconds. Returns the function that ends the subscription.
  */
 export function watchWorkingCopy(workspace: string, project: string, onChange: () => void): () => void {
-  return subscribeAll([['subscribe_working_copy', { workspace, project }]], () => onChange());
+  return subscribeAll([projectWatch(workspace, project, 'working_copy')], () => onChange());
 }
 
 function unsubscribe(id: number): Promise<void> {

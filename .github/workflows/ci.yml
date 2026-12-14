@@ -43,9 +43,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The history, so the commit check sees every commit the push or pull request adds to main
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+      # No commit message carries AI attribution (I36, ATM-1018): the commit-msg hook's check, on every commit not on
+      # main yet, for a clone without the hook or a `--no-verify`
+      - name: No AI attribution in the commits
+        working-directory: .
+        run: node .githooks/check-commits.mjs origin/main..HEAD
       # pnpm at the version the lockfile was written with, from the npm registry (no third-party action)
       - run: npm install --global pnpm@12.14.0
       - run: pnpm install --frozen-lockfile
@@ -103,10 +110,14 @@ jobs:
         working-directory: dashboard
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      # The tests under cargo-nextest (pinned, from crates.io), the runner `cargo make` uses, with --no-fail-fast: one
-      # run reports every failing test on every platform, where `cargo test` stopped at the first test binary that
-      # failed (ATM-993). The workspace has no doctests, which nextest doesn't run
-      - run: cargo install cargo-nextest --locked --version 0.9.152
+      # The tests under cargo-nextest (pinned), the runner `cargo make` uses, with --no-fail-fast: one run reports every
+      # failing test on every platform, where `cargo test` stopped at the first test binary that failed (ATM-993). The
+      # workspace has no doctests, which nextest doesn't run. Its published binary, checked against the action's
+      # checksum manifest, never compiled (fallback: none): `cargo install` took 6.7 min on Windows (ATM-1000)
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
       - run: cargo nextest run --workspace --locked --no-fail-fast
       - run: cargo build --locked
       # On the three platforms (ATM-482, approved by Hakan 2026-11-17)
@@ -136,11 +147,13 @@ jobs:
       - run: cargo install cargo-deny --locked --version 0.20.2
       - run: cargo deny check
 
-  # The binary the e2e job's fixture runs (its task views and summaries are atm's own): built on the oldest Ubuntu the
-  # release supports, so it runs in the Playwright image too
+  # The binary the e2e job's fixture runs (its task views and summaries are atm's own): built as the release's Linux
+  # builds are, in Debian 11 (glibc 2.31, ATM-578), so it runs in the Playwright image too, and as build:atm-linux
+  # builds the screenshots' atm locally. rustup in the image installs the toolchain rust-toolchain.toml pins
   atm-linux:
     name: atm for the e2e suite
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    container: rust:1-bullseye@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9
     defaults:
       run:
         working-directory: .

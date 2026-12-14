@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use atm_common::home::{ensure_home, write_private_atomic};
 use atm_common::json_text::to_json;
 use atm_common::{
-    AccessRecord, Error, FileStamp, Instant, Order, PathText, ProjectEntry, ProjectId, Result,
-    Revision, WorkspaceId, WorkspaceListing, WorkspaceLook, WorkspaceRecord,
+    AccessRecord, Error, FileStamp, Instant, MachineGroup, Order, PathText, ProjectEntry,
+    ProjectId, Result, Revision, WorkspaceId, WorkspaceListing, WorkspaceLook, WorkspaceRecord,
 };
 use serde_json::{Value, json};
 
@@ -347,6 +347,10 @@ impl WorkspaceStore for FileWorkspaceStore {
                 accessed_first(&listed, &self.access().projects_in(workspace), entry_id)
             }
         }
+    }
+
+    fn machine_groups(&self, workspace: &WorkspaceId) -> Vec<MachineGroup> {
+        self.listing(workspace).machine_groups().to_vec()
     }
 
     fn update(

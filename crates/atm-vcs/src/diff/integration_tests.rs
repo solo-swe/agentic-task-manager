@@ -226,6 +226,46 @@ fn with_submodule() -> (Repo, GitVcs, Repo, GitVcs) {
     (repo, vcs, sub_repo, checkout)
 }
 
+/// ATM-1027: a rebuilt tree leaves binary files out; `tree_with` takes them from the commit, changed, added or gone
+#[test]
+fn a_rebuilt_tree_takes_its_binary_files_from_the_commit() {
+    let (_repo, vcs) = repo();
+    write(&vcs, "a.txt", "one\n");
+    std::fs::write(vcs.root.join("old.png"), [0u8, 1, 2]).unwrap();
+    std::fs::write(vcs.root.join("gone.png"), [0u8, 9]).unwrap();
+    let base = commit(&vcs, "base");
+    write(&vcs, "a.txt", "one\ntwo\n");
+    std::fs::write(vcs.root.join("old.png"), [0u8, 1, 2, 3]).unwrap();
+    std::fs::write(vcs.root.join("new.png"), [0u8, 4]).unwrap();
+    std::fs::remove_file(vcs.root.join("gone.png")).unwrap();
+    let head = commit(&vcs, "head");
+    let diff = vcs.diff_range(&base, &head, &[]).unwrap();
+    let binary: Vec<String> = diff
+        .files
+        .iter()
+        .filter(|f| f.binary)
+        .map(|f| f.path.clone())
+        .collect();
+    assert_eq!(binary.len(), 3, "{:?}", diff.files);
+    let text_only = Rev::of(&vcs.tree_after(Some(&base), &diff.patch, &binary).unwrap());
+    assert_ne!(text_only.as_str(), vcs.tree_of(&head).unwrap().as_str());
+    let tree = vcs.tree_with(&text_only, &head, &binary).unwrap();
+    assert_eq!(
+        tree,
+        vcs.tree_of(&head).unwrap(),
+        "the head's tree, binary files and all"
+    );
+    // A path the commit never had is only removed; none named, the tree as it was
+    let without = vcs
+        .tree_with(&Rev::of(&tree), &head, &["never.png".to_string()])
+        .unwrap();
+    assert_eq!(without, tree);
+    assert_eq!(
+        vcs.tree_with(&text_only, &head, &[]).unwrap(),
+        text_only.as_str()
+    );
+}
+
 #[test]
 fn a_range_that_moves_a_submodule_lists_it_and_rebuilds_its_tree() {
     let (_repo, vcs, _sub, lib) = with_submodule();

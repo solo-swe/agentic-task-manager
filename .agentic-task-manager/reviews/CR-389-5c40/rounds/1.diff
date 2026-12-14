@@ -1,0 +1,2273 @@
+diff --git a/app/src-tauri/build.rs b/app/src-tauri/build.rs
+index ad49ed27..2c62a7d2 100644
+--- a/app/src-tauri/build.rs
++++ b/app/src-tauri/build.rs
+@@ -14,85 +14,7 @@ fn main() {
+     tauri_plugin_compmd::build::bundle(format!(
+         "../../dashboard/dist/assets/compmd/{compmd}/compmd"
+     ));
+-    let manifest = tauri_build::AppManifest::new().commands(&[
+-        "version",
+-        "list_workspaces",
+-        "list_projects",
+-        "workspace_members",
+-        "search",
+-        "project_tasks",
+-        "project_stats",
+-        "claims",
+-        "worktrees",
+-        "document",
+-        "file",
+-        "logo",
+-        "project_reviews",
+-        "project_review",
+-        "subscribe_workspace",
+-        "subscribe_project",
+-        "subscribe_working_copy",
+-        "unsubscribe",
+-        "agents_status",
+-        "connect_agents",
+-        "create_review",
+-        "close_review",
+-        "set_review_tasks",
+-        "submit_review_decision",
+-        "add_review_comment",
+-        "update_review_comment",
+-        "reply_to_review_comment",
+-        "poke_review",
+-        "list_review_drafts",
+-        "add_review_draft",
+-        "update_review_draft",
+-        "remove_review_draft",
+-        "project_inbox",
+-        "project_documents",
+-        "add_inbox_item",
+-        "edit_inbox_item",
+-        "decide_inbox_item",
+-        "reply_inbox_item",
+-        "inbox_asked",
+-        "project_timeline",
+-        "timeline",
+-        "customization",
+-        "customize",
+-        "remote_request",
+-        "subscribe_machine",
+-        "create_workspace",
+-        "edit_workspace",
+-        "delete_workspace",
+-        "add_workspace_project",
+-        "set_up_workspace_project",
+-        "move_workspace_project",
+-        "remove_workspace_project",
+-        "prune_workspace",
+-        "choose_folder",
+-        "subscribe_links",
+-        "check_update",
+-        "install_update",
+-        "restart_app",
+-        "shell",
+-        "set_title",
+-        "open_window",
+-        "subscribe_menu",
+-        "menu",
+-        "menu_state",
+-        "minimize",
+-        "print_window",
+-        "toggle_maximize",
+-        "close_window",
+-        "start_dragging",
+-        "save_tabs",
+-        "restored_tabs",
+-        "pinned_tabs",
+-        "set_pinned_tabs",
+-        "subscribe_pinned_tabs",
+-        "reload_window",
+-        "needs_you",
+-        "open_url",
+-    ]);
++    let manifest = tauri_build::AppManifest::new().commands(COMMANDS);
+     let policies = with_compmd_policy(&compmd);
+     let mut attributes = tauri_build::Attributes::new().app_manifest(manifest);
+     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
+@@ -109,6 +31,94 @@ fn main() {
+     fill_tauri_asset_cache(&policies);
+ }
+ 
++/// The app's commands, each a window's capability may allow (`allow-<name>`): the list `lib.rs`'s `app_commands!`
++/// gives Tauri, in the same order.
++const COMMANDS: &[&str] = &[
++    "version",
++    "list_workspaces",
++    "list_projects",
++    "workspace_members",
++    "search",
++    "project_tasks",
++    "project_stats",
++    "claims",
++    "worktrees",
++    "document",
++    "file",
++    "logo",
++    "project_reviews",
++    "project_review",
++    "subscribe_workspace",
++    "subscribe_project",
++    "subscribe_working_copy",
++    "unsubscribe",
++    "agents_status",
++    "connect_agents",
++    "create_review",
++    "close_review",
++    "set_review_tasks",
++    "submit_review_decision",
++    "add_review_comment",
++    "update_review_comment",
++    "reply_to_review_comment",
++    "poke_review",
++    "list_review_drafts",
++    "add_review_draft",
++    "update_review_draft",
++    "remove_review_draft",
++    "project_inbox",
++    "project_documents",
++    "add_inbox_item",
++    "edit_inbox_item",
++    "decide_inbox_item",
++    "reply_inbox_item",
++    "inbox_asked",
++    "project_timeline",
++    "timeline",
++    "customization",
++    "customize",
++    "remote_request",
++    "subscribe_machine",
++    "list_machines",
++    "add_machine",
++    "rename_machine",
++    "remove_machine",
++    "machine_projects",
++    "add_remote_projects",
++    "create_workspace",
++    "edit_workspace",
++    "delete_workspace",
++    "add_workspace_project",
++    "set_up_workspace_project",
++    "move_workspace_project",
++    "remove_workspace_project",
++    "prune_workspace",
++    "choose_folder",
++    "subscribe_links",
++    "check_update",
++    "install_update",
++    "restart_app",
++    "shell",
++    "set_title",
++    "open_window",
++    "subscribe_menu",
++    "menu",
++    "menu_state",
++    "minimize",
++    "print_window",
++    "toggle_maximize",
++    "close_window",
++    "start_dragging",
++    "save_tabs",
++    "restored_tabs",
++    "pinned_tabs",
++    "set_pinned_tabs",
++    "subscribe_pinned_tabs",
++    "reload_window",
++    "needs_you",
++    "open_url",
++];
++
+ /// Tauri's asset cache, filled before the crate compiles (ATM-559). `generate_context!` compresses each of the
+ /// dashboard's files into `OUT_DIR/tauri-codegen-assets/<hash>.<ext>`, writing a file in place when it isn't there yet.
+ /// `cargo test` and `cargo clippy --all-targets` compile the library twice at once (the library itself and its tests),
+diff --git a/app/src-tauri/capabilities/main.json b/app/src-tauri/capabilities/main.json
+index cbdb51dd..747d9960 100644
+--- a/app/src-tauri/capabilities/main.json
++++ b/app/src-tauri/capabilities/main.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "../gen/schemas/desktop-schema.json",
+   "identifier": "main",
+-  "description": "The app's windows (main, and window-<n> it opens, T-511): the app's own commands, the reads (and their subscriptions), connecting agents, installing an update and writing to a project's reviews (as the user, ATM-572) and its inbox (as the user, ATM-761) and the user's workspaces (ATM-840) and customization (ATM-903) on the user's action, a remote project's routes through its machine's connection, and that connection's state (ATM-1035), the window's own shell, title, print dialog (ATM-909) and a new window at one of the dashboard's pages, its tabs kept for the next start (and a Reload of its page) and what needs the user (the app's badge and notifications, which the app sends itself) and an external link in the user's browser (open-url, which checks it) and the system's folder dialog (choose-folder), nothing else (no core or plugin APIs: the updater only through the app's two commands, the opener only through open-url, the dialog only through choose-folder)",
++  "description": "The app's windows (main, and window-<n> it opens, T-511): the app's own commands, the reads (and their subscriptions), connecting agents, installing an update and writing to a project's reviews (as the user, ATM-572) and its inbox (as the user, ATM-761) and the user's workspaces (ATM-840) and customization (ATM-903) on the user's action, a remote project's routes through its machine's connection, and that connection's state (ATM-1035), the user's machines listed, added (once atm answers there, a new host key confirmed by the user first), renamed and removed, a machine's workspaces and projects read and added to a workspace here on the user's action (ATM-1036), the window's own shell, title, print dialog (ATM-909) and a new window at one of the dashboard's pages, its tabs kept for the next start (and a Reload of its page) and what needs the user (the app's badge and notifications, which the app sends itself) and an external link in the user's browser (open-url, which checks it) and the system's folder dialog (choose-folder), nothing else (no core or plugin APIs: the updater only through the app's two commands, the opener only through open-url, the dialog only through choose-folder)",
+   "windows": ["main", "window-*"],
+   "permissions": [
+     "allow-version",
+@@ -49,6 +49,12 @@
+     "allow-customize",
+     "allow-remote-request",
+     "allow-subscribe-machine",
++    "allow-list-machines",
++    "allow-add-machine",
++    "allow-rename-machine",
++    "allow-remove-machine",
++    "allow-machine-projects",
++    "allow-add-remote-projects",
+     "allow-create-workspace",
+     "allow-edit-workspace",
+     "allow-delete-workspace",
+diff --git a/app/src-tauri/src/commands.rs b/app/src-tauri/src/commands.rs
+index 120760b2..6cbe89e0 100644
+--- a/app/src-tauri/src/commands.rs
++++ b/app/src-tauri/src/commands.rs
+@@ -7,12 +7,14 @@
+ //! By area (ATM-711): [`state`] (what the commands share, their errors and filters), [`reads`] (the workspaces,
+ //! projects, tasks, documents and files), [`reviews`] (the review and draft commands), [`inbox`] (the inbox's,
+ //! ATM-761), [`workspaces`] (the workspaces' writes, ATM-840), [`customization`] (the user's, ATM-903), [`remote`]
+-//! (remote projects' requests and their machines' connections, ATM-1035) and [`windows`] (the subscriptions, the
++//! (remote projects' requests and their machines' connections, ATM-1035), [`machines`] (the user's machines and
++//! their projects, ATM-1036) and [`windows`] (the subscriptions, the
+ //! links and the agents' skills). Each is re-exported here, so every command keeps
+ //! its path.
+ 
+ mod customization;
+ mod inbox;
++mod machines;
+ mod reads;
+ mod remote;
+ mod reviews;
+@@ -23,6 +25,7 @@ pub mod workspaces;
+ 
+ pub use customization::*;
+ pub use inbox::*;
++pub use machines::*;
+ pub use reads::*;
+ pub use remote::*;
+ pub use reviews::*;
+diff --git a/app/src-tauri/src/commands/machines.rs b/app/src-tauri/src/commands/machines.rs
+new file mode 100644
+index 00000000..23c266de
+--- /dev/null
++++ b/app/src-tauri/src/commands/machines.rs
+@@ -0,0 +1,209 @@
++//! The machines' commands (docs/remote-projects-design.md §7, docs/remote-access-design.md §5.3 flows 1 to 3,
++//! ATM-1036): the user's machines listed, one added once atm answers there (its host key confirmed first when it is
++//! new), renamed and removed; a machine's workspaces and their projects read through its connection; and some of them
++//! added to a workspace here, which changes nothing on the machine. Each is an atm-lib call made as the user, on their
++//! action in the page.
++
++use std::num::NonZeroU16;
++
++use atm_common::{MachineHost, MachineId, MachineUser, ProjectId, WorkspaceId};
++use atm_lib::machines::{ChosenProject, MachineAddress, RemoteChoice};
++use atm_lib::remote::LinkState;
++use serde::{Deserialize, Serialize};
++use serde_json::json;
++use specta::Type;
++use tauri::State;
++use tauri::ipc::Channel;
++
++use super::state::{AppError, AppState, Json};
++
++/// A machine as the user typed it in the *Add a machine* dialog: its host, and a user and a port only when given.
++#[derive(Debug, Clone, Deserialize, Type)]
++#[serde(deny_unknown_fields)]
++pub struct MachineForm {
++    pub host: String,
++    #[serde(default)]
++    pub user: Option<String>,
++    #[serde(default)]
++    pub port: Option<u16>,
++    /// What the user calls it; its ID without one.
++    #[serde(default)]
++    pub name: Option<String>,
++}
++
++impl MachineForm {
++    /// What reaches the machine, each part checked as atm checks it (never a shell's, never an `ssh` option).
++    ///
++    /// # Errors
++    /// `Invalid`: a host or user that isn't one, port 0.
++    pub fn address(&self) -> Result<MachineAddress, AppError> {
++        let port = match self.port {
++            Some(port) => Some(
++                NonZeroU16::new(port)
++                    .ok_or_else(|| AppError::Invalid("port 0 isn't a port".into()))?,
++            ),
++            None => None,
++        };
++        Ok(MachineAddress {
++            host: MachineHost::parse(&self.host)?,
++            user: self.user.as_deref().map(MachineUser::parse).transpose()?,
++            port,
++        })
++    }
++}
++
++/// What the page is told of the connection while a machine is being added: its state (`{"kind": "installing", …}`)
++/// and the words the dialog shows for it, naming the machine as the user typed it.
++#[derive(Debug, Clone, PartialEq, Serialize, Type)]
++pub struct ConnectionNotice {
++    pub state: Json,
++    pub words: Option<String>,
++}
++
++/// One of a machine's projects the user chose in the picker, as `machine_projects` listed it.
++#[derive(Debug, Clone, Deserialize, Type)]
++#[serde(deny_unknown_fields)]
++pub struct PickedProject {
++    pub id: ProjectId,
++    pub name: String,
++    /// Its folder on the machine.
++    pub path: String,
++}
++
++/// The machines, in the order they were added: `{machines: [{id, name, host, user?, port?, route, added_at}]}`.
++///
++/// # Errors
++/// None: a `Result` only as Tauri's async commands borrowing the app's state return one.
++#[tauri::command]
++#[specta::specta]
++pub async fn list_machines(state: State<'_, AppState>) -> Result<Json, AppError> {
++    let machines = state.workspaces.runtime().machines().list();
++    Ok(Json(json!({ "machines": machines })))
++}
++
++/// Add the machine in `form` once atm answers there (flow 1), telling `channel` the connection's states meanwhile:
++/// `{outcome: "added", machine, version}`, or `{outcome: "host_key_unknown", fingerprint}`, which keeps nothing until
++/// the user confirms that fingerprint and it is added again with it as `fingerprint`.
++///
++/// # Errors
++/// `Invalid`: a host, user, port or name that isn't one, a fingerprint no connection waits on; `Refused`: a machine
++/// this atm can't reach; `Failed`: the connection's failure in words (atm not running there, authentication failed, a
++/// changed host key), or something other than atm answering. None keeps anything.
++#[tauri::command]
++#[specta::specta]
++pub async fn add_machine(
++    state: State<'_, AppState>,
++    form: MachineForm,
++    fingerprint: Option<String>,
++    channel: Channel<ConnectionNotice>,
++) -> Result<Json, AppError> {
++    let address = form.address()?;
++    let called = form.name.clone().unwrap_or_else(|| form.host.clone());
++    let tell = move |link: LinkState| {
++        let _ = channel.send(ConnectionNotice {
++            state: Json(json!(link)),
++            words: link.words(&called),
++        });
++    };
++    let runtime = state.workspaces.runtime();
++    let added = runtime
++        .machines()
++        .add(&address, form.name.as_deref(), fingerprint.as_deref(), tell)
++        .await?;
++    Ok(Json(json!(added)))
++}
++
++/// The machine `machine` called `name` now: the machine.
++///
++/// # Errors
++/// `NotFound`; `Invalid`: a name that isn't one.
++#[tauri::command]
++#[specta::specta]
++pub async fn rename_machine(
++    state: State<'_, AppState>,
++    machine: MachineId,
++    name: String,
++) -> Result<Json, AppError> {
++    let renamed = state
++        .workspaces
++        .runtime()
++        .machines()
++        .rename(&machine, &name)?;
++    Ok(Json(json!(renamed)))
++}
++
++/// The machine `machine` removed, first from every workspace here: `{machine, workspaces}`, the workspaces that listed
++/// projects on it. Nothing on the machine changes.
++///
++/// # Errors
++/// `NotFound` (nothing changed).
++#[tauri::command]
++#[specta::specta]
++pub async fn remove_machine(
++    state: State<'_, AppState>,
++    machine: MachineId,
++) -> Result<Json, AppError> {
++    let removed = state.workspaces.runtime().machines().remove(&machine)?;
++    Ok(Json(
++        json!({ "machine": removed.machine, "workspaces": removed.workspaces }),
++    ))
++}
++
++/// The workspaces of atm on `machine`, each with its projects, those `workspace` here lists marked (flow 2):
++/// `{workspaces: [{id, name, all_listed, projects: [{id, name, key, path, missing, listed}]}]}`.
++///
++/// # Errors
++/// `NotFound`: a machine or a workspace that isn't there; the connection's failure in words; `Failed` when the machine
++/// answers a read with an error.
++#[tauri::command]
++#[specta::specta]
++pub async fn machine_projects(
++    state: State<'_, AppState>,
++    machine: MachineId,
++    workspace: WorkspaceId,
++) -> Result<Json, AppError> {
++    let runtime = state.workspaces.runtime();
++    let workspaces = runtime.machines().catalog(&machine, &workspace).await?;
++    Ok(Json(json!({ "workspaces": workspaces })))
++}
++
++/// `workspace` here lists `projects` of the machine's workspace `server_workspace` on `machine`, or all of that
++/// workspace's when `projects` is none (flow 3): `{added}`, how many it didn't list before. Nothing on the machine
++/// changes.
++///
++/// # Errors
++/// `NotFound`: a machine or a workspace that isn't there; `Invalid`: no project, or one without a folder (nothing is
++/// written).
++#[tauri::command]
++#[specta::specta]
++pub async fn add_remote_projects(
++    state: State<'_, AppState>,
++    workspace: WorkspaceId,
++    machine: MachineId,
++    server_workspace: WorkspaceId,
++    projects: Option<Vec<PickedProject>>,
++) -> Result<Json, AppError> {
++    let choice = match projects {
++        None => RemoteChoice::All,
++        Some(projects) => RemoteChoice::Projects(
++            projects
++                .into_iter()
++                .map(|p| ChosenProject {
++                    id: p.id,
++                    name: p.name,
++                    path: p.path,
++                })
++                .collect(),
++        ),
++    };
++    let added = state.workspaces.runtime().machines().add_projects(
++        &workspace,
++        &machine,
++        &server_workspace,
++        &choice,
++    )?;
++    Ok(Json(json!({ "added": added })))
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/app/src-tauri/src/commands/machines/tests.rs b/app/src-tauri/src/commands/machines/tests.rs
+new file mode 100644
+index 00000000..b641369a
+--- /dev/null
++++ b/app/src-tauri/src/commands/machines/tests.rs
+@@ -0,0 +1,272 @@
++//! The machines' commands' unit tests (ATM-1036), on Tauri's mock runtime: each called as the page calls it, on a mock
++//! app whose state is an atm of memory parts, its machine `box` reached through a fake connection. What each keeps,
++//! and that a refusal or a failed connection keeps nothing; the rules themselves are atm-lib's tests'. Reaching a
++//! machine for real is atm-api's integration tests'.
++
++use std::sync::Arc;
++use std::time::Duration;
++
++use atm_lib::remote::{FakeLinkOpener, FakeMachineLink};
++use atm_lib::runtime::MemoryRuntime;
++use atm_protocol::{Call, HttpBody, HttpHeaders, HttpStatus, Reply};
++use serde_json::{Value, json};
++use tauri::Manager;
++use tauri::async_runtime::block_on;
++
++use super::super::tests::{app_on, json_of, recorded};
++use super::*;
++
++fn box_id() -> MachineId {
++    MachineId::parse("box").unwrap()
++}
++
++fn reply(status: u16, body: &str) -> Reply {
++    Reply::Http {
++        status: HttpStatus::new(status).unwrap(),
++        headers: HttpHeaders::new(Vec::new()).unwrap(),
++        body: HttpBody::new(body.as_bytes().to_vec()).unwrap(),
++    }
++}
++
++/// `atm service` on `box`: whoami as atm 0.50.0, its workspace `default` listing the project `ATM` at `/src/atm`
++fn atm_there() -> Arc<FakeMachineLink> {
++    Arc::new(FakeMachineLink::answering(|call| {
++        let Call::Http { path, .. } = call;
++        Ok(match path.as_str() {
++            "__atm/whoami" => reply(200, r#"{"atm": true, "version": "0.50.0"}"#),
++            "api/v2/workspaces" => reply(200, r#"{"workspaces": [{"id": "default"}]}"#),
++            "api/v2/workspaces/default/projects" => reply(
++                200,
++                r#"{"projects": [{"id": "atm", "name": "ATM", "path": "/src/atm"}]}"#,
++            ),
++            _ => reply(404, ""),
++        })
++    }))
++}
++
++/// An atm whose `box` is reached through `link`
++fn reaching(link: &Arc<FakeMachineLink>) -> MemoryRuntime {
++    MemoryRuntime::default().reaching(FakeLinkOpener::default().with(&box_id(), Arc::clone(link)))
++}
++
++fn form(host: &str) -> MachineForm {
++    MachineForm {
++        host: host.into(),
++        user: None,
++        port: None,
++        name: Some("Build box".into()),
++    }
++}
++
++/// The machines the app lists, by ID
++fn listed(app: &tauri::App<tauri::test::MockRuntime>) -> Vec<Value> {
++    let machines = block_on(list_machines(app.state())).unwrap();
++    machines.0["machines"]
++        .as_array()
++        .unwrap()
++        .iter()
++        .map(|m| m["id"].clone())
++        .collect()
++}
++
++/// Add `box` as the page does, telling a channel nobody reads
++fn add(
++    app: &tauri::App<tauri::test::MockRuntime>,
++    form: MachineForm,
++    fingerprint: Option<&str>,
++) -> Result<Json, AppError> {
++    let (channel, _) = recorded();
++    block_on(add_machine(
++        app.state(),
++        form,
++        fingerprint.map(str::to_string),
++        channel,
++    ))
++}
++
++/// A machine is added once atm answers there, the connection's state told on the channel with its words naming it as
++/// the user typed it, and then listed
++#[test]
++fn a_machine_is_added_once_atm_answers_and_then_listed() {
++    let link = atm_there();
++    let atm = reaching(&link);
++    let app = app_on(&atm);
++    assert_eq!(listed(&app), Vec::<Value>::new());
++    let (channel, told) = recorded();
++    let added = block_on(add_machine(app.state(), form("box"), None, channel)).unwrap();
++    assert_eq!(added.0["outcome"], "added");
++    assert_eq!(added.0["version"], "0.50.0");
++    assert_eq!(added.0["machine"]["name"], "Build box");
++    assert_eq!(
++        json_of(told.recv_timeout(Duration::from_secs(10)).expect("told")),
++        json!({"state": {"kind": "connected"}, "words": null})
++    );
++    assert_eq!(listed(&app), [json!("box")]);
++}
++
++/// What the user typed is checked before any machine is reached: a host or user that could be an option, port 0, a
++/// blank name
++#[test]
++fn a_form_that_isnt_a_machine_is_refused_before_reaching_one() {
++    let link = atm_there();
++    let atm = reaching(&link);
++    let app = app_on(&atm);
++    let forms = [
++        ("an option for a host", form("-oProxyCommand=x")),
++        (
++            "an option for a user",
++            MachineForm {
++                user: Some("-l".into()),
++                ..form("box")
++            },
++        ),
++        (
++            "port 0",
++            MachineForm {
++                port: Some(0),
++                ..form("box")
++            },
++        ),
++        (
++            "a blank name",
++            MachineForm {
++                name: Some("  ".into()),
++                ..form("box")
++            },
++        ),
++    ];
++    for (case, form) in forms {
++        let refused = add(&app, form, None).unwrap_err();
++        assert!(
++            matches!(refused, AppError::Invalid(_)),
++            "{case}: {refused:?}"
++        );
++    }
++    assert!(link.calls().is_empty(), "no machine reached");
++    assert_eq!(atm.link_opener().opened(), Vec::<MachineId>::new());
++    assert_eq!(listed(&app), Vec::<Value>::new());
++}
++
++/// A new host key stops the adding with its fingerprint, keeping nothing; added again with that fingerprint, it is
++/// trusted and the machine kept
++#[test]
++fn a_new_host_key_is_confirmed_by_adding_again_with_its_fingerprint() {
++    let link = atm_there();
++    link.set_state(LinkState::HostKeyUnknown {
++        fingerprint: "SHA256:abc".into(),
++    });
++    let atm = reaching(&link);
++    let app = app_on(&atm);
++    let stopped = add(&app, form("box"), None).unwrap();
++    assert_eq!(
++        stopped.0,
++        json!({"outcome": "host_key_unknown", "fingerprint": "SHA256:abc"})
++    );
++    assert_eq!(listed(&app), Vec::<Value>::new());
++    let added = add(&app, form("box"), Some("SHA256:abc")).unwrap();
++    assert_eq!(added.0["outcome"], "added");
++    assert_eq!(link.trusted(), ["SHA256:abc"]);
++    assert_eq!(listed(&app), [json!("box")]);
++}
++
++/// A machine that can't be reached, or something other than atm answering, keeps nothing and says why (a failed
++/// connection's words are atm-lib's to test)
++#[test]
++fn an_unreached_machine_or_another_server_keeps_nothing() {
++    let atm = MemoryRuntime::default();
++    let app = app_on(&atm);
++    let failed = add(&app, form("box"), None).unwrap_err();
++    assert!(matches!(failed, AppError::Failed(_)), "{failed:?}");
++    assert_eq!(listed(&app), Vec::<Value>::new());
++
++    let other = Arc::new(FakeMachineLink::answering(|_| Ok(reply(404, ""))));
++    let atm = reaching(&other);
++    let app = app_on(&atm);
++    let refused = add(&app, form("box"), None).unwrap_err();
++    assert!(matches!(refused, AppError::Failed(_)), "{refused:?}");
++    assert_eq!(listed(&app), Vec::<Value>::new());
++}
++
++/// A machine is renamed, then removed from every workspace and the list; an unknown one is refused
++#[test]
++fn a_machine_is_renamed_and_removed() {
++    let link = atm_there();
++    let atm = reaching(&link);
++    let app = app_on(&atm);
++    add(&app, form("box"), None).unwrap();
++    let renamed = block_on(rename_machine(app.state(), box_id(), "Builder".into())).unwrap();
++    assert_eq!(renamed.0["name"], "Builder");
++    let blank = block_on(rename_machine(app.state(), box_id(), " ".into())).unwrap_err();
++    assert!(matches!(blank, AppError::Invalid(_)), "{blank:?}");
++    block_on(add_remote_projects(
++        app.state(),
++        WorkspaceId::default_workspace(),
++        box_id(),
++        WorkspaceId::default_workspace(),
++        None,
++    ))
++    .unwrap();
++    let removed = block_on(remove_machine(app.state(), box_id())).unwrap();
++    assert_eq!(removed.0["machine"]["id"], "box");
++    assert_eq!(removed.0["workspaces"], json!(["default"]));
++    assert_eq!(listed(&app), Vec::<Value>::new());
++    let gone = block_on(remove_machine(app.state(), box_id())).unwrap_err();
++    assert!(matches!(gone, AppError::NotFound(_)), "{gone:?}");
++    let gone = block_on(rename_machine(app.state(), box_id(), "X".into())).unwrap_err();
++    assert!(matches!(gone, AppError::NotFound(_)), "{gone:?}");
++}
++
++/// A machine's workspaces and projects are read through its connection, those listed here marked; chosen projects
++/// are added here, and nothing chosen writes nothing
++#[test]
++fn a_machines_projects_are_read_and_chosen_ones_added_here() {
++    let link = atm_there();
++    let atm = reaching(&link);
++    let app = app_on(&atm);
++    add(&app, form("box"), None).unwrap();
++    let here = WorkspaceId::default_workspace();
++    let read = || {
++        block_on(machine_projects(app.state(), box_id(), here.clone()))
++            .unwrap()
++            .0
++    };
++    assert_eq!(
++        read(),
++        json!({"workspaces": [{"id": "default", "name": null, "all_listed": false, "projects": [
++            {"id": "atm", "name": "ATM", "key": null, "path": "/src/atm", "missing": false, "listed": false}
++        ]}]})
++    );
++    let picked = || {
++        Some(vec![PickedProject {
++            id: ProjectId::parse("atm").unwrap(),
++            name: "ATM".into(),
++            path: "/src/atm".into(),
++        }])
++    };
++    let added = block_on(add_remote_projects(
++        app.state(),
++        here.clone(),
++        box_id(),
++        WorkspaceId::default_workspace(),
++        picked(),
++    ))
++    .unwrap();
++    assert_eq!(added.0, json!({"added": 1}));
++    assert_eq!(read()["workspaces"][0]["projects"][0]["listed"], true);
++    let nothing = block_on(add_remote_projects(
++        app.state(),
++        here.clone(),
++        box_id(),
++        WorkspaceId::default_workspace(),
++        Some(Vec::new()),
++    ))
++    .unwrap_err();
++    assert!(matches!(nothing, AppError::Invalid(_)), "{nothing:?}");
++    let unknown = block_on(machine_projects(
++        app.state(),
++        MachineId::parse("gone").unwrap(),
++        here,
++    ))
++    .unwrap_err();
++    assert!(matches!(unknown, AppError::NotFound(_)), "{unknown:?}");
++}
+diff --git a/app/src-tauri/src/commands/remote/tests.rs b/app/src-tauri/src/commands/remote/tests.rs
+index d8736906..2df36ad3 100644
+--- a/app/src-tauri/src/commands/remote/tests.rs
++++ b/app/src-tauri/src/commands/remote/tests.rs
+@@ -30,7 +30,10 @@ fn app(atm: &MemoryRuntime) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
+         port: None,
+     };
+     let runtime = atm.runtime();
+-    let added = runtime.machines().add(&address, Some("Build box")).unwrap();
++    let added = runtime
++        .machines()
++        .keep(&address, Some("Build box"))
++        .unwrap();
+     assert_eq!(added.id(), &box_id());
+     let app = tauri::test::mock_builder()
+         .manage(AppState::new(atm.workspaces()))
+diff --git a/app/src-tauri/src/lib.rs b/app/src-tauri/src/lib.rs
+index a87afbec..bbac5ea0 100644
+--- a/app/src-tauri/src/lib.rs
++++ b/app/src-tauri/src/lib.rs
+@@ -33,6 +33,10 @@ use commands::{
+     add_inbox_item, decide_inbox_item, edit_inbox_item, inbox_asked, project_inbox,
+     reply_inbox_item,
+ };
++use commands::{
++    add_machine, add_remote_projects, list_machines, machine_projects, remove_machine,
++    rename_machine,
++};
+ use commands::{
+     add_review_comment, add_review_draft, close_review, create_review, list_review_drafts,
+     poke_review, project_review, project_reviews, remove_review_draft, reply_to_review_comment,
+@@ -130,6 +134,12 @@ macro_rules! app_commands {
+             customize,
+             remote_request,
+             subscribe_machine::<$runtime>,
++            list_machines,
++            add_machine,
++            rename_machine,
++            remove_machine,
++            machine_projects,
++            add_remote_projects,
+             create_workspace::<$runtime>,
+             edit_workspace::<$runtime>,
+             delete_workspace::<$runtime>,
+diff --git a/app/src-tauri/src/tests.rs b/app/src-tauri/src/tests.rs
+index b8fe4559..600ca1ed 100644
+--- a/app/src-tauri/src/tests.rs
++++ b/app/src-tauri/src/tests.rs
+@@ -14,8 +14,8 @@ mod lifecycle;
+ fn the_capability_allows_exactly_the_apps_commands() {
+     let build = include_str!("../build.rs");
+     let list = build
+-        .split_once(".commands(&[")
+-        .and_then(|(_, rest)| rest.split_once("])"))
++        .split_once("const COMMANDS: &[&str] = &[")
++        .and_then(|(_, rest)| rest.split_once("];"))
+         .map(|(list, _)| list)
+         .expect("build.rs's command list");
+     let mut commands: Vec<String> = list
+diff --git a/app/src-tauri/src/tests/ipc.rs b/app/src-tauri/src/tests/ipc.rs
+index 0f8f55db..79fb1f3a 100644
+--- a/app/src-tauri/src/tests/ipc.rs
++++ b/app/src-tauri/src/tests/ipc.rs
+@@ -12,8 +12,8 @@ use crate::commands::AppState;
+ /// The commands of build.rs's manifest, which the capability allows
+ fn manifest() -> Vec<String> {
+     include_str!("../../build.rs")
+-        .split_once(".commands(&[")
+-        .and_then(|(_, rest)| rest.split_once("])"))
++        .split_once("const COMMANDS: &[&str] = &[")
++        .and_then(|(_, rest)| rest.split_once("];"))
+         .map(|(list, _)| list)
+         .expect("build.rs's command list")
+         .split(',')
+diff --git a/crates/atm-api/src/integration_tests.rs b/crates/atm-api/src/integration_tests.rs
+index 11e8ba0f..b588758e 100644
+--- a/crates/atm-api/src/integration_tests.rs
++++ b/crates/atm-api/src/integration_tests.rs
+@@ -231,6 +231,29 @@ async fn a_machine_without_atm_service_says_so() {
+     );
+ }
+ 
++/// ATM-1036: a host key is trusted only when the connection stopped on that key; one connected over `Local` waits on
++/// none, so corridor refuses it and writes nothing
++#[tokio::test(flavor = "multi_thread")]
++async fn a_host_key_no_connection_waits_on_is_refused() {
++    let home = TestDir::new();
++    let socket = OpenSocket::open(&socket_path(home.path()), link()).unwrap();
++    let machine = CorridorMachineLink::open(Target::local(home.path())).unwrap();
++    ask(&machine, HttpMethod::Get, "__atm/whoami", &[], "")
++        .await
++        .unwrap();
++    let refused = machine
++        .trust_host_key("SHA256:nothing-waits-on-this")
++        .await
++        .unwrap_err();
++    assert_eq!(
++        refused.kind(),
++        std::io::ErrorKind::InvalidInput,
++        "{refused}"
++    );
++    assert_eq!(*machine.states().borrow(), LinkState::Connected);
++    OpenSocket::close(Some(socket));
++}
++
+ /// ATM-1035: the runtime's opener starts a machine's connection over the system's `ssh` (in the background: opening
+ /// returns at once, whether the host answers or not), and refuses a machine `ssh` can't be given before starting any
+ #[tokio::test(flavor = "multi_thread")]
+diff --git a/crates/atm-api/src/routes/workspaces/tests.rs b/crates/atm-api/src/routes/workspaces/tests.rs
+index 1ffb75a7..cdffc4bd 100644
+--- a/crates/atm-api/src/routes/workspaces/tests.rs
++++ b/crates/atm-api/src/routes/workspaces/tests.rs
+@@ -141,7 +141,10 @@ fn a_workspaces_remote_projects_are_listed_and_move_its_etag() {
+         user: None,
+         port: None,
+     };
+-    let added = runtime.machines().add(&address, Some("Build box")).unwrap();
++    let added = runtime
++        .machines()
++        .keep(&address, Some("Build box"))
++        .unwrap();
+     let entry = atm_common::RemoteEntry::project(
+         workspace_named("default"),
+         atm_common::ProjectId::parse("atm").unwrap(),
+diff --git a/crates/atm-lib/src/machines.rs b/crates/atm-lib/src/machines.rs
+index d438ccac..4647aaf7 100644
+--- a/crates/atm-lib/src/machines.rs
++++ b/crates/atm-lib/src/machines.rs
+@@ -7,10 +7,11 @@
+ use std::num::NonZeroU16;
+ use std::sync::Arc;
+ 
++use atm_common::dashboard::WHOAMI;
+ use atm_common::machine::{check_machine_name, unknown_machine};
+ use atm_common::{
+-    Error, Machine, MachineHost, MachineId, MachineUser, Order, RemoteEntry, RemoteEntryKind,
+-    Result, WorkspaceId,
++    Error, Machine, MachineHost, MachineId, MachineUser, Order, ProjectId, RemoteEntry,
++    RemoteEntryKind, Result, WorkspaceId,
+ };
+ 
+ use crate::AtmRuntime;
+@@ -19,6 +20,10 @@ use crate::remote::{
+     LinkState, MachineLink, RemoteReply, RemoteRequest, call_failure, tell_states,
+ };
+ 
++pub mod catalog;
++
++use catalog::{MachineWorkspace, all_listed, atm_version, projects_of, workspaces_of};
++
+ /// What reaches a machine over `ssh`, as the user typed it: user and port only when given, else `ssh`'s defaults and
+ /// `~/.ssh/config` apply.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -35,6 +40,35 @@ pub struct MachineRemoval {
+     pub workspaces: Vec<WorkspaceId>,
+ }
+ 
++/// What adding a machine came to. A page reads it as `{"outcome": …, …fields}`.
++#[derive(Debug, Clone, PartialEq, serde::Serialize)]
++#[serde(tag = "outcome", rename_all = "snake_case")]
++pub enum MachineAddition {
++    /// atm answered there, and the machine is kept: its version there (empty when it doesn't say)
++    Added {
++        machine: Box<Machine>,
++        version: String,
++    },
++    /// Its host key isn't known yet: nothing is kept until the user confirms `fingerprint` and adds it again with it
++    HostKeyUnknown { fingerprint: String },
++}
++
++/// One of a machine's projects the user chose, as the picker had it ([`catalog::MachineProject`]).
++#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
++pub struct ChosenProject {
++    pub id: ProjectId,
++    pub name: String,
++    pub path: String,
++}
++
++/// What of a machine's workspace a workspace here lists.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum RemoteChoice {
++    /// Every project it lists, now and later
++    All,
++    Projects(Vec<ChosenProject>),
++}
++
+ /// The user's machines, in a runtime.
+ pub struct Machines<'a> {
+     runtime: &'a AtmRuntime,
+@@ -101,12 +135,203 @@ impl<'a> Machines<'a> {
+         Ok(tell_states(self.link(id)?.states(), tell))
+     }
+ 
+-    /// Add the machine at `address`, called `name` (its ID without one), known by an ID made from its host. The app
+-    /// adds one only once it answered (ATM-1036): this only keeps it.
++    /// Add the machine at `address`, called `name` (its ID without one), once `atm service` there answers
++    /// (docs/remote-access-design.md §5.3, flow 1): its connection is opened first, under the ID it will have, and only
++    /// an answer from atm keeps it. `tell` is told the connection's states meanwhile (connecting, installing corridor's
++    /// bridge there). A host key not seen before stops it with its fingerprint, keeping nothing: adding again
++    /// `trusting` that fingerprint, once the user confirmed it, trusts the key and goes on. Without `trusting`, the
++    /// connection is a new one, for what was typed now.
++    ///
++    /// # Errors
++    /// `Invalid` for a name that isn't one, or a fingerprint no connection waits on; `Refused` for a machine this atm
++    /// can't reach ([`crate::remote::ssh_destination`]); the connection's failure in words (atm not running there,
++    /// authentication failed, a changed host key, the versions); `Failed` when what answered isn't atm; the store. None
++    /// keeps anything.
++    pub async fn add(
++        &self,
++        address: &MachineAddress,
++        name: Option<&str>,
++        trusting: Option<&str>,
++        tell: impl Fn(LinkState) + Send + 'static,
++    ) -> Result<MachineAddition> {
++        if let Some(name) = name {
++            check_machine_name(name)?;
++        }
++        let machine = self.unkept(address, name);
++        let links = self.runtime.links();
++        if trusting.is_none() {
++            links.forget(machine.id());
++        }
++        let link = links.link(&machine)?;
++        let _told = tell_states(link.states(), tell);
++        if let Some(fingerprint) = trusting {
++            link.trust_host_key(fingerprint).await.map_err(|e| {
++                Error::Invalid(format!(
++                    "no host key of {} waits for {fingerprint} to be confirmed ({e}): add it again",
++                    machine.name()
++                ))
++            })?;
++        }
++        let whoami = RemoteRequest {
++            method: "GET".into(),
++            path: WHOAMI.trim_start_matches('/').into(),
++            headers: Vec::new(),
++            body: Vec::new(),
++        };
++        let reply = match link.request(whoami.call()?).await {
++            Err(::corridor::Error::HostKeyUnknown { fingerprint }) => {
++                return Ok(MachineAddition::HostKeyUnknown { fingerprint });
++            }
++            Err(e) => {
++                links.forget(machine.id());
++                return Err(call_failure(machine.name(), &e));
++            }
++            Ok(reply) => RemoteReply::from(reply),
++        };
++        let Some(version) = atm_version(&reply) else {
++            links.forget(machine.id());
++            return Err(Error::failed(format!(
++                "{} answered, but not as atm ({}): is atm service from this atm running there?",
++                machine.name(),
++                reply.status
++            )));
++        };
++        let kept = self.keep(address, name)?;
++        if kept.id() != machine.id() {
++            // Another took its ID meanwhile: its connection is opened again under the one it has
++            links.forget(machine.id());
++        }
++        Ok(MachineAddition::Added {
++            machine: Box::new(kept),
++            version,
++        })
++    }
++
++    /// The machine `address` would be added as now, not kept.
++    fn unkept(&self, address: &MachineAddress, name: Option<&str>) -> Machine {
++        let listed = self.runtime.machine_store().machines();
++        let id = MachineId::from_host(&address.host, |id| listed.machine(id).is_some());
++        Machine::new(
++            id.clone(),
++            name.unwrap_or(id.as_str()),
++            address.host.clone(),
++            address.user.clone(),
++            address.port,
++            self.runtime.clock().now(),
++        )
++    }
++
++    /// The workspaces of `atm service` on the machine `id`, each with its projects, through its connection
++    /// (docs/remote-access-design.md §5.3, flow 2), those `workspace` (here) lists marked.
++    ///
++    /// # Errors
++    /// `NotFound` for a machine or a workspace that isn't there; as [`Self::request`]; `Failed` when the machine
++    /// answers a read with an error.
++    pub async fn catalog(
++        &self,
++        id: &MachineId,
++        workspace: &WorkspaceId,
++    ) -> Result<Vec<MachineWorkspace>> {
++        let machine = self.get(id)?;
++        let store = self.runtime.workspace_store();
++        if !store.exists(workspace) {
++            return Err(Error::NotFound(format!("no workspace {workspace}")));
++        }
++        let groups = store.machine_groups(workspace);
++        let body = self.read(&machine, "api/v2/workspaces".into()).await?;
++        let mut workspaces = Vec::new();
++        for (theirs, name) in workspaces_of(&body) {
++            let path = format!("api/v2/workspaces/{theirs}/projects");
++            let body = self.read(&machine, path).await?;
++            workspaces.push(MachineWorkspace {
++                all_listed: all_listed(&groups, id, &theirs),
++                projects: projects_of(&body, &groups, id, &theirs),
++                id: theirs,
++                name,
++            });
++        }
++        Ok(workspaces)
++    }
++
++    /// The body of `machine`'s 200 answer to a read of `path`.
++    async fn read(&self, machine: &Machine, path: String) -> Result<Vec<u8>> {
++        let request = RemoteRequest {
++            method: "GET".into(),
++            path: path.clone(),
++            headers: Vec::new(),
++            body: Vec::new(),
++        };
++        let reply = self.request(machine.id(), request).await?;
++        if reply.status != 200 {
++            return Err(Error::failed(format!(
++                "{} answered {} to {path}",
++                machine.name(),
++                reply.status
++            )));
++        }
++        Ok(reply.body)
++    }
++
++    /// `workspace` lists `choice` of the machine's workspace `server_workspace` on `machine` (flow 3): each project, or
++    /// all of that workspace's, as one change of `workspace`. Nothing on the machine changes. How many entries it
++    /// didn't list before.
++    ///
++    /// # Errors
++    /// `NotFound` for a machine or a workspace that isn't there; `Invalid` for a project without a folder, or no
++    /// project chosen; the store.
++    pub fn add_projects(
++        &self,
++        workspace: &WorkspaceId,
++        machine: &MachineId,
++        server_workspace: &WorkspaceId,
++        choice: &RemoteChoice,
++    ) -> Result<usize> {
++        self.get(machine)?;
++        let at = self.runtime.clock().now();
++        let entries = match choice {
++            RemoteChoice::All => vec![RemoteEntry::all(server_workspace.clone(), at)],
++            RemoteChoice::Projects(projects) if projects.is_empty() => {
++                return Err(Error::Invalid("no project was chosen".into()));
++            }
++            RemoteChoice::Projects(projects) => projects
++                .iter()
++                .map(|p| {
++                    if p.path.is_empty() {
++                        return Err(Error::Invalid(format!("{} has no folder", p.id)));
++                    }
++                    Ok(RemoteEntry::project(
++                        server_workspace.clone(),
++                        p.id.clone(),
++                        if p.name.is_empty() {
++                            p.id.as_str()
++                        } else {
++                            &p.name
++                        },
++                        &p.path,
++                        at,
++                    ))
++                })
++                .collect::<Result<Vec<_>>>()?,
++        };
++        let mut added = 0;
++        self.runtime
++            .workspace_store()
++            .update(workspace, &mut |record| {
++                added = entries
++                    .iter()
++                    .filter(|entry| record.add_remote(machine, (*entry).clone()))
++                    .count();
++                Ok(added > 0)
++            })?;
++        Ok(added)
++    }
++
++    /// Keep the machine at `address`, called `name` (its ID without one), known by an ID made from its host, without
++    /// connecting: [`Self::add`] keeps one this way once it answered, and a test seeds its machines with it.
+     ///
+     /// # Errors
+     /// `Invalid` for a name that isn't one; the store.
+-    pub fn add(&self, address: &MachineAddress, name: Option<&str>) -> Result<Machine> {
++    pub fn keep(&self, address: &MachineAddress, name: Option<&str>) -> Result<Machine> {
+         if let Some(name) = name {
+             check_machine_name(name)?;
+         }
+diff --git a/crates/atm-lib/src/machines/catalog.rs b/crates/atm-lib/src/machines/catalog.rs
+new file mode 100644
+index 00000000..96e520e0
+--- /dev/null
++++ b/crates/atm-lib/src/machines/catalog.rs
+@@ -0,0 +1,137 @@
++//! What a machine's `atm service` answers about itself, read as the picker of its projects needs it
++//! (docs/remote-access-design.md §5.3, flows 1 and 2): whether it answers as atm, its workspaces, and each one's
++//! projects. Its answers are data from another machine: read leniently, anything not as expected left out.
++
++use atm_common::{MachineGroup, MachineId, ProjectId, RemoteEntryKind, WorkspaceId};
++use serde::Serialize;
++use serde_json::Value;
++
++use crate::remote::RemoteReply;
++
++/// One of a machine's own workspaces, with its projects, as the picker shows them.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
++pub struct MachineWorkspace {
++    pub id: WorkspaceId,
++    /// The name it shows there, when it has one
++    pub name: Option<String>,
++    /// The laptop's workspace lists all of its projects already
++    pub all_listed: bool,
++    pub projects: Vec<MachineProject>,
++}
++
++/// One project of a machine's workspace, as that machine lists it.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
++pub struct MachineProject {
++    pub id: ProjectId,
++    pub name: String,
++    /// Its task key there, when it has one
++    pub key: Option<String>,
++    /// Its folder there, which a remote entry is kept by
++    pub path: String,
++    /// Its folder or task file is gone there
++    pub missing: bool,
++    /// The laptop's workspace lists it already: by itself, or with all of its workspace's
++    pub listed: bool,
++}
++
++/// The version of atm that answered `reply` to whoami: none unless it is a 200 from atm (`atm: true`); `Some("")`
++/// for an atm that doesn't say its version.
++#[must_use]
++pub fn atm_version(reply: &RemoteReply) -> Option<String> {
++    if reply.status != 200 {
++        return None;
++    }
++    let body: Value = serde_json::from_slice(&reply.body).ok()?;
++    if body.get("atm") != Some(&Value::Bool(true)) {
++        return None;
++    }
++    Some(body["version"].as_str().unwrap_or_default().to_string())
++}
++
++/// A machine's workspaces from its `api/v2/workspaces` answer `body`, in its order: their IDs and names; one without a
++/// usable ID left out.
++#[must_use]
++pub fn workspaces_of(body: &[u8]) -> Vec<(WorkspaceId, Option<String>)> {
++    let Ok(body) = serde_json::from_slice::<Value>(body) else {
++        return Vec::new();
++    };
++    listed(&body, "workspaces")
++        .filter_map(|w| {
++            let id = WorkspaceId::parse(w["id"].as_str()?).ok()?;
++            Some((id, text(&w["name"])))
++        })
++        .collect()
++}
++
++/// The projects of a machine's workspace from its projects answer `body`, in its order, each marked when `groups` (the
++/// laptop's workspace's) list it on `machine` in `workspace`; one without a usable ID or folder left out. Whether all
++/// of that workspace's are listed is [`all_listed`]'s.
++#[must_use]
++pub fn projects_of(
++    body: &[u8],
++    groups: &[MachineGroup],
++    machine: &MachineId,
++    workspace: &WorkspaceId,
++) -> Vec<MachineProject> {
++    let Ok(body) = serde_json::from_slice::<Value>(body) else {
++        return Vec::new();
++    };
++    let all = all_listed(groups, machine, workspace);
++    listed(&body, "projects")
++        .filter_map(|p| {
++            let id = ProjectId::parse(p["id"].as_str()?).ok()?;
++            let path = text(&p["path"])?;
++            let listed = all || lists(groups, machine, workspace, &path);
++            Some(MachineProject {
++                name: text(&p["name"]).unwrap_or_else(|| id.to_string()),
++                key: text(&p["summary"]["key"]),
++                missing: p["missing"] == Value::Bool(true),
++                id,
++                path,
++                listed,
++            })
++        })
++        .collect()
++}
++
++/// Whether `groups` list all of `machine`'s `workspace`.
++#[must_use]
++pub fn all_listed(groups: &[MachineGroup], machine: &MachineId, workspace: &WorkspaceId) -> bool {
++    entries(groups, machine, workspace).any(|kind| kind == RemoteEntryKind::All)
++}
++
++fn lists(
++    groups: &[MachineGroup],
++    machine: &MachineId,
++    workspace: &WorkspaceId,
++    path: &str,
++) -> bool {
++    entries(groups, machine, workspace).any(|kind| kind == RemoteEntryKind::Project { path })
++}
++
++/// What `groups` list of `machine`'s `workspace`.
++fn entries<'a>(
++    groups: &'a [MachineGroup],
++    machine: &'a MachineId,
++    workspace: &'a WorkspaceId,
++) -> impl Iterator<Item = RemoteEntryKind<'a>> {
++    groups
++        .iter()
++        .filter(move |g| g.machine() == machine)
++        .flat_map(MachineGroup::entries)
++        .filter(move |e| e.workspace() == *workspace)
++        .filter_map(atm_common::RemoteEntry::kind)
++}
++
++/// The list `key` of `body`: nothing when it isn't one.
++fn listed<'a>(body: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
++    body[key].as_array().into_iter().flatten()
++}
++
++/// A string that isn't empty.
++fn text(value: &Value) -> Option<String> {
++    value.as_str().filter(|s| !s.is_empty()).map(str::to_string)
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-lib/src/machines/catalog/tests.rs b/crates/atm-lib/src/machines/catalog/tests.rs
+new file mode 100644
+index 00000000..352acdb7
+--- /dev/null
++++ b/crates/atm-lib/src/machines/catalog/tests.rs
+@@ -0,0 +1,171 @@
++//! What a machine's answers are read as, from each class of answer: as expected, partly malformed, not an answer at
++//! all. The calls that read them are `machines`'s tests.
++
++use atm_common::{Instant, MachineGroup, MachineId, ProjectId, RemoteEntry, WorkspaceId};
++use serde_json::json;
++
++use super::{all_listed, atm_version, projects_of, workspaces_of};
++use crate::remote::RemoteReply;
++
++fn reply(status: u16, body: &str) -> RemoteReply {
++    RemoteReply {
++        status,
++        headers: Vec::new(),
++        body: body.as_bytes().to_vec(),
++    }
++}
++
++#[test]
++fn whoami_is_atms_answer_only_from_a_200_saying_atm() {
++    for (status, body, version) in [
++        (200, r#"{"atm": true, "version": "0.50.0"}"#, Some("0.50.0")),
++        (200, r#"{"atm": true}"#, Some("")),
++        (200, r#"{"atm": true, "version": 7}"#, Some("")),
++        (200, r#"{"atm": "yes"}"#, None),
++        (200, r#"{"version": "0.50.0"}"#, None),
++        (200, "[]", None),
++        (200, "not JSON", None),
++        (304, r#"{"atm": true}"#, None),
++        (500, r#"{"atm": true}"#, None),
++    ] {
++        assert_eq!(
++            atm_version(&reply(status, body)).as_deref(),
++            version,
++            "{status} {body}"
++        );
++    }
++}
++
++#[test]
++fn a_machines_workspaces_are_those_with_an_id_in_its_order() {
++    let body = json!({"workspaces": [
++        {"id": "work", "name": "Work"},
++        {"id": "default", "name": ""},
++        {"id": "Not one!"},
++        {"name": "no id"},
++        "odd",
++    ]})
++    .to_string();
++    let read: Vec<_> = workspaces_of(body.as_bytes())
++        .into_iter()
++        .map(|(id, name)| (id.to_string(), name))
++        .collect();
++    assert_eq!(
++        read,
++        [
++            ("work".into(), Some("Work".into())),
++            ("default".into(), None)
++        ]
++    );
++    for nothing in ["", "not JSON", "[]", r#"{"workspaces": "odd"}"#] {
++        assert!(workspaces_of(nothing.as_bytes()).is_empty(), "{nothing}");
++    }
++}
++
++fn machine(id: &str) -> MachineId {
++    MachineId::parse(id).unwrap()
++}
++
++fn workspace(id: &str) -> WorkspaceId {
++    WorkspaceId::parse(id).unwrap()
++}
++
++fn at() -> Instant {
++    Instant::from_unix_seconds(1_777_622_400)
++}
++
++/// `box` listing the project at `/one` of its `default` and all of its `work`; `other` listing `/two` of `default`
++fn groups() -> Vec<MachineGroup> {
++    let one = RemoteEntry::project(
++        WorkspaceId::default_workspace(),
++        ProjectId::parse("p1").unwrap(),
++        "One",
++        "/one",
++        at(),
++    );
++    let mut on_box = MachineGroup::new(machine("box"), one);
++    on_box.add(RemoteEntry::all(workspace("work"), at()));
++    let two = RemoteEntry::project(
++        WorkspaceId::default_workspace(),
++        ProjectId::parse("p2").unwrap(),
++        "Two",
++        "/two",
++        at(),
++    );
++    vec![on_box, MachineGroup::new(machine("other"), two)]
++}
++
++#[test]
++fn a_project_is_listed_here_by_its_folder_on_that_machine_in_that_workspace() {
++    let body = json!({"projects": [
++        {"id": "p1", "name": "One", "path": "/one"},
++        {"id": "p2", "name": "Two", "path": "/two"},
++    ]})
++    .to_string();
++    let listed = |machine_id: &str, theirs: &WorkspaceId| -> Vec<bool> {
++        projects_of(body.as_bytes(), &groups(), &machine(machine_id), theirs)
++            .iter()
++            .map(|p| p.listed)
++            .collect()
++    };
++    let default = WorkspaceId::default_workspace();
++    assert_eq!(listed("box", &default), [true, false]);
++    assert_eq!(
++        listed("other", &default),
++        [false, true],
++        "by its own machine"
++    );
++    assert_eq!(
++        listed("box", &workspace("work")),
++        [true, true],
++        "all of work"
++    );
++    assert_eq!(
++        listed("box", &workspace("lab")),
++        [false, false],
++        "another workspace there"
++    );
++    assert_eq!(listed("none", &default), [false, false]);
++    assert!(all_listed(&groups(), &machine("box"), &workspace("work")));
++    assert!(!all_listed(&groups(), &machine("box"), &default));
++    assert!(!all_listed(&[], &machine("box"), &workspace("work")));
++}
++
++#[test]
++fn a_project_needs_an_id_and_a_folder_and_its_name_is_its_id_without_one() {
++    let body = json!({"projects": [
++        {"id": "p1", "name": "", "path": "/one", "missing": "yes", "summary": {"key": ""}},
++        {"id": "p2", "path": "/two", "missing": true, "summary": {"key": "TWO"}},
++        {"id": "p3", "name": "No folder"},
++        {"id": "p4", "path": ""},
++        {"id": "", "path": "/no-id"},
++        {"path": "/none"},
++        null,
++    ]})
++    .to_string();
++    let read = projects_of(
++        body.as_bytes(),
++        &[],
++        &machine("box"),
++        &WorkspaceId::default_workspace(),
++    );
++    assert_eq!(
++        serde_json::to_value(&read).unwrap(),
++        json!([
++            {"id": "p1", "name": "p1", "key": null, "path": "/one", "missing": false, "listed": false},
++            {"id": "p2", "name": "p2", "key": "TWO", "path": "/two", "missing": true, "listed": false},
++        ])
++    );
++    for nothing in ["", "not JSON", r#"{"projects": {}}"#] {
++        assert!(
++            projects_of(
++                nothing.as_bytes(),
++                &[],
++                &machine("box"),
++                &WorkspaceId::default_workspace()
++            )
++            .is_empty(),
++            "{nothing}"
++        );
++    }
++}
+diff --git a/crates/atm-lib/src/machines/tests.rs b/crates/atm-lib/src/machines/tests.rs
+index 54c77436..2427f6bf 100644
+--- a/crates/atm-lib/src/machines/tests.rs
++++ b/crates/atm-lib/src/machines/tests.rs
+@@ -9,11 +9,11 @@ use atm_common::{
+     WorkspaceId,
+ };
+ 
+-use super::{MachineAddress, MachineRemoval};
++use super::{ChosenProject, MachineAddition, MachineAddress, MachineRemoval, RemoteChoice};
+ use crate::AtmRuntime;
+ use crate::remote::{FakeLinkOpener, FakeMachineLink, LinkState, RemoteReply, RemoteRequest};
+ use crate::runtime::MemoryRuntime;
+-use atm_protocol::{HttpBody, HttpHeaders, HttpStatus, Reply};
++use atm_protocol::{Call, HttpBody, HttpHeaders, HttpStatus, Reply};
+ use corridor::Error as CorridorError;
+ 
+ fn address(host: &str) -> MachineAddress {
+@@ -88,7 +88,7 @@ fn a_machine_is_added_with_an_id_from_its_host_and_what_reaches_it() {
+         user: Some(MachineUser::parse("me").unwrap()),
+         port: NonZeroU16::new(2222),
+     };
+-    let added = runtime.machines().add(&full, Some("Build box")).unwrap();
++    let added = runtime.machines().keep(&full, Some("Build box")).unwrap();
+     assert_eq!(
+         (
+             added.id().as_str(),
+@@ -107,7 +107,10 @@ fn a_machine_is_added_with_an_id_from_its_host_and_what_reaches_it() {
+     );
+     assert_eq!(added.added_at(), Some(MemoryRuntime::NOW));
+ 
+-    let again = runtime.machines().add(&address("build-box"), None).unwrap();
++    let again = runtime
++        .machines()
++        .keep(&address("build-box"), None)
++        .unwrap();
+     assert_eq!(
+         (again.id().as_str(), again.name()),
+         ("build-box-2", "build-box-2"),
+@@ -124,24 +127,31 @@ fn a_machine_is_added_with_an_id_from_its_host_and_what_reaches_it() {
+     );
+ }
+ 
+-#[test]
+-fn a_name_that_isnt_one_is_refused_and_nothing_kept() {
++#[tokio::test]
++async fn a_name_that_isnt_one_is_refused_and_nothing_kept() {
+     let memory = MemoryRuntime::default();
+     let runtime = runtime(&memory);
+     let refused = runtime
+         .machines()
+-        .add(&address("box"), Some("  "))
++        .keep(&address("box"), Some("  "))
++        .unwrap_err();
++    assert!(matches!(refused, Error::Invalid(_)), "{refused}");
++    let refused = runtime
++        .machines()
++        .add(&address("box"), Some("  "), None, |_| {})
++        .await
+         .unwrap_err();
+     assert!(matches!(refused, Error::Invalid(_)), "{refused}");
+     assert_eq!(runtime.machines().list().len(), 0);
+     assert_eq!(memory.machine_store().text(), "");
++    assert!(memory.link_opener().opened().is_empty(), "nothing reached");
+ }
+ 
+ #[test]
+ fn a_machine_is_renamed_and_an_unknown_one_refused() {
+     let memory = MemoryRuntime::default();
+     let runtime = runtime(&memory);
+-    runtime.machines().add(&address("box"), None).unwrap();
++    runtime.machines().keep(&address("box"), None).unwrap();
+     assert_eq!(
+         runtime
+             .machines()
+@@ -172,7 +182,7 @@ fn a_machine_is_renamed_and_an_unknown_one_refused() {
+ fn remote_entries_are_added_to_a_workspace_for_a_machine_it_has() {
+     let memory = MemoryRuntime::default().with_workspace("work");
+     let runtime = runtime(&memory);
+-    runtime.machines().add(&address("box"), None).unwrap();
++    runtime.machines().keep(&address("box"), None).unwrap();
+     let default = WorkspaceId::default_workspace();
+ 
+     assert!(
+@@ -224,7 +234,7 @@ fn remote_entries_are_added_to_a_workspace_for_a_machine_it_has() {
+ fn a_remote_entry_leaves_a_workspace_by_its_server_workspace_and_kind() {
+     let memory = MemoryRuntime::default();
+     let runtime = runtime(&memory);
+-    runtime.machines().add(&address("box"), None).unwrap();
++    runtime.machines().keep(&address("box"), None).unwrap();
+     let default = WorkspaceId::default_workspace();
+     runtime
+         .machines()
+@@ -280,8 +290,8 @@ fn a_machine_removed_leaves_every_workspace_first() {
+         .with_workspace("home")
+         .with_workspace("work");
+     let runtime = runtime(&memory);
+-    runtime.machines().add(&address("box"), None).unwrap();
+-    runtime.machines().add(&address("other"), None).unwrap();
++    runtime.machines().keep(&address("box"), None).unwrap();
++    runtime.machines().keep(&address("other"), None).unwrap();
+     let (default, work) = (WorkspaceId::default_workspace(), workspace("work"));
+     runtime
+         .machines()
+@@ -323,7 +333,7 @@ fn a_machines_connection_is_opened_on_first_use_kept_and_closed_when_it_goes() {
+     let memory = MemoryRuntime::default()
+         .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+     let runtime = runtime(&memory);
+-    runtime.machines().add(&address("box"), None).unwrap();
++    runtime.machines().keep(&address("box"), None).unwrap();
+     let first = runtime.machines().link(&id("box")).unwrap();
+     let again = memory.runtime().machines().link(&id("box")).unwrap();
+     assert!(Arc::ptr_eq(&first, &again), "kept for every runtime");
+@@ -337,7 +347,7 @@ fn a_machines_connection_is_opened_on_first_use_kept_and_closed_when_it_goes() {
+     );
+ 
+     runtime.machines().remove(&id("box")).unwrap();
+-    runtime.machines().add(&address("box"), None).unwrap();
++    runtime.machines().keep(&address("box"), None).unwrap();
+     runtime.machines().link(&id("box")).unwrap();
+     assert_eq!(
+         memory.link_opener().opened(),
+@@ -369,7 +379,7 @@ async fn a_request_goes_through_the_machines_connection() {
+     let memory = MemoryRuntime::default()
+         .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+     let runtime = runtime(&memory);
+-    runtime.machines().add(&address("box"), None).unwrap();
++    runtime.machines().keep(&address("box"), None).unwrap();
+     let reply = runtime
+         .machines()
+         .request(&id("box"), whoami())
+@@ -418,7 +428,7 @@ async fn a_connections_failure_is_the_requests_in_words_naming_the_machine() {
+     let runtime = runtime(&memory);
+     runtime
+         .machines()
+-        .add(&address("box"), Some("Build box"))
++        .keep(&address("box"), Some("Build box"))
+         .unwrap();
+     let failed = runtime
+         .machines()
+@@ -435,7 +445,7 @@ async fn a_machines_connection_state_is_told_and_an_unknown_machine_has_none() {
+     let memory = MemoryRuntime::default()
+         .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+     let runtime = runtime(&memory);
+-    runtime.machines().add(&address("box"), None).unwrap();
++    runtime.machines().keep(&address("box"), None).unwrap();
+     let (sender, mut told) = tokio::sync::mpsc::unbounded_channel();
+     let _subscription = runtime
+         .machines()
+@@ -470,3 +480,391 @@ fn machines_a_newer_atm_kept_are_listed_and_kept() {
+             .contains("\"route\": \"direct\"")
+     );
+ }
++
++/// A reply of `status` with `body`
++fn reply(status: u16, body: &str) -> Reply {
++    Reply::Http {
++        status: HttpStatus::new(status).unwrap(),
++        headers: HttpHeaders::new(Vec::new()).unwrap(),
++        body: HttpBody::new(body.as_bytes().to_vec()).unwrap(),
++    }
++}
++
++/// A machine's `atm service` answering whoami as atm 0.50.0
++fn atm_there() -> Arc<FakeMachineLink> {
++    Arc::new(FakeMachineLink::answering(|_| {
++        Ok(reply(
++            200,
++            r#"{"atm": true, "version": "0.50.0", "pid": 7}"#,
++        ))
++    }))
++}
++
++/// A runtime whose machine `box` is reached through `link`
++fn reaching(link: &Arc<FakeMachineLink>) -> MemoryRuntime {
++    MemoryRuntime::default().reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(link)))
++}
++
++/// ATM-1036: a machine is added once atm answers whoami there: kept with what reaches it, its version said, its
++/// connection's states told meanwhile, and kept open for its later requests
++#[tokio::test]
++async fn a_machine_is_added_once_atm_answers_there() {
++    let link = atm_there();
++    let memory = reaching(&link);
++    let runtime = runtime(&memory);
++    let (sender, mut told) = tokio::sync::mpsc::unbounded_channel();
++    let added = runtime
++        .machines()
++        .add(&address("box"), Some("Build box"), None, move |state| {
++            let _ = sender.send(state);
++        })
++        .await
++        .unwrap();
++    let kept = runtime.machines().get(&id("box")).unwrap();
++    assert_eq!(kept.name(), "Build box");
++    assert_eq!(
++        added,
++        MachineAddition::Added {
++            machine: Box::new(kept),
++            version: "0.50.0".into()
++        }
++    );
++    assert_eq!(told.recv().await, Some(LinkState::Connected));
++    assert_eq!(link.calls(), [whoami().call().unwrap()]);
++    runtime
++        .machines()
++        .request(&id("box"), whoami())
++        .await
++        .unwrap();
++    assert_eq!(
++        memory.link_opener().opened(),
++        [id("box")],
++        "the same connection"
++    );
++}
++
++/// ATM-1036: what keeps a machine from being added keeps nothing, and closes the connection it opened: no atm
++/// answering there (another server, an error), the connection failing, a machine this atm can't reach
++#[tokio::test]
++async fn a_machine_that_doesnt_answer_as_atm_is_refused_and_nothing_kept() {
++    let cases: [(&str, Reply); 3] = [
++        ("not found", reply(404, "")),
++        ("another server", reply(200, r#"{"atm": false}"#)),
++        ("not JSON", reply(200, "<html>")),
++    ];
++    for (case, answer) in cases {
++        let link = Arc::new(FakeMachineLink::answering(move |_| Ok(answer.clone())));
++        let memory = reaching(&link);
++        let runtime = runtime(&memory);
++        let refused = runtime
++            .machines()
++            .add(&address("box"), None, None, |_| {})
++            .await
++            .unwrap_err();
++        assert!(
++            refused.to_string().contains("box answered, but not as atm"),
++            "{case}: {refused}"
++        );
++        assert_eq!(runtime.machines().list().len(), 0, "{case}");
++        assert_eq!(memory.machine_store().text(), "", "{case}");
++        runtime
++            .machines()
++            .add(&address("box"), None, None, |_| {})
++            .await
++            .unwrap_err();
++        assert_eq!(
++            memory.link_opener().opened(),
++            [id("box"), id("box")],
++            "{case}: its connection closed, a new one for the next try"
++        );
++    }
++
++    let failing = Arc::new(FakeMachineLink::answering(|_| {
++        Err(CorridorError::EndpointUnavailable {
++            reason: "no socket".into(),
++        })
++    }));
++    let memory = reaching(&failing);
++    let failed_on = runtime(&memory);
++    let failed = failed_on
++        .machines()
++        .add(&address("box"), Some("Build box"), None, |_| {})
++        .await
++        .unwrap_err();
++    let words = LinkState::EndpointUnavailable.words("Build box").unwrap();
++    assert_eq!(failed, Error::failed(words));
++    assert_eq!(failed_on.machines().list().len(), 0);
++
++    let memory = MemoryRuntime::default();
++    let unreached = runtime(&memory);
++    let unreachable = unreached
++        .machines()
++        .add(&address("box"), None, None, |_| {})
++        .await
++        .unwrap_err();
++    assert!(
++        unreachable.to_string().contains("can't be reached"),
++        "{unreachable}"
++    );
++    assert_eq!(unreached.machines().list().len(), 0);
++}
++
++/// ATM-1036: a machine kept under the ID an adding one would have, while that one waits for atm to answer, keeps it:
++/// the one added takes the next free ID, and the connection it opened isn't left as the other one's
++#[tokio::test]
++async fn a_machine_kept_meanwhile_under_its_id_keeps_it_and_its_connection_is_its_own() {
++    let meanwhile: Arc<std::sync::OnceLock<AtmRuntime>> = Arc::default();
++    let other = Arc::clone(&meanwhile);
++    let link = Arc::new(FakeMachineLink::answering(move |_| {
++        let runtime = other.get().expect("the runtime");
++        runtime.machines().keep(&address("box"), Some("Other")).unwrap();
++        Ok(reply(200, r#"{"atm": true}"#))
++    }));
++    let memory = reaching(&link);
++    let _ = meanwhile.set(runtime(&memory));
++    let runtime = runtime(&memory);
++    let added = runtime
++        .machines()
++        .add(&address("box"), None, None, |_| {})
++        .await
++        .unwrap();
++    let MachineAddition::Added { machine, version } = added else {
++        panic!("added: {added:?}");
++    };
++    assert_eq!((machine.id().as_str(), version.as_str()), ("box-2", ""));
++    assert_eq!(ids(&runtime), ["box", "box-2"]);
++    runtime.machines().link(&id("box")).unwrap();
++    assert_eq!(
++        memory.link_opener().opened(),
++        [id("box"), id("box")],
++        "the other machine's connection is opened for it"
++    );
++}
++
++/// ATM-1036: a host key not seen before stops the adding with its fingerprint, keeping nothing; adding again trusting
++/// another fingerprint is refused, trusting that one trusts it on the same connection and adds the machine
++#[tokio::test]
++async fn an_unknown_host_key_is_confirmed_before_the_machine_is_added() {
++    let link = atm_there();
++    let fingerprint = "SHA256:abc";
++    link.set_state(LinkState::HostKeyUnknown {
++        fingerprint: fingerprint.into(),
++    });
++    let memory = reaching(&link);
++    let runtime = runtime(&memory);
++    let machines = runtime.machines();
++    let stopped = machines
++        .add(&address("box"), None, None, |_| {})
++        .await
++        .unwrap();
++    assert_eq!(
++        stopped,
++        MachineAddition::HostKeyUnknown {
++            fingerprint: fingerprint.into()
++        }
++    );
++    assert_eq!(machines.list().len(), 0, "nothing kept");
++
++    let other = machines
++        .add(&address("box"), None, Some("SHA256:other"), |_| {})
++        .await
++        .unwrap_err();
++    assert!(matches!(other, Error::Invalid(_)), "{other}");
++    assert_eq!(link.trusted(), Vec::<String>::new(), "nothing trusted");
++    assert_eq!(machines.list().len(), 0);
++
++    let added = machines
++        .add(&address("box"), None, Some(fingerprint), |_| {})
++        .await
++        .unwrap();
++    assert!(matches!(added, MachineAddition::Added { .. }), "{added:?}");
++    assert_eq!(link.trusted(), [fingerprint]);
++    assert_eq!(ids(&runtime), ["box"]);
++    assert_eq!(
++        memory.link_opener().opened(),
++        [id("box")],
++        "the connection that stopped on the key"
++    );
++}
++
++/// A connection answering each read by its path, as `atm service` there would
++fn answering_by_path(
++    answers: &'static [(&'static str, u16, &'static str)],
++) -> Arc<FakeMachineLink> {
++    Arc::new(FakeMachineLink::answering(move |call| {
++        let Call::Http { path, .. } = call;
++        let (_, status, body) = answers
++            .iter()
++            .find(|(p, _, _)| *p == path.as_str())
++            .expect("a path the test answers");
++        Ok(reply(*status, body))
++    }))
++}
++
++/// ATM-1036: a machine's catalog is its workspaces, each with its projects, in its order; those the workspace here
++/// lists marked (by their folder, or all of their workspace's); what isn't a workspace or a project left out
++#[tokio::test]
++async fn a_machines_catalog_is_its_workspaces_and_their_projects_marked_when_listed_here() {
++    let link = answering_by_path(&[
++        (
++            "api/v2/workspaces",
++            200,
++            r#"{"workspaces": [{"id": "default"}, {"id": "work", "name": "Work"}, {"id": "not one!"}]}"#,
++        ),
++        (
++            "api/v2/workspaces/default/projects",
++            200,
++            r#"{"projects": [
++                {"id": "p1", "name": "One", "path": "/src/one", "missing": false, "summary": {"key": "ONE"}},
++                {"id": "p2", "path": "/src/two", "missing": true, "summary": null},
++                {"id": "p3", "name": "No folder"}
++            ]}"#,
++        ),
++        (
++            "api/v2/workspaces/work/projects",
++            200,
++            r#"{"projects": [{"id": "w1", "name": "W", "path": "/w"}]}"#,
++        ),
++    ]);
++    let memory = reaching(&link);
++    let runtime = runtime(&memory);
++    let machines = runtime.machines();
++    machines.keep(&address("box"), None).unwrap();
++    let here = WorkspaceId::default_workspace();
++    machines
++        .add_to_workspace(&here, &id("box"), &project("/src/one"))
++        .unwrap();
++    machines
++        .add_to_workspace(&here, &id("box"), &all_of("work"))
++        .unwrap();
++    let catalog = machines.catalog(&id("box"), &here).await.unwrap();
++    assert_eq!(
++        serde_json::to_value(&catalog).unwrap(),
++        serde_json::json!([
++            {"id": "default", "name": null, "all_listed": false, "projects": [
++                {"id": "p1", "name": "One", "key": "ONE", "path": "/src/one", "missing": false, "listed": true},
++                {"id": "p2", "name": "p2", "key": null, "path": "/src/two", "missing": true, "listed": false},
++            ]},
++            {"id": "work", "name": "Work", "all_listed": true, "projects": [
++                {"id": "w1", "name": "W", "key": null, "path": "/w", "missing": false, "listed": true},
++            ]},
++        ])
++    );
++    assert_eq!(link.calls().len(), 3);
++}
++
++/// ATM-1036: a catalog for a machine or a workspace here that isn't there reaches no machine; a read the machine
++/// answers with an error is a failure naming it
++#[tokio::test]
++async fn a_catalog_is_refused_for_what_isnt_there_and_fails_on_an_error_answer() {
++    let link = answering_by_path(&[("api/v2/workspaces", 503, "busy")]);
++    let memory = reaching(&link);
++    let runtime = runtime(&memory);
++    let machines = runtime.machines();
++    machines.keep(&address("box"), Some("Build box")).unwrap();
++    let here = WorkspaceId::default_workspace();
++    let unknown = machines.catalog(&id("gone"), &here).await.unwrap_err();
++    assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
++    let no_workspace = machines
++        .catalog(&id("box"), &workspace("nowhere"))
++        .await
++        .unwrap_err();
++    assert!(matches!(no_workspace, Error::NotFound(_)), "{no_workspace}");
++    assert!(link.calls().is_empty(), "neither reached the machine");
++    let failed = machines.catalog(&id("box"), &here).await.unwrap_err();
++    assert_eq!(
++        failed,
++        Error::failed("Build box answered 503 to api/v2/workspaces")
++    );
++}
++
++fn chosen(id: &str, name: &str, path: &str) -> ChosenProject {
++    ChosenProject {
++        id: ProjectId::parse(id).unwrap(),
++        name: name.into(),
++        path: path.into(),
++    }
++}
++
++/// ATM-1036: chosen projects, or all of a machine's workspace, are added to a workspace here as one change, those it
++/// lists already counted out; nothing chosen, a project without a folder, or a machine that isn't there writes nothing
++#[test]
++fn chosen_projects_are_added_to_a_workspace_here_and_a_refusal_writes_nothing() {
++    let memory = MemoryRuntime::default();
++    let runtime = runtime(&memory);
++    let machines = runtime.machines();
++    machines.keep(&address("box"), None).unwrap();
++    let here = WorkspaceId::default_workspace();
++    let theirs = workspace("work");
++    let two = RemoteChoice::Projects(vec![chosen("p1", "One", "/one"), chosen("p2", "", "/two")]);
++    assert_eq!(
++        machines.add_projects(&here, &id("box"), &theirs, &two),
++        Ok(2)
++    );
++    assert_eq!(
++        machines.add_projects(&here, &id("box"), &theirs, &two),
++        Ok(0),
++        "listed already"
++    );
++    assert_eq!(
++        machines.add_projects(&here, &id("box"), &theirs, &RemoteChoice::All),
++        Ok(1)
++    );
++    let groups = runtime.workspace_store().machine_groups(&here);
++    let listed: Vec<_> = groups[0]
++        .entries()
++        .iter()
++        .map(|e| {
++            (
++                e.workspace().to_string(),
++                e.name().map(str::to_string),
++                e.kind().is_some(),
++            )
++        })
++        .collect();
++    assert_eq!(
++        listed,
++        [
++            ("work".into(), Some("One".into()), true),
++            ("work".into(), Some("p2".into()), true),
++            ("work".into(), None, true),
++        ],
++        "a project without a name is called by its ID"
++    );
++
++    let before = groups;
++    for (case, choice) in [
++        ("nothing chosen", RemoteChoice::Projects(Vec::new())),
++        (
++            "no folder",
++            RemoteChoice::Projects(vec![
++                chosen("p9", "Nine", "/nine"),
++                chosen("p3", "Three", ""),
++            ]),
++        ),
++    ] {
++        let refused = machines
++            .add_projects(&here, &id("box"), &theirs, &choice)
++            .unwrap_err();
++        assert!(matches!(refused, Error::Invalid(_)), "{case}: {refused}");
++        assert_eq!(
++            runtime.workspace_store().machine_groups(&here),
++            before,
++            "{case}"
++        );
++    }
++    let unknown = machines
++        .add_projects(&here, &id("gone"), &theirs, &RemoteChoice::All)
++        .unwrap_err();
++    assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
++    let nowhere = machines
++        .add_projects(
++            &workspace("nowhere"),
++            &id("box"),
++            &theirs,
++            &RemoteChoice::All,
++        )
++        .unwrap_err();
++    assert!(matches!(nowhere, Error::NotFound(_)), "{nowhere}");
++    assert_eq!(runtime.workspace_store().machine_groups(&here), before);
++}
+diff --git a/crates/atm-lib/src/remote.rs b/crates/atm-lib/src/remote.rs
+index 973d504a..fa3f6b28 100644
+--- a/crates/atm-lib/src/remote.rs
++++ b/crates/atm-lib/src/remote.rs
+@@ -18,10 +18,12 @@ use corridor::Fix;
+ use tokio::sync::watch;
+ 
+ mod corridor_client;
++mod corridor_opener;
+ #[cfg(any(test, feature = "memory"))]
+ mod fake;
+ 
+-pub use corridor_client::{CorridorMachineLink, CorridorOpener};
++pub use corridor_client::CorridorMachineLink;
++pub use corridor_opener::CorridorOpener;
+ #[cfg(any(test, feature = "memory"))]
+ pub use fake::{FakeLinkOpener, FakeMachineLink};
+ 
+@@ -37,6 +39,16 @@ pub trait MachineLink: Send + Sync {
+         call: Call,
+     ) -> Pin<Box<dyn Future<Output = std::result::Result<Reply, corridor::Error>> + Send + '_>>;
+ 
++    /// Trust the host key the connection stopped on as unknown ([`LinkState::HostKeyUnknown`]), once the user confirmed
++    /// its `fingerprint`, and connect again. corridor keeps it in its own `known_hosts`, never the user's.
++    ///
++    /// # Errors
++    /// `InvalidInput` when no key with that fingerprint waits for the user; writing the key.
++    fn trust_host_key<'a>(
++        &'a self,
++        fingerprint: &'a str,
++    ) -> Pin<Box<dyn Future<Output = std::io::Result<()>> + Send + 'a>>;
++
+     /// The connection's state now, telling each change.
+     fn states(&self) -> watch::Receiver<LinkState>;
+ }
+@@ -325,8 +337,8 @@ pub fn forwarded<T: Send + Sync + 'static>(
+     states
+ }
+ 
+-/// Tell `tell` a connection's state now and at each change `states` tells, on a task of the tokio runtime it is called
+-/// in, until the subscription is dropped (or the connection is, ending its states).
++/// Tell `tell` a connection's state now, before this returns, and at each change `states` tells, on a task of the
++/// tokio runtime it is called in, until the subscription is dropped (or the connection is, ending its states).
+ ///
+ /// # Panics
+ /// Outside a tokio runtime (every front end runs one: the app's commands, `atm`'s serving).
+@@ -334,12 +346,10 @@ pub fn tell_states(
+     mut states: watch::Receiver<LinkState>,
+     tell: impl Fn(LinkState) + Send + 'static,
+ ) -> Subscription {
++    tell(states.borrow_and_update().clone());
+     let telling = tokio::spawn(async move {
+-        loop {
++        while states.changed().await.is_ok() {
+             tell(states.borrow_and_update().clone());
+-            if states.changed().await.is_err() {
+-                break;
+-            }
+         }
+     });
+     Subscription::new(TaskEnd(telling))
+diff --git a/crates/atm-lib/src/remote/corridor_client.rs b/crates/atm-lib/src/remote/corridor_client.rs
+index 4ff98b7f..636efca6 100644
+--- a/crates/atm-lib/src/remote/corridor_client.rs
++++ b/crates/atm-lib/src/remote/corridor_client.rs
+@@ -1,25 +1,15 @@
+ //! A machine's connection through corridor for real (ATM-1035): a `corridor::Client<AtmProtocol>` per machine, its
+-//! states told as atm's. How a machine is reached, which states and failures are which and their words, and the
+-//! states' forwarding are `remote.rs`'s, unit-tested.
++//! states told as atm's. Which states and failures are which and their words, and the states' forwarding, are
++//! `remote.rs`'s, unit-tested; opening one for a machine is `corridor_opener.rs`'s.
+ 
+-use std::{future::Future, pin::Pin, sync::Arc};
++use std::{future::Future, io, pin::Pin};
+ 
+-use atm_common::{Error, Machine, Result};
++use atm_common::{Error, Result};
+ use atm_protocol::{AtmProtocol, Call, Reply};
+ use corridor::{Client, State, Target};
+-use tokio::sync::watch;
++use tokio::{sync::watch, time::Instant};
+ 
+-use super::{LinkOpener, LinkState, MachineLink, forwarded, ssh_destination};
+-
+-/// Opens each machine's connection over the system's `ssh`, in the tokio runtime it is asked in.
+-pub struct CorridorOpener;
+-
+-impl LinkOpener for CorridorOpener {
+-    fn open(&self, machine: &Machine) -> Result<Arc<dyn MachineLink>> {
+-        let target = Target::ssh(ssh_destination(machine)?);
+-        Ok(Arc::new(CorridorMachineLink::open(target)?))
+-    }
+-}
++use super::{LinkState, MachineLink, forwarded};
+ 
+ /// A connection through corridor to `atm service`'s socket at its target.
+ pub struct CorridorMachineLink {
+@@ -35,8 +25,7 @@ impl CorridorMachineLink {
+     pub fn open(target: Target) -> Result<Self> {
+         let client = Client::connect(target).map_err(|e| Error::failed(e.to_string()))?;
+         let states = forwarded(client.state(), |state: &State| {
+-            let connected = matches!(state, State::Connected(_));
+-            LinkState::of(state, connected, tokio::time::Instant::now())
++            LinkState::of(state, matches!(state, State::Connected(_)), Instant::now())
+         });
+         Ok(Self { client, states })
+     }
+@@ -51,6 +40,13 @@ impl MachineLink for CorridorMachineLink {
+         Box::pin(self.client.call(call))
+     }
+ 
++    fn trust_host_key<'a>(
++        &'a self,
++        fingerprint: &'a str,
++    ) -> Pin<Box<dyn Future<Output = io::Result<()>> + Send + 'a>> {
++        Box::pin(self.client.trust_host_key(fingerprint))
++    }
++
+     fn states(&self) -> watch::Receiver<LinkState> {
+         self.states.clone()
+     }
+diff --git a/crates/atm-lib/src/remote/corridor_opener.rs b/crates/atm-lib/src/remote/corridor_opener.rs
+new file mode 100644
+index 00000000..8532fc00
+--- /dev/null
++++ b/crates/atm-lib/src/remote/corridor_opener.rs
+@@ -0,0 +1,20 @@
++//! Opening a machine's connection for real (ATM-1035): over the system's `ssh`, to where `remote.rs`'s
++//! `ssh_destination` says the machine is, unit-tested there.
++
++use std::sync::Arc;
++
++use atm_common::{Machine, Result};
++use corridor::Target;
++
++use super::corridor_client::CorridorMachineLink;
++use super::{LinkOpener, MachineLink, ssh_destination};
++
++/// Opens each machine's connection over the system's `ssh`, in the tokio runtime it is asked in.
++pub struct CorridorOpener;
++
++impl LinkOpener for CorridorOpener {
++    fn open(&self, machine: &Machine) -> Result<Arc<dyn MachineLink>> {
++        let target = Target::ssh(ssh_destination(machine)?);
++        Ok(Arc::new(CorridorMachineLink::open(target)?))
++    }
++}
+diff --git a/crates/atm-lib/src/remote/fake.rs b/crates/atm-lib/src/remote/fake.rs
+index 3e97e344..14585c43 100644
+--- a/crates/atm-lib/src/remote/fake.rs
++++ b/crates/atm-lib/src/remote/fake.rs
+@@ -13,12 +13,14 @@ use tokio::sync::watch;
+ use super::{LinkOpener, LinkState, MachineLink};
+ 
+ /// A connection in memory: connected unless a test sets another state, answering each call as `answer` says (a
+-/// reply, or corridor's failure).
++/// reply, or corridor's failure). Stopped on an unknown host key, each call fails on it until the user trusts that
++/// key, which connects it.
+ pub struct FakeMachineLink {
+     #[allow(clippy::type_complexity)]
+     // reason: the trait's answer, spelled out rather than an alias
+     answer: Box<dyn Fn(&Call) -> std::result::Result<Reply, corridor::Error> + Send + Sync>,
+     calls: Mutex<Vec<Call>>,
++    trusted: Mutex<Vec<String>>,
+     states: watch::Sender<LinkState>,
+ }
+ 
+@@ -30,10 +32,20 @@ impl FakeMachineLink {
+         Self {
+             answer: Box::new(answer),
+             calls: Mutex::new(Vec::new()),
++            trusted: Mutex::new(Vec::new()),
+             states: watch::Sender::new(LinkState::Connected),
+         }
+     }
+ 
++    /// The fingerprints the user confirmed on it, in order.
++    #[must_use]
++    pub fn trusted(&self) -> Vec<String> {
++        self.trusted
++            .lock()
++            .unwrap_or_else(std::sync::PoisonError::into_inner)
++            .clone()
++    }
++
+     /// Its state is `state` from now on, told to its receivers.
+     pub fn set_state(&self, state: LinkState) {
+         self.states.send_replace(state);
+@@ -55,7 +67,13 @@ impl MachineLink for FakeMachineLink {
+         call: Call,
+     ) -> Pin<Box<dyn Future<Output = std::result::Result<Reply, corridor::Error>> + Send + '_>>
+     {
+-        let answer = (self.answer)(&call);
++        // Stopped on a host key the user hasn't confirmed, as corridor's client: every call fails on it
++        let answer = match &*self.states.borrow() {
++            LinkState::HostKeyUnknown { fingerprint } => Err(corridor::Error::HostKeyUnknown {
++                fingerprint: fingerprint.clone(),
++            }),
++            _ => (self.answer)(&call),
++        };
+         self.calls
+             .lock()
+             .unwrap_or_else(std::sync::PoisonError::into_inner)
+@@ -63,6 +81,30 @@ impl MachineLink for FakeMachineLink {
+         Box::pin(std::future::ready(answer))
+     }
+ 
++    fn trust_host_key<'a>(
++        &'a self,
++        fingerprint: &'a str,
++    ) -> Pin<Box<dyn Future<Output = std::io::Result<()>> + Send + 'a>> {
++        let waiting = matches!(
++            &*self.states.borrow(),
++            LinkState::HostKeyUnknown { fingerprint: f } if f == fingerprint
++        );
++        let trusted = if waiting {
++            self.trusted
++                .lock()
++                .unwrap_or_else(std::sync::PoisonError::into_inner)
++                .push(fingerprint.to_string());
++            self.states.send_replace(LinkState::Connected);
++            Ok(())
++        } else {
++            Err(std::io::Error::new(
++                std::io::ErrorKind::InvalidInput,
++                "no host key with that fingerprint waits for the user",
++            ))
++        };
++        Box::pin(std::future::ready(trusted))
++    }
++
+     fn states(&self) -> watch::Receiver<LinkState> {
+         self.states.subscribe()
+     }
+diff --git a/crates/atm-lib/src/workspaces/listing/tests.rs b/crates/atm-lib/src/workspaces/listing/tests.rs
+index 0e5af45a..7829cfb6 100644
+--- a/crates/atm-lib/src/workspaces/listing/tests.rs
++++ b/crates/atm-lib/src/workspaces/listing/tests.rs
+@@ -301,7 +301,10 @@ fn a_workspaces_listing_has_its_remote_projects_and_its_stamp_follows_them() {
+         user: None,
+         port: None,
+     };
+-    runtime.machines().add(&address, Some("Build box")).unwrap();
++    runtime
++        .machines()
++        .keep(&address, Some("Build box"))
++        .unwrap();
+     let box_id = MachineId::parse("box").unwrap();
+     let before = runtime.workspaces().default_workspace().listing().stamp;
+     assert_eq!(before.remote, []);
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 0514ce5c..12f81a94 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -121,7 +121,7 @@ with the task that adds it.
+ | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I25 | **Only the window's own page calls the app, and only its commands**: the main window's capability allows exactly the commands in `build.rs`'s manifest, one permission each, no core or plugin API and no remote URL; a page from anywhere else, CompMD's sandbox frames included, is refused. Tauri counts every scheme the app registers as local, so the capability alone covers `compmd:` and `atm:` too: the app's invoke handler (`navigation::guarded`) answers only a call whose `Origin` is the app's page (ATM-677). Every webview loads only the app's page, CompMD's frames, atm's files and `about:` (`navigation::plugin`'s navigation guard, ATM-677). The capability covers `main` and the windows the app opens, `window-<n>` (T-511), and no other label. A command about a window (`set_title`, the subscriptions, `unsubscribe`, `subscribe_links`) acts on the window that calls it, never on one it names; `open_window` takes only one of the dashboard's pages, checked as a deep link is (I28), as do `save_tabs` and the windows' file the app reads at the start (T-518); `open_url` opens outside the app only an `https:` or `http:` URL with a host or a `mailto:` one, and the opener plugin's own commands are refused (T-551), as are the dialog's and the file system's, which the page reaches only through `choose_folder` (ATM-844)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `app/src-tauri/src/lib.rs` `the_capability_allows_exactly_the_apps_commands`, `the_main_windows_capability_lets_it_call_the_commands`, `a_window_the_app_opens_has_the_main_windows_capability_and_no_other`, `the_window_opens_links_only_through_open_url`, `a_call_from_compmds_frames_is_refused_though_the_capability_covers_it`; `navigation.rs`'s tests (the origins); `external.rs`'s tests (the URL check); `windows.rs`'s tests (`open_window`'s check); `session.rs`'s (the file and the tabs checked); `commands.rs`'s (a window ends only its own subscriptions)                                                                                                                                                                         |
+ | I26 | **The window's page has the server's strict CSP** (I13): `default-src 'none'`, scripts only the bundle's hashes, atm's CompMD runtime by its exact path on the app's `atm:` scheme (`atm://localhost/assets/compmd/<version>/compmd.js`, ATM-1029) and CompMD's frames' folder (`compmd://localhost/frames/`), with `'wasm-unsafe-eval'`, each also in its `http://….localhost` form for Windows; never `blob:`, `data:` or `'self'`; frames only CompMD's origin; images only the app's own or `data:` (the app's logos come as `data:`, T-457); connections only to Tauri's IPC, the same two folders and CompMD's registry proxy; CompMD's part (its frames, folders and proxy) is what its `cspFor` asks, added by `build.rs` to `tauri.conf.json`'s, atm's own (ATM-1029); `frame-ancestors 'none'`; the page's `Object.prototype` frozen before its first script by the app's own initialization script, in the top frame only (`app/src-tauri/src/freeze.js`, ATM-1016: Tauri's `freezePrototype` is off, as wry runs it in every frame on Windows, CompMD's too, where it stops Mermaid drawing; the frames are sandboxed, not frozen, as on macOS); no global Tauri object. Tauri doesn't modify `style-src` (`dangerousDisableAssetCspModification: ["style-src"]`): its nonce made `'unsafe-inline'` ignored, the same allowance the server's policy makes. Debug builds use `devCsp`, the same policy plus only the CLI's live-reload socket (`ws://127.0.0.1:1430/__tauri_cli`). **Two schemes are entry points** (ADR-006, T-524), which any page in the webview can request: **`compmd:`**, CompMD's plugin (`tauri-plugin-compmd`, crates.io, pinned), serving the bundle the dashboard's build wrote and the app's `build.rs` embedded (the frames under their hash, the packs by their place) by CompMD's serving contract (`compmd-host`'s `respond`: `GET` only, a `404` with why for anything else, the manifest included, every file sandboxed); and **`atm:`**, the app's own (`app/src-tauri/src/assets.rs`), serving only `compmd.js` and its `.wasm` from the dashboard's CompMD build (no HTML, no file reached through a symlink), by exact path of plain segments, `GET` and `HEAD` only, every refusal a `404` or `405` with its reason, logged, with `atm serve`'s headers for those files (I11: readable cross-origin, `nosniff`). A pack's module loads in a frame by its place, checked against the `sha384` the bundle's manifest pins; the page never fetches one. `atm:` is also the deep links' scheme (T-459), but no asset address opens a page. Neither is IPC: a page or frame on them can't call the app's commands (I25) | `the_windows_csp_is_strict` (devCsp in step; `freezePrototype` off and the app's script the guarded freeze); `freeze.rs`'s test of the script; the e2e test that the guarded freeze leaves the page frozen, the frame not, and its diagram drawn; `the_pages_compmd_files_come_from_atms_scheme_as_atm_serve_sends_them` (`atm:` against `tests/scripts/compmd-host-headers.json`'s page rows, whose bundle rows `serve.test.mjs` checks `atm serve`'s `respond` against); `assets.rs`'s tests (refusals, no deep link); `the_main_windows_capability_lets_it_call_the_commands` (refused from `compmd:` and `atm:` in both forms); `the_page_is_served_with_a_policy_it_works_under`; `compmd.test.ts` (the sandbox's options, the modules' hashes); the e2e `cspGuard` on `app.spec.ts`, and its diagram drawn from the plugin's origin |
+-| I27 | **The app's reads are atm serve's**: each command answers what its REST route does, through the same atm-lib call with the same checks (I11, I12), a workspace's members among them (`workspace_members`, ATM-844), the reviews' reads among them (`project_reviews`, `project_review`, `document` with `at`; ATM-574), and the documents' listing (`project_documents`, ATM-765); the commands write nothing but the last opened workspace (`list_projects`, as its route), on the user's click only the skills (`connect_agents`, through `atm agents install`'s code: a harness atm knows, nothing replaced that atm didn't write), and, on the user's action in the page only, a project's reviews (ATM-572: `create_review`, `close_review`, `set_review_tasks`, `submit_review_decision`, `add_review_comment`, `update_review_comment`, `reply_to_review_comment`, each its REST route's atm-lib call, as the user) and its inbox (ATM-761: `project_inbox` reads it; `add_inbox_item`, `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (ATM-811), each its REST route's atm-lib call, as the user; no command injects) and the user's workspaces (ATM-840: `create_workspace`, `edit_workspace`, `delete_workspace`, `add_workspace_project`, `set_up_workspace_project`, `move_workspace_project` (ATM-904), `remove_workspace_project`, `prune_workspace`, each the atm-lib call `atm workspace`'s command makes, as the user; a project atm knows named by its ID, a picked folder checked as `atm db init` checks where it runs, I6; a project set up in a folder only after the page's confirmation) and, for a remote project (ATM-1035), `remote_request` and `subscribe_machine`: only to a machine the user listed (`NotFound` otherwise), through its one connection, corridor's client over the system's `ssh` (the user's own keys, config and corridor's known hosts: atm reads no credential), its host and user checked where they came in (no `ssh` option, I39's machine file) and a port other than 22 refused rather than passed; the page's request (atm-protocol's `Call::Http`, checked before any machine is reached) goes whole to `atm service` there, which decides it with its own checks as the machine's user (I39), and its answer comes back whole, rendered under B4's rules (B9); the connection's state is told as words, never acted on; CompMD's frames, which show the comments, still call nothing (I25)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `each_command_answers_what_its_rest_route_does`; `the_main_windows_capability_lets_it_call_the_commands` (the review commands reach atm-lib and refuse a page from anywhere else); `the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page` (ATM-761); `the_workspace_commands_write_what_atm_workspace_writes` and `the_workspace_commands_answer_refuse_and_only_from_the_apps_page` (ATM-840); `app.spec.ts` "Connect your agents" (opening the dialog only reads); atm-lib's `agents.rs` tests; the app's `commands::remote` tests and atm-lib's `remote` and `machines` tests (a request reaches only a listed machine, one that can't be carried reaches none, `ssh` given no port and no option), atm-api's `a_machines_connection_reads_gets_304s_and_is_refused_as_over_http` (ATM-1035)                                                                                                                                                                                                                                                                                                                                                   |
++| I27 | **The app's reads are atm serve's**: each command answers what its REST route does, through the same atm-lib call with the same checks (I11, I12), a workspace's members among them (`workspace_members`, ATM-844), the reviews' reads among them (`project_reviews`, `project_review`, `document` with `at`; ATM-574), and the documents' listing (`project_documents`, ATM-765); the commands write nothing but the last opened workspace (`list_projects`, as its route), on the user's click only the skills (`connect_agents`, through `atm agents install`'s code: a harness atm knows, nothing replaced that atm didn't write), and, on the user's action in the page only, a project's reviews (ATM-572: `create_review`, `close_review`, `set_review_tasks`, `submit_review_decision`, `add_review_comment`, `update_review_comment`, `reply_to_review_comment`, each its REST route's atm-lib call, as the user) and its inbox (ATM-761: `project_inbox` reads it; `add_inbox_item`, `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (ATM-811), each its REST route's atm-lib call, as the user; no command injects) and the user's workspaces (ATM-840: `create_workspace`, `edit_workspace`, `delete_workspace`, `add_workspace_project`, `set_up_workspace_project`, `move_workspace_project` (ATM-904), `remove_workspace_project`, `prune_workspace`, each the atm-lib call `atm workspace`'s command makes, as the user; a project atm knows named by its ID, a picked folder checked as `atm db init` checks where it runs, I6; a project set up in a folder only after the page's confirmation) and, for a remote project (ATM-1035), `remote_request` and `subscribe_machine`: only to a machine the user listed (`NotFound` otherwise), through its one connection, corridor's client over the system's `ssh` (the user's own keys, config and corridor's known hosts: atm reads no credential), its host and user checked where they came in (no `ssh` option, I39's machine file) and a port other than 22 refused rather than passed; the page's request (atm-protocol's `Call::Http`, checked before any machine is reached) goes whole to `atm service` there, which decides it with its own checks as the machine's user (I39), and its answer comes back whole, rendered under B4's rules (B9); the connection's state is told as words, never acted on; and the user's machines (ATM-1036), on the user's action in the page only: `list_machines`; `add_machine`, its host, user, port and name checked before any machine is reached, the machine kept only once `atm service` there answers whoami as atm (nothing kept on a failure, a refusal or another server), a host key not seen before kept only after the user confirmed its fingerprint (`add_machine` again with it: corridor's `trust_host_key`, into corridor's own known hosts, never the user's; a changed key is never accepted); `rename_machine`; `remove_machine` (from every workspace first, nothing on the machine); `machine_projects`, two plain reads through the machine's connection (its workspaces, each one's projects), its answers data, read leniently; `add_remote_projects`, entries in a workspace here only, nothing on the machine; CompMD's frames, which show the comments, still call nothing (I25)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `each_command_answers_what_its_rest_route_does`; `the_main_windows_capability_lets_it_call_the_commands` (the review commands reach atm-lib and refuse a page from anywhere else); `the_inbox_commands_answer_what_the_page_reads_and_only_from_the_apps_page` (ATM-761); `the_workspace_commands_write_what_atm_workspace_writes` and `the_workspace_commands_answer_refuse_and_only_from_the_apps_page` (ATM-840); `app.spec.ts` "Connect your agents" (opening the dialog only reads); atm-lib's `agents.rs` tests; the app's `commands::remote` tests and atm-lib's `remote` and `machines` tests (a request reaches only a listed machine, one that can't be carried reaches none, `ssh` given no port and no option), atm-api's `a_machines_connection_reads_gets_304s_and_is_refused_as_over_http` (ATM-1035); the app's `commands::machines` tests and atm-lib's `machines` and `machines::catalog` tests (a form that isn't a machine reaches none, a failed connection or another server keeps nothing, a new host key kept only once confirmed), atm-api's `a_host_key_no_connection_waits_on_is_refused` (ATM-1036)                                                                                                                                                                                                                                                                                                                                                   |
+ | I28 | **A deep link is an address, never a request**: an `atm://` link becomes a dashboard address only when its path is one of the dashboard's pages, without `.`/`..`, empty segments, a fragment or other characters (4 KB at most), and the page navigates to it only if it is one of its pages; nothing is fetched, read or run because of a link                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `app/src-tauri/src/links.rs`'s tests; `tests/unit/links.test.ts`; `app.spec.ts` "deep links"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+ | I29 | **The app users run is the reviewed build, with one `atm` on PATH**: the DMG is built on a `v*` tag in the release workflow's `app-macos` job (read-only token, the dashboard built from the lockfile first), signed and notarized (the app and its bundled CLI by Tauri's bundler, the DMG by `notarize-dmg.sh`, stapled), its checksum in `SHA256SUMS`; an update the app installs (T-483) is the same job's build, its archive signed with the updater key and checked against the key built into the app, on the user's click only; the cask links the app's own CLI, and its caveats say to uninstall the formula first (a cask can declare conflicts only with casks); it installs nothing into agent harnesses. The Windows installer (ATM-1011) is built the same way in the `app-windows` job, its checksum in `SHA256SUMS`, not code-signed yet (SmartScreen warns, and the README says so), itself the update the app installs, signed with the updater key; it installs for the user alone and adds only its own folder to the user's Path, which its uninstaller takes off                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `release.yml` (`ci-workflow.test.ts`'s checks of every workflow); `packaging.test.mjs` "the Homebrew cask…"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+ 
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+index 32c28bef..1e26f56d 100644
+--- a/tests/coverage/floors.json
++++ b/tests/coverage/floors.json
+@@ -97,8 +97,13 @@
+     },
+     {
+       "file": "crates/atm-lib/src/remote/corridor_client.rs",
+-      "why": "opens a machine's connection with corridor's client, which starts ssh, and hands it calls; how a machine is reached, which states and failures are which, their words and the states' forwarding are remote.rs's, unit-tested on a fake connection (ATM-1035)",
+-      "tested_by": "atm-api's integration_tests: a read, a 304 and a refused write over corridor's Local transport to atm service's socket, a machine with no atm service, and the opener starting one over ssh or refusing a port"
++      "why": "a machine's connection with corridor's client, which starts ssh: hands it calls and a confirmed host key; which states and failures are which, their words and the states' forwarding are remote.rs's, unit-tested on a fake connection (ATM-1035, ATM-1036)",
++      "tested_by": "atm-api's integration_tests: a read, a 304 and a refused write over corridor's Local transport to atm service's socket, a machine with no atm service, and a host key no connection waits on refused"
++    },
++    {
++      "file": "crates/atm-lib/src/remote/corridor_opener.rs",
++      "why": "opens a machine's connection over the system's ssh; how a machine is reached (ssh_destination) is remote.rs's, unit-tested (ATM-1035)",
++      "tested_by": "atm-api's integration_tests: the opener starting one over ssh or refusing a port"
+     },
+     {
+       "file": "crates/atm-cli/src/main.rs",

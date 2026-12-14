@@ -56,6 +56,40 @@ fn a_link_is_one_of_the_dashboards_addresses_and_nothing_else() {
     );
 }
 
+/// A remote project's pages (ATM-1040): `<id>@<machine>` as the project's segment, the machine's ID as atm takes one;
+/// an `@` anywhere else in the path, or a segment that isn't the form, is refused
+#[test]
+fn a_remote_projects_page_opens_and_an_at_sign_elsewhere_does_not() {
+    for (link, address) in [
+        (
+            "atm://projects/1f3a9c2e@build-box/kanban",
+            "/projects/1f3a9c2e@build-box/kanban",
+        ),
+        ("atm://projects/atm@box", "/projects/atm@box"),
+        (
+            "atm://w/work/projects/atm@box/tasks/ATM-7?doc=docs/x.md",
+            "/w/work/projects/atm@box/tasks/ATM-7?doc=docs/x.md",
+        ),
+        ("atm://projects/atm%40box", "/projects/atm%40box"),
+    ] {
+        assert_eq!(link_address(link).as_deref(), Some(address), "{link}");
+    }
+    for link in [
+        "atm://projects/@box",
+        "atm://projects/atm@",
+        "atm://projects/atm@-box",
+        "atm://projects/atm@box@other",
+        "atm://projects/atm@b_x",
+        &format!("atm://projects/atm@{}", "m".repeat(33)),
+        "atm://projects/atm@box/kan@ban",
+        "atm://w/wo@rk/projects/atm",
+        "atm://w/work/atm@box",
+        "atm://board@box",
+    ] {
+        assert_eq!(link_address(link), None, "{link}");
+    }
+}
+
 /// Every one of the dashboard's pages opens, with or without a query; an empty query is none
 #[test]
 fn each_of_the_dashboards_pages_opens() {

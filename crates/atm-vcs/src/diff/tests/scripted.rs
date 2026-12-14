@@ -272,6 +272,128 @@ fn a_rounds_tree_is_its_base_with_its_patch_applied_binary_files_left_out() {
     );
 }
 
+/// The files `tree_with` takes from `HEAD`, and git listing them there: only `shot.png` is in it ([`listed`])
+const TAKEN: [&str; 2] = ["shot.png", "gone.png"];
+const LS_TREE: [&str; 8] = [
+    "--literal-pathspecs",
+    "ls-tree",
+    "-z",
+    "--end-of-options",
+    HEAD,
+    "--",
+    "shot.png",
+    "gone.png",
+];
+
+fn listed() -> String {
+    format!("100644 blob {BASE}\tshot.png\0")
+}
+
+/// git reading `TREE` into the temporary index, removing [`TAKEN`] and writing the tree
+fn index(git: ScriptedGit) -> ScriptedGit {
+    git.answers_starting(&["rev-parse", "--git-path"], ".git/atm-index")
+        .answers(&["read-tree", "--end-of-options", TREE], "")
+        .answers(
+            &["update-index", "--force-remove", "--", TAKEN[0], TAKEN[1]],
+            "",
+        )
+        .answers(&["write-tree"], &format!("{EMPTY_TREE}\n"))
+}
+
+fn taken() -> Vec<String> {
+    TAKEN.iter().map(ToString::to_string).collect()
+}
+
+/// ATM-1027: a tree with some files as a commit has them: removed first, then what the commit lists of them added
+#[test]
+fn a_tree_with_files_as_a_commit_has_them_takes_them_or_removes_them() {
+    let (listed, paths) = (listed(), taken());
+    let lists = |git: ScriptedGit, answer: &str| git.answers(&LS_TREE, answer);
+    let git = Arc::new(
+        lists(index(ScriptedGit::new()), &listed)
+            .answers(&["update-index", "-z", "--index-info"], ""),
+    );
+    assert_eq!(
+        vcs(&git).tree_with(&rev(TREE), &rev(HEAD), &paths).unwrap(),
+        EMPTY_TREE
+    );
+    let added = git
+        .asked()
+        .into_iter()
+        .find(|c| c.args.contains(&"--index-info".to_string()))
+        .expect("the commit's entries added");
+    assert_eq!(added.input.as_deref(), Some(listed.as_bytes()));
+    // The commit has none of them: only removed
+    let none = Arc::new(lists(index(ScriptedGit::new()), ""));
+    assert!(vcs(&none).tree_with(&rev(TREE), &rev(HEAD), &paths).is_ok());
+    assert!(
+        none.asked()
+            .iter()
+            .all(|c| !c.args.contains(&"--index-info".to_string())),
+        "nothing to add"
+    );
+    // No paths: the tree as it is
+    let nothing = Arc::new(
+        ScriptedGit::new()
+            .answers_starting(&["rev-parse", "--git-path"], ".git/atm-index")
+            .answers(&["read-tree", "--end-of-options", TREE], "")
+            .answers(&["write-tree"], &format!("{TREE}\n")),
+    );
+    assert_eq!(
+        vcs(&nothing)
+            .tree_with(&rev(TREE), &rev(HEAD), &[])
+            .unwrap(),
+        TREE
+    );
+}
+
+/// git refusing a step of `tree_with`: its message, and no tree written
+#[test]
+fn a_tree_with_files_as_a_commit_has_them_is_gits_refusal_of_any_step() {
+    let (listed, paths) = (listed(), taken());
+    let refusing = Arc::new(
+        ScriptedGit::new()
+            .answers_starting(&["rev-parse", "--git-path"], ".git/atm-index")
+            .fails(
+                &["read-tree", "--end-of-options", TREE],
+                128,
+                "fatal: not a tree object\n",
+            ),
+    );
+    assert_eq!(
+        vcs(&refusing)
+            .tree_with(&rev(TREE), &rev(HEAD), &paths)
+            .unwrap_err()
+            .to_string(),
+        "git read-tree failed: fatal: not a tree object"
+    );
+    let not_listed =
+        Arc::new(index(ScriptedGit::new()).fails(&LS_TREE, 128, "fatal: bad object\n"));
+    assert_eq!(
+        vcs(&not_listed)
+            .tree_with(&rev(TREE), &rev(HEAD), &paths)
+            .unwrap_err()
+            .to_string(),
+        "git ls-tree failed: fatal: bad object"
+    );
+    let not_added = Arc::new(index(ScriptedGit::new()).answers(&LS_TREE, &listed).fails(
+        &["update-index", "-z", "--index-info"],
+        128,
+        "fatal: index info malformed\n",
+    ));
+    assert_eq!(
+        vcs(&not_added)
+            .tree_with(&rev(TREE), &rev(HEAD), &paths)
+            .unwrap_err()
+            .to_string(),
+        "git update-index failed: fatal: index info malformed"
+    );
+    assert!(
+        not_added.asked().iter().all(|c| c.args[0] != "write-tree"),
+        "no tree written"
+    );
+}
+
 #[test]
 fn a_tree_a_file_in_it_and_the_diff_between_two_are_gits() {
     let git = Arc::new(

@@ -12,6 +12,7 @@ mod commands;
 mod option_file;
 mod output;
 mod standard_input;
+mod terminal_question;
 
 use std::ffi::OsString;
 use std::process::ExitCode;

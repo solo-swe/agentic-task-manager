@@ -22,6 +22,7 @@ use crate::commands::{
     inbox::InboxCommand,
     label::LabelCommand,
     loop_::LoopCommand,
+    machine::MachineCommand,
     project::ProjectCommand,
     release::ReleaseCommand,
     review::ReviewCommand,
@@ -106,6 +107,9 @@ enum Command {
     /// The workspaces: named lists of projects the dashboard shows
     #[command(subcommand)]
     Workspace(WorkspaceCommand),
+    /// Your machines, whose projects a workspace here can list (reached over SSH; the app shows them)
+    #[command(subcommand)]
+    Machine(MachineCommand),
     /// The task files' maintenance
     #[command(subcommand)]
     Db(DbCommand),
@@ -117,8 +121,8 @@ enum Command {
     },
     /// Run the dashboard server in the background.
     Service {
-        /// start, stop or status
-        #[arg(default_value = "start", value_parser = ["start", "stop", "status"])]
+        /// start, stop or status; install or uninstall its start at login
+        #[arg(default_value = "start", value_parser = ["start", "stop", "status", "install", "uninstall"])]
         action: String,
         /// Also open the dashboard in the browser
         #[arg(long)]
@@ -449,6 +453,10 @@ fn dispatch(
         Command::Project(command) => commands::project::run(command, ctx, folder).map(|()| 0),
         Command::Sprint(command) => commands::sprint::run(command, ctx, folder).map(|()| 0),
         Command::Workspace(command) => commands::workspace::run(command, ctx, folder).map(|()| 0),
+        Command::Machine(command) => {
+            commands::machine::run(command, ctx, folder, &mut crate::terminal_question::ask)
+                .map(|()| 0)
+        }
         Command::Release(command) => commands::release::run(command, ctx, folder).map(|()| 0),
         Command::Component(command) => commands::component::run(command, ctx, folder).map(|()| 0),
         Command::Label(command) => commands::label::run(command, ctx, folder).map(|()| 0),

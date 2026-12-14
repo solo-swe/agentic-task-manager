@@ -13,6 +13,7 @@ vi.mock('../../src/lib/load', () => ({
     fakes.read.push(listed);
     return listed.map((p) => ({ read: p }));
   },
+  remoteFrom: (remote: unknown) => (Array.isArray(remote) ? remote.map((r) => ({ remote: r })) : []),
 }));
 
 beforeEach(() => {
@@ -26,26 +27,36 @@ describe('kept projects (ATM-776)', () => {
   });
 
   it('kept as the answer gave it, with its tag; read back through the fresh answer’s rule', () => {
-    keepProjects('default', [{ id: 'a' }, { id: 'b' }], { etag: '"t1"', lastModified: 'Mon' });
+    keepProjects('default', [{ id: 'a' }, { id: 'b' }], undefined, { etag: '"t1"', lastModified: 'Mon' });
     expect(fakes.stored[KEPT_PROJECTS_KEY]).toEqual({
       default: { listed: [{ id: 'a' }, { id: 'b' }], etag: '"t1"', lastModified: 'Mon' },
     });
     expect(keptProjects('default')).toEqual({
       projects: [{ read: { id: 'a' } }, { read: { id: 'b' } }],
+      remote: [],
       validators: { etag: '"t1"', lastModified: 'Mon' },
     });
     expect(fakes.read).toEqual([[{ id: 'a' }, { id: 'b' }]]);
   });
 
+  // ATM-1039: an unchanged answer to the tag kept doesn't bring them again
+  it('its remote list kept with it, as the answer gave it, read back through its rule', () => {
+    keepProjects('default', [], [{ machine: 'box' }], { etag: '"t1"' });
+    expect(fakes.stored[KEPT_PROJECTS_KEY]).toEqual({
+      default: { listed: [], remote: [{ machine: 'box' }], etag: '"t1"' },
+    });
+    expect(keptProjects('default')!.remote).toEqual([{ remote: { machine: 'box' } }]);
+  });
+
   it('an empty list is kept as one: a workspace with no projects', () => {
-    keepProjects('default', [], {});
-    expect(keptProjects('default')).toEqual({ projects: [], validators: {} });
+    keepProjects('default', [], [], {});
+    expect(keptProjects('default')).toEqual({ projects: [], remote: [], validators: {} });
   });
 
   it('each workspace its own; keeping one leaves the others', () => {
-    keepProjects('default', [{ id: 'a' }], { etag: '"d"' });
-    keepProjects('work', [{ id: 'w' }], { etag: '"w"' });
-    keepProjects('default', [{ id: 'a2' }], { etag: '"d2"' });
+    keepProjects('default', [{ id: 'a' }], undefined, { etag: '"d"' });
+    keepProjects('work', [{ id: 'w' }], undefined, { etag: '"w"' });
+    keepProjects('default', [{ id: 'a2' }], undefined, { etag: '"d2"' });
     expect(fakes.stored[KEPT_PROJECTS_KEY]).toEqual({
       default: { listed: [{ id: 'a2' }], etag: '"d2"' },
       work: { listed: [{ id: 'w' }], etag: '"w"' },

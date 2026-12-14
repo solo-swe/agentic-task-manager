@@ -1,0 +1,20 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commits",
+    "base": "0e634f9813ef2880ddcd0e576c72b8084b157320",
+    "head": "ed351ae7e87c775b24948a4766360059b9cad37f",
+    "commits": [
+      "ed351ae7e87c775b24948a4766360059b9cad37f"
+    ]
+  },
+  "files": [
+    {
+      "path": "docs/test-reports/ATM-1051/report.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-14T18:41:46Z"
+}

@@ -74,14 +74,23 @@ pub fn keyed_file_name(key: &str, ext: &str) -> String {
 /// folders as `environment` names them.
 #[must_use]
 pub fn legacy_folder_of(home: &Path, environment: &dyn Environment) -> Option<PathBuf> {
-    let overridden = STATE_DIR_VARIABLES
-        .iter()
-        .any(|name| environment.var(name).is_some());
-    if overridden || home != platform_state_dir(environment) {
+    if !is_platform_state_dir(home, environment) {
         return None;
     }
     let legacy = environment.home_folder()?.join(LEGACY_FOLDER);
     legacy.join(MOVED_NOTE).is_file().then_some(legacy)
+}
+
+/// Whether `state` is the platform's state folder for atm, with neither `ATM_STATE_DIR` nor `ATM_HOME` set, as
+/// `environment` names both: the user's own atm, never a test's or another setup's. Told apart by the path alone, so
+/// nothing is read. Only that one takes in the legacy folder (T-501), and only its `atm service` serves corridor's
+/// socket, whose fixed path can't follow a moved state folder (ATM-1033).
+#[must_use]
+pub fn is_platform_state_dir(state: &Path, environment: &dyn Environment) -> bool {
+    let overridden = STATE_DIR_VARIABLES
+        .iter()
+        .any(|name| environment.var(name).is_some());
+    !overridden && state == platform_state_dir(environment)
 }
 
 /// The platform's app data folder for atm, as `environment` names it (the user's home folder's when the platform names

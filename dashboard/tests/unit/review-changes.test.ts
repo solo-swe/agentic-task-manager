@@ -28,6 +28,13 @@ vi.mock('../../src/lib/api/http', async (actual) => ({
   },
 }));
 
+// A remote project's route and its fetch through the app (lib/api/remote.ts, its own rules and tests): none by default
+const remote = vi.hoisted(() => ({
+  remoteRoute: vi.fn<(url: string) => unknown>(() => null),
+  remoteFetch: vi.fn<(route: unknown, init?: RequestInit) => Promise<Response>>(),
+}));
+vi.mock('../../src/lib/api/remote', () => remote);
+
 const TOKEN = 'a'.repeat(64);
 const reviews = '/api/v2/workspaces/default/projects/p1/reviews';
 
@@ -57,6 +64,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  remote.remoteRoute.mockReset().mockReturnValue(null);
+  remote.remoteFetch.mockReset();
   clearMocks();
   setApiWorkspace('default');
   withToken(null);
@@ -299,5 +308,63 @@ describe('in the app', () => {
       throw 'plain';
     });
     expect(await resolveComment('p1', 'CR-7', 'c1', true)).toEqual({ ok: false, message: 'plain' });
+  });
+
+  // ATM-1051: a remote project's change is its REST route on its machine, never the app's local command
+  describe('a remote project’s change', () => {
+    const route = { home: { machine: 'box' }, path: 'api/v2/workspaces/work/projects/atm/reviews/CR-7/comments' };
+    let calls: string[];
+
+    beforeEach(() => {
+      calls = [];
+      mockIPC((command) => {
+        calls.push(command);
+        return {};
+      });
+      remote.remoteRoute.mockImplementation((url) => (url.includes('atm%40box') ? route : null));
+      setApiWorkspace('w');
+    });
+
+    it('goes to its machine as its route, method and JSON body; its answer is the change’s', async () => {
+      remote.remoteFetch.mockResolvedValue(new Response(JSON.stringify({ comment: 'c9' }), { status: 201 }));
+      const fetch = answering(500, {});
+      expect(await addComment('atm@box', 'CR-7', { body: 'From here.' })).toEqual({
+        ok: true,
+        body: { comment: 'c9' },
+      });
+      expect(remote.remoteRoute).toHaveBeenCalledWith('/api/v2/workspaces/w/projects/atm%40box/reviews/CR-7/comments');
+      const [to, init] = remote.remoteFetch.mock.calls[0];
+      expect(to).toBe(route);
+      expect(init).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'application/json' } });
+      expect(JSON.parse(String(init?.body))).toEqual({ body: 'From here.' });
+      expect(calls).toEqual([]);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('its machine’s refusal, or the words for one away or lost, is the change’s message', async () => {
+      remote.remoteFetch.mockResolvedValue(
+        new Response(JSON.stringify({ error: 'box isn’t connected: nothing was changed.' }), { status: 503 }),
+      );
+      expect(await resolveComment('atm@box', 'CR-7', 'c1', true)).toEqual({
+        ok: false,
+        message: 'box isn’t connected: nothing was changed.',
+      });
+      remote.remoteFetch.mockResolvedValue(new Response('not JSON', { status: 502 }));
+      expect(await resolveComment('atm@box', 'CR-7', 'c1', true)).toEqual({ ok: false, message: 'HTTP 502' });
+    });
+
+    it('a project of this machine’s is still the app’s command', async () => {
+      await addComment('p1', 'CR-7', { body: 'Here.' });
+      expect(calls).toEqual(['add_review_comment']);
+      expect(remote.remoteFetch).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('in the browser, a remote project isn’t asked for', () => {
+  it('no remote route is looked up', async () => {
+    answering(200, {});
+    await addComment('p1', 'CR-7', { body: 'Why?' });
+    expect(remote.remoteRoute).not.toHaveBeenCalled();
   });
 });

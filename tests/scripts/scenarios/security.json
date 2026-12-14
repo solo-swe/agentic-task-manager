@@ -120,7 +120,9 @@
       "exit": 1,
       "json": {
         "errors": ["task #2: 'id' holds 'T-2$(x)', which atm can't read and leaves as it is"],
-        "warnings": []
+        "warnings": [
+          ".agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)"
+        ]
       }
     }
   }

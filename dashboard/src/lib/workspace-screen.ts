@@ -2,7 +2,7 @@
 // suggested to look like, where a dragged one goes, which projects can be added, and which tabs a removal closes.
 import { workspaceOf } from './address';
 import { tabProject, type AppTab } from './app-tabs.svelte';
-import type { WorkspaceEntry } from './load';
+import type { RemoteProject, WorkspaceEntry } from './load';
 import { WORKSPACE_COLORS } from './project-colors';
 
 /** The ID a new workspace named `name` gets: its letters and digits in lowercase, other runs a `-`, at most 64; empty
@@ -82,6 +82,35 @@ export function knownElsewhere(
     }
   }
   return found.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A machine's entries in a workspace, as its Projects list shows them after its own (ATM-1053, remote projects design
+ * §3.1): under the machine's name, each a project or all of one of the machine's workspaces */
+export interface MachineEntries {
+  machine: string;
+  machineName: string;
+  entries: { key: string; label: string; all: boolean }[];
+}
+
+/** What a remote entry's row says: its name there (else its ID), or `All projects of its default workspace` */
+export function remoteEntryLabel(remote: RemoteProject): string {
+  if (remote.all) return `All projects of its ${remote.workspace} workspace`;
+  return remote.name ?? remote.id ?? 'A project';
+}
+
+/** A workspace's remote entries by machine, each machine where its first entry is, its entries in their order */
+export function byMachine(remote: readonly RemoteProject[]): MachineEntries[] {
+  const groups = new Map<string, MachineEntries>();
+  for (const r of remote) {
+    const group = groups.get(r.machine) ?? { machine: r.machine, machineName: r.machineName, entries: [] };
+    group.entries.push({
+      key: r.all ? `${r.workspace} *` : `${r.workspace} ${r.id ?? ''}`,
+      label: remoteEntryLabel(r),
+      all: r.all,
+    });
+    groups.set(r.machine, group);
+  }
+  return [...groups.values()];
 }
 
 /** The window's tabs in `workspace` (of `project` only, when given) that a removal closes: open ones at once, pinned

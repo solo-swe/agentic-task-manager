@@ -145,6 +145,9 @@ describe('serve', () => {
       build: PLUGIN_BUILD,
       // Its atm folder, as an ID (T-390): `atm serve stop` finds it by this if its record is lost
       home: homeId(atmHome),
+      // The platform it runs on, as Rust names it (ATM-1042: the app shows it for a machine)
+      os: { darwin: 'macos', win32: 'windows' }[process.platform] ?? process.platform,
+      arch: { x64: 'x86_64', arm64: 'aarch64' }[process.arch] ?? process.arch,
     });
     assert.equal(r.home, homeId(atmHome));
 
@@ -171,7 +174,8 @@ describe('serve', () => {
     });
     assert.equal(alive(r.pid), false);
     assert.equal(record(atmHome), null);
-    assert.equal(atm(['service', 'status'], root).stdout, 'Dashboard server is not running.\n');
+    // Then whether it starts at login, in this machine's home folder (ATM-1046)
+    assert.match(atm(['service', 'status'], root).stdout, /^Dashboard server is not running\.\n/);
     assert.equal(atm(['service', 'stop'], root).stdout, 'Dashboard server is not running.\n');
     assert.deepEqual(JSON.parse(atm(['service', 'stop', '--json'], root).stdout), { stopped: [], stale_record: null });
   });
@@ -2065,18 +2069,25 @@ describe('serve', () => {
     const page = await fetch(`http://localhost:${port}/`);
     const body = Buffer.from(await page.arrayBuffer());
     const policy = page.headers.get('content-security-policy');
-    assert.equal(policy, pageCsp(body, `http://localhost:${port}/assets/compmd/`));
-    // The page's own scripts by hash, and the CompMD runtime from the asset folder only, which may compile
-    // WebAssembly; never 'self', 'unsafe-eval' or 'unsafe-inline' (docs/compmd-rendering-design.md §2)
+    assert.equal(policy, pageCsp(body, `http://localhost:${port}`));
+    // The page's own scripts by hash, the CompMD runtime by its path, which may compile WebAssembly, and the frames'
+    // folder CompMD's cspFor names (ATM-1029); never 'self', 'unsafe-eval' or 'unsafe-inline', never the packs
+    // (docs/compmd-rendering-design.md §2)
+    const bundle = `http://localhost:${port}/assets/compmd/[^/]+/compmd/`;
     assert.match(
       policy,
       new RegExp(
-        `script-src 'sha256-[^']+' 'sha256-[^']+' 'wasm-unsafe-eval' http://localhost:${port}/assets/compmd/;`,
+        `script-src 'sha256-[^']+' 'sha256-[^']+' 'wasm-unsafe-eval' http://localhost:${port}/assets/compmd/[^/]+/compmd\\.js ${bundle}frames/;`,
       ),
     );
+    assert.match(policy, new RegExp(`; frame-src ${bundle}(;|$)`));
+    assert.doesNotMatch(policy, /packs/);
     // Opened as 127.0.0.1, the page names that origin: a source with a path needs the origin the browser uses
     const numeric = await fetch(`http://127.0.0.1:${port}/`);
-    assert.ok(numeric.headers.get('content-security-policy').includes(` http://127.0.0.1:${port}/assets/compmd/;`));
+    assert.match(
+      numeric.headers.get('content-security-policy'),
+      new RegExp(`; frame-src http://127\\.0\\.0\\.1:${port}/assets/compmd/[^/]+/compmd/(;|$)`),
+    );
     for (const p of ['/', '/api/projects', '/api/v1/projects/abcd1234/tasks', '/p/abcd1234/claims.json', '/nope']) {
       const r = await fetch(`http://localhost:${port}${p}`);
       assert.equal(r.headers.get('x-content-type-options'), 'nosniff', p);
@@ -2474,8 +2485,64 @@ describe('serve', () => {
     assert.deepEqual(JSON.parse(refused.body), {
       error: 'unexpected Host header',
     });
-    assert.equal((await rawGet(port, '/', `localhost:${port + 1}`)).status, 403);
+    assert.equal((await rawGet(port, '/', `localhost.evil.example:${port}`)).status, 403);
     atm(['service', 'stop'], root);
+  });
+
+  // ATM-1030: an SSH tunnel's local end is another port than the server's (`ssh -L 9000:127.0.0.1:<port>`); here a
+  // TCP forwarder plays it. The page, the API and a change from that page all work through it; a rebinding name, or a
+  // change from the server's own port's page sent through it, is still refused
+  test('through a tunnel on another port: the page, reads and its changes work; another name or origin is refused', async () => {
+    const atmHome = home();
+    const atm = atmIn(atmHome);
+    const root = project({ meta: { id: 'abcd1234', project: 'Serve' }, tasks: [] });
+    const port = ports();
+    assert.equal(atm(['service', '--port', String(port)], root).code, 0);
+    const forwarder = net.createServer((client) => {
+      const server = net.connect(port, '127.0.0.1');
+      client.pipe(server).pipe(client);
+      const close = () => {
+        client.destroy();
+        server.destroy();
+      };
+      client.on('error', close);
+      server.on('error', close);
+    });
+    await new Promise((resolve) => forwarder.listen(0, '127.0.0.1', resolve));
+    const local = forwarder.address().port;
+    try {
+      assert.notEqual(local, port);
+      const origin = `http://localhost:${local}`;
+      const r = await fetch(`${origin}/projects/abcd1234/inbox`);
+      assert.equal(r.status, 200);
+      assert.match(r.headers.get('content-security-policy'), new RegExp(`http://localhost:${local}`));
+      const token = /<meta name="atm-session" content="([0-9a-f]{64})">/.exec(await r.text())?.[1];
+      assert.ok(token, 'the page has the session token');
+      const inbox = `${origin}/api/v2/workspaces/default/projects/abcd1234/inbox`;
+      assert.equal((await fetch(inbox)).status, 200);
+      const add = (from) =>
+        fetch(inbox, {
+          method: 'POST',
+          headers: { Origin: from, 'Content-Type': 'application/json', 'X-Atm-Session': token },
+          body: JSON.stringify({ text: 'Through the tunnel' }),
+        });
+      let added = await add(origin);
+      assert.equal(added.status, 201, await added.clone().text());
+      for (const other of [`http://localhost:${port}`, 'http://localhost:5173', `http://127.0.0.1:${local}`]) {
+        added = await add(other);
+        assert.deepEqual(
+          [added.status, (await added.json()).error],
+          [403, "a change comes from atm's own page"],
+          other,
+        );
+      }
+      assert.equal((await rawGet(local, '/', `evil.example:${local}`)).status, 403);
+      const status = JSON.parse(atm(['service', 'status', '--json'], root).stdout);
+      assert.equal(status.tunnel, `ssh -N -L ${port}:127.0.0.1:${port} <this machine>`);
+    } finally {
+      forwarder.close();
+      atm(['service', 'stop'], root);
+    }
   });
 
   test('api/search: every word, in any field or the project name, case-insensitive, read-only, capped (T-258)', async () => {
@@ -2799,7 +2866,7 @@ describe('serve', () => {
       started_at: 'x',
     };
     fs.writeFileSync(path.join(atmHome, 'server.json'), JSON.stringify(stale));
-    assert.equal(atm(['service', 'status'], root).stdout, 'Dashboard server is not running.\n');
+    assert.match(atm(['service', 'status'], root).stdout, /^Dashboard server is not running\.\n/);
     assert.equal(record(atmHome), null);
     fs.writeFileSync(path.join(atmHome, 'server.json'), JSON.stringify(stale));
     assert.match(atm(['service', '--port', String(port)], root).stdout, /Dashboard server started/);

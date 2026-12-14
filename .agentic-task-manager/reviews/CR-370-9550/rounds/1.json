@@ -1,0 +1,57 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "92a6663819b499cda20eace2b3150aca470fe165",
+    "head": "3e0cffb9be2e34b4e1e7b3be8ab516c2a5d3cd52"
+  },
+  "files": [
+    {
+      "path": ".github/workflows/release.yml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "README.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/tauri.release.conf.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/windows/installer-hooks.nsh",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/checks/ci-workflow.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "packaging/README.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "packaging/updater-manifest.mjs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/scripts/packaging.test.mjs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-13T20:08:52Z"
+}

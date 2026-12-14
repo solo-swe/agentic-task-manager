@@ -1,11 +1,11 @@
 //! ATM-786: a review's later rounds are its own commits, whatever else was committed on the branch meanwhile.
 
-use super::super::{RoundStart, TaskNames, as_increment, between, from_range};
+use super::super::{RoundStart, TaskNames, as_increment, between, from_range, round_tree};
 use crate::memory::MemoryStore;
-use crate::model::{Actor, Review, ReviewRef, RoundKind, Status};
+use crate::model::{Actor, Patch, Review, ReviewRef, RoundKind, Status};
 use crate::rules::Reviews;
 use crate::store::{NewReview, NewRound, ReviewStore};
-use atm_vcs::Vcs;
+use atm_vcs::{Rev, Vcs};
 
 /// A repository made of commits, each a message and the files it writes
 struct Repo {
@@ -76,6 +76,17 @@ impl Repo {
     /// The next round of `range`, as the author adds it (atm-lib's `add_round`): recorded by `as_increment` with the
     /// review's own task names and the project's others (ATM-2 and ATM-10), then stored. What it said
     fn add(&self, store: &mut MemoryStore, range: (usize, usize), own: &[&str]) -> Option<String> {
+        self.add_as(store, range, own, |_| {})
+    }
+
+    /// [`Self::add`], the round changed by `edit` before it is stored (a round as an older atm recorded it)
+    fn add_as(
+        &self,
+        store: &mut MemoryStore,
+        range: (usize, usize),
+        own: &[&str],
+        edit: impl FnOnce(&mut NewRound),
+    ) -> Option<String> {
         let review = current(store);
         let names = |list: &[&str]| {
             list.iter()
@@ -86,13 +97,14 @@ impl Repo {
             own: names(own),
             others: names(&["ATM-2", "ATM-10"]),
         };
-        let (round, said) = as_increment(
+        let (mut round, said) = as_increment(
             &self.vcs,
             store,
             &review,
             self.range(range.0, range.1),
             &tasks,
         );
+        edit(&mut round);
         Reviews::new(store)
             .add_round(&ReviewRef::numbered(1), round)
             .unwrap();
@@ -325,4 +337,103 @@ fn own_commits_that_need_the_other_work_keep_the_range_whole_saying_so() {
         current(&store).rounds[1].kind,
         RoundKind::Range { .. }
     ));
+}
+
+/// ATM-1027: A's report and its screenshots after B's commit, which adds a picture of its own
+fn with_screenshots() -> Repo {
+    Repo::new(&[
+        (
+            "base",
+            &[("a.rs", "1\n"), ("b.rs", "x\n"), ("shot.png", "PNG\0old")],
+        ),
+        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
+        (
+            "feat(ATM-2): B",
+            &[("b.rs", "x\nB1\n"), ("other.png", "PNG\0B")],
+        ),
+        (
+            "test(ATM-1): A's report",
+            &[
+                ("a.rs", "1\nA1\nA2\n"),
+                ("shot.png", "PNG\0new"),
+                ("added.png", "PNG\0added"),
+            ],
+        ),
+    ])
+}
+
+/// What round `number`'s tree has at `path`
+fn in_round(repo: &Repo, store: &MemoryStore, number: u32, path: &str) -> Option<String> {
+    let tree = round_tree(&repo.vcs, store, &current(store), number).unwrap();
+    repo.vcs.file_in(&tree, path)
+}
+
+#[test]
+fn a_round_of_own_commits_carries_the_binary_files_they_change() {
+    let repo = with_screenshots();
+    let mut store = repo.review((0, 1));
+    repo.add(&mut store, (1, 3), &["ATM-1"]);
+    let review = current(&store);
+    assert!(matches!(review.rounds[1].kind, RoundKind::Commits { .. }));
+    // Listed, as binary; B's picture not
+    let mut binary: Vec<&str> = review.rounds[1]
+        .files
+        .iter()
+        .filter(|f| f.binary)
+        .map(|f| f.path.as_str())
+        .collect();
+    binary.sort_unstable();
+    assert_eq!(binary, ["added.png", "shot.png"]);
+    // In its tree as the commit has them, which is what the report's images are served from
+    assert_eq!(
+        in_round(&repo, &store, 2, "added.png").as_deref(),
+        Some("PNG\0added")
+    );
+    assert_eq!(
+        in_round(&repo, &store, 2, "shot.png").as_deref(),
+        Some("PNG\0new")
+    );
+    assert_eq!(in_round(&repo, &store, 2, "other.png"), None);
+    assert_eq!(
+        in_round(&repo, &store, 1, "shot.png").as_deref(),
+        Some("PNG\0old")
+    );
+    // And in the view since round 1
+    let since = between(&repo.vcs, &store, &current(&store), RoundStart::Round(1), 2)
+        .unwrap()
+        .diff;
+    let mut paths: Vec<&str> = since.files.iter().map(|f| f.path.as_str()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["a.rs", "added.png", "shot.png"]);
+}
+
+/// A round an older atm recorded lists no binary file and its patch has none: its tree takes them from its commits
+#[test]
+fn a_round_of_own_commits_recorded_without_its_binary_files_still_has_them() {
+    let repo = with_screenshots();
+    let mut store = repo.review((0, 1));
+    let commit = |n: usize| Rev::object_id(&repo.commits[n]).unwrap();
+    let (from, to) = (commit(1), commit(3));
+    let text = repo
+        .vcs
+        .diff_between(&from, &to, &["a.rs".to_string()], &[])
+        .unwrap()
+        .patch;
+    repo.add_as(&mut store, (1, 3), &["ATM-1"], |round| {
+        round.files.retain(|f| !f.binary);
+        round.patch = Patch(text);
+    });
+    assert!(current(&store).rounds[1].files.iter().all(|f| !f.binary));
+    assert_eq!(
+        in_round(&repo, &store, 2, "added.png").as_deref(),
+        Some("PNG\0added")
+    );
+    assert_eq!(
+        in_round(&repo, &store, 2, "shot.png").as_deref(),
+        Some("PNG\0new")
+    );
+    assert_eq!(
+        in_round(&repo, &store, 2, "a.rs").as_deref(),
+        Some("1\nA1\nA2\n")
+    );
 }

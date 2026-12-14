@@ -259,12 +259,14 @@ dependencies = [
 
 [[package]]
 name = "atm-api"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "atm-common",
  "atm-lib",
+ "atm-protocol",
  "axum",
  "compmd-host",
+ "corridor",
  "serde",
  "serde_json",
  "signal-hook",
@@ -274,11 +276,12 @@ dependencies = [
 
 [[package]]
 name = "atm-app"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "atm-api",
  "atm-common",
  "atm-lib",
+ "atm-protocol",
  "axum",
  "serde",
  "serde_json",
@@ -298,23 +301,26 @@ dependencies = [
 
 [[package]]
 name = "atm-cli"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "anstream",
  "anstyle",
  "atm-api",
  "atm-common",
  "atm-lib",
+ "atm-protocol",
  "clap",
  "clap_complete",
  "serde",
  "serde_json",
+ "static_vcruntime",
  "terminal_size",
+ "tokio",
 ]
 
 [[package]]
 name = "atm-common"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "dirs",
  "jiff",
@@ -327,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "atm-db"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -338,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "atm-docs"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -349,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "atm-fs"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "atm-common",
  "notify",
@@ -363,23 +369,37 @@ dependencies = [
 
 [[package]]
 name = "atm-lib"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "atm-common",
  "atm-db",
  "atm-docs",
  "atm-fs",
+ "atm-protocol",
  "atm-review",
  "atm-vcs",
+ "corridor",
  "mockall",
  "serde",
  "serde_json",
  "sysinfo",
+ "tokio",
+]
+
+[[package]]
+name = "atm-protocol"
+version = "0.50.0"
+dependencies = [
+ "base64 0.22.1",
+ "corridor",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "atm-review"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -393,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "atm-vcs"
-version = "0.49.0"
+version = "0.50.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -597,9 +617,9 @@ checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
 
 [[package]]
 name = "bytes"
-version = "1.12.1"
+version = "1.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
+checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 dependencies = [
  "serde",
 ]
@@ -814,9 +834,9 @@ dependencies = [
 
 [[package]]
 name = "compmd-host"
-version = "0.20.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3423a5b0d4d3b78c7f55e58dcf883415487f766fb70802f300ba3c6944fa4f7"
+checksum = "77c49b9f668b1665186931f7ee4ce80f1b2ec4fe72ed9cfe6c215dd24dd5d3f0"
 dependencies = [
  "base64 0.22.1",
  "compmd-pack",
@@ -834,9 +854,9 @@ dependencies = [
 
 [[package]]
 name = "compmd-pack"
-version = "0.20.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "efe62f35cd5ce1567b57c4f26908369070e2e07b886e156fe8943ac990e93504"
+checksum = "2af12a006a47584dfab4e9a2586c0efe2d5e221235cdc9fa2a1be94c116dbed3"
 dependencies = [
  "semver",
  "serde",
@@ -926,6 +946,29 @@ dependencies = [
  "core-foundation 0.10.1",
  "libc",
 ]
+
+[[package]]
+name = "corridor"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a294a01b8a2d037e4621c317e4fb46c04200353d3e343f4d11b3ec1279c24b59"
+dependencies = [
+ "bytes",
+ "corridor-bridges",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "corridor-bridges"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dd901fc2c8b49f7faac10d69707bd7847bc929b6ec05d4903ef317611d8a78c"
 
 [[package]]
 name = "cpufeatures"
@@ -4578,9 +4621,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-compmd"
-version = "0.20.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ff34e42c2ab2d4ebb82361a952bd3563eef1f850bcb354aa4388a120c805635"
+checksum = "df0a1f32cb0b39febb775ae1194e13e35ae2ebcd2fa000b2524fe67f44db9341"
 dependencies = [
  "compmd-host",
  "serde_json",

@@ -1627,6 +1627,80 @@ test.describe('a review’s page', () => {
       .toEqual(['docs/b.md@head3']);
   });
 
+  // ATM-985 (ATM-IN-38): a new document in split view gets the whole width, not half of it beside an empty side
+  test('split, a new document: one column across the card, labeled New file; a changed file is split', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDiffs(page, tasksServer);
+    const added = diffOf(page, 'docs/b.md');
+    await expect(added).toHaveAttribute('data-mode', 'split');
+    await expect(added).toHaveAttribute('data-one-side', 'added');
+    await expect(added.locator('.diff-one-side')).toHaveText('New file');
+    await expect(added.locator('.diff-old')).toHaveCount(0);
+    const column = await added.locator('.diff-run .diff-column').first().boundingBox();
+    const card = await added.boundingBox();
+    expect(column!.width).toBeGreaterThan(card!.width * 0.9);
+    // Rendered, the same: one page across the card
+    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Rendered' }).click();
+    await expect(added.locator('.diff-pane')).toHaveCount(1);
+    await expect(added.getByText('New file')).toBeVisible();
+    // A file with both sides keeps its two
+    await expect(diffOf(page, 'src/a.rs').locator('.diff-run').first().locator('.diff-column')).toHaveCount(2);
+  });
+
+  // ATM-1025: CompMD's code-block bar over each run (since CompMD 0.20.0) in the page's style, not the browser's
+  test('a run’s code bar: its language and lines, and Copy a text button in the page’s style', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDiffs(page, tasksServer);
+    const bar = diffOf(page, 'src/a.rs').locator('.compmd-code-bar').first();
+    await expect(bar).toBeVisible();
+    const label = await bar.evaluate((el) => ({
+      language: getComputedStyle(el, '::before').content,
+      lines: getComputedStyle(el, '::after').content,
+    }));
+    expect(label).toEqual({ language: '"rust"', lines: '"· 2 lines"' });
+    const copy = bar.locator('.compmd-code-copy');
+    const style = () =>
+      copy.evaluate((el) => {
+        const s = getComputedStyle(el);
+        const page = getComputedStyle(document.documentElement);
+        return {
+          background: s.backgroundColor,
+          border: s.borderTopColor,
+          radius: s.borderTopLeftRadius,
+          font: s.fontFamily === getComputedStyle(document.body).fontFamily,
+          // The theme's border color, as a computed color (a token's value is as written)
+          themeBorder: (() => {
+            const probe = document.createElement('div');
+            probe.style.color = page.getPropertyValue('--border');
+            document.body.append(probe);
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            return color;
+          })(),
+        };
+      });
+    const resting = await style();
+    // No fill and no edge at rest: a text button, not the browser's gray one
+    expect(resting).toMatchObject({
+      background: 'rgba(0, 0, 0, 0)',
+      border: 'rgba(0, 0, 0, 0)',
+      radius: '4px',
+      font: true,
+    });
+    // On hover, the theme's edge
+    await copy.hover();
+    await expect
+      .poll(async () => {
+        const hovered = await style();
+        return hovered.border === hovered.themeBorder && hovered.background !== 'rgba(0, 0, 0, 0)';
+      })
+      .toBe(true);
+  });
+
   // ATM-596 (Hakan: CompMD's CR-1 had pnpm-lock.yaml last in the tree, mid-way in the diffs)
   test('the diffs come in the tree’s order, not git’s; the next file is the tree’s next', async ({
     page,
@@ -2992,6 +3066,31 @@ test.describe('the diff viewer on a review’s page', () => {
       .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'comment' } });
   });
 
+  // ATM-1047: a comment written and not sent isn't lost when other lines are picked: it becomes a draft at its lines
+  test('a comment being written becomes a draft when other lines are picked; the box opens empty there', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openReviews(page, tasksServer);
+    await page.goto(reviewPath(tasksServer, '/CR-2?file=src/a.rs'));
+    const view = diffOf(page, 'src/a.rs');
+    await view.locator('.diff-new').getByRole('button', { name: 'Line 2', exact: true }).first().click();
+    await page.locator('.diff-composer textarea').fill('Hold that thought.');
+    await view.locator('.diff-new').getByRole('button', { name: 'Line 4', exact: true }).first().click();
+    const kept = () =>
+      tasksServer.reviewChanges.find(
+        (c) => c.method === 'POST' && c.path === '/CR-2/drafts' && !(c.body as { unfinished?: boolean }).unfinished,
+      );
+    await expect
+      .poll(kept)
+      .toMatchObject({ body: { path: 'src/a.rs', lines: [2, 2], side: 'new', body: 'Hold that thought.' } });
+    await expect(page.locator('.diff-composer .diff-composer-where')).toHaveText(/Line 4/);
+    await expect(page.locator('.diff-composer textarea')).toHaveValue('');
+    // An empty box picked away from keeps nothing more
+    await view.locator('.diff-new').getByRole('button', { name: 'Line 3', exact: true }).first().click();
+    expect(tasksServer.reviewChanges.filter((c) => c.method === 'POST' && c.path === '/CR-2/drafts')).toHaveLength(1);
+  });
+
   // ATM-863 (inbox IN-20): tab-focused, with drafts written, Submit review opened its form and it closed at once
   test('tab-focused, with drafts, Submit review in the title bar opens its form and it stays open @webkit', async ({
     page,
@@ -3601,6 +3700,31 @@ test.describe('the diff viewer on a review’s page', () => {
     await page.reload();
     await page.getByRole('tab', { name: /^Diffs/ }).click();
     await expect(page.getByRole('separator', { name: 'Resize the files' })).toHaveAttribute('aria-valuenow', width!);
+  });
+
+  // ATM-1022: the Submit and Poke popups are drawn at the document's top level (ATM-863), out of the page and its title
+  // row, and their buttons had lost the page's button styles there: drawn as the browser's own. Each popup's buttons
+  // look as the title row's do
+  test('the Submit and Poke popups’ buttons look as the title row’s', async ({ page, tasksServer }) => {
+    await openReviews(page, tasksServer, 'CR-2');
+    const look = (button: Locator) =>
+      button.evaluate((e) => {
+        const s = getComputedStyle(e);
+        return { radius: s.borderRadius, padding: s.padding, font: s.fontSize, row: s.display.endsWith('flex') };
+      });
+    const titleRow = await look(page.locator('#review-poke'));
+    expect(titleRow.radius).not.toBe('0px');
+    await page.getByRole('button', { name: /^(Submit review|Other decisions)/ }).click();
+    const submit = page.locator('.review-submit.floating[aria-label="Submit"]');
+    await expect(submit).toBeVisible();
+    const decisions = submit.locator('.review-actions .review-button');
+    expect(await decisions.count()).toBeGreaterThan(1);
+    for (const button of await decisions.all()) expect(await look(button)).toEqual(titleRow);
+    await page.keyboard.press('Escape');
+    await page.locator('#review-poke').click();
+    const poke = page.getByRole('form', { name: 'Poke' });
+    await expect(poke).toBeVisible();
+    for (const button of await poke.locator('.review-button').all()) expect(await look(button)).toEqual(titleRow);
   });
 
   // ATM-611: a poke, from the review's page with a message, and from its row on the list

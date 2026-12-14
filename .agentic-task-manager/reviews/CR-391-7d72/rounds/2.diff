@@ -1,0 +1,36 @@
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 9c85959a..53eb5647 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1526,6 +1526,7 @@ export class TasksServer {
+       // As the page asks, before any answer is held
+       this.commands.push({ command, project: typeof args.project === 'string' ? args.project : null });
+       if (command === 'install_update') return this.answerInstall(args);
++      if (command === 'add_machine') return this.answerAddMachine(args);
+       if (command === 'list_projects') await this.listProjectsHeld;
+       return this.reload(command, args);
+     });
+@@ -1950,8 +1951,6 @@ export class TasksServer {
+       // The machines (ATM-1037): the suggestions, and each add played as the next script says
+       case 'machine_suggestions':
+         return { ok: { suggestions: this.machineSuggestions } };
+-      case 'add_machine':
+-        return this.answerAddMachine(args);
+       case 'rename_machine':
+         this.machineCalls.push({ command, args });
+         return { ok: { id: args.machine, name: args.name } };
+diff --git a/dashboard/tests/unit/AddMachineDialog.component.test.ts b/dashboard/tests/unit/AddMachineDialog.component.test.ts
+index 5dc2a049..148e7418 100644
+--- a/dashboard/tests/unit/AddMachineDialog.component.test.ts
++++ b/dashboard/tests/unit/AddMachineDialog.component.test.ts
+@@ -74,7 +74,9 @@ describe('the form', () => {
+     await waitFor(() => expect(document.querySelectorAll('#add-machine-suggestions button')).toHaveLength(2));
+     expect($('#add-machine-suggestions')).toHaveTextContent('build-box ~/.ssh/config');
+     await fireEvent.input(host, { target: { value: 'gpu' } });
+-    expect([...document.querySelectorAll('#add-machine-suggestions button')].map((b) => b.dataset.host)).toEqual([
++    expect(
++      [...document.querySelectorAll<HTMLElement>('#add-machine-suggestions button')].map((b) => b.dataset.host),
++    ).toEqual([
+       'gpu-vm',
+     ]);
+     await fireEvent.click($('#add-machine-suggestions button')!);

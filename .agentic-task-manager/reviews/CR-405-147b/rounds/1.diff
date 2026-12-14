@@ -1,0 +1,301 @@
+diff --git a/crates/atm-lib/src/remote.rs b/crates/atm-lib/src/remote.rs
+index 0b8d1ed0..49259e8d 100644
+--- a/crates/atm-lib/src/remote.rs
++++ b/crates/atm-lib/src/remote.rs
+@@ -322,6 +322,8 @@ impl LinkState {
+             Self::AwaitingApproval { .. } => {
+                 format!("Approve the connection to {machine} in your browser")
+             }
++            // Due now, or past due when told (ATM-1055): not "in 0 s"
++            Self::Reconnecting { retry_in: 0, .. } => format!("{machine} offline · retrying…"),
+             Self::Reconnecting { retry_in, .. } => {
+                 format!("{machine} offline · retrying in {retry_in} s")
+             }
+diff --git a/crates/atm-lib/src/remote/tests.rs b/crates/atm-lib/src/remote/tests.rs
+index 61961e98..8d0d9fae 100644
+--- a/crates/atm-lib/src/remote/tests.rs
++++ b/crates/atm-lib/src/remote/tests.rs
+@@ -432,6 +432,13 @@ fn each_state_but_connected_has_words_for_the_user() {
+             },
+             "box offline · retrying in 30 s",
+         ),
++        (
++            LinkState::Reconnecting {
++                retry_in: 0,
++                why: "w".into(),
++            },
++            "box offline · retrying…",
++        ),
+         (LinkState::Offline, "box offline · waiting for the network"),
+         (
+             LinkState::EndpointUnavailable,
+diff --git a/dashboard/src/lib/machine-link.ts b/dashboard/src/lib/machine-link.ts
+index 8a2f2209..2a74dee9 100644
+--- a/dashboard/src/lib/machine-link.ts
++++ b/dashboard/src/lib/machine-link.ts
+@@ -40,6 +40,19 @@ export function linkDown(state: ConnectionState | undefined): boolean {
+   return state !== undefined && state.kind !== 'connected';
+ }
+ 
++/** What the page says of a connection at `now` (ms) for the machine called `machineName` (ATM-1055): atm-lib's words,
++ * but while it is away and retrying, the seconds left counted down from when it was told (`toldAt`), and *retrying…*
++ * once it is due */
++export function linkWords(
++  link: { state: ConnectionState; words: string | null; toldAt?: number },
++  machineName: string,
++  now: number,
++): string | null {
++  if (link.state.kind !== 'reconnecting' || link.toldAt === undefined) return link.words;
++  const left = link.state.retry_in - Math.floor(Math.max(0, now - link.toldAt) / 1000);
++  return left > 0 ? `${machineName} offline · retrying in ${left} s` : `${machineName} offline · retrying…`;
++}
++
+ /** Whether the page offers Retry now: the machine is away, or the connection stopped */
+ export function offersRetry(show: LinkShow): boolean {
+   return show === 'away' || show === 'stopped';
+diff --git a/dashboard/src/lib/machines/RemoteStatus.svelte b/dashboard/src/lib/machines/RemoteStatus.svelte
+index 08b5d1f2..9b080323 100644
+--- a/dashboard/src/lib/machines/RemoteStatus.svelte
++++ b/dashboard/src/lib/machines/RemoteStatus.svelte
+@@ -6,7 +6,7 @@
+   // changes are pushed only while connected.
+   import { remoteHome } from '../api/remote';
+   import { openUrl } from '../api/shell';
+-  import { linkShow, offersRetry } from '../machine-link';
++  import { linkShow, linkWords, offersRetry } from '../machine-link';
+   import { dashboard } from '../state.svelte';
+   import { machineLinks } from './links.svelte';
+ 
+@@ -17,6 +17,15 @@
+     new Date(dashboard.loadedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
+   );
+   let retrying = $state(false);
++  // The countdown to the next retry, a second at a time while it is away and retrying (ATM-1055)
++  let now = $state(Date.now());
++  $effect(() => {
++    if (link?.state.kind !== 'reconnecting') return;
++    now = Date.now();
++    const tick = setInterval(() => (now = Date.now()), 1000);
++    return () => clearInterval(tick);
++  });
++  const words = $derived(home && link ? linkWords(link, home.machineName, now) : null);
+ 
+   $effect(() => {
+     if (!dashboard.remoteDown) return;
+@@ -40,7 +49,7 @@
+     data-machine={home.machine}
+     role={show === 'quiet' ? 'status' : 'alert'}
+   >
+-    <span class="remote-status-words">{link.words}</span>
++    <span class="remote-status-words">{words}</span>
+     {#if (show === 'away' || show === 'stopped') && dashboard.loaded}
+       <span class="remote-status-kept">Showing what it last answered, at {since}, read-only.</span>
+     {/if}
+diff --git a/dashboard/src/lib/machines/links.svelte.ts b/dashboard/src/lib/machines/links.svelte.ts
+index 707adf58..9cdc1681 100644
+--- a/dashboard/src/lib/machines/links.svelte.ts
++++ b/dashboard/src/lib/machines/links.svelte.ts
+@@ -5,10 +5,12 @@
+ import { retryMachine, watchMachine, type ConnectionState } from '../api/machines';
+ import { setMachineConnected } from '../api/remote';
+ 
+-/** A machine's connection as last told: its state and the words for it */
++/** A machine's connection as last told: its state, the words for it, and when it was told (ms; a retry's time is
++ * counted from it, ATM-1055) */
+ export interface MachineLink {
+   state: ConnectionState;
+   words: string | null;
++  toldAt: number;
+ }
+ 
+ class MachineLinks {
+@@ -24,7 +26,10 @@ class MachineLinks {
+     const ends = machines.map((machine) =>
+       watchMachine(machine, (notice) => {
+         setMachineConnected(notice.machine, notice.state.kind === 'connected');
+-        this.states = { ...this.states, [notice.machine]: { state: notice.state, words: notice.words } };
++        this.states = {
++          ...this.states,
++          [notice.machine]: { state: notice.state, words: notice.words, toldAt: Date.now() },
++        };
+       }),
+     );
+     return () => {
+diff --git a/dashboard/tests/e2e/remote-projects.spec.ts b/dashboard/tests/e2e/remote-projects.spec.ts
+index b1005a28..63e047e9 100644
+--- a/dashboard/tests/e2e/remote-projects.spec.ts
++++ b/dashboard/tests/e2e/remote-projects.spec.ts
+@@ -46,6 +46,7 @@ test.describe('remote projects in the app', () => {
+     tasksServer,
+   }) => {
+     await withRemote(tasksServer);
++    await page.clock.install();
+     await page.goto('/projects/atm@box/kanban');
+     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
+     await tasksServer.tellMachine(
+@@ -55,6 +56,11 @@ test.describe('remote projects in the app', () => {
+     );
+     const banner = page.locator('#remote-status');
+     await expect(banner).toContainText('Build box offline · retrying in 10 s');
++    // ATM-1055: counted down, then retrying… once due
++    await page.clock.runFor(3_000);
++    await expect(banner).toContainText('Build box offline · retrying in 7 s');
++    await page.clock.runFor(7_000);
++    await expect(banner).toContainText('Build box offline · retrying…');
+     await expect(banner).toContainText('read-only');
+     await expect(page.locator('#app-main')).toHaveClass(/remote-down/);
+     // The last answer stays
+diff --git a/dashboard/tests/unit/RemoteStatus.component.test.ts b/dashboard/tests/unit/RemoteStatus.component.test.ts
+index 918c7cae..412e7e49 100644
+--- a/dashboard/tests/unit/RemoteStatus.component.test.ts
++++ b/dashboard/tests/unit/RemoteStatus.component.test.ts
+@@ -15,7 +15,7 @@ const f = vi.hoisted(() => ({
+     reload: vi.fn(),
+   },
+   links: {
+-    link: undefined as { state: ConnectionState; words: string | null } | undefined,
++    link: undefined as { state: ConnectionState; words: string | null; toldAt?: number } | undefined,
+     problem: null as string | null,
+     of: (machine: string) => (machine === 'box' ? f.links.link : undefined),
+     retry: vi.fn(async () => {}),
+@@ -111,6 +111,23 @@ describe('a remote project’s connection on its page', () => {
+     f.dashboard.loaded = true;
+   });
+ 
++  // ATM-1055: not frozen at the seconds told: counted down, then retrying… once due
++  it('away and retrying: the seconds left count down, then it says retrying…', async () => {
++    vi.useFakeTimers({ now: 5_000_000 });
++    f.links.link = {
++      state: { kind: 'reconnecting', retry_in: 3, why: 'lost' } as ConnectionState,
++      words: 'Build box offline · retrying in 3 s',
++      toldAt: 5_000_000,
++    };
++    render(RemoteStatus);
++    const words = () => $('.remote-status-words')!.textContent;
++    expect(words()).toBe('Build box offline · retrying in 3 s');
++    await vi.advanceTimersByTimeAsync(1_000);
++    expect(words()).toBe('Build box offline · retrying in 2 s');
++    await vi.advanceTimersByTimeAsync(2_000);
++    expect(words()).toBe('Build box offline · retrying…');
++  });
++
+   it('while its machine is away, the page reads again on a timer', () => {
+     vi.useFakeTimers();
+     f.dashboard.remoteDown = true;
+diff --git a/dashboard/tests/unit/WorkspacesPage.component.test.ts b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+index 4202704e..3343f76a 100644
+--- a/dashboard/tests/unit/WorkspacesPage.component.test.ts
++++ b/dashboard/tests/unit/WorkspacesPage.component.test.ts
+@@ -503,8 +503,8 @@ describe('WorkspacesPage', () => {
+       remote('box', 'Build box', { id: 'lab', name: 'Lab' }),
+     ];
+     machineLinks.states = {
+-      box: { state: { kind: 'connected' }, words: null },
+-      home: { state: { kind: 'offline' }, words: 'home-server is offline' },
++      box: { state: { kind: 'connected' }, words: null, toldAt: 0 },
++      home: { state: { kind: 'offline' }, words: 'home-server is offline', toldAt: 0 },
+     };
+     const { container } = show();
+     const groups = () => [...container.querySelectorAll<HTMLElement>('.workspace-machine-group')];
+diff --git a/dashboard/tests/unit/machine-link.test.ts b/dashboard/tests/unit/machine-link.test.ts
+index 923e0ccc..f91f5646 100644
+--- a/dashboard/tests/unit/machine-link.test.ts
++++ b/dashboard/tests/unit/machine-link.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from 'vitest';
+ import type { ConnectionState } from '../../src/lib/api/machines';
+-import { linkDown, linkShow, offersRetry, type LinkShow } from '../../src/lib/machine-link';
++import { linkDown, linkShow, linkWords, offersRetry, type LinkShow } from '../../src/lib/machine-link';
+ 
+ // ATM-1039 (docs/remote-projects-design.md §5.2): how a remote project's page shows its machine's connection
+ describe('a connection’s state on the page', () => {
+@@ -20,6 +20,34 @@ describe('a connection’s state on the page', () => {
+     expect(offersRetry(show)).toBe(retry);
+   });
+ 
++  // ATM-1055: away and retrying, the seconds left counted down from when it was told; retrying… once due
++  it.each<[number, string]>([
++    [0, 'Build box offline · retrying in 10 s'],
++    [999, 'Build box offline · retrying in 10 s'],
++    [1_000, 'Build box offline · retrying in 9 s'],
++    [9_999, 'Build box offline · retrying in 1 s'],
++    [10_000, 'Build box offline · retrying…'],
++    [60_000, 'Build box offline · retrying…'],
++    [-5_000, 'Build box offline · retrying in 10 s'],
++  ])('%i ms after it was told: %s', (after, words) => {
++    const told = 1_000_000;
++    const link = {
++      state: { kind: 'reconnecting', retry_in: 10, why: 'lost' } as ConnectionState,
++      words: 'atm-lib’s words',
++      toldAt: told,
++    };
++    expect(linkWords(link, 'Build box', told + after)).toBe(words);
++  });
++
++  it('any other state, or one not timed, says atm-lib’s words', () => {
++    expect(linkWords({ state: { kind: 'offline' }, words: 'box offline', toldAt: 0 }, 'box', 5_000)).toBe(
++      'box offline',
++    );
++    expect(linkWords({ state: { kind: 'connected' }, words: null, toldAt: 0 }, 'box', 0)).toBeNull();
++    const untimed = { state: { kind: 'reconnecting', retry_in: 3, why: 'w' } as ConnectionState, words: 'as told' };
++    expect(linkWords(untimed, 'box', 99_000)).toBe('as told');
++  });
++
+   it('the page is down (dimmed, read-only, read on a timer) in any state told but connected', () => {
+     expect(linkDown(undefined)).toBe(false);
+     expect(linkDown({ kind: 'connected' })).toBe(false);
+diff --git a/dashboard/tests/unit/machine-links.test.ts b/dashboard/tests/unit/machine-links.test.ts
+index 831d661d..11317adb 100644
+--- a/dashboard/tests/unit/machine-links.test.ts
++++ b/dashboard/tests/unit/machine-links.test.ts
+@@ -29,11 +29,15 @@ beforeEach(() => {
+ });
+ 
+ describe('the machines’ connections', () => {
+-  it('each watched is kept as told, and the transport told whether it is connected; ended, every watch ends', () => {
++  it('each watched is kept as told, when, and the transport told whether it is connected; ended, every watch ends', () => {
++    vi.useFakeTimers({ now: 1_000_000 });
+     const end = machineLinks.watch(['box', 'mini']);
+     f.told.get('box')!({ machine: 'box', state: { kind: 'offline' }, words: 'box offline' });
++    vi.setSystemTime(1_002_000);
+     f.told.get('mini')!({ machine: 'mini', state: { kind: 'connected' }, words: null });
+-    expect(machineLinks.of('box')).toEqual({ state: { kind: 'offline' }, words: 'box offline' });
++    vi.useRealTimers();
++    expect(machineLinks.of('box')).toEqual({ state: { kind: 'offline' }, words: 'box offline', toldAt: 1_000_000 });
++    expect(machineLinks.of('mini')?.toldAt).toBe(1_002_000);
+     expect(machineLinks.of('mini')?.state.kind).toBe('connected');
+     expect(machineLinks.of('other')).toBeUndefined();
+     expect(f.connected.mock.calls).toEqual([
+diff --git a/dashboard/tests/unit/state.test.ts b/dashboard/tests/unit/state.test.ts
+index 227429fa..a4e3d838 100644
+--- a/dashboard/tests/unit/state.test.ts
++++ b/dashboard/tests/unit/state.test.ts
+@@ -496,9 +496,9 @@ describe('loading', () => {
+       expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined);
+       expect(s.projectName).toBe('One @ Build box');
+       expect(s.remoteDown).toBe(false);
+-      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline' } };
++      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline', toldAt: 0 } };
+       expect(s.remoteDown).toBe(true);
+-      machineLinks.states = { box: { state: { kind: 'connected' }, words: null } };
++      machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
+       expect(s.remoteDown).toBe(false);
+       machineLinks.states = {};
+     });
+@@ -507,14 +507,14 @@ describe('loading', () => {
+     it('the views across projects: a machine not connected left out, said, and not asked for their sources', async () => {
+       f.loadProjects.mockResolvedValue(withRemote(remote(), remote({ id: 'other', name: 'Other' })));
+       f.listRemote.mockResolvedValue(there('atm', 'other'));
+-      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline' } };
++      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline', toldAt: 0 } };
+       const s = new DashboardState();
+       await s.load();
+       expect(s.absent).toEqual([{ machine: 'box', machineName: 'Build box', projects: 2, why: 'offline' }]);
+       expect(s.present.map((p) => p.id)).toEqual(['p1']);
+       expect(f.loadProjectSources).toHaveBeenLastCalledWith([project('p1')], []);
+       const before = s.absent;
+-      machineLinks.states = { box: { state: { kind: 'connected' }, words: null } };
++      machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
+       expect([s.absent, s.present.map((p) => p.id)]).toEqual([[], ['p1', 'atm@box', 'other@box']]);
+       // Connected again: the machine's workspace read again, and their tasks asked for; nothing changed, nothing asked
+       f.loadProjectSources.mockClear();

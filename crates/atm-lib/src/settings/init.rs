@@ -142,8 +142,79 @@ pub struct ProjectSetup {
     pub repository: Option<String>,
     /// Whether the project is in a git repository.
     pub git: bool,
+    /// Whether the clone's git config gained the merge driver (it was missing, or pointed at another atm).
+    pub driver_registered: bool,
     /// Whether `.gitattributes` gained the merge driver's line (staged).
     pub gitattributes_added: bool,
+    /// Where the task folder's README stood before it was written (ATM-972); none without task data.
+    pub readme: Option<atm_db::jsongit::readme::ReadmeState>,
+}
+
+/// What [`set_up_project`] would do in a folder now, decided as it decides each step and changing nothing:
+/// `atm db init --dry-run` (ATM-971).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectSetupPlan {
+    /// The meta keys given: whether they would make the task data, and the keys (sorted); none when none were given.
+    pub meta: Option<(bool, Vec<String>)>,
+    /// The project's `meta.id`, when it has one already.
+    pub project_id: Option<ProjectUid>,
+    /// Whether it would give the project a `meta.id`: there is (or will be) task data, without one.
+    pub gives_id: bool,
+    /// The repository's web address it would record: found, and none recorded yet.
+    pub repository: Option<String>,
+    /// What it would set up in git.
+    pub store: crate::maintenance::StoreSetup,
+}
+
+/// [`set_up_project`]'s decisions in the project at or above `cwd`, made without writing anything.
+///
+/// # Errors
+/// A task folder that is a symlink or leads outside the project (I6), a project whose store has no task files to
+/// maintain, a store error.
+pub fn plan_project_setup(
+    runtime: &AtmRuntime,
+    cwd: &Path,
+    meta: Option<&Map<String, Value>>,
+) -> Result<ProjectSetupPlan> {
+    let address = ProjectAddress::of_folder(cwd);
+    let project = runtime.open_project(&address, false)?;
+    let exists = project.store().exists();
+    let meta = meta.map(|new| {
+        let mut keys: Vec<String> = new.keys().filter(|k| *k != "id").cloned().collect();
+        keys.sort();
+        (!exists, keys)
+    });
+    let will_exist = exists || meta.is_some();
+    let record = if exists {
+        Some(project.store().record()?)
+    } else {
+        None
+    };
+    let project_id = record.as_ref().and_then(|r| r.project_id().cloned());
+    let recorded = record.as_ref().and_then(|r| r.repository()).is_some();
+    let vcs = project.vcs();
+    let repository = if will_exist && !recorded {
+        vcs.as_ref()
+            .and_then(|v| v.remote_url())
+            .and_then(|remote| atm_common::repository::repository_url(&remote))
+    } else {
+        None
+    };
+    let mut store = project
+        .store_maintenance()
+        .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))?
+        .set_up_plan()?;
+    if will_exist && store.readme.is_none() {
+        // The meta file makes the task data first, then the README goes beside it
+        store.readme = Some(atm_db::jsongit::readme::ReadmeState::Missing);
+    }
+    Ok(ProjectSetupPlan {
+        meta,
+        gives_id: will_exist && project_id.is_none(),
+        project_id,
+        repository,
+        store,
+    })
 }
 
 /// `atm db init`'s work in the project at or above `cwd` (the CLI's, and the app's for a folder the user picked,
@@ -181,7 +252,9 @@ pub fn set_up_project(
         project_id,
         repository,
         git: setup.git,
+        driver_registered: setup.driver_registered,
         gitattributes_added: setup.gitattributes_added,
+        readme: setup.readme,
     })
 }
 

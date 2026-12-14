@@ -3,6 +3,7 @@
 // JSON; in the app the app's commands of the same names. Either acts as the user; only ever on the user's action.
 import { invoke } from '@tauri-apps/api/core';
 import { inApp } from './http';
+import { remoteFetch, remoteRoute } from './remote';
 import { apiWorkspace } from './workspace';
 
 /** What a change answered, or why it was refused */
@@ -42,11 +43,31 @@ export interface Change {
 const DOTTED = new Set(['.', '..']);
 const dotted = (segments: string[]) => segments.some((s) => DOTTED.has(s));
 
-/** A change of the project's, from the page, as the user: the app's command, or the REST route with the page's token */
+/** What a change's route answered: its body, or the error it says */
+async function answerOf(resp: Response): Promise<ChangeResult> {
+  const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!resp.ok) return { ok: false, message: String(body.error ?? `HTTP ${resp.status}`) };
+  return { ok: true, body };
+}
+
+/** A change of the project's, from the page, as the user: the app's command, or the REST route with the page's token.
+ * A remote project's (ATM-1051) is its REST route on its machine, through the app (`remoteFetch`: refused while the
+ * machine is away, said maybe lost when the link drops before its answer), as its reads are */
 export async function send(project: string, change: Change): Promise<ChangeResult> {
   const workspace = apiWorkspace();
   if (dotted([workspace, project, ...change.resource.split('/').map((s) => decodeURIComponent(s))]))
     return { ok: false, message: 'A review, project or workspace ID can’t be . or ..' };
+  const area = change.area ?? 'reviews';
+  const url = `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/${area}${change.resource}`;
+  const remote = inApp ? remoteRoute(url) : null;
+  if (remote) {
+    const init = {
+      method: change.method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change.body),
+    };
+    return answerOf(await remoteFetch(remote, init));
+  }
   if (inApp) {
     try {
       const body = await invoke<Record<string, unknown>>(change.command, { workspace, project, ...change.args });
@@ -56,13 +77,11 @@ export async function send(project: string, change: Change): Promise<ChangeResul
     }
   }
   const session = await token();
-  const area = change.area ?? 'reviews';
   if (!session)
     return {
       ok: false,
       message: `This page wasn’t served by atm, so it can’t change ${area === 'inbox' ? 'the inbox' : 'a review'}.`,
     };
-  const url = `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/${area}${change.resource}`;
   try {
     const resp = await fetch(url, {
       method: change.method,
@@ -70,9 +89,7 @@ export async function send(project: string, change: Change): Promise<ChangeResul
       body: JSON.stringify(change.body),
       cache: 'no-store',
     });
-    const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!resp.ok) return { ok: false, message: String(body.error ?? `HTTP ${resp.status}`) };
-    return { ok: true, body };
+    return await answerOf(resp);
   } catch (e) {
     return { ok: false, message: (e as Error).message };
   }

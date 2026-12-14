@@ -17,6 +17,10 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 - Error responses are JSON, `{"error": "<what went wrong>"}`, with `Content-Type: application/json`.
 - **Conditional requests.** Responses marked *ETag* below carry a strong `ETag`. A request with a matching
   `If-None-Match` gets `304` with no body. The dashboard always sends the last ETag it got.
+- **Over corridor** (ATM-1033, [remote access](remote-access-design.md) §5.4): on Linux and macOS, the server of the
+  platform's state folder also listens on `~/.local/share/atm/corridor.sock` for the atm app's remote projects. Each
+  call there is one of these requests, made as from the server's own page (its Host, `Origin` and session token filled
+  in), so every rule here applies to it; its response goes back whole, up to `atm-protocol`'s `MAX_BODY`.
 
 ## 2. Routes
 
@@ -344,6 +348,7 @@ text the page reads, never a file it looks up.
 | `/projects/<id>/tasks/<key>` | a task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3; its key or ID letters, digits, `-` and `.`, at most 64, found as `?task=` finds one: an earlier key, an alias or the ID too): the details panel's content at the page's width, in the project's page, Back returning to where it was opened from. The details panel links to it (*Open as a page*) |
 | `/projects/<id>/documents/<path>` | a document's own page (ATM-806, docs/tab-focused-layout-design.md §5.3): the document viewer's parts (the gutter, the contents, find, *Open on GitHub*) at the page's width, in the project's page. The path as `?doc=` writes it: `…/docs/x.md:L40-L45` its lines, `…/docs/x.md%23routes` a heading; its segments never `.` or `..`. The viewer links to it (*Open as a page*); a link to another document from the page opens that one's page |
 | `/w/<w>`, `/w/<w>/…` | any of the above in workspace `<w>` (§2.8, T-457): `/w/<w>` its landing page. Without `/w/<w>`, `default`'s; `/` itself opens the workspace opened last |
+| `/projects/<id>@<machine>/…` | a remote project's pages, in the app (ATM-1040, docs/remote-projects-design.md §5.3): any of the project pages above, `<id>` its ID on the machine and `<machine>` the machine's ID here (1 to 32 letters, digits and `-`, not starting with `-`), so two copies of one project stay apart. The page writes the `@` as it is (`/projects/1f3a9c2e@build-box/kanban`) and reads `%40` too; `@` appears nowhere else in a page's path, and the server and the app's `atm://` links take it only in this form. A project the workspace doesn't list says so: on a machine the app doesn't list, *No machine “…”* with *Add a machine…*; on one it lists, *Configure Workspaces…* to add it; in the browser, that projects on other machines open in the app |
 
 What is open over a page is in the query: `?task=T-1` a task's details, `?doc=docs/x.md:L40` (or `#heading`, encoded) a
 document in the viewer. So are a project's filters and search (ATM-894, `filter-params.ts`), on the pages they apply to
@@ -375,10 +380,11 @@ old parameters from its hash and moves to the new address.
   dashboard's `/` opens it (T-457), and a switcher next to the project selector lists the workspaces when there is
   more than one. The dashboard reads `default` from the v1 routes and any other workspace from its v2 ones.
 - **`GET /api/v2/workspaces/<w>/members`** (ATM-844): a workspace's projects as its file lists them,
-  `{members: [{id, name, path, missing, …}]}`, for the Workspaces screen, which lists any workspace's projects. Unlike
-  `…/<w>/projects` it doesn't open the workspace (no `recent.json`) and reads no project's tasks beyond whether its
-  task file is there; tagged by the list, so a poll of it unchanged is a `304`. The app's `workspace_members` answers
-  the same.
+  `{members: [{id, name, path, missing, …}], remote: [{machine, machine_name, workspace, all, id, name}]}`, for the
+  Workspaces screen, which lists any workspace's projects, its remote ones too (ATM-1053: as its file lists them, by
+  machine, reaching no machine). Unlike `…/<w>/projects` it doesn't open the workspace (no `recent.json`) and reads no
+  project's tasks beyond whether its task file is there; tagged by the list, so a poll of it unchanged is a `304`. The
+  app's `workspace_members` answers the same.
 - A workspace's routes answer as the v1 ones do, for its own projects: an unknown workspace gets `404` with
   `{"error": "unknown workspace"}`, an unknown project `{"error": "unknown project"}`. A project's ID is unique within
   a workspace; its logo is at `api/v2/workspaces/<w>/projects/<id>/logo` (in `default`, `p/<id>/logo`).
@@ -618,9 +624,20 @@ Which tabs the user's pages show, in which order, and which chips task cards sho
       "worktrees": [{ "path": "/Users/me/workplace/agentic-task-manager", "branch": "main", "main": true }],
       "logo": "p/1f3a9c2e/logo"
     }
+  ],
+  "remote": [
+    { "machine": "build-box", "machine_name": "Build box", "workspace": "default", "all": false, "id": "atm", "name": "ATM" },
+    { "machine": "build-box", "machine_name": "Build box", "workspace": "work", "all": true, "id": null, "name": null }
   ]
 }
 ```
+
+`remote` (ATM-1043) lists the workspace's remote projects, those on other machines
+([remote-projects-design.md](remote-projects-design.md) §8), in its file's order: each with its machine's ID and name
+(its ID when the machine is no longer listed), the machine's own workspace it is in, and the project's ID and name
+there, or `all` with neither for all of that workspace's projects. The server only lists them: it connects to no other
+machine, and the dashboard shows each as *on <machine>: open it in the app*. An entry of a kind this atm doesn't know
+is left out. The ETag changes with them too, and with their machines' names.
 
 The ETag changes when the registry, any listed project's `tasks.json`, claims, logo or `.git/HEAD`, or its worktrees
 change (the server combines their size/mtime stamps and the worktree lists), and with the task data of the other
@@ -771,6 +788,10 @@ into the `default` workspace (ADR-003 §1).
   `crates/atm-common/schema/workspace-icons.json`, ATM-885; an icon not among them, an emoji from before, isn't given
   and the workspace shows its initial) and `color` (`green`, `blue`, `purple`,
   `orange`, `pink`, `cyan`, `yellow` or `red`, the projects' palette), each only when set (`atm workspace edit`).
+- A workspace's file may list remote projects under `machines` (ATM-1034): a group per machine of the state folder's
+  `machines.json`, each with that machine's entries, one project by its folder there or all of one of its workspaces
+  ([remote projects](remote-projects-design.md) §2; `crates/atm-common/schema/machines.schema.json`). Only when it
+  has some; older atm keeps the key as it is.
 - **`workspaces/.order.json`** is the workspaces' order (`{"version": 1, "order": [ids]}`, `atm workspace move`); its
   name starts with `.`, so it is never a workspace. A workspace it doesn't list follows those it does; a rename keeps
   its place, a delete drops it.

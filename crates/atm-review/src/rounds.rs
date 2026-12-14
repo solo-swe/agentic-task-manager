@@ -201,9 +201,9 @@ pub fn round_tree<S: RoundDiffs + ?Sized>(
 ) -> Result<Rev> {
     let round = round_of(review, number)?;
     let patch = store.diff_of(&review.header.id, number)?;
-    if !matches!(round.kind, RoundKind::Commits { .. }) {
+    let RoundKind::Commits { commits, .. } = &round.kind else {
         return tree(vcs, round, &patch);
-    }
+    };
     let before = review
         .rounds
         .iter()
@@ -216,11 +216,45 @@ pub fn round_tree<S: RoundDiffs + ?Sized>(
         })?;
     let from = round_tree(vcs, store, review, before.number)?;
     let repo = repository(vcs, round)?;
-    Ok(Rev::of(&repo.tree_after(
-        Some(&from),
-        &patch.0,
-        &binary_of(round),
-    )?))
+    // Each commit's binary files, read from the commits rather than the round's list: a round recorded before
+    // ATM-1027 doesn't list them
+    let changed = commits
+        .iter()
+        .map(|sha| Ok((recorded(sha)?, binaries_changed(&repo, sha)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let mut skip = binary_of(round);
+    skip.extend(
+        changed
+            .iter()
+            .flat_map(|(_, binary)| binary.iter().cloned()),
+    );
+    let mut tree = Rev::of(&repo.tree_after(Some(&from), &patch.0, &skip)?);
+    for (commit, binary) in &changed {
+        tree = with_binaries(&repo, &tree, commit, binary)?;
+    }
+    Ok(tree)
+}
+
+/// The binary files commit `sha` changes (atm's task folder left out), as it changed its first parent.
+fn binaries_changed(repo: &Vcs, sha: &str) -> Result<Vec<String>> {
+    let commit = Rev::new(sha)?;
+    let parent = Rev::new(&format!("{sha}^"))?;
+    Ok(repo
+        .diff_range(&parent, &commit, &[TASK_DIR])?
+        .files
+        .into_iter()
+        .filter(|f| f.binary)
+        .map(|f| f.path)
+        .collect())
+}
+
+/// `tree` with `binary` as `commit` has them (ATM-1027): a patch doesn't carry binary files, so a round rebuilt from
+/// patches takes them from the commit that changed them. `tree` itself when there are none.
+fn with_binaries(repo: &Vcs, tree: &Rev, commit: &Rev, binary: &[String]) -> Result<Rev> {
+    if binary.is_empty() {
+        return Ok(tree.clone());
+    }
+    Ok(Rev::of(&repo.tree_with(tree, commit, binary)?))
 }
 
 /// The binary files a round lists, which its patch doesn't carry.
@@ -494,6 +528,7 @@ fn own_commits_applied<S: RoundDiffs + ?Sized>(
             .map(|f| f.path.clone())
             .collect();
         tree = Rev::of(&repo.tree_after(Some(&tree), &change.patch, &binary)?);
+        tree = with_binaries(repo, &tree, &commit, &binary)?;
     }
     repo.diff_between(&start, &tree, &[], &[TASK_DIR])
 }

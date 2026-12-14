@@ -75,6 +75,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
         patch: &str,
         skip: &[String],
     ) -> Result<ObjectId>;
+    fn tree_with(&self, tree: &Rev, commit: &Rev, paths: &[String]) -> Result<ObjectId>;
     fn file_in(&self, tree: &Rev, path: &str) -> Option<String>;
 }
 
@@ -238,6 +239,9 @@ impl VersionControl for GitVcs {
     }
     fn tree_after(&self, base: Option<&Rev>, patch: &str, skip: &[String]) -> Result<ObjectId> {
         GitVcs::tree_after(self, base, patch, skip)
+    }
+    fn tree_with(&self, tree: &Rev, commit: &Rev, paths: &[String]) -> Result<ObjectId> {
+        GitVcs::tree_with(self, tree, commit, paths)
     }
     fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {
         GitVcs::file_in(self, tree, path)

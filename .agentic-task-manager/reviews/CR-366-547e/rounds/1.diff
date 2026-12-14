@@ -1,0 +1,142 @@
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index 177801dc..9934e863 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -1711,8 +1711,10 @@
+     white-space: nowrap;
+   }
+   /* Buttons, as the dashboard's dialogs draw theirs; a comment box's are ComposerActions' (ATM-612), which these reach.
+-     The title row's too, which tab-focused is up in the app's title bar, out of the page (ATM-830) */
+-  :is(.review-page, .review-title-row) :global(.review-button) {
++     The title row's too, which tab-focused is up in the app's title bar, out of the page (ATM-830), and the Submit and
++     Poke popups', which Bits UI draws at the document's top level, out of both (ATM-863; their buttons lost these
++     styles until ATM-1022) */
++  :is(.review-page, .review-title-row, .review-submit) :global(.review-button) {
+     display: inline-flex;
+     align-items: center;
+     justify-content: center;
+@@ -1728,10 +1730,10 @@
+     white-space: nowrap;
+     cursor: pointer;
+   }
+-  :is(.review-page, .review-title-row) :global(.review-button:hover:not(:disabled)) {
++  :is(.review-page, .review-title-row, .review-submit) :global(.review-button:hover:not(:disabled)) {
+     border-color: color-mix(in srgb, var(--text-muted) 60%, var(--border));
+   }
+-  :is(.review-page, .review-title-row) :global(.review-button.primary) {
++  :is(.review-page, .review-title-row, .review-submit) :global(.review-button.primary) {
+     background: var(--accent);
+     border-color: var(--accent);
+     color: var(--on-accent);
+@@ -1743,7 +1745,7 @@
+   .review-button.danger {
+     color: var(--red);
+   }
+-  :is(.review-page, .review-title-row) :global(.review-button:disabled) {
++  :is(.review-page, .review-title-row, .review-submit) :global(.review-button:disabled) {
+     opacity: 0.5;
+     cursor: default;
+   }
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/review-submit-popup-dark-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/review-submit-popup-dark-linux.png
+new file mode 100644
+index 00000000..a761a528
+Binary files /dev/null and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/review-submit-popup-dark-linux.png differ
+diff --git a/dashboard/tests/e2e/__screenshots__/visual.spec.ts/review-submit-popup-light-linux.png b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/review-submit-popup-light-linux.png
+new file mode 100644
+index 00000000..7ff53788
+Binary files /dev/null and b/dashboard/tests/e2e/__screenshots__/visual.spec.ts/review-submit-popup-light-linux.png differ
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index 6a66c1fa..b9690edf 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -3625,6 +3625,31 @@ test.describe('the diff viewer on a review’s page', () => {
+     await expect(page.getByRole('separator', { name: 'Resize the files' })).toHaveAttribute('aria-valuenow', width!);
+   });
+ 
++  // ATM-1022: the Submit and Poke popups are drawn at the document's top level (ATM-863), out of the page and its title
++  // row, and their buttons had lost the page's button styles there: drawn as the browser's own. Each popup's buttons
++  // look as the title row's do
++  test('the Submit and Poke popups’ buttons look as the title row’s', async ({ page, tasksServer }) => {
++    await openReviews(page, tasksServer, 'CR-2');
++    const look = (button: Locator) =>
++      button.evaluate((e) => {
++        const s = getComputedStyle(e);
++        return { radius: s.borderRadius, padding: s.padding, font: s.fontSize, row: s.display.endsWith('flex') };
++      });
++    const titleRow = await look(page.locator('#review-poke'));
++    expect(titleRow.radius).not.toBe('0px');
++    await page.getByRole('button', { name: /^(Submit review|Other decisions)/ }).click();
++    const submit = page.locator('.review-submit.floating[aria-label="Submit"]');
++    await expect(submit).toBeVisible();
++    const decisions = submit.locator('.review-actions .review-button');
++    expect(await decisions.count()).toBeGreaterThan(1);
++    for (const button of await decisions.all()) expect(await look(button)).toEqual(titleRow);
++    await page.keyboard.press('Escape');
++    await page.locator('#review-poke').click();
++    const poke = page.getByRole('form', { name: 'Poke' });
++    await expect(poke).toBeVisible();
++    for (const button of await poke.locator('.review-button').all()) expect(await look(button)).toEqual(titleRow);
++  });
++
+   // ATM-611: a poke, from the review's page with a message, and from its row on the list
+   test('poke: from the page with a message, and from the list; each is sent as the user', async ({
+     page,
+diff --git a/dashboard/tests/e2e/visual.spec.ts b/dashboard/tests/e2e/visual.spec.ts
+index 6a147708..7650d046 100644
+--- a/dashboard/tests/e2e/visual.spec.ts
++++ b/dashboard/tests/e2e/visual.spec.ts
+@@ -296,6 +296,54 @@ for (const mode of ['dark', 'light'] as const) {
+   });
+ }
+ 
++// A review's Submit popup (ATM-1022): drawn at the document's top level (ATM-863), its Comment, Request changes and
++// Approve buttons had lost the page's button styles there. One comment open, so its button is Submit review
++for (const mode of ['dark', 'light'] as const) {
++  test(`visual: review submit popup (${mode})`, async ({ page, tasksServer }) => {
++    await page.emulateMedia({ colorScheme: mode });
++    const review = {
++      id: 'r2',
++      reference: 'CR-2',
++      number: 2,
++      title: 'Trim the names',
++      status: 'waiting',
++      tasks: ['T-001'],
++      author: 'claude:a',
++      reviewers: [],
++      created: '2026-11-17T10:00:00Z',
++      updated: '2026-11-17T10:00:00Z',
++    };
++    tasksServer
++      .setReviews({ reviews: [{ review, branch: 'dev/1', chains: 1, open: 1, needs_you: true }], you: 'Ana' })
++      .setReview('CR-2', {
++        review,
++        summary: 'Trims the names.',
++        branch: 'dev/1',
++        rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
++        chains: [
++          {
++            id: 't1',
++            anchor: { round: 1, path: null, side: 'new', lines: null, quote: null },
++            comments: [
++              { id: 'c1', author: 'Ana', at: '2026-11-17T10:00:00Z', body: 'Why?', resolved: false, replies: [] },
++            ],
++            placed: null,
++            drifted: null,
++          },
++        ],
++        view: { round: 1, against: null, files: [] },
++        needs_you: true,
++        you: 'Ana',
++      });
++    await openDashboard(page, tasksServer, 'standard', { tab: 'reviews' });
++    await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
++    await page.getByRole('button', { name: 'Submit review' }).click();
++    const popup = page.locator('.review-submit.floating[aria-label="Submit"]');
++    await expect(popup.locator('[data-decision="approve"]')).toBeVisible();
++    await expect(popup).toHaveScreenshot(`review-submit-popup-${mode}.png`);
++  });
++}
++
+ // The Progress panel with skipped tasks: the thin outer arc on the overall ring, Phase 2's and Docs'
+ for (const mode of ['dark', 'light'] as const) {
+   test(`visual: progress panel with skipped tasks (${mode})`, async ({ page, tasksServer }) => {

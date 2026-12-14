@@ -1,0 +1,726 @@
+diff --git a/app/src-tauri/src/menu.rs b/app/src-tauri/src/menu.rs
+index 4de2b63c..cb866d92 100644
+--- a/app/src-tauri/src/menu.rs
++++ b/app/src-tauri/src/menu.rs
+@@ -481,6 +481,30 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
+     menus
+ }
+ 
++/// `menus` as the system's menu bar is made of them. On Windows and Linux the bar is hidden and the page draws the
++/// menus and handles their shortcuts (ATM-1024): the hidden bar has none, so a key never runs its item twice (Linux's
++/// hidden menu may still hear one; Windows' never does, `WebView2` has the keyboard). macOS's bar keeps them.
++#[must_use]
++pub fn system_bar(platform: Platform, mut menus: Vec<MenuDef>) -> Vec<MenuDef> {
++    if platform != Platform::Mac {
++        for def in &mut menus {
++            without_shortcuts(&mut def.entries);
++        }
++    }
++    menus
++}
++
++/// `entries`' items, a submenu's too, without their shortcuts.
++fn without_shortcuts(entries: &mut [MenuEntry]) {
++    for entry in entries {
++        match entry {
++            MenuEntry::Item { accelerator, .. } => *accelerator = None,
++            MenuEntry::Submenu { entries, .. } => without_shortcuts(entries),
++            MenuEntry::System { .. } | MenuEntry::Separator => {}
++        }
++    }
++}
++
+ /// The Workspaces menu: Select Workspace (each, the one shown checked), Next and Previous Workspace, and Workspaces…,
+ /// the Workspaces screen (named as the ⋯ menu's item, ATM-964).
+ fn workspaces_menu(state: &MenuState, places: &Places) -> MenuDef {
+diff --git a/app/src-tauri/src/menu/bar.rs b/app/src-tauri/src/menu/bar.rs
+index 3d842a5f..20edcfd2 100644
+--- a/app/src-tauri/src/menu/bar.rs
++++ b/app/src-tauri/src/menu/bar.rs
+@@ -7,7 +7,7 @@ use tauri::menu::{Menu, Submenu, WINDOW_SUBMENU_ID};
+ use tauri::{AppHandle, Manager, Runtime};
+ 
+ use super::native::add;
+-use super::{MenuDef, Platform, front_menus};
++use super::{MenuDef, Platform, front_menus, system_bar};
+ 
+ /// The native menu of `menus`.
+ ///
+@@ -29,7 +29,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, menus: &[MenuDef]) -> tauri::Result
+ 
+ /// Show the menu of the window in front.
+ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
+-    match build(app, &front_menus(app)) {
++    match build(app, &system_bar(Platform::current(), front_menus(app))) {
+         Ok(menu) => {
+             let _ = app.set_menu(menu);
+             if Platform::current() != Platform::Mac {
+diff --git a/app/src-tauri/src/menu/tests.rs b/app/src-tauri/src/menu/tests.rs
+index 41fec6d3..31bf4d15 100644
+--- a/app/src-tauri/src/menu/tests.rs
++++ b/app/src-tauri/src/menu/tests.rs
+@@ -51,6 +51,55 @@ fn with_workspaces() -> MenuState {
+     }
+ }
+ 
++/// The menus of `platform` with a submenu whose item has a shortcut, to see that one too
++fn with_a_submenu(platform: Platform) -> Vec<MenuDef> {
++    let mut menus = definition(platform, &with_workspaces(), &Places::default());
++    menus[0].entries.push(MenuEntry::Submenu {
++        label: "More".into(),
++        entries: vec![item(MenuAction::Help, "Help", Some("F2"))],
++    });
++    menus
++}
++
++/// ATM-1024: on Windows and Linux the hidden bar has no shortcuts (the page handles them), everything else as the
++/// definition's; macOS's bar keeps them
++#[test]
++fn the_system_bar_has_shortcuts_on_macos_only() {
++    for platform in [Platform::Windows, Platform::Linux] {
++        let menus = with_a_submenu(platform);
++        let bar = system_bar(platform, menus.clone());
++        let (mut defined, mut made) = (Vec::new(), Vec::new());
++        for def in &menus {
++            every_item(&def.entries, &mut defined);
++        }
++        for def in &bar {
++            every_item(&def.entries, &mut made);
++        }
++        assert!(
++            defined
++                .iter()
++                .any(|(_, keys)| keys.as_deref() == Some("F2")),
++            "{platform:?}"
++        );
++        let actions = |items: &[(MenuAction, Option<String>)]| {
++            items.iter().map(|(a, _)| a.clone()).collect::<Vec<_>>()
++        };
++        assert_eq!(
++            actions(&made),
++            actions(&defined),
++            "{platform:?}: the same items"
++        );
++        assert!(
++            made.iter().all(|(_, keys)| keys.is_none()),
++            "{platform:?}: no shortcut"
++        );
++        let labels = |defs: &[MenuDef]| defs.iter().map(|d| d.label.clone()).collect::<Vec<_>>();
++        assert_eq!(labels(&bar), labels(&menus), "{platform:?}: the same menus");
++    }
++    let mac = with_a_submenu(Platform::Mac);
++    assert_eq!(system_bar(Platform::Mac, mac.clone()), mac);
++}
++
+ /// ATM-964: with the Workspaces feature off, the bar has no Workspaces menu, the rest as with it on
+ #[test]
+ fn with_the_workspaces_feature_off_there_is_no_workspaces_menu() {
+diff --git a/dashboard/src/lib/menu-keys.ts b/dashboard/src/lib/menu-keys.ts
+new file mode 100644
+index 00000000..47bb1525
+--- /dev/null
++++ b/dashboard/src/lib/menu-keys.ts
+@@ -0,0 +1,101 @@
++// The menu's shortcuts, run by the page where the app hides its menu bar and the page draws the menus (Windows, Linux;
++// ATM-1024, docs/app-desktop-ui-design.md §6): there the system's bar never hears them (WebView2 has the keyboard),
++// so the page reads them from the menus' definition and runs an item's action on its key. macOS's bar keeps its own.
++import type { MenuAction, MenuDef, MenuEntry } from './api/menu';
++
++/** A shortcut of the menu's: its key by its place on the keyboard (`KeyboardEvent.code`, as Tauri reads an
++ * accelerator, so a layout's letters don't move it), the modifiers it is pressed with, and the item's action */
++export interface MenuShortcut {
++  code: string;
++  ctrl: boolean;
++  alt: boolean;
++  shift: boolean;
++  meta: boolean;
++  action: MenuAction;
++}
++
++/** A key pressed, as a keydown says it */
++export type PressedKey = Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey' | 'repeat'>;
++
++/** An accelerator's modifiers, as Tauri names them; Cmd-or-Ctrl is Ctrl off macOS, the only place the page runs them */
++const MODIFIERS: Record<string, 'ctrl' | 'alt' | 'shift' | 'meta'> = {
++  cmdorctrl: 'ctrl',
++  commandorcontrol: 'ctrl',
++  ctrl: 'ctrl',
++  control: 'ctrl',
++  alt: 'alt',
++  option: 'alt',
++  shift: 'shift',
++  super: 'meta',
++  meta: 'meta',
++  cmd: 'meta',
++  command: 'meta',
++};
++
++/** The key an accelerator's last part names, as `KeyboardEvent.code`: `T` is `KeyT`, `1` is `Digit1`; Tauri's other
++ * names are the codes' own (`Digit1`, `Comma`, `BracketLeft`, `ArrowLeft`, `F1`, `Tab`) */
++function codeOf(key: string): string | null {
++  if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`;
++  if (/^[0-9]$/.test(key)) return `Digit${key}`;
++  return /^[A-Z][A-Za-z0-9]*$/.test(key) ? key : null;
++}
++
++/** `accelerator` (`CmdOrCtrl+Shift+T`) read for `action`; none when a part of it isn't one Tauri names */
++export function shortcutOf(accelerator: string, action: MenuAction): MenuShortcut | null {
++  const parts = accelerator.split('+');
++  const code = codeOf(parts.pop() ?? '');
++  if (!code) return null;
++  const shortcut: MenuShortcut = { code, ctrl: false, alt: false, shift: false, meta: false, action };
++  for (const part of parts) {
++    const modifier = MODIFIERS[part.toLowerCase()];
++    if (!modifier) return null;
++    shortcut[modifier] = true;
++  }
++  return shortcut;
++}
++
++/** Every shortcut of `menus`' items, a submenu's too */
++export function menuShortcuts(menus: readonly MenuDef[]): MenuShortcut[] {
++  const found: MenuShortcut[] = [];
++  const walk = (entries: readonly MenuEntry[]) => {
++    for (const entry of entries) {
++      if (entry.type === 'submenu') walk(entry.entries);
++      else if (entry.type === 'item' && entry.accelerator) {
++        const shortcut = shortcutOf(entry.accelerator, entry.action);
++        if (shortcut) found.push(shortcut);
++      }
++    }
++  };
++  for (const menu of menus) walk(menu.entries);
++  return found;
++}
++
++/** The actions a key held down runs again and again, as stepping through tabs or the history does */
++const REPEATING = new Set<MenuAction['kind']>(['next_tab', 'previous_tab', 'back', 'forward']);
++
++/** The keys a field you type in edits with, which stay its own: select all, copy, cut, paste, undo and redo, and
++ * moving or deleting through its text */
++function fieldEdits(shortcut: MenuShortcut): boolean {
++  if (shortcut.alt || shortcut.meta) return false;
++  if (shortcut.ctrl && ['KeyA', 'KeyC', 'KeyV', 'KeyX', 'KeyY', 'KeyZ'].includes(shortcut.code)) return true;
++  return ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Backspace', 'Delete'].includes(
++    shortcut.code,
++  );
++}
++
++/** The action `key` runs, of `shortcuts`: the one pressed with exactly its modifiers. None for a key held down (but
++ * stepping), and, `inField` (a field you type in has the focus), for a key the field edits with. */
++export function actionForKey(key: PressedKey, shortcuts: readonly MenuShortcut[], inField: boolean): MenuAction | null {
++  const shortcut = shortcuts.find(
++    (s) =>
++      s.code === key.code &&
++      s.ctrl === key.ctrlKey &&
++      s.alt === key.altKey &&
++      s.shift === key.shiftKey &&
++      s.meta === key.metaKey,
++  );
++  if (!shortcut) return null;
++  if (key.repeat && !REPEATING.has(shortcut.action.kind)) return null;
++  if (inField && fieldEdits(shortcut)) return null;
++  return shortcut.action;
++}
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index 9934e863..a97c0850 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -709,13 +709,18 @@
+     foundElsewhere.length ? `in ${foundElsewhere.length} more file${foundElsewhere.length === 1 ? '' : 's'}` : null,
+   );
+ 
++  /** The diffs' find, taken before the page's other keys: never the browser's, nor the menu's Find, which the page
++   * runs from its keys on Windows and Linux (ATM-1024). A document open over the review keeps its own. */
++  function findKey(e: KeyboardEvent) {
++    if (tab !== 'diffs' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return;
++    if (document.getElementById('doc-viewer')) return;
++    e.preventDefault();
++    e.stopImmediatePropagation();
++    if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
++    finding = true;
++  }
++
+   function onkeydown(e: KeyboardEvent) {
+-    if (tab === 'diffs' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+-      e.preventDefault();
+-      if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
+-      finding = true;
+-      return;
+-    }
+     if (finding && e.key === 'Escape') {
+       closeFind();
+       return;
+@@ -894,6 +899,7 @@
+ </script>
+ 
+ <svelte:window {onkeydown} />
++<svelte:document onkeydowncapture={findKey} />
+ 
+ <article class="review-page" id="review-page" data-review={review.reference} data-tab={tab} aria-busy={busy}>
+   <header class="review-top">
+diff --git a/dashboard/src/lib/shell/AppMenus.svelte b/dashboard/src/lib/shell/AppMenus.svelte
+index e2885e7d..76cfe5fc 100644
+--- a/dashboard/src/lib/shell/AppMenus.svelte
++++ b/dashboard/src/lib/shell/AppMenus.svelte
+@@ -1,11 +1,13 @@
+ <script lang="ts">
+   // The app's menus drawn in its title bar where the platform has no menu bar of its own (Windows, Linux; T-513,
+   // docs/app-desktop-ui-design.md §6): the same definition as macOS's menu bar (the app's `menu` command), Bits UI's
+-  // menubar. Each item does what the menu bar's would.
++  // menubar. Each item does what the menu bar's would, and so does its shortcut (ATM-1024): the app's hidden bar has
++  // none here, so the page runs them.
+   import { Menubar } from 'bits-ui';
+   import { menuDefinition, shortcutLabel, type MenuDef, type MenuEntry } from '../api/menu';
+   import { closeWindow, minimizeWindow, openWindow } from '../api/shell';
+   import { runDrawnAction, runSystemItem, type WindowActions } from '../menu-actions';
++  import { actionForKey, menuShortcuts } from '../menu-keys';
+   import { tabActions } from '../tab-actions';
+ 
+   const tabs = tabActions();
+@@ -35,8 +37,23 @@
+     void [dashboard.tab, dashboard.filtersOpen, dashboard.includeArchived, dashboard.workspace, dashboard.route.page];
+     void menuDefinition().then((defs) => (menus = defs));
+   });
++
++  const shortcuts = $derived(menuShortcuts(menus));
++  /** A menu item's shortcut, run as its click is; a key the page took already (a viewer's or a review's Find) stays
++   * the page's, and a field you type in keeps the keys it edits with */
++  function onkeydown(e: KeyboardEvent) {
++    if (e.defaultPrevented || e.isComposing) return;
++    const target = e.target instanceof Element ? e.target : null;
++    const inField = !!target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
++    const action = actionForKey(e, shortcuts, inField);
++    if (!action) return;
++    e.preventDefault();
++    runDrawnAction(action, dashboard, windowActions, undefined, tabs);
++  }
+ </script>
+ 
++<svelte:window {onkeydown} />
++
+ {#snippet entries(list: MenuEntry[])}
+   {#each list as entry, i (i)}
+     {#if entry.type === 'separator'}
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index b9bfa27e..c91a2204 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -167,6 +167,10 @@ test.describe('the dashboard in the atm app', () => {
+       await expect(page.locator('#app-menus')).toHaveCount(0);
+       await openView(page, 'list');
+       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
++      // The menu bar's shortcuts are its own: the page runs none (ATM-1024)
++      await page.keyboard.press('Control+Alt+Digit2');
++      await page.keyboard.press('Meta+Alt+Digit2');
++      await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
+       // A drag on the sidebar's top strip moves the window, as the bar's free space does
+       const strip = (await page.locator('#app-sidebar-top').boundingBox())!;
+       const sidebar = (await page.locator('#app-sidebar').boundingBox())!;
+@@ -184,6 +188,9 @@ test.describe('the dashboard in the atm app', () => {
+       await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
+       await page.getByRole('menuitemcheckbox', { name: /List/ }).click();
+       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
++      // Its shortcuts are the page's (ATM-1024): Kanban's, Ctrl+Alt+2
++      await page.keyboard.press('Control+Alt+Digit2');
++      await expect.poll(() => addressOf(page)).toMatch(/\/kanban(\?|$)/);
+ 
+       // Windows, under its own title bar (ATM-1026): the page's menus, no buttons of its own, and its bars drag nothing
+       tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: true };
+@@ -199,6 +206,9 @@ test.describe('the dashboard in the atm app', () => {
+       expect(tasksServer.windowCalls).toEqual([]);
+       await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
+       await expect(page.getByRole('menuitemcheckbox', { name: /List/ })).toBeVisible();
++      await page.keyboard.press('Escape');
++      await page.keyboard.press('Control+Alt+Digit3');
++      await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
+     },
+   );
+ 
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 4a301788..03f5e623 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1853,11 +1853,18 @@ export class TasksServer {
+               label: 'View',
+               windows: false,
+               entries: [
++                {
++                  type: 'item',
++                  action: { kind: 'show_kanban' },
++                  label: 'Kanban',
++                  accelerator: 'Alt+CmdOrCtrl+Digit2',
++                  checked: false,
++                },
+                 {
+                   type: 'item',
+                   action: { kind: 'show_list' },
+                   label: 'List',
+-                  accelerator: 'CmdOrCtrl+Digit3',
++                  accelerator: 'Alt+CmdOrCtrl+Digit3',
+                   checked: false,
+                 },
+                 { type: 'separator' },
+diff --git a/dashboard/tests/unit/AppMenus.component.test.ts b/dashboard/tests/unit/AppMenus.component.test.ts
+new file mode 100644
+index 00000000..438bc9b5
+--- /dev/null
++++ b/dashboard/tests/unit/AppMenus.component.test.ts
+@@ -0,0 +1,121 @@
++import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
++import { fireEvent, render, waitFor } from '@testing-library/svelte';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import AppMenus from '../../src/lib/shell/AppMenus.svelte';
++import { dashboard } from '../../src/lib/state.svelte';
++import standard from '../fixtures/standard.json';
++import { loadIntoDashboard } from './components.helpers';
++
++// The menus are the app's
++vi.mock('../../src/lib/api/http', async (original) => ({
++  ...(await original<typeof import('../../src/lib/api/http')>()),
++  inApp: true,
++}));
++
++/** The window commands the page sent */
++let sent: string[] = [];
++
++/** The app's menus, as its `menu` command gives them on Windows and Linux: a few items with shortcuts */
++const MENUS = [
++  {
++    label: 'File',
++    windows: false,
++    entries: [
++      { type: 'item', action: { kind: 'quit' }, label: 'Exit', accelerator: 'Ctrl+Q', checked: null },
++      { type: 'item', action: { kind: 'settings' }, label: 'Settings…', accelerator: 'CmdOrCtrl+Comma', checked: null },
++    ],
++  },
++  {
++    label: 'View',
++    windows: false,
++    entries: [
++      {
++        type: 'item',
++        action: { kind: 'toggle_filters' },
++        label: 'Show Filters',
++        accelerator: 'Alt+CmdOrCtrl+F',
++        checked: false,
++      },
++      // A shortcut a field edits with, to see it stays the field's
++      {
++        type: 'submenu',
++        label: 'More',
++        entries: [
++          { type: 'item', action: { kind: 'copy_link' }, label: 'Copy', accelerator: 'CmdOrCtrl+C', checked: null },
++        ],
++      },
++    ],
++  },
++];
++
++describe('AppMenus: the menu’s shortcuts on Windows and Linux (ATM-1024)', () => {
++  beforeEach(() => {
++    loadIntoDashboard(standard);
++    dashboard.filtersOpen = false;
++    sent = [];
++    mockIPC((command) => {
++      if (command === 'menu') return MENUS;
++      sent.push(command);
++      return null;
++    });
++  });
++  afterEach(() => clearMocks());
++
++  /** The menus drawn, their shortcuts read */
++  async function drawn() {
++    const view = render(AppMenus);
++    await waitFor(() => expect(view.container.querySelectorAll('.app-menu-trigger')).toHaveLength(2));
++    return view;
++  }
++
++  it('a shortcut runs its item, as a click does, and the browser’s own use of the key is stopped', async () => {
++    await drawn();
++    const key = new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', ctrlKey: true, altKey: true, cancelable: true });
++    window.dispatchEvent(key);
++    expect(dashboard.filtersOpen).toBe(true);
++    expect(key.defaultPrevented).toBe(true);
++    // Quit, as the drawn menu's Exit: this window closes
++    await fireEvent.keyDown(window, { code: 'KeyQ', key: 'q', ctrlKey: true });
++    await waitFor(() => expect(sent).toContain('close_window'));
++  });
++
++  it('only its exact modifiers: another key, or one more modifier, runs nothing', async () => {
++    await drawn();
++    const other = new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', ctrlKey: true, cancelable: true });
++    window.dispatchEvent(other);
++    await fireEvent.keyDown(window, { code: 'KeyF', key: 'F', ctrlKey: true, altKey: true, shiftKey: true });
++    expect(dashboard.filtersOpen).toBe(false);
++    expect(other.defaultPrevented).toBe(false);
++  });
++
++  it('a key the page took already stays the page’s', async () => {
++    await drawn();
++    const taken = new KeyboardEvent('keydown', {
++      code: 'KeyF',
++      key: 'f',
++      ctrlKey: true,
++      altKey: true,
++      cancelable: true,
++    });
++    taken.preventDefault();
++    window.dispatchEvent(taken);
++    expect(dashboard.filtersOpen).toBe(false);
++  });
++
++  it('in a field you type in, its editing keys stay its own; the menu’s other keys still run', async () => {
++    const { container } = await drawn();
++    const field = document.createElement('input');
++    container.append(field);
++    const copy = new KeyboardEvent('keydown', {
++      code: 'KeyC',
++      key: 'c',
++      ctrlKey: true,
++      bubbles: true,
++      cancelable: true,
++    });
++    field.dispatchEvent(copy);
++    expect(copy.defaultPrevented).toBe(false);
++    await fireEvent.keyDown(field, { code: 'KeyF', key: 'f', ctrlKey: true, altKey: true });
++    expect(dashboard.filtersOpen).toBe(true);
++  });
++});
+diff --git a/dashboard/tests/unit/menu-keys.test.ts b/dashboard/tests/unit/menu-keys.test.ts
+new file mode 100644
+index 00000000..4097a838
+--- /dev/null
++++ b/dashboard/tests/unit/menu-keys.test.ts
+@@ -0,0 +1,140 @@
++import { describe, expect, it } from 'vitest';
++import type { MenuAction, MenuDef } from '../../src/lib/api/menu';
++import { actionForKey, menuShortcuts, shortcutOf, type PressedKey } from '../../src/lib/menu-keys';
++
++const act = (kind: string) => ({ kind }) as MenuAction;
++
++/** A key pressed: `code` with the modifiers given */
++function press(code: string, mods: Partial<PressedKey> = {}): PressedKey {
++  return { code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...mods };
++}
++
++/** The menus' items with these shortcuts, in a File menu, and a submenu's */
++function menus(...items: [string, string | null][]): MenuDef[] {
++  const entries = items.map(([kind, accelerator]) => ({
++    type: 'item' as const,
++    action: act(kind),
++    label: kind,
++    accelerator,
++    checked: null,
++  }));
++  return [
++    { label: 'File', windows: false, entries: [...entries.slice(0, -1), { type: 'separator' }] },
++    { label: 'More', windows: false, entries: [{ type: 'submenu', label: 'Sub', entries: entries.slice(-1) }] },
++  ];
++}
++
++describe('shortcutOf (ATM-1024)', () => {
++  it.each([
++    ['CmdOrCtrl+Comma', { code: 'Comma', ctrl: true }],
++    ['CmdOrCtrl+Shift+T', { code: 'KeyT', ctrl: true, shift: true }],
++    ['Alt+CmdOrCtrl+Digit3', { code: 'Digit3', ctrl: true, alt: true }],
++    ['Ctrl+B', { code: 'KeyB', ctrl: true }],
++    ['ctrl+b', { code: 'KeyB', ctrl: true }],
++    ['Alt+ArrowLeft', { code: 'ArrowLeft', alt: true }],
++    ['F1', { code: 'F1' }],
++    ['Ctrl+Shift+Tab', { code: 'Tab', ctrl: true, shift: true }],
++    ['Shift+CmdOrCtrl+O', { code: 'KeyO', ctrl: true, shift: true }],
++    ['CommandOrControl+1', { code: 'Digit1', ctrl: true }],
++    ['Super+K', { code: 'KeyK', meta: true }],
++    ['Option+Slash', { code: 'Slash', alt: true }],
++  ])('%s', (accelerator, expected) => {
++    expect(shortcutOf(accelerator, act('find'))).toEqual({
++      ctrl: false,
++      alt: false,
++      shift: false,
++      meta: false,
++      action: act('find'),
++      ...expected,
++    });
++  });
++
++  it.each(['', 'Ctrl+', 'Hyper+K', 'Ctrl+%', 'Ctrl+arrowleft'])(
++    '%j is none: a part Tauri doesn’t name',
++    (accelerator) => {
++      expect(shortcutOf(accelerator, act('find'))).toBeNull();
++    },
++  );
++});
++
++describe('menuShortcuts (ATM-1024)', () => {
++  it('every item with a shortcut, a submenu’s too; none for one without, or one it can’t read', () => {
++    const found = menuShortcuts(
++      menus(['close_tab', 'CmdOrCtrl+W'], ['copy_link', null], ['find', 'Hyper+F'], ['help', 'F1']),
++    );
++    expect(found.map((s) => [s.action.kind, s.code])).toEqual([
++      ['close_tab', 'KeyW'],
++      ['help', 'F1'],
++    ]);
++  });
++
++  it('none in no menus', () => {
++    expect(menuShortcuts([])).toEqual([]);
++  });
++});
++
++describe('actionForKey (ATM-1024)', () => {
++  const shortcuts = menuShortcuts(
++    menus(
++      ['close_tab', 'CmdOrCtrl+W'],
++      ['show_list', 'Alt+CmdOrCtrl+Digit3'],
++      ['back', 'Alt+ArrowLeft'],
++      ['next_tab', 'Ctrl+Tab'],
++      ['previous_tab', 'Ctrl+Shift+Tab'],
++      ['find', 'CmdOrCtrl+F'],
++      ['copy_link', 'CmdOrCtrl+C'],
++      ['help', 'F1'],
++    ),
++  );
++
++  it('the item pressed with exactly its modifiers', () => {
++    expect(actionForKey(press('KeyW', { ctrlKey: true }), shortcuts, false)).toEqual(act('close_tab'));
++    expect(actionForKey(press('Digit3', { ctrlKey: true, altKey: true }), shortcuts, false)).toEqual(act('show_list'));
++    expect(actionForKey(press('ArrowLeft', { altKey: true }), shortcuts, false)).toEqual(act('back'));
++    expect(actionForKey(press('F1'), shortcuts, false)).toEqual(act('help'));
++    expect(actionForKey(press('Tab', { ctrlKey: true, shiftKey: true }), shortcuts, false)).toEqual(
++      act('previous_tab'),
++    );
++  });
++
++  it.each([
++    ['without its modifier', press('KeyW')],
++    ['with one more', press('KeyW', { ctrlKey: true, shiftKey: true })],
++    ['with another', press('KeyW', { altKey: true })],
++    ['with the Windows key for Ctrl', press('KeyW', { metaKey: true })],
++    ['Ctrl and a digit alone (the Projects rows’, ATM-961)', press('Digit3', { ctrlKey: true })],
++    ['a key of no item', press('KeyK', { ctrlKey: true })],
++    ['F1 with a modifier', press('F1', { shiftKey: true })],
++  ])('nothing %s', (_, key) => {
++    expect(actionForKey(key, shortcuts, false)).toBeNull();
++  });
++
++  it('a key held down runs once, but stepping through tabs and the history goes on', () => {
++    expect(actionForKey(press('KeyW', { ctrlKey: true, repeat: true }), shortcuts, false)).toBeNull();
++    expect(actionForKey(press('Tab', { ctrlKey: true, repeat: true }), shortcuts, false)).toEqual(act('next_tab'));
++    expect(actionForKey(press('ArrowLeft', { altKey: true, repeat: true }), shortcuts, false)).toEqual(act('back'));
++  });
++
++  it('in a field you type in, the keys it edits with stay its own; the others still run', () => {
++    expect(actionForKey(press('KeyC', { ctrlKey: true }), shortcuts, true)).toBeNull();
++    expect(actionForKey(press('KeyC', { ctrlKey: true }), shortcuts, false)).toEqual(act('copy_link'));
++    expect(actionForKey(press('KeyW', { ctrlKey: true }), shortcuts, true)).toEqual(act('close_tab'));
++    expect(actionForKey(press('KeyF', { ctrlKey: true }), shortcuts, true)).toEqual(act('find'));
++    // Alt and an arrow isn't a field's: Back
++    expect(actionForKey(press('ArrowLeft', { altKey: true }), shortcuts, true)).toEqual(act('back'));
++  });
++
++  it('a field keeps its arrows and deleting keys, with Ctrl or Shift', () => {
++    const editing = menuShortcuts(
++      menus(['back', 'Ctrl+ArrowLeft'], ['forward', 'Shift+End'], ['reload', 'Ctrl+Backspace']),
++    );
++    expect(actionForKey(press('ArrowLeft', { ctrlKey: true }), editing, true)).toBeNull();
++    expect(actionForKey(press('End', { shiftKey: true }), editing, true)).toBeNull();
++    expect(actionForKey(press('Backspace', { ctrlKey: true }), editing, true)).toBeNull();
++    expect(actionForKey(press('ArrowLeft', { ctrlKey: true }), editing, false)).toEqual(act('back'));
++  });
++
++  it('nothing without shortcuts', () => {
++    expect(actionForKey(press('KeyW', { ctrlKey: true }), [], false)).toBeNull();
++  });
++});
+diff --git a/docs/app-desktop-ui-design.md b/docs/app-desktop-ui-design.md
+index 3357474e..7bee8277 100644
+--- a/docs/app-desktop-ui-design.md
++++ b/docs/app-desktop-ui-design.md
+@@ -281,6 +281,16 @@ Paste, …), and `AboutMetadata` for About.
+   work from the page's menus and the keys reach the page (Ctrl+A selects it). WebView2 has the keyboard, and the hidden
+   menu never sees the keys. So on Windows, the decided fallback applies: the page handles the menu's keys from its
+   definition (ATM-1024).
++  **Built (ATM-1024), on Windows and Linux alike:** where the page draws the menus (`AppMenus.svelte`), it reads each
++  item's shortcut from the definition (`lib/menu-keys.ts`: the key by its place, `KeyboardEvent.code`, as Tauri reads
++  an accelerator; exactly its modifiers) and runs the item's action on a keydown, as its click does, stopping the
++  webview's own use of the key (Ctrl+R, Ctrl+F, F1). The hidden native bar is made without shortcuts there
++  (`menu::system_bar`), so a key never runs its item twice, whether or not Linux's hidden menu would hear it
++  (ATM-1014). A key the page took first stays the page's: the document viewer's and a review's Find (Ctrl+F) take it
++  before the menu's (the review's now in the capture phase, as the viewer's). A key held down runs once, except Next
++  and Previous Tab, Back and Forward. In a field you type in, its editing keys stay its own (Ctrl+A, C, V, X, Y, Z,
++  the arrows, Home, End, Backspace, Delete); the menu's others still run. A key pressed while a CompMD frame has the
++  focus stays in the frame. macOS's menu bar keeps its own accelerators, and the page runs none there.
+ 
+ Either way an item sends the page an action on a channel, as the deep links do (`subscribe_links`): `subscribe_menu`
+ gives the page a channel of `MenuAction`s (a closed enum, generated into the page's types by tauri-specta), which the
+diff --git a/docs/test-reports/ATM-1024/210-cdp-app.png b/docs/test-reports/ATM-1024/210-cdp-app.png
+new file mode 100644
+index 00000000..43e240c4
+Binary files /dev/null and b/docs/test-reports/ATM-1024/210-cdp-app.png differ
+diff --git a/docs/test-reports/ATM-1024/211-ctrl-b.png b/docs/test-reports/ATM-1024/211-ctrl-b.png
+new file mode 100644
+index 00000000..55f7c705
+Binary files /dev/null and b/docs/test-reports/ATM-1024/211-ctrl-b.png differ
+diff --git a/docs/test-reports/ATM-1024/213-overview.png b/docs/test-reports/ATM-1024/213-overview.png
+new file mode 100644
+index 00000000..d87cd43b
+Binary files /dev/null and b/docs/test-reports/ATM-1024/213-overview.png differ
+diff --git a/docs/test-reports/ATM-1024/214-back.png b/docs/test-reports/ATM-1024/214-back.png
+new file mode 100644
+index 00000000..c73344d9
+Binary files /dev/null and b/docs/test-reports/ATM-1024/214-back.png differ
+diff --git a/docs/test-reports/ATM-1024/215-settings.png b/docs/test-reports/ATM-1024/215-settings.png
+new file mode 100644
+index 00000000..37cb54dc
+Binary files /dev/null and b/docs/test-reports/ATM-1024/215-settings.png differ
+diff --git a/docs/test-reports/ATM-1024/216-help.png b/docs/test-reports/ATM-1024/216-help.png
+new file mode 100644
+index 00000000..ca94c576
+Binary files /dev/null and b/docs/test-reports/ATM-1024/216-help.png differ
+diff --git a/docs/test-reports/ATM-1024/218-ctrl-alt-f.png b/docs/test-reports/ATM-1024/218-ctrl-alt-f.png
+new file mode 100644
+index 00000000..105292e1
+Binary files /dev/null and b/docs/test-reports/ATM-1024/218-ctrl-alt-f.png differ
+diff --git a/docs/test-reports/ATM-1024/report.md b/docs/test-reports/ATM-1024/report.md
+new file mode 100644
+index 00000000..704e8394
+--- /dev/null
++++ b/docs/test-reports/ATM-1024/report.md
+@@ -0,0 +1,35 @@
++# ATM-1024: the menu's shortcuts on Windows and Linux
++
++Tested on 2026-12-13 in the Windows 11 VM, with a release build of the app from this change (cross-compiled, WebView2),
++keys typed through the VM's keyboard; each keydown the page heard was recorded over the webview's debugging port.
++
++## What was checked
++
++| Key | Menu item | Result | Screenshot |
++|---|---|---|---|
++| (start) | | A project's Kanban, sidebar closed | [210](210-cdp-app.png) |
++| Ctrl+B | View ▸ Show Sidebar | The sidebar opens | [211](211-ctrl-b.png) |
++| Ctrl+Alt+F | View ▸ Show Filters | The filters open | [218](218-ctrl-alt-f.png) |
++| Ctrl+Shift+O | Go ▸ Projects Overview | The Projects Overview opens | [213](213-overview.png) |
++| Alt+← | Go ▸ Back | Back to the project's Kanban | [214](214-back.png) |
++| Ctrl+, | Settings | Settings open | [215](215-settings.png) |
++| F1 | Help | Help opens | [216](216-help.png) |
++
++In the recording each of these keys' keydown reached the page and was taken (`defaultPrevented`): the page ran the
++item, and the webview did nothing of its own with the key. Ctrl+3 (Go ▸ third project row) was taken too.
++
++## Not checked in the VM
++
++**Ctrl+Alt+digit** (the views, Ctrl+Alt+2 Kanban, Ctrl+Alt+3 List) never reaches Windows from the VM's keyboard:
++QEMU's VNC server keeps Ctrl+Alt+1–9 for itself (it switches its consoles), so not even Edge hears a keydown for
++it, while Ctrl+Alt+F and Ctrl+3 come through. The page matches these keys like any other (the unit tests in
++`menu-keys.test.ts`), and the Linux and Windows parts of the title-bar e2e test press Ctrl+Alt+2 and Ctrl+Alt+3 and
++see the view change.
++
++## Automated
++
++- `menu-keys.test.ts`: accelerators to keys, exact modifiers, held keys, a field's own keys.
++- `AppMenus.component.test.ts`: a shortcut runs its item and its default is prevented, others don't.
++- `app.spec.ts`, the title bar: on Linux and Windows a key runs its item; on macOS the page leaves it to the
++  system's menu bar.
++- `menu/tests.rs`: the hidden bar on Windows and Linux has no shortcuts; macOS's keeps them.

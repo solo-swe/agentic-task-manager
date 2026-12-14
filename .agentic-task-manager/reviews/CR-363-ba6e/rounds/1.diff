@@ -1,0 +1,59 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 805e4ef8..d43ebd2e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -103,10 +103,14 @@ jobs:
+         working-directory: dashboard
+       - run: cargo fmt --all -- --check
+       - run: cargo clippy --all-targets --locked -- -D warnings
+-      # The tests under cargo-nextest (pinned, from crates.io), the runner `cargo make` uses, with --no-fail-fast: one
+-      # run reports every failing test on every platform, where `cargo test` stopped at the first test binary that
+-      # failed (ATM-993). The workspace has no doctests, which nextest doesn't run
+-      - run: cargo install cargo-nextest --locked --version 0.9.152
++      # The tests under cargo-nextest (pinned), the runner `cargo make` uses, with --no-fail-fast: one run reports every
++      # failing test on every platform, where `cargo test` stopped at the first test binary that failed (ATM-993). The
++      # workspace has no doctests, which nextest doesn't run. Its published binary, checked against the action's
++      # checksum manifest, never compiled (fallback: none): `cargo install` took 6.7 min on Windows (ATM-1000)
++      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
++        with:
++          tool: cargo-nextest@0.9.152
++          fallback: none
+       - run: cargo nextest run --workspace --locked --no-fail-fast
+       - run: cargo build --locked
+       # On the three platforms (ATM-482, approved by Hakan 2026-11-17)
+diff --git a/dashboard/tests/checks/ci-workflow.test.ts b/dashboard/tests/checks/ci-workflow.test.ts
+index 412b662b..13ad3c90 100644
+--- a/dashboard/tests/checks/ci-workflow.test.ts
++++ b/dashboard/tests/checks/ci-workflow.test.ts
+@@ -71,7 +71,11 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
+ 
+   it('the Rust tests run under a pinned cargo-nextest that doesn’t stop at the first failure', () => {
+     expect(lines.filter((line) => /run: .*cargo test(?! --doc)/.test(line))).toEqual([]);
+-    expect(workflow).toMatch(/^ {6}- run: cargo install cargo-nextest --locked --version \d+\.\d+\.\d+$/m);
++    // Its published binary at a pinned version, checksum-checked by the action, never compiled (ATM-1000)
++    expect(workflow).toMatch(
++      /^ {6}- uses: taiki-e\/install-action@[0-9a-f]{40} # v[\d.]+\n {8}with:\n {10}tool: cargo-nextest@\d+\.\d+\.\d+\n {10}fallback: none$/m,
++    );
++    expect(lines.filter((line) => /cargo install cargo-nextest/.test(line))).toEqual([]);
+     expect(workflow).toMatch(/^ {6}- run: cargo nextest run --workspace --locked --no-fail-fast$/m);
+   });
+ });
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 016aece5..d58cf534 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1931,6 +1931,14 @@ warning), `migrate`'s `the_task_folders_readme_is_written_and_kept_up_to_date`,
+ `a_skills_summary_is_its_description_before_when_to_use_it`, atm-lib's `check` tests, and `db init`'s tests (its
+ dry run announces the README too, ATM-971).
+ 
++**cargo-nextest installed pre-built (ATM-1000).** CI's Rust jobs no longer compile cargo-nextest from crates.io: a new
++third-party action, `taiki-e/install-action`, pinned by commit SHA like every action (I19, Dependabot proposes its
++updates), downloads nextest's published release binary at the pinned version and checks it against the SHA-256 in the
++action's own manifest at that commit before running it; `fallback: none`, so a version or platform the manifest lacks
++fails the job instead of building from source. The token stays read-only and no secret is passed to it; the binary only
++runs the tests, as the compiled one did. Tests: `ci-workflow.test.ts` (the action pinned, the version pinned, no
++fallback, no `cargo install cargo-nextest`).
++
+ **Release 0.49.0 (the sprint Simple Multi-user & UI Simplifications, released by ATM-970).** The sprint's changes
+ record their invariants in the entries above as they landed. Together:
+ 

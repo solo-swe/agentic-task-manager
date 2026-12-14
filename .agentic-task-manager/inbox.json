@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 55,
+  "next": 58,
   "items": [
     {
       "id": "IN-2",
@@ -977,10 +977,10 @@
     {
       "id": "IN-54",
       "text": "Get rid of baseless conditions, which only makes our life harder when edge cases occur. Do a full scan of our rules and see if there are any other such rules. Some examples below:\n- only a CRs initial owner can add rounds. Why? The problem is, what if we decided to hand the task over to another agent? Or what if the computer crashed, restarted and now we have a different agent?\n- I have to reject a task before skipping? It is just additional work for the user. And does it save anything? An agent could have skipped it before getting into review anyway.\n- and for anything a user has to do, it should be possible to do this with users consent as a proof (not sure which harnesses support this)\n- we cannot list submodule files in a diff. Why?\n- cannot add comments to (and reopen) a CR for a task that is in review. \n\nI am not saying do these changes right away, but do an analysis and list all of these so that we can plan a path away from these artificial rules.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-13T03:29:50Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-13T04:24:53Z",
+      "updated_at": "2026-12-13T08:21:43Z",
       "updated_by": "Hakan Serce",
       "replies": [
         {
@@ -989,8 +989,59 @@
           "by": "Hakan Serce",
           "at": "2026-12-13T04:24:53Z",
           "body": "Here is one example case, agents struggle below:\n\nYou approved CR-472, but atm won't let me mark CMD-697 done. atm loop next handed the approved task back and moved it to in progress. atm task state CMD-697 done then refused with \"CMD-697 is reviewed (async): open its code review with atm review create\". It doesn't seem to count the approval of CR-472 any more.\n\nNothing is left in CMD-697's scope. The approval covers the last commit, f88981b. The one remaining gap, spec §14, is CMD-711.\n\nI haven't opened a second review just to get past the check, since that would ask you to approve the same change again. The task stays in progress, claimed by me. This looks like a bug in atm itself: handing back an approved task makes it lose its approval.\n\nYou can close it yourself, since atm lets a person mark a task done from in progress:\n\n! atm task state CMD-697 done --note 'Approved in CR-472. The one gap left, spec §14, is CMD-711.'\n\nThe review watch is running again. Once CMD-697 is closed, the next loop task is CMD-695.\n\nShould I leave CMD-697 for you to close with that command, or open a new review of the same commit range for you to approve?"
+        },
+        {
+          "id": "r2",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-13T08:21:43Z",
+          "body": "Became ATM-1020, an audit of every rule atm enforces with its reason and a path away from the baseless ones, in Code Reviews That Work. ATM-974 and ATM-977 take its findings."
+        }
+      ],
+      "tasks": [
+        "ATM-1020"
+      ],
+      "decided_at": "2026-12-13T08:21:43Z",
+      "decided_by": "claude:04883633"
+    },
+    {
+      "id": "IN-55",
+      "text": "integrate with ccusage to show token usage and cost in the agent/analysis tabs",
+      "state": "injected",
+      "created_at": "2026-12-13T06:59:07Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-13T08:21:43Z",
+      "tasks": [
+        "ATM-1021"
+      ],
+      "decided_at": "2026-12-13T08:21:43Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-13T08:21:43Z",
+          "body": "Became ATM-1021, a design first (how atm gets the numbers, mapping to tasks, the tabs, privacy), in the backlog."
         }
       ]
+    },
+    {
+      "id": "IN-56",
+      "text": "Implement a second db option, which could be more useful when working on multi-person scenarios, and could even replace the current gitjson implementation:\n\n\nGit Plumbing  (Zero Working-Tree Files)\n\nRead and write directly to a Git ref without checking it out at all:\n• Read: git show data-store:db.json \n• Write: Use git hash-object -w and git update-ref (or a library like libgit2 / git2 in Rust) to commit straight to refs/heads/data-store without touching the working directory or index.\n\nAnd we do not need to use json either, we can use a format that is easier to read/write/diff like Loro?",
+      "state": "created",
+      "created_at": "2026-12-13T08:58:53Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-13T08:59:15Z",
+      "updated_by": "Hakan Serce"
+    },
+    {
+      "id": "IN-57",
+      "text": "Allow changing task card colors and border color separately from the other parts of the apps in the themes and custom themes. Also allow changing Fronts and sizes. Allow themes to be installable through , a user config file defined in $HOME/.config/agentic-task-manager/, and theme files copied next to it. Our themes can turn into themes copied to there during installation as well?",
+      "state": "created",
+      "created_at": "2026-12-14T05:18:45Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-14T05:18:45Z"
     }
   ]
 }

@@ -33,14 +33,19 @@ server with its own `atm service stop`.
 | `notarize-dmg.sh <dmg>` | Signs the app's DMG, notarizes it and staples the ticket to it (Tauri's bundler has signed and notarized the app inside) |
 | `homebrew-formula.sh <version> <SHA256SUMS>` | Prints `Formula/atm.rb` for a release, from its checksums; the Homebrew workflow writes it to the tap |
 | `homebrew-cask.sh <version> <SHA256SUMS>` | Prints `Casks/atm-app.rb` for a release: the universal DMG, the app's `atm` on PATH, caveats saying to remove the formula first and how to connect agents (nothing is installed into them) |
-| `updater-manifest.mjs <version> <archive> <signature> <WHATS-NEW.md>` | Prints `latest.json`, the app's update manifest (T-483): the release's signed app archive for both Mac architectures, with the version's What's new as its notes |
+| `updater-manifest.mjs <version> <WHATS-NEW.md> <folder>` | Prints `latest.json`, the app's update manifest (T-483): the release's signed app archive for both Mac architectures and its Windows installer (ATM-1011), both found with their signatures in the folder, with the version's What's new as its notes |
 | `skills-export.sh <version> <checkout>` | Puts this version's `skills/atm-*` and the README's atm section into a checkout of `solo-swe/skills`, leaving other apps' parts alone ([ADR-002](../docs/adr/ADR-002-atm-public-skills-repo.md)); the Skills workflow commits, tags `atm-v<version>` and pushes |
 
 The app's release build is `pnpm run app:bundle` in `dashboard/` (Tauri's CLI on `app/src-tauri/`, with
 `tauri.release.conf.json`: the bundle, the DMG and the bundled CLI, which it expects at
 `app/src-tauri/binaries/atm-<target>`; kept out of `tauri.conf.json`, as Tauri's build checks that file exists on
 every `cargo build`). Locally, without signing: `cargo build --release -p atm-cli`, copy `target/release/atm` to
-`app/src-tauri/binaries/atm-aarch64-apple-darwin`, then `pnpm run app:bundle --bundles app`.
+`app/src-tauri/binaries/atm-aarch64-apple-darwin`, then `pnpm run app:bundle --bundles app`. On Windows, the same
+with `atm.exe` copied to `binaries/atm-x86_64-pc-windows-msvc.exe` and `--bundles nsis` (Tauri downloads NSIS); the
+installer's hooks, which stop a running `atm service` (its `atm.exe` is in the app's folder, and Windows doesn't replace
+or delete a running program's file) and put the app's folder on the user's Path and take it off again, are
+`app/src-tauri/windows/installer-hooks.nsh`. Without the updater key, both need `createUpdaterArtifacts` off
+(`--config` with `{"bundle":{"createUpdaterArtifacts":false}}`).
 
 ## A release
 
@@ -57,12 +62,16 @@ every `cargo build`). Locally, without signing: `cargo build --release -p atm-cl
    A plain tag (ATM-705): the Release workflow's first job checks it, and builds nothing for a tag whose version isn't
    the tagged commit's `Cargo.toml`, or whose commit isn't on `main`. A wrong tag is deleted with
    `git push origin :refs/tags/v0.33.0` and `git tag -d v0.33.0`, and made again.
-3. `.github/workflows/release.yml` builds atm for macOS (arm64, x86_64), Linux (x86_64, arm64, on Ubuntu 22.04 for an
-   older glibc) and Windows (x86_64), signs and notarizes the macOS builds; builds the app as one universal DMG
-   (arm64 and x86_64, its CLI a universal binary made with `lipo`), signed and notarized, its ticket stapled; and
-   drafts a GitHub release with `atm-<version>-<target>.tar.gz` (`.zip` for Windows),
-   `atm-app-<version>-universal.dmg`, the app's update (`atm-app-<version>-universal.app.tar.gz`, signed with the
-   updater key, and `latest.json` naming it) and `SHA256SUMS`.
+3. `.github/workflows/release.yml` builds atm for macOS (arm64, x86_64), Linux (x86_64, arm64, in a pinned Debian 11
+   image, so glibc 2.31 is enough to run it) and Windows (x86_64, the VC runtime linked in by `static_vcruntime`, as the
+   app's, so it needs no Visual C++ redistributable), signs and notarizes the macOS builds; builds the app as one universal DMG
+   (arm64 and x86_64, its CLI a universal binary made with `lipo`), signed and notarized, its ticket stapled, and as a
+   Windows installer (x86_64, Tauri's NSIS, per user, its CLI put on the user's Path; ATM-1011); and drafts a GitHub
+   release with `atm-<version>-<target>.tar.gz` (`.zip` for Windows), `atm-app-<version>-universal.dmg`,
+   `atm-app-<version>-x86_64-setup.exe`, the apps' updates (`atm-app-<version>-universal.app.tar.gz` and the
+   installer, each with its `.sig`, signed with the updater key, and `latest.json` naming them) and `SHA256SUMS`.
+   **The Windows installer isn't code-signed yet**: SmartScreen warns about an unknown publisher until it is, and users
+   go past it with **More info**, then **Run anyway** (the README says so).
 4. Check the draft, then publish it. `.github/workflows/homebrew.yml` writes the formula and the cask to the tap, and
    `.github/workflows/skills.yml` the skills to `solo-swe/skills` (`npx skills add solo-swe/skills`); both can also be
    run by hand with a tag. Without its deploy key, the Skills workflow says so and does nothing.
@@ -94,13 +103,15 @@ tag); run by hand, they name the tag as their ref: `gh workflow run Homebrew --r
 | `TAURI_SIGNING_PRIVATE_KEY` | The app updater's private key (T-483; `tauri signer generate`), as Tauri writes it: it signs the app's update archive. Not the Developer ID |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password |
 
-The release workflow reads the signing secrets only in the macOS jobs (the CLI's and the app's), and only once
+The release workflow reads the signing secrets only in the macOS jobs (the CLI's and the app's) and the Windows app's
+(the updater key alone), and only once
 everything is compiled (ATM-661, audit A1): the CLI by `cargo build`, the app by `tauri build --no-bundle`, both with
 no secret in their environment, so no build script, proc macro or npm package sees one; the signing step then only
 bundles, signs and notarizes. `dashboard/tests/checks/ci-workflow.test.ts` checks the order. Only its last job,
 which builds nothing, can write to the repository (its releases). The Homebrew workflow reads only the tap's deploy
 key, the Skills workflow only the skills repo's. The app is signed and notarized with the CLI's secrets; its update
-archive is signed with the updater key as well.
+archive is signed with the updater key as well, and so is the Windows installer, the Windows app's update. The update
+manifest is written by a job of its own, with no secret, from both apps' artifacts.
 
 **The app's updates** (T-483): the app reads `latest.json` from the latest published release
 (`releases/latest/download/latest.json`; never a draft or a pre-release), offers a newer version, and installs it only

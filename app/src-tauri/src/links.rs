@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use atm_common::MachineId;
 use tauri::ipc::Channel;
 
 /// The scheme the app registers.
@@ -28,6 +29,14 @@ const PAGES: [&str; 10] = [
     "w",
 ];
 
+/// Whether `segment` names a remote project as a page's path does (`<id>@<machine>`, ATM-1040): one `@`, an ID before
+/// it and a machine's ID after it.
+fn remote_project(segment: &str) -> bool {
+    segment
+        .split_once('@')
+        .is_some_and(|(id, machine)| !id.is_empty() && MachineId::parse(machine).is_ok())
+}
+
 /// The dashboard address an `atm://` link opens (`/projects/abc/list?task=T-1`), or none for anything else: another
 /// scheme, a path that isn't one of the dashboard's pages, `.` or `..` segments, a fragment, characters an address
 /// doesn't hold.
@@ -48,11 +57,22 @@ pub fn link_address(link: &str) -> Option<String> {
     };
     let segments: Vec<&str> = path.split('/').collect();
     let page = segments.first().copied().unwrap_or_default();
+    // A project's segment, the one that may name a remote project (`<id>@<machine>`, ATM-1040); `@` nowhere else
+    let project_at = match segments.as_slice() {
+        ["projects", ..] => Some(1),
+        ["w", _, "projects", ..] => Some(3),
+        _ => None,
+    };
+    let at_signs = segments
+        .iter()
+        .enumerate()
+        .all(|(i, s)| !s.contains('@') || (Some(i) == project_at && remote_project(s)));
     let ok = (path.is_empty() || PAGES.contains(&page))
         && segments
             .iter()
             .all(|s| (path.is_empty() || !s.is_empty()) && *s != "." && *s != "..")
-        && safe(path, b"/")
+        && safe(path, b"/@")
+        && at_signs
         && query.is_none_or(|q| safe(q, b"=&+,:/@"));
     ok.then(|| match query {
         Some(query) if !query.is_empty() => format!("/{path}?{query}"),

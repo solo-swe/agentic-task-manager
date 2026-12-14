@@ -137,6 +137,29 @@ with no fallback.**
 The rest of the policy needs no change: `connect-src 'self'` allows the glue's `.wasm` fetch, `img-src 'self' data:`
 refuses images from elsewhere, and `style-src 'unsafe-inline'` allows CompMD's stylesheet.
 
+**The policy today (ATM-1029).** Option 1 has since become narrower, and CompMD's part of it is no longer atm's to
+write:
+- **atm's runtime by its exact path:** `script-src` names `http://<host>/assets/compmd/<version>/compmd.js`, not the
+  folder. The folder also holds CompMD's bundle (`compmd/`), and its `packs/` must never be a page's script source:
+  a pack's code runs only in the sandbox's frames. The app names its runtime the same way on its `atm:` scheme.
+- **CompMD's part from CompMD:** what a host page must allow for CompMD (the frames' origin in `frame-src`, the
+  frames' folder in `script-src` and `connect-src` for Shiki and Temml, the registry proxy in `connect-src`) is what
+  `@compmd/vite`'s `cspFor` says for each origin the bundle is served at. The dashboard's CompMD build writes it to
+  `dist/compmd-csp.json` (`build/compmd-csp.ts`), and each host adds it to its own part: atm serve's `page_csp`
+  (atm-common, with the page's origin put in), the app's `build.rs`, the dev server (asking `cspFor` live) and the
+  e2e server (`tests/e2e/csp.mjs`). A CompMD release that changes what a host page must allow needs no change in
+  atm. `docs/security-architecture.md` (I13, I26 and its ATM-1029 entry) has the details and the checks.
+
+atm serve's policy today, for CompMD 1.0.0 at `http://localhost:8765`:
+
+```
+default-src 'none'; script-src <hashes> 'wasm-unsafe-eval' http://localhost:8765/assets/compmd/1.0.0/compmd.js
+http://localhost:8765/assets/compmd/1.0.0/compmd/frames/; style-src 'unsafe-inline';
+img-src 'self' data: blob: https: http:; connect-src 'self' http://localhost:8765/assets/compmd/1.0.0/compmd/frames/
+http://localhost:8765/assets/compmd/1.0.0/compmd/registry/; base-uri 'none'; form-action 'none';
+frame-ancestors 'none'; frame-src http://localhost:8765/assets/compmd/1.0.0/compmd/
+```
+
 ## 3. Configuring CompMD for untrusted text
 
 Each document is processed alone, as the dashboard's frontmatter (§3b) followed by the stored task text:
@@ -216,7 +239,7 @@ md:
 | Mermaid fed untrusted text | in a frame that can't reach the dashboard, its API or the network: a Mermaid XSS (it has had several) stays in the frame | in the dashboard's page, guarded by Mermaid's `securityLevel: 'strict'` and the page's CSP |
 | Theme | Mermaid's own default or dark theme, following the page's light or dark mode | Mermaid's `themeVariables` from the dashboard's tokens: matches every dashboard theme |
 | Files and size | the pack's one module (7.0 MB, 1.6 MB gzipped; every Mermaid diagram type, with ELK), the sandbox's frame documents and runtime (`buildFrames`: about 1.9 MB with React, Svelte and a compiler atm doesn't use), loaded only for a text with a diagram | Mermaid's own build, loaded only for a text with a diagram; it can't be inlined in the single file (megabytes), so it is served from `/assets/` either way |
-| Server and CSP | `frame-src` for the frame documents (the asset folder, as for scripts); the frame documents served with `Content-Security-Policy: sandbox allow-scripts`; the pack's module with `Access-Control-Allow-Origin: *`, since the frames' opaque origin loads it cross-origin, and checked against its hash | no frames; Mermaid's module under the existing `script-src` asset source |
+| Server and CSP | `frame-src` for the frame documents (the asset folder, as for scripts; since ATM-1029 the bundle's folder only, as CompMD's `cspFor` names it); the frame documents served with `Content-Security-Policy: sandbox allow-scripts`; the pack's module with `Access-Control-Allow-Origin: *`, since the frames' opaque origin loads it cross-origin, and checked against its hash | no frames; Mermaid's module under the existing `script-src` asset source |
 | Beyond Mermaid | the same path for any later pack (charts, a document viewer's components, T-336): a pack is an npm install and a line in `compmd.config.json` | each further renderer is dashboard code again |
 | For CompMD | atm uses CompMD as its documents and other hosts do, and tests the sandbox in a real host | a host-specific path other hosts don't share |
 | Moving parts | more: frames, their headers, CORS on the pack folder, the sandbox's protocol | fewer |
@@ -260,7 +283,9 @@ pack's `theme` param, in CompMD.
   fallback.
 - **atm serve** serves the folder as the plugin's dev server does: every asset with `Access-Control-Allow-Origin: *`
   (the frames' opaque origin loads them cross-origin), a frame document (`.html`) with `Content-Security-Policy:
-  sandbox allow-scripts`; the page's policy gains `frame-src` limited to the asset folder.
+  sandbox allow-scripts`; the page's policy gains `frame-src` limited to the asset folder
+  (since ATM-1029, to the bundle's folder, `/assets/compmd/<version>/compmd/`, from CompMD's `cspFor`: §2's *The
+  policy today*).
 - **Light and dark:** the component watches `<html>`'s `data-theme` and `data-mode` and calls `view.scheme()`; the
   pack's `theme=auto` draws Mermaid's dark or default theme.
 - **A diagram Mermaid can't read, or a module that doesn't match its hash,** shows the block's code inside the

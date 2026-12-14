@@ -2,9 +2,17 @@
   // The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): every workspace on the left, in the
   // user's order (drag one, or Alt+↑/↓, to move it: the order is the switchers'), New workspace at the bottom; the one
   // selected on the right (`?w=<id>`, else the one shown), or a new, unsaved one (`?draft`). The same page in the app's
-  // two layouts and the browser; its changes are the app's commands there and the server's routes here.
+  // two layouts and the browser; its changes are the app's commands there and the server's routes here. In the app, the
+  // machines under them (ATM-1042, docs/remote-projects-design.md §6), each with its route and state, the one selected
+  // (`?machine=<id>`) on the right, and Add a machine (ATM-1037).
   import { workspacesOf } from '../address';
+  import { inApp } from '../api/http';
   import { editWorkspace } from '../api/workspace-changes';
+  import { stateWord } from '../machine-uses';
+  import MachineDetail from '../machines/MachineDetail.svelte';
+  import { machineLinks } from '../machines/links.svelte';
+  import { machineList } from '../machines/machine-list.svelte';
+  import { openAddMachine } from '../machines/target.svelte';
   import { navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -17,7 +25,25 @@
   let { address }: { address: string } = $props();
 
   const at = $derived(workspacesOf(address));
-  const selectedId = $derived(at.draft ? null : (at.selected ?? dashboard.workspace));
+  const selectedId = $derived(at.draft || at.machine ? null : (at.selected ?? dashboard.workspace));
+
+  // The machines, read again when the screen opens and when a machine is added; each watched while it shows, so its
+  // row says its state (a Reconnect watches the new connection)
+  $effect(() => {
+    if (!inApp) return;
+    void dashboard.workspaces;
+    void machineList.load();
+  });
+  const machineIds = $derived(machineList.machines.map((m) => m.id).join(' '));
+  $effect(() => {
+    if (!inApp || !machineIds) return;
+    void machineLinks.generation;
+    return machineLinks.watch(machineIds.split(' '));
+  });
+  const selectMachine = (id: string) => {
+    machineList.notice = null;
+    navigate(dashboard.workspacesScreen({ machine: id }), { replace: true });
+  };
   const selected = $derived(dashboard.workspaces.find((w) => w.id === selectedId) ?? null);
   const ids = $derived(dashboard.workspaces.map((w) => w.id));
   let problem = $state<string | null>(null);
@@ -113,11 +139,46 @@
       onclick={() => navigate(dashboard.workspacesScreen({ draft: true }))}
       ><Icon name="plus" size={14} /> New workspace</button
     >
+    {#if inApp}
+      <h2 class="workspaces-heading machines">Machines</h2>
+      {#if machineList.machines.length}
+        <ul class="workspaces-list" id="machines-list">
+          {#each machineList.machines as machine (machine.id)}
+            <li class:selected={machine.id === at.machine}>
+              <button
+                class="workspace-row machine-row"
+                data-id={machine.id}
+                aria-current={machine.id === at.machine ? 'true' : undefined}
+                onclick={() => selectMachine(machine.id)}
+              >
+                <span class="machine-row-mark" data-state={machineLinks.of(machine.id)?.state.kind ?? 'none'}
+                  ><Icon name="server" size={16} /></span
+                >
+                <span class="workspace-row-text">
+                  <span class="workspace-row-name">{machine.name}</span>
+                  <span class="workspace-row-meta"
+                    >{machine.route ?? 'ssh'} · {stateWord(machineLinks.of(machine.id)?.state)}</span
+                  >
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <button class="workspaces-new" id="workspaces-add-machine" onclick={() => openAddMachine()}
+        ><Icon name="plus" size={14} /> Add a machine</button
+      >
+    {/if}
     <p class="workspaces-hint">Drag a workspace, or Alt+↑/↓, to move it: the switcher shows them in this order.</p>
   </nav>
   <section class="workspaces-detail" aria-label="Workspace">
     {#if problem}<p class="workspaces-problem" role="alert">{problem}</p>{/if}
-    {#if at.draft}
+    {#if machineList.notice && !at.machine}
+      <p class="workspaces-notice" id="machine-removed" role="status">{machineList.notice}</p>
+    {/if}
+    {#if at.machine && inApp}
+      {#key at.machine}<MachineDetail machine={at.machine} />{/key}
+    {:else if at.draft}
       <WorkspaceDraft />
     {:else if selected}
       {#key selected.id}<WorkspaceEditor
@@ -162,6 +223,9 @@
     letter-spacing: 0.04em;
     margin: 0 var(--space-4) var(--space-4);
     text-transform: uppercase;
+  }
+  .workspaces-heading.machines {
+    margin-top: var(--space-7);
   }
   .workspaces-list {
     display: flex;
@@ -250,5 +314,25 @@
   }
   .workspaces-none {
     color: var(--text-muted);
+  }
+  .workspaces-notice {
+    background: var(--surface2);
+    border-radius: var(--radius-md);
+    margin: 0 0 var(--space-5);
+    padding: var(--space-3) var(--space-4);
+  }
+  .machine-row-mark {
+    align-items: center;
+    color: var(--text-muted);
+    display: inline-flex;
+    justify-content: center;
+    width: 26px;
+  }
+  .machine-row-mark[data-state='connected'] {
+    color: var(--green);
+  }
+  .machine-row-mark[data-state='offline'],
+  .machine-row-mark[data-state='reconnecting'] {
+    color: var(--yellow);
   }
 </style>

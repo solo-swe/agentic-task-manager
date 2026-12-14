@@ -247,6 +247,77 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
   padding: 0;
   background: none;
 }
+/* A code block's frame (CompMD 0.20.0: a bar over the code naming its language and its lines, with Copy, and Show
+   code on a `render=both` block; ATM-1025), styled after compmd.dev's blog: one bordered box, the bar a quiet strip
+   over the code, its label in the code's font, Copy a text button that shows its edge on hover. CompMD's base rules
+   lay the bar out and word it; these give it the page's tokens, in every theme */
+.compmd-page .compmd-code {
+  margin: var(--space-3) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.compmd-page .compmd-code > pre {
+  margin: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+}
+.compmd-code-bar {
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-5);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+.compmd-code-bar::before {
+  color: var(--text);
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-weight: 600;
+}
+.compmd-code-bar:not([data-language=''])::after {
+  content: '· ' attr(data-lines);
+}
+.compmd-code-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font: 600 var(--text-xs) / 1.6 var(--font-sans);
+  cursor: pointer;
+}
+.compmd-code-bar button:hover {
+  border-color: var(--border);
+  background: var(--surface2);
+  color: var(--text);
+}
+.compmd-code-bar button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.compmd-code-copy[data-copied] {
+  color: var(--green);
+}
+.compmd-code-bar .compmd-code-toggle {
+  color: var(--accent);
+}
+.compmd-code-toggle::after {
+  content: '▸';
+  order: -1;
+  transition: transform 0.15s;
+}
+.compmd-code-toggle[aria-expanded='true']::after {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .compmd-code-toggle::after {
+    transition: none;
+  }
+}
 .compmd-page blockquote {
   color: var(--text-muted);
 }
@@ -1462,6 +1533,16 @@ button.menu-trigger:hover,
 }
 .workspace-project.picked .workspace-project-top {
   color: var(--accent);
+}
+/* A machine's projects in the workspace, after its own (ATM-1053) */
+.workspace-machine-group {
+  margin-top: var(--space-7);
+}
+.workspace-machine-heading {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  margin: 0 0 var(--space-4);
 }
 .workspace-empty {
   border: 1px dashed var(--border);

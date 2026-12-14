@@ -25,6 +25,7 @@
   import App from '../App.svelte';
   import { addressOf, legacyParams } from '../lib/address';
   import { watchChanges } from '../lib/api/changes';
+  import { machineLinks } from '../lib/machines/links.svelte';
   import { inApp } from '../lib/api/http';
   import { listenForLinks } from '../lib/api/links';
   import { listenForMenu, reportMenuState } from '../lib/api/menu';
@@ -223,7 +224,18 @@
   // new ones). A change its watcher missed shows when the window regains focus.
   $effect(() => {
     if (!dashboard.live) return;
+    // A remote project's on its machine's connection: Retry now's new one subscribes again (ATM-1039)
+    void machineLinks.generation;
     return watchChanges(dashboard.workspace, dashboard.projectId, () => void dashboard.reload());
+  });
+
+  // In the atm app, the connections of the machines the workspace's remote projects are on (ATM-1039), watched while
+  // the workspace lists them, for the pages to show their state
+  const machines = $derived([...new Set(dashboard.remote.map((r) => r.machine))].sort().join(' '));
+  $effect(() => {
+    if (!inApp || !machines) return;
+    void machineLinks.generation;
+    return machineLinks.watch(machines.split(' '));
   });
 
   // A link the router followed itself (an anchor's plain click) pushed an entry: it remembers the address it was

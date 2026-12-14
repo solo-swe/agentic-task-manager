@@ -338,6 +338,20 @@
   .diff-code :global(.compmd-page pre > code) {
     display: block;
   }
+  /* A run's code frame (ATM-1025): the bar over its lines, without the box a code block has in a text, as the run fills
+     its column edge to edge; the bar's line under it is the code's top */
+  .diff-code :global(.compmd-page .compmd-code) {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .diff-code :global(.compmd-code-bar) {
+    background: transparent;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  }
+  .diff-code :global(.compmd-page .compmd-code > pre) {
+    border-top: 0;
+  }
   /* Wrapped (ATM-588): long lines break at the column's width, anywhere if they must; no sideways scroll */
   .diff-code.wrap :global(.compmd-page pre),
   .diff-code.wrap :global(.compmd-plain) {

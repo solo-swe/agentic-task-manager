@@ -7,9 +7,10 @@ use std::sync::Arc;
 
 use atm_common::workspace_ids::WorkspaceId;
 use atm_common::workspace_record::Registration;
-use atm_common::{Error, ProjectEntry, Result, WorkspaceLook};
+use atm_common::{Error, MachineId, ProjectEntry, Result, WorkspaceLook};
 use atm_lib::Workspaces;
-use atm_lib::workspaces::{Workspace, workspace_id};
+use atm_lib::machines::{ChosenProject, RemoteChoice, by_id_or_name};
+use atm_lib::workspaces::{RemoteListEntry, Workspace, remote_entries, workspace_id};
 use clap::Subcommand;
 use serde::Serialize;
 
@@ -69,12 +70,23 @@ pub enum WorkspaceCommand {
         /// The workspace (default: `default`)
         workspace: Option<String>,
     },
-    /// Add a project to a workspace.
+    /// Add a project to a workspace: `add-project [WORKSPACE] [FOLDER]`; or another machine's, `add-project --machine
+    /// MACHINE (PROJECT | --all) [--server-workspace W] [WORKSPACE]`.
     AddProject {
-        /// The workspace (default: `default`)
+        /// The workspace (default: `default`); with --machine, the project's ID there (unless --all)
         workspace: Option<String>,
-        /// The project's folder (default: here)
+        /// The project's folder (default: here); with --machine, the workspace
         folder: Option<String>,
+        /// A machine of `atm machine list`, by its ID or its name: its project (by its ID or name there), read through
+        /// its connection, rather than a folder here
+        #[arg(long)]
+        machine: Option<String>,
+        /// With --machine: all of its workspace's projects, now and later (no connection needed)
+        #[arg(long, requires = "machine")]
+        all: bool,
+        /// With --machine: its workspace the project is in (default: `default`)
+        #[arg(long, requires = "machine", value_name = "W")]
+        server_workspace: Option<String>,
     },
     /// Remove a project from a workspace: `remove-project [WORKSPACE] PROJECT`.
     RemoveProject {
@@ -142,6 +154,27 @@ fn plural(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
+/// `atm workspace create WORKSPACE`.
+fn create(workspaces: &Workspaces, workspace: &str, ctx: Context) -> Result<()> {
+    if dry(ctx, &format!("make the workspace {workspace}")) {
+        return Ok(());
+    }
+    let made = workspaces.create(&WorkspaceId::parse(workspace)?)?;
+    if ctx.json {
+        print_json(&WorkspaceCreation {
+            workspace,
+            created: made,
+        });
+    } else if made {
+        println!(
+            "Made the workspace {workspace}. `atm workspace add-project {workspace} [FOLDER]` adds a project."
+        );
+    } else {
+        println!("There is a workspace {workspace} already.");
+    }
+    Ok(())
+}
+
 /// Run a workspace command in `folder`, on the user's workspaces ([`WorkingFolder::workspaces`]).
 ///
 /// # Errors
@@ -155,25 +188,7 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
             list(&workspaces, ctx);
             Ok(())
         }
-        WorkspaceCommand::Create { workspace } => {
-            if dry(ctx, &format!("make the workspace {workspace}")) {
-                return Ok(());
-            }
-            let made = workspaces.create(&WorkspaceId::parse(&workspace)?)?;
-            if ctx.json {
-                print_json(&WorkspaceCreation {
-                    workspace: &workspace,
-                    created: made,
-                });
-            } else if made {
-                println!(
-                    "Made the workspace {workspace}. `atm workspace add-project {workspace} [FOLDER]` adds a project."
-                );
-            } else {
-                println!("There is a workspace {workspace} already.");
-            }
-            Ok(())
-        }
+        WorkspaceCommand::Create { workspace } => create(&workspaces, &workspace, ctx),
         WorkspaceCommand::Delete { workspace } => {
             if dry(ctx, &format!("delete the workspace {workspace}")) {
                 return Ok(());
@@ -218,11 +233,30 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
         WorkspaceCommand::Move { workspace, before } => {
             move_workspace(&workspaces, &workspace, before.as_deref(), ctx)
         }
-        WorkspaceCommand::Projects { workspace: id } => projects(&workspaces, id.as_deref(), ctx),
+        WorkspaceCommand::Projects { workspace: id } => {
+            projects(folder.runtime()?, &workspaces, id.as_deref(), ctx)
+        }
+        WorkspaceCommand::AddProject {
+            workspace: first,
+            folder: second,
+            machine: Some(machine),
+            all,
+            server_workspace,
+        } => {
+            let (remote, id) = remote_arguments(machine, first, second, all, server_workspace)?;
+            add_remote_project(folder.runtime()?, &workspaces, id.as_deref(), &remote, ctx)
+        }
         WorkspaceCommand::AddProject {
             workspace: id,
-            folder,
-        } => add_project(&workspaces, id.as_deref(), folder.as_deref(), ctx, cwd),
+            folder: project_folder,
+            ..
+        } => add_project(
+            &workspaces,
+            id.as_deref(),
+            project_folder.as_deref(),
+            ctx,
+            cwd,
+        ),
         WorkspaceCommand::RemoveProject { first, second } => {
             let (id, target) = match second {
                 Some(project) => (Some(first), project),
@@ -319,6 +353,115 @@ fn add_project(
         .as_ref()
         .map_or_else(|| "None  None  None".to_string(), describe_entry);
     println!("{verb} {}: {described}", found.id());
+    Ok(())
+}
+
+/// `add-project --machine`'s arguments, its two words read as `(PROJECT | --all) [WORKSPACE]`: what to add, and the
+/// workspace here.
+///
+/// # Errors
+/// `Invalid` for a project with `--all`, or none without it.
+fn remote_arguments(
+    machine: String,
+    first: Option<String>,
+    second: Option<String>,
+    all: bool,
+    server_workspace: Option<String>,
+) -> Result<(RemoteAddition, Option<String>)> {
+    let (project, id) = if all {
+        if second.is_some() {
+            return Err(Error::Invalid(
+                "--all takes no project: `add-project --machine M --all [WORKSPACE]`".into(),
+            ));
+        }
+        (None, first)
+    } else {
+        let project = first.ok_or_else(|| {
+            Error::Invalid(
+                "name the machine's project, or --all: `add-project --machine M (PROJECT | --all) [WORKSPACE]`"
+                    .into(),
+            )
+        })?;
+        (Some(project), second)
+    };
+    let remote = RemoteAddition {
+        machine,
+        project,
+        server_workspace,
+    };
+    Ok((remote, id))
+}
+
+/// What `add-project --machine` was given: the machine, its project (none for all of its workspace's) and that
+/// workspace.
+struct RemoteAddition {
+    machine: String,
+    project: Option<String>,
+    server_workspace: Option<String>,
+}
+
+/// `atm workspace add-project --machine MACHINE (PROJECT | --all) [--server-workspace W] [WORKSPACE]` (ATM-1044): a
+/// project of the machine's workspace `W`, its name and folder read through the machine's connection, or all of that
+/// workspace's (no connection needed). Nothing on the machine changes.
+fn add_remote_project(
+    runtime: &atm_lib::AtmRuntime,
+    workspaces: &Workspaces,
+    id: Option<&str>,
+    remote: &RemoteAddition,
+    ctx: Context,
+) -> Result<()> {
+    let found = workspace(workspaces, id)?;
+    let machine = runtime.machines().named(&remote.machine)?;
+    let theirs = WorkspaceId::parse(remote.server_workspace.as_deref().unwrap_or(DEFAULT))?;
+    let machines = runtime.machines();
+    let called = machines.get(&machine)?.name().to_string();
+    let what = remote.project.as_deref().map_or_else(
+        || format!("all of {theirs}'s projects on {called}"),
+        |p| format!("{p} of {theirs} on {called}"),
+    );
+    if dry(ctx, &format!("add {what} to the workspace {}", found.id())) {
+        return Ok(());
+    }
+    let choice = match remote.project.as_deref() {
+        None => RemoteChoice::All,
+        Some(project) => {
+            let catalog = super::machine::block_on(machines.catalog(&machine, found.id()))?;
+            let listed = catalog
+                .into_iter()
+                .find(|w| w.id == theirs)
+                .ok_or_else(|| Error::NotFound(format!("{called} has no workspace {theirs}")))?;
+            // By its ID there, or its name (ATM-1056)
+            let p = by_id_or_name(
+                &listed.projects,
+                project,
+                |p| p.id.as_str(),
+                |p| Some(p.name.as_str()),
+                "projects",
+            )?
+            .ok_or_else(|| {
+                Error::NotFound(format!(
+                    "{called}'s workspace {theirs} has no project {project} (see `atm machine projects {machine}`)"
+                ))
+            })?;
+            RemoteChoice::Projects(vec![ChosenProject {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                path: p.path.clone(),
+            }])
+        }
+    };
+    let added = machines.add_projects(found.id(), &machine, &theirs, &choice)?;
+    if ctx.json {
+        print_json(&RemoteProjectAddition {
+            workspace: found.id(),
+            machine: &machine,
+            added,
+        });
+    } else if added == 0 {
+        println!("Already in {}: {what}.", found.id());
+    } else {
+        println!("Added to {}: {what}.", found.id());
+    }
     Ok(())
 }
 
@@ -422,17 +565,43 @@ fn list(workspaces: &Workspaces, ctx: Context) {
     }
 }
 
-/// `atm workspace projects [WORKSPACE]`.
-fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<()> {
+/// A remote entry in a line (ATM-1044): what it lists, and on which machine and its workspace there.
+fn describe_remote(entry: &RemoteListEntry) -> String {
+    let what = if entry.all {
+        format!("all projects of {}", entry.workspace)
+    } else {
+        format!(
+            "{}  {}",
+            entry.id.as_ref().map_or("None", |id| id.as_str()),
+            entry.name.as_deref().unwrap_or("None")
+        )
+    };
+    format!(
+        "{what}  on {} ({}, its workspace {})",
+        entry.machine_name, entry.machine, entry.workspace
+    )
+}
+
+/// `atm workspace projects [WORKSPACE]`: its projects here, then those it lists on other machines (ATM-1044).
+fn projects(
+    runtime: &atm_lib::AtmRuntime,
+    workspaces: &Workspaces,
+    id: Option<&str>,
+    ctx: Context,
+) -> Result<()> {
     let found = workspace(workspaces, id)?;
     let result = found.list_projects()?;
+    let remote = remote_entries(&found.machine_groups(), &runtime.machines().list());
     if ctx.json {
-        print_json(&result);
+        print_json(&WorkspaceProjects {
+            listed: &result,
+            remote: &remote,
+        });
         return Ok(());
     }
     damaged_notice(found.id(), result.damaged.as_deref());
     let listed = result.projects;
-    if listed.is_empty() {
+    if listed.is_empty() && remote.is_empty() {
         if found.id().is_default() {
             println!(
                 "No projects in default. `atm workspace add-project` adds this folder's; atm adds a project when it runs there."
@@ -448,7 +617,26 @@ fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<(
         let missing = if e.missing { "  (not found)" } else { "" };
         println!("{}{missing}", describe_entry(&e.entry));
     }
+    for r in &remote {
+        println!("{}", describe_remote(r));
+    }
     Ok(())
+}
+
+/// `atm workspace projects --json`: its projects here as atm-lib lists them, and its remote entries (ATM-1044).
+#[derive(Serialize)]
+struct WorkspaceProjects<'a, T: Serialize> {
+    #[serde(flatten)]
+    listed: &'a T,
+    remote: &'a [RemoteListEntry],
+}
+
+/// `atm workspace add-project --machine --json`: how many entries the workspace didn't list before.
+#[derive(Serialize)]
+struct RemoteProjectAddition<'a> {
+    workspace: &'a WorkspaceId,
+    machine: &'a MachineId,
+    added: usize,
 }
 
 /// `atm workspace create --json`: the workspace, and whether it was made (false: it was there).

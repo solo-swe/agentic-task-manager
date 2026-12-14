@@ -7,6 +7,25 @@ fn the_shell_is_the_platforms() {
     let shell = shell_of();
     assert_eq!(shell.system_menu_bar, cfg!(target_os = "macos"));
     assert_eq!(shell.system_window_buttons, cfg!(target_os = "macos"));
+    assert_eq!(shell.system_title_bar, cfg!(target_os = "windows"));
+    // The page draws the frame on Linux only
+    assert_eq!(page_draws_frame(shell), cfg!(target_os = "linux"));
+}
+
+#[test]
+fn the_page_draws_the_frame_only_when_the_system_draws_none_of_it() {
+    let shell = |system_window_buttons, system_title_bar| Shell {
+        system_menu_bar: false,
+        system_window_buttons,
+        system_title_bar,
+    };
+    // Linux: nothing of the system's
+    assert!(page_draws_frame(shell(false, false)));
+    // macOS: its buttons over the page
+    assert!(!page_draws_frame(shell(true, false)));
+    // Windows: its title bar above the page
+    assert!(!page_draws_frame(shell(false, true)));
+    assert!(!page_draws_frame(shell(true, true)));
 }
 
 #[test]

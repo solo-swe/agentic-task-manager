@@ -84,30 +84,75 @@ fn write(path: &Path, text: &str) -> Result<()> {
     std::fs::write(path, text).map_err(|e| Error::failed(format!("{}: {e}", path.shown())))
 }
 
+/// The merge driver's work in git, decided before any of it is done, so `atm db init --dry-run` announces exactly
+/// what the real run then does (ATM-971).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MergeDriverSetup {
+    /// Whether the project is in a git repository; without one there is nothing to set up.
+    pub git: bool,
+    /// The driver's entries in the clone's config are missing, or point at another atm.
+    pub register: bool,
+    /// The task folder's `.gitattributes` doesn't name `tasks.json` as merged by atm yet.
+    pub add_gitattributes: bool,
+}
+
+/// The driver's entries in the clone's git config, pointing at this atm.
+fn driver_config() -> [(&'static str, String); 2] {
+    [
+        (
+            "merge.atm.name",
+            "atm: merge tasks.json task by task".to_owned(),
+        ),
+        ("merge.atm.driver", launcher_command()),
+    ]
+}
+
+/// What [`set_up_merge_driver`] would do now, changing nothing.
+#[must_use]
+pub fn merge_driver_setup(paths: &Paths) -> MergeDriverSetup {
+    if !in_git(paths) {
+        return MergeDriverSetup::default();
+    }
+    let (git, root) = (&paths.git, &paths.root);
+    let register = driver_config()
+        .iter()
+        .any(|(key, value)| git.ask(&["config", "--get", key], root).as_deref() != Some(value));
+    let text = std::fs::read_to_string(paths.dir.join(".gitattributes")).unwrap_or_default();
+    MergeDriverSetup {
+        git: true,
+        register,
+        add_gitattributes: !text.lines().any(|l| l == "tasks.json merge=atm"),
+    }
+}
+
 /// In git: `tasks.json merge=atm` in the task folder's `.gitattributes` (staged when added), and the driver registered
 /// in the clone's config, pointing at this atm. Returns whether `.gitattributes` changed.
 ///
 /// # Errors
 /// When `.gitattributes` can't be written.
 pub fn ensure_merge_driver(paths: &Paths) -> Result<bool> {
-    if !in_git(paths) {
-        return Ok(false);
-    }
+    set_up_merge_driver(paths).map(|setup| setup.add_gitattributes)
+}
+
+/// [`ensure_merge_driver`]'s work, returning what it did: what [`merge_driver_setup`] decided beforehand.
+///
+/// # Errors
+/// When `.gitattributes` can't be written.
+pub fn set_up_merge_driver(paths: &Paths) -> Result<MergeDriverSetup> {
+    let setup = merge_driver_setup(paths);
     let (git, root) = (&paths.git, &paths.root);
-    let driver = launcher_command();
-    for (key, value) in [
-        ("merge.atm.name", "atm: merge tasks.json task by task"),
-        ("merge.atm.driver", driver.as_str()),
-    ] {
-        if git.ask(&["config", "--get", key], root).as_deref() != Some(value) {
-            let _ = git.ask(&["config", key, value], root);
+    if setup.register {
+        for (key, value) in driver_config() {
+            if git.ask(&["config", "--get", key], root).as_deref() != Some(value.as_str()) {
+                let _ = git.ask(&["config", key, &value], root);
+            }
         }
+    }
+    if !setup.add_gitattributes {
+        return Ok(setup);
     }
     let attributes = paths.dir.join(".gitattributes");
     let text = std::fs::read_to_string(&attributes).unwrap_or_default();
-    if text.lines().any(|l| l == "tasks.json merge=atm") {
-        return Ok(false);
-    }
     std::fs::create_dir_all(&paths.dir)
         .map_err(|e| Error::failed(format!("{}: {e}", paths.dir.shown())))?;
     let separator = if text.is_empty() || text.ends_with('\n') {
@@ -120,7 +165,7 @@ pub fn ensure_merge_driver(paths: &Paths) -> Result<bool> {
         &format!("{text}{separator}{GITATTRIBUTES_LINES}"),
     )?;
     stage(paths, &[&attributes]);
-    Ok(true)
+    Ok(setup)
 }
 
 /// In git: the driver set up, and `lines` in `.gitattributes`, those missing added (staged). Returns whether it changed.

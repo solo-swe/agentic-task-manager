@@ -7,6 +7,7 @@ pub mod assets;
 pub mod badge;
 pub mod commands;
 pub mod external;
+pub mod freeze;
 pub mod links;
 pub mod menu;
 pub mod navigation;
@@ -33,6 +34,10 @@ use commands::{
     reply_inbox_item,
 };
 use commands::{
+    add_machine, add_remote_projects, list_machines, machine_projects, machine_suggestions,
+    remove_machine, rename_machine,
+};
+use commands::{
     add_review_comment, add_review_draft, close_review, create_review, list_review_drafts,
     poke_review, project_review, project_reviews, remove_review_draft, reply_to_review_comment,
     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
@@ -43,6 +48,7 @@ use commands::{
 };
 use commands::{customization, customize};
 use commands::{project_timeline, timeline};
+use commands::{remote_request, retry_machine, subscribe_machine, subscribe_remote};
 use external::opener::open_url;
 use menu::{menu, menu_state, subscribe_menu};
 use updates::check::check_update;
@@ -126,6 +132,17 @@ macro_rules! app_commands {
             timeline,
             customization,
             customize,
+            remote_request,
+            subscribe_machine::<$runtime>,
+            retry_machine,
+            subscribe_remote::<$runtime>,
+            list_machines,
+            machine_suggestions,
+            add_machine,
+            rename_machine,
+            remove_machine,
+            machine_projects,
+            add_remote_projects,
             create_workspace::<$runtime>,
             edit_workspace::<$runtime>,
             delete_workspace::<$runtime>,
@@ -279,6 +296,9 @@ mod unreadable;
 /// app's context with them, so a plugin that can't start (its configuration, T-483) fails a test, not the app.
 fn with_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
+        // The page frozen, its frames not (I26, ATM-1016): first, so the other plugins' scripts run after the freeze, as
+        // they did after Tauri's own
+        .plugin(freeze::plugin())
         // Every webview loads only the app's own origins (ATM-677, audit A6, A10)
         .plugin(navigation::plugin())
         // CompMD's bundle (the sandbox's frames, the packs' modules), embedded by build.rs, on a scheme of its own,

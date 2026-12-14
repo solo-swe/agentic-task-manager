@@ -96,12 +96,11 @@ fn proxy_of(bundle: &compmd_host::Bundle) -> Option<compmd_host::registry::Proxy
     if manifest.fetch != compmd_host::FetchedBy::Host || manifest.registries.is_empty() {
         return None;
     }
-    let options = compmd_host::registry::Options {
-        max_pack_size: manifest
-            .max_pack_size
-            .unwrap_or(compmd_host::registry::DEFAULT_MAX_PACK_SIZE),
-        ..compmd_host::registry::Options::new(manifest.registries.clone())
-    };
+    // Options is non_exhaustive from CompMD 1.0.0: built by its constructor, then given the bundle's cap
+    let mut options = compmd_host::registry::Options::new(manifest.registries.clone());
+    options.max_pack_size = manifest
+        .max_pack_size
+        .unwrap_or(compmd_host::registry::DEFAULT_MAX_PACK_SIZE);
     Some(compmd_host::registry::Proxy::new(
         options,
         compmd_host::registry::Client::new(REGISTRY_TIMEOUT),
