@@ -2,12 +2,12 @@
 id = "01a27408-b9a5-74b0-872f-eeb6db09f3cc"
 number = 390
 title = "A remote project's changes pushed over corridor"
-status = "open"
+status = "approved"
 tasks = ["ATM-1048"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T10:10:58Z
-updated = 2026-12-14T10:10:58Z
+updated = 2026-12-14T10:18:41Z
 +++
 
 A remote project's changes are pushed over corridor instead of polled (your comment on CR-384). Remote access §5.4 and remote projects §5.1 and §5.2 are updated to match.
