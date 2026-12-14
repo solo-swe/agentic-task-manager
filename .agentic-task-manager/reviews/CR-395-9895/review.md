@@ -2,12 +2,12 @@
 id = "01a27456-6745-72a3-845f-4696a0029895"
 number = 395
 title = "atm machine and atm workspace add-project --machine from the terminal"
-status = "open"
+status = "approved"
 tasks = ["ATM-1044"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T11:35:49Z
-updated = 2026-12-14T11:35:49Z
+updated = 2026-12-14T16:15:21Z
 +++
 
 ATM-1044: machines and remote projects from the terminal.
