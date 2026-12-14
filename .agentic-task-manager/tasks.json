@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1051,
+    "next_number": 1057,
     "review": "async"
   },
   "tasks": [
@@ -22013,9 +22013,9 @@
         "tests/remote-e2e/compose.yaml"
       ],
       "created_at": "2026-12-14T16:12:12Z",
-      "updated_at": "2026-12-14T17:51:15Z",
+      "updated_at": "2026-12-14T18:07:27Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -22050,6 +22050,12 @@
           "kind": "review",
           "text": "CR-399: Remote projects end to end against Docker machines, with its report",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T18:07:27Z",
+          "kind": "rejection",
+          "text": "CR-399 round 1: 1 open comment",
+          "by": "Hakan Serce"
         }
       ],
       "started_at": "2026-12-14T17:15:33Z",
@@ -22066,7 +22072,8 @@
         }
       ],
       "review_requested_at": "2026-12-14T17:51:15Z",
-      "review_state": "waiting"
+      "review_state": "changes_requested",
+      "reviewed_at": "2026-12-14T18:07:27Z"
     },
     {
       "id": "01a2758a-2f40-73d3-a6a0-22d537a9296f",
@@ -22127,6 +22134,208 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a275bd-5ef0-770f-83b0-29fc1648d35f",
+      "name": "The app writes to a remote project through its machine",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "Found by ATM-1049 (F1, [report](docs/test-reports/ATM-1049/report.md)): in the app, every change to a remote project (a review's comments, rounds and decisions, the inbox) fails with *isn't a project ID*. `send` in `dashboard/src/lib/api/review-changes.ts` hands the change to the app's local command with the page's ID `<id>@<machine>`.\n\n## Change\n- A remote project's change goes to its machine as the REST request it is (`api/v2/workspaces/<w>/projects/<id>/<area><resource>`, its method and body), through the app's remote request, as its reads do (`api/remote.ts`).\n- While the machine isn't connected the change is refused before it leaves (*nothing was changed*); one whose connection dropped before its answer says it may not have been made and reloads the page ([design §5.2](docs/remote-projects-design.md)).\n- The same for `workspace-changes.ts` where it touches a project.\n\n## Tests\nUnit tests of the routing, an e2e spec writing a comment on a remote project through the fixture, and the ATM-1049 run's steps 23 and 28.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/api/review-changes.ts",
+        "dashboard/src/lib/api/remote.ts"
+      ],
+      "created_at": "2026-12-14T18:07:54Z",
+      "updated_at": "2026-12-14T18:07:54Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T18:07:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "related": [
+        "01a27553-7046-701a-ace7-d97516b1af6c"
+      ],
+      "number": 1051
+    },
+    {
+      "id": "01a275bd-5ef0-770f-83b0-29fd09a0937a",
+      "name": "atm carries corridor's bridge builds, so a machine without curl can be added",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "Found by ATM-1049 (F2): the workspace's `Cargo.toml` turns corridor's default features off, `embedded-bridges` with them, and neither the app nor the CLI turns it back on. A machine without curl or wget, or without access to github.com, can't be added: *corridor's bridge couldn't be installed*.\n\n## Change\nTurn `embedded-bridges` on where connections are opened (atm-lib's corridor dependency), and say why in `Cargo.toml`. Note the binary's size before and after in the commit.\n\n## Tests\nThe ATM-1049 run with machines without curl.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "Cargo.toml",
+        "crates/atm-lib/Cargo.toml",
+        "tests/remote-e2e/Dockerfile"
+      ],
+      "created_at": "2026-12-14T18:07:54Z",
+      "updated_at": "2026-12-14T18:07:54Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T18:07:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "related": [
+        "01a27553-7046-701a-ace7-d97516b1af6c"
+      ],
+      "number": 1052
+    },
+    {
+      "id": "01a275bd-5ef0-770f-83b0-29fe9177297d",
+      "name": "The Workspaces screen lists a workspace's remote projects, by machine",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "remote",
+        "ux"
+      ],
+      "description": "Found by ATM-1049 (F3): a workspace with remote entries shows *0 projects* and *No projects yet* on the Workspaces screen, while the sidebar lists them. The design ([§2](docs/remote-projects-design.md)) lists them after the local ones, grouped by machine (*On build-box*, *On home-server · offline*), an entry for all of a machine's workspace as *All projects of its default workspace*, and counts them.\n\n## Tests\nComponent and e2e tests of the list and its count.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/workspaces/"
+      ],
+      "created_at": "2026-12-14T18:07:54Z",
+      "updated_at": "2026-12-14T18:07:54Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T18:07:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "related": [
+        "01a27553-7046-701a-ace7-d97516b1af6c"
+      ],
+      "number": 1053
+    },
+    {
+      "id": "01a275bd-5ef0-770f-83b0-29ffecb776d7",
+      "name": "The CLI says why a machine's connection stopped, a changed host key too",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "remote",
+        "cli"
+      ],
+      "description": "Found by ATM-1049 (F4): with a machine's host key changed, `atm machine projects <m>` says *the link to the remote was lost*, the call's error. The app says the key changed and what to do. When a call fails because the connection stopped, the CLI says the connection state's words.\n\n## Tests\nUnit tests of the mapping on a fake link in each stopped state.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/remote.rs",
+        "crates/atm-cli/src/commands/machine.rs"
+      ],
+      "created_at": "2026-12-14T18:07:54Z",
+      "updated_at": "2026-12-14T18:07:54Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T18:07:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "related": [
+        "01a27553-7046-701a-ace7-d97516b1af6c"
+      ],
+      "number": 1054
+    },
+    {
+      "id": "01a275bd-5ef0-770f-83b0-2a00cc95aab4",
+      "name": "The offline banner counts down to the next retry",
+      "type": "bugfix",
+      "priority": "P3",
+      "labels": [
+        "remote",
+        "ux"
+      ],
+      "description": "Found by ATM-1049 (F5): while a machine is away the banner reads *retrying in 0 s* and doesn't change. Count the seconds down from the state's retry time, and say *retrying…* once it is due.\n\n## Tests\nUnit tests of the words at times around the retry (a fake clock).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/machines/RemoteStatus.svelte",
+        "dashboard/src/lib/machine-link.ts"
+      ],
+      "created_at": "2026-12-14T18:07:54Z",
+      "updated_at": "2026-12-14T18:07:54Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T18:07:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "related": [
+        "01a27553-7046-701a-ace7-d97516b1af6c"
+      ],
+      "number": 1055
+    },
+    {
+      "id": "01a275bd-5ef0-770f-83b0-2a012f77d68a",
+      "name": "The CLI takes a machine's or a remote project's name where it names one",
+      "type": "polish",
+      "priority": "P3",
+      "labels": [
+        "remote",
+        "cli"
+      ],
+      "description": "Found by ATM-1049 (F6): `atm workspace add-project --machine` takes a project's ID only (the name `atm machine projects` prints beside it is refused), and a machine is named by its ID only (the name given with `--name` is refused). Take the name too where it names exactly one, refusing an ambiguous one with the IDs it could be. And `atm workspace projects` prints *all projects of default  on alt* with a doubled space.\n\n## Tests\nUnit tests of the lookup (ID, unique name, ambiguous name, none) and the listing's line.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-cli/src/commands/machine.rs",
+        "crates/atm-cli/src/commands/workspace.rs"
+      ],
+      "created_at": "2026-12-14T18:07:54Z",
+      "updated_at": "2026-12-14T18:07:54Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T18:07:54Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "related": [
+        "01a27553-7046-701a-ace7-d97516b1af6c"
+      ],
+      "number": 1056
     }
   ]
 }
