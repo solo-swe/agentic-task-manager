@@ -2,12 +2,12 @@
 id = "01a272c6-3382-7061-b953-968172090859"
 number = 378
 title = "The page handles the menu shortcuts on Windows and Linux"
-status = "open"
+status = "approved"
 tasks = ["ATM-1024"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T04:18:41Z
-updated = 2026-12-14T04:18:41Z
+updated = 2026-12-14T05:39:42Z
 +++
 
 On Windows and Linux the page now runs the menu's keyboard shortcuts itself, where it draws the menus (AppMenus).

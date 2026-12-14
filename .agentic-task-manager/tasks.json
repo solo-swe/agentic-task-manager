@@ -19935,7 +19935,7 @@
       "description": "On Windows 11 the hidden native menu's accelerators never fire: WebView2 has the keyboard ([ATM-519's report](docs/test-reports/ATM-519/report.md)). The design's decided fallback ([§6](docs/app-desktop-ui-design.md#6-menus-and-shortcuts)): the page handles the menu's keys from its definition.\n\n## Change\n- Where the app hides its menu (Windows, Linux), the page reads the shortcuts from the menu's definition it already gets (the `menu` command) and, on a matching keydown, sends the same `MenuAction` an item's click sends.\n- Every item with a shortcut: Ctrl+T, Ctrl+W, Ctrl+B, Ctrl+,, Alt+Ctrl+1–6, Ctrl+R, Alt+←/→, F1, Ctrl+Tab, …\n- macOS unchanged: the system menu bar keeps its accelerators.\n- No key fires twice: the keys the page handles already (Ctrl+1–9 for tabs, Find) are reconciled with the menu's.\n- In a field you type in, its own keys stay (Ctrl+A, Ctrl+C, …).\n\n## Tests\nUnit tests of matching a keydown against the definition (modifiers, Alt+arrows, F-keys, a key in a field); a component test that a matching key sends its action; then a check in the Windows VM, with a test report in `docs/test-reports/`.\n\nLinux: whether its hidden menu's accelerators fire is ATM-1014's check; the page's handling covers it either way.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "552bb19e-0754-86d6-8368-4716563bc7e4"
       ],
@@ -19945,7 +19945,7 @@
         "docs/app-desktop-ui-design.md"
       ],
       "created_at": "2026-12-13T21:09:42Z",
-      "updated_at": "2026-12-14T04:18:41Z",
+      "updated_at": "2026-12-14T05:39:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19975,6 +19975,18 @@
           "kind": "review",
           "text": "CR-378: The page handles the menu shortcuts on Windows and Linux",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T05:39:42Z",
+          "kind": "note",
+          "text": "Approved: in CR-378 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T05:39:51Z",
+          "kind": "outcome",
+          "text": "CR-378 approved: on Windows and Linux the page runs the menu shortcuts, the hidden native bar has none",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-14T03:51:13Z",
@@ -19991,7 +20003,19 @@
         }
       ],
       "review_requested_at": "2026-12-14T04:18:41Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-14T04:18:41Z",
+          "to": "2026-12-14T05:39:42Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T05:39:51Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2713d-7515-7018-bb19-f0f44b1a7100",
