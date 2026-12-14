@@ -20723,7 +20723,7 @@
       "description": "[Remote access](docs/remote-access-design.md) §5.3 to §5.6 and §9, task 4.\n\n- `atm service` opens `~/.local/share/atm/corridor.sock` beside its HTTP listener (owner-only: 0600 in the 0700 state folder) and closes it when it stops; a stale socket file from a crash is replaced.\n- Its `corridor::remote::Handle` turns each `Call::Http` into a request to **the same REST router**, in-process, as from the server's own page (its session token and `Origin` filled in), as the machine's user, and returns the response as `Reply::Http`. Nothing else answers.\n- I39 in `docs/security-architecture.md` (replacing atm over corridor §5's entry), and B9 and B10 in §1's tables.\n\n## Tests\nUnit tests of the handler on a memory runtime: a read reaches the route with its method, path and body; an `If-None-Match` gets 304; a refused write is refused with the same status and body as over HTTP. An integration test: the socket's mode, and a call over corridor's `Local` transport.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27368-ca29-7420-874b-4072cdc0b1d2"
       ],
@@ -20731,7 +20731,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:18:49Z",
+      "updated_at": "2026-12-14T08:32:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20747,7 +20747,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "640b852ae74e1e57478f3abe64967c2cd25b1e9c",
+      "code_reviews": [
+        {
+          "id": "01a273ae-2531-729e-8e14-587b5ea6af59",
+          "ref": "CR-386"
+        }
+      ],
+      "review_requested_at": "2026-12-14T08:32:02Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T08:32:02Z",
+          "kind": "review",
+          "text": "CR-386: atm service serves corridor's socket, each call to its REST router",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27368-ca29-7420-874b-40746717c7f4",
