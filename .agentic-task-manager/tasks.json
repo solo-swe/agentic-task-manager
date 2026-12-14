@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1050,
+    "next_number": 1051,
     "review": "async"
   },
   "tasks": [
@@ -18552,16 +18552,21 @@
         "docs/ci-timings.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T06:16:02Z",
+      "updated_at": "2026-12-14T17:11:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Fast Releases",
-          "from": "2026-12-13T06:15:54Z"
+          "from": "2026-12-13T06:15:54Z",
+          "to": "2026-12-14T17:11:38Z"
+        },
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T17:11:38Z"
         }
       ],
-      "sprint": "Fast Releases",
+      "sprint": "Remote Projects",
       "number": 999,
       "components": [
         "docs"
@@ -19441,7 +19446,7 @@
         "docs/tests/compmd-components.comp.md"
       ],
       "created_at": "2026-12-13T07:44:53Z",
-      "updated_at": "2026-12-14T03:44:39Z",
+      "updated_at": "2026-12-14T17:11:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19452,10 +19457,10 @@
         },
         {
           "sprint": "Remote Projects",
-          "from": "2026-12-13T07:54:09Z"
+          "from": "2026-12-13T07:54:09Z",
+          "to": "2026-12-14T17:11:38Z"
         }
       ],
-      "sprint": "Remote Projects",
       "with": "user",
       "number": 1017,
       "commit": "7f58ff8fdd50599d5fcab29bdc87eb975f762bd2",
@@ -22015,6 +22020,49 @@
         "Docker’s daemon refuses this session (permission denied on /var/run/docker.sock), and the Compose plugin isn’t installed (only buildx). Can you give my user access to Docker (the docker group, or rootless Docker) and install docker-compose-plugin, then answer here?"
       ],
       "blocked_at": "2026-12-14T16:16:39Z"
+    },
+    {
+      "id": "01a2758a-2f40-73d3-a6a0-22d537a9296f",
+      "name": "Dependabot's glib alert (GHSA-wrw7-89jp-8q8g) fixed by a stable Tauri off gtk 0.18, or dismissed",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "security",
+        "dependencies"
+      ],
+      "description": "Dependabot's medium alert on `main` (RUSTSEC-2024-0429): glib 0.18.5's `VariantStrIter` is unsound; fixed in glib 0.20. It comes in only through Tauri 2's GTK 3 webview on Linux (wry, tao, webkit2gtk, muda), and `deny.toml` already ignores it with its reason (ATM-782, ATM-938). The alert is still open on GitHub.\n\nRechecked on 2026-12-14: Tauri 2.12.7 is still the newest 2.x, on gtk 0.18. wry 0.58.2 moves to gtk 0.19, but only the Tauri 3 alphas use it.\n\n## Do\n- **Once a stable Tauri uses wry 0.58 or later:** update to it, check that glib 0.18 is gone from `cargo tree -i glib`, drop the `deny.toml` ignore, update `docs/security-architecture.md` §5, then run `cargo deny check`, the build and the app's tests.\n- **Until then:** the user dismisses the alert on GitHub as tolerable risk, with the reason `deny.toml` gives.\n\nThe cross-spawn alert on `main` is ATM-1010's, fixed on `remote-projects` and merged with the release PR.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "blocked",
+      "dependencies": [],
+      "files": [
+        "Cargo.lock",
+        "deny.toml",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-14T17:11:59Z",
+      "updated_at": "2026-12-14T17:12:05Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T17:11:59Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1050,
+      "started_at": "2026-12-14T17:12:01Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "No stable Tauri moves off glib 0.18 yet (2.12.7 is the newest 2.x, and only the 3.0 alphas use wry 0.58). Nothing in the tree calls VariantStrIter. Will you dismiss Dependabot alert 5 on GitHub as tolerable risk with the deny.toml reason, or should I dismiss it with gh?"
+      ],
+      "blocked_at": "2026-12-14T17:12:05Z"
     }
   ]
 }
