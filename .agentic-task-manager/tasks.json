@@ -20975,14 +20975,14 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §7 and §11 task 2; [remote access](docs/remote-access-design.md) §5.3, flows 1 to 3.\n\n- `list_machines`, `add_machine` (connect, confirm an unknown host key, `__atm/whoami`, then write `machines.json`: nothing is saved until it answers), `rename_machine`, `remove_machine`.\n- `machine_projects(machine)`: the server's workspaces (`api/v2/workspaces`), then each one's projects, through `remote_request`, marking those already in the laptop's workspace.\n- `add_remote_projects(workspace, machine, server workspace, projects | all)`: workspace entries on the laptop only.\n- I27's rows for the new commands.\n\n## Tests\nUnit tests of each command on fakes of the client and the store: what each writes, and that a failed connection writes nothing.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27368-ca29-7420-874b-40746717c7f4",
         "01a27368-ca29-7420-874b-40756e85cfda"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T09:36:03Z",
+      "updated_at": "2026-12-14T09:51:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20998,7 +20998,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "c0ce51f0ad966ac5570b3bfb8dbd1d3c64e41540",
+      "code_reviews": [
+        {
+          "id": "01a273f7-1bf0-7733-851e-a318b2a35c40",
+          "ref": "CR-389"
+        }
+      ],
+      "review_requested_at": "2026-12-14T09:51:44Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T09:51:44Z",
+          "kind": "review",
+          "text": "CR-389: The app's machine commands",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27368-ca29-7420-874b-407747a90ecd",
