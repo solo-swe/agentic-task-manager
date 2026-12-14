@@ -2530,7 +2530,11 @@ describe('serve', () => {
       assert.equal(added.status, 201, await added.clone().text());
       for (const other of [`http://localhost:${port}`, 'http://localhost:5173', `http://127.0.0.1:${local}`]) {
         added = await add(other);
-        assert.deepEqual([added.status, (await added.json()).error], [403, "a change comes from atm's own page"], other);
+        assert.deepEqual(
+          [added.status, (await added.json()).error],
+          [403, "a change comes from atm's own page"],
+          other,
+        );
       }
       assert.equal((await rawGet(local, '/', `evil.example:${local}`)).status, 403);
       const status = JSON.parse(atm(['service', 'status', '--json'], root).stdout);

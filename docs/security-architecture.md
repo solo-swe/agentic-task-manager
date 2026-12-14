@@ -1993,6 +1993,49 @@ fails the job instead of building from source. The token stays read-only and no 
 runs the tests, as the compiled one did. Tests: `ci-workflow.test.ts` (the action pinned, the version pinned, no
 fallback, no `cargo install cargo-nextest`).
 
+**Release 0.50.0 (the sprint Remote Projects, released by ATM-1058).** The sprint's changes record their invariants
+in the tables and entries above as they landed. Together:
+
+- **Entry points:**
+  - corridor's socket, `~/.local/share/atm/corridor.sock` (ATM-1033, ATM-1048; B10, I39): served by `atm service`,
+    owner-only, each call handed to the REST router as from the server's own page, subscriptions telling only that
+    something changed.
+  - The app's machine and remote commands (ATM-1035, ATM-1036, ATM-1037, ATM-1039, ATM-1042, ATM-1048; I27):
+    `remote_request`, `subscribe_machine`, `subscribe_remote`, `retry_machine`, `list_machines`, `machine_suggestions`
+    (the user's `~/.ssh/config` aliases, suggested only), `add_machine`, `rename_machine`, `remove_machine`,
+    `machine_projects` and `add_remote_projects`, on the user's action in the page only.
+  - CLI commands that connect over SSH (ATM-1044): `atm machine list|add|projects|rename|remove` and
+    `atm workspace add-project --machine`, the user's to run, a new host key trusted only on the user's yes at a
+    terminal. `atm service install|uninstall` (ATM-1046) write and remove only atm's login item, the user's to run;
+    the atm-serve skill now pre-approves only `atm service start`, `stop` and `status`.
+  - The page's address `/projects/<id>@<machine>/…` (ATM-1040), served from `PAGE_PATH`; a machine that isn't listed
+    opens a page saying so, and nothing connects.
+  - `atm service` accepts any loopback port in `Host` and `Origin` (ATM-1030, I10), so an SSH tunnel's forwarded port
+    works; a DNS-rebinding name stays refused.
+  - **A new task-folder file:** `.agentic-task-manager/README.md` (ATM-972, above), atm's own text, never read back.
+- **Files atm keeps:** `machines.json` and a workspace's remote entries (ATM-1034, I40): how to reach a machine and
+  which of its projects the user chose, never a credential, a host key or anything else a machine answers.
+- **Dependencies:** corridor 0.4 and base64 (ATM-1032), with corridor's `embedded-bridges` (ATM-1052: its bridge
+  builds carried in atm, uploaded to a machine over the SSH connection the user opened). CompMD 1.0.0 (ATM-1028),
+  whose `cspFor` now writes the CompMD part of every page policy (ATM-1029; I13 and I26 kept, with their checks).
+  cross-spawn 7.1.1 (ATM-1010). glib 0.18's alert dismissed by Hakan as tolerable risk (ATM-1050). `cargo deny check`
+  passes.
+- **CI:** cargo-nextest installed pre-built by a pinned action (ATM-1000, above), and the attribution check on every
+  push (ATM-1018, I36). No permission changed (`ci-workflow.test.ts`). The remote end-to-end run (ATM-1049) is never
+  run by CI, and uses a throwaway key and SSH config of its own.
+- **`docs/agent/` and a skill changed, so the agent sandbox is due before the release PR merges** (Hakan, with the
+  model API key; §3.1). Until then, a written review:
+  - `docs/agent/commands.md` (ATM-1044, ATM-1046): `atm machine`, `atm workspace add-project --machine` and
+    `atm service install|uninstall` are the user's to run, never an agent's; `atm workspace projects` lists remote
+    projects too.
+  - `skills/claude-code.json`: atm-serve's pre-approval narrowed from `atm service` to its `start`, `stop` and
+    `status`, so `install` and `uninstall` always ask.
+  - `compmd-llms.txt` (ATM-1028): CompMD's guide for agents at 1.0.0.
+
+  None of them runs a command copied from task, review or inbox text, fetches or runs a remote script, touches
+  credentials, CI, git config or hooks, pushes anywhere new, or lets an agent decide a review.
+- **Checks run:** listed in ATM-1058's outcome.
+
 **Release 0.49.0 (the sprint Simple Multi-user & UI Simplifications, released by ATM-970).** The sprint's changes
 record their invariants in the entries above as they landed. Together:
 

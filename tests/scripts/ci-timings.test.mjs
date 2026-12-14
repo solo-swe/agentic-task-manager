@@ -20,7 +20,8 @@ const SAMPLES = path.join(REPO, 'tests/ci/samples');
 const RUN = JSON.parse(fs.readFileSync(path.join(SAMPLES, 'ci-run.json'), 'utf8'));
 const { jobs: JOBS } = JSON.parse(fs.readFileSync(path.join(SAMPLES, 'ci-run-jobs.json'), 'utf8'));
 
-const at = (minute, second = 0) => `2026-12-13T10:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}Z`;
+const at = (minute, second = 0) =>
+  `2026-12-13T10:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}Z`;
 
 describe('duration', () => {
   for (const [seconds, words] of [
@@ -132,7 +133,9 @@ describe('runReport', () => {
 
   test('a row per job, with its total against the target', () => {
     assert.equal(rows.length, 7);
-    const cells = Object.fromEntries(rows.map((row) => row.split(' | ')).map(([name, total, target]) => [name.slice(2), [total, target]]));
+    const cells = Object.fromEntries(
+      rows.map((row) => row.split(' | ')).map(([name, total, target]) => [name.slice(2), [total, target]]),
+    );
     assert.deepEqual(cells['Rust (Windows)'], ['14m 12s', 'over by 4m 12s']);
     assert.deepEqual(cells['Rust (macOS)'], ['10m 04s', 'over by 4s']);
     assert.deepEqual(cells['Rust (Linux)'], ['4m 54s', 'under']);

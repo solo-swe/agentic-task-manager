@@ -3,7 +3,8 @@ This dashboard shows the tasks of every project you use atm in, from each projec
 reloads every 5 seconds while agents work through the tasks (and does nothing when nothing changed). It only reads the
 files; agents and the `atm` command change them.
 
-Jump to: [your projects](#your-projects), [workspaces](#workspaces), [the sidebar and tabs in the app](#the-sidebar-and-tabs-in-the-app),
+Jump to: [your projects](#your-projects), [workspaces](#workspaces),
+[projects on another machine](#projects-on-another-machine), [the sidebar and tabs in the app](#the-sidebar-and-tabs-in-the-app),
 [the views](#views),
 [filters and search](#filters-and-search),
 [statuses](#statuses-and-kinds), [waiting on you](#waiting-on-you), [priorities and labels](#priorities-and-labels),
@@ -62,6 +63,24 @@ Projects and search cover the workspace shown.
   **Add to workspace ▸**, **Move to workspace ▸** and **Remove from <workspace>…**.
 - **On the command line:** `atm workspace create`, `edit` (name, icon and color), `move`, `add-project`,
   `remove-project`, `projects` and `prune`.
+
+## Projects on another machine
+
+In the app, a workspace can list projects from another machine you reach over SSH, such as a build box or a server:
+added with **From another machine…** (above).
+
+- **atm runs there as a service:** `atm service start` on the machine, or `atm service install` once, so it starts at
+  login. The app connects through it, over SSH, as your user there; nothing of the machine's is saved on your computer
+  but its name and address.
+- **They show with their machine:** _ATM @ build-box_ wherever the project's name shows, and grouped by machine on the
+  Workspaces screen. A link to one carries the machine (`/projects/ATM@build-box/…`).
+- **They work as your own do:** their pages, changes from agents there as they happen, and what you write (comments,
+  reviews, decisions) saved on the machine. **Copy path on <machine>** stands in for opening its folder.
+- **When the machine can't be reached,** its projects show what was last seen, dimmed and read-only, with when the
+  app tries again and **Retry now**. Something you were saving as the connection dropped may not have been saved:
+  the app says so and reloads.
+- **On the command line:** `atm machine list`, `add`, `projects`, `rename` and `remove`, and
+  `atm workspace add-project --machine`.
 
 ## The sidebar and tabs in the app
 
