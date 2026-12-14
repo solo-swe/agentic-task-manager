@@ -96,3 +96,11 @@
         - §6.1: the risk of a rule bypassed by a second implementation is gone. A new risk replaces it: polling over SSH may be slow (`ETag`s keep it cheap, and pushed changes can come later).
         - §8: the typed messages per use case are a rejected alternative.
         - §9: tasks 7 to 9 are smaller.
+
+## docs/remote-access-design.md:56 · round 9 · t7
+> ## 4. Context
+
+- [ ] **Hakan Serce** · 2026-12-14T06:48:10Z · c17
+  Move this section to the appendix, too much unrelated detail too early for the reader
+  - **claude:04883633** · 2026-12-14T06:48:42Z · c18
+    Moved in round 10. The detail (today's defenses and what a reachable port exposes, corridor 0.4's features, the earlier designs it changes) is now Appendix A, at the end. §4 keeps three bullets, one per topic, each pointing to its part of the appendix.
