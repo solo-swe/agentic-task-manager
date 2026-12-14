@@ -20221,7 +20221,7 @@
       "description": "Move the dashboard's `@compmd/*` packages (`sandbox`, `render`, `processor`, `registry`, `vite`) from 0.20.0 to 1.0.0 together.\n\n## Why\nThe frames speak the sandbox protocol's version 9 in 1.0.0 (8 in 0.20.0), so the page and the frame documents it serves move together. From 1.0.0 a 1.x release only adds to CompMD's *Stable surface*, so later 1.x upgrades need no atm change.\n\n## What changes in 1.0.0\n- A scheme switch reaches a frame in one message (one redraw per switch)\n- `@compmd/vite`: a library pack named in an installed pack's `peerDependencies` is offered without `libraries` listing it; the manifest names every frames' build (`moreFrames`)\n- `cspFor` is unchanged\n\n## Check\nThe dashboard's build, unit, integration and e2e suites (documents, reviews, details), the app's CompMD scheme (`app/src-tauri`), and `docs/tests/compmd-components.comp.md` drawing in the dashboard. Update the CompMD version wherever atm names it (docs, release notes).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/package.json",
@@ -20230,7 +20230,7 @@
         "WHATS-NEW.md"
       ],
       "created_at": "2026-12-14T03:44:24Z",
-      "updated_at": "2026-12-14T03:44:43Z",
+      "updated_at": "2026-12-14T03:50:58Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20246,7 +20246,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "c58aee3496505976077eb78277cd8d0b8bb3ee44",
+      "code_reviews": [
+        {
+          "id": "01a272ac-d238-75f7-bc74-1089ca508499",
+          "ref": "CR-377"
+        }
+      ],
+      "review_requested_at": "2026-12-14T03:50:58Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T03:50:58Z",
+          "kind": "review",
+          "text": "CR-377: CompMD 1.0.0: packages and crates from 0.20.0",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a272a6-d180-76e3-a5cf-0192120c146c",
