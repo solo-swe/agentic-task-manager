@@ -117,6 +117,8 @@ None of these failed a step. Each is for you to decide whether it becomes a task
 **F8. A write that may not have been made says so twice** (low) ([14](14-write-in-flight.png)).
 - Once in the review page's banner, and once under the comment box, as *Not saved: …*.
 - One place is enough. The box's place is the one next to what the user typed.
+- **Decided on CR-404: fixed, under ATM-1051.** Screenshot 14 is now from a run after the fix: the words show once,
+  under the comment box.
 
 **F9. A comment made from the client is the machine's user's** (observation) ([09](09-remote-comment.png)).
 - The comment written in the client's app shows as *Dev on box*: atm on the machine writes it, as its own git
