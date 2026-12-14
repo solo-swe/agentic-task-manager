@@ -2,6 +2,7 @@
 // projects listed with the workspace's own, marked with their machine, their pages read through the app's
 // remote_request; while the machine is away, what happened over the page's last answer, and Retry now. The fixture
 // plays the app's machine commands and atm on the machine.
+import type { Page } from '@playwright/test';
 import { expect, test, type TasksServer } from './helpers';
 
 /** The default workspace lists `atm` of Build box's workspace `work`, which holds it and another */
@@ -158,6 +159,63 @@ test.describe('remote projects in the app', () => {
     await expect(page.locator('#overview-panel [data-project="atm@box"]').first()).toBeVisible();
     await page.locator('#board-search').fill('only');
     await expect.poll(() => tasksServer.remoteRequests).toContain('box GET api/v2/workspaces/work/search?q=only');
+  });
+
+  // ATM-1051 (§5.2): a change to a remote project is its route on its machine, never the app's local command
+  test.describe('a change to it', () => {
+    const review = {
+      review: {
+        id: 'r2',
+        reference: 'CR-2',
+        number: 2,
+        title: 'The plan',
+        status: 'waiting',
+        tasks: [],
+        author: 'claude:a',
+        reviewers: [],
+        created: '2026-12-14T10:00:00Z',
+        updated: '2026-12-14T10:00:00Z',
+      },
+      summary: 'The plan, on Build box.',
+      branch: 'main',
+      rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+      chains: [],
+      view: { round: 1, against: null, files: [] },
+      needs_you: true,
+      you: 'Ana',
+    };
+
+    async function commentOnIt(page: Page, text: string) {
+      await page.getByRole('button', { name: 'Comment on the review' }).click();
+      await page.locator('#review-comment-body').fill(text);
+      await page.locator('.review-composer').getByRole('button', { name: 'Comment' }).click();
+    }
+
+    test('a comment on its review goes to its machine', async ({ page, tasksServer }) => {
+      await withRemote(tasksServer);
+      tasksServer.setReview('CR-2', review);
+      await page.goto('/projects/atm@box/reviews/CR-2');
+      await expect(page.locator('body')).toContainText('The plan, on Build box.');
+      await commentOnIt(page, 'From here.');
+      await expect
+        .poll(() => tasksServer.reviewChanges.at(-1))
+        .toMatchObject({ machine: 'box', method: 'POST', path: '/CR-2/comments', body: { body: 'From here.' } });
+      expect(tasksServer.remoteRequests).toContain(
+        'box POST api/v2/workspaces/work/projects/atm/reviews/CR-2/comments',
+      );
+      expect(tasksServer.machineCalls.map((c) => c.command)).not.toContain('add_review_comment');
+    });
+
+    test('while its machine is away, refused before it leaves', async ({ page, tasksServer }) => {
+      await withRemote(tasksServer);
+      tasksServer.setReview('CR-2', review);
+      await page.goto('/projects/atm@box/reviews/CR-2');
+      await expect(page.locator('body')).toContainText('The plan, on Build box.');
+      await tasksServer.tellMachine('box', { kind: 'offline' }, 'Build box offline');
+      await commentOnIt(page, 'While away.');
+      await expect(page.locator('body')).toContainText('Build box isn’t connected: nothing was changed.');
+      expect(tasksServer.reviewChanges).toEqual([]);
+    });
   });
 
   test('its right-click: Copy path on its machine, no workspace changes', async ({ page, context, tasksServer }) => {

@@ -616,8 +616,9 @@ export class TasksServer {
   private revisionDocuments = new Map<string, unknown>();
   /** The reviews list's queries and the reviews' pages asked for (`CR-7?round=2&against=1`), in order */
   reviewRequests: string[] = [];
-  /** The changes the page sent: method, path past `reviews`, body, and its session token */
-  reviewChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
+  /** The changes the page sent: method, path past `reviews`, body, and its session token; a remote project's, the
+   * machine it went to (ATM-1051) */
+  reviewChanges: { method: string; path: string; body: unknown; session: string | undefined; machine?: string }[] = [];
   /** What the next changes are answered with: their status and body */
   private reviewChangeAnswer: { status: number; body: unknown } = { status: 201, body: { comment: 'c9' } };
   /** A review change is answered once this settles (ATM-787): a test holds it to see the page before atm answers */
@@ -1677,7 +1678,7 @@ export class TasksServer {
   /** `remote_request`: atm on the machine's answer, from `remoteMachines`; a machine not connected fails it */
   private remoteAnswer(args: Record<string, unknown>): { ok?: unknown; error?: unknown } {
     const machine = String(args.machine);
-    const request = args.request as { method: string; path: string };
+    const request = args.request as { method: string; path: string; body: number[] };
     this.remoteRequests.push(`${machine} ${request.method} ${request.path}`);
     const state = this.machineStates[machine]?.state.kind ?? 'connected';
     if (state !== 'connected') return { error: { kind: 'failed', message: `${machine} isn’t connected` } };
@@ -1730,6 +1731,25 @@ export class TasksServer {
     const [, id, route] = /^\/([^/]+)\/(.+)$/.exec(rest) ?? [];
     const project = projects.find((p) => p.id === decodeURIComponent(id ?? ''));
     if (!project) return answer(404, { error: 'unknown project' });
+    // Its reviews (ATM-1051): the pages and answers this machine's are served from, its changes recorded the same way
+    const [inReviews, review] = /^reviews(?:\/([^/]+))?/.exec(route) ?? [];
+    if (inReviews) {
+      if (request.method !== 'GET') {
+        const text = Buffer.from(request.body ?? []).toString();
+        this.reviewChanges.push({
+          method: request.method,
+          path: route.slice('reviews'.length),
+          body: text ? (JSON.parse(text) as unknown) : null,
+          session: undefined,
+          machine,
+        });
+        return answer(this.reviewChangeAnswer.status, this.reviewChangeAnswer.body);
+      }
+      const found = review ? this.reviewPages.get(decodeURIComponent(review)) : this.reviewList;
+      return found
+        ? answer(200, { generated_at: '2026-11-17T10:00:00Z', ...(found as object) })
+        : answer(404, { error: `no review ${review}` });
+    }
     if (route === 'tasks') {
       const parsed = JSON.parse(asTaskViews(project.body)) as Record<string, unknown>;
       delete parsed.generated_at;
