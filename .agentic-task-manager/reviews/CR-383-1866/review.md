@@ -2,12 +2,12 @@
 id = "01a27385-4c9e-75b8-873e-4d8f5bcd1866"
 number = 383
 title = "atm service install and uninstall: start atm at login"
-status = "open"
+status = "approved"
 tasks = ["ATM-1046"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T07:47:25Z
-updated = 2026-12-14T07:47:25Z
+updated = 2026-12-14T08:10:44Z
 +++
 
 `atm service install` writes atm's login item and `atm service uninstall` removes it. On macOS that is a LaunchAgent, `~/Library/LaunchAgents/com.solo-swe.atm.service.plist`. On Linux it is a systemd user unit, `~/.config/systemd/user/atm-service.service` (or under `XDG_CONFIG_HOME`), plus its `default.target.wants` link. Either one runs `atm service start --all` at login. `atm service status` says whether it is installed (and `starts_at_login` in `--json`).

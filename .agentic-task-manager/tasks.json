@@ -21082,13 +21082,13 @@
       "description": "[Remote access](docs/remote-access-design.md) §5.4, §7 and §9, task 7.\n\n`atm service install` registers `atm service` to start at login (a login item, a LaunchAgent, on macOS; a systemd user unit on Linux), and `atm service uninstall` removes it; `atm service status` says whether it is installed. The user's to run: no skill pre-approves them. The README's tunnel section and the remote projects message (*atm isn't running there*) mention it.\n\n## Tests\nUnit tests of the files each writes (the plist, the unit) in a `TestDir`, and of uninstall removing exactly them; the commands that load them are an adapter.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "README.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:47:25Z",
+      "updated_at": "2026-12-14T08:10:58Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21113,15 +21113,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T07:47:25Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T07:47:25Z",
           "kind": "review",
           "text": "CR-383: atm service install and uninstall: start atm at login",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T08:10:44Z",
+          "kind": "note",
+          "text": "Approved: in CR-383 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T08:10:58Z",
+          "kind": "outcome",
+          "text": "Approved in CR-383: atm service install and uninstall write and remove the login item. The atm-serve skill change needs the agent sandbox before the release PR.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T07:47:25Z",
+          "to": "2026-12-14T08:10:44Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T08:10:58Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27369-8a56-7622-b224-c1f5d4d9f7c0",
