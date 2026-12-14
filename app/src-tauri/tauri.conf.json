@@ -26,7 +26,7 @@
     "security": {
       "csp": {
         "default-src": "'none'",
-        "script-src": "'wasm-unsafe-eval' atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/",
+        "script-src": "'wasm-unsafe-eval'",
         "style-src": "'unsafe-inline'",
         "img-src": "'self' data: blob: https: http:",
         "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/",
@@ -36,7 +36,7 @@
       },
       "devCsp": {
         "default-src": "'none'",
-        "script-src": "'wasm-unsafe-eval' atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/",
+        "script-src": "'wasm-unsafe-eval'",
         "style-src": "'unsafe-inline'",
         "img-src": "'self' data: blob: https: http:",
         "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ ws://127.0.0.1:1430/__tauri_cli",

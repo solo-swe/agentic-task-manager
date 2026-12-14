@@ -11,6 +11,8 @@ port), which build.rs kept: the webview listened on it. MER-1, a task with a Mer
 
 Read over the debugging port:
 - the frame is `http://compmd.localhost/frames/<hash>/strict.html` and holds the drawn SVG;
+- atm's runtime loaded under a `script-src` naming it by its exact path
+  (`http://atm.localhost/assets/compmd/1.0.0/compmd.js`), not its folder (the second round), with no script refused;
 - the page's `connect-src` was atm's own sources (Tauri's IPC, the `atm:` scheme in both forms) followed by CompMD's
   (its `frames/` and `registry/` on both origins), as build.rs merges them;
 - an IPC call made from the frame was refused by its policy, as before.

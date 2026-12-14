@@ -46,9 +46,17 @@ fn the_capability_allows_exactly_the_apps_commands() {
     );
 }
 
-/// atm's own `CompMD` build on its `atm:` scheme (T-503), in both forms (macOS and Linux's, Windows'): the page loads
-/// `compmd.js` from it and fetches its `WebAssembly`
+/// atm's own `CompMD` build on its `atm:` scheme (T-503), in both forms (macOS and Linux's, Windows'): the page fetches
+/// its `WebAssembly` from it, and loads `compmd.js` from it by its exact path ([`atm_runtime`])
 const ATM_COMPMD: &str = "atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/";
+
+/// atm's `CompMD` runtime by its exact path, in both forms, for the version the policy file was built for
+fn atm_runtime(version: &str) -> Vec<String> {
+    ["atm://localhost", "http://atm.localhost"]
+        .iter()
+        .map(|origin| format!("{origin}/assets/compmd/{version}/compmd.js"))
+        .collect()
+}
 /// `CompMD`'s frames' origins in the app (ADR-004): its plugin's scheme, in both forms
 const COMPMD_ORIGINS: [&str; 2] = ["compmd://localhost/", "http://compmd.localhost/"];
 
@@ -83,13 +91,10 @@ fn the_windows_csp_is_strict() {
     let conf: Value =
         serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
     let csp = &conf["app"]["security"]["csp"];
-    // atm's own part: scripts only atm's CompMD build, by path (ADR-004), which may compile WebAssembly; never blob:,
-    // data: (CVE-2026-95626: they cancel Tauri's nonces) or 'self' (every file of the app's own protocol)
+    // atm's own part: scripts may compile WebAssembly, and build.rs adds atm's runtime by its exact path (ADR-004);
+    // never blob:, data: (CVE-2026-95626: they cancel Tauri's nonces) or 'self' (every file of the app's own protocol)
     assert_eq!(csp["default-src"], json!("'none'"));
-    assert_eq!(
-        csp["script-src"],
-        json!(format!("'wasm-unsafe-eval' {ATM_COMPMD}"))
-    );
+    assert_eq!(csp["script-src"], json!("'wasm-unsafe-eval'"));
     // As atm serve's page (atm-common's page_csp)
     assert_eq!(csp["img-src"], json!("'self' data: blob: https: http:"));
     // Tauri's IPC, and CompMD fetching its WebAssembly
@@ -102,8 +107,8 @@ fn the_windows_csp_is_strict() {
     // Back (T-503): CompMD's frames come from its own scheme, so the window's policy no longer reaches them
     assert_eq!(csp["frame-ancestors"], json!("'none'"));
     assert_eq!(csp["form-action"], json!("'none'"));
-    // The policy built: atm's own with what CompMD's cspFor asks for the app's two origins (ATM-1029), each source a
-    // directive lacks after its own
+    // The policy built: atm's own with its runtime by its exact path, then what CompMD's cspFor asks for the app's two
+    // origins (ATM-1029), each source a directive lacks after its own
     let compmd: Value =
         serde_json::from_str(include_str!("../../../dashboard/dist/compmd-csp.json"))
             .expect("the dashboard's dist/compmd-csp.json");
@@ -118,6 +123,11 @@ fn the_windows_csp_is_strict() {
             .collect::<Vec<_>>()
             .join("; "),
     );
+    let version = compmd["version"].as_str().expect("the CompMD version");
+    expected
+        .get_mut("script-src")
+        .expect("script-src")
+        .extend(atm_runtime(version));
     for (directive, sources) in compmd["app"].as_object().expect("the app's sources") {
         let list = expected.entry(directive.clone()).or_default();
         for source in sources.as_array().expect("a list") {
@@ -244,12 +254,36 @@ fn the_page_is_served_with_a_policy_it_works_under() {
             .to_owned()
     };
     assert!(!directive("style-src").contains("'nonce-"), "{shown}");
+    let words = |name: &str| -> Vec<String> {
+        directive(name)
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect()
+    };
+    let compmd: Value =
+        serde_json::from_str(include_str!("../../../dashboard/dist/compmd-csp.json"))
+            .expect("the dashboard's dist/compmd-csp.json");
+    let runtime = &atm_runtime(compmd["version"].as_str().expect("the CompMD version"))[0];
+    // The runtime by its exact path, never atm's whole folder; its WebAssembly fetched from the folder
+    assert!(words("script-src").contains(runtime), "{shown}");
+    assert!(
+        !words("script-src")
+            .iter()
+            .any(|w| w == "atm://localhost/assets/compmd/"),
+        "{shown}"
+    );
+    assert!(
+        words("connect-src")
+            .iter()
+            .any(|w| w == "atm://localhost/assets/compmd/"),
+        "{shown}"
+    );
     for name in ["script-src", "connect-src"] {
-        for folder in [
-            "atm://localhost/assets/compmd/",
-            "compmd://localhost/frames/",
-        ] {
-            assert!(directive(name).contains(folder), "{name}: {shown}");
-        }
+        assert!(
+            words(name)
+                .iter()
+                .any(|w| w == "compmd://localhost/frames/"),
+            "{name}: {shown}"
+        );
     }
 }

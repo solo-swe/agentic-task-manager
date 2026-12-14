@@ -91,7 +91,7 @@ fn main() {
         "needs_you",
         "open_url",
     ]);
-    let policies = with_compmd_policy();
+    let policies = with_compmd_policy(&compmd);
     let mut attributes = tauri_build::Attributes::new().app_manifest(manifest);
     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
     if msvc {
@@ -143,16 +143,17 @@ fn fill_tauri_asset_cache(policies: &serde_json::Value) {
     .expect("Tauri's code generation, as generate_context! runs it");
 }
 
-/// `CompMD`'s part of the window's policy (ATM-1029): the sources `CompMD`'s `cspFor` names for the app's `CompMD`
-/// origins, which the dashboard's build wrote beside the page (`dashboard/build/compmd-csp.ts`), added to atm's own
-/// part, `tauri.conf.json`'s `csp` and `devCsp`, each source a directive lacks after its own. Given as `TAURI_CONFIG`,
+/// `CompMD`'s part of the window's policy (ATM-1029): atm's runtime of `version` by its exact path, then the sources
+/// `CompMD`'s `cspFor` names for the app's `CompMD` origins, which the dashboard's build wrote beside the page
+/// (`dashboard/build/compmd-csp.ts`), added to atm's own part, `tauri.conf.json`'s `csp` and `devCsp`, each source a
+/// directive lacks after its own. Given as `TAURI_CONFIG`,
 /// which `generate_context!` merges over the file as the crate compiles (Tauri's own build step reads no policy): a
 /// `TAURI_CONFIG` already set (`tauri build --config`) is kept, and its own policy, if it has one, is the one added
 /// to. Returns the two policies, `csp` and `devCsp`, for the asset cache's code generation.
 ///
 /// # Panics
 /// When the dashboard's build wrote no policy, or `tauri.conf.json` or `TAURI_CONFIG` isn't JSON.
-fn with_compmd_policy() -> serde_json::Value {
+fn with_compmd_policy(version: &str) -> serde_json::Value {
     use serde_json::{Map, Value};
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let file = manifest.join("../../dashboard/dist/compmd-csp.json");
@@ -175,7 +176,16 @@ fn with_compmd_policy() -> serde_json::Value {
         |given| serde_json::from_str(&given).expect("TAURI_CONFIG is JSON"),
     );
     merge_patch(&mut effective, &patch);
-    let asked = compmd["app"].as_object().cloned().unwrap_or_default();
+    // atm's own runtime by its exact path, in both forms of its scheme: `atm:` serves the version embedded, nothing else
+    // there runs as a script
+    let runtime: Vec<Value> = ["atm://localhost", "http://atm.localhost"]
+        .iter()
+        .map(|origin| Value::String(format!("{origin}/assets/compmd/{version}/compmd.js")))
+        .collect();
+    let asked: Vec<(String, Value)> =
+        std::iter::once(("script-src".to_owned(), Value::Array(runtime)))
+            .chain(compmd["app"].as_object().cloned().unwrap_or_default())
+            .collect();
     for key in ["csp", "devCsp"] {
         let mut policy = effective["app"]["security"][key]
             .as_object()
