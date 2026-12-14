@@ -9,6 +9,9 @@ import { REPO } from './helpers.mjs';
 
 const ALLOWED = {
   'crates/atm-common': [],
+  // atm's protocol over corridor (ATM-1032): a contract beside atm-common, not a layer, holding no rule of atm's; the
+  // corridor client in atm-lib and `atm service`'s socket in atm-api share its types (docs/layered-architecture.md)
+  'crates/atm-protocol': [],
   // What the file stores share (ATM-563): git, the lock, the watcher
   'crates/atm-fs': ['atm-common'],
   'crates/atm-db': ['atm-common', 'atm-fs'],
@@ -21,8 +24,8 @@ const ALLOWED = {
   'crates/atm-docs': ['atm-common', 'atm-vcs'],
   // atm-review through its link to the tasks (docs/code-review-design.md §3.1, ATM-565); atm-docs re-exported; the
   // system's processes, a part of its runtime, from atm-fs (ATM-954)
-  'crates/atm-lib': ['atm-common', 'atm-db', 'atm-docs', 'atm-fs', 'atm-review', 'atm-vcs'],
-  'crates/atm-api': ['atm-common', 'atm-lib'],
+  'crates/atm-lib': ['atm-common', 'atm-db', 'atm-docs', 'atm-fs', 'atm-review', 'atm-vcs', 'atm-protocol'],
+  'crates/atm-api': ['atm-common', 'atm-lib', 'atm-protocol'],
   // The CLI enters the server (`atm _serve`), never calls it otherwise
   'crates/atm-cli': ['atm-common', 'atm-lib', 'atm-api'],
   'app/src-tauri': ['atm-common', 'atm-lib'],
@@ -54,6 +57,7 @@ describe('layers', () => {
       'atm-fs',
       'atm-review',
       'atm-vcs',
+      'atm-protocol',
     ]);
     for (const [crate, allowed] of Object.entries(ALLOWED)) {
       for (const name of atmDependencies(path.join(REPO, crate, 'Cargo.toml')))
