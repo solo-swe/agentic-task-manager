@@ -9,7 +9,9 @@ use atm_common::{
     WorkspaceId,
 };
 
-use super::{ChosenProject, MachineAddition, MachineAddress, MachineRemoval, RemoteChoice};
+use super::{
+    ChosenProject, MachineAddition, MachineAddress, MachineRemoval, RemoteChoice, by_id_or_name,
+};
 use crate::AtmRuntime;
 use crate::remote::{
     FakeLinkOpener, FakeMachineLink, LinkState, RemoteReply, RemoteRequest, RemoteWatch,
@@ -1083,4 +1085,67 @@ fn chosen_projects_are_added_to_a_workspace_here_and_a_refusal_writes_nothing() 
         .unwrap_err();
     assert!(matches!(nowhere, Error::NotFound(_)), "{nowhere}");
     assert_eq!(runtime.workspace_store().machine_groups(&here), before);
+}
+
+// ATM-1056: what the user names is an ID, else a name that is one item's, case aside
+#[test]
+fn an_item_is_named_by_its_id_else_by_a_name_only_it_has() {
+    let items = [
+        ("box", Some("Build box")),
+        ("box2", Some("Twin")),
+        ("box3", Some("twin")),
+        ("lab", None),
+        ("Twin", Some("Other")),
+    ];
+    let pick = |given: &str| {
+        by_id_or_name(&items, given, |i| i.0, |i| i.1, "machines").map(|found| found.map(|i| i.0))
+    };
+    // (given, found)
+    for (given, found) in [
+        ("box", Some("box")),
+        ("Build box", Some("box")),
+        ("BUILD BOX", Some("box")),
+        ("lab", Some("lab")),
+        ("Twin", Some("Twin")),
+        ("Other", Some("Twin")),
+        ("nothing", None),
+        ("", None),
+    ] {
+        assert_eq!(pick(given).unwrap(), found, "{given}");
+    }
+    let several = pick("twin").unwrap_err();
+    assert_eq!(
+        several,
+        Error::Invalid("twin is the name of 2 machines: box2, box3; name one by its ID".into())
+    );
+    assert_eq!(
+        by_id_or_name(
+            &[] as &[(&str, Option<&str>)],
+            "x",
+            |i| i.0,
+            |i| i.1,
+            "machines"
+        )
+        .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_machine_is_named_by_its_id_or_its_name() {
+    let memory = MemoryRuntime::default();
+    let runtime = runtime(&memory);
+    runtime
+        .machines()
+        .keep(&address("box"), Some("Build box"))
+        .unwrap();
+    runtime.machines().keep(&address("lab"), None).unwrap();
+    assert_eq!(runtime.machines().named("box").unwrap(), id("box"));
+    assert_eq!(runtime.machines().named("build box").unwrap(), id("box"));
+    assert_eq!(runtime.machines().named("lab").unwrap(), id("lab"));
+    let none = runtime.machines().named("home").unwrap_err();
+    assert_eq!(
+        none,
+        Error::NotFound("no machine home (see `atm machine list`)".into())
+    );
 }

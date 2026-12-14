@@ -435,6 +435,33 @@ fn a_machines_projects_are_added_to_a_workspace() {
     assert_eq!(listed["remote"][1]["all"], true);
 }
 
+/// ATM-1056: a machine named by its name, as `--name` gave it, and its project by the name `machine projects` prints
+#[test]
+fn a_machine_and_its_project_are_named_by_their_names_too() {
+    let f = with_box(&atm_there());
+    assert!(
+        machine(&f, &["projects", "Build box"], TEXT)
+            .unwrap()
+            .starts_with("Build box: default\n")
+    );
+    assert_eq!(
+        workspace_cmd(&f, &["add-project", "--machine", "build box", "ATM"], TEXT).unwrap(),
+        "Added to default: ATM of default on Build box.\n"
+    );
+    let listed: Value =
+        serde_json::from_str(&workspace_cmd(&f, &["projects"], JSON).unwrap()).unwrap();
+    assert_eq!(listed["remote"][0]["id"], "atm");
+    assert_eq!(
+        machine(&f, &["rename", "Build box", "Old box"], TEXT).unwrap(),
+        "The machine box is called Old box now.\n"
+    );
+    assert_eq!(
+        machine(&f, &["remove", "Old box"], TEXT).unwrap(),
+        "Removed Old box, and its projects from default. Nothing on Old box changed.\n"
+    );
+    assert_eq!(kept(&f), Vec::<String>::new());
+}
+
 #[test]
 fn add_project_machine_refuses_what_isnt_there() {
     let f = with_box(&atm_there());

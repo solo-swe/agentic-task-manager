@@ -9,7 +9,7 @@ use atm_common::workspace_ids::WorkspaceId;
 use atm_common::workspace_record::Registration;
 use atm_common::{Error, MachineId, ProjectEntry, Result, WorkspaceLook};
 use atm_lib::Workspaces;
-use atm_lib::machines::{ChosenProject, RemoteChoice};
+use atm_lib::machines::{ChosenProject, RemoteChoice, by_id_or_name};
 use atm_lib::workspaces::{RemoteListEntry, Workspace, remote_entries, workspace_id};
 use clap::Subcommand;
 use serde::Serialize;
@@ -77,7 +77,8 @@ pub enum WorkspaceCommand {
         workspace: Option<String>,
         /// The project's folder (default: here); with --machine, the workspace
         folder: Option<String>,
-        /// A machine of `atm machine list`: its project, read through its connection, rather than a folder here
+        /// A machine of `atm machine list`, by its ID or its name: its project (by its ID or name there), read through
+        /// its connection, rather than a folder here
         #[arg(long)]
         machine: Option<String>,
         /// With --machine: all of its workspace's projects, now and later (no connection needed)
@@ -410,7 +411,7 @@ fn add_remote_project(
     ctx: Context,
 ) -> Result<()> {
     let found = workspace(workspaces, id)?;
-    let machine = MachineId::parse(&remote.machine)?;
+    let machine = runtime.machines().named(&remote.machine)?;
     let theirs = WorkspaceId::parse(remote.server_workspace.as_deref().unwrap_or(DEFAULT))?;
     let machines = runtime.machines();
     let called = machines.get(&machine)?.name().to_string();
@@ -429,19 +430,23 @@ fn add_remote_project(
                 .into_iter()
                 .find(|w| w.id == theirs)
                 .ok_or_else(|| Error::NotFound(format!("{called} has no workspace {theirs}")))?;
-            let p = listed
-                .projects
-                .into_iter()
-                .find(|p| p.id.as_str() == project)
-                .ok_or_else(|| {
-                    Error::NotFound(format!(
-                        "{called}'s workspace {theirs} has no project {project} (see `atm machine projects {machine}`)"
-                    ))
-                })?;
+            // By its ID there, or its name (ATM-1056)
+            let p = by_id_or_name(
+                &listed.projects,
+                project,
+                |p| p.id.as_str(),
+                |p| Some(p.name.as_str()),
+                "projects",
+            )?
+            .ok_or_else(|| {
+                Error::NotFound(format!(
+                    "{called}'s workspace {theirs} has no project {project} (see `atm machine projects {machine}`)"
+                ))
+            })?;
             RemoteChoice::Projects(vec![ChosenProject {
-                id: p.id,
-                name: p.name,
-                path: p.path,
+                id: p.id.clone(),
+                name: p.name.clone(),
+                path: p.path.clone(),
             }])
         }
     };

@@ -39,7 +39,7 @@ pub enum MachineCommand {
     /// A machine's atm workspaces and their projects, read through its connection; those a workspace here lists
     /// marked.
     Projects {
-        /// The machine
+        /// The machine: its ID or its name
         machine: String,
         /// The workspace here whose entries are marked (default: `default`)
         #[arg(long)]
@@ -47,14 +47,14 @@ pub enum MachineCommand {
     },
     /// Call a machine something else.
     Rename {
-        /// The machine
+        /// The machine: its ID or its name
         machine: String,
         /// What to call it
         name: String,
     },
     /// Remove a machine, and its projects from every workspace here. Nothing on the machine changes.
     Remove {
-        /// The machine
+        /// The machine: its ID or its name
         machine: String,
     },
 }
@@ -106,7 +106,7 @@ pub fn run(
             projects(runtime, &machine, workspace.as_deref(), ctx)
         }
         MachineCommand::Rename { machine, name } => {
-            let machine = MachineId::parse(&machine)?;
+            let machine = runtime.machines().named(&machine)?;
             if ctx.dry(&format!("call the machine {machine} {name}")) {
                 return Ok(());
             }
@@ -130,7 +130,7 @@ fn projects(
     ctx: Context,
 ) -> Result<()> {
     let workspace = WorkspaceId::parse(workspace.unwrap_or("default"))?;
-    let machine = MachineId::parse(machine)?;
+    let machine = runtime.machines().named(machine)?;
     let workspaces = block_on(runtime.machines().catalog(&machine, &workspace))?;
     if ctx.json {
         print_json(&MachineCatalog {
@@ -165,7 +165,7 @@ fn projects(
 
 /// `atm machine remove MACHINE`.
 fn remove(runtime: &atm_lib::AtmRuntime, machine: &str, ctx: Context) -> Result<()> {
-    let machine = MachineId::parse(machine)?;
+    let machine = runtime.machines().named(machine)?;
     if ctx.dry(&format!(
         "remove the machine {machine}, and its projects from every workspace"
     )) {

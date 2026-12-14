@@ -141,6 +141,23 @@ impl<'a> Machines<'a> {
             .collect()
     }
 
+    /// The ID of the machine the user named `given` (ATM-1056): its ID, or its name ([`by_id_or_name`]).
+    ///
+    /// # Errors
+    /// `NotFound` when it names none; `Invalid` when it is the name of several, saying their IDs.
+    pub fn named(&self, given: &str) -> Result<MachineId> {
+        let machines = self.list();
+        by_id_or_name(
+            &machines,
+            given,
+            |m| m.id().as_str(),
+            |m| Some(m.name()),
+            "machines",
+        )?
+        .map(|m| m.id().clone())
+        .ok_or_else(|| Error::NotFound(format!("no machine {given} (see `atm machine list`)")))
+    }
+
     /// The machine `id`.
     ///
     /// # Errors
@@ -553,6 +570,40 @@ impl<'a> Machines<'a> {
                 Ok(removed)
             })?;
         Ok(removed)
+    }
+}
+
+/// The one of `items` the user named `given` (ATM-1056: a machine, or a machine's project): the one whose ID it is,
+/// else the one whose name it is, case aside; none when it names none. `what` names the items in a refusal.
+///
+/// # Errors
+/// `Invalid` when it is the name of several, saying their IDs, to name one by.
+pub fn by_id_or_name<'a, T>(
+    items: &'a [T],
+    given: &str,
+    id: impl Fn(&T) -> &str,
+    name: impl Fn(&T) -> Option<&str>,
+    what: &str,
+) -> Result<Option<&'a T>> {
+    if let Some(found) = items.iter().find(|item| id(item) == given) {
+        return Ok(Some(found));
+    }
+    let wanted = given.to_lowercase();
+    let named: Vec<&T> = items
+        .iter()
+        .filter(|item| name(item).is_some_and(|n| n.to_lowercase() == wanted))
+        .collect();
+    match named.as_slice() {
+        [] => Ok(None),
+        [one] => Ok(Some(*one)),
+        several => {
+            let ids: Vec<&str> = several.iter().map(|item| id(item)).collect();
+            Err(Error::Invalid(format!(
+                "{given} is the name of {} {what}: {}; name one by its ID",
+                several.len(),
+                ids.join(", ")
+            )))
+        }
     }
 }
 
