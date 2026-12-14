@@ -478,6 +478,13 @@ design adds:
 > validated and passed to `ssh` as separate arguments (unit tests of the command); no remote content is written to disk (a test that a
 > session's cache is in memory only); remote document links stay in their project (a component test).
 
+**As built (ATM-1045):** the entry is `docs/security-architecture.md`'s I40 (I37 and I38 are [remote access](remote-access-design.md)'s).
+It says what the workspace entries hold (a project's ID, name and folder there, as the machine answered them when the
+user chose it), that the one destination `ssh` is given is `user@host` with no port and no option, and that what the
+page keeps of the user's own choices (filters, files ticked as viewed, tabs) is kept as for a local project. Its
+checks are unit tests: the in-memory rule is `state.test.ts`'s (what is kept for the next start holds none of a
+machine's answer), and a link staying in its project is `api-remote.test.ts`'s and `documents.test.ts`'s.
+
 ## 10. Decisions
 
 1. **Machines are managed** in the Workspaces screen, under the workspaces (§6).

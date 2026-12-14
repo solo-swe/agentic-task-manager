@@ -426,6 +426,11 @@ describe('loading', () => {
         ['atm@box', 'ATM @ Build box'],
       ]);
       expect(f.listRemote).toHaveBeenCalledWith('box', 'work', undefined);
+      // ATM-1045 (I40): what is kept for the next start is atm's answer here (the workspace's entries), never the
+      // machine's: its projects' names and paths stay in memory
+      expect(f.keepProjects).toHaveBeenCalledOnce();
+      expect(f.keepProjects).toHaveBeenCalledWith('default', [project('p1')], [], { etag: '"l1"' });
+      expect(JSON.stringify(f.keepProjects.mock.calls)).not.toContain('/home/me/');
       expect(remoteHome('atm@box')).toEqual({
         machine: 'box',
         machineName: 'Build box',

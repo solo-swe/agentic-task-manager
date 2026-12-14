@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ATM-1039: a remote project's routes sent to its machine through the app's remote_request, its answers faked
 const app = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke, isTauri: () => false }));
 
 const {
   listRemoteProjects,
@@ -16,6 +16,8 @@ const {
   setRemoteHomes,
   writeMayBeLost,
 } = await import('../../src/lib/api/remote');
+const { v1DocumentUrl } = await import('../../src/lib/api/http');
+const { referenceTo } = await import('../../src/lib/documents');
 
 const home = { machine: 'box', machineName: 'Build box', workspace: 'work', project: 'atm' };
 const answer = (status: number, body = '', headers: [string, string][] = []) => ({
@@ -66,6 +68,27 @@ describe('a page URL’s route on its machine', () => {
     ['a page’s address', '/projects/atm@box/kanban'],
   ])('%s is no remote route', (_, url) => {
     expect(remoteRoute(url)).toBeNull();
+  });
+
+  // ATM-1045 (I40): a link in a remote project's document opens a document of that project, read from its machine;
+  // one that leaves the project, or names a scheme or a host, is no document, and reaches no machine and no file here
+  it('a link in a remote document stays in its project, on its machine', () => {
+    const from = 'docs/guide/setup.md';
+    const linked = referenceTo('../plan.md#L4', from);
+    expect(linked).toEqual({ path: 'docs/plan.md', lines: [4, 4] });
+    expect(remoteRoute(v1DocumentUrl('atm@box', linked!.path))).toEqual({
+      home,
+      path: 'api/v2/workspaces/work/projects/atm/documents?path=docs%2Fplan.md',
+    });
+    for (const href of [
+      '../../../etc/passwd',
+      'file:///etc/passwd',
+      '//other.host/x.md',
+      'C:\\Users\\me\\x.md',
+      '..%2F..%2F..%2Fx.md',
+    ]) {
+      expect(referenceTo(href, from), href).toBeNull();
+    }
   });
 });
 
