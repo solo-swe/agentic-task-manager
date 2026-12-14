@@ -20322,7 +20322,7 @@
       "description": "The CompMD part of atm's page policies (`frame-src`, `script-src`, `connect-src` for CompMD's frames and runtime) is written by hand in three places today: the server's page policy (`page_csp` in `crates/atm-common/src/dashboard.rs`), the app's `tauri.conf.json` (`csp` and `devCsp`), and the dev server's (`dashboard/build/security-headers.ts`), with the e2e copy in `dashboard/tests/e2e/csp.mjs`.\n\n## Change\nTake those sources from `@compmd/vite`'s `cspFor(origin, config)` at the dashboard's build, for each origin atm serves CompMD at (the server's `assets/compmd/`, the app's `compmd://localhost` and `http://compmd.localhost`), and merge them with atm's own entries, so a CompMD release that changes what a host page must allow (embeds' frames, once CompMD defines them) needs no atm change. atm adds nothing of its own on top of what CompMD asks for.\n\n## Keep\nThe invariants I13 and I26 (`docs/security-architecture.md`) and their checks: `the_windows_csp_is_strict` in `app/src-tauri/src/tests.rs`, `security.spec.ts`, `security-headers.test.ts`. Update the document where it describes the policy.\n\n## Tests\nUnit tests of the merge (each origin, a `cspFor` that adds a source, one that removes one), and the existing policy checks against the generated policy.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a272a6-d180-76e3-a5cf-019182d1e34f"
       ],
@@ -20334,7 +20334,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T03:44:24Z",
-      "updated_at": "2026-12-14T04:18:51Z",
+      "updated_at": "2026-12-14T04:49:52Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20350,7 +20350,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "77f50e3183988e6822c3a30d3825b6fee573e21d",
+      "code_reviews": [
+        {
+          "id": "01a272e2-c006-74de-87a0-c0037b039b47",
+          "ref": "CR-379"
+        }
+      ],
+      "review_requested_at": "2026-12-14T04:49:52Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T04:49:52Z",
+          "kind": "review",
+          "text": "CR-379: CompMD part of the page policies from cspFor",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
