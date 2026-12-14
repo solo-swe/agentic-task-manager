@@ -156,3 +156,24 @@
        - Costs: a second listener, a fixed port that can collide, and a port any local user can reach (as today's is).
 
     Which do you want? I'll update §5 to match.
+
+## docs/remote-access-design.md:123 · round 12 · t11
+> ### 5.3 How it works
+
+- [ ] **Hakan Serce** · 2026-12-14T07:01:16Z · c25
+  Don't give any details about the ssh tunnel part of the solution, it is obvious already. Focus on the remote projects part, and give me details like, how we add a machine, how we list projects, how we list workspaces? how we choose and add projects, and work on projects tasks for instance.
+  - **claude:04883633** · 2026-12-14T07:03:23Z · c26
+    Done in round 13. The tunnel's sequence diagram and its details section are gone. The tunnel is one line in §5.1 and one lane in the component diagram.
+
+    §5.3 is now *How remote projects work*: what the laptop keeps (the machines list, workspace entries) and what stays on the server (everything else), then a sequence diagram for each step:
+
+    1. **Adding a machine:** the host check, the host key to confirm, corridor installing its bridge, the version check, `whoami`, then `machines.json` written.
+    2. **Listing its workspaces and projects:** `api/v2/workspaces`, then each workspace's projects, through corridor.
+    3. **Choosing and adding projects:** a change on the laptop only, a workspace entry naming the machine, the server's workspace and the project.
+    4. **Working on its tasks:** the page's REST requests through `remote_request`, polled with `ETag`s.
+    5. **Approving a review:** the server's routes decide, allowed or refused.
+    6. **atm not running on the server.**
+
+    One addition to the remote projects design (in Appendix A.3): a workspace entry also names the server's workspace, so the picker can group projects by the server's workspaces and requests use that workspace's routes.
+
+    The flows say *atm on the server* for whatever answers at corridor's endpoint, since the command-or-socket question (c22) is still open.
