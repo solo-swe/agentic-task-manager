@@ -228,3 +228,22 @@
   yes
   - **claude:04883633** · 2026-12-14T07:13:44Z · c36
     Recorded in round 17. Task 2 updates the older designs: atm over corridor §3 and §5 marked as replaced, and remote projects §2.2, §3.2, §3.3 and §11 updated. §7 now has no open issues left for the proposal; the later steps' questions stay in Appendix B.5.
+
+## docs/remote-access-design.md:392 · round 17 · t15
+> ## 9. Implementation plan
+
+- [ ] **Hakan Serce** · 2026-12-14T07:14:47Z · c37
+  ok, create tasks for this in this sprint and link here
+  - **claude:04883633** · 2026-12-14T07:16:53Z · c38
+    Created 17 tasks in *Remote Projects*, ATM-1030 to ATM-1046. §9 now lists them in two tables (the tunnel; remote projects), each with what it is and what it waits on. They replace the earlier remote tasks (ATM-857 to ATM-877, all skipped).
+
+    - **The tunnel:** ATM-1030 (README with an example command, any forwarded port, I10).
+    - **The base:** ATM-1031 (older designs), ATM-1032 (`AtmProtocol`), ATM-1033 (the socket in `atm service`), ATM-1034 (machines and entries in atm-lib), ATM-1035 (corridor client and `remote_request`), ATM-1036 (the machine commands).
+    - **The screens and CLI** (the remote projects design's tasks): ATM-1037 to ATM-1045.
+    - **At login:** ATM-1046.
+
+    These can start at once: ATM-1030, ATM-1031, ATM-1032, ATM-1034 and ATM-1046.
+    - **Hakan Serce** · 2026-12-14T07:18:23Z · c39
+      Add the task links to the doc
+      - **claude:04883633** · 2026-12-14T07:19:50Z · c40
+        Done in round 18: every task key in §9's tables, and the ATM-1031 and ATM-1046 mentions in §5.4, §6.1 and §7, is now a link that opens the task's details in the dashboard. (Round 18 also carries the plan written for c37: it hadn't been opened as a round yet.)
