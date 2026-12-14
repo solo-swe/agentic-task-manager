@@ -90,7 +90,7 @@ fn a_workspaces_projects_none_or_several_are_listed_as_atm_lib_lists_them() {
         assert_eq!(got.status, StatusCode::OK, "{id}");
         assert_eq!(
             got.unstamped(),
-            json!({"projects": workspace.listing().projects()}),
+            json!({"projects": workspace.listing().projects(), "remote": []}),
             "{id}"
         );
         let body = got.unstamped();
@@ -125,6 +125,42 @@ fn a_workspaces_projects_are_a_304_until_one_changes() {
     ));
     assert_eq!(changed.status, StatusCode::OK);
     assert_ne!(changed.tag(), tag);
+}
+
+/// ATM-1043: a workspace's remote projects are listed beside its own, with their machine's name, and adding one moves
+/// the `ETag` (this server reaches no machine: they are only listed)
+#[test]
+fn a_workspaces_remote_projects_are_listed_and_move_its_etag() {
+    let fixture = two_projects();
+    let workspaces = fixture.workspaces();
+    let default = workspaces.default_workspace();
+    let tag = answer(get_projects(&default, &plain())).tag();
+    let runtime = workspaces.runtime();
+    let address = atm_lib::machines::MachineAddress {
+        host: atm_common::MachineHost::parse("box.lan").unwrap(),
+        user: None,
+        port: None,
+    };
+    let added = runtime.machines().add(&address, Some("Build box")).unwrap();
+    let entry = atm_common::RemoteEntry::project(
+        workspace_named("default"),
+        atm_common::ProjectId::parse("atm").unwrap(),
+        "ATM",
+        "/src/atm",
+        MemoryRuntime::NOW,
+    );
+    runtime
+        .machines()
+        .add_to_workspace(default.id(), added.id(), &entry)
+        .unwrap();
+    let got = answer(get_projects(&default, &having(&tag)));
+    assert_eq!(got.status, StatusCode::OK);
+    assert_ne!(got.tag(), tag);
+    assert_eq!(
+        got.unstamped()["remote"],
+        json!([{"machine": "box", "machine_name": "Build box", "workspace": "default", "all": false, "id": "atm", "name": "ATM"}])
+    );
+    assert_eq!(got.unstamped()["projects"].as_array().unwrap().len(), 2);
 }
 
 /// Per project, the working tasks every word of `q` (decoded, the first) is in; nothing for an empty query

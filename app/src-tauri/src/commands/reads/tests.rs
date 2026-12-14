@@ -98,7 +98,11 @@ fn a_workspaces_projects_are_its_listing_and_a_reload_nothing_until_it_changes()
         .expect("default")
         .listing()
         .projects();
-    assert_eq!(first.body, Some(as_json(&json!({"projects": listing}))));
+    // Its remote projects beside them (ATM-1043): none here
+    assert_eq!(
+        first.body,
+        Some(as_json(&json!({"projects": listing, "remote": []})))
+    );
     let again = block_on(list_projects(
         app.state(),
         default(),

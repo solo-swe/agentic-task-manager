@@ -21,6 +21,7 @@ import {
   serverBuild,
   type LoadedTasks,
   type ProjectEntry,
+  type RemoteProject,
   type Validators,
   type WorkspaceEntry,
 } from './load';
@@ -178,6 +179,8 @@ export class DashboardState {
   workspaces = $state.raw<WorkspaceEntry[]>([{ id: DEFAULT_WORKSPACE, projects: 0 }]);
   /** The projects the server lists (api/projects) */
   projects = $state.raw<ProjectEntry[]>([]);
+  /** Its remote projects (ATM-1043): on other machines, listed only, as this server reaches none */
+  remote = $state.raw<RemoteProject[]>([]);
   /** The workspace whose list `projects` is (ATM-904: the sidebar's rows follow it); none between a switch and the new
    * workspace's list */
   listedIn = $state<string | null>(null);
@@ -613,6 +616,7 @@ export class DashboardState {
       setApiWorkspace(workspace);
       this.#projectsValidators = undefined;
       this.projects = [];
+      this.remote = [];
       this.listedIn = null;
       this.projectSources = [];
       this.projectId = null;
@@ -623,6 +627,7 @@ export class DashboardState {
     if (!result.unchanged) {
       this.#projectsValidators = result.validators;
       this.projects = result.projects;
+      this.remote = result.remote;
       this.listedIn = workspace;
       if (inApp) keepProjects(workspace, result.listed, result.validators);
     }
@@ -643,6 +648,7 @@ export class DashboardState {
       setApiWorkspace(workspace);
       this.workspace = workspace;
       this.projects = kept.projects;
+      this.remote = [];
       this.listedIn = workspace;
       this.projectSources = [];
       this.projectId = null;

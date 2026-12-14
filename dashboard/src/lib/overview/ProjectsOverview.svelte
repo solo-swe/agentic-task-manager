@@ -24,6 +24,7 @@
   import OverviewProgress from './OverviewProgress.svelte';
   import OverviewReviews from './OverviewReviews.svelte';
   import ProjectCard from './ProjectCard.svelte';
+  import RemoteProjects from './RemoteProjects.svelte';
 
   const ordered = $derived(orderProjects(dashboard.projects));
   const active = $derived(ordered.filter((p) => isActive(p, dashboard.loadedAt)));
@@ -167,6 +168,7 @@
           <ProjectCard {project} />
         {/each}
       </div>
+      <RemoteProjects remote={dashboard.remote} />
     {/if}
   </div>
 </section>

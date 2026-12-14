@@ -9,8 +9,8 @@
 use std::path::PathBuf;
 
 use atm_common::{
-    Error, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId, WorkspaceLook,
-    WorkspaceRecord,
+    Error, MachineGroup, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId,
+    WorkspaceLook, WorkspaceRecord,
 };
 
 use crate::subscription::{OnChange, Subscription};
@@ -148,6 +148,10 @@ pub trait WorkspaceStore: Send + Sync {
 
     /// `workspace`'s projects in `order`, read cheaply (on every request); none for one that isn't there.
     fn projects(&self, workspace: &WorkspaceId, order: Order) -> Vec<ProjectEntry>;
+
+    /// `workspace`'s remote projects, a group per machine, in its file's order, read as cheaply; none for one that isn't
+    /// there.
+    fn machine_groups(&self, workspace: &WorkspaceId) -> Vec<MachineGroup>;
 
     /// Change `workspace`'s projects in one step no other change interleaves with: `change` gets its record and says
     /// whether it changed it, and it is kept only then (or when it couldn't be read and was replaced).

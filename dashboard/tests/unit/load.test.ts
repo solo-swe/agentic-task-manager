@@ -10,6 +10,8 @@ import {
   newBuildReady,
   parseTasksFile,
   projectFileUrl,
+  remoteFrom,
+  remoteLabel,
   searchProjects,
   serverBuild,
 } from '../../src/lib/load';
@@ -208,6 +210,8 @@ describe('loadProjects', () => {
     expect(result).toEqual({
       unchanged: false,
       projects: [{ ...body.projects[0], worktrees: [], logo: null }],
+      // An answer without remote projects: none
+      remote: [],
       validators: { etag: '"p1"' },
       // The list as given, for the app to keep (ATM-776)
       listed: body.projects,
@@ -257,6 +261,41 @@ describe('loadProjects', () => {
 
   it('rejects with the HTTP status', async () => {
     await expect(loadProjects(vi.fn().mockResolvedValue(jsonResponse('nope', 404)))).rejects.toThrow('HTTP 404');
+  });
+
+  it('lists the remote projects (ATM-1043), leaving out an entry without a machine and filling in what is missing', async () => {
+    const remote = [
+      { machine: 'box', machine_name: 'Build box', workspace: 'work', all: false, id: 'atm', name: 'ATM' },
+      { machine: 'box', machine_name: '', all: true, id: null, name: null },
+      { machine: '', id: 'no-machine' },
+      { name: 'no machine either' },
+      'odd',
+      null,
+    ];
+    const result = await loadProjects(vi.fn().mockResolvedValue(jsonResponse({ projects: [], remote })));
+    expect(!result.unchanged && result.remote).toEqual([
+      { machine: 'box', machineName: 'Build box', workspace: 'work', all: false, id: 'atm', name: 'ATM' },
+      { machine: 'box', machineName: 'box', workspace: 'default', all: true, id: null, name: null },
+    ]);
+    const odd = await loadProjects(vi.fn().mockResolvedValue(jsonResponse({ projects: [], remote: 'odd' })));
+    expect(!odd.unchanged && odd.remote).toEqual([]);
+  });
+});
+
+describe('remoteLabel (ATM-1043)', () => {
+  const entry = { machine: 'box', machineName: 'box', workspace: 'work', all: false, id: null, name: null };
+  it('is the project’s name, else its ID, else a project; all of a workspace’s by its workspace', () => {
+    expect(remoteLabel({ ...entry, id: 'atm', name: 'ATM' })).toBe('ATM');
+    expect(remoteLabel({ ...entry, id: 'atm' })).toBe('atm');
+    expect(remoteLabel(entry)).toBe('A project');
+    expect(remoteLabel({ ...entry, all: true, id: 'ignored' })).toBe('All projects of work');
+  });
+});
+
+describe('remoteFrom (ATM-1043)', () => {
+  it('is no entry for anything but a list', () => {
+    expect(remoteFrom(undefined)).toEqual([]);
+    expect(remoteFrom({ machine: 'box' })).toEqual([]);
   });
 });
 

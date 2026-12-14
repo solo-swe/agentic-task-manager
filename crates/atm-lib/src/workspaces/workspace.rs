@@ -9,7 +9,7 @@ use atm_common::workspace_record::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, RemovedProject,
 };
 use atm_common::{
-    Error, FolderStamp, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId,
+    Error, FolderStamp, MachineGroup, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId,
 };
 use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
 
@@ -96,6 +96,12 @@ impl Workspace {
     #[must_use]
     pub fn entries(&self) -> Vec<ProjectEntry> {
         self.store().projects(&self.id, Order::Display)
+    }
+
+    /// Its remote projects, a group per machine, as its file lists them (ATM-1043).
+    #[must_use]
+    pub fn machine_groups(&self) -> Vec<MachineGroup> {
+        self.store().machine_groups(&self.id)
     }
 
     /// Its projects as its file lists them, each with `missing` (no readable task file there now): `{id, name, path,

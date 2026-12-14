@@ -622,9 +622,20 @@ Which tabs the user's pages show, in which order, and which chips task cards sho
       "worktrees": [{ "path": "/Users/me/workplace/agentic-task-manager", "branch": "main", "main": true }],
       "logo": "p/1f3a9c2e/logo"
     }
+  ],
+  "remote": [
+    { "machine": "build-box", "machine_name": "Build box", "workspace": "default", "all": false, "id": "atm", "name": "ATM" },
+    { "machine": "build-box", "machine_name": "Build box", "workspace": "work", "all": true, "id": null, "name": null }
   ]
 }
 ```
+
+`remote` (ATM-1043) lists the workspace's remote projects, those on other machines
+([remote-projects-design.md](remote-projects-design.md) §8), in its file's order: each with its machine's ID and name
+(its ID when the machine is no longer listed), the machine's own workspace it is in, and the project's ID and name
+there, or `all` with neither for all of that workspace's projects. The server only lists them: it connects to no other
+machine, and the dashboard shows each as *on <machine>: open it in the app*. An entry of a kind this atm doesn't know
+is left out. The ETag changes with them too, and with their machines' names.
 
 The ETag changes when the registry, any listed project's `tasks.json`, claims, logo or `.git/HEAD`, or its worktrees
 change (the server combines their size/mtime stamps and the worktree lists), and with the task data of the other

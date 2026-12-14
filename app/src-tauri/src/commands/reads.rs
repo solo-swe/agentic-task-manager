@@ -50,7 +50,7 @@ pub fn fresh_projects(
     let _ = workspaces.opened(found.id());
     let listing = found.listing();
     ReloadAnswer::of(known, &json!(listing.stamp), || {
-        Ok(json!({"projects": listing.projects()}))
+        Ok(json!({"projects": listing.projects(), "remote": listing.remote()}))
     })
 }
 

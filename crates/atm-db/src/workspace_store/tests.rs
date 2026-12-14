@@ -79,7 +79,36 @@ on_both!(
     a_change_to_a_workspace_that_isnt_there_is_refused,
     what_was_accessed_comes_first_and_follows_its_workspace,
     the_revision_changes_with_the_record_and_only_then,
+    remote_projects_are_read_by_machine_in_the_files_order,
 );
+
+/// ATM-1043: a workspace's remote projects are read without a change, a group per machine as kept; none for one with
+/// none or a workspace that isn't there
+fn remote_projects_are_read_by_machine_in_the_files_order(store: &dyn WorkspaceStore) {
+    let at = atm_common::Instant::parse("2026-12-10T00:00:00Z").unwrap();
+    let machine = |id: &str| atm_common::MachineId::parse(id).unwrap();
+    assert_eq!(store.machine_groups(&w("default")), []);
+    store
+        .update(&w("default"), &mut |record| {
+            record.add_remote(
+                &machine("box"),
+                atm_common::RemoteEntry::project(w("default"), p("atm"), "ATM", "/src/atm", at),
+            );
+            record.add_remote(
+                &machine("home"),
+                atm_common::RemoteEntry::all(w("work"), at),
+            );
+            Ok(true)
+        })
+        .unwrap();
+    let groups: Vec<(String, usize)> = store
+        .machine_groups(&w("default"))
+        .iter()
+        .map(|g| (g.machine().to_string(), g.entries().len()))
+        .collect();
+    assert_eq!(groups, [("box".to_string(), 1), ("home".to_string(), 1)]);
+    assert_eq!(store.machine_groups(&w("nowhere")), []);
+}
 
 fn only_default_is_there_at_first_and_always(store: &dyn WorkspaceStore) {
     assert_eq!(store.workspaces(Order::Display), ids(&["default"]));

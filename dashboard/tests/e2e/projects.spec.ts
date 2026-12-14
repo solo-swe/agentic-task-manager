@@ -19,6 +19,35 @@ test.describe('projects', () => {
     await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
   });
 
+  test('the remote projects are listed under the cards, on their machine, to open in the app (ATM-1043)', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer
+      .addProject('second', 'minimal', 'Second Project')
+      .remoteProject({
+        machine: 'box',
+        machine_name: 'Build box',
+        workspace: 'default',
+        all: false,
+        id: 'atm',
+        name: 'ATM',
+      })
+      .remoteProject({ machine: 'home', machine_name: 'home', workspace: 'work', all: true, id: null, name: null });
+    await openDashboard(page, tasksServer, 'standard');
+    await expect(page.locator('#projects-grid .project-card')).toHaveCount(2);
+    const rows = page.locator('#remote-projects .remote-project');
+    await expect(rows).toHaveText([
+      /ATM\s*on Build box: open it in the app/,
+      /All projects of work\s*on home: open it in the app/,
+    ]);
+    // Listed only: no page of theirs to open from here
+    await expect(page.locator('#remote-projects a, #remote-projects button')).toHaveCount(0);
+    // Not on the other tabs, and none at all without remote projects
+    await page.locator('#overview-tab-board').click();
+    await expect(page.locator('#remote-projects')).toHaveCount(0);
+  });
+
   test('Settings ▸ About is atm’s alone, from a project as from the overview: a project’s facts are its Overview tab’s (ATM-964)', async ({
     page,
     tasksServer,

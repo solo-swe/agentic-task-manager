@@ -1044,7 +1044,11 @@ export class TasksServer {
       route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', projects: this.projectList() }),
+        body: JSON.stringify({
+          generated_at: '2026-01-01T00:00:00Z',
+          projects: this.projectList(),
+          remote: this.remote,
+        }),
       }),
     );
     // A project's tasks: tasks.json as stored, and the v1 route the dashboard loads (docs/multi-project-api.md §2.5),
@@ -2036,6 +2040,15 @@ export class TasksServer {
   /** List a registered project whose folder is gone (missing, no summary, no files). */
   goneProject(id: string, name = id) {
     this.gone.set(id, name);
+    return this;
+  }
+
+  /** The remote projects api/projects lists beside its own (ATM-1043), as atm-lib's listing gives them */
+  private remote: Record<string, unknown>[] = [];
+
+  /** List a remote project: on another machine, which atm serve only lists (ATM-1043) */
+  remoteProject(entry: Record<string, unknown>) {
+    this.remote.push(entry);
     return this;
   }
 

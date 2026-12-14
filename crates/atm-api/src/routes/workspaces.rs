@@ -81,10 +81,11 @@ struct WorkspaceDeletion<'a> {
     deleted: bool,
 }
 
-/// `GET …/<w>/projects`'s body.
+/// `GET …/<w>/projects`'s body: its projects, and its remote ones (ATM-1043), which this server only lists.
 #[derive(Serialize)]
-struct ProjectsAnswer<T> {
+struct ProjectsAnswer<T, R> {
     projects: T,
+    remote: R,
 }
 
 /// `GET …/<w>/members`'s body.
@@ -209,8 +210,8 @@ pub(super) fn get_projects(workspace: &Workspace, request: &HeaderMap) -> Respon
     let listing = workspace.listing();
     let tag = etag(&listing.stamp);
     let body = move || {
-        let projects = listing.projects();
-        to_json(&stamped(ProjectsAnswer { projects }, now)).into_bytes()
+        let (projects, remote) = (listing.projects(), listing.remote());
+        to_json(&stamped(ProjectsAnswer { projects, remote }, now)).into_bytes()
     };
     send_conditional(request, &tag, body, "application/json", &[])
 }
