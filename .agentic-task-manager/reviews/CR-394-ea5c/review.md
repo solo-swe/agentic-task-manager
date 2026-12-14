@@ -2,12 +2,12 @@
 id = "01a2744d-0c19-72f9-8775-7ad822f3ea5c"
 number = 394
 title = "The Workspaces screen's machines: route and state, atm's version and platform, the workspaces using each, Reconnect, Rename, Remove"
-status = "open"
+status = "approved"
 tasks = ["ATM-1042"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T11:25:36Z
-updated = 2026-12-14T11:25:36Z
+updated = 2026-12-14T16:14:25Z
 +++
 
 The Workspaces screen's machines (docs/remote-projects-design.md §4, §6, §11 task 8).

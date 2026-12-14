@@ -21348,13 +21348,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §4, §6 and §11 task 8.\n\nThe *Machines* section under the workspaces: each machine's route, state, atm version and platform, the workspaces using it; *Reconnect*, *Rename*, *Remove machine…* (its entries leave every workspace, its pinned host key is forgotten, the dialog says how to delete corridor's files there).\n\n## Tests\nComponent tests; an e2e spec. A UI test report with screenshots.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27368-ca29-7420-874b-4076d3aacedc"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T11:25:36Z",
+      "updated_at": "2026-12-14T16:14:49Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21379,15 +21379,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T11:25:36Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T11:25:36Z",
           "kind": "review",
           "text": "CR-394: The Workspaces screen's machines: route and state, atm's version and platform, the workspaces using each, Reconnect, Rename, Remove",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T16:14:25Z",
+          "kind": "note",
+          "text": "Approved: in CR-394 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T16:14:49Z",
+          "kind": "outcome",
+          "text": "Approved in CR-394: the Workspaces screen’s machines. Forgetting a removed machine’s pinned host key waits on the user’s choice (a corridor release, or keep it pinned).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T11:25:36Z",
+          "to": "2026-12-14T16:14:25Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T16:14:49Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-407d721381ff",
