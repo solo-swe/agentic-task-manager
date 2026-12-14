@@ -2,12 +2,12 @@
 id = "01a2741a-a0f6-7423-adfe-ded0d04c7d72"
 number = 391
 title = "The Add machine dialog"
-status = "open"
+status = "approved"
 tasks = ["ATM-1037"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T10:30:31Z
-updated = 2026-12-14T10:34:06Z
+updated = 2026-12-14T16:13:37Z
 +++
 
 **Rounds 2 and 3** fix only the first round's tests: svelte-check found two type errors in them. The e2e fixture now answers `add_machine` where it answers `install_update`, as an awaited command, and a component test types the suggestions' buttons as `HTMLElement`. Round 3 repeats round 2's range only to put this summary back: a round's summary replaces the review's.

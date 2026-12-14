@@ -21053,13 +21053,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §3.2, §3.3 and §11 task 3.\n\nHost, user and port; suggestions from the tailnet (`tailscale status --json`) and `~/.ssh/config` within their time limit, left out silently when slow or missing; the first connection's steps in place (the host key's fingerprint to confirm, a Tailscale approval, corridor installing its bridge with progress) and each failure with what to do (a changed key, authentication, no build, atm not running, a version mismatch naming the side to update). A tailnet machine is a host like any other (corridor 0.4 has no route of its own for it).\n\n## Tests\nComponent tests of each step and failure; an e2e spec with the commands faked. A UI test report with screenshots.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27368-ca29-7420-874b-4076d3aacedc"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T10:33:40Z",
+      "updated_at": "2026-12-14T16:13:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21084,15 +21084,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T10:30:31Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T10:30:31Z",
           "kind": "review",
           "text": "CR-391: The Add machine dialog",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T16:13:37Z",
+          "kind": "note",
+          "text": "Approved: in CR-391 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T16:13:54Z",
+          "kind": "outcome",
+          "text": "Approved in CR-391 (round 3): the Add machine dialog.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T10:30:31Z",
+          "to": "2026-12-14T16:13:37Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T16:13:54Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-407857caf2f5",
