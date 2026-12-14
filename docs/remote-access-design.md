@@ -254,18 +254,31 @@ Each added by the build task that ships it, with its checks:
 
 ## 6. Risks
 
+### 6.1 Risks of the proposal
+
+The two things proposed: remote access to the dashboard through a tunnel, and remote projects through corridor.
+
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| **The user opens a listener on a network they don't control** (a café's Wi-Fi) | medium | every project readable by strangers | step 2 refuses public addresses and `0.0.0.0`; the flag is named *dangerously*, never saved and never passed by an agent; the start line and a page banner say it plainly; tunnels (step 1) come first and cover most needs |
+| **`tailscale serve` lets the whole tailnet act as the user**: until atm reads who called, every tailnet device that can reach it is treated as the machine's user, writes included | medium | anyone on the tailnet (a shared one, a compromised node) reads every project and decides reviews as Hakan | the guide says it is for the user's own devices and to limit it with the tailnet's access policy; `--allow-host` must name the address on each start; atm reading Tailscale's identity is the later sign-in step |
+| **A remote write bypasses a rule** that only one front end checks | medium | a review decided or a task changed against atm's rules | corridor's handler calls the same atm-lib functions as the REST routes (§5.3); its tests run every refusal |
+| **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` at login later (task 11) |
+| **Version skew** between the app and the server's atm | high over time | calls refused, or misread | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message; replies are decoded strictly |
+| **corridor is young** (0.4, our own; no Windows remote) | medium | bugs on the connection path; a Windows machine can't be the server | we own it and fix it there; Windows servers wait on corridor; `cargo deny` covers its dependencies |
+| **Another local user on the server reaches atm's socket** | low | acts as the SSH user | the socket is 0600 in a 0700 folder; a test checks its mode |
+
+### 6.2 Risks of the later steps
+
+These come with the read-only network listener and sign-in (§5.2, steps 2 and 3), which are not proposed now. They
+are listed so those steps are judged with them.
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| **The user opens a listener on a network they don't control** (a café's Wi-Fi) | medium | every project readable by strangers | public addresses and `0.0.0.0` refused; the flag is named *dangerously*, never saved and never passed by an agent; the start line and a page banner say it plainly |
 | **Every registered project is exposed** when one is meant to be shared | high, without a limit | confidentiality of unrelated projects | serve only one workspace remotely (open issue 4) |
 | **Plain HTTP on a LAN is read on the wire** | medium | task text, documents and diffs seen by the network | read-only and anonymous only there: no password or cookie crosses it; the start line says *no encryption*; TLS later (open issue 5) |
-| **An identity is forged** | low | a stranger writes as someone allowed to | layer 1 trusts only `tailscaled`'s answer for a tailnet peer, and `tailscale serve`'s headers only on loopback (where any caller is already the machine's user); no layer trusts a header from the network |
-| **A remote write bypasses a rule** that only one front end checks | medium | a review decided or a task changed against atm's rules | both directions call the same atm-lib functions as the REST routes (§5.3); the handler's tests run every refusal |
-| **`atm service` isn't running on the remote** | high, at first | direction 1 shows nothing | a clear *atm isn't running there* message with what to run; `atm service` at login later (task 11) |
-| **Version skew** between the app and the remote's atm | high over time | calls refused, or misread | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message; replies are decoded strictly |
-| **corridor is young** (0.4, our own; no Windows remote) | medium | bugs on the connection path; Windows machines can't be remotes | we own it and fix it there; Windows as a remote waits on corridor; `cargo deny` covers its dependencies |
-| **Another local user on the remote reaches the socket** | low | acts as the SSH user | the socket is 0600 in a 0700 folder; a test checks its mode |
-| **The scope grows into a hosted service** | medium | a large attack surface for a local tool | the plan stops at layer 2 unless someone asks for OAuth (open issue 6); no public listener at any step |
+| **An identity is forged** | low | a stranger writes as someone allowed to | only `tailscaled`'s answer is trusted for a tailnet peer, and `tailscale serve`'s headers only on loopback; no header from the network is trusted |
+| **The scope grows into a hosted service** | medium | a large attack surface for a local tool | the plan stops at passwords unless someone asks for OAuth (open issue 6); no public listener at any step |
 
 ## 7. Open issues
 
