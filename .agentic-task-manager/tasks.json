@@ -20898,14 +20898,14 @@
       "description": "[Remote access](docs/remote-access-design.md) §5.3 (flows 1, 4 and 6) and §9, task 5.\n\n- One `corridor::Client<AtmProtocol>` per machine, opened on first use and kept, where the app and the CLI both reach it (the layer rule decides where; say which in the commit).\n- The app command `remote_request(machine, request)`, on the user's action in the page (I27's row): sends a REST request through that machine's client and returns the response as `fetch` would.\n- The connection's state (Connecting, Installing, AwaitingApproval, Connected, Reconnecting, EndpointUnavailable, VersionMismatch, Failed) reaches the page as an event per machine; `EndpointUnavailable` reads *atm isn't running on <machine>: run atm service start there*.\n\n## Tests\nUnit tests with corridor's test transport; integration tests over corridor's `Local` transport against `atm service`'s socket (a read, a 304, a refused write, the endpoint missing).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27368-ca29-7420-874b-4072cdc0b1d2",
         "01a27368-ca29-7420-874b-40746717c7f4"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:32:14Z",
+      "updated_at": "2026-12-14T08:55:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20921,7 +20921,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "8871d53ad26a784e822138b8e861ddaf88d3b8db",
+      "code_reviews": [
+        {
+          "id": "01a273c3-60e8-75c2-be59-7689fe8e7d39",
+          "ref": "CR-387"
+        }
+      ],
+      "review_requested_at": "2026-12-14T08:55:13Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T08:55:13Z",
+          "kind": "review",
+          "text": "CR-387: A corridor client per machine, remote_request and the machines' states",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27368-ca29-7420-874b-4076d3aacedc",
