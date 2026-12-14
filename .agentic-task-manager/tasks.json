@@ -18545,14 +18545,14 @@
       "description": "Measure where CI and the release spend their time, so every later task in the sprint can show what it saved.\n\n## Change\n- A script, `tests/ci/timings.mjs`, that reads a workflow run with `gh run view <id> --json jobs` and prints each job's steps with their durations, longest first, and the job's total.\n- `docs/ci-timings.md`: the table for the last three green CI runs on the sprint branch and the release runs of 0.48.0 and 0.49.0, with the targets: every CI job under 10 minutes, and a pushed tag to a drafted release under 10 minutes.\n\n## Known baseline\nThe green 0.49.0 run's Windows job took 43 min (clippy 10.5, the nextest install 6.7, the test compile 13, the tests 2.2, the build and the CLI suite 9). Linux and macOS took about 20 min, and the 0.48.0 release 27 min.\n\n## Tests\nThe script's table formatting has unit tests on a saved `gh` JSON sample.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "tests/ci/timings.mjs",
         "docs/ci-timings.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-14T17:11:38Z",
+      "updated_at": "2026-12-14T17:12:11Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18570,7 +18570,13 @@
       "number": 999,
       "components": [
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-14T17:12:11Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c4a7e78dbd",
@@ -22033,7 +22039,7 @@
       "description": "Dependabot's medium alert on `main` (RUSTSEC-2024-0429): glib 0.18.5's `VariantStrIter` is unsound; fixed in glib 0.20. It comes in only through Tauri 2's GTK 3 webview on Linux (wry, tao, webkit2gtk, muda), and `deny.toml` already ignores it with its reason (ATM-782, ATM-938). The alert is still open on GitHub.\n\nRechecked on 2026-12-14: Tauri 2.12.7 is still the newest 2.x, on gtk 0.18. wry 0.58.2 moves to gtk 0.19, but only the Tauri 3 alphas use it.\n\n## Do\n- **Once a stable Tauri uses wry 0.58 or later:** update to it, check that glib 0.18 is gone from `cargo tree -i glib`, drop the `deny.toml` ignore, update `docs/security-architecture.md` §5, then run `cargo deny check`, the build and the app's tests.\n- **Until then:** the user dismisses the alert on GitHub as tolerable risk, with the reason `deny.toml` gives.\n\nThe cross-spawn alert on `main` is ATM-1010's, fixed on `remote-projects` and merged with the release PR.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "Cargo.lock",
@@ -22041,7 +22047,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T17:11:59Z",
-      "updated_at": "2026-12-14T17:12:05Z",
+      "updated_at": "2026-12-14T17:13:39Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22052,17 +22058,34 @@
       ],
       "sprint": "Remote Projects",
       "number": 1050,
-      "started_at": "2026-12-14T17:12:01Z",
+      "blocks": [
+        {
+          "from": "2026-12-14T17:12:05Z",
+          "to": "2026-12-14T17:13:37Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-14T17:12:01Z",
+          "to": "2026-12-14T17:12:05Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-14T17:13:37Z",
+          "kind": "answer",
+          "text": "No stable Tauri moves off glib 0.18 yet (2.12.7 is the newest 2.x, and only the 3.0 alphas use wry 0.58). Nothing in the tree calls VariantStrIter. Will you dismiss Dependabot alert 5 on GitHub as tolerable risk with the deny.toml reason, or should I dismiss it with gh? → Dismiss it. Dismissed on GitHub as tolerable risk on 2026-12-14, with the deny.toml reason.",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-14T17:13:39Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "No stable Tauri moves off glib 0.18 yet (2.12.7 is the newest 2.x, and only the 3.0 alphas use wry 0.58). Nothing in the tree calls VariantStrIter. Will you dismiss Dependabot alert 5 on GitHub as tolerable risk with the deny.toml reason, or should I dismiss it with gh?"
-      ],
-      "blocked_at": "2026-12-14T17:12:05Z"
+      }
     }
   ]
 }
