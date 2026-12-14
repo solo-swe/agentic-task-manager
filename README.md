@@ -784,6 +784,17 @@ This is for your own machines: anyone who can use the tunnel acts as you on the 
 (reviews, the inbox, your workspaces). atm's server must be running there first: `atm service start` on the server,
 or `atm service install` once, so it starts whenever you log in there.
 
+### Adding another machine's projects (the app)
+
+In the atm app, a workspace's **Add project…** has **From another machine…**: it adds a machine you reach over SSH
+(its host, as in `~/.ssh/config`), installs what atm needs to talk to atm there on the first connection, then lists
+that machine's projects for you to choose, or all of one of its workspaces, now and later. A machine added before is
+listed there too, straight to its projects.
+
+Don't see your project? Run `atm db migrate` once in its folder on that machine: atm there lists only the projects it
+has met, so a clone nobody ran atm in yet is missing (`atm db init` for a folder with no tasks yet). The app doesn't
+create projects on another machine.
+
 ### Watching live progress
 
 1. Start the dashboard (auto-refresh is on by default, every 5s)

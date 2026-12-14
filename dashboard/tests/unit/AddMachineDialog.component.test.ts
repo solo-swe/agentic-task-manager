@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdditionResult, ConnectionNotice, MachineForm } from '../../src/lib/api/machines';
 import AddMachineDialog from '../../src/lib/machines/AddMachineDialog.svelte';
+import { machineDialog, openAddMachine } from '../../src/lib/machines/target.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 
 // The Add machine dialog (ATM-1037): each step of the first connection and each failure, the app's commands a fake's.
@@ -14,6 +15,11 @@ const api = vi.hoisted(() => ({
   ]),
   addMachine: vi.fn(),
   renameMachine: vi.fn(async (): Promise<{ ok: true } | { ok: false; message: string }> => ({ ok: true })),
+  machineCatalog: vi.fn(async () => ({
+    ok: true as const,
+    answer: { workspaces: [{ id: 'default', projects: [{ id: 'atm', name: 'ATM', path: '/src/atm' }] }] },
+  })),
+  addRemoteProjects: vi.fn(async () => ({ ok: true as const, added: 1 })),
 }));
 vi.mock('../../src/lib/api/machines', () => api);
 const shell = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
@@ -58,6 +64,8 @@ const added: AdditionResult = {
 beforeEach(() => {
   held = [];
   dashboard.closeDialog();
+  machineDialog.workspace = null;
+  machineDialog.machine = null;
   for (const fn of [...Object.values(api), ...Object.values(shell)]) fn.mockClear();
   api.addMachine.mockImplementation(
     (form: MachineForm, fingerprint: string | null, tell: (n: ConnectionNotice) => void) =>
@@ -76,9 +84,7 @@ describe('the form', () => {
     await fireEvent.input(host, { target: { value: 'gpu' } });
     expect(
       [...document.querySelectorAll<HTMLElement>('#add-machine-suggestions button')].map((b) => b.dataset.host),
-    ).toEqual([
-      'gpu-vm',
-    ]);
+    ).toEqual(['gpu-vm']);
     await fireEvent.click($('#add-machine-suggestions button')!);
     expect(host).toHaveValue('gpu-vm');
     expect($('#add-machine-suggestions')).toBeNull();
@@ -191,5 +197,43 @@ describe('connecting the first time', () => {
     await tick();
     expect(await found('#add-machine-form')).toBeInTheDocument();
     expect($('#add-machine-failure')).toBeNull();
+  });
+});
+
+describe('opened for a workspace (ATM-1038)', () => {
+  it('for a machine added before, starts at choosing its projects, and closes once they are added', async () => {
+    const reload = vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
+    openAddMachine({ workspace: 'work', machine: { id: 'box', name: 'Build box' } });
+    render(AddMachineDialog);
+    expect(await found('#add-machine-panel h3')).toHaveTextContent('Add projects from Build box to work');
+    await waitFor(() => expect(api.machineCatalog).toHaveBeenCalledWith('box', 'work'));
+    expect(api.machineSuggestions).not.toHaveBeenCalled();
+    await fireEvent.click(await found('[data-project="atm"]'));
+    await fireEvent.click($('#machine-projects-add')!);
+    await waitFor(() => expect(dashboard.dialog).toBeNull());
+    expect(api.addRemoteProjects).toHaveBeenCalledWith('work', 'box', 'default', [
+      { id: 'atm', name: 'ATM', path: '/src/atm' },
+    ]);
+    expect(reload).toHaveBeenCalled();
+    reload.mockRestore();
+  });
+
+  it('for a new machine, goes on to choosing its projects once it is added, by the name it was given', async () => {
+    openAddMachine({ workspace: 'work' });
+    render(AddMachineDialog);
+    await fireEvent.input(await found('#add-machine-host'), { target: { value: 'build-box' } });
+    await fireEvent.click($('#add-machine-connect')!);
+    await tick();
+    held[0].answer(added);
+    expect(await found('#add-machine-added')).toHaveTextContent('Next, choose its projects for work.');
+    await fireEvent.input($('#add-machine-name')!, { target: { value: 'Build box' } });
+    expect($('#add-machine-done')).toHaveTextContent('Choose its projects');
+    await fireEvent.click($('#add-machine-done')!);
+    expect(await found('#machine-projects')).toBeInTheDocument();
+    expect($('#add-machine-panel h3')).toHaveTextContent('Add projects from Build box to work');
+    expect(api.machineCatalog).toHaveBeenCalledWith('build-box', 'work');
+    // Cancel there closes the dialog: the machine stays added
+    await fireEvent.click(await found('#machine-projects .workspace-button:not(.primary)'));
+    expect(dashboard.dialog).toBeNull();
   });
 });

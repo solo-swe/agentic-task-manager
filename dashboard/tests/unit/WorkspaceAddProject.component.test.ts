@@ -22,11 +22,17 @@ const api = vi.hoisted(() => ({
   })),
 }));
 vi.mock('../../src/lib/api/workspace-changes', () => api);
+const machines = vi.hoisted(() => ({
+  listMachines: vi.fn(async (): Promise<{ id: string; name: string; host: string }[]> => []),
+}));
+vi.mock('../../src/lib/api/machines', () => machines);
+const target = vi.hoisted(() => ({ openAddMachine: vi.fn() }));
+vi.mock('../../src/lib/machines/target.svelte', () => target);
 
 describe('WorkspaceAddProject in the app', () => {
   const onchanged = vi.fn(async () => {});
   beforeEach(() => {
-    for (const fn of [...Object.values(api), onchanged]) fn.mockClear();
+    for (const fn of [...Object.values(api), onchanged, machines.listMachines, target.openAddMachine]) fn.mockClear();
   });
 
   /** The menu open, a path typed and Add pressed */
@@ -111,5 +117,36 @@ describe('WorkspaceAddProject in the app', () => {
       expect(document.querySelector('#workspace-add-panel [role="alert"]')).toHaveTextContent('not a folder: /nope'),
     );
     expect(onchanged).not.toHaveBeenCalled();
+  });
+
+  // ATM-1038: another machine's projects
+  it('from another machine: a new one through the Add machine dialog, or one added before straight to its projects', async () => {
+    machines.listMachines.mockResolvedValueOnce([{ id: 'box', name: 'Build box', host: 'box.lan' }]);
+    render(WorkspaceAddProject, { workspace: 'work', known: [], opened: true, onchanged });
+    const listed = await waitFor(() => {
+      const found = document.querySelector<HTMLButtonElement>('#workspace-machines [data-machine="box"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(listed).toHaveTextContent('Build box box.lan');
+    await fireEvent.click(listed);
+    expect(target.openAddMachine).toHaveBeenLastCalledWith({
+      workspace: 'work',
+      machine: { id: 'box', name: 'Build box' },
+    });
+    await waitFor(() => expect(document.querySelector('#workspace-add-panel')).toBeNull());
+  });
+
+  it('from another machine…, with none added yet, opens the Add machine dialog for the workspace', async () => {
+    render(WorkspaceAddProject, { workspace: 'work', known: [], opened: true, onchanged });
+    const button = await waitFor(() => {
+      const found = document.querySelector<HTMLButtonElement>('#workspace-from-machine');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    await waitFor(() => expect(machines.listMachines).toHaveBeenCalled());
+    expect(document.querySelector('#workspace-machines')).toBeNull();
+    await fireEvent.click(button);
+    expect(target.openAddMachine).toHaveBeenLastCalledWith({ workspace: 'work', machine: null });
   });
 });

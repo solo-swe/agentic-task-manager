@@ -7,6 +7,7 @@
   import { workspacesOf } from '../address';
   import { inApp } from '../api/http';
   import { editWorkspace } from '../api/workspace-changes';
+  import { openAddMachine } from '../machines/target.svelte';
   import { navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -117,7 +118,7 @@
     >
     {#if inApp}
       <h2 class="workspaces-heading machines">Machines</h2>
-      <button class="workspaces-new" id="workspaces-add-machine" onclick={() => dashboard.openDialog('add-machine')}
+      <button class="workspaces-new" id="workspaces-add-machine" onclick={() => openAddMachine()}
         ><Icon name="plus" size={14} /> Add a machine</button
       >
     {/if}

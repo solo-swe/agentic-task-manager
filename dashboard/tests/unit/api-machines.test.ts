@@ -14,8 +14,15 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }));
 
-const { SUGGESTIONS_WAIT_MS, addMachine, machineSuggestions, renameMachine } =
-  await import('../../src/lib/api/machines');
+const {
+  SUGGESTIONS_WAIT_MS,
+  addMachine,
+  addRemoteProjects,
+  listMachines,
+  machineCatalog,
+  machineSuggestions,
+  renameMachine,
+} = await import('../../src/lib/api/machines');
 
 beforeEach(() => {
   app.inApp = true;
@@ -101,6 +108,49 @@ describe('adding a machine', () => {
       message: 'A machine is added in the atm app.',
     });
     expect(app.invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe('a machine’s projects (ATM-1038)', () => {
+  it('lists the machines, those without an ID or name left out; none on a failure or in the browser', async () => {
+    app.invoke.mockResolvedValueOnce({ machines: [{ id: 'box', name: 'Box', host: 'box.lan' }, { id: 'x' }, null] });
+    expect(await listMachines()).toEqual([{ id: 'box', name: 'Box', host: 'box.lan' }]);
+    expect(app.invoke).toHaveBeenCalledWith('list_machines');
+    app.invoke.mockResolvedValueOnce({ machines: 'box' });
+    expect(await listMachines()).toEqual([]);
+    app.invoke.mockRejectedValueOnce(new Error('no'));
+    expect(await listMachines()).toEqual([]);
+    app.inApp = false;
+    expect(await listMachines()).toEqual([]);
+  });
+
+  it('reads a machine’s catalog for a workspace here, or says why not', async () => {
+    app.invoke.mockResolvedValueOnce({ workspaces: [] });
+    expect(await machineCatalog('box', 'work')).toEqual({ ok: true, answer: { workspaces: [] } });
+    expect(app.invoke).toHaveBeenCalledWith('machine_projects', { machine: 'box', workspace: 'work' });
+    app.invoke.mockRejectedValueOnce({ kind: 'failed', message: 'box: offline' });
+    expect(await machineCatalog('box', 'work')).toEqual({ ok: false, message: 'box: offline' });
+    app.inApp = false;
+    expect(await machineCatalog('box', 'work')).toEqual({
+      ok: false,
+      message: 'Another machine’s projects are added in the atm app.',
+    });
+  });
+
+  it('adds some projects of a machine’s workspace, or all of it, saying how many were new', async () => {
+    const projects = [{ id: 'atm', name: 'ATM', path: '/src/atm' }];
+    app.invoke.mockResolvedValueOnce({ added: 1 });
+    expect(await addRemoteProjects('work', 'box', 'default', projects)).toEqual({ ok: true, added: 1 });
+    expect(app.invoke).toHaveBeenCalledWith('add_remote_projects', {
+      workspace: 'work',
+      machine: 'box',
+      serverWorkspace: 'default',
+      projects,
+    });
+    app.invoke.mockResolvedValueOnce({});
+    expect(await addRemoteProjects('work', 'box', 'default', null)).toEqual({ ok: true, added: 0 });
+    app.invoke.mockRejectedValueOnce({ kind: 'not_found', message: 'no machine box' });
+    expect(await addRemoteProjects('work', 'box', 'default', null)).toEqual({ ok: false, message: 'no machine box' });
   });
 });
 

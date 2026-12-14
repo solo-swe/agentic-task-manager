@@ -2,11 +2,14 @@
   // Add project… on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): one menu with two ways in.
   // A project atm knows (another workspace lists it), in the app and the browser; a folder, in the app only, picked in
   // the system's folder dialog or by its path: a folder with no project yet is set up only after a confirmation naming
-  // it.
+  // it. In the app, a third: another machine's projects (ATM-1038), a new machine's through the Add machine dialog, or
+  // those of a machine added before, chosen in the same dialog.
   import { Popover } from 'bits-ui';
   import { untrack } from 'svelte';
   import { inApp } from '../api/http';
+  import { listMachines, type Machine } from '../api/machines';
   import { addFolder, addKnownProject, chooseFolder, setUpFolder } from '../api/workspace-changes';
+  import { openAddMachine } from '../machines/target.svelte';
   import Icon from '../ui/Icon.svelte';
   import type { KnownProject } from '../workspace-screen';
 
@@ -69,6 +72,18 @@
     }
     path = '';
     await onchanged({ ok: true });
+  }
+
+  // The machines added before, read each time it opens, in the app (ATM-1038)
+  let machines = $state.raw<Machine[]>([]);
+  $effect(() => {
+    if (open && inApp) void listMachines().then((found) => (machines = found));
+  });
+
+  /** The Add machine dialog for this workspace: a new machine (null), or the projects of one added before */
+  function fromMachine(machine: Machine | null) {
+    open = false;
+    openAddMachine({ workspace, machine: machine && { id: machine.id, name: machine.name } });
   }
 
   async function confirmSetUp(folder: string) {
@@ -162,6 +177,28 @@
                 >
               </form>
             {/if}
+            {#if inApp}
+              <span class="menu-label">Another machine</span>
+              <button class="workspace-button" id="workspace-from-machine" onclick={() => fromMachine(null)}
+                ><Icon name="server" size={14} /> From another machine…</button
+              >
+              {#if machines.length}
+                <ul class="workspace-known" id="workspace-machines">
+                  {#each machines as machine (machine.id)}
+                    <li>
+                      <button
+                        class="workspace-known-project"
+                        data-machine={machine.id}
+                        onclick={() => fromMachine(machine)}
+                      >
+                        <span class="workspace-project-name">{machine.name}</span>
+                        <span class="workspace-project-path">{machine.host}</span>
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            {/if}
             {#if problem}<p class="workspace-problem" role="alert">{problem}</p>{/if}
           </div>
         </div>
@@ -181,6 +218,7 @@
   .workspace-known {
     display: flex;
     flex-direction: column;
+    font-size: var(--text-sm);
     gap: var(--space-1);
     list-style: none;
     margin: 0;

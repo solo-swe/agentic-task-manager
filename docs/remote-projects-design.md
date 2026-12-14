@@ -260,6 +260,14 @@ annotation "Always shown, with a tooltip saying why: atm lists only the projects
   machine with no atm projects says the same in place of the list. The app doesn't create projects on another machine.
 - **The same words in the README and Help:** the README's remote projects section and the Help page's say it in the
   same terms ([ATM-1038](#task=ATM-1038), which builds this dialog).
+- **As built (ATM-1038):** the step is the Add machine dialog's last (`machines/MachineProjects.svelte`, its rules in
+  `machine-projects.ts`), from the app's `machine_projects` and `add_remote_projects`. *All* is a checkbox per
+  workspace of the machine rather than one radio, since a machine may have several: checked, it checks that
+  workspace's projects with it and adds the workspace whole (one entry that follows it); a workspace already listed
+  whole here shows checked and disabled. With one workspace there, its name isn't shown and the checkbox reads *All
+  projects on build-box, now and later*. *From another machine…* opens the Add machine dialog for the workspace
+  (`machines/target.svelte.ts`), which goes on to this step once the machine is added; a machine added before opens
+  the dialog at this step. Adding reloads the workspaces and closes the dialog.
 
 ## 4. Removing
 

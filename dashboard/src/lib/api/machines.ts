@@ -96,6 +96,61 @@ export async function addMachine(
   }
 }
 
+/** The user's machines, in the order they were added; none outside the app or when the app can't say */
+export async function listMachines(): Promise<Machine[]> {
+  if (!inApp) return [];
+  try {
+    const answer = await invoke<{ machines?: unknown }>('list_machines');
+    return (Array.isArray(answer.machines) ? answer.machines : []).filter(
+      (m): m is Machine => !!m && typeof m === 'object' && typeof m.id === 'string' && typeof m.name === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** The workspaces of atm on machine `machine`, each with its projects, those workspace `workspace` here lists marked:
+ * the app's answer as it is (`{workspaces: [...]}`, read by `machine-projects.ts`), or why not */
+export async function machineCatalog(
+  machine: string,
+  workspace: string,
+): Promise<{ ok: true; answer: unknown } | { ok: false; message: string }> {
+  if (!inApp) return { ok: false, message: 'Another machine’s projects are added in the atm app.' };
+  try {
+    return { ok: true, answer: await invoke('machine_projects', { machine, workspace }) };
+  } catch (e) {
+    return { ok: false, message: message(e) };
+  }
+}
+
+/** A project of a machine's workspace, as the user chose it */
+export interface PickedRemoteProject {
+  id: string;
+  name: string;
+  path: string;
+}
+
+/** Workspace `workspace` here lists `projects` of the machine's workspace `serverWorkspace`, or all of it (now and
+ * later) with null: how many it didn't list before, or why not. Nothing on the machine changes */
+export async function addRemoteProjects(
+  workspace: string,
+  machine: string,
+  serverWorkspace: string,
+  projects: PickedRemoteProject[] | null,
+): Promise<{ ok: true; added: number } | { ok: false; message: string }> {
+  try {
+    const answer = await invoke<{ added?: unknown }>('add_remote_projects', {
+      workspace,
+      machine,
+      serverWorkspace,
+      projects,
+    });
+    return { ok: true, added: typeof answer.added === 'number' ? answer.added : 0 };
+  } catch (e) {
+    return { ok: false, message: message(e) };
+  }
+}
+
 /** Machine `id` called `name` now */
 export async function renameMachine(id: string, name: string): Promise<{ ok: true } | { ok: false; message: string }> {
   try {

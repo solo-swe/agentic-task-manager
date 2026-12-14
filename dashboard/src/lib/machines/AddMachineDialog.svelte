@@ -4,13 +4,18 @@
   // connection's steps in place, one at a time, as the app tells them (corridor installing its bridge, with its
   // progress; a Tailscale approval in the browser; a new host key's fingerprint to confirm), and each failure with what
   // to do. Nothing is kept until atm answers on the machine; once it has, its name can be changed. Closing the dialog
-  // only stops listening: a connection already started goes on in the app.
+  // only stops listening: a connection already started goes on in the app. Opened for a workspace here (ATM-1038:
+  // Add project's From another machine…), the machine's projects are chosen for it next; for a machine added before,
+  // the dialog starts there.
   import { addMachine, machineSuggestions, renameMachine } from '../api/machines';
   import type { ConnectionNotice, Machine, MachineForm, MachineSuggestion } from '../api/machines';
   import { openUrl } from '../api/shell';
   import { connectingView, formOf, matchingSuggestions, shortName, sourceLabel } from '../add-machine';
   import { dashboard } from '../state.svelte';
   import Dialog from '../ui/Dialog.svelte';
+  import { workspaceName } from '../ui/WorkspaceMark.svelte';
+  import MachineProjects from './MachineProjects.svelte';
+  import { machineDialog, type ChosenMachine } from './target.svelte';
 
   const open = $derived(dashboard.dialog === 'add-machine');
 
@@ -19,7 +24,14 @@
     | { step: 'connecting' }
     | { step: 'host_key'; fingerprint: string }
     | { step: 'failure'; title: string; message: string }
-    | { step: 'added'; machine: Machine; version: string };
+    | { step: 'added'; machine: Machine; version: string }
+    | { step: 'projects'; machine: ChosenMachine; workspace: string };
+
+  /** The workspace here projects are added to, by its name */
+  const nameOf = (id: string) => {
+    const known = dashboard.workspaces.find((w) => w.id === id);
+    return known ? workspaceName(known) : id;
+  };
 
   let fields = $state({ host: '', user: '', port: '' });
   let problem = $state<string | null>(null);
@@ -47,6 +59,11 @@
     view = { step: 'form' };
     notice = null;
     suggestions = [];
+    const { workspace, machine } = machineDialog;
+    if (workspace && machine) {
+      view = { step: 'projects', machine, workspace };
+      return;
+    }
     void machineSuggestions().then((found) => (suggestions = found));
   });
 
@@ -100,8 +117,20 @@
         return;
       }
     }
+    const workspace = machineDialog.workspace;
+    if (workspace) view = { step: 'projects', machine: { id: machine.id, name: wanted || machine.name }, workspace };
+    else close();
+  }
+
+  async function projectsAdded() {
+    await dashboard.reloadWorkspaces();
     close();
   }
+
+  const title = $derived.by(() => {
+    if (view.step === 'projects') return `Add projects from ${view.machine.name} to ${nameOf(view.workspace)}`;
+    return view.step === 'form' ? 'Add a machine' : `Add a machine: ${called}`;
+  });
 
   function pick(suggestion: MachineSuggestion) {
     fields.host = suggestion.host;
@@ -109,12 +138,7 @@
   }
 </script>
 
-<Dialog
-  id="add-machine"
-  title={view.step === 'form' ? 'Add a machine' : `Add a machine: ${called}`}
-  {open}
-  onclose={close}
->
+<Dialog id="add-machine" {title} {open} onclose={close}>
   {#if view.step === 'form'}
     <form
       class="add-machine-form"
@@ -245,6 +269,16 @@
         >
       </div>
     </section>
+  {:else if view.step === 'projects'}
+    {#key `${view.machine.id} ${view.workspace}`}
+      <MachineProjects
+        machine={view.machine}
+        workspace={view.workspace}
+        workspaceName={nameOf(view.workspace)}
+        oncancel={close}
+        onadded={() => void projectsAdded()}
+      />
+    {/key}
   {:else}
     <form
       class="add-machine-step"
@@ -255,13 +289,19 @@
       }}
     >
       <h4>{view.machine.name} is added</h4>
-      <p>atm {view.version} answered there. A workspace’s <em>Add project</em> adds its projects there.</p>
+      {#if machineDialog.workspace}
+        <p>atm {view.version} answered there. Next, choose its projects for {nameOf(machineDialog.workspace)}.</p>
+      {:else}
+        <p>atm {view.version} answered there. A workspace’s <em>Add project</em> adds its projects there.</p>
+      {/if}
       <label class="add-machine-name"
         >Its name in atm <input id="add-machine-name" bind:value={name} maxlength="64" /></label
       >
       {#if renameProblem}<p class="add-machine-problem" role="alert">{renameProblem}</p>{/if}
       <div class="add-machine-actions">
-        <button type="submit" class="workspace-button primary" id="add-machine-done">Done</button>
+        <button type="submit" class="workspace-button primary" id="add-machine-done"
+          >{machineDialog.workspace ? 'Choose its projects' : 'Done'}</button
+        >
       </div>
     </form>
   {/if}

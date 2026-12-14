@@ -1573,6 +1573,10 @@ export class TasksServer {
     ok?: Record<string, unknown>;
     error?: string;
   }[] = [];
+  /** The machines `list_machines` answers (ATM-1038) */
+  machines: { id: string; name: string; host: string }[] = [];
+  /** What `machine_projects` answers, by machine ID: its workspaces with their projects */
+  machineCatalogs: Record<string, { workspaces: unknown[] }> = {};
   /** The machine commands the page called, with their arguments (the channel left out) */
   machineCalls: { command: string; args: Record<string, unknown> }[] = [];
 
@@ -1951,6 +1955,15 @@ export class TasksServer {
       // The machines (ATM-1037): the suggestions, and each add played as the next script says
       case 'machine_suggestions':
         return { ok: { suggestions: this.machineSuggestions } };
+      // A machine's projects (ATM-1038): its catalog as `machineCatalogs` gives it, the additions recorded
+      case 'list_machines':
+        return { ok: { machines: this.machines } };
+      case 'machine_projects':
+        this.machineCalls.push({ command, args });
+        return { ok: this.machineCatalogs[String(args.machine)] ?? { workspaces: [] } };
+      case 'add_remote_projects':
+        this.machineCalls.push({ command, args });
+        return { ok: { added: Array.isArray(args.projects) ? args.projects.length : 1 } };
       case 'rename_machine':
         this.machineCalls.push({ command, args });
         return { ok: { id: args.machine, name: args.name } };

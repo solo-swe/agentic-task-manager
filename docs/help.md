@@ -43,7 +43,11 @@ Projects and search cover the workspace shown.
   - make a new workspace: its name, then the icon and color it suggests, or your own from its grid of icons;
   - rename it, change its icon and color, and drag the list to change the order the switcher shows;
   - **Add project…**: one atm knows already, or, in the app, a folder (set up as a project there if it has none,
-    after you confirm);
+    after you confirm), or another machine's projects: **From another machine…** adds a machine reached over SSH,
+    then you choose its projects (or all of a workspace there, now and later); a machine added before is listed
+    under it. Don't see your project? Run `atm db migrate` once in its folder on that machine: atm there lists only
+    the projects it has met (`atm db init` for a folder with no tasks yet). The app doesn't create projects on
+    another machine;
   - **Remove** a project from the workspace (its tabs there close), or, in the app, **Remove missing projects** (those
     whose folder is gone);
   - **Delete** a workspace (not default): its tabs close. Removing and deleting never touch a project's folder or tasks,
