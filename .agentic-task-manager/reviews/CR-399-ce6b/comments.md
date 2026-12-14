@@ -41,3 +41,13 @@
     Two problems in the run itself were fixed too (it asked a restarted machine before its sshd listened, and its write-in-flight step unpaused the machine first, which let the comment through). They needed no task.
 
     **Proposed:** one follow-up task for F7, *The CLI says a machine isn't answering when its connection can't be opened*, P3, in this sprint or the backlog. Shall I add it, and where?
+
+## (the review) · round 2 · t3
+- [ ] **Hakan Serce** · 2026-12-14T19:19:20Z · c8
+  I see errors in a comment entering attempt, is that expected?
+  - **claude:04883633** · 2026-12-14T19:19:34Z · c9
+    If you mean screenshot 14 (14-write-in-flight.png), yes, that error is expected: it is the test of a write whose connection drops (step 31). The run pauses gone, sends a comment, and kills gone before it can answer, so the comment can't be confirmed. The app is meant to say exactly that: *Not saved: The connection to gone dropped before it answered: the change may not have been made…*, keeping the comment in its box to send again. Step 32 then checks that nothing reached gone. The screenshot is now from after the F8 fix, so the words show once, under the box.
+
+    Every other comment step (25, on alpha @ box) saves without an error (screenshot 09).
+
+    If you meant an error you saw yourself while writing a comment on this review, that isn't expected: what did it say, and where (the dashboard or the app)?
