@@ -21135,11 +21135,11 @@
       "description": "Today a review comment that is typed but neither sent nor added to the review is lost when the user clicks elsewhere in the document: the box closes and its text is gone.\n\n## Change\nWhen a comment box with text in it loses focus (or closes for any reason other than the user's *Cancel*), its text is saved as a draft comment of the review, as *Add to review* would, so it shows where it was written and can be edited or sent later. An empty box saves nothing. A reply box behaves the same.\n\n## Tests\nComponent tests: typing then blurring saves a draft with that text; blurring an empty box saves nothing; *Cancel* saves nothing. An e2e spec: type a comment, click elsewhere in the document, the draft is there after a reload. A UI test report with screenshots.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-14T07:17:06Z",
-      "updated_at": "2026-12-14T07:22:16Z",
+      "updated_at": "2026-12-14T08:10:00Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21164,15 +21164,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T07:22:16Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T07:22:16Z",
           "kind": "review",
           "text": "CR-380: A comment being written is kept as a draft when other lines are picked",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T08:09:39Z",
+          "kind": "note",
+          "text": "Approved: in CR-380 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T08:10:00Z",
+          "kind": "outcome",
+          "text": "Approved in CR-380: a comment being written is kept as a draft when the reviewer picks other lines.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T07:22:16Z",
+          "to": "2026-12-14T08:09:39Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T08:10:00Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
