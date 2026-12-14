@@ -236,7 +236,7 @@ window "Add projects from build-box to Work" device=desktop:
       checkbox "ATM · Agentic Task Manager · ~/agentic-task-manager" checked
       checkbox "FIG · Fig · ~/fig"
       checkbox "LAB · Experiments · ~/lab · already in Work" checked disabled
-    text "Don't see your project? Run atm db migrate once in its folder on build-box." muted size=small icon="info" id=hint
+    text "Don't see your project? Run atm db migrate once in its folder on build-box." muted size=small id=hint
   footer:
     row justify=end:
       button "Cancel"
@@ -259,9 +259,11 @@ annotation "Always shown, with a tooltip saying why: atm lists only the projects
 
 - **A remote project** is removed from a workspace as a local one is (workspaces design §5.1): it leaves this
   workspace only. Nothing on the machine changes.
-- **A machine** is removed in the Workspaces screen's *Machines* list (§6): its entries leave every workspace, its
-  pinned host key is forgotten, and its connection closes. corridor's bridge stays on the machine (about 2 MB, in
-  corridor's folder there) and the dialog says how to delete it; atm on the machine is untouched.
+- **A machine** is removed in the Workspaces screen's *Machines* list (§6), at once, with no warning to confirm
+  (Hakan, CR-382): its entries leave this app's workspaces, its pinned host key is forgotten, and its connection
+  closes. Nothing on the machine changes (atm, its projects and corridor's bridge there stay as they were), so adding
+  it back is the same one step as before. The Help page says where corridor's bridge is on a machine, for whoever
+  wants it gone.
 
 ## 5. Remote projects at work
 
@@ -358,13 +360,12 @@ window "Workspaces" device=desktop:
         row:
           button "Reconnect"
           button "Rename"
+          button "Remove machine" id=remove
       section "In workspaces":
         list:
           item "Work: ATM, LAB"
           item "Home: all projects"
-      section "Danger":
-        button "Remove machine…" id=remove
-annotation "Removes its projects from every workspace and forgets its host key; says how to delete corridor's files on it" target="remove" position=right
+annotation "Removes it and its projects from this app's workspaces at once; nothing on build-box changes, and adding it back is one step" target="remove" position=right
 ```
 
 ## 7. The app underneath

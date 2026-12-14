@@ -20538,9 +20538,9 @@
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:18:38Z",
+      "updated_at": "2026-12-14T08:19:53Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -20563,15 +20563,22 @@
         }
       ],
       "review_requested_at": "2026-12-14T07:29:46Z",
-      "review_state": "waiting",
+      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-12-14T07:29:46Z",
           "kind": "review",
           "text": "CR-382: The older remote designs updated to the remote access design",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T08:19:53Z",
+          "kind": "rejection",
+          "text": "CR-382 round 3: 2 open comments",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-14T08:19:53Z"
     },
     {
       "id": "01a27368-ca29-7420-874b-4072cdc0b1d2",
@@ -20682,7 +20689,7 @@
       "description": "[Remote access](docs/remote-access-design.md) §5.3 to §5.6 and §9, task 4.\n\n- `atm service` opens `~/.local/share/atm/corridor.sock` beside its HTTP listener (owner-only: 0600 in the 0700 state folder) and closes it when it stops; a stale socket file from a crash is replaced.\n- Its `corridor::remote::Handle` turns each `Call::Http` into a request to **the same REST router**, in-process, as from the server's own page (its session token and `Origin` filled in), as the machine's user, and returns the response as `Reply::Http`. Nothing else answers.\n- I39 in `docs/security-architecture.md` (replacing atm over corridor §5's entry), and B9 and B10 in §1's tables.\n\n## Tests\nUnit tests of the handler on a memory runtime: a read reaches the route with its method, path and body; an `If-None-Match` gets 304; a refused write is refused with the same status and body as over HTTP. An integration test: the socket's mode, and a call over corridor's `Local` transport.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27368-ca29-7420-874b-4072cdc0b1d2"
       ],
@@ -20690,7 +20697,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T08:18:49Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20700,7 +20707,13 @@
         }
       ],
       "sprint": "Remote Projects",
-      "number": 1033
+      "number": 1033,
+      "started_at": "2026-12-14T08:18:49Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-40746717c7f4",
@@ -20714,13 +20727,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §2 and §11 task 1, with [remote access](docs/remote-access-design.md) Appendix A.3.\n\n- `machines.json` in the state folder (no credentials, no host keys), written atomically under the folder's lock: `id`, `name`, `host`, `user`, `port`, `route`, `added_at`; the id's pattern; host, user and port checked so they can only reach `ssh` as separate arguments.\n- Two workspace entry kinds: one project (`machine`, `workspace` on the server, default `default`, `id`, `name`, `path`) and all of a machine's (`machine`, `workspace`, `all: true`). Schema in `crates/atm-common/schema/`, ADR-003's note, and an older atm skipping them (checked).\n\n## Tests\nUnit tests in a `TestDir`: each check, each entry kind, malformed values read as missing, the older-atm skip.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/adr/ADR-003-workspaces.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:17:43Z",
+      "updated_at": "2026-12-14T08:20:40Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20757,6 +20770,18 @@
           "kind": "review",
           "text": "CR-385: Machines and remote workspace entries, kept by machine",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T08:20:28Z",
+          "kind": "note",
+          "text": "Approved: in CR-385 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T08:20:40Z",
+          "kind": "outcome",
+          "text": "Machines and remote workspace entries in atm-lib, approved in CR-385",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-14T08:03:10Z",
@@ -20773,7 +20798,19 @@
         }
       ],
       "review_requested_at": "2026-12-14T08:17:43Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-14T08:17:43Z",
+          "to": "2026-12-14T08:20:28Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T08:20:40Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-40756e85cfda",
