@@ -45,7 +45,7 @@ code is, but atm's pages are only on that machine:
 
 - **From another machine there is no way to see a project's tasks, reviews or documents** without logging in to the
   machine and running a browser there.
-- **Opening the server to the network isn't a fix:** its security rests on being unreachable (§4.1). A reachable port
+- **Opening the server to the network isn't a fix:** its security rests on being unreachable (Appendix A.1). A reachable port
   exposes every registered project, and every write acts as the machine's user, decisions on reviews included.
 - **Other people can't be given access** at all: atm has no notion of a person other than the machine's git user.
 
@@ -55,52 +55,12 @@ and task and review text stay data.
 
 ## 4. Context
 
-### 4.1 What keeps `atm service` safe today
-
-One server per user, for every registered project, on the first free port from its base, on `127.0.0.1` and
-`[::1]` (`docs/multi-project-api.md`).
-
-| Defense | Invariant | Against a caller on another machine |
-|---|---|---|
-| Listens on loopback only | I10 | **the whole defense**: nothing else is reachable |
-| Refuses a `Host` other than `localhost:<port>` or `127.0.0.1:<port>` | I10 | stops DNS rebinding; a network caller sends the address it used, so it is refused too |
-| Refuses a read from another site (`Sec-Fetch-Site`, `Origin`) | I11 | a browser's check; a script sends what it likes |
-| A write needs the session token, the server's `Origin` and a JSON body | I11 | **none**: `GET /` answers the page, and the token is in it |
-| A write acts as the user at the machine (their git name), never as an agent | I11, I23 | a network caller would act as Hakan |
-
-What a reachable port would expose:
-
-| Kind | Routes | Harm from an unknown caller |
-|---|---|---|
-| Reads | every project's tasks, archive, claims, worktrees, logo; working-copy documents and files (never ignored, hidden or `.env` files); reviews and diffs; the inbox; search; workspaces; customization | **confidentiality:** the code and plans of every project, not just the one meant to be shared |
-| Review writes | create, close, tasks, **decisions**, comments, replies, pokes, drafts | **integrity, the worst:** an approval moves an agent's work to done and starts the tasks behind it |
-| Inbox writes | add, edit, discard, restore, reply | steers what becomes tasks |
-| Workspaces, customization | create, rename, delete, add and remove projects, views | a nuisance, and a project added to a workspace is then served |
-
-### 4.2 corridor today (0.4.0, crates.io, 2026-12-07)
-
-- **The bridge is corridor's** (its ADR 0002): one generic program corridor installs, versions and starts on the
-  remote, shared by every app, running on the SSH channel's stdin and stdout (no port, no daemon). It carries each
-  stream to **the app's endpoint**, which the app's protocol names: a Unix socket, a loopback TCP port, a command run
-  per stream, or a shared library.
-- **An app writes** its protocol type (`NAME`, `VERSION`, `COMPATIBLE`, `ENDPOINT`, its request, reply and event
-  types) and the remote side that answers at the endpoint (for Rust, a `Handle` served by
-  `corridor::remote::serve`).
-- **Clients:** the system's `ssh` on Linux, macOS and Windows; an in-process SSH client for phones.
-- **Remotes:** Linux and macOS, with `sshd` or Tailscale SSH; **not Windows yet**.
-- **Tailscale:** a Tailscale SSH machine is a host like any other, at its MagicDNS name; check mode's approval reaches
-  the app as `AwaitingApproval`.
-- **Security:** the remote is trusted as far as the SSH login is, and its answers are data. The bridge reaches only
-  the endpoint the protocol names (a TCP endpoint only on loopback).
-
-### 4.3 Earlier designs this one changes
-
-- [atm over corridor](remote-bridge-design.md): its host program (§3, `atm corridor`, uploaded by the app) and its
-  security entry (§5) are replaced by corridor 0.4's endpoint, and its typed messages for every use case (§6) by the
-  REST routes themselves, carried over corridor (§5.3).
-- [Remote projects in the app](remote-projects-design.md): *Setting up atm on build-box* (§3.3) becomes corridor's
-  *Installing* (the bridge, about 2 MiB) plus a new failure, *atm isn't running on build-box*. Route finding (§3.2)
-  is simpler: a tailnet machine is a host like any other.
+- **atm service is safe today only because it listens on this machine alone.** Its other defenses stop other
+  websites, not a caller who can load the page, and every write acts as the machine's user (Appendix A.1).
+- **corridor 0.4.0 is published**, and owns the program on the remote machine: an app writes only its protocol and
+  what answers at its endpoint there. Remote machines are Linux and macOS for now (Appendix A.2).
+- **Two earlier designs** ([atm over corridor](remote-bridge-design.md), [remote projects](remote-projects-design.md))
+  change with this one (Appendix A.3).
 
 ## 5. Proposal
 
@@ -365,3 +325,52 @@ ships it (§5.6).
 
 **Order:** tasks 1 and 7 can start at once. Task 2 waits on 1, task 3 on 2, task 4 on 3; tasks 8 and 9 wait on 7, and
 10 on 8 and 9.
+
+## Appendix A. Background
+
+### A.1 What keeps `atm service` safe today
+
+One server per user, for every registered project, on the first free port from its base, on `127.0.0.1` and
+`[::1]` (`docs/multi-project-api.md`).
+
+| Defense | Invariant | Against a caller on another machine |
+|---|---|---|
+| Listens on loopback only | I10 | **the whole defense**: nothing else is reachable |
+| Refuses a `Host` other than `localhost:<port>` or `127.0.0.1:<port>` | I10 | stops DNS rebinding; a network caller sends the address it used, so it is refused too |
+| Refuses a read from another site (`Sec-Fetch-Site`, `Origin`) | I11 | a browser's check; a script sends what it likes |
+| A write needs the session token, the server's `Origin` and a JSON body | I11 | **none**: `GET /` answers the page, and the token is in it |
+| A write acts as the user at the machine (their git name), never as an agent | I11, I23 | a network caller would act as Hakan |
+
+What a reachable port would expose:
+
+| Kind | Routes | Harm from an unknown caller |
+|---|---|---|
+| Reads | every project's tasks, archive, claims, worktrees, logo; working-copy documents and files (never ignored, hidden or `.env` files); reviews and diffs; the inbox; search; workspaces; customization | **confidentiality:** the code and plans of every project, not just the one meant to be shared |
+| Review writes | create, close, tasks, **decisions**, comments, replies, pokes, drafts | **integrity, the worst:** an approval moves an agent's work to done and starts the tasks behind it |
+| Inbox writes | add, edit, discard, restore, reply | steers what becomes tasks |
+| Workspaces, customization | create, rename, delete, add and remove projects, views | a nuisance, and a project added to a workspace is then served |
+
+### A.2 corridor today (0.4.0, crates.io, 2026-12-07)
+
+- **The bridge is corridor's** (its ADR 0002): one generic program corridor installs, versions and starts on the
+  remote, shared by every app, running on the SSH channel's stdin and stdout (no port, no daemon). It carries each
+  stream to **the app's endpoint**, which the app's protocol names: a Unix socket, a loopback TCP port, a command run
+  per stream, or a shared library.
+- **An app writes** its protocol type (`NAME`, `VERSION`, `COMPATIBLE`, `ENDPOINT`, its request, reply and event
+  types) and the remote side that answers at the endpoint (for Rust, a `Handle` served by
+  `corridor::remote::serve`).
+- **Clients:** the system's `ssh` on Linux, macOS and Windows; an in-process SSH client for phones.
+- **Remotes:** Linux and macOS, with `sshd` or Tailscale SSH; **not Windows yet**.
+- **Tailscale:** a Tailscale SSH machine is a host like any other, at its MagicDNS name; check mode's approval reaches
+  the app as `AwaitingApproval`.
+- **Security:** the remote is trusted as far as the SSH login is, and its answers are data. The bridge reaches only
+  the endpoint the protocol names (a TCP endpoint only on loopback).
+
+### A.3 Earlier designs this one changes
+
+- [atm over corridor](remote-bridge-design.md): its host program (§3, `atm corridor`, uploaded by the app) and its
+  security entry (§5) are replaced by corridor 0.4's endpoint, and its typed messages for every use case (§6) by the
+  REST routes themselves, carried over corridor (§5.3).
+- [Remote projects in the app](remote-projects-design.md): *Setting up atm on build-box* (§3.3) becomes corridor's
+  *Installing* (the bridge, about 2 MiB) plus a new failure, *atm isn't running on build-box*. Route finding (§3.2)
+  is simpler: a tailnet machine is a host like any other.
