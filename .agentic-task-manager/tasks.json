@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1049,
+    "next_number": 1050,
     "review": "async"
   },
   "tasks": [
@@ -21106,7 +21106,7 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §3.1, §3.4 and §11 task 4; [remote access](docs/remote-access-design.md) §5.3, flows 2 and 3.\n\n*From another machine…* and the machines list in *Add project…*; the picker lists the server's projects grouped by the server's workspaces, *All projects on <machine>*, those already in the workspace checked and disabled; a machine with no projects says so.\n\n**A project that isn't listed** (Hakan, CR-382): the picker always ends with *Don't see your project? Run `atm db migrate` once in its folder on <machine>.*, with a tooltip saying why (atm on the machine lists only the projects it has met there), and a machine with no projects says the same in place of the list. The README's remote projects section and the Help page (`docs/help.md`) say it in the same words.\n\n## Tests\nComponent tests (the hint and its tooltip, with and without projects); an e2e spec with the commands faked. A UI test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27368-ca29-7420-874b-4076d3aacedc"
       ],
@@ -21115,7 +21115,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T10:44:24Z",
+      "updated_at": "2026-12-14T16:12:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21140,15 +21140,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T10:44:24Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T10:44:24Z",
           "kind": "review",
           "text": "CR-392: Choosing a machine's projects for a workspace",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T16:12:08Z",
+          "kind": "note",
+          "text": "Approved: in CR-392 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T16:12:21Z",
+          "kind": "outcome",
+          "text": "Approved in CR-392: choosing a machine’s projects by its workspaces, and From another machine in Add project.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T10:44:24Z",
+          "to": "2026-12-14T16:12:08Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T16:12:21Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-407951627075",
@@ -21483,7 +21507,7 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §9 and §11 task 11.\n\nThe entry in `docs/security-architecture.md`: the app keeps `machines.json` (no credentials, no host keys) and remote workspace entries, written only on the user's action; a machine's host, user and port are validated and passed to `ssh` as separate arguments; nothing remote is written to disk; remote document links stay in their project. Each with its check (name the tests that hold it, adding any missing).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27368-ca29-7420-874b-4076d3aacedc",
         "01a27368-ca29-7420-874b-407951627075"
@@ -21492,7 +21516,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T16:10:10Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21502,7 +21526,13 @@
         }
       ],
       "sprint": "Remote Projects",
-      "number": 1045
+      "number": 1045,
+      "started_at": "2026-12-14T16:10:10Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-40809cdaf02e",
@@ -21736,6 +21766,37 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a27553-7046-701a-ace7-d97516b1af6c",
+      "name": "Remote projects end to end against Docker machines, outside CI, with a test report and screenshots",
+      "type": "test",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "test"
+      ],
+      "description": "Test [remote projects](docs/remote-projects-design.md) end to end on real SSH connections to Docker containers, as a user would: by hand and with a script kept in the repository, **never run by CI** (no workflow, no `cargo make ci` or `pnpm run verify` step calls it).\n\n## Setup\n- `tests/remote-e2e/`: a Docker Compose file with two or three Linux containers, each running `sshd` and `atm service` (a Linux `atm`, as `pnpm run build:atm-linux` makes it), seeded with a workspace or two of projects with tasks, reviews and documents.\n- A throwaway SSH key and known-hosts file made for the run in a scratch folder, given to `ssh` through a config of the run's own: never the user's `~/.ssh` keys or config, and no credential committed.\n- One container on a port other than 22, reached through a `Host` entry; one that is stopped mid-run.\n- A `README.md` there saying how to run it and what it needs (Docker).\n\n## What it covers\n- The app (a debug build, driven through its window as the UI test reports do) and the CLI (`atm machine add|list|projects|rename|remove`, `atm workspace add-project --machine`): adding a machine, confirming its new host key, refusing a changed one, listing its projects, adding one and a whole workspace of them.\n- Remote projects at work: their pages through the machine (board, task details, documents, reviews), the `@ machine` marks, a change made there showing here, a write from here reaching there.\n- The connection's states: a container stopped (offline, dimmed and read-only, *Retry now*), started again, a write in flight when it drops.\n- Removing a machine: its projects leave the workspaces, nothing on it changes.\n\n## Deliverable\nA test report with screenshots in `docs/test-reports/<this task>/` (`report.md`: each step, what was expected, what happened, the screenshots), added to the task's review. Anything that fails becomes a finding in the report, and a follow-up task proposed to the user.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "tests/remote-e2e/README.md",
+        "tests/remote-e2e/compose.yaml"
+      ],
+      "created_at": "2026-12-14T16:12:12Z",
+      "updated_at": "2026-12-14T16:12:12Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T16:12:12Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1049
     }
   ]
 }

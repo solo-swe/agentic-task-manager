@@ -2,12 +2,12 @@
 id = "01a27427-54c1-73f1-97ca-2eb8db3483bf"
 number = 392
 title = "Choosing a machine's projects for a workspace"
-status = "open"
+status = "approved"
 tasks = ["ATM-1038"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T10:44:24Z
-updated = 2026-12-14T10:44:24Z
+updated = 2026-12-14T16:12:08Z
 +++
 
 Choosing a machine's projects for a workspace ([remote projects](docs/remote-projects-design.md) §3.1, §3.4), in the app only. The test report, with screenshots of each case in both themes: [docs/test-reports/ATM-1038/report.md](docs/test-reports/ATM-1038/report.md).
