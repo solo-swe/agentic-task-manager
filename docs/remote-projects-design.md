@@ -1,15 +1,17 @@
 # Remote projects in the app (ATM-822)
 
-**Status:** accepted. §10 records the decisions, §11 the implementation tasks. The connection itself (the
-library, atm's protocol, its host program, and which atm operation travels as which stream) is settled in
-[atm over corridor](remote-bridge-design.md) and corridor's own
-[design](https://github.com/solo-swe/corridor/blob/main/docs/design.md). This document is what the user sees and
+**Status:** accepted; updated for [remote access](remote-access-design.md) (ATM-973, ATM-1031). §10 records the decisions, §11 the
+implementation tasks. The connection itself is settled in [remote access](remote-access-design.md): corridor carries the page's REST requests to
+`atm service` on the machine, through a Unix socket it serves (its §5.3 shows adding a machine, listing and choosing
+projects and working on them, step by step), on corridor's own
+[design](https://github.com/solo-swe/corridor/blob/main/docs/design.md). [atm over corridor](remote-bridge-design.md)
+is replaced in part by it. This document is what the user sees and
 what atm keeps: machines, remote projects in workspaces, the screens, the states, and the security entry.
 
 ## 1. In short
 
-- **A machine** is another computer the app reaches over corridor, given by its host, user and port; atm finds whether
-  it's plain SSH or a tailnet machine. The app keeps a list of them.
+- **A machine** is another computer the app reaches over corridor, given by its host, user and port: plain SSH or a
+  Tailscale SSH machine alike. atm runs there (`atm service`) for its projects to be reached. The app keeps a list of them.
 - **A remote project** is a workspace entry naming a machine and one of its atm projects. *All projects on a machine*
   is one entry that follows that machine's list.
 - **They are added where local projects are**: the Workspaces screen's *Add project…* gains *From another machine…*
@@ -28,7 +30,7 @@ atomically under the folder's lock as the other files are:
   "version": 1,
   "machines": [
     { "id": "build-box", "name": "Build box", "host": "build-box.lan", "user": "me", "port": 22, "route": "ssh", "added_at": "…" },
-    { "id": "home-server", "name": "Home server", "host": "home-server", "user": "me", "route": "tailscale", "added_at": "…" }
+    { "id": "home-server", "name": "Home server", "host": "home-server", "user": "me", "route": "ssh", "added_at": "…" }
   ]
 }
 ```
@@ -37,8 +39,8 @@ atomically under the folder's lock as the other files are:
   name) and never reused while the machine is listed. It appears in addresses (§5.3).
 - `host`, `user` and `port` are what the user typed (§3.2): `user` and `port` only when given, else `ssh`'s own
   defaults and `~/.ssh/config` apply.
-- `route` is the one atm found for that host when it was added (§3.2), corridor's `ssh` or `tailscale`, kept so later
-  connections don't look again; *Reconnect* in the Workspaces screen (§6) looks again.
+- `route` is how the machine is reached: `ssh`, corridor's only one today (a tailnet machine is reached by its name
+  like any host, §3.2). It is kept so a later route (a phone's in-process SSH client) can be told apart.
 - **No credentials and no host keys here.** Keys stay with `ssh` and the agent; pinned host keys are in corridor's
   known-hosts file, in the same state folder (`corridor/known_hosts`).
 
@@ -48,10 +50,13 @@ A workspace's `projects` ([ADR-003](adr/ADR-003-workspaces.md), the format in mu
 of entry beside today's local ones:
 
 ```json
-{ "machine": "build-box", "id": "1f3a9c2e", "name": "Agentic Task Manager", "path": "/home/me/agentic-task-manager", "added_at": "…" }
-{ "machine": "build-box", "all": true, "added_at": "…" }
+{ "machine": "build-box", "workspace": "default", "id": "1f3a9c2e", "name": "Agentic Task Manager", "path": "/home/me/agentic-task-manager", "added_at": "…" }
+{ "machine": "build-box", "workspace": "work", "all": true, "added_at": "…" }
 ```
 
+- **The server's workspace** (`workspace`, `default` when not given; [remote access](remote-access-design.md) Appendix A.3): the machine's own
+  workspace the project is listed in, so its requests go to that workspace's routes
+  (`api/v2/workspaces/<workspace>/projects/<id>/…`). *All* follows that one workspace of the machine.
 - **One project** is keyed by its machine and its `path` there, as a local one is by its path. `id` and `name` are
   copied from the remote's answer and kept up to date, as for local projects.
 - **All of a machine's projects** is one entry: the workspace shows whatever that machine lists, now and later. A
@@ -117,18 +122,16 @@ annotation "Connects, then shows the machine's projects (§3.4)" target="connect
 - **Host, user, port.** The host is anything `ssh` takes: a host name, an IP address, a `~/.ssh/config` alias, or a
   tailnet machine's name, MagicDNS name or `100.x` address. User and port are optional; without them, `ssh`'s defaults
   and `~/.ssh/config` decide.
-- **atm finds the route.** When the `tailscale` CLI is there and the host is a tailnet machine with Tailscale SSH on,
-  the connection uses corridor's `Tailscale` route (the tailnet vouches for the host key, and check mode's approval
-  works); otherwise it's the plain SSH route. A tailnet machine with its own `sshd` is plain SSH at its MagicDNS
-  name. Nothing to choose, and nothing changes for a host the tailnet doesn't know.
+- **One route.** corridor reaches every machine through the system's `ssh`: a tailnet machine (Tailscale SSH, or
+  its own `sshd`) is a host like any other, at its MagicDNS name, and check mode's approval reaches the app as
+  corridor's `AwaitingApproval` ([remote access](remote-access-design.md) Appendix A.2). Nothing to choose.
 - **Suggestions are a convenience, not a step.** Under the host field: the tailnet's online machines (one local call to
   `tailscaled`, `tailscale status --json`) and the `Host` aliases in `~/.ssh/config` (a file read). Each source is
   asked once when the dialog opens, with a short time limit (about 300 ms); a source that's missing, slow or fails is
   left out without a word, and the field works the same.
 - **The machine's name in atm** defaults to the host's short name, editable after it connects.
-- **corridor** needs one addition for this: a target built from host, user and port that resolves its route
-  (`Target::host(…)`), beside today's `Target::ssh` and `Target::tailscale`. It's left as an item in corridor's own
-  task list.
+- **The machine must run atm**: `atm service`, which starts at login there (ATM-1046). The first connection asks it
+  `__atm/whoami` through corridor, and nothing is saved until it answers.
 
 ### 3.3 Connecting the first time
 
@@ -146,16 +149,18 @@ window "Add a machine: build-box" device=desktop:
     text "Your tailnet asks you to approve this connection."
     row justify=end:
       button "Open approval page" primary id=approve
-  section "Setting up atm on build-box":
-    progress value=8 max=18 label="Uploading atm 0.48.0 (8 of 18 MB)"
-    text "Once per atm version. Nothing runs on build-box when the app isn't connected." muted size=small
+  section "Installing corridor on build-box":
+    progress value=1 max=2 label="Uploading corridor's bridge (1 of 2 MB)"
+    text "Once per corridor version. It runs only while the app is connected, and reaches atm there." muted size=small
 annotation "Shown only for the SSH route; a host already in ~/.ssh/known_hosts connects with no question" target="fp" position=right
 annotation "Opens the URL in the browser; the dialog goes on by itself once approved" target="approve" position=right
 ```
 
 Each failure stops here with what to do: *a changed host key* (what to check, and that atm won't connect until the old
 key is removed), *authentication failed* (set up a key; the public key to copy), *no build for this machine*
-(its OS and CPU), *couldn't reach it* (retry).
+(its OS and CPU: corridor's bridge is for Linux and macOS), *atm isn't running on build-box* (corridor's
+`EndpointUnavailable`: run `atm service start` there, or install it at login), *atm on build-box is too old or too new*
+(corridor's version check, naming the side to update), *couldn't reach it* (retry).
 
 ### 3.4 Choosing its projects
 
@@ -175,7 +180,8 @@ window "Add projects from build-box to Work" device=desktop:
 annotation "One workspace entry that follows the machine: a project registered there later appears by itself" target="all" position=right
 ```
 
-- The list is the machine's registered atm projects (`Call::Projects`), with their summaries.
+- The list is the machine's workspaces (`api/v2/workspaces`), each with its projects and their summaries
+  (`api/v2/workspaces/<w>/projects`), asked through corridor; a project in several of them is listed under each.
 - A machine with no atm projects says so: atm on that machine registers a project when it runs there
   (`atm db init`); the app doesn't create projects on another machine.
 
@@ -184,8 +190,8 @@ annotation "One workspace entry that follows the machine: a project registered t
 - **A remote project** is removed from a workspace as a local one is (workspaces design §5.1): it leaves this
   workspace only. Nothing on the machine changes.
 - **A machine** is removed in the Workspaces screen's *Machines* list (§6): its entries leave every workspace, its
-  pinned host key is forgotten, and its connection closes. The host program stays on the machine (a few MB in
-  `~/.local/share/atm/corridor/`) and the dialog says how to delete it.
+  pinned host key is forgotten, and its connection closes. corridor's bridge stays on the machine (about 2 MB, in
+  corridor's folder there) and the dialog says how to delete it; atm on the machine is untouched.
 
 ## 5. Remote projects at work
 
@@ -221,8 +227,8 @@ annotation "Offline: the page keeps what it showed, read-only, and says since wh
 
 - **Wherever a project's name shows** (tabs, the project chooser, All projects' cards, the Board's lanes, search
   results), a remote one reads `ATM @ build-box`, with the machine's icon. A local one has no mark.
-- **Everything works as for a local project** ([atm over corridor](remote-bridge-design.md) §6): tasks, documents,
-  reviews and their decisions, the inbox, live updates.
+- **Everything works as for a local project** ([remote access](remote-access-design.md) §5.3): tasks, documents, reviews and their decisions, the
+  inbox, each through the same REST route as on the machine itself; updates by polling with `ETag`s, as in a browser.
 - **What doesn't:** *Show in Finder* and *Open in editor* become *Copy path on build-box*. A document link to a file
   outside the project doesn't open.
 
@@ -235,12 +241,14 @@ annotation "Offline: the page keeps what it showed, read-only, and says since wh
 | Connected | nothing extra |
 | Reconnecting | *build-box offline · retrying in 30 s* in the page's header; the page keeps its last answer, dimmed and read-only; *Retry now* |
 | Offline (the app stopped trying: no network) | the same, *waiting for the network* |
+| EndpointUnavailable (atm isn't running there) | *atm isn't running on build-box: run atm service start there*, with *Retry* |
+| VersionMismatch | *atm on build-box is older (or newer) than this app's*, naming the side to update |
 | Failed (a changed key, authentication) | the page says what happened and what to do, with *Retry*; it doesn't retry by itself |
 
 - **The last answer is kept in memory only**, for the session: nothing from a remote machine is written to the local
   disk beyond the workspace entries.
 - **A change in flight when the link drops** (a review decision, an inbox reply) reports that it may not have been
-  made, and reloads before offering it again (atm over corridor §6.7).
+  made, and reloads before offering it again (corridor never resends a call after a drop).
 
 ### 5.3 Addresses
 
@@ -270,7 +278,7 @@ window "Workspaces" device=desktop:
       section "Machines":
         list:
           item "build-box · ssh · connected" chevron
-          item "home-server · tailscale · offline" chevron
+          item "home-server · ssh · offline" chevron
         button "Add a machine" icon="plus"
     col fill:
       header:
@@ -286,7 +294,7 @@ window "Workspaces" device=desktop:
           item "Home: all projects"
       section "Danger":
         button "Remove machine…" id=remove
-annotation "Removes its projects from every workspace and forgets its host key; says how to delete atm's files on it" target="remove" position=right
+annotation "Removes its projects from every workspace and forgets its host key; says how to delete corridor's files on it" target="remove" position=right
 ```
 
 ## 7. The app underneath
@@ -294,8 +302,8 @@ annotation "Removes its projects from every workspace and forgets its host key; 
 - **atm-lib** reads and writes `machines.json` and the new workspace entries, with the checks of §2 (a machine's ID
   pattern, a host, user and port that `ssh` takes as separate arguments, never through a shell).
 - **The app's commands** (I27, each on the user's action in the page): `list_machines`, `add_machine`, `rename_machine`,
-  `remove_machine`, `machine_projects` (its project list), `add_remote_projects`; and the existing project commands
-  answer for a remote project through its machine's client (ATM-859). The connection's state reaches the page as an
+  `remove_machine`, `machine_projects` (its project list), `add_remote_projects`; and `remote_request`, through which the
+  page's REST client sends a remote project's requests to its machine (ATM-1035). The connection's state reaches the page as an
   event per machine.
 - **The page** gets a project's machine and state from the workspace's listing, and draws §5's marks and states from
   them; nothing else in the page changes per project.
@@ -313,7 +321,7 @@ annotation "Removes its projects from every workspace and forgets its host key; 
   | `atm machine add <host> [--user U] [--port P] [--name N]` | connects (the route found as in §3.2), asks to confirm an unknown host key's fingerprint on the terminal, sets atm up there if needed, and adds the machine |
   | `atm machine projects <machine> [--json]` | the machine's atm projects, over the connection |
   | `atm machine rename <machine> <name>`, `atm machine remove <machine>` | as in the Workspaces screen (§4, §6) |
-  | `atm workspace add-project --machine <machine> (<project id> \| --all) [<workspace>]` | a remote project, or all of the machine's, in a workspace |
+  | `atm workspace add-project --machine <machine> (<project id> \| --all) [--server-workspace W] [<workspace>]` | a remote project, or all of the machine's (in its workspace `W`, `default` when not given), in a workspace |
 
   `atm workspace projects` lists remote entries with their machine. Like `atm workspace create`, these are the
   user's to run: the skills don't pre-approve them, and an agent runs one only on the user's word. A check-mode
@@ -321,8 +329,9 @@ annotation "Removes its projects from every workspace and forgets its host key; 
 
 ## 9. Security
 
-Corridor's rules (host keys, no stored credentials, fixed commands, checksums, frame limits) and atm over corridor's
-(the handler does only what atm-lib's operations do, changes act as the SSH user, replies are data) hold. What this
+Corridor's rules (host keys, no stored credentials, fixed commands, checksums, frame limits) and [remote access](remote-access-design.md)'s
+(I39: the socket's handler passes each call to the REST router and nothing else, as the machine's user; replies are
+data) hold. What this
 design adds:
 
 | Rule | How |
@@ -352,22 +361,18 @@ design adds:
 
 ## 11. Implementation tasks
 
-For the sprint ATM Remote Projects, after atm over corridor's client (ATM-859):
+Replaced by [remote access](remote-access-design.md) §9 (the earlier ATM-867 to ATM-877 were skipped). This design's parts are:
 
-1. **Machines and remote workspace entries in atm-lib:** `machines.json`, the two entry kinds, their checks, the
-   schema, ADR-003's note; an older atm skipping the new entries, checked.
-2. **The app's machine commands** (§7), I27's row, and project commands answering for remote projects; the
-   connection state as events.
-3. **The Add machine dialog:** host, user and port; finding the route; the suggestions from the tailnet and
-   `~/.ssh/config` within their time limit; the first connection's steps (host key, approval, setting up) and the
-   failures (§3.2, §3.3). Waits on corridor's `Target::host` (in corridor's task list).
-4. **Choosing a machine's projects,** *All projects*, and *From another machine…* and the machine list in *Add
-   project…* (§3.1, §3.4).
-5. **Remote projects in the shell:** the `@ machine` marks, the states and the offline page (§5.1, §5.2), *Copy path*.
-6. **Addresses** `/projects/<id>@<machine>/…` in the page and atm-api's `pages.rs` (§5.3).
-7. **Views across projects** merging local and remote answers, and the offline line (§5.4).
-8. **The Workspaces screen's machines** (§6), and removing a machine (§4).
-9. **The webapp** listing remote entries (§8).
-10. **The CLI:** the `atm machine` group, `atm workspace add-project --machine`, remote entries in `atm workspace
-    projects`, and `docs/agent/` saying they are the user's to run (§8).
-11. **Security:** the entry in `docs/security-architecture.md` (§9) and its checks.
+| Task | What | Here |
+|---|---|---|
+| [ATM-1034](#task=ATM-1034) | machines and remote workspace entries in atm-lib | §2, §7 |
+| [ATM-1036](#task=ATM-1036) | the app's machine commands | §7 |
+| [ATM-1037](#task=ATM-1037) | the Add machine dialog | §3.2, §3.3 |
+| [ATM-1038](#task=ATM-1038) | choosing a machine's projects, by its workspaces | §3.1, §3.4 |
+| [ATM-1039](#task=ATM-1039) | remote projects in the shell: marks, states, the offline page | §5.1, §5.2 |
+| [ATM-1040](#task=ATM-1040) | addresses `/projects/<id>@<machine>/…` | §5.3 |
+| [ATM-1041](#task=ATM-1041) | views across projects with remote ones | §5.4 |
+| [ATM-1042](#task=ATM-1042) | the Workspaces screen's machines, and removing one | §4, §6 |
+| [ATM-1043](#task=ATM-1043) | the webapp lists remote entries | §8 |
+| [ATM-1044](#task=ATM-1044) | the `atm machine` commands | §8 |
+| [ATM-1045](#task=ATM-1045) | security: machines and remote projects | §9 |

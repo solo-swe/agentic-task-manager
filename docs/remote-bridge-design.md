@@ -1,6 +1,9 @@
 # atm over corridor: the app's link to projects on other machines (ATM-821)
 
-**Status:** draft, in review. §8 lists the open questions, §9 the implementation tasks. The library itself is
+**Status:** replaced in part by [remote access](remote-access-design.md) (ATM-973, approved): atm doesn't ship a host program of its own; corridor's
+bridge reaches `atm service` on the remote through a Unix socket, and carries the REST routes' requests rather
+than a message per use case. §2, §3, §5, §6's messages, §8 and §9 are replaced, each marked; §1 (what it's for), §4
+and §6's list of use cases still hold. Written before that design, it says what was proposed then. The library itself is
 designed in [corridor's repository](https://github.com/solo-swe/corridor/blob/main/docs/design.md). This document covers what atm builds on it: what it gives the user, its
 protocol, its host program, and how every atm use case maps onto corridor's streams. The app's screens for remote projects (adding a
 machine, a remote project's place in a workspace) are ATM-822's.
@@ -71,6 +74,10 @@ flowchart LR
 
 ## 2. atm's protocol
 
+> [!NOTE]
+> **Replaced** ([remote access](remote-access-design.md) §5.4): `AtmProtocol` has one call, `Call::Http { method, path, headers, body }`,
+> answered by `atm service`'s REST router; no message per use case, no subscriptions yet (pages poll with ETags).
+
 A crate both halves depend on, `crates/atm-corridor-protocol` (on `atm-common`'s types), implements `corridor::Protocol`:
 
 ```rust
@@ -91,6 +98,12 @@ The messages are §6's, one `Call` variant per row: the request carries what the
 with, from `atm-common`'s schema. So the dashboard reads a remote project's answer exactly as it reads a local one.
 
 ## 3. The host program
+
+> [!NOTE]
+> **Replaced** ([remote access](remote-access-design.md) §5.2, §5.4): no host program of atm's. corridor 0.4 installs its own bridge, which
+> connects to an endpoint atm names: the Unix socket `~/.local/share/atm/corridor.sock`, served by `atm service`
+> beside its HTTP listener, which starts at login (ATM-1046). §3.1's table weighed a daemon and `atm service`
+> against linking atm-lib; corridor's endpoint and the REST routes as the one implementation changed that.
 
 ### 3.1 What answers on the remote
 
@@ -135,6 +148,10 @@ corridor uploads it to the remote, where it lives in `~/.local/share/atm/corrido
 
 ## 5. Security
 
+> [!NOTE]
+> **Replaced** ([remote access](remote-access-design.md) §5.5, §5.6): the entry below is I39 there, for the socket's handler, which passes each
+> call to the REST router as the machine's user, with the server's own token and Origin.
+
 **The threat model:** the remote machine is trusted as far as the user's SSH login to it, and its answers are data.
 corridor's own rules (host keys, credentials, fixed commands, checksums, frame limits) are in
 [corridor's design §8](https://github.com/solo-swe/corridor/blob/main/docs/design.md#8-security). atm's on top:
@@ -155,6 +172,10 @@ corridor's own rules (host keys, credentials, fixed commands, checksums, frame l
 > are its README's.
 
 ## 6. atm's use cases over corridor
+
+> [!NOTE]
+> **The messages are replaced** ([remote access](remote-access-design.md) §5.4): each use case below is its REST route, carried over corridor as
+> `Call::Http`, answered by the same route as from the page. The rows still list what a remote project needs.
 
 Every place the dashboard or the app reads or changes a project today, from the routes in
 [multi-project-api.md](multi-project-api.md) §2 and the app's commands, mapped to the corridor stream that carries
@@ -242,6 +263,10 @@ each is answered by the same atm-lib function that answers the route and the app
 
 ## 8. Open questions
 
+> [!NOTE]
+> **Settled by** [remote access](remote-access-design.md): no host program (1, 2), a review page is a REST response (3), desktop first (4), and
+> *All projects* is one entry that follows the machine (5, kept in [remote projects](remote-projects-design.md)).
+
 1. **The host program:** `atm corridor` in atm's own binary (proposed, §3.2), or a smaller `atm-host`?
 2. **Where the app gets remote builds:** downloaded from atm's release on first need (proposed, §3.3), or bundled in
    the app?
@@ -252,6 +277,9 @@ each is answered by the same atm-lib function that answers the route and the app
    import of the projects it has now?
 
 ## 9. Implementation tasks
+
+> [!NOTE]
+> **Replaced** by [remote access](remote-access-design.md) §9's tasks (ATM-1031 to ATM-1046); the ones below (ATM-857 to ATM-860) were skipped.
 
 Once corridor's first tasks are in (its wire, host and client halves, `OpenSsh` and installing: COR-3 to COR-6 and
 COR-8, in corridor's own task list):
