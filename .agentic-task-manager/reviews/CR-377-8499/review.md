@@ -2,12 +2,12 @@
 id = "01a272ac-d238-75f7-bc74-1089ca508499"
 number = 377
 title = "CompMD 1.0.0: packages and crates from 0.20.0"
-status = "open"
+status = "approved"
 tasks = ["ATM-1028"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T03:50:58Z
-updated = 2026-12-14T03:50:58Z
+updated = 2026-12-14T03:52:27Z
 +++
 
 CompMD 0.20.0 to 1.0.0 (ATM-1028), the way ATM-965 took 0.20.0.
