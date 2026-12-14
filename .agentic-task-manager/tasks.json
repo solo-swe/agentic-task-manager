@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1030,
+    "next_number": 1047,
     "review": "async"
   },
   "tasks": [
@@ -20416,6 +20416,524 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-4070c771ae26",
+      "name": "The dashboard through an SSH tunnel: the README section, and any forwarded port accepted",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "security"
+      ],
+      "description": "Part 1 of [remote access](docs/remote-access-design.md) (§9, task 1).\n\n## Change\n- **The forwarded port:** today the laptop must forward to the same port number `atm service` uses on the server, or the server refuses the request (its `Host` and `Origin` checks want its own port). Accept `localhost` and `127.0.0.1` (and `[::1]`) on any port; a DNS-rebinding name stays refused. I10 changes: update its entry in `docs/security-architecture.md`.\n- **`atm service status`** prints the `ssh -L <local>:127.0.0.1:<port> <this machine>` line for the running port.\n- **README:** a section on opening the dashboard from another machine through an SSH tunnel, with an example command, and that it is for the user's own devices.\n\n## Tests\n`tests/scripts/serve.test.mjs`: a request with `Host: localhost:<another port>` is answered, a write from that origin with the token works, a rebinding name is still refused. Unit tests of the host check.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "README.md",
+        "docs/security-architecture.md",
+        "tests/scripts/serve.test.mjs"
+      ],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1030
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-40713771649a",
+      "name": "The older remote designs updated to the approved remote access design",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "[Remote access](docs/remote-access-design.md) §9, task 2, and its Appendix A.3.\n\n- [atm over corridor](docs/remote-bridge-design.md): mark §3 (the host program) and §5 (its security entry) as replaced by corridor 0.4's endpoint, and §6's typed messages as replaced by the REST routes carried over corridor; point to the remote access design.\n- [Remote projects](docs/remote-projects-design.md): §2.2 (a workspace entry also names the server's workspace), §3.2 (route finding: a tailnet machine is a host like any other), §3.3 (corridor's *Installing* of its bridge, and the new failure *atm isn't running on build-box*), §11 (its tasks replaced by the new ones, named by key).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/remote-bridge-design.md",
+        "docs/remote-projects-design.md"
+      ],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1031
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-4072cdc0b1d2",
+      "name": "AtmProtocol: corridor 0.4 and atm's one HTTP call",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "[Remote access](docs/remote-access-design.md) §5.4 and §9, task 3.\n\n- Add `corridor` 0.4 (crates.io) as a dependency where both sides reach it (a small crate of its own, or atm-common if the layer rule allows: say which in the commit), and check it and its dependencies with `cargo deny`.\n- `AtmProtocol`: `NAME = \"atm\"`, `VERSION` and `COMPATIBLE` (moving with the REST API), `ENDPOINT = Endpoint::unix(\"~/.local/share/atm/corridor.sock\")`, one call `Call::Http { method, path, headers, body }` and its reply `Reply::Http { status, headers, body }`. No subscriptions or byte streams yet.\n\n## Tests\nThe protocol's values (name, endpoint pattern accepted by corridor), a request and a reply round-tripping through serde, the size limit.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "Cargo.toml",
+        "deny.toml"
+      ],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1032
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-4073e93924e4",
+      "name": "atm service serves corridor.sock, handing each call to its REST router",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "security"
+      ],
+      "description": "[Remote access](docs/remote-access-design.md) §5.3 to §5.6 and §9, task 4.\n\n- `atm service` opens `~/.local/share/atm/corridor.sock` beside its HTTP listener (owner-only: 0600 in the 0700 state folder) and closes it when it stops; a stale socket file from a crash is replaced.\n- Its `corridor::remote::Handle` turns each `Call::Http` into a request to **the same REST router**, in-process, as from the server's own page (its session token and `Origin` filled in), as the machine's user, and returns the response as `Reply::Http`. Nothing else answers.\n- I39 in `docs/security-architecture.md` (replacing atm over corridor §5's entry), and B9 and B10 in §1's tables.\n\n## Tests\nUnit tests of the handler on a memory runtime: a read reaches the route with its method, path and body; an `If-None-Match` gets 304; a refused write is refused with the same status and body as over HTTP. An integration test: the socket's mode, and a call over corridor's `Local` transport.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-4072cdc0b1d2"
+      ],
+      "files": [
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1033
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-40746717c7f4",
+      "name": "Machines and remote workspace entries in atm-lib",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "workspaces"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §2 and §11 task 1, with [remote access](docs/remote-access-design.md) Appendix A.3.\n\n- `machines.json` in the state folder (no credentials, no host keys), written atomically under the folder's lock: `id`, `name`, `host`, `user`, `port`, `route`, `added_at`; the id's pattern; host, user and port checked so they can only reach `ssh` as separate arguments.\n- Two workspace entry kinds: one project (`machine`, `workspace` on the server, default `default`, `id`, `name`, `path`) and all of a machine's (`machine`, `workspace`, `all: true`). Schema in `crates/atm-common/schema/`, ADR-003's note, and an older atm skipping them (checked).\n\n## Tests\nUnit tests in a `TestDir`: each check, each entry kind, malformed values read as missing, the older-atm skip.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/adr/ADR-003-workspaces.md"
+      ],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1034
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-40756e85cfda",
+      "name": "The client side: a corridor client per machine, and remote_request",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "[Remote access](docs/remote-access-design.md) §5.3 (flows 1, 4 and 6) and §9, task 5.\n\n- One `corridor::Client<AtmProtocol>` per machine, opened on first use and kept, where the app and the CLI both reach it (the layer rule decides where; say which in the commit).\n- The app command `remote_request(machine, request)`, on the user's action in the page (I27's row): sends a REST request through that machine's client and returns the response as `fetch` would.\n- The connection's state (Connecting, Installing, AwaitingApproval, Connected, Reconnecting, EndpointUnavailable, VersionMismatch, Failed) reaches the page as an event per machine; `EndpointUnavailable` reads *atm isn't running on <machine>: run atm service start there*.\n\n## Tests\nUnit tests with corridor's test transport; integration tests over corridor's `Local` transport against `atm service`'s socket (a read, a 304, a refused write, the endpoint missing).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-4072cdc0b1d2",
+        "01a27368-ca29-7420-874b-40746717c7f4"
+      ],
+      "files": [],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1035
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-4076d3aacedc",
+      "name": "The app's machine commands: add, list, rename, remove, and a machine's workspaces and projects",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §7 and §11 task 2; [remote access](docs/remote-access-design.md) §5.3, flows 1 to 3.\n\n- `list_machines`, `add_machine` (connect, confirm an unknown host key, `__atm/whoami`, then write `machines.json`: nothing is saved until it answers), `rename_machine`, `remove_machine`.\n- `machine_projects(machine)`: the server's workspaces (`api/v2/workspaces`), then each one's projects, through `remote_request`, marking those already in the laptop's workspace.\n- `add_remote_projects(workspace, machine, server workspace, projects | all)`: workspace entries on the laptop only.\n- I27's rows for the new commands.\n\n## Tests\nUnit tests of each command on fakes of the client and the store: what each writes, and that a failed connection writes nothing.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-40746717c7f4",
+        "01a27368-ca29-7420-874b-40756e85cfda"
+      ],
+      "files": [],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1036
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-407747a90ecd",
+      "name": "The Add machine dialog",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "ux"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §3.2, §3.3 and §11 task 3.\n\nHost, user and port; suggestions from the tailnet (`tailscale status --json`) and `~/.ssh/config` within their time limit, left out silently when slow or missing; the first connection's steps in place (the host key's fingerprint to confirm, a Tailscale approval, corridor installing its bridge with progress) and each failure with what to do (a changed key, authentication, no build, atm not running, a version mismatch naming the side to update). A tailnet machine is a host like any other (corridor 0.4 has no route of its own for it).\n\n## Tests\nComponent tests of each step and failure; an e2e spec with the commands faked. A UI test report with screenshots.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-4076d3aacedc"
+      ],
+      "files": [],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1037
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-407857caf2f5",
+      "name": "Choosing a machine's projects, by its workspaces, and From another machine in Add project",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "ux"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §3.1, §3.4 and §11 task 4; [remote access](docs/remote-access-design.md) §5.3, flows 2 and 3.\n\n*From another machine…* and the machines list in *Add project…*; the picker lists the server's projects grouped by the server's workspaces, *All projects on <machine>*, those already in the workspace checked and disabled; a machine with no projects says so.\n\n## Tests\nComponent tests; an e2e spec with the commands faked. A UI test report with screenshots.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-4076d3aacedc"
+      ],
+      "files": [],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1038
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-407951627075",
+      "name": "Remote projects in the shell: their pages through remote_request, the @ machine marks, states and the offline page",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "ux"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §5.1, §5.2 and §11 task 5; [remote access](docs/remote-access-design.md) §5.3, flows 4 to 6.\n\n- For a remote project, the page's REST client (the one it uses with `atm serve`) sends through `remote_request` instead of `fetch`; polling with `ETag`s as in a browser.\n- `ATM @ build-box` wherever a project's name shows; the connection's states; offline: the last answer kept in memory, dimmed and read-only, *Retry now*; a write in flight when the link drops says it may not have been made and reloads.\n- *Show in Finder* and *Open in editor* become *Copy path on <machine>*.\n\n## Tests\nUnit tests of the client's routing; component tests of the marks and states. A UI test report with screenshots.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-40756e85cfda"
+      ],
+      "files": [],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1039
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-407ae137f138",
+      "name": "Addresses for remote projects: /projects/<id>@<machine>/…",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "remote"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §5.3 and §11 task 6.\n\nThe page reads and writes `/projects/<id>@<machine>/…` (`src/lib/address.ts`); atm-api's `pages.rs` and `PAGE_PATH` take the form; a link to a machine that isn't listed opens a page saying so, with *Add a machine*. `docs/multi-project-api.md` §2.7 updated.\n\n## Tests\nUnit tests of the address parsing and writing; the page route test in atm-api.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-407951627075"
+      ],
+      "files": [
+        "docs/multi-project-api.md"
+      ],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1040
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-407bde827aa0",
+      "name": "Views across projects include remote ones",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "remote"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §5.4 and §11 task 7.\n\nThe Projects overview, the Board, Agents, Progress, the timeline and search merge the workspace's local and remote projects (each machine asked through its client); an offline machine's projects are left out with a line saying so.\n\n## Tests\nUnit tests of the merge, an offline machine included.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-407951627075"
+      ],
+      "files": [],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1041
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-407c2c8fefbc",
+      "name": "The Workspaces screen's machines, and removing a machine",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "remote",
+        "workspaces",
+        "ux"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §4, §6 and §11 task 8.\n\nThe *Machines* section under the workspaces: each machine's route, state, atm version and platform, the workspaces using it; *Reconnect*, *Rename*, *Remove machine…* (its entries leave every workspace, its pinned host key is forgotten, the dialog says how to delete corridor's files there).\n\n## Tests\nComponent tests; an e2e spec. A UI test report with screenshots.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-4076d3aacedc"
+      ],
+      "files": [],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1042
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-407d721381ff",
+      "name": "The webapp lists remote entries as open it in the app",
+      "type": "feature",
+      "priority": "P3",
+      "labels": [
+        "remote"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §8 and §11 task 9.\n\n`atm serve` lists a workspace's remote entries as *on <machine>: open it in the app*, without their pages; the server connects to no other machine.\n\n## Tests\nThe projects route's tests with a remote entry; a component test of the row.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-40746717c7f4"
+      ],
+      "files": [],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1043
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-407ee98959f1",
+      "name": "The atm machine commands, and atm workspace add-project --machine",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "remote",
+        "cli"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §8 and §11 task 10.\n\n`atm machine list|add|projects|rename|remove`, `atm workspace add-project --machine <machine> (<project id> | --all) [--server-workspace W] [<workspace>]`, remote entries in `atm workspace projects`; an unknown host key's fingerprint confirmed on the terminal, a Tailscale approval's URL printed. The user's to run: `docs/agent/` says so and no skill pre-approves them.\n\n## Tests\nUnit tests of each command in a `WorkingFolder` with fakes; scenarios in `tests/scripts/` for the parts without a connection.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-40756e85cfda",
+        "01a27368-ca29-7420-874b-4076d3aacedc"
+      ],
+      "files": [],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1044
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-407f949b9f49",
+      "name": "Security: machines and remote projects",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "security"
+      ],
+      "description": "[Remote projects](docs/remote-projects-design.md) §9 and §11 task 11.\n\nThe entry in `docs/security-architecture.md`: the app keeps `machines.json` (no credentials, no host keys) and remote workspace entries, written only on the user's action; a machine's host, user and port are validated and passed to `ssh` as separate arguments; nothing remote is written to disk; remote document links stay in their project. Each with its check (name the tests that hold it, adding any missing).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27368-ca29-7420-874b-4076d3aacedc",
+        "01a27368-ca29-7420-874b-407951627075"
+      ],
+      "files": [
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1045
+    },
+    {
+      "id": "01a27368-ca29-7420-874b-40809cdaf02e",
+      "name": "atm service starts at login: atm service install and uninstall",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "remote",
+        "cli"
+      ],
+      "description": "[Remote access](docs/remote-access-design.md) §5.4, §7 and §9, task 7.\n\n`atm service install` registers `atm service` to start at login (a login item, a LaunchAgent, on macOS; a systemd user unit on Linux), and `atm service uninstall` removes it; `atm service status` says whether it is installed. The user's to run: no skill pre-approves them. The README's tunnel section and the remote projects message (*atm isn't running there*) mention it.\n\n## Tests\nUnit tests of the files each writes (the plist, the unit) in a `TestDir`, and of uninstall removing exactly them; the commands that load them are an adapter.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "README.md"
+      ],
+      "created_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T07:16:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:16:17Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1046
     }
   ]
 }

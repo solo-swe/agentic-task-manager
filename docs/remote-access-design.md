@@ -295,7 +295,7 @@ start. The other two are compared in §8.
 
 **One service, nothing new to start.** The socket is part of `atm service`, as its HTTP listener is: the same
 process opens both when it starts and closes both when it stops. On the server there is still exactly one thing to
-run, `atm service`, as today, and it starts at login (task 7), so after a reboot the server answers without anyone
+run, `atm service`, as today, and it starts at login (ATM-1046), so after a reboot the server answers without anyone
 logging in to start it. If it isn't running anyway (stopped, or never installed at login), the app says so with the
 command to run there, `atm service start` (§5.3, 6).
 
@@ -345,7 +345,7 @@ The two things proposed: remote access to the dashboard through a tunnel, and re
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` starts at login (task 7) |
+| **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` starts at login (ATM-1046) |
 | **Version skew** between the app and the server's atm | high over time | the page asks for a route the server's atm doesn't have, or reads an older reply | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message, `VERSION` moving with the REST API; the page already handles an older `atm serve` |
 | **Polling over SSH is slow** for a large project | medium | the remote project updates late | `ETag`s make an unchanged poll cheap; a corridor subscription that pushes changes can be added later without changing the routes |
 | **corridor is young** (0.4, our own; a Windows remote not tested yet) | medium | bugs on the connection path | we own it and fix it there; `cargo deny` covers its dependencies |
@@ -369,8 +369,8 @@ are listed so those steps are judged with them.
 
 None left for the proposal; decided in review:
 
-- **`atm service` starts at login** on the server (task 7), so it answers after a reboot without anyone logging in.
-- **The older designs are updated** in the first remote-projects task (task 2): [atm over corridor](remote-bridge-design.md)
+- **`atm service` starts at login** on the server (ATM-1046), so it answers after a reboot without anyone logging in.
+- **The older designs are updated** in ATM-1031: [atm over corridor](remote-bridge-design.md)
   §3 and §5 marked as replaced, [remote projects](remote-projects-design.md) §2.2, §3.2, §3.3 and §11 updated.
 
 The later steps' questions are in Appendix B.5.
@@ -391,33 +391,37 @@ The later steps' questions are in Appendix B.5.
 
 ## 9. Implementation plan
 
-Each a task through `/atm-create-tasks` once this design is approved; each security entry goes with the task that
-ships it (§5.6, and B.4 for the later steps).
+The tasks, in the sprint *Remote Projects*; each security entry goes with the task that ships it (§5.6). They replace
+the earlier remote tasks (ATM-857 to ATM-877, skipped).
 
 **Dashboard through an SSH tunnel:**
-1. **The README section and the forwarded port:** a README section on reaching `atm service` from another machine
-   through `ssh -L`, with an example command; `atm service status` printing that command for its port. And the fix
-   it needs: today the laptop must forward to the **same port** number the server uses, or the server refuses the
-   request (its `Host` check wants its own port). The check accepts `localhost` and `127.0.0.1` on any port (I10
-   changed), so `ssh -L 8765:127.0.0.1:7340` works. I10's entry. *Small.*
 
-**Remote projects** (then [remote projects](remote-projects-design.md) §11's tasks, updated):
+| Task | What | Waits on |
+|---|---|---|
+| ATM-1030 | the README section with an example `ssh -L` command; `atm service status` printing it; any forwarded port accepted (today the laptop must use the server's port number); I10's entry | — |
 
-2. **The older designs updated:** atm over corridor §3 and §5 marked as replaced; remote projects §2.2, §3.2, §3.3
-   and §11 updated.
-3. **`AtmProtocol`:** corridor 0.4 as a dependency, the protocol with its one HTTP call, `cargo deny` for corridor and
-   its dependencies. *Small.*
-4. **The remote side:** `atm service` serving the socket (owner-only), its handler passing each call to the REST
-   router in-process; its tests; I39.
-5. **The app's side:** one `corridor::Client` per machine, an app command sending a remote project's REST requests
-   through it, the page's REST client used for remote projects, the connection state as events,
-   `EndpointUnavailable` shown as *atm isn't running there*; integration tests over corridor's `Local` transport.
-6. **Remote projects' screens and CLI:** [remote projects](remote-projects-design.md) §11's tasks 1 to 11, as updated
-    by task 2.
-7. **`atm service` at login:** a login item on macOS, a systemd user unit on Linux, `atm service install` and
-   `uninstall`, the user's to run.
+**Remote projects:**
 
-**Order:** tasks 1, 2, 3 and 7 can start at once; tasks 4 and 5 wait on 3, and 6 on 4 and 5.
+| Task | What | Waits on |
+|---|---|---|
+| ATM-1031 | the older designs updated (atm over corridor §3, §5 and §6 replaced; remote projects §2.2, §3.2, §3.3, §11) | — |
+| ATM-1032 | `AtmProtocol`: corridor 0.4, the one HTTP call, `cargo deny` | — |
+| ATM-1033 | `atm service` serves `corridor.sock`, handing each call to its REST router; I39 | ATM-1032 |
+| ATM-1034 | machines (`machines.json`) and remote workspace entries in atm-lib, naming the server's workspace | — |
+| ATM-1035 | a corridor client per machine, the app's `remote_request`, the connection's states | ATM-1032, ATM-1034 |
+| ATM-1036 | the app's machine commands: add, list, rename, remove, a machine's workspaces and projects, adding them | ATM-1034, ATM-1035 |
+| ATM-1037 | the Add machine dialog | ATM-1036 |
+| ATM-1038 | choosing a machine's projects, by its workspaces, and *From another machine…* | ATM-1036 |
+| ATM-1039 | remote projects in the shell: pages through `remote_request`, the `@ machine` marks, states, the offline page | ATM-1035 |
+| ATM-1040 | addresses `/projects/<id>@<machine>/…` | ATM-1039 |
+| ATM-1041 | views across projects include remote ones | ATM-1039 |
+| ATM-1042 | the Workspaces screen's machines, and removing a machine | ATM-1036 |
+| ATM-1043 | the webapp lists remote entries as *open it in the app* | ATM-1034 |
+| ATM-1044 | the `atm machine` commands and `atm workspace add-project --machine` | ATM-1035, ATM-1036 |
+| ATM-1045 | security: machines and remote projects | ATM-1036, ATM-1039 |
+| ATM-1046 | `atm service` starts at login: `atm service install` and `uninstall` | — |
+
+**First:** ATM-1030, ATM-1031, ATM-1032, ATM-1034 and ATM-1046 can start at once.
 
 ## Appendix A. Background
 
