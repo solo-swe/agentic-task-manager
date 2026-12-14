@@ -61,3 +61,5 @@
 
 - [ ] **Hakan Serce** · 2026-12-14T06:35:16Z · c11
   this is not a risk of this proposal, this is a risk today as well
+  - **claude:04883633** · 2026-12-14T06:35:48Z · c12
+    Agreed: any local user can reach today's loopback port already, and the new socket is owner-only, so the proposal adds no such risk. Removed in round 7. The socket's mode stays in I39 and its test.
