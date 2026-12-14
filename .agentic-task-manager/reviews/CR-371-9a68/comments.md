@@ -224,7 +224,7 @@
 > 2. **The older designs:** mark [atm over corridor](remote-bridge-design.md) §3 and §5 as replaced, and update
 >    [remote projects](remote-projects-design.md) §2.2, §3.2, §3.3 and §11, in the first remote-projects task
 
-- [ ] **Hakan Serce** · 2026-12-14T07:13:07Z · c34
+- [x] **Hakan Serce** · 2026-12-14T07:13:07Z · c34
   yes
   - **claude:04883633** · 2026-12-14T07:13:44Z · c36
     Recorded in round 17. Task 2 updates the older designs: atm over corridor §3 and §5 marked as replaced, and remote projects §2.2, §3.2, §3.3 and §11 updated. §7 now has no open issues left for the proposal; the later steps' questions stay in Appendix B.5.
@@ -232,7 +232,7 @@
 ## docs/remote-access-design.md:392 · round 17 · t15
 > ## 9. Implementation plan
 
-- [ ] **Hakan Serce** · 2026-12-14T07:14:47Z · c37
+- [x] **Hakan Serce** · 2026-12-14T07:14:47Z · c37
   ok, create tasks for this in this sprint and link here
   - **claude:04883633** · 2026-12-14T07:16:53Z · c38
     Created 17 tasks in *Remote Projects*, ATM-1030 to ATM-1046. §9 now lists them in two tables (the tunnel; remote projects), each with what it is and what it waits on. They replace the earlier remote tasks (ATM-857 to ATM-877, all skipped).
