@@ -25,6 +25,11 @@
       "tested_by": "atm-api's integration_tests: the server records itself, answers whoami and stops on SIGTERM; the CLI suite's atm service"
     },
     {
+      "file": "crates/atm-api/src/corridor_socket.rs",
+      "why": "makes corridor's Unix socket and its folder owner-only, looks at what is in its place, serves it with corridor on tokio and removes its own; where it is, what is done about a file there and every call's answer are corridor_link's, unit-tested (ATM-1033)",
+      "tested_by": "atm-api's integration_tests: the modes, a stale socket replaced, a live one and another file left, only its own removed, a call over corridor's Local transport"
+    },
+    {
       "file": "crates/atm-api/src/stop_signal.rs",
       "why": "listens for the system's SIGTERM and SIGINT (Ctrl+C on Windows), which stop the server (ATM-954)",
       "tested_by": "atm-api's integration_tests: a SIGTERM raised stops the server and removes its record"

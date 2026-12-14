@@ -6,11 +6,11 @@ mod folders;
 use std::path::Path;
 
 use super::{
-    APP_ID, absolute, expand, in_home_of, keyed_file_name, legacy_folder_of, platform_state_dir,
-    state_dir_in,
+    APP_ID, absolute, expand, in_home_of, is_platform_state_dir, keyed_file_name, legacy_folder_of,
+    platform_state_dir, state_dir_in,
 };
 use crate::test_path::{absolute as made_up, absolute_text as made_up_text};
-use crate::{Environment, FakeEnvironment};
+use crate::{Environment, FakeEnvironment, PathText};
 
 #[test]
 fn a_keyed_file_is_named_by_its_keys_hash_whatever_the_key() {
@@ -114,4 +114,21 @@ fn only_the_platforms_state_folder_has_a_legacy_folder() {
         None,
         "no home folder, no legacy folder"
     );
+}
+
+/// ATM-1033: the platform's state folder, unless a variable moves it; a folder named in the config file is another
+#[test]
+fn the_platforms_state_folder_is_the_one_no_variable_moved() {
+    let home = made_up_text("nowhere/home");
+    let env = FakeEnvironment::of(&[("HOME", &home)]);
+    let platform = made_up("nowhere/home").join(APP_ID);
+    assert!(is_platform_state_dir(&platform, &env));
+    assert!(!is_platform_state_dir(&made_up("nowhere/other"), &env));
+    for variable in ["ATM_STATE_DIR", "ATM_HOME"] {
+        let moved = FakeEnvironment::of(&[("HOME", &home), (variable, &platform.shown())]);
+        assert!(
+            !is_platform_state_dir(&platform, &moved),
+            "{variable} set, even to the same folder"
+        );
+    }
 }

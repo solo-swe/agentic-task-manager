@@ -10,6 +10,9 @@ publish.workspace = true
 [dependencies]
 atm-common.workspace = true
 atm-lib.workspace = true
+# The calls of the app's remote projects, on `atm service`'s socket (ATM-1033)
+atm-protocol.workspace = true
+corridor.workspace = true
 axum.workspace = true
 # `client`: the registry proxy (`registry::Proxy`) for the packs a document imports that atm doesn't bundle (ATM-897),
 # as CompMD's Tauri plugin has it in the app

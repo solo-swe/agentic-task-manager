@@ -17,6 +17,10 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 - Error responses are JSON, `{"error": "<what went wrong>"}`, with `Content-Type: application/json`.
 - **Conditional requests.** Responses marked *ETag* below carry a strong `ETag`. A request with a matching
   `If-None-Match` gets `304` with no body. The dashboard always sends the last ETag it got.
+- **Over corridor** (ATM-1033, [remote access](remote-access-design.md) §5.4): on Linux and macOS, the server of the
+  platform's state folder also listens on `~/.local/share/atm/corridor.sock` for the atm app's remote projects. Each
+  call there is one of these requests, made as from the server's own page (its Host, `Origin` and session token filled
+  in), so every rule here applies to it; its response goes back whole, up to `atm-protocol`'s `MAX_BODY`.
 
 ## 2. Routes
 
