@@ -409,6 +409,14 @@ window "Workspaces" device=desktop:
 annotation "Removes it and its projects from this app's workspaces at once; nothing on build-box changes, and adding it back is one step" target="remove" position=right
 ```
 
+- **As built (ATM-1042):** a machine is selected at `/workspaces?machine=<id>`, in place of a workspace. The screen
+  watches each listed machine's connection while it shows (`subscribe_machine`), so a row says its state; `list_machines`
+  also answers the workspaces using each (atm-lib's `Machines::uses`, from the workspaces' files), and the version and
+  platform are asked of a connected machine's whoami through `remote_request` (whoami now says `os` and `arch`).
+  *Reconnect* is *Retry now*'s `retry_machine`. *Remove machine* removes it at once and says what it did on the
+  screen. Its pinned host key is not forgotten yet: corridor 0.4 keeps its known hosts only added to (its design
+  §4.2), with no call to remove one.
+
 ## 7. The app underneath
 
 - **atm-lib** reads and writes `machines.json` and the new workspace entries, with the checks of §2 (a machine's ID

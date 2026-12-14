@@ -70,15 +70,20 @@ pub struct PickedProject {
     pub path: String,
 }
 
-/// The machines, in the order they were added: `{machines: [{id, name, host, user?, port?, route, added_at}]}`.
+/// The machines, in the order they were added, and the workspaces that list projects on them (ATM-1042):
+/// `{machines: [{id, name, host, user?, port?, route, added_at}], uses: [{workspace, entries: [{machine,
+/// machine_name, workspace, all, id?, name?}]}]}`.
 ///
 /// # Errors
 /// None: a `Result` only as Tauri's async commands borrowing the app's state return one.
 #[tauri::command]
 #[specta::specta]
 pub async fn list_machines(state: State<'_, AppState>) -> Result<Json, AppError> {
-    let machines = state.workspaces.runtime().machines().list();
-    Ok(Json(json!({ "machines": machines })))
+    let runtime = state.workspaces.runtime();
+    let machines = runtime.machines();
+    Ok(Json(
+        json!({ "machines": machines.list(), "uses": machines.uses() }),
+    ))
 }
 
 /// What the *Add a machine* dialog suggests for its host (ATM-1037): `{suggestions: [{host, source}]}`, the `Host`

@@ -110,12 +110,19 @@ describe('the Workspaces screen’s address', () => {
     // ATM-845: a project's right-click Remove from… asks on the screen
     [{ selected: 'work', removing: 'atm' }, '/workspaces?w=work&remove=atm'],
     [{ draft: true, removing: 'atm' }, '/workspaces?draft'],
+    // ATM-1042: a machine selected instead of a workspace, with nothing of a workspace's
+    [{ machine: 'build-box' }, '/workspaces?machine=build-box'],
+    [
+      { machine: 'build-box', selected: 'work', adding: true, deleting: true, removing: 'atm' },
+      '/workspaces?machine=build-box',
+    ],
+    [{ draft: true, machine: 'build-box' }, '/workspaces?draft'],
   ])('%o is %s', (at, address) => {
     expect(workspacesPage(at)).toBe(address);
   });
 
   // ATM-844: the screen's page, and what it names, read back from its address
-  const none = { selected: null, draft: false, adding: false, deleting: false, removing: null };
+  const none = { selected: null, draft: false, adding: false, deleting: false, removing: null, machine: null };
   it.each([
     ['/workspaces', none],
     ['/workspaces?w=work', { ...none, selected: 'work' }],
@@ -125,6 +132,9 @@ describe('the Workspaces screen’s address', () => {
     ['/workspaces?draft', { ...none, draft: true }],
     ['/workspaces?draft&w=work&add', { ...none, draft: true }],
     ['/workspaces?w=my.work_2', { ...none, selected: 'my.work_2' }],
+    ['/workspaces?machine=build-box', { ...none, machine: 'build-box' }],
+    ['/workspaces?machine=build-box&w=work&add&remove=atm', { ...none, machine: 'build-box' }],
+    ['/workspaces?draft&machine=build-box', { ...none, draft: true }],
   ])('%s names %o', (address, named) => {
     expect(namesWorkspaces(address)).toBe(true);
     expect(workspacesOf(address)).toEqual(named);

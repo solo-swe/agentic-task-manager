@@ -12,7 +12,10 @@ mod membership;
 mod recent;
 mod workspace;
 
-pub use listing::{Listing, ListingStamp, ProjectListEntry, SearchResults, SummaryStamp};
+pub(crate) use listing::remote_entries;
+pub use listing::{
+    Listing, ListingStamp, ProjectListEntry, RemoteListEntry, SearchResults, SummaryStamp,
+};
 pub use look::{
     NewWorkspace, WorkspaceChange, WorkspaceEdit, WorkspaceList, WorkspaceOrder, WorkspaceOverview,
 };

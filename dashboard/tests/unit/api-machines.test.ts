@@ -20,7 +20,10 @@ const {
   addRemoteProjects,
   listMachines,
   machineCatalog,
+  machineFacts,
   machineSuggestions,
+  machinesInUse,
+  removeMachine,
   renameMachine,
   retryMachine,
   watchMachine,
@@ -163,6 +166,71 @@ describe('renaming a machine', () => {
     expect(app.invoke).toHaveBeenCalledWith('rename_machine', { machine: 'box', name: 'Build box' });
     app.invoke.mockRejectedValueOnce({ kind: 'invalid', message: 'a name can’t be empty' });
     expect(await renameMachine('box', ' ')).toEqual({ ok: false, message: 'a name can’t be empty' });
+  });
+});
+
+describe('the Workspaces screen’s machines (ATM-1042)', () => {
+  it('lists each machine with what reaches it, and the workspaces using them as the app says', async () => {
+    const uses = [{ workspace: 'work', entries: [] }];
+    app.invoke.mockResolvedValueOnce({
+      machines: [
+        { id: 'box', name: 'Box', host: 'box.lan', user: 'me', port: 2222, route: 'ssh', added_at: 'x' },
+        { id: 'bare', name: 'Bare', port: 'x', user: 3 },
+      ],
+      uses,
+    });
+    expect(await machinesInUse()).toEqual({
+      machines: [
+        { id: 'box', name: 'Box', host: 'box.lan', user: 'me', port: 2222, route: 'ssh' },
+        { id: 'bare', name: 'Bare', host: 'bare' },
+      ],
+      uses,
+    });
+    app.invoke.mockResolvedValueOnce({ machines: [] });
+    expect(await machinesInUse()).toEqual({ machines: [], uses: [] });
+    app.invoke.mockRejectedValueOnce(new Error('no'));
+    expect(await machinesInUse()).toEqual({ machines: [], uses: [] });
+    app.inApp = false;
+    expect(await machinesInUse()).toEqual({ machines: [], uses: [] });
+  });
+
+  const answer = (status: number, body: unknown) => ({
+    status,
+    headers: [],
+    body: [...new TextEncoder().encode(typeof body === 'string' ? body : JSON.stringify(body))],
+  });
+
+  it('asks atm on a machine what it is through its connection: its version and platform', async () => {
+    app.invoke.mockResolvedValueOnce(answer(200, { atm: true, version: '0.50.0', os: 'linux', arch: 'aarch64' }));
+    expect(await machineFacts('box')).toEqual({ version: '0.50.0', os: 'linux', arch: 'aarch64' });
+    expect(app.invoke).toHaveBeenCalledWith('remote_request', {
+      machine: 'box',
+      request: { method: 'GET', path: '__atm/whoami', headers: [], body: [] },
+    });
+    // An older atm says no platform
+    app.invoke.mockResolvedValueOnce(answer(200, { atm: true, version: '0.49.0' }));
+    expect(await machineFacts('box')).toEqual({ version: '0.49.0', os: null, arch: null });
+  });
+
+  it.each([
+    ['an error status', () => app.invoke.mockResolvedValueOnce(answer(503, { atm: true, version: '1' }))],
+    ['something other than atm', () => app.invoke.mockResolvedValueOnce(answer(200, { version: '1' }))],
+    ['no version', () => app.invoke.mockResolvedValueOnce(answer(200, { atm: true }))],
+    ['not JSON', () => app.invoke.mockResolvedValueOnce(answer(200, '<html>'))],
+    ['a failed connection', () => app.invoke.mockRejectedValueOnce({ kind: 'failed', message: 'offline' })],
+  ])('knows nothing of it on %s', async (_, given) => {
+    given();
+    expect(await machineFacts('box')).toBeNull();
+  });
+
+  it('removes a machine, saying which workspaces listed it, or why not', async () => {
+    app.invoke.mockResolvedValueOnce({ machine: { id: 'box' }, workspaces: ['default', 7, 'work'] });
+    expect(await removeMachine('box')).toEqual({ ok: true, workspaces: ['default', 'work'] });
+    expect(app.invoke).toHaveBeenCalledWith('remove_machine', { machine: 'box' });
+    app.invoke.mockResolvedValueOnce({ machine: { id: 'box' } });
+    expect(await removeMachine('box')).toEqual({ ok: true, workspaces: [] });
+    app.invoke.mockRejectedValueOnce({ kind: 'not_found', message: 'no machine box' });
+    expect(await removeMachine('box')).toEqual({ ok: false, message: 'no machine box' });
   });
 });
 

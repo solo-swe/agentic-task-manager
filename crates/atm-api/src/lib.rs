@@ -355,6 +355,32 @@ fn takes_changes(path: &str) -> bool {
         || path == routes::CUSTOMIZATION_PATH
 }
 
+/// whoami's answer: that it is an atm server, and who; the platform it runs on, which the app shows for a machine
+/// (ATM-1042, docs/remote-projects-design.md §6).
+fn whoami(identity: &ServerIdentity) -> Response {
+    #[derive(serde::Serialize)]
+    struct WhoamiAnswer<'a> {
+        atm: bool,
+        #[serde(flatten)]
+        identity: &'a ServerIdentity,
+        os: &'static str,
+        arch: &'static str,
+    }
+    let info = WhoamiAnswer {
+        atm: true,
+        identity,
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+    };
+    send(
+        StatusCode::OK,
+        to_json(&info).into_bytes(),
+        "application/json",
+        None,
+        &[],
+    )
+}
+
 /// Every request the server takes: the Host checked, then the page, its assets, whoami, the read API, or a review
 /// change.
 async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request) -> Response {
@@ -426,24 +452,7 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
         );
     }
     if path == WHOAMI {
-        /// whoami's answer: that it is an atm server, and who.
-        #[derive(serde::Serialize)]
-        struct WhoamiAnswer<'a> {
-            atm: bool,
-            #[serde(flatten)]
-            identity: &'a ServerIdentity,
-        }
-        let info = WhoamiAnswer {
-            atm: true,
-            identity: &served.identity,
-        };
-        return send(
-            StatusCode::OK,
-            to_json(&info).into_bytes(),
-            "application/json",
-            None,
-            &[],
-        );
+        return whoami(&served.identity);
     }
     // The read API works on the projects' files: off the async workers
     let (path, query) = (

@@ -331,6 +331,71 @@ fn a_machine_removed_leaves_every_workspace_first() {
     assert!(matches!(refused, Error::NotFound(_)), "{refused}");
 }
 
+/// ATM-1042: the workspaces that list remote projects, each with them named by their machine's name, in the
+/// workspaces' order; one listing none left out, and none at all with no machine used
+#[test]
+fn the_uses_are_each_workspaces_remote_entries_in_order() {
+    let memory = MemoryRuntime::default()
+        .with_workspace("home")
+        .with_workspace("work");
+    let runtime = runtime(&memory);
+    assert_eq!(runtime.machines().uses(), []);
+    runtime
+        .machines()
+        .keep(&address("box"), Some("Build box"))
+        .unwrap();
+    runtime
+        .machines()
+        .add_to_workspace(&workspace("work"), &id("box"), &all_of("default"))
+        .unwrap();
+    runtime
+        .machines()
+        .add_to_workspace(
+            &WorkspaceId::default_workspace(),
+            &id("box"),
+            &project("/a"),
+        )
+        .unwrap();
+
+    let uses = runtime.machines().uses();
+    let shown: Vec<_> = uses
+        .iter()
+        .map(|u| {
+            let entries: Vec<_> = u
+                .entries
+                .iter()
+                .map(|e| {
+                    (
+                        e.machine.to_string(),
+                        e.machine_name.clone(),
+                        e.all,
+                        e.name.clone(),
+                    )
+                })
+                .collect();
+            (u.workspace.to_string(), entries)
+        })
+        .collect();
+    let in_order: Vec<_> = runtime
+        .workspace_store()
+        .workspaces(atm_common::Order::Display)
+        .into_iter()
+        .map(|w| w.to_string())
+        .filter(|w| w != "home")
+        .collect();
+    assert_eq!(
+        shown.iter().map(|(w, _)| w.clone()).collect::<Vec<_>>(),
+        in_order,
+        "home lists none"
+    );
+    let of = |w: &str| shown.iter().find(|(id, _)| id == w).unwrap().1.clone();
+    assert_eq!(
+        of("default"),
+        [("box".into(), "Build box".into(), false, Some("P1".into()))]
+    );
+    assert_eq!(of("work"), [("box".into(), "Build box".into(), true, None)]);
+}
+
 /// ATM-1035: a machine's connection is opened on first use and kept for every runtime of the same atm; an unknown
 /// machine has none, and one removed has its connection closed
 #[test]

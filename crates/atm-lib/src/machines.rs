@@ -18,6 +18,7 @@ use crate::remote::{
     LinkState, MachineLink, RemoteReply, RemoteRequest, RemoteWatch, call_failure, tell_states,
     tell_updates,
 };
+use crate::workspaces::{RemoteListEntry, remote_entries};
 use crate::{AtmRuntime, OnChange, Subscription};
 
 pub mod catalog;
@@ -41,6 +42,13 @@ pub struct MachineAddress {
 pub struct MachineRemoval {
     pub machine: Machine,
     pub workspaces: Vec<WorkspaceId>,
+}
+
+/// A workspace's remote projects as its file lists them, each named by its machine's name.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct WorkspaceRemoteEntries {
+    pub workspace: WorkspaceId,
+    pub entries: Vec<RemoteListEntry>,
 }
 
 /// What adding a machine came to. A page reads it as `{"outcome": …, …fields}`.
@@ -86,6 +94,23 @@ impl<'a> Machines<'a> {
     #[must_use]
     pub fn list(&self) -> Vec<Machine> {
         self.runtime.machine_store().machines().machines().to_vec()
+    }
+
+    /// Each workspace here that lists remote projects, with them, in the workspaces' order (the Workspaces screen's
+    /// machines, ATM-1042: which workspaces use a machine, and for what). Read from the workspaces' files only: no
+    /// workspace is opened and no machine asked.
+    #[must_use]
+    pub fn uses(&self) -> Vec<WorkspaceRemoteEntries> {
+        let store = self.runtime.workspace_store();
+        let machines = self.list();
+        store
+            .workspaces(Order::Display)
+            .into_iter()
+            .filter_map(|workspace| {
+                let entries = remote_entries(&store.machine_groups(&workspace), &machines);
+                (!entries.is_empty()).then_some(WorkspaceRemoteEntries { workspace, entries })
+            })
+            .collect()
     }
 
     /// What the Add machine dialog suggests for its host (ATM-1037): the `Host` aliases of `~/.ssh/config` in the

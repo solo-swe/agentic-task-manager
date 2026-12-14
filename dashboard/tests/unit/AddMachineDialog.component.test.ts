@@ -20,6 +20,8 @@ const api = vi.hoisted(() => ({
     answer: { workspaces: [{ id: 'default', projects: [{ id: 'atm', name: 'ATM', path: '/src/atm' }] }] },
   })),
   addRemoteProjects: vi.fn(async () => ({ ok: true as const, added: 1 })),
+  // What the Workspaces screen's machines read again once one is added (ATM-1042)
+  machinesInUse: vi.fn(async () => ({ machines: [], uses: [] })),
 }));
 vi.mock('../../src/lib/api/machines', () => api);
 const shell = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
@@ -125,6 +127,8 @@ describe('connecting the first time', () => {
     await fireEvent.click($('#add-machine-done')!);
     await waitFor(() => expect(api.renameMachine).toHaveBeenCalledWith('build-box', 'Build box'));
     await waitFor(() => expect(dashboard.dialog).toBeNull());
+    // The Workspaces screen's machines list it now (ATM-1042)
+    expect(api.machinesInUse).toHaveBeenCalled();
   });
 
   it('keeps the name it has when it isn’t changed, and says why a rename was refused', async () => {

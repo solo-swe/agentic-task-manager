@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceMember } from '../../src/lib/api/workspace-changes';
+import { machineLinks } from '../../src/lib/machines/links.svelte';
+import { machineList } from '../../src/lib/machines/machine-list.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import WorkspacesPage from '../../src/lib/workspaces/WorkspacesPage.svelte';
 
@@ -29,6 +31,21 @@ const api = vi.hoisted(() => ({
   setUpFolder: vi.fn(async () => ({ ok: false as const, message: 'A folder is added in the atm app.' })),
 }));
 vi.mock('../../src/lib/api/workspace-changes', () => api);
+// The machines' commands (ATM-1042): none unless a test lists some; each watch recorded, its notices told by the test
+const machines = vi.hoisted(() => ({
+  listed: { machines: [] as unknown[], uses: [] as unknown[] },
+  machinesInUse: vi.fn(async () => machines.listed),
+  machineFacts: vi.fn(async (): Promise<unknown> => null),
+  removeMachine: vi.fn(async (): Promise<unknown> => ({ ok: true, workspaces: ['work'] })),
+  renameMachine: vi.fn(async (): Promise<unknown> => ({ ok: true })),
+  retryMachine: vi.fn(async (): Promise<unknown> => ({ ok: true })),
+  watchers: {} as Record<string, (notice: unknown) => void>,
+  watchMachine: vi.fn((machine: string, told: (notice: unknown) => void) => {
+    machines.watchers[machine] = told;
+    return () => delete machines.watchers[machine];
+  }),
+}));
+vi.mock('../../src/lib/api/machines', async (actual) => ({ ...(await actual()), ...machines }));
 
 const member = (id: string, name: string, missing = false): WorkspaceMember => ({
   id,
@@ -117,6 +134,181 @@ describe('WorkspacesPage', () => {
     const { container } = show();
     await fireEvent.click(container.querySelector('#workspaces-add-machine')!);
     expect(opened).toHaveBeenCalledWith('add-machine');
+  });
+
+  describe('the machines, in the app (ATM-1042)', () => {
+    const box = { id: 'box', name: 'Build box', host: 'build-box.lan', user: 'me', route: 'ssh' };
+    const home = { id: 'home', name: 'home-server', host: 'home-server', route: 'ssh' };
+    const entry = (machine: string, extra: Record<string, unknown>) => ({
+      machine,
+      machine_name: machine,
+      workspace: 'default',
+      all: false,
+      ...extra,
+    });
+    const tell = (machine: string, state: unknown, words: string | null = null) =>
+      machines.watchers[machine]?.({ machine, state, words });
+    const machineRows = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('#machines-list .machine-row')];
+
+    beforeEach(() => {
+      page.inApp = true;
+      machines.listed = {
+        machines: [box, home],
+        uses: [
+          {
+            workspace: 'work',
+            entries: [entry('box', { id: 'atm', name: 'ATM' }), entry('box', { id: 'lab', name: 'LAB' })],
+          },
+          { workspace: 'default', entries: [entry('box', { all: true })] },
+        ],
+      };
+      for (const fn of Object.values(machines))
+        if (typeof fn === 'function') (fn as ReturnType<typeof vi.fn>).mockClear();
+      machines.watchers = {};
+      // The singletons the screen shares with the rest of the page
+      machineLinks.states = {};
+      machineLinks.problem = null;
+      machineList.facts = {};
+      machineList.notice = null;
+      machineList.problem = null;
+    });
+    afterEach(() => {
+      machines.listed = { machines: [], uses: [] };
+    });
+
+    it('lists each machine with its route and state, each watched while the screen shows', async () => {
+      const { container, unmount } = show();
+      await waitFor(() => expect(machineRows(container)).toHaveLength(2));
+      expect(machineRows(container).map((r) => r.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'Build box ssh · not connected',
+        'home-server ssh · not connected',
+      ]);
+      await waitFor(() => expect(Object.keys(machines.watchers).sort()).toEqual(['box', 'home']));
+      tell('box', { kind: 'connected' });
+      tell('home', { kind: 'offline' }, 'home-server is offline');
+      await waitFor(() => expect(machineRows(container)[0]).toHaveTextContent('ssh · connected'));
+      expect(machineRows(container)[1]).toHaveTextContent('ssh · offline');
+      expect(machineRows(container)[0].querySelector('.machine-row-mark')).toHaveAttribute('data-state', 'connected');
+      unmount();
+      expect(machines.watchers).toEqual({});
+    });
+
+    it('the web app lists none, and asks the app nothing', async () => {
+      page.inApp = false;
+      const { container } = show();
+      await Promise.resolve();
+      expect(container.querySelector('#machines-list')).toBeNull();
+      expect(machines.machinesInUse).not.toHaveBeenCalled();
+    });
+
+    it('a row opens the machine at its address, in place of a workspace', async () => {
+      const { container } = show();
+      await waitFor(() => expect(machineRows(container)).toHaveLength(2));
+      await fireEvent.click(machineRows(container)[0]);
+      expect(navigate).toHaveBeenLastCalledWith('/workspaces?machine=box', { replace: true });
+    });
+
+    it('a machine shows how it is reached, its state, what atm there says once connected, and the workspaces using it', async () => {
+      history.replaceState(null, '', '/workspaces?machine=box');
+      machines.machineFacts.mockResolvedValue({ version: '0.48.0', os: 'linux', arch: 'aarch64' });
+      const { container } = show();
+      await waitFor(() => expect(container.querySelector('#machine-detail')).toHaveAttribute('data-id', 'box'));
+      expect(container.querySelector('#workspace-editor[data-id="work"]')).toBeNull();
+      expect(machineRows(container)[0]).toHaveAttribute('aria-current', 'true');
+      expect(container.querySelector('.workspace-title-name')).toHaveTextContent('Build box');
+      expect(container.querySelector('#machine-line')).toHaveTextContent('SSH · me@build-box.lan');
+      expect(machines.machineFacts).not.toHaveBeenCalled();
+      tell('box', { kind: 'offline' }, 'build box is offline: retrying in 30 s');
+      await waitFor(() => expect(container.querySelector('#machine-words')).toHaveTextContent('retrying in 30 s'));
+      expect(container.querySelector('#machine-state')).toHaveTextContent('offline');
+      tell('box', { kind: 'connected' });
+      await waitFor(() =>
+        expect(container.querySelector('#machine-line')).toHaveTextContent(
+          'SSH · me@build-box.lan · atm 0.48.0 · Linux arm64',
+        ),
+      );
+      expect(machines.machineFacts).toHaveBeenCalledWith('box');
+      expect(container.querySelector('#machine-words')).toBeNull();
+      expect(
+        [...container.querySelectorAll('#machine-uses li')].map((li) => li.textContent?.replace(/\s+/g, ' ').trim()),
+      ).toEqual(['Work ATM, LAB', 'default all projects']);
+    });
+
+    it('a machine no workspace uses says how to add its projects', async () => {
+      history.replaceState(null, '', '/workspaces?machine=home');
+      const { container } = show();
+      await waitFor(() => expect(container.querySelector('#machine-unused')).toHaveTextContent('From another machine'));
+    });
+
+    it('Reconnect connects again, and watches the new connection', async () => {
+      history.replaceState(null, '', '/workspaces?machine=box');
+      const { container } = show();
+      await waitFor(() => expect(machines.watchMachine).toHaveBeenCalledTimes(2));
+      await fireEvent.click(container.querySelector('#machine-reconnect')!);
+      expect(machines.retryMachine).toHaveBeenCalledWith('box');
+      await waitFor(() => expect(machines.watchMachine.mock.calls.length).toBeGreaterThanOrEqual(4));
+    });
+
+    it('Rename renames it in place: Enter saves, Escape leaves it', async () => {
+      history.replaceState(null, '', '/workspaces?machine=box');
+      const reload = vi.spyOn(dashboard, 'reload').mockResolvedValue();
+      const { container } = show();
+      await waitFor(() => expect(container.querySelector('#machine-rename')).not.toBeNull());
+      await fireEvent.click(container.querySelector('#machine-rename')!);
+      const box_ = container.querySelector<HTMLInputElement>('#machine-name')!;
+      expect(box_).toHaveFocus();
+      await fireEvent.input(box_, { target: { value: 'Other' } });
+      await fireEvent.keyDown(box_, { key: 'Escape' });
+      expect(container.querySelector('#machine-name')).toBeNull();
+      expect(machines.renameMachine).not.toHaveBeenCalled();
+      await fireEvent.click(container.querySelector('#machine-rename')!);
+      const again = container.querySelector<HTMLInputElement>('#machine-name')!;
+      await fireEvent.input(again, { target: { value: 'Builder' } });
+      await fireEvent.keyDown(again, { key: 'Enter' });
+      await waitFor(() => expect(machines.renameMachine).toHaveBeenCalledWith('box', 'Builder'));
+      await waitFor(() => expect(reload).toHaveBeenCalled());
+    });
+
+    it('Remove machine removes it at once, then says what it did on the screen', async () => {
+      history.replaceState(null, '', '/workspaces?machine=box');
+      const reload = vi.spyOn(dashboard, 'reload').mockResolvedValue();
+      const { container } = show();
+      await waitFor(() => expect(container.querySelector('#machine-remove')).not.toBeNull());
+      machines.listed = { machines: [home], uses: [] };
+      await fireEvent.click(container.querySelector('#machine-remove')!);
+      await waitFor(() => expect(machines.removeMachine).toHaveBeenCalledWith('box'));
+      await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true }));
+      expect(dashboard.reloadWorkspaces).toHaveBeenCalled();
+      expect(reload).toHaveBeenCalled();
+      // The screen at its new address says what was done
+      const after = show();
+      await waitFor(() =>
+        expect(after.container.querySelector('#machine-removed')).toHaveTextContent(
+          'Build box is removed, and its projects from Work. Nothing on Build box changed.',
+        ),
+      );
+      await waitFor(() => expect(machineRows(after.container)).toHaveLength(1));
+    });
+
+    it('a refused removal says why and keeps the machine', async () => {
+      history.replaceState(null, '', '/workspaces?machine=box');
+      machines.removeMachine.mockResolvedValueOnce({ ok: false, message: 'no machine box' });
+      const { container } = show();
+      await waitFor(() => expect(container.querySelector('#machine-remove')).not.toBeNull());
+      await fireEvent.click(container.querySelector('#machine-remove')!);
+      await waitFor(() =>
+        expect(container.querySelector('#machine-detail [role="alert"]')).toHaveTextContent('no machine box'),
+      );
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('a machine that isn’t listed says so', async () => {
+      history.replaceState(null, '', '/workspaces?machine=gone');
+      const { container } = show();
+      await waitFor(() =>
+        expect(container.querySelector('#machine-none')).toHaveTextContent('There is no machine gone.'),
+      );
+    });
   });
 
   it('in the web app, which has no switcher, Open workspace opens its page (ATM-907)', async () => {

@@ -41,11 +41,14 @@ export interface ConnectionNotice {
   words: string | null;
 }
 
-/** A machine as the app keeps it */
+/** A machine as the app keeps it: a user and a port only when given, and how it is reached (`ssh`) */
 export interface Machine {
   id: string;
   name: string;
   host: string;
+  user?: string;
+  port?: number;
+  route?: string;
 }
 
 /** What adding came to: added, with atm's version there; a new host key for the user to confirm, nothing kept; or why
@@ -96,16 +99,78 @@ export async function addMachine(
   }
 }
 
+/** The machines of `list_machines`' answer: an entry without an ID or a name left out */
+function machinesFrom(list: unknown): Machine[] {
+  return (Array.isArray(list) ? list : []).flatMap((m: unknown) => {
+    if (!m || typeof m !== 'object') return [];
+    const e = m as Record<string, unknown>;
+    if (typeof e.id !== 'string' || typeof e.name !== 'string') return [];
+    const machine: Machine = { id: e.id, name: e.name, host: typeof e.host === 'string' ? e.host : e.id };
+    if (typeof e.user === 'string') machine.user = e.user;
+    if (typeof e.port === 'number') machine.port = e.port;
+    if (typeof e.route === 'string') machine.route = e.route;
+    return [machine];
+  });
+}
+
 /** The user's machines, in the order they were added; none outside the app or when the app can't say */
 export async function listMachines(): Promise<Machine[]> {
-  if (!inApp) return [];
+  return (await machinesInUse()).machines;
+}
+
+/** The user's machines, and the workspaces that list projects on them as the app says (`uses`: `[{workspace,
+ * entries}]`, read by `machine-uses.ts`); none outside the app or when the app can't say */
+export async function machinesInUse(): Promise<{ machines: Machine[]; uses: unknown }> {
+  if (!inApp) return { machines: [], uses: [] };
   try {
-    const answer = await invoke<{ machines?: unknown }>('list_machines');
-    return (Array.isArray(answer.machines) ? answer.machines : []).filter(
-      (m): m is Machine => !!m && typeof m === 'object' && typeof m.id === 'string' && typeof m.name === 'string',
-    );
+    const answer = await invoke<{ machines?: unknown; uses?: unknown }>('list_machines');
+    return { machines: machinesFrom(answer.machines), uses: answer.uses ?? [] };
   } catch {
-    return [];
+    return { machines: [], uses: [] };
+  }
+}
+
+/** What atm on a machine says of itself: its version, and the platform it runs on when it says (an older atm
+ * doesn't) */
+export interface MachineFacts {
+  version: string;
+  os: string | null;
+  arch: string | null;
+}
+
+/** What atm on machine `machine` answers to whoami, through its connection; null when it can't be asked */
+export async function machineFacts(machine: string): Promise<MachineFacts | null> {
+  try {
+    const answer = await invoke<{ status: number; body: number[] }>('remote_request', {
+      machine,
+      request: { method: 'GET', path: '__atm/whoami', headers: [], body: [] },
+    });
+    if (answer.status !== 200) return null;
+    const who = JSON.parse(new TextDecoder().decode(new Uint8Array(answer.body))) as Record<string, unknown>;
+    if (who.atm !== true || typeof who.version !== 'string') return null;
+    return {
+      version: who.version,
+      os: typeof who.os === 'string' ? who.os : null,
+      arch: typeof who.arch === 'string' ? who.arch : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Machine `id` removed, first from every workspace here: the workspaces that listed projects on it, or why not.
+ * Nothing on the machine changes */
+export async function removeMachine(
+  id: string,
+): Promise<{ ok: true; workspaces: string[] } | { ok: false; message: string }> {
+  try {
+    const answer = await invoke<{ workspaces?: unknown }>('remove_machine', { machine: id });
+    const workspaces = Array.isArray(answer.workspaces)
+      ? answer.workspaces.filter((w): w is string => typeof w === 'string')
+      : [];
+    return { ok: true, workspaces };
+  } catch (e) {
+    return { ok: false, message: message(e) };
   }
 }
 

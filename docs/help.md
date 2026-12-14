@@ -51,7 +51,13 @@ Projects and search cover the workspace shown.
   - **Remove** a project from the workspace (its tabs there close), or, in the app, **Remove missing projects** (those
     whose folder is gone);
   - **Delete** a workspace (not default): its tabs close. Removing and deleting never touch a project's folder or tasks,
-    nor the other workspaces it is in.
+    nor the other workspaces it is in;
+  - in the app, see your **machines** under the workspaces: each one's connection, the atm version and platform there,
+    and the workspaces that list its projects. **Reconnect** connects again now, **Rename** changes what you call it,
+    and **Remove machine** removes it and its projects from your workspaces at once. Nothing on the machine changes,
+    so adding it back is one step. corridor, which connects the app to it, keeps its bridge there in
+    `~/.local/share/corridor/`; delete that folder on the machine if you want it gone (other apps using corridor
+    share it).
 - **A project's right-click** in the app (on its row in Projects, on All Projects' cards and on a project's tab):
   **Add to workspace ▸**, **Move to workspace ▸** and **Remove from <workspace>…**.
 - **On the command line:** `atm workspace create`, `edit` (name, icon and color), `move`, `add-project`,

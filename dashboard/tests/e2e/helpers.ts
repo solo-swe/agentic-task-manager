@@ -1581,7 +1581,9 @@ export class TasksServer {
     error?: string;
   }[] = [];
   /** The machines `list_machines` answers (ATM-1038) */
-  machines: { id: string; name: string; host: string }[] = [];
+  machines: { id: string; name: string; host: string; user?: string; port?: number; route?: string }[] = [];
+  /** What atm on a machine answers to whoami through `remote_request` (ATM-1042) */
+  machineWhoami: Record<string, unknown> = { atm: true, version: '0.50.0', os: 'linux', arch: 'aarch64' };
   /** What `machine_projects` answers, by machine ID: its workspaces with their projects */
   machineCatalogs: Record<string, { workspaces: unknown[] }> = {};
   /** The machine commands the page called, with their arguments (the channel left out) */
@@ -1686,6 +1688,7 @@ export class TasksServer {
         body: [...Buffer.from(JSON.stringify(body))],
       },
     });
+    if (request.path === '__atm/whoami') return answer(200, this.machineWhoami);
     const [, workspace, rest] = /^api\/v2\/workspaces\/([^/]+)\/projects(.*)$/.exec(request.path.split('?')[0]) ?? [];
     const projects = workspace ? this.remoteMachines[machine]?.[decodeURIComponent(workspace)] : undefined;
     if (!projects) return answer(404, { error: 'not found' });
@@ -2069,8 +2072,23 @@ export class TasksServer {
       case 'machine_suggestions':
         return { ok: { suggestions: this.machineSuggestions } };
       // A machine's projects (ATM-1038): its catalog as `machineCatalogs` gives it, the additions recorded
+      // ATM-1042: the workspaces using them, the default's remote projects as `remoteProject` lists them
       case 'list_machines':
-        return { ok: { machines: this.machines } };
+        return {
+          ok: {
+            machines: this.machines,
+            uses: this.remote.length ? [{ workspace: 'default', entries: this.remote }] : [],
+          },
+        };
+      case 'remove_machine': {
+        this.machineCalls.push({ command, args });
+        const gone = this.machines.find((m) => m.id === args.machine);
+        if (!gone) return { error: { kind: 'not_found', message: `no machine ${String(args.machine)}` } };
+        this.machines = this.machines.filter((m) => m !== gone);
+        const listed = this.remote.some((r) => r.machine === gone.id);
+        this.remote = this.remote.filter((r) => r.machine !== gone.id);
+        return { ok: { machine: gone, workspaces: listed ? ['default'] : [] } };
+      }
       case 'machine_projects':
         this.machineCalls.push({ command, args });
         return { ok: this.machineCatalogs[String(args.machine)] ?? { workspaces: [] } };

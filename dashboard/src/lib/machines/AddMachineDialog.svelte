@@ -15,6 +15,7 @@
   import Dialog from '../ui/Dialog.svelte';
   import { workspaceName } from '../ui/WorkspaceMark.svelte';
   import MachineProjects from './MachineProjects.svelte';
+  import { machineList } from './machine-list.svelte';
   import { machineDialog, type ChosenMachine } from './target.svelte';
 
   const open = $derived(dashboard.dialog === 'add-machine');
@@ -117,6 +118,8 @@
         return;
       }
     }
+    // The Workspaces screen's machines list it now (ATM-1042)
+    void machineList.load();
     const workspace = machineDialog.workspace;
     if (workspace) view = { step: 'projects', machine: { id: machine.id, name: wanted || machine.name }, workspace };
     else close();

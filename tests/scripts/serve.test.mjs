@@ -145,6 +145,9 @@ describe('serve', () => {
       build: PLUGIN_BUILD,
       // Its atm folder, as an ID (T-390): `atm serve stop` finds it by this if its record is lost
       home: homeId(atmHome),
+      // The platform it runs on, as Rust names it (ATM-1042: the app shows it for a machine)
+      os: { darwin: 'macos', win32: 'windows' }[process.platform] ?? process.platform,
+      arch: { x64: 'x86_64', arm64: 'aarch64' }[process.arch] ?? process.arch,
     });
     assert.equal(r.home, homeId(atmHome));
 

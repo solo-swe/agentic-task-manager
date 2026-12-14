@@ -223,10 +223,19 @@ fn a_machine_is_renamed_and_removed() {
         None,
     ))
     .unwrap();
+    // ATM-1042: the list says which workspaces use it, and for what
+    let machines = block_on(list_machines(app.state())).unwrap();
+    assert_eq!(
+        machines.0["uses"],
+        json!([{"workspace": "default", "entries": [{"machine": "box", "machine_name": "Builder",
+            "workspace": "default", "all": true, "id": null, "name": null}]}])
+    );
     let removed = block_on(remove_machine(app.state(), box_id())).unwrap();
     assert_eq!(removed.0["machine"]["id"], "box");
     assert_eq!(removed.0["workspaces"], json!(["default"]));
     assert_eq!(listed(&app), Vec::<Value>::new());
+    let machines = block_on(list_machines(app.state())).unwrap();
+    assert_eq!(machines.0["uses"], json!([]), "none once it is gone");
     let gone = block_on(remove_machine(app.state(), box_id())).unwrap_err();
     assert!(matches!(gone, AppError::NotFound(_)), "{gone:?}");
     let gone = block_on(rename_machine(app.state(), box_id(), "X".into())).unwrap_err();

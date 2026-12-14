@@ -244,7 +244,8 @@ fn the_page_whoami_and_the_version_are_this_servers() {
     assert_eq!(
         whoami.json(),
         json!({"atm": true, "pid": std::process::id(), "port": PORT, "version": facts.identity.version,
-            "build": facts.identity.build, "home": facts.identity.home})
+            "build": facts.identity.build, "home": facts.identity.home,
+            "os": std::env::consts::OS, "arch": std::env::consts::ARCH})
     );
     assert_eq!(
         take(&facts, get(APP_VERSION, &[])).json(),
