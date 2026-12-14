@@ -21405,14 +21405,14 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §8 and §11 task 10.\n\n`atm machine list|add|projects|rename|remove`, `atm workspace add-project --machine <machine> (<project id> | --all) [--server-workspace W] [<workspace>]`, remote entries in `atm workspace projects`; an unknown host key's fingerprint confirmed on the terminal, a Tailscale approval's URL printed. The user's to run: `docs/agent/` says so and no skill pre-approves them.\n\n## Tests\nUnit tests of each command in a `WorkingFolder` with fakes; scenarios in `tests/scripts/` for the parts without a connection.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27368-ca29-7420-874b-40756e85cfda",
         "01a27368-ca29-7420-874b-4076d3aacedc"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T11:25:51Z",
+      "updated_at": "2026-12-14T11:35:49Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21428,7 +21428,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "87c1c7a6c338dc96e15a878377ea70aadc42808c",
+      "code_reviews": [
+        {
+          "id": "01a27456-6745-72a3-845f-4696a0029895",
+          "ref": "CR-395"
+        }
+      ],
+      "review_requested_at": "2026-12-14T11:35:49Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T11:35:49Z",
+          "kind": "review",
+          "text": "CR-395: atm machine and atm workspace add-project --machine from the terminal",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27368-ca29-7420-874b-407f949b9f49",
