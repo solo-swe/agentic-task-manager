@@ -22191,16 +22191,16 @@
       "description": "Found by ATM-1049 (F1, [report](docs/test-reports/ATM-1049/report.md)): in the app, every change to a remote project (a review's comments, rounds and decisions, the inbox) fails with *isn't a project ID*. `send` in `dashboard/src/lib/api/review-changes.ts` hands the change to the app's local command with the page's ID `<id>@<machine>`.\n\n## Change\n- A remote project's change goes to its machine as the REST request it is (`api/v2/workspaces/<w>/projects/<id>/<area><resource>`, its method and body), through the app's remote request, as its reads do (`api/remote.ts`).\n- While the machine isn't connected the change is refused before it leaves (*nothing was changed*); one whose connection dropped before its answer says it may not have been made and reloads the page ([design §5.2](docs/remote-projects-design.md)).\n- The same for `workspace-changes.ts` where it touches a project.\n\n## Tests\nUnit tests of the routing, an e2e spec writing a comment on a remote project through the fixture, and the ATM-1049 run's steps 23 and 28.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/api/review-changes.ts",
         "dashboard/src/lib/api/remote.ts"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T19:21:03Z",
+      "updated_at": "2026-12-14T19:21:24Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -22249,6 +22249,12 @@
           "kind": "note",
           "text": "Approved: in CR-404 (round 3)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T19:21:24Z",
+          "kind": "outcome",
+          "text": "Changes to a remote project from the app go to its machine. A refusal is said once, under its box. CR-404 approved.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -22256,11 +22262,20 @@
           "from": "2026-12-14T18:41:39Z",
           "to": "2026-12-14T19:14:52Z",
           "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-14T19:17:54Z",
+          "to": "2026-12-14T19:21:03Z",
+          "outcome": "approved"
         }
       ],
       "review_requested_at": "2026-12-14T19:17:54Z",
-      "review_state": "approved",
-      "reviewed_at": "2026-12-14T19:21:03Z"
+      "completed_at": "2026-12-14T19:21:24Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-29fd09a0937a",
