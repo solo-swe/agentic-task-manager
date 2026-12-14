@@ -22176,7 +22176,7 @@
         "dashboard/src/lib/api/remote.ts"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:15:06Z",
+      "updated_at": "2026-12-14T18:41:10Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22196,7 +22196,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "0e634f9813ef2880ddcd0e576c72b8084b157320"
+      "commit": "ed351ae7e87c775b24948a4766360059b9cad37f"
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-29fd09a0937a",
