@@ -23,3 +23,11 @@
   This is no executive summary, we need to make it simple straight. A two sentence proposal, and why we should do it this way. nothing else
   - **claude:04883633** · 2026-12-14T06:23:44Z · c4
     Cut to two sentences: the proposal, and why this way. The details stay in the proposal and the plan (round 3).
+    - **Hakan Serce** · 2026-12-14T06:26:37Z · c5
+      This doesn't say the proposal though, it should clearly say that:
+      1. We will implement secure remote connection to atm serve webapp, via ssh-tunnels explained in the README
+      2. We will implement remote projects support via corridor, so users can add project from a development server to their local atm UI
+
+      (Assuming this is the proposal, change otherwise)
+      - **claude:04883633** · 2026-12-14T06:26:53Z · c6
+        Yes, that is the proposal. The summary now says those two things, then one paragraph on why (round 4).
