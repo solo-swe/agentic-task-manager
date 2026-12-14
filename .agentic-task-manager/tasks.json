@@ -22317,14 +22317,14 @@
       "description": "Found by ATM-1049 (F4): with a machine's host key changed, `atm machine projects <m>` says *the link to the remote was lost*, the call's error. The app says the key changed and what to do. When a call fails because the connection stopped, the CLI says the connection state's words.\n\n## Tests\nUnit tests of the mapping on a fake link in each stopped state.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/remote.rs",
         "crates/atm-cli/src/commands/machine.rs"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:16:08Z",
+      "updated_at": "2026-12-14T18:25:36Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22344,7 +22344,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "9ffb55e624e8430c5cf44ea34a89360ae7c9aee4"
+      "commit": "9ffb55e624e8430c5cf44ea34a89360ae7c9aee4",
+      "code_reviews": [
+        {
+          "id": "01a275cd-91d6-74de-aac5-a64cd13f678d",
+          "ref": "CR-401"
+        }
+      ],
+      "review_requested_at": "2026-12-14T18:25:36Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T18:25:36Z",
+          "kind": "review",
+          "text": "CR-401: The CLI says why a machine's connection stopped",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-2a00cc95aab4",
