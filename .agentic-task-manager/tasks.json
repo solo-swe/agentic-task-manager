@@ -21364,13 +21364,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §5.4 and §11 task 7.\n\nThe Projects overview, the Board, Agents, Progress, the timeline and search merge the workspace's local and remote projects (each machine asked through its client); an offline machine's projects are left out with a line saying so.\n\n## Tests\nUnit tests of the merge, an offline machine included.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27368-ca29-7420-874b-407951627075"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:41:28Z",
+      "updated_at": "2026-12-14T17:07:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21395,15 +21395,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T16:41:28Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T16:41:28Z",
           "kind": "review",
           "text": "CR-398: Views across projects include remote ones",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T17:07:47Z",
+          "kind": "note",
+          "text": "Approved: in CR-398 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T17:07:54Z",
+          "kind": "outcome",
+          "text": "Views across projects include remote ones, an absent machine left out with a line, and search and timeline ask each machine. CR-398 approved.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T16:41:28Z",
+          "to": "2026-12-14T17:07:47Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T17:07:54Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-407c2c8fefbc",

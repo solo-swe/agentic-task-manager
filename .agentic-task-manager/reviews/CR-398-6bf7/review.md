@@ -2,12 +2,12 @@
 id = "01a2756e-3b26-71ef-b81b-9a6fd98e6bf7"
 number = 398
 title = "Views across projects include remote ones"
-status = "open"
+status = "approved"
 tasks = ["ATM-1041"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T16:41:28Z
-updated = 2026-12-14T16:41:28Z
+updated = 2026-12-14T17:07:47Z
 +++
 
 The views across projects (Overview, Omniboard, Task List, Agents, Progress, Timeline, search) now include the workspace's remote projects, and leave out those on a machine that isn't connected, with a line saying so (design §5.4).
