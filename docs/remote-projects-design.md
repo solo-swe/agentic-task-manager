@@ -236,17 +236,24 @@ window "Add projects from build-box to Work" device=desktop:
       checkbox "ATM · Agentic Task Manager · ~/agentic-task-manager" checked
       checkbox "FIG · Fig · ~/fig"
       checkbox "LAB · Experiments · ~/lab · already in Work" checked disabled
+    text "Don't see your project? Run atm db migrate once in its folder on build-box." muted size=small icon="info" id=hint
   footer:
     row justify=end:
       button "Cancel"
       button "Add 1 project" primary
 annotation "One workspace entry that follows the machine: a project registered there later appears by itself" target="all" position=right
+annotation "Always shown, with a tooltip saying why: atm lists only the projects it has met on that machine" target="hint" position=right
 ```
 
 - The list is the machine's workspaces (`api/v2/workspaces`), each with its projects and their summaries
   (`api/v2/workspaces/<w>/projects`), asked through corridor; a project in several of them is listed under each.
-- A machine with no atm projects says so: atm on that machine registers a project when it runs there
-  (`atm db init`); the app doesn't create projects on another machine.
+- **A project that isn't listed** (Hakan, CR-382): atm on the machine lists only the projects it has met there, in a
+  workspace of its own. One it never ran in (a clone nobody ran atm in yet) is missing until `atm db migrate` runs once
+  in its folder there (`atm db init` for a folder with no tasks yet). So the dialog always ends with that line,
+  *Don't see your project? Run `atm db migrate` once in its folder on build-box.*, with a tooltip saying why, and a
+  machine with no atm projects says the same in place of the list. The app doesn't create projects on another machine.
+- **The same words in the README and Help:** the README's remote projects section and the Help page's say it in the
+  same terms ([ATM-1038](#task=ATM-1038), which builds this dialog).
 
 ## 4. Removing
 
