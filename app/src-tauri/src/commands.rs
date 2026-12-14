@@ -6,13 +6,15 @@
 //!
 //! By area (ATM-711): [`state`] (what the commands share, their errors and filters), [`reads`] (the workspaces,
 //! projects, tasks, documents and files), [`reviews`] (the review and draft commands), [`inbox`] (the inbox's,
-//! ATM-761), [`workspaces`] (the workspaces' writes, ATM-840), [`customization`] (the user's, ATM-903) and
-//! [`windows`] (the subscriptions, the links and the agents' skills). Each is re-exported here, so every command keeps
+//! ATM-761), [`workspaces`] (the workspaces' writes, ATM-840), [`customization`] (the user's, ATM-903), [`remote`]
+//! (remote projects' requests and their machines' connections, ATM-1035) and [`windows`] (the subscriptions, the
+//! links and the agents' skills). Each is re-exported here, so every command keeps
 //! its path.
 
 mod customization;
 mod inbox;
 mod reads;
+mod remote;
 mod reviews;
 mod state;
 mod timeline;
@@ -22,6 +24,7 @@ pub mod workspaces;
 pub use customization::*;
 pub use inbox::*;
 pub use reads::*;
+pub use remote::*;
 pub use reviews::*;
 pub use state::*;
 pub use timeline::*;

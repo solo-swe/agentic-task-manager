@@ -138,6 +138,12 @@ impl AppState {
         let subscription = subscribe(Arc::new(move || {
             let _ = channel.send(message.clone());
         }))?;
+        Ok(self.keep(window, subscription))
+    }
+
+    /// Keep `subscription` (one that tells its own channel) as `window`'s page's, until `unsubscribe` or the window's
+    /// end. Its ID.
+    pub(super) fn keep(&self, window: &str, subscription: Subscription) -> u32 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         crate::locked(&self.subscriptions).insert(
             id,
@@ -146,7 +152,7 @@ impl AppState {
                 _subscription: subscription,
             },
         );
-        Ok(id)
+        id
     }
 
     /// End `window`'s subscription `id` (it stops when dropped); another window's stays. Whether there was one.

@@ -96,6 +96,11 @@
       "tested_by": "atm-lib's reviews integration tests (tests/reviews/live.rs): a change in a real repository told, an ignored one not"
     },
     {
+      "file": "crates/atm-lib/src/remote/corridor_client.rs",
+      "why": "opens a machine's connection with corridor's client, which starts ssh, and hands it calls; how a machine is reached, which states and failures are which, their words and the states' forwarding are remote.rs's, unit-tested on a fake connection (ATM-1035)",
+      "tested_by": "atm-api's integration_tests: a read, a 304 and a refused write over corridor's Local transport to atm service's socket, a machine with no atm service, and the opener starting one over ssh or refusing a port"
+    },
+    {
       "file": "crates/atm-cli/src/main.rs",
       "why": "atm's start: the process's arguments, folder and stack handed to cli::run, unit-tested on a WorkingFolder (ATM-955)",
       "tested_by": "the CLI suite (tests/scripts), which runs every command through the built atm",

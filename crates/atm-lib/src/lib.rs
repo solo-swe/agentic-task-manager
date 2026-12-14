@@ -29,6 +29,7 @@ pub mod maintenance;
 pub mod project;
 pub mod query;
 pub mod releases;
+pub mod remote;
 pub mod review_drafts;
 pub mod review_keys;
 pub mod review_listen;

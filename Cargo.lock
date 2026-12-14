@@ -281,6 +281,7 @@ dependencies = [
  "atm-api",
  "atm-common",
  "atm-lib",
+ "atm-protocol",
  "axum",
  "serde",
  "serde_json",
@@ -372,12 +373,15 @@ dependencies = [
  "atm-db",
  "atm-docs",
  "atm-fs",
+ "atm-protocol",
  "atm-review",
  "atm-vcs",
+ "corridor",
  "mockall",
  "serde",
  "serde_json",
  "sysinfo",
+ "tokio",
 ]
 
 [[package]]

@@ -20,6 +20,7 @@ use atm_fs::git::scripted::ScriptedGit;
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
+use crate::remote::{FakeLinkOpener, LinkOpener, MachineLinks};
 use crate::schemes::{MemoryProject, MemoryScheme};
 use crate::workspaces::Member;
 use crate::{AtmConfig, AtmRuntime, Project, Workspaces};
@@ -65,6 +66,10 @@ pub struct MemoryRuntime {
     server_record: Arc<MemoryServerRecordStore>,
     /// Its user's machines, shared by every runtime it builds
     machines: Arc<MemoryMachineStore>,
+    /// How their connections open: none can be reached unless a test gives one
+    opener: Arc<FakeLinkOpener>,
+    /// Their connections, opened by `opener` and shared by every runtime it builds
+    links: Arc<MachineLinks>,
 }
 
 impl Default for MemoryRuntime {
@@ -82,7 +87,11 @@ impl Default for MemoryRuntime {
             watches: Arc::default(),
             server_record: Arc::default(),
             machines: Arc::default(),
+            opener: Arc::default(),
+            links: Arc::new(MachineLinks::new(Arc::new(FakeLinkOpener::default()))),
         }
+        .reaching(FakeLinkOpener::default())
+        // (the first opener and links only fill the fields `reaching` sets)
     }
 }
 
@@ -180,6 +189,22 @@ impl MemoryRuntime {
     pub fn with_machines_text(mut self, text: &str) -> Self {
         self.machines = Arc::new(MemoryMachineStore::of_text(text));
         self
+    }
+
+    /// The same, its machines' connections opened by `opener` (each kept once opened, for every runtime it builds).
+    #[must_use]
+    pub fn reaching(mut self, opener: FakeLinkOpener) -> Self {
+        self.opener = Arc::new(opener);
+        self.links = Arc::new(MachineLinks::new(
+            Arc::clone(&self.opener) as Arc<dyn LinkOpener>
+        ));
+        self
+    }
+
+    /// How its machines' connections open, for a test to see which were opened.
+    #[must_use]
+    pub fn link_opener(&self) -> &Arc<FakeLinkOpener> {
+        &self.opener
     }
 
     /// Its user's machines, for a test to see what was kept.
@@ -333,6 +358,7 @@ impl MemoryRuntime {
             .with_watches(Arc::clone(&self.watches) as Arc<dyn WatchStore>)
             .with_server_record(Arc::clone(&self.server_record) as Arc<dyn ServerRecordStore>)
             .with_machines(Arc::clone(&self.machines) as Arc<dyn MachineStore>)
+            .with_links(Arc::clone(&self.links))
     }
 
     /// The project `id` of `default`, opened in [`Self::runtime`], as a command or a rule works on it.

@@ -44,8 +44,8 @@ impl FakeStore {
 }
 
 /// A channel that hands what it is sent to the returned receiver.
-pub(super) fn recorded() -> (
-    Channel<ChangeNotice>,
+pub(super) fn recorded<T: tauri::ipc::IpcResponse>() -> (
+    Channel<T>,
     std::sync::mpsc::Receiver<tauri::ipc::InvokeResponseBody>,
 ) {
     let (sent, received) = std::sync::mpsc::channel();

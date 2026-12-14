@@ -1,0 +1,406 @@
+//! A machine's connection (ATM-1035, docs/remote-access-design.md §5.3): one per machine, opened on first use and kept
+//! for the runtime's life, through which the app's remote projects (and `atm machine`) send their REST requests to
+//! `atm service` there. Here: the connection a front end works with, the runtime's way to open one, which states and
+//! failures there are and their words for the user, and how a machine is reached over `ssh`. Talking to corridor is
+//! `remote/corridor_client.rs`'s.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+
+use atm_common::{Error, Machine, MachineId, MachineRoute, Result};
+use atm_db::subscription::Subscription;
+use atm_protocol::{
+    Call, HttpBody, HttpHeader, HttpHeaders, HttpMethod, ProtocolError, Reply, RequestPath,
+};
+use corridor::Fix;
+use tokio::sync::watch;
+
+mod corridor_client;
+#[cfg(any(test, feature = "memory"))]
+mod fake;
+
+pub use corridor_client::{CorridorMachineLink, CorridorOpener};
+#[cfg(any(test, feature = "memory"))]
+pub use fake::{FakeLinkOpener, FakeMachineLink};
+
+/// The connection to one machine's `atm service`: it sends a REST request there and says how the connection is, as
+/// the app's `remote_request` and its state events, and `atm machine`, use it.
+pub trait MachineLink: Send + Sync {
+    /// `call`'s reply from the machine's REST router, once it answers.
+    ///
+    /// # Errors
+    /// corridor's, which [`call_failure`] puts in words for the user.
+    fn request(
+        &self,
+        call: Call,
+    ) -> Pin<Box<dyn Future<Output = std::result::Result<Reply, corridor::Error>> + Send + '_>>;
+
+    /// The connection's state now, telling each change.
+    fn states(&self) -> watch::Receiver<LinkState>;
+}
+
+/// The runtime's way to reach a machine: it opens a machine's connection, which starts connecting in the background.
+pub trait LinkOpener: Send + Sync {
+    /// `machine`'s connection.
+    ///
+    /// # Errors
+    /// `machine` can't be reached by this atm (a route it doesn't know, a port `ssh` isn't given), or its connection
+    /// can't start.
+    fn open(&self, machine: &Machine) -> Result<Arc<dyn MachineLink>>;
+}
+
+/// The runtime's machines' connections: each opened on first use by its opener, then kept, until its machine goes.
+pub struct MachineLinks {
+    opener: Arc<dyn LinkOpener>,
+    open: Mutex<HashMap<MachineId, Arc<dyn MachineLink>>>,
+}
+
+impl MachineLinks {
+    #[must_use]
+    pub fn new(opener: Arc<dyn LinkOpener>) -> Self {
+        Self {
+            opener,
+            open: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// `machine`'s connection: the one opened already, else a new one, kept.
+    ///
+    /// # Errors
+    /// The opener's.
+    pub fn link(&self, machine: &Machine) -> Result<Arc<dyn MachineLink>> {
+        let mut open = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(link) = open.get(machine.id()) {
+            return Ok(Arc::clone(link));
+        }
+        let link = self.opener.open(machine)?;
+        open.insert(machine.id().clone(), Arc::clone(&link));
+        Ok(link)
+    }
+
+    /// Close `machine`'s connection, once nothing holds it: whether there was one.
+    pub fn forget(&self, machine: &MachineId) -> bool {
+        let mut open = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        open.remove(machine).is_some()
+    }
+}
+
+/// Who should update, when the two sides' versions don't work together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateSide {
+    /// This app (or this atm) is too old for the machine's
+    ThisApp,
+    /// atm on the machine is too old for this app
+    Machine,
+}
+
+/// How a machine's connection is (docs/remote-projects-design.md §5.2). A page reads it as `{"kind": …, …fields}`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LinkState {
+    /// Starting corridor's bridge there, waiting for it to answer
+    Connecting,
+    /// Installing corridor's bridge there: an upload's `sent` of `total` bytes (both 0 when the machine downloads it)
+    Installing {
+        attempt: u32,
+        sent: u64,
+        total: u64,
+    },
+    /// Waiting for the user to approve the login at `url` (a tailnet's check mode)
+    AwaitingApproval {
+        url: String,
+    },
+    Connected,
+    /// Lost; trying again in `retry_in` seconds, for the reason given
+    Reconnecting {
+        retry_in: u64,
+        why: String,
+    },
+    /// Not trying: the app said so (no network)
+    Offline,
+    /// Connected, but nothing answers at atm's socket there: `atm service` isn't running
+    EndpointUnavailable,
+    /// The two sides' versions don't work together
+    VersionMismatch {
+        update: UpdateSide,
+    },
+    /// A host key not seen before: the user confirms its fingerprint
+    HostKeyUnknown {
+        fingerprint: String,
+    },
+    /// Stopped by something only the user can fix, in words
+    Failed {
+        message: String,
+    },
+}
+
+impl LinkState {
+    /// corridor's `state` as atm's, at `now` (a retry's time is told from it). Whether it is `connected` is the
+    /// connection's to say (`remote/corridor_client.rs`), as only a connection makes that state (its host).
+    #[must_use]
+    pub fn of(state: &::corridor::State, connected: bool, now: tokio::time::Instant) -> Self {
+        use ::corridor::State as S;
+        match state {
+            _ if connected => Self::Connected,
+            S::Connecting | S::Connected(_) => Self::Connecting,
+            S::Installing {
+                attempt,
+                sent,
+                total,
+                ..
+            } => Self::Installing {
+                attempt: *attempt,
+                sent: *sent,
+                total: *total,
+            },
+            S::AwaitingApproval { url } => Self::AwaitingApproval { url: url.clone() },
+            S::Reconnecting { at, why, .. } => Self::Reconnecting {
+                retry_in: at.saturating_duration_since(now).as_secs(),
+                why: why.clone(),
+            },
+            S::Offline => Self::Offline,
+            S::Failed(error) => Self::failed(error),
+        }
+    }
+
+    /// The state a connection stopped in on `error` (corridor's `Failed`).
+    #[must_use]
+    pub fn failed(error: &::corridor::Error) -> Self {
+        use ::corridor::Error as E;
+        match error {
+            E::EndpointUnavailable { .. } => Self::EndpointUnavailable,
+            E::VersionMismatch { fix, .. } => Self::VersionMismatch {
+                update: match fix {
+                    Fix::UpdateClient => UpdateSide::ThisApp,
+                    Fix::UpdateRemote => UpdateSide::Machine,
+                },
+            },
+            E::HostKeyUnknown { fingerprint } => Self::HostKeyUnknown {
+                fingerprint: fingerprint.clone(),
+            },
+            other => Self::Failed {
+                message: other.to_string(),
+            },
+        }
+    }
+
+    /// What the page says of it for the machine called `machine`; nothing when connected.
+    #[must_use]
+    pub fn words(&self, machine: &str) -> Option<String> {
+        Some(match self {
+            Self::Connected => return None,
+            Self::Connecting => format!("Connecting to {machine}…"),
+            Self::Installing { .. } => format!("Installing corridor's bridge on {machine}…"),
+            Self::AwaitingApproval { .. } => {
+                format!("Approve the connection to {machine} in your browser")
+            }
+            Self::Reconnecting { retry_in, .. } => {
+                format!("{machine} offline · retrying in {retry_in} s")
+            }
+            Self::Offline => format!("{machine} offline · waiting for the network"),
+            Self::EndpointUnavailable => format!(
+                "atm isn't running on {machine}: run atm service start there (atm service install starts it at \
+                 every login)"
+            ),
+            Self::VersionMismatch {
+                update: UpdateSide::ThisApp,
+            } => format!("atm on {machine} is newer than this app's: update this app"),
+            Self::VersionMismatch {
+                update: UpdateSide::Machine,
+            } => format!("atm on {machine} is older than this app's: update atm on {machine}"),
+            Self::HostKeyUnknown { fingerprint } => {
+                format!(
+                    "{machine}'s host key isn't known yet: confirm its fingerprint, {fingerprint}"
+                )
+            }
+            Self::Failed { message } => format!("{machine}: {message}"),
+        })
+    }
+}
+
+/// A request for a remote project's route, as a front end's page makes it to `atm service` there: what a browser's
+/// `fetch` would send, the path from the server's root (`api/v1/…`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteRequest {
+    pub method: String,
+    pub path: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl RemoteRequest {
+    /// The call that carries it.
+    ///
+    /// # Errors
+    /// `Invalid` for a method atm's routes don't answer, a path that isn't one from the server's root, or a header
+    /// that can't be carried; `TooLarge` past the protocol's limits.
+    pub fn call(self) -> Result<Call> {
+        let method = match self.method.as_str() {
+            "GET" => HttpMethod::Get,
+            "HEAD" => HttpMethod::Head,
+            "POST" => HttpMethod::Post,
+            "PUT" => HttpMethod::Put,
+            "PATCH" => HttpMethod::Patch,
+            "DELETE" => HttpMethod::Delete,
+            other => {
+                return Err(Error::Invalid(format!(
+                    "{other:?} isn't a method atm's routes answer"
+                )));
+            }
+        };
+        let headers = self
+            .headers
+            .into_iter()
+            .map(|(name, value)| HttpHeader::new(name, value))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| refusal(&e))?;
+        Ok(Call::Http {
+            method,
+            path: RequestPath::new(self.path).map_err(|e| refusal(&e))?,
+            headers: HttpHeaders::new(headers).map_err(|e| refusal(&e))?,
+            body: HttpBody::new(self.body).map_err(|e| refusal(&e))?,
+        })
+    }
+}
+
+/// Why a value can't be carried, as atm's error: past a limit, too large; else invalid.
+fn refusal(error: &ProtocolError) -> Error {
+    match error {
+        ProtocolError::PathTooLong(_)
+        | ProtocolError::TooManyHeaders { .. }
+        | ProtocolError::BodyTooLarge(_) => Error::TooLarge(error.to_string()),
+        _ => Error::Invalid(error.to_string()),
+    }
+}
+
+/// What `atm service` on the machine answered: a browser's response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteReply {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl From<Reply> for RemoteReply {
+    fn from(reply: Reply) -> Self {
+        let Reply::Http {
+            status,
+            headers,
+            body,
+        } = reply;
+        Self {
+            status: status.code(),
+            headers: Vec::from(headers).into_iter().map(Into::into).collect(),
+            body: body.into_bytes(),
+        }
+    }
+}
+
+/// corridor's states `theirs` as atm's, each read by `read`: a receiver of atm's, telling each of theirs until they
+/// end, on a task of the tokio runtime it is called in.
+///
+/// # Panics
+/// Outside a tokio runtime.
+pub fn forwarded<T: Send + Sync + 'static>(
+    mut theirs: watch::Receiver<T>,
+    read: impl Fn(&T) -> LinkState + Send + 'static,
+) -> watch::Receiver<LinkState> {
+    let (tell, states) = watch::channel(read(&theirs.borrow_and_update()));
+    tokio::spawn(async move {
+        while theirs.changed().await.is_ok() {
+            if tell.send(read(&theirs.borrow_and_update())).is_err() {
+                break;
+            }
+        }
+    });
+    states
+}
+
+/// Tell `tell` a connection's state now and at each change `states` tells, on a task of the tokio runtime it is called
+/// in, until the subscription is dropped (or the connection is, ending its states).
+///
+/// # Panics
+/// Outside a tokio runtime (every front end runs one: the app's commands, `atm`'s serving).
+pub fn tell_states(
+    mut states: watch::Receiver<LinkState>,
+    tell: impl Fn(LinkState) + Send + 'static,
+) -> Subscription {
+    let telling = tokio::spawn(async move {
+        loop {
+            tell(states.borrow_and_update().clone());
+            if states.changed().await.is_err() {
+                break;
+            }
+        }
+    });
+    Subscription::new(TaskEnd(telling))
+}
+
+/// Ends its task when dropped.
+struct TaskEnd(tokio::task::JoinHandle<()>);
+
+impl Drop for TaskEnd {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// A call's failure on the machine called `machine`, as atm's error: the handler's refusal by its code (`too_large`,
+/// `bad_request`), a request too large for corridor, else the words of the state it leaves the connection in.
+#[must_use]
+pub fn call_failure(machine: &str, error: &::corridor::Error) -> Error {
+    use ::corridor::Error as E;
+    match error {
+        E::Remote(refused) if refused.code() == "too_large" => {
+            Error::TooLarge(refused.message().into())
+        }
+        E::Remote(refused) if refused.code() == "bad_request" => {
+            Error::Invalid(refused.message().into())
+        }
+        E::TooLarge => Error::TooLarge(format!("{error}")),
+        other => Error::failed(
+            LinkState::failed(other)
+                .words(machine)
+                .unwrap_or_else(|| other.to_string()),
+        ),
+    }
+}
+
+/// What `ssh` is given to reach `machine`: its host, as `user@host` with a user. A port isn't, as corridor's route
+/// through the system's `ssh` takes none: a machine on another port is reached by a `Host` entry of `~/.ssh/config`
+/// named as its host, with its port there.
+///
+/// # Errors
+/// `Refused` for a route this atm doesn't know, or a port other than 22.
+pub fn ssh_destination(machine: &Machine) -> Result<String> {
+    if machine.route() != Some(MachineRoute::Ssh) {
+        return Err(Error::Refused(format!(
+            "{} is reached by a route a newer atm knows: update atm",
+            machine.name()
+        )));
+    }
+    if machine.port().is_some_and(|port| port.get() != 22) {
+        return Err(Error::Refused(format!(
+            "{} is on port {}, which atm can't give ssh yet: add a Host entry for it to ~/.ssh/config, with its \
+             port, and use that name as its host",
+            machine.name(),
+            machine.port().map_or(0, std::num::NonZeroU16::get)
+        )));
+    }
+    Ok(match machine.user() {
+        Some(user) => format!("{}@{}", user.as_str(), machine.host().as_str()),
+        None => machine.host().as_str().to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests;

@@ -21,6 +21,7 @@ const VERSION: u64 = 1;
 /// A machine's ID in atm: letters, digits and `-`, 1 to 32 of them, not starting with `-`. It appears in addresses
 /// (`/projects/<id>@<machine>/…`) and in the workspaces' entries, and is never reused while the machine is listed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "specta", derive(specta::Type), specta(transparent))]
 pub struct MachineId(String);
 
 impl MachineId {

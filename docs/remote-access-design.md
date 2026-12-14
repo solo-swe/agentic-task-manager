@@ -116,7 +116,7 @@ flowchart TB
 | `AtmProtocol` | new | corridor's protocol type: one call, an HTTP request in, its response out |
 | `corridor.sock` and its handler | new, in `atm service` | receives each call from corridor's bridge and hands it to the REST router in-process |
 | `corridor-bridge` | new on the server, corridor's own | corridor installs, versions and starts it over SSH; atm writes none of it |
-| `corridor::Client`, the `remote_request` command | new, in the app | one connection per server; sends a remote project's REST requests through it |
+| `corridor::Client`, the `remote_request` command | new: the clients in atm-lib (`remote`, ATM-1035), the command and the state events (`subscribe_machine`) in the app | one connection per server, opened on first use and kept, where the app and the CLI both reach it; sends a remote project's REST requests through it. corridor's route through the system's `ssh` takes no port, so a machine on another port is reached by a `Host` entry of `~/.ssh/config` (atm refuses the port rather than drop it) |
 | Dashboard page | changed | for a remote project, its REST client (the one it uses with `atm serve`) sends through the app command instead of `fetch` |
 | REST router, atm-lib | unchanged | answer every request, local, tunneled or carried by corridor, with the same code |
 

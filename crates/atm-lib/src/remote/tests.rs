@@ -1,0 +1,518 @@
+//! Machines' connections (ATM-1035): each opened once and kept, corridor's states and failures as atm's and their
+//! words, a call's failure as atm's error, what `ssh` is given, and the fake the other units' tests use.
+
+use std::num::NonZeroU16;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ::corridor::Error as CorridorError;
+use ::corridor::{BuildSource, Fix, RemoteError, State, Versions};
+use atm_common::{Error, Instant, Machine, MachineHost, MachineId, MachineUser};
+use atm_protocol::{Call, HttpBody, HttpHeaders, HttpMethod, HttpStatus, Reply, RequestPath};
+
+use super::*;
+
+fn id(text: &str) -> MachineId {
+    MachineId::parse(text).unwrap()
+}
+
+fn machine(user: Option<&str>, port: Option<u16>) -> Machine {
+    Machine::new(
+        id("box"),
+        "Build box",
+        MachineHost::parse("box.lan").unwrap(),
+        user.map(|u| MachineUser::parse(u).unwrap()),
+        port.map(|p| NonZeroU16::new(p).unwrap()),
+        Instant::from_unix_seconds(1_777_622_400),
+    )
+}
+
+fn whoami() -> Call {
+    Call::Http {
+        method: HttpMethod::Get,
+        path: RequestPath::new("__atm/whoami").unwrap(),
+        headers: HttpHeaders::new(Vec::new()).unwrap(),
+        body: HttpBody::new(Vec::new()).unwrap(),
+    }
+}
+
+fn ok() -> Reply {
+    Reply::Http {
+        status: HttpStatus::new(200).unwrap(),
+        headers: HttpHeaders::new(Vec::new()).unwrap(),
+        body: HttpBody::new(b"{}".to_vec()).unwrap(),
+    }
+}
+
+fn block_on<T>(work: impl Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(work)
+}
+
+#[test]
+fn a_machines_connection_is_opened_once_kept_and_closed_when_forgotten() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Ok(ok())));
+    let opener = Arc::new(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+    let links = MachineLinks::new(Arc::clone(&opener) as Arc<dyn LinkOpener>);
+    let first = links.link(&machine(None, None)).unwrap();
+    let again = links.link(&machine(None, None)).unwrap();
+    assert!(Arc::ptr_eq(&first, &again), "the same connection");
+    assert_eq!(opener.opened(), [id("box")], "opened once");
+    assert!(links.forget(&id("box")));
+    assert!(!links.forget(&id("box")), "none left to forget");
+    links.link(&machine(None, None)).unwrap();
+    assert_eq!(opener.opened(), [id("box"), id("box")], "opened again");
+}
+
+#[test]
+fn a_connection_that_cant_be_opened_is_not_kept() {
+    let opener = Arc::new(FakeLinkOpener::default());
+    let links = MachineLinks::new(Arc::clone(&opener) as Arc<dyn LinkOpener>);
+    for _ in 0..2 {
+        let error = links.link(&machine(None, None)).err().unwrap();
+        assert_eq!(error, Error::failed("Build box can't be reached in a test"));
+    }
+    assert_eq!(opener.opened().len(), 2, "tried each time");
+    assert!(!links.forget(&id("box")));
+}
+
+#[test]
+fn a_fake_connection_answers_records_its_calls_and_tells_its_state() {
+    let link = FakeMachineLink::answering(|_| Ok(ok()));
+    let mut states = link.states();
+    assert_eq!(*states.borrow(), LinkState::Connected);
+    assert_eq!(block_on(link.request(whoami())).unwrap(), ok());
+    assert_eq!(link.calls(), [whoami()]);
+    link.set_state(LinkState::Offline);
+    assert!(states.has_changed().unwrap());
+    assert_eq!(*states.borrow_and_update(), LinkState::Offline);
+}
+
+fn request(method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> RemoteRequest {
+    RemoteRequest {
+        method: method.into(),
+        path: path.into(),
+        headers: headers
+            .iter()
+            .map(|(n, v)| ((*n).to_string(), (*v).to_string()))
+            .collect(),
+        body: body.to_vec(),
+    }
+}
+
+#[test]
+fn a_request_is_carried_by_a_call_with_each_method_atm_answers() {
+    for (text, method) in [
+        ("GET", HttpMethod::Get),
+        ("HEAD", HttpMethod::Head),
+        ("POST", HttpMethod::Post),
+        ("PUT", HttpMethod::Put),
+        ("PATCH", HttpMethod::Patch),
+        ("DELETE", HttpMethod::Delete),
+    ] {
+        let call = request(text, "api/v1/x?a=1", &[("If-None-Match", "\"t\"")], b"{}")
+            .call()
+            .unwrap();
+        assert_eq!(
+            call,
+            Call::Http {
+                method,
+                path: RequestPath::new("api/v1/x?a=1").unwrap(),
+                headers: HttpHeaders::new(vec![HttpHeader::new("If-None-Match", "\"t\"").unwrap()])
+                    .unwrap(),
+                body: HttpBody::new(b"{}".to_vec()).unwrap(),
+            }
+        );
+    }
+}
+
+#[test]
+fn a_request_that_cant_be_carried_is_invalid_or_too_large() {
+    let invalid = [
+        request("get", "api", &[], b""),
+        request("OPTIONS", "api", &[], b""),
+        request("GET", "/api", &[], b""),
+        request("GET", "api/../x", &[], b""),
+        request("GET", "api", &[("a b", "c")], b""),
+        request("GET", "api", &[("a", "line\nbreak")], b""),
+    ];
+    for one in invalid {
+        let error = one.clone().call().unwrap_err();
+        assert!(matches!(error, Error::Invalid(_)), "{one:?}: {error}");
+    }
+    let many: Vec<(String, String)> = (0..=atm_protocol::MAX_HEADERS)
+        .map(|n| (format!("x-{n}"), "v".to_string()))
+        .collect();
+    let too_large = [
+        request("GET", &"a".repeat(atm_protocol::MAX_PATH + 1), &[], b""),
+        RemoteRequest {
+            headers: many,
+            ..request("GET", "api", &[], b"")
+        },
+        request("PUT", "api", &[], &vec![b'x'; atm_protocol::MAX_BODY + 1]),
+    ];
+    for one in too_large {
+        let error = one.call().unwrap_err();
+        assert!(matches!(error, Error::TooLarge(_)), "{error}");
+    }
+}
+
+#[test]
+fn a_reply_is_what_a_browser_gets() {
+    let reply = Reply::Http {
+        status: HttpStatus::new(304).unwrap(),
+        headers: HttpHeaders::new(vec![HttpHeader::new("etag", "\"t\"").unwrap()]).unwrap(),
+        body: HttpBody::new(Vec::new()).unwrap(),
+    };
+    assert_eq!(
+        RemoteReply::from(reply),
+        RemoteReply {
+            status: 304,
+            headers: vec![("etag".into(), "\"t\"".into())],
+            body: Vec::new(),
+        }
+    );
+}
+
+/// What a subscription told, as it tells it
+fn told() -> (
+    Arc<std::sync::Mutex<Vec<LinkState>>>,
+    impl Fn(LinkState) + Send + 'static,
+) {
+    let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keep = Arc::clone(&told);
+    (told, move |state| keep.lock().unwrap().push(state))
+}
+
+/// Lets the telling task run until `told` has `count` states
+async fn until(told: &std::sync::Mutex<Vec<LinkState>>, count: usize) {
+    while told.lock().unwrap().len() < count {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn a_connections_state_is_told_now_and_at_each_change_until_dropped() {
+    let link = FakeMachineLink::answering(|_| Ok(ok()));
+    let (states, tell) = told();
+    let subscription = tell_states(link.states(), tell);
+    until(&states, 1).await;
+    link.set_state(LinkState::Offline);
+    until(&states, 2).await;
+    assert_eq!(
+        *states.lock().unwrap(),
+        [LinkState::Connected, LinkState::Offline]
+    );
+    drop(subscription);
+    tokio::task::yield_now().await;
+    link.set_state(LinkState::Connecting);
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(states.lock().unwrap().len(), 2, "nothing told once dropped");
+}
+
+#[tokio::test]
+async fn telling_ends_with_the_connection() {
+    let link = FakeMachineLink::answering(|_| Ok(ok()));
+    let (states, tell) = told();
+    let _subscription = tell_states(link.states(), tell);
+    until(&states, 1).await;
+    drop(link);
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(*states.lock().unwrap(), [LinkState::Connected]);
+}
+
+#[test]
+fn corridors_states_are_atms() {
+    let now = tokio::time::Instant::now();
+    let cases = [
+        (State::Connecting, LinkState::Connecting),
+        (
+            State::Installing {
+                from: BuildSource::Embedded,
+                attempt: 2,
+                sent: 10,
+                total: 20,
+            },
+            LinkState::Installing {
+                attempt: 2,
+                sent: 10,
+                total: 20,
+            },
+        ),
+        (
+            State::AwaitingApproval {
+                url: "https://login.example/a".into(),
+            },
+            LinkState::AwaitingApproval {
+                url: "https://login.example/a".into(),
+            },
+        ),
+        (
+            State::Reconnecting {
+                attempt: 3,
+                at: now + Duration::from_secs(30),
+                why: "the link was lost".into(),
+            },
+            LinkState::Reconnecting {
+                retry_in: 30,
+                why: "the link was lost".into(),
+            },
+        ),
+        (
+            State::Reconnecting {
+                attempt: 1,
+                at: now.checked_sub(Duration::from_secs(5)).unwrap_or(now),
+                why: "now".into(),
+            },
+            LinkState::Reconnecting {
+                retry_in: 0,
+                why: "now".into(),
+            },
+        ),
+        (State::Offline, LinkState::Offline),
+        (
+            State::Failed(CorridorError::HostKeyChanged),
+            LinkState::Failed {
+                message: CorridorError::HostKeyChanged.to_string(),
+            },
+        ),
+    ];
+    for (theirs, ours) in cases {
+        assert_eq!(LinkState::of(&theirs, false, now), ours, "{theirs:?}");
+    }
+    assert_eq!(
+        LinkState::of(&State::Connecting, true, now),
+        LinkState::Connected,
+        "connected, as its connection says"
+    );
+}
+
+/// corridor's states, each read as atm's, are told until theirs end
+#[tokio::test]
+async fn corridors_states_are_forwarded_as_atms_until_they_end() {
+    let (theirs, receiver) = tokio::sync::watch::channel(0_u8);
+    let read = |n: &u8| match n {
+        0 => LinkState::Connecting,
+        _ => LinkState::Connected,
+    };
+    let mut ours = forwarded(receiver, read);
+    assert_eq!(*ours.borrow(), LinkState::Connecting);
+    theirs.send_replace(1);
+    ours.changed().await.unwrap();
+    assert_eq!(*ours.borrow_and_update(), LinkState::Connected);
+    drop(theirs);
+    assert!(ours.changed().await.is_err(), "ended with theirs");
+}
+
+/// Forwarding stops once nothing reads atm's states
+#[tokio::test]
+async fn forwarding_stops_once_nothing_reads_it() {
+    let (theirs, receiver) = tokio::sync::watch::channel(0_u8);
+    let ours = forwarded(receiver, |_| LinkState::Offline);
+    drop(ours);
+    theirs.send_replace(1);
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        theirs.receiver_count(),
+        0,
+        "the task ended, dropping theirs"
+    );
+}
+
+#[test]
+fn a_failure_is_the_state_the_user_acts_on() {
+    let mismatch = |fix| CorridorError::VersionMismatch {
+        versions: Versions::App {
+            client: 2,
+            remote: 1,
+        },
+        fix,
+    };
+    let cases = [
+        (
+            CorridorError::EndpointUnavailable {
+                reason: "no socket".into(),
+            },
+            LinkState::EndpointUnavailable,
+        ),
+        (
+            mismatch(Fix::UpdateClient),
+            LinkState::VersionMismatch {
+                update: UpdateSide::ThisApp,
+            },
+        ),
+        (
+            mismatch(Fix::UpdateRemote),
+            LinkState::VersionMismatch {
+                update: UpdateSide::Machine,
+            },
+        ),
+        (
+            CorridorError::HostKeyUnknown {
+                fingerprint: "SHA256:abc".into(),
+            },
+            LinkState::HostKeyUnknown {
+                fingerprint: "SHA256:abc".into(),
+            },
+        ),
+        (
+            CorridorError::AuthFailed {
+                reason: "denied".into(),
+            },
+            LinkState::Failed {
+                message: CorridorError::AuthFailed {
+                    reason: "denied".into(),
+                }
+                .to_string(),
+            },
+        ),
+    ];
+    for (error, state) in cases {
+        assert_eq!(LinkState::failed(&error), state, "{error:?}");
+    }
+}
+
+#[test]
+fn each_state_but_connected_has_words_for_the_user() {
+    let cases = [
+        (LinkState::Connecting, "Connecting to box…"),
+        (
+            LinkState::Installing {
+                attempt: 1,
+                sent: 0,
+                total: 0,
+            },
+            "Installing corridor's bridge on box…",
+        ),
+        (
+            LinkState::AwaitingApproval { url: "u".into() },
+            "Approve the connection to box in your browser",
+        ),
+        (
+            LinkState::Reconnecting {
+                retry_in: 30,
+                why: "w".into(),
+            },
+            "box offline · retrying in 30 s",
+        ),
+        (LinkState::Offline, "box offline · waiting for the network"),
+        (
+            LinkState::EndpointUnavailable,
+            "atm isn't running on box: run atm service start there (atm service install starts it at every login)",
+        ),
+        (
+            LinkState::VersionMismatch {
+                update: UpdateSide::ThisApp,
+            },
+            "atm on box is newer than this app's: update this app",
+        ),
+        (
+            LinkState::VersionMismatch {
+                update: UpdateSide::Machine,
+            },
+            "atm on box is older than this app's: update atm on box",
+        ),
+        (
+            LinkState::HostKeyUnknown {
+                fingerprint: "SHA256:abc".into(),
+            },
+            "box's host key isn't known yet: confirm its fingerprint, SHA256:abc",
+        ),
+        (
+            LinkState::Failed {
+                message: "denied".into(),
+            },
+            "box: denied",
+        ),
+    ];
+    for (state, words) in cases {
+        assert_eq!(state.words("box").as_deref(), Some(words), "{state:?}");
+    }
+    assert_eq!(LinkState::Connected.words("box"), None);
+}
+
+#[test]
+fn a_page_reads_a_state_by_its_kind_with_its_fields() {
+    let cases = [
+        (LinkState::Connected, r#"{"kind":"connected"}"#),
+        (
+            LinkState::Reconnecting {
+                retry_in: 30,
+                why: "lost".into(),
+            },
+            r#"{"kind":"reconnecting","retry_in":30,"why":"lost"}"#,
+        ),
+        (
+            LinkState::VersionMismatch {
+                update: UpdateSide::ThisApp,
+            },
+            r#"{"kind":"version_mismatch","update":"this_app"}"#,
+        ),
+        (
+            LinkState::EndpointUnavailable,
+            r#"{"kind":"endpoint_unavailable"}"#,
+        ),
+    ];
+    for (state, json) in cases {
+        assert_eq!(serde_json::to_string(&state).unwrap(), json);
+    }
+}
+
+#[test]
+fn a_calls_failure_is_atms_error_the_handlers_refusals_by_their_code() {
+    let remote = |code: &str| CorridorError::Remote(RemoteError::new(code, "said"));
+    assert_eq!(
+        call_failure("box", &remote("too_large")),
+        Error::TooLarge("said".into())
+    );
+    assert_eq!(
+        call_failure("box", &remote("bad_request")),
+        Error::Invalid("said".into())
+    );
+    assert_eq!(
+        call_failure("box", &remote("internal")),
+        Error::failed(format!("box: {}", remote("internal")))
+    );
+    assert_eq!(
+        call_failure("box", &CorridorError::TooLarge),
+        Error::TooLarge(CorridorError::TooLarge.to_string())
+    );
+    let missing = CorridorError::EndpointUnavailable {
+        reason: "no socket".into(),
+    };
+    assert_eq!(
+        call_failure("box", &missing),
+        Error::failed(LinkState::EndpointUnavailable.words("box").unwrap())
+    );
+}
+
+#[test]
+fn ssh_is_given_the_host_with_its_user_and_never_a_port() {
+    assert_eq!(ssh_destination(&machine(None, None)).unwrap(), "box.lan");
+    assert_eq!(
+        ssh_destination(&machine(Some("ana"), Some(22))).unwrap(),
+        "ana@box.lan"
+    );
+    let other_port = ssh_destination(&machine(Some("ana"), Some(2222))).unwrap_err();
+    assert!(
+        matches!(&other_port, Error::Refused(m) if m.contains("port 2222") && m.contains("~/.ssh/config")),
+        "{other_port}"
+    );
+    let newer: Machine =
+        serde_json::from_str(r#"{"id": "box", "host": "box.lan", "route": "carrier-pigeon"}"#)
+            .unwrap();
+    let unknown = ssh_destination(&newer).unwrap_err();
+    assert!(
+        matches!(&unknown, Error::Refused(m) if m.contains("newer atm")),
+        "{unknown}"
+    );
+}

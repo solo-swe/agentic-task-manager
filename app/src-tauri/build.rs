@@ -58,6 +58,8 @@ fn main() {
         "timeline",
         "customization",
         "customize",
+        "remote_request",
+        "subscribe_machine",
         "create_workspace",
         "edit_workspace",
         "delete_workspace",

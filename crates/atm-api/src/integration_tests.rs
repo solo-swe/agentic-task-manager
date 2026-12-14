@@ -14,8 +14,13 @@ use atm_common::dashboard::whoami_request;
 use atm_common::home::state_dir_in;
 use atm_common::test_dir::TestDir;
 use atm_common::{FakeEnvironment, PathText};
+use atm_lib::remote::{
+    CorridorMachineLink, CorridorOpener, LinkOpener, LinkState, MachineLink, call_failure,
+};
 use atm_lib::runtime::MemoryRuntime;
-use atm_protocol::{AtmProtocol, Call, HttpBody, HttpHeaders, HttpMethod, Reply, RequestPath};
+use atm_protocol::{
+    AtmProtocol, Call, HttpBody, HttpHeader, HttpHeaders, HttpMethod, Reply, RequestPath,
+};
 use corridor::{Client, Target};
 
 use crate::corridor_link::{CorridorLink, open_beside, socket_path};
@@ -131,6 +136,123 @@ async fn a_call_over_corridor_reaches_the_router_through_the_socket() {
     client.close().await;
     OpenSocket::close(socket);
     assert!(!socket_path(home.path()).exists());
+}
+
+/// A request through a machine's connection, given `headers` and `body`: its status, headers and body as text, or its
+/// failure in atm's words, the machine called `box`
+async fn ask(
+    link: &CorridorMachineLink,
+    method: HttpMethod,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> atm_common::Result<(u16, Vec<(String, String)>, String)> {
+    let headers = headers
+        .iter()
+        .map(|(n, v)| HttpHeader::new(*n, *v).unwrap())
+        .collect();
+    let call = Call::Http {
+        method,
+        path: RequestPath::new(path).unwrap(),
+        headers: HttpHeaders::new(headers).unwrap(),
+        body: HttpBody::new(body.as_bytes().to_vec()).unwrap(),
+    };
+    let asked = tokio::time::timeout(Duration::from_secs(60), link.request(call));
+    let Reply::Http {
+        status,
+        headers,
+        body,
+    } = asked
+        .await
+        .expect("in time")
+        .map_err(|e| call_failure("box", &e))?;
+    let headers = Vec::from(headers).into_iter().map(Into::into).collect();
+    Ok((
+        status.code(),
+        headers,
+        String::from_utf8(body.into_bytes()).unwrap(),
+    ))
+}
+
+/// ATM-1035: atm-lib's connection to a machine, over corridor's `Local` transport to `atm service`'s socket: a read,
+/// a 304 for what it has, a refused write refused as over HTTP, and its state connected
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machines_connection_reads_gets_304s_and_is_refused_as_over_http() {
+    let home = TestDir::new();
+    let socket = OpenSocket::open(&socket_path(home.path()), link()).unwrap();
+    let machine = CorridorMachineLink::open(Target::local(home.path())).unwrap();
+    let path = "api/v1/customization";
+    let (status, headers, body) = ask(&machine, HttpMethod::Get, path, &[], "").await.unwrap();
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"customization\""), "{body}");
+    let tag = headers
+        .iter()
+        .find(|(n, _)| n == "etag")
+        .map(|(_, v)| v.clone())
+        .expect("an ETag");
+    let unchanged = [("If-None-Match", tag.as_str())];
+    let (status, _, body) = ask(&machine, HttpMethod::Get, path, &unchanged, "")
+        .await
+        .unwrap();
+    assert_eq!((status, body.as_str()), (304, ""));
+    let (status, _, body) = ask(&machine, HttpMethod::Put, path, &[], "{}")
+        .await
+        .unwrap();
+    assert_eq!(status, 415, "not said to be JSON: {body}");
+    assert!(body.contains("the body is JSON"), "{body}");
+    assert_eq!(*machine.states().borrow(), LinkState::Connected);
+    OpenSocket::close(Some(socket));
+}
+
+/// ATM-1035: with no `atm service` on the machine, a request fails saying so, and the connection's state says so too
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_without_atm_service_says_so() {
+    let home = TestDir::new();
+    let machine = CorridorMachineLink::open(Target::local(home.path())).unwrap();
+    let failed = ask(&machine, HttpMethod::Get, "__atm/whoami", &[], "")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        failed,
+        atm_common::Error::failed(LinkState::EndpointUnavailable.words("box").unwrap())
+    );
+    let mut states = machine.states();
+    let told = tokio::time::timeout(
+        Duration::from_secs(60),
+        states.wait_for(|s| *s != LinkState::Connecting),
+    );
+    let state = told.await.expect("in time").expect("told").clone();
+    assert!(
+        matches!(
+            state,
+            LinkState::EndpointUnavailable | LinkState::Reconnecting { .. }
+        ),
+        "{state:?}"
+    );
+}
+
+/// ATM-1035: the runtime's opener starts a machine's connection over the system's `ssh` (in the background: opening
+/// returns at once, whether the host answers or not), and refuses a machine `ssh` can't be given before starting any
+#[tokio::test(flavor = "multi_thread")]
+async fn the_opener_starts_a_connection_over_ssh_or_refuses_the_machine() {
+    let machine = |port: Option<u16>| {
+        atm_common::Machine::new(
+            atm_common::MachineId::parse("nowhere").unwrap(),
+            "Nowhere",
+            atm_common::MachineHost::parse("atm-test.invalid").unwrap(),
+            None,
+            port.map(|p| std::num::NonZeroU16::new(p).unwrap()),
+            atm_common::Instant::from_unix_seconds(1_777_622_400),
+        )
+    };
+    let opened = CorridorOpener.open(&machine(None)).expect("started");
+    assert_ne!(*opened.states().borrow(), LinkState::Connected);
+    drop(opened);
+    let refused = CorridorOpener.open(&machine(Some(2222))).err().unwrap();
+    assert!(
+        matches!(refused, atm_common::Error::Refused(_)),
+        "{refused}"
+    );
 }
 
 #[test]

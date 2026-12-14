@@ -44,6 +44,7 @@ use commands::{
 };
 use commands::{customization, customize};
 use commands::{project_timeline, timeline};
+use commands::{remote_request, subscribe_machine};
 use external::opener::open_url;
 use menu::{menu, menu_state, subscribe_menu};
 use updates::check::check_update;
@@ -127,6 +128,8 @@ macro_rules! app_commands {
             timeline,
             customization,
             customize,
+            remote_request,
+            subscribe_machine::<$runtime>,
             create_workspace::<$runtime>,
             edit_workspace::<$runtime>,
             delete_workspace::<$runtime>,

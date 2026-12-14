@@ -1,9 +1,11 @@
 //! The user's machines and the remote projects workspaces list on them (docs/remote-projects-design.md §2, §7): what
 //! the app's machine commands and `atm machine` share. A machine is added with what reaches it over `ssh` (checked as
 //! it comes in, atm-common's [`MachineHost`] and [`MachineUser`]), and removed from every workspace when it goes.
-//! Connecting to a machine is corridor's, in the app (ATM-1035); nothing here reaches the network.
+//! A machine's connection is opened here on first use ([`Machines::link`], ATM-1035), and its talking to corridor is
+//! `remote`'s.
 
 use std::num::NonZeroU16;
+use std::sync::Arc;
 
 use atm_common::machine::{check_machine_name, unknown_machine};
 use atm_common::{
@@ -12,6 +14,10 @@ use atm_common::{
 };
 
 use crate::AtmRuntime;
+use crate::Subscription;
+use crate::remote::{
+    LinkState, MachineLink, RemoteReply, RemoteRequest, call_failure, tell_states,
+};
 
 /// What reaches a machine over `ssh`, as the user typed it: user and port only when given, else `ssh`'s defaults and
 /// `~/.ssh/config` apply.
@@ -56,6 +62,43 @@ impl<'a> Machines<'a> {
             .machine(id)
             .cloned()
             .ok_or_else(|| unknown_machine(id))
+    }
+
+    /// The connection to the machine `id`: the one open already, else one opened now, which starts connecting in the
+    /// background (ATM-1035). A front end sends its remote projects' requests through it.
+    ///
+    /// # Errors
+    /// `NotFound` when none is listed by it; `Refused` when this atm can't reach it ([`crate::remote::ssh_destination`]),
+    /// or its connection can't start.
+    pub fn link(&self, id: &MachineId) -> Result<Arc<dyn MachineLink>> {
+        self.runtime.links().link(&self.get(id)?)
+    }
+
+    /// Send `request` to `atm service` on the machine `id`, through its connection (opened if it isn't yet), and its
+    /// answer: any status, a refusal's too, as a browser gets it.
+    ///
+    /// # Errors
+    /// As [`Self::link`]; a request that can't be carried ([`RemoteRequest::call`]); the connection's failure, in the
+    /// words of what the user can do about it ([`crate::remote::call_failure`]).
+    pub async fn request(&self, id: &MachineId, request: RemoteRequest) -> Result<RemoteReply> {
+        let call = request.call()?;
+        let machine = self.get(id)?;
+        let link = self.runtime.links().link(&machine)?;
+        let reply = link.request(call).await;
+        Ok(reply.map_err(|e| call_failure(machine.name(), &e))?.into())
+    }
+
+    /// Tell `tell` the state of the connection to the machine `id` now and at each change, until the subscription is
+    /// dropped ([`crate::remote::tell_states`]); its connection is opened if it isn't yet.
+    ///
+    /// # Errors
+    /// As [`Self::link`].
+    pub fn watch_link(
+        &self,
+        id: &MachineId,
+        tell: impl Fn(LinkState) + Send + 'static,
+    ) -> Result<Subscription> {
+        Ok(tell_states(self.link(id)?.states(), tell))
     }
 
     /// Add the machine at `address`, called `name` (its ID without one), known by an ID made from its host. The app
@@ -126,6 +169,8 @@ impl<'a> Machines<'a> {
             removed = Ok(record.remove(id)?);
             Ok(())
         })?;
+        // Its connection closes once nothing holds it
+        self.runtime.links().forget(id);
         Ok(MachineRemoval {
             machine: removed?,
             workspaces,

@@ -20,6 +20,7 @@ use atm_fs::processes::SystemProcesses;
 
 use crate::foreign::ForeignProjectCache;
 use crate::project::{ListedWorkspace, ProjectRuntime};
+use crate::remote::{CorridorOpener, MachineLinks};
 use crate::schemes::{ProjectScheme, ProjectSchemes};
 use crate::{AtmConfig, Project, Workspaces};
 
@@ -54,6 +55,8 @@ pub struct AtmRuntime {
     server_record: Arc<dyn ServerRecordStore>,
     /// The machines the user reaches remote projects on (ATM-1034)
     machines: Arc<dyn MachineStore>,
+    /// Their connections, each opened on first use and shared by every clone of the runtime (ATM-1035)
+    links: Arc<MachineLinks>,
 }
 
 impl AtmRuntime {
@@ -99,6 +102,7 @@ impl AtmRuntime {
             watches: Arc::new(FileWatchStore::at(config.state_dir())),
             server_record: Arc::new(FileServerRecordStore::at(config.state_dir())),
             machines: Arc::new(FileMachineStore::at(config.state_dir())),
+            links: Arc::new(MachineLinks::new(Arc::new(CorridorOpener))),
             config,
             workspaces,
             schemes: ProjectSchemes::files(),
@@ -150,6 +154,18 @@ impl AtmRuntime {
     pub fn with_machines(mut self, machines: Arc<dyn MachineStore>) -> Self {
         self.machines = machines;
         self
+    }
+
+    /// The same, its machines' connections `links` (another runtime's, or ones opened another way).
+    #[must_use]
+    pub fn with_links(mut self, links: Arc<MachineLinks>) -> Self {
+        self.links = links;
+        self
+    }
+
+    /// Its machines' connections (reached by a machine's ID: [`crate::machines::Machines::link`]).
+    pub(crate) fn links(&self) -> &MachineLinks {
+        &self.links
     }
 
     /// Where the user's machines are kept (their reading and changing: [`crate::machines`]).

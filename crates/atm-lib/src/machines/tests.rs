@@ -2,6 +2,7 @@
 //! and that a refusal keeps nothing.
 
 use std::num::NonZeroU16;
+use std::sync::Arc;
 
 use atm_common::{
     Error, Instant, MachineHost, MachineId, MachineUser, ProjectId, RemoteEntry, RemoteEntryKind,
@@ -10,7 +11,10 @@ use atm_common::{
 
 use super::{MachineAddress, MachineRemoval};
 use crate::AtmRuntime;
+use crate::remote::{FakeLinkOpener, FakeMachineLink, LinkState, RemoteReply, RemoteRequest};
 use crate::runtime::MemoryRuntime;
+use atm_protocol::{HttpBody, HttpHeaders, HttpStatus, Reply};
+use corridor::Error as CorridorError;
 
 fn address(host: &str) -> MachineAddress {
     MachineAddress {
@@ -309,6 +313,142 @@ fn a_machine_removed_leaves_every_workspace_first() {
 
     let refused = runtime.machines().remove(&id("box")).unwrap_err();
     assert!(matches!(refused, Error::NotFound(_)), "{refused}");
+}
+
+/// ATM-1035: a machine's connection is opened on first use and kept for every runtime of the same atm; an unknown
+/// machine has none, and one removed has its connection closed
+#[test]
+fn a_machines_connection_is_opened_on_first_use_kept_and_closed_when_it_goes() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
+    let memory = MemoryRuntime::default()
+        .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+    let runtime = runtime(&memory);
+    runtime.machines().add(&address("box"), None).unwrap();
+    let first = runtime.machines().link(&id("box")).unwrap();
+    let again = memory.runtime().machines().link(&id("box")).unwrap();
+    assert!(Arc::ptr_eq(&first, &again), "kept for every runtime");
+    assert_eq!(memory.link_opener().opened(), [id("box")]);
+    let unknown = runtime.machines().link(&id("gone")).err().unwrap();
+    assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
+    assert_eq!(
+        memory.link_opener().opened(),
+        [id("box")],
+        "nothing opened for it"
+    );
+
+    runtime.machines().remove(&id("box")).unwrap();
+    runtime.machines().add(&address("box"), None).unwrap();
+    runtime.machines().link(&id("box")).unwrap();
+    assert_eq!(
+        memory.link_opener().opened(),
+        [id("box"), id("box")],
+        "a new connection for the machine added again"
+    );
+}
+
+fn whoami() -> RemoteRequest {
+    RemoteRequest {
+        method: "GET".into(),
+        path: "__atm/whoami".into(),
+        headers: Vec::new(),
+        body: Vec::new(),
+    }
+}
+
+/// ATM-1035: a request goes through the machine's connection and comes back as a browser's answer; one that can't be
+/// carried, or for a machine that isn't listed, reaches none
+#[tokio::test]
+async fn a_request_goes_through_the_machines_connection() {
+    let link = Arc::new(FakeMachineLink::answering(|_| {
+        Ok(Reply::Http {
+            status: HttpStatus::new(403).unwrap(),
+            headers: HttpHeaders::new(Vec::new()).unwrap(),
+            body: HttpBody::new(b"refused".to_vec()).unwrap(),
+        })
+    }));
+    let memory = MemoryRuntime::default()
+        .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+    let runtime = runtime(&memory);
+    runtime.machines().add(&address("box"), None).unwrap();
+    let reply = runtime
+        .machines()
+        .request(&id("box"), whoami())
+        .await
+        .unwrap();
+    assert_eq!(
+        reply,
+        RemoteReply {
+            status: 403,
+            headers: Vec::new(),
+            body: b"refused".to_vec(),
+        }
+    );
+    assert_eq!(link.calls(), [whoami().call().unwrap()]);
+
+    let bad = RemoteRequest {
+        method: "TRACE".into(),
+        ..whoami()
+    };
+    let invalid = runtime
+        .machines()
+        .request(&id("box"), bad)
+        .await
+        .unwrap_err();
+    assert!(matches!(invalid, Error::Invalid(_)), "{invalid}");
+    let unknown = runtime
+        .machines()
+        .request(&id("gone"), whoami())
+        .await
+        .unwrap_err();
+    assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
+    assert_eq!(link.calls().len(), 1, "neither sent");
+    assert_eq!(memory.link_opener().opened(), [id("box")]);
+}
+
+/// A connection's failure is the request's, in the words of what the user can do, naming the machine as they do
+#[tokio::test]
+async fn a_connections_failure_is_the_requests_in_words_naming_the_machine() {
+    let link = Arc::new(FakeMachineLink::answering(|_| {
+        Err(CorridorError::EndpointUnavailable {
+            reason: "no socket".into(),
+        })
+    }));
+    let memory =
+        MemoryRuntime::default().reaching(FakeLinkOpener::default().with(&id("box"), link));
+    let runtime = runtime(&memory);
+    runtime
+        .machines()
+        .add(&address("box"), Some("Build box"))
+        .unwrap();
+    let failed = runtime
+        .machines()
+        .request(&id("box"), whoami())
+        .await
+        .unwrap_err();
+    let words = LinkState::EndpointUnavailable.words("Build box").unwrap();
+    assert_eq!(failed, Error::failed(words));
+}
+
+#[tokio::test]
+async fn a_machines_connection_state_is_told_and_an_unknown_machine_has_none() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
+    let memory = MemoryRuntime::default()
+        .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+    let runtime = runtime(&memory);
+    runtime.machines().add(&address("box"), None).unwrap();
+    let (sender, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let _subscription = runtime
+        .machines()
+        .watch_link(&id("box"), move |state| sender.send(state).unwrap())
+        .unwrap();
+    assert_eq!(told.recv().await, Some(LinkState::Connected));
+    link.set_state(LinkState::EndpointUnavailable);
+    assert_eq!(told.recv().await, Some(LinkState::EndpointUnavailable));
+    let unknown = runtime
+        .machines()
+        .watch_link(&id("gone"), |_| {})
+        .unwrap_err();
+    assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
 }
 
 #[test]
