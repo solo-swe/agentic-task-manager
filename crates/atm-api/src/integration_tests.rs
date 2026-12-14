@@ -231,6 +231,29 @@ async fn a_machine_without_atm_service_says_so() {
     );
 }
 
+/// ATM-1036: a host key is trusted only when the connection stopped on that key; one connected over `Local` waits on
+/// none, so corridor refuses it and writes nothing
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_key_no_connection_waits_on_is_refused() {
+    let home = TestDir::new();
+    let socket = OpenSocket::open(&socket_path(home.path()), link()).unwrap();
+    let machine = CorridorMachineLink::open(Target::local(home.path())).unwrap();
+    ask(&machine, HttpMethod::Get, "__atm/whoami", &[], "")
+        .await
+        .unwrap();
+    let refused = machine
+        .trust_host_key("SHA256:nothing-waits-on-this")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused.kind(),
+        std::io::ErrorKind::InvalidInput,
+        "{refused}"
+    );
+    assert_eq!(*machine.states().borrow(), LinkState::Connected);
+    OpenSocket::close(Some(socket));
+}
+
 /// ATM-1035: the runtime's opener starts a machine's connection over the system's `ssh` (in the background: opening
 /// returns at once, whether the host answers or not), and refuses a machine `ssh` can't be given before starting any
 #[tokio::test(flavor = "multi_thread")]

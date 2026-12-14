@@ -14,8 +14,8 @@ mod lifecycle;
 fn the_capability_allows_exactly_the_apps_commands() {
     let build = include_str!("../build.rs");
     let list = build
-        .split_once(".commands(&[")
-        .and_then(|(_, rest)| rest.split_once("])"))
+        .split_once("const COMMANDS: &[&str] = &[")
+        .and_then(|(_, rest)| rest.split_once("];"))
         .map(|(list, _)| list)
         .expect("build.rs's command list");
     let mut commands: Vec<String> = list

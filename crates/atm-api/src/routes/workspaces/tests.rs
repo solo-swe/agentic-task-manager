@@ -141,7 +141,10 @@ fn a_workspaces_remote_projects_are_listed_and_move_its_etag() {
         user: None,
         port: None,
     };
-    let added = runtime.machines().add(&address, Some("Build box")).unwrap();
+    let added = runtime
+        .machines()
+        .keep(&address, Some("Build box"))
+        .unwrap();
     let entry = atm_common::RemoteEntry::project(
         workspace_named("default"),
         atm_common::ProjectId::parse("atm").unwrap(),

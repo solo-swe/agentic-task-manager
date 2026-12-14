@@ -97,8 +97,13 @@
     },
     {
       "file": "crates/atm-lib/src/remote/corridor_client.rs",
-      "why": "opens a machine's connection with corridor's client, which starts ssh, and hands it calls; how a machine is reached, which states and failures are which, their words and the states' forwarding are remote.rs's, unit-tested on a fake connection (ATM-1035)",
-      "tested_by": "atm-api's integration_tests: a read, a 304 and a refused write over corridor's Local transport to atm service's socket, a machine with no atm service, and the opener starting one over ssh or refusing a port"
+      "why": "a machine's connection with corridor's client, which starts ssh: hands it calls and a confirmed host key; which states and failures are which, their words and the states' forwarding are remote.rs's, unit-tested on a fake connection (ATM-1035, ATM-1036)",
+      "tested_by": "atm-api's integration_tests: a read, a 304 and a refused write over corridor's Local transport to atm service's socket, a machine with no atm service, and a host key no connection waits on refused"
+    },
+    {
+      "file": "crates/atm-lib/src/remote/corridor_opener.rs",
+      "why": "opens a machine's connection over the system's ssh; how a machine is reached (ssh_destination) is remote.rs's, unit-tested (ATM-1035)",
+      "tested_by": "atm-api's integration_tests: the opener starting one over ssh or refusing a port"
     },
     {
       "file": "crates/atm-cli/src/main.rs",

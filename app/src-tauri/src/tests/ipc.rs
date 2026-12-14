@@ -12,8 +12,8 @@ use crate::commands::AppState;
 /// The commands of build.rs's manifest, which the capability allows
 fn manifest() -> Vec<String> {
     include_str!("../../build.rs")
-        .split_once(".commands(&[")
-        .and_then(|(_, rest)| rest.split_once("])"))
+        .split_once("const COMMANDS: &[&str] = &[")
+        .and_then(|(_, rest)| rest.split_once("];"))
         .map(|(list, _)| list)
         .expect("build.rs's command list")
         .split(',')

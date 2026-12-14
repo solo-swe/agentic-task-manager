@@ -7,10 +7,11 @@
 use std::num::NonZeroU16;
 use std::sync::Arc;
 
+use atm_common::dashboard::WHOAMI;
 use atm_common::machine::{check_machine_name, unknown_machine};
 use atm_common::{
-    Error, Machine, MachineHost, MachineId, MachineUser, Order, RemoteEntry, RemoteEntryKind,
-    Result, WorkspaceId,
+    Error, Machine, MachineHost, MachineId, MachineUser, Order, ProjectId, RemoteEntry,
+    RemoteEntryKind, Result, WorkspaceId,
 };
 
 use crate::AtmRuntime;
@@ -18,6 +19,10 @@ use crate::Subscription;
 use crate::remote::{
     LinkState, MachineLink, RemoteReply, RemoteRequest, call_failure, tell_states,
 };
+
+pub mod catalog;
+
+use catalog::{MachineWorkspace, all_listed, atm_version, projects_of, workspaces_of};
 
 /// What reaches a machine over `ssh`, as the user typed it: user and port only when given, else `ssh`'s defaults and
 /// `~/.ssh/config` apply.
@@ -33,6 +38,35 @@ pub struct MachineAddress {
 pub struct MachineRemoval {
     pub machine: Machine,
     pub workspaces: Vec<WorkspaceId>,
+}
+
+/// What adding a machine came to. A page reads it as `{"outcome": …, …fields}`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum MachineAddition {
+    /// atm answered there, and the machine is kept: its version there (empty when it doesn't say)
+    Added {
+        machine: Box<Machine>,
+        version: String,
+    },
+    /// Its host key isn't known yet: nothing is kept until the user confirms `fingerprint` and adds it again with it
+    HostKeyUnknown { fingerprint: String },
+}
+
+/// One of a machine's projects the user chose, as the picker had it ([`catalog::MachineProject`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ChosenProject {
+    pub id: ProjectId,
+    pub name: String,
+    pub path: String,
+}
+
+/// What of a machine's workspace a workspace here lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteChoice {
+    /// Every project it lists, now and later
+    All,
+    Projects(Vec<ChosenProject>),
 }
 
 /// The user's machines, in a runtime.
@@ -101,12 +135,203 @@ impl<'a> Machines<'a> {
         Ok(tell_states(self.link(id)?.states(), tell))
     }
 
-    /// Add the machine at `address`, called `name` (its ID without one), known by an ID made from its host. The app
-    /// adds one only once it answered (ATM-1036): this only keeps it.
+    /// Add the machine at `address`, called `name` (its ID without one), once `atm service` there answers
+    /// (docs/remote-access-design.md §5.3, flow 1): its connection is opened first, under the ID it will have, and only
+    /// an answer from atm keeps it. `tell` is told the connection's states meanwhile (connecting, installing corridor's
+    /// bridge there). A host key not seen before stops it with its fingerprint, keeping nothing: adding again
+    /// `trusting` that fingerprint, once the user confirmed it, trusts the key and goes on. Without `trusting`, the
+    /// connection is a new one, for what was typed now.
+    ///
+    /// # Errors
+    /// `Invalid` for a name that isn't one, or a fingerprint no connection waits on; `Refused` for a machine this atm
+    /// can't reach ([`crate::remote::ssh_destination`]); the connection's failure in words (atm not running there,
+    /// authentication failed, a changed host key, the versions); `Failed` when what answered isn't atm; the store. None
+    /// keeps anything.
+    pub async fn add(
+        &self,
+        address: &MachineAddress,
+        name: Option<&str>,
+        trusting: Option<&str>,
+        tell: impl Fn(LinkState) + Send + 'static,
+    ) -> Result<MachineAddition> {
+        if let Some(name) = name {
+            check_machine_name(name)?;
+        }
+        let machine = self.unkept(address, name);
+        let links = self.runtime.links();
+        if trusting.is_none() {
+            links.forget(machine.id());
+        }
+        let link = links.link(&machine)?;
+        let _told = tell_states(link.states(), tell);
+        if let Some(fingerprint) = trusting {
+            link.trust_host_key(fingerprint).await.map_err(|e| {
+                Error::Invalid(format!(
+                    "no host key of {} waits for {fingerprint} to be confirmed ({e}): add it again",
+                    machine.name()
+                ))
+            })?;
+        }
+        let whoami = RemoteRequest {
+            method: "GET".into(),
+            path: WHOAMI.trim_start_matches('/').into(),
+            headers: Vec::new(),
+            body: Vec::new(),
+        };
+        let reply = match link.request(whoami.call()?).await {
+            Err(::corridor::Error::HostKeyUnknown { fingerprint }) => {
+                return Ok(MachineAddition::HostKeyUnknown { fingerprint });
+            }
+            Err(e) => {
+                links.forget(machine.id());
+                return Err(call_failure(machine.name(), &e));
+            }
+            Ok(reply) => RemoteReply::from(reply),
+        };
+        let Some(version) = atm_version(&reply) else {
+            links.forget(machine.id());
+            return Err(Error::failed(format!(
+                "{} answered, but not as atm ({}): is atm service from this atm running there?",
+                machine.name(),
+                reply.status
+            )));
+        };
+        let kept = self.keep(address, name)?;
+        if kept.id() != machine.id() {
+            // Another took its ID meanwhile: its connection is opened again under the one it has
+            links.forget(machine.id());
+        }
+        Ok(MachineAddition::Added {
+            machine: Box::new(kept),
+            version,
+        })
+    }
+
+    /// The machine `address` would be added as now, not kept.
+    fn unkept(&self, address: &MachineAddress, name: Option<&str>) -> Machine {
+        let listed = self.runtime.machine_store().machines();
+        let id = MachineId::from_host(&address.host, |id| listed.machine(id).is_some());
+        Machine::new(
+            id.clone(),
+            name.unwrap_or(id.as_str()),
+            address.host.clone(),
+            address.user.clone(),
+            address.port,
+            self.runtime.clock().now(),
+        )
+    }
+
+    /// The workspaces of `atm service` on the machine `id`, each with its projects, through its connection
+    /// (docs/remote-access-design.md §5.3, flow 2), those `workspace` (here) lists marked.
+    ///
+    /// # Errors
+    /// `NotFound` for a machine or a workspace that isn't there; as [`Self::request`]; `Failed` when the machine
+    /// answers a read with an error.
+    pub async fn catalog(
+        &self,
+        id: &MachineId,
+        workspace: &WorkspaceId,
+    ) -> Result<Vec<MachineWorkspace>> {
+        let machine = self.get(id)?;
+        let store = self.runtime.workspace_store();
+        if !store.exists(workspace) {
+            return Err(Error::NotFound(format!("no workspace {workspace}")));
+        }
+        let groups = store.machine_groups(workspace);
+        let body = self.read(&machine, "api/v2/workspaces".into()).await?;
+        let mut workspaces = Vec::new();
+        for (theirs, name) in workspaces_of(&body) {
+            let path = format!("api/v2/workspaces/{theirs}/projects");
+            let body = self.read(&machine, path).await?;
+            workspaces.push(MachineWorkspace {
+                all_listed: all_listed(&groups, id, &theirs),
+                projects: projects_of(&body, &groups, id, &theirs),
+                id: theirs,
+                name,
+            });
+        }
+        Ok(workspaces)
+    }
+
+    /// The body of `machine`'s 200 answer to a read of `path`.
+    async fn read(&self, machine: &Machine, path: String) -> Result<Vec<u8>> {
+        let request = RemoteRequest {
+            method: "GET".into(),
+            path: path.clone(),
+            headers: Vec::new(),
+            body: Vec::new(),
+        };
+        let reply = self.request(machine.id(), request).await?;
+        if reply.status != 200 {
+            return Err(Error::failed(format!(
+                "{} answered {} to {path}",
+                machine.name(),
+                reply.status
+            )));
+        }
+        Ok(reply.body)
+    }
+
+    /// `workspace` lists `choice` of the machine's workspace `server_workspace` on `machine` (flow 3): each project, or
+    /// all of that workspace's, as one change of `workspace`. Nothing on the machine changes. How many entries it
+    /// didn't list before.
+    ///
+    /// # Errors
+    /// `NotFound` for a machine or a workspace that isn't there; `Invalid` for a project without a folder, or no
+    /// project chosen; the store.
+    pub fn add_projects(
+        &self,
+        workspace: &WorkspaceId,
+        machine: &MachineId,
+        server_workspace: &WorkspaceId,
+        choice: &RemoteChoice,
+    ) -> Result<usize> {
+        self.get(machine)?;
+        let at = self.runtime.clock().now();
+        let entries = match choice {
+            RemoteChoice::All => vec![RemoteEntry::all(server_workspace.clone(), at)],
+            RemoteChoice::Projects(projects) if projects.is_empty() => {
+                return Err(Error::Invalid("no project was chosen".into()));
+            }
+            RemoteChoice::Projects(projects) => projects
+                .iter()
+                .map(|p| {
+                    if p.path.is_empty() {
+                        return Err(Error::Invalid(format!("{} has no folder", p.id)));
+                    }
+                    Ok(RemoteEntry::project(
+                        server_workspace.clone(),
+                        p.id.clone(),
+                        if p.name.is_empty() {
+                            p.id.as_str()
+                        } else {
+                            &p.name
+                        },
+                        &p.path,
+                        at,
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?,
+        };
+        let mut added = 0;
+        self.runtime
+            .workspace_store()
+            .update(workspace, &mut |record| {
+                added = entries
+                    .iter()
+                    .filter(|entry| record.add_remote(machine, (*entry).clone()))
+                    .count();
+                Ok(added > 0)
+            })?;
+        Ok(added)
+    }
+
+    /// Keep the machine at `address`, called `name` (its ID without one), known by an ID made from its host, without
+    /// connecting: [`Self::add`] keeps one this way once it answered, and a test seeds its machines with it.
     ///
     /// # Errors
     /// `Invalid` for a name that isn't one; the store.
-    pub fn add(&self, address: &MachineAddress, name: Option<&str>) -> Result<Machine> {
+    pub fn keep(&self, address: &MachineAddress, name: Option<&str>) -> Result<Machine> {
         if let Some(name) = name {
             check_machine_name(name)?;
         }

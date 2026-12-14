@@ -301,7 +301,10 @@ fn a_workspaces_listing_has_its_remote_projects_and_its_stamp_follows_them() {
         user: None,
         port: None,
     };
-    runtime.machines().add(&address, Some("Build box")).unwrap();
+    runtime
+        .machines()
+        .keep(&address, Some("Build box"))
+        .unwrap();
     let box_id = MachineId::parse("box").unwrap();
     let before = runtime.workspaces().default_workspace().listing().stamp;
     assert_eq!(before.remote, []);

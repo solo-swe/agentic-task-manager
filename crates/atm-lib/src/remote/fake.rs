@@ -13,12 +13,14 @@ use tokio::sync::watch;
 use super::{LinkOpener, LinkState, MachineLink};
 
 /// A connection in memory: connected unless a test sets another state, answering each call as `answer` says (a
-/// reply, or corridor's failure).
+/// reply, or corridor's failure). Stopped on an unknown host key, each call fails on it until the user trusts that
+/// key, which connects it.
 pub struct FakeMachineLink {
     #[allow(clippy::type_complexity)]
     // reason: the trait's answer, spelled out rather than an alias
     answer: Box<dyn Fn(&Call) -> std::result::Result<Reply, corridor::Error> + Send + Sync>,
     calls: Mutex<Vec<Call>>,
+    trusted: Mutex<Vec<String>>,
     states: watch::Sender<LinkState>,
 }
 
@@ -30,8 +32,18 @@ impl FakeMachineLink {
         Self {
             answer: Box::new(answer),
             calls: Mutex::new(Vec::new()),
+            trusted: Mutex::new(Vec::new()),
             states: watch::Sender::new(LinkState::Connected),
         }
+    }
+
+    /// The fingerprints the user confirmed on it, in order.
+    #[must_use]
+    pub fn trusted(&self) -> Vec<String> {
+        self.trusted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Its state is `state` from now on, told to its receivers.
@@ -55,12 +67,42 @@ impl MachineLink for FakeMachineLink {
         call: Call,
     ) -> Pin<Box<dyn Future<Output = std::result::Result<Reply, corridor::Error>> + Send + '_>>
     {
-        let answer = (self.answer)(&call);
+        // Stopped on a host key the user hasn't confirmed, as corridor's client: every call fails on it
+        let answer = match &*self.states.borrow() {
+            LinkState::HostKeyUnknown { fingerprint } => Err(corridor::Error::HostKeyUnknown {
+                fingerprint: fingerprint.clone(),
+            }),
+            _ => (self.answer)(&call),
+        };
         self.calls
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(call);
         Box::pin(std::future::ready(answer))
+    }
+
+    fn trust_host_key<'a>(
+        &'a self,
+        fingerprint: &'a str,
+    ) -> Pin<Box<dyn Future<Output = std::io::Result<()>> + Send + 'a>> {
+        let waiting = matches!(
+            &*self.states.borrow(),
+            LinkState::HostKeyUnknown { fingerprint: f } if f == fingerprint
+        );
+        let trusted = if waiting {
+            self.trusted
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(fingerprint.to_string());
+            self.states.send_replace(LinkState::Connected);
+            Ok(())
+        } else {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "no host key with that fingerprint waits for the user",
+            ))
+        };
+        Box::pin(std::future::ready(trusted))
     }
 
     fn states(&self) -> watch::Receiver<LinkState> {

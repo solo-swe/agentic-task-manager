@@ -20975,14 +20975,14 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §7 and §11 task 2; [remote access](docs/remote-access-design.md) §5.3, flows 1 to 3.\n\n- `list_machines`, `add_machine` (connect, confirm an unknown host key, `__atm/whoami`, then write `machines.json`: nothing is saved until it answers), `rename_machine`, `remove_machine`.\n- `machine_projects(machine)`: the server's workspaces (`api/v2/workspaces`), then each one's projects, through `remote_request`, marking those already in the laptop's workspace.\n- `add_remote_projects(workspace, machine, server workspace, projects | all)`: workspace entries on the laptop only.\n- I27's rows for the new commands.\n\n## Tests\nUnit tests of each command on fakes of the client and the store: what each writes, and that a failed connection writes nothing.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27368-ca29-7420-874b-40746717c7f4",
         "01a27368-ca29-7420-874b-40756e85cfda"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T09:36:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20992,7 +20992,13 @@
         }
       ],
       "sprint": "Remote Projects",
-      "number": 1036
+      "number": 1036,
+      "started_at": "2026-12-14T09:36:03Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-407747a90ecd",

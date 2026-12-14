@@ -18,10 +18,12 @@ use corridor::Fix;
 use tokio::sync::watch;
 
 mod corridor_client;
+mod corridor_opener;
 #[cfg(any(test, feature = "memory"))]
 mod fake;
 
-pub use corridor_client::{CorridorMachineLink, CorridorOpener};
+pub use corridor_client::CorridorMachineLink;
+pub use corridor_opener::CorridorOpener;
 #[cfg(any(test, feature = "memory"))]
 pub use fake::{FakeLinkOpener, FakeMachineLink};
 
@@ -36,6 +38,16 @@ pub trait MachineLink: Send + Sync {
         &self,
         call: Call,
     ) -> Pin<Box<dyn Future<Output = std::result::Result<Reply, corridor::Error>> + Send + '_>>;
+
+    /// Trust the host key the connection stopped on as unknown ([`LinkState::HostKeyUnknown`]), once the user confirmed
+    /// its `fingerprint`, and connect again. corridor keeps it in its own `known_hosts`, never the user's.
+    ///
+    /// # Errors
+    /// `InvalidInput` when no key with that fingerprint waits for the user; writing the key.
+    fn trust_host_key<'a>(
+        &'a self,
+        fingerprint: &'a str,
+    ) -> Pin<Box<dyn Future<Output = std::io::Result<()>> + Send + 'a>>;
 
     /// The connection's state now, telling each change.
     fn states(&self) -> watch::Receiver<LinkState>;
@@ -325,8 +337,8 @@ pub fn forwarded<T: Send + Sync + 'static>(
     states
 }
 
-/// Tell `tell` a connection's state now and at each change `states` tells, on a task of the tokio runtime it is called
-/// in, until the subscription is dropped (or the connection is, ending its states).
+/// Tell `tell` a connection's state now, before this returns, and at each change `states` tells, on a task of the
+/// tokio runtime it is called in, until the subscription is dropped (or the connection is, ending its states).
 ///
 /// # Panics
 /// Outside a tokio runtime (every front end runs one: the app's commands, `atm`'s serving).
@@ -334,12 +346,10 @@ pub fn tell_states(
     mut states: watch::Receiver<LinkState>,
     tell: impl Fn(LinkState) + Send + 'static,
 ) -> Subscription {
+    tell(states.borrow_and_update().clone());
     let telling = tokio::spawn(async move {
-        loop {
+        while states.changed().await.is_ok() {
             tell(states.borrow_and_update().clone());
-            if states.changed().await.is_err() {
-                break;
-            }
         }
     });
     Subscription::new(TaskEnd(telling))

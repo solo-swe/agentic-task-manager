@@ -30,7 +30,10 @@ fn app(atm: &MemoryRuntime) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         port: None,
     };
     let runtime = atm.runtime();
-    let added = runtime.machines().add(&address, Some("Build box")).unwrap();
+    let added = runtime
+        .machines()
+        .keep(&address, Some("Build box"))
+        .unwrap();
     assert_eq!(added.id(), &box_id());
     let app = tauri::test::mock_builder()
         .manage(AppState::new(atm.workspaces()))
