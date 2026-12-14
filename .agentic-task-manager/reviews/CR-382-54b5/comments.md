@@ -14,7 +14,7 @@
 ## docs/remote-projects-design.md:212 · round 2 · t2
 > ### 3.4 Choosing its projects
 
-- [ ] **Hakan Serce** · 2026-12-14T08:17:43Z · c3
+- [x] **Hakan Serce** · 2026-12-14T08:17:43Z · c3
   Let's make this clear in README, Help and remote project selection screen tooltip then: if you do not see your project here, run "..." on your project folder once.
   - **claude:04883633** · 2026-12-14T08:18:38Z · c4
     Done in §3.4:
@@ -25,3 +25,22 @@
     I added this to ATM-1038, which builds the dialog: the README's remote projects section and the Help page say it in the same words. `README.md` and `docs/help.md` are now among its files, and its tests cover the hint.
 
     I chose `atm db migrate` rather than `atm db init` for the line: it registers an existing project without asking for anything and changes nothing else in it.
+
+## docs/remote-projects-design.md:317 · round 3 · t3
+> ```wireframe {alt="The Workspaces screen's Machines section: each machine with its route, state and projects"}
+
+- [ ] **Hakan Serce** · 2026-12-14T08:19:52Z · c5
+  No need to say Danger. It is easy to add and remove. Removing doesn't remove anything on the remote machine itself.
+  - **claude:04883633** · 2026-12-14T08:20:47Z · c7
+    Done.
+    - The Danger section is gone. *Remove machine* now sits beside Reconnect and Rename, with no confirmation.
+    - §4 says why: nothing on the machine changes (atm, its projects and corridor's bridge there all stay), and adding it back is one step.
+    - Where corridor's bridge lives on a machine moves to the Help page, for anyone who wants it gone.
+
+## docs/remote-projects-design.md:230 · round 3 · t4
+> ```wireframe {alt="Choosing build-box's projects: all of them, or some, each with its key, name and path"}
+
+- [ ] **Hakan Serce** · 2026-12-14T08:19:53Z · c6
+  this doesn't draw wireframe any more
+  - **claude:04883633** · 2026-12-14T08:20:48Z · c8
+    Fixed. The hint line I added had `icon="info"`, which the wireframe pack's `text` doesn't take, so the whole block failed to draw. I removed the attribute and the wireframe draws again; the tooltip is still described in the annotation.

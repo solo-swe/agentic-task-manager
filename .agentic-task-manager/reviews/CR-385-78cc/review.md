@@ -2,12 +2,12 @@
 id = "01a273a1-08ba-7353-8b98-abd83cf778cc"
 number = 385
 title = "Machines and remote workspace entries, kept by machine"
-status = "open"
+status = "approved"
 tasks = ["ATM-1034"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T08:17:43Z
-updated = 2026-12-14T08:17:43Z
+updated = 2026-12-14T08:20:28Z
 +++
 
 Machines and remote workspace entries, kept by machine as you decided in the task's answer ([remote projects](docs/remote-projects-design.md) §2).

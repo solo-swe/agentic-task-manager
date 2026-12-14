@@ -20538,9 +20538,9 @@
         "docs/remote-projects-design.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:19:53Z",
+      "updated_at": "2026-12-14T08:20:49Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -20555,15 +20555,14 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "01f70d56db9bf0f51ec1e2422f617a0cd20a50c1",
+      "commit": "5dcbca15e3b3ff8e9f44d2c60fcf25987274ffa2",
       "code_reviews": [
         {
           "id": "01a27375-22ce-7316-8d58-8b3e480254b5",
           "ref": "CR-382"
         }
       ],
-      "review_requested_at": "2026-12-14T07:29:46Z",
-      "review_state": "changes_requested",
+      "review_requested_at": "2026-12-14T08:20:49Z",
       "notes": [
         {
           "at": "2026-12-14T07:29:46Z",
@@ -20576,9 +20575,22 @@
           "kind": "rejection",
           "text": "CR-382 round 3: 2 open comments",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T08:20:49Z",
+          "kind": "review",
+          "text": "CR-382: round 4",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-14T08:19:53Z"
+      "reviews": [
+        {
+          "from": "2026-12-14T07:29:46Z",
+          "to": "2026-12-14T08:19:53Z",
+          "outcome": "changes_requested"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a27368-ca29-7420-874b-4072cdc0b1d2",
