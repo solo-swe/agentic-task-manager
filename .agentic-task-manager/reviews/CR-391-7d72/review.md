@@ -7,8 +7,10 @@ tasks = ["ATM-1037"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T10:30:31Z
-updated = 2026-12-14T10:30:31Z
+updated = 2026-12-14T10:34:06Z
 +++
+
+**Rounds 2 and 3** fix only the first round's tests: svelte-check found two type errors in them. The e2e fixture now answers `add_machine` where it answers `install_update`, as an awaited command, and a component test types the suggestions' buttons as `HTMLElement`. Round 3 repeats round 2's range only to put this summary back: a round's summary replaces the review's.
 
 The Add machine dialog ([remote projects](docs/remote-projects-design.md) §3.2, §3.3), in the app only, opened from a new *Machines* heading on the Workspaces screen (ATM-1042 lists the machines there). The test report, with screenshots of each step and failure in both themes: [docs/test-reports/ATM-1037/report.md](docs/test-reports/ATM-1037/report.md).
 
@@ -38,5 +40,5 @@ The Add machine dialog ([remote projects](docs/remote-projects-design.md) §3.2,
 - clippy: clean.
 - `cargo make coverage-rust`: 2788 tests, 100% in every crate.
 - Dashboard tests: unit 1814 (coverage floor kept), integration 749, checks 910.
-- svelte-check: 0 errors.
+- svelte-check: 0 errors on the source in round 1. The tests' two type errors are fixed in round 2 (below).
 - e2e: 732 functional, 62 WebKit and 13 timed tests passed. The 67 screenshot tests fail on this host, as they do off Docker; this change touches none of their pages.

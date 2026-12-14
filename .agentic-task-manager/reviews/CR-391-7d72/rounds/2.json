@@ -1,0 +1,22 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "range",
+    "base": "ba7903ae9e6b5db44beeec13e62dd725300b694c",
+    "head": "d95799938731dd47671af8b6425e07c8199a6264"
+  },
+  "files": [
+    {
+      "path": "dashboard/tests/e2e/helpers.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/AddMachineDialog.component.test.ts",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-14T10:33:47Z"
+}
