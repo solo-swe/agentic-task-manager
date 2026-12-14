@@ -2,12 +2,12 @@
 id = "01a275be-7bcc-76e7-9ed9-4dfd1248f791"
 number = 400
 title = "atm carries corridor's bridge builds"
-status = "open"
+status = "approved"
 tasks = ["ATM-1052"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T18:09:07Z
-updated = 2026-12-14T18:09:07Z
+updated = 2026-12-14T18:24:59Z
 +++
 
 ATM-1049's F2: atm-lib turns on corridor's `embedded-bridges`, so the CLI and the app upload the bridge to a
