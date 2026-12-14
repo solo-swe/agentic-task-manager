@@ -1,0 +1,31 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commits",
+    "base": "fcfe198f7f27eacd4630c76b1df842b029d7f51e",
+    "head": "2f2d6ccf206702e827c3c2f3fa6c03dea5e33356",
+    "commits": [
+      "34ce48e1cd6bccc72525819a471fb84c2be7347e",
+      "2f2d6ccf206702e827c3c2f3fa6c03dea5e33356"
+    ]
+  },
+  "files": [
+    {
+      "path": "dashboard/src/lib/workspaces/WorkspaceEditor.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/WorkspacesPage.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/test-reports/ATM-1053/report.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-14T18:41:31Z"
+}
