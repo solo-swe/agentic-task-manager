@@ -64,103 +64,212 @@ and task and review text stay data.
 
 ## 5. Proposal
 
-### 5.1 The threat model it adds
+### 5.1 What we propose
 
-New actors:
+1. **Secure remote access to the dashboard through SSH tunnels.** A browser on another machine opens `atm service`
+   through `ssh -L`, explained in the README. The server stays on loopback; atm accepts the tunnel's forwarded port.
+2. **Remote projects through corridor.** The atm app on the laptop adds a project from a development server and shows
+   it like a local one. corridor carries the app's REST requests over the user's SSH login to `atm service` on the
+   server, which answers them with its own REST routes.
 
-| Actor | Trusted? | Reaches atm through |
+Neither opens a port to the network or adds a login of atm's own. The later steps (a read-only network listener,
+then sign-in) are not proposed now: Appendix B keeps their design.
+
+### 5.2 What is new
+
+Two machines: the **laptop**, where the user sits, and the **development server**, where the project's files are and
+`atm service` runs. New pieces are green, changed ones yellow; the rest exists today.
+
+```mermaid
+flowchart TB
+  subgraph Laptop["Laptop (machine B)"]
+    direction LR
+    Browser["Browser"]
+    SshL["ssh -L<br/>(the user's own)"]
+    subgraph App["atm app"]
+      Page["Dashboard page<br/>REST client used for remote projects"]
+      Command["App command<br/>remote_request"]
+      Client["corridor client<br/>AtmProtocol, one per server"]
+    end
+  end
+  subgraph Server["Development server (machine A)"]
+    Sshd["sshd or Tailscale SSH"]
+    Bridge["corridor-bridge<br/>(corridor installs and starts it)"]
+    subgraph Service["atm service"]
+      Http["HTTP listener on loopback<br/>Host check: loopback on any port"]
+      Socket["corridor.sock (owner-only)<br/>handler: call to request"]
+      Router["REST router<br/>(the routes, their checks)"]
+    end
+    Lib["atm-lib"]
+    Files["Project files, git"]
+  end
+  Browser -- "http://localhost:8765" --> SshL
+  SshL -- "SSH, forwarded port" --> Sshd
+  Sshd -- "127.0.0.1:port" --> Http
+  Page -- "REST request" --> Command
+  Command --> Client
+  Client -- "SSH exec channel, corridor's wire" --> Sshd
+  Sshd --> Bridge
+  Bridge -- "Unix socket" --> Socket
+  Http --> Router
+  Socket -- "in-process" --> Router
+  Router --> Lib
+  Lib --> Files
+  classDef new fill:#d9f2d9,stroke:#2e7d32
+  classDef changed fill:#fff4cc,stroke:#b38f00
+  class Command,Client,Bridge,Socket new
+  class Page,Http changed
+```
+
+| Piece | New or changed | What it does |
 |---|---|---|
-| **A machine on the network** (a LAN neighbor, a café's Wi-Fi, a compromised tailnet node, anyone on the VPN) | no | a non-loopback listener (direction 2) |
-| **A remote person**, authenticated (§5.4) | as far as their allowlist entry says: read, or read and write | the same listener, with a session |
-| **The remote machine, for the app** (direction 1) | as far as the user's SSH login to it is; its answers are data | corridor's connection |
-| **Another local user on the remote** (direction 1) | no | the endpoint, if it isn't the SSH user's alone |
+| HTTP listener's `Host` check | changed | accepts `localhost` and `127.0.0.1` on any port, so a tunnel's forwarded port works (I10) |
+| `atm service status`, the README | changed | print the `ssh -L` line for the running port; the guide |
+| `AtmProtocol` | new | corridor's protocol type: one call, an HTTP request in, its response out |
+| `corridor.sock` and its handler | new, in `atm service` | receives each call from corridor's bridge and hands it to the REST router in-process |
+| `corridor-bridge` | new on the server, corridor's own | corridor installs, versions and starts it over SSH; atm writes none of it |
+| `corridor::Client`, the `remote_request` command | new, in the app | one connection per server; sends a remote project's REST requests through it |
+| Dashboard page | changed | for a remote project, its REST client (the one it uses with `atm serve`) sends through the app command instead of `fetch` |
+| REST router, atm-lib | unchanged | answer every request, local, tunneled or carried by corridor, with the same code |
 
-New trust boundaries:
+### 5.3 How it works
 
-| # | Boundary | Untrusted input |
-|---|---|---|
-| B8 | network → dashboard server (direction 2) | every request from another machine: its `Host`, its claimed identity, its body; plain HTTP can be read on the wire |
-| B9 | remote machine → the app (direction 1) | every corridor reply and event: task data (rendered under B4's rules), paths, sizes |
-| B10 | corridor's bridge → atm's endpoint on the remote (direction 1) | every request reaching the socket: from the bridge as the SSH user, or from any local process that can open it |
+Five operations cover the paths: a browser through a tunnel, connecting the app to a server, a read, a write and a
+failure.
 
-### 5.2 Direction 2: atm in a browser on another machine
+**Opening the dashboard through an SSH tunnel.** The browser talks to its own `localhost`; SSH carries the
+connection to the server's loopback. The only change in atm is that the forwarded port's `Host` is accepted.
 
-**Step 1, an SSH tunnel, with the server still on loopback (the proposal).** No listener is added: machine B reaches
-A's loopback through the user's own SSH login, `ssh -L 8765:127.0.0.1:<port> machine-a`, then opens
-`http://localhost:8765`. Only whoever can SSH to A as the user reaches it, and SSH encrypts it. A tailnet machine is
-reached the same way, through Tailscale SSH or `sshd`.
+```mermaid
+sequenceDiagram
+  actor User
+  participant Browser as Browser (laptop)
+  participant SSH as ssh -L / sshd
+  participant Service as atm service (server)
+  User->>SSH: ssh -L 8765:127.0.0.1:7340 build-box (the line atm service status prints)
+  User->>Browser: open http://localhost:8765
+  Browser->>SSH: GET / with Host: localhost:8765
+  SSH->>Service: same request, on 127.0.0.1:7340
+  Service->>Service: Host check: localhost on any port is accepted (a rebinding name still is not)
+  Service-->>Browser: the page, with its session token
+  Browser->>Service: GET api/projects, then each project's tasks
+  Service-->>Browser: JSON, as on the server itself
+```
 
-What atm changes for it:
-- **Loopback `Host` and `Origin` on any port** (I10 changed): through `-L` the browser says `localhost:8765`, which is
-  refused today. DNS rebinding gives an attacker a *name*, never `localhost`, so I10 still does its job, and a write
-  still needs the token, which another origin can't read.
-- **Who acts:** the machine's user, as today: the tunnel is their own login.
-- **A guide** in the README, and `atm service status` printing the `ssh -L` line for its port.
+**Connecting the app to a server.** The first time, corridor installs its bridge (about 2 MiB, checked against its
+release's sums); then it starts it, and the bridge connects to atm's socket. The two sides' versions are checked
+before any request.
 
-That is enough for *my own atm from my other laptop*. **`tailscale serve` is not part of it:** it hands the server to
-every device the tailnet's policy allows, each acting as the machine's user, and needs its tailnet name accepted as a
-`Host` (`--allow-host`). It comes with step 3, once atm reads who called (§8).
+```mermaid
+sequenceDiagram
+  participant App as atm app (laptop)
+  participant Client as corridor client
+  participant SSH as ssh / sshd
+  participant Bridge as corridor-bridge
+  participant Service as atm service, corridor.sock
+  App->>Client: connect("build-box", AtmProtocol)
+  Client->>SSH: open the SSH connection (the user's keys and config)
+  Client->>SSH: is corridor-bridge of this version installed?
+  alt not installed
+    Client->>SSH: upload or download the build, check its sum
+    Client-->>App: state Installing, with progress
+  end
+  Client->>SSH: start corridor-bridge on an exec channel
+  SSH->>Bridge: started, as the SSH user
+  Bridge->>Service: connect to ~/.local/share/atm/corridor.sock
+  Service-->>Bridge: HELLO: atm, VERSION, COMPATIBLE
+  Bridge-->>Client: the HELLO
+  Client->>Client: versions compatible both ways?
+  Client-->>App: state Connected (or VersionMismatch, naming which side to update)
+```
 
-**Step 2, `--dangerously-accept-remote-connections <address>`.** For a network without SSH or Tailscale (a LAN, a
-VPN), the server also listens on one address:
+**Reading a remote project's tasks.** The page asks as it asks `atm serve`, and polls with `ETag`s, so an unchanged
+project costs a few bytes over SSH.
 
-| Question | Proposal |
-|---|---|
-| Which address? | **one the user names**, beside loopback: a tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), private (RFC 1918, `fc00::/7`) or link-local address. **`0.0.0.0`, `::` and public addresses are refused.** A name is resolved once and must be one of the machine's own addresses |
-| Writes? | **refused for every caller not on loopback** (403, *read-only remote access*), until step 3 gives them an identity allowed to write. The page hides its write controls when `whoami` says read-only |
-| `Host` and `Origin` checks? | kept: the listened address joins loopback in I10's list |
-| The session token? | kept, as CSRF protection, not authentication |
-| Saved? | **never**: given on each start, never in a config file, never passed by a skill; refused from an agent |
-| Shown? | the start line and `atm service status` say *listening on 192.168.1.20, read-only, no authentication*; the page shows remote callers a banner |
-| Encryption? | the network's on a tailnet or VPN; none on a LAN, which the start line says |
-| Which projects? | every registered one, or one workspace's (open issue 4) |
+```mermaid
+sequenceDiagram
+  participant Page as Dashboard page (app)
+  participant App as remote_request command
+  participant Client as corridor client
+  participant Bridge as corridor-bridge
+  participant Handler as atm service, socket handler
+  participant Router as REST router
+  Page->>App: GET api/v1/projects/p7/tasks, If-None-Match: "e1"
+  App->>Client: call Http { method, path, headers }
+  Client->>Bridge: OPEN call (over the SSH channel)
+  Bridge->>Handler: the call, over the socket
+  Handler->>Router: the request, in-process, as the machine's user
+  Router->>Router: read the tasks through atm-lib, compute the ETag
+  alt unchanged
+    Router-->>Handler: 304 Not Modified
+  else changed
+    Router-->>Handler: 200, the tasks' views, ETag "e2"
+  end
+  Handler-->>Bridge: Reply Http { status, headers, body }
+  Bridge-->>Client: the reply
+  Client-->>App: the reply
+  App-->>Page: the response, as fetch would give it
+```
 
-**Step 3, authentication in layers.** A remote request is authenticated by the first layer that knows it, otherwise it
-is anonymous: read-only under step 2, refused once `--require-auth` is given.
+**Approving a review on a remote project.** A write goes the same way. The handler fills in what a request from the
+server's own page carries (its session token and `Origin`): those guard against another website in a browser, and
+this caller is the SSH user. The route's own rules then decide, exactly as on the server.
 
-| Layer | Who it is | How | Needs |
-|---|---|---|---|
-| 0. This machine | the machine's user, as today | the connection comes from loopback | nothing |
-| 1. The tailnet | a tailnet login (`hakan@github`) | `tailscaled`'s local API says who the peer address is (`tailscale whois`); or `tailscale serve`'s identity headers, on loopback | Tailscale on A; nothing stored |
-| 2. A password store | a person atm's server knows | `atm service user add <email> [--write]` keeps an Argon2id hash in the state folder (0600); a sign-in page gives an `HttpOnly`, `SameSite=Strict` cookie | TLS, a tailnet or a VPN: refused on a plain-LAN listener |
-| 3. OAuth / OIDC | an account at a provider (GitHub, Google) | the code flow with PKCE | TLS, a callback address, a client registration: **last, and only if asked** |
+```mermaid
+sequenceDiagram
+  participant Page as Dashboard page (app)
+  participant Client as corridor (client and bridge)
+  participant Handler as atm service, socket handler
+  participant Router as REST router
+  participant Lib as atm-lib
+  Page->>Client: POST api/v1/projects/p7/reviews/CR-12/decision {approved}
+  Client->>Handler: call Http { … }
+  Handler->>Router: the request, with the server's token and Origin, as the machine's user
+  Router->>Lib: decide CR-12 as the machine's git user
+  alt the user may decide it (a person, not the review's author)
+    Lib->>Lib: record the decision, move the task to done
+    Lib-->>Router: ok
+    Router-->>Handler: 200
+  else refused (the user is its author, or it is closed)
+    Lib-->>Router: refused, with the reason
+    Router-->>Handler: 409 or 403, the same body as over HTTP
+  end
+  Handler-->>Client: Reply Http { … }
+  Client-->>Page: the response
+```
 
-Each layer is off unless configured, and gives only an identity; what that person may do is the allowlist's (§5.4).
-Layer 1 comes first: no secret to keep, unforgeable from another machine (Tailscale vouches for the peer address),
-and the user is already on a tailnet. It is also when `tailscale serve` becomes usable: `--allow-host <name>` accepts
-its tailnet name as a `Host` (an exact name, never a pattern, given on each start), and its callers are people, not
-the machine's user.
+**When `atm service` isn't running on the server.** The bridge finds no socket; the app says so in plain words and
+corridor retries on its own.
 
-**Transport.** atm adds no encryption of its own:
+```mermaid
+sequenceDiagram
+  participant App as atm app
+  participant Client as corridor client
+  participant Bridge as corridor-bridge
+  App->>Client: connect("build-box")
+  Client->>Bridge: start, over SSH
+  Bridge->>Bridge: connect to corridor.sock: nothing there
+  Bridge-->>Client: EndpointUnavailable
+  Client-->>App: state EndpointUnavailable
+  App->>App: show "atm isn't running on build-box: run atm service start there"
+  loop backing off
+    Client->>Bridge: try again
+  end
+  Bridge-->>Client: connected, once atm service runs
+```
 
-| Path | Encryption | Enough? |
-|---|---|---|
-| SSH forward | SSH | yes |
-| `tailscale serve` (step 3), or a tailnet address | WireGuard | yes |
-| A VPN | the VPN's | yes, on the user's word |
-| A plain LAN | none | for anonymous reading only: no password or cookie crosses it |
+### 5.4 Remote projects: the details
 
-### 5.3 Direction 1: a remote project in my app
+**Why the REST routes, not a protocol of atm's own.** corridor's endpoint must speak corridor's wire (the bridge
+refuses anything else as `NotCorridor`), so the bridge can't be pointed at the HTTP port itself. But a corridor *call*
+carries whatever request the protocol defines, so `AtmProtocol` has one: `Call::Http { method, path, headers, body }`
+and `Reply::Http { status, headers, body }`. The routes stay the only implementation, with their checks, size limits
+and `ETag`s, and a new route works remotely with no change. Live updates come by polling, as in a browser; a corridor
+subscription that pushes changes can come later if polling is too slow.
 
-**The REST routes are the only implementation; corridor carries them.** corridor's endpoint must speak corridor's
-wire (the bridge refuses anything else as `NotCorridor`), so the bridge can't be pointed at the HTTP port itself. But
-a corridor *call* carries whatever request the protocol defines, so the protocol has one: an HTTP request in, its
-response out. What atm writes:
-- **`AtmProtocol`** (`NAME = "atm"`, `VERSION`, `COMPATIBLE`, `ENDPOINT`), with one call, `Call::Http { method, path,
-  headers, body }`, and its reply, `Reply::Http { status, headers, body }`. No message per use case: a new route works
-  remotely with no change here.
-- **The remote side:** a `corridor::remote::Handle` in `atm service` that hands each call to **the same REST router**
-  in-process, as a request from the machine's own user. The routes' checks, refusals, size limits and `ETag`s apply
-  unchanged, and nothing else answers.
-- **The app's side:** one `corridor::Client<AtmProtocol>` per machine. For a remote project, the page uses the REST
-  client it already has for `atm serve`, its requests sent through an app command to that machine's client instead of
-  `fetch` ([remote projects](remote-projects-design.md)' screens). Live updates come as they do in a browser, by
-  polling with `ETag`s; a corridor subscription that pushes changes can come later, if polling turns out too slow.
-
-**The endpoint: which process answers on the server.** The app can't call atm-lib directly, because the project's
-files are on the other machine, and corridor's bridge can't either, because it is corridor's own generic program,
-shared by every app, that only hands the stream to the endpoint the protocol names. So the choice is which process on
-the server receives that stream:
+**Why a socket in `atm service`.** The app can't call atm-lib directly (the files are on the server), and corridor's
+bridge can't either (it is corridor's generic program, which only hands the stream to the endpoint the protocol
+names). So the choice is which process on the server receives the stream:
 
 | Endpoint | The process answering |
 |---|---|
@@ -168,67 +277,52 @@ the server receives that stream:
 | A command | a new `atm` process for each stream |
 | A shared library | the bridge itself, loading atm-lib |
 
-**Proposed: a Unix socket that `atm service` serves**, `~/.local/share/atm/corridor.sock`, owner-only (0600, in the
-0700 state folder). Only `atm service` holds the REST router to hand calls to; its path doesn't depend on the SSH
-shell's `PATH`, and a call costs no process start. The other two are compared in §8. When `atm service` isn't running,
-corridor reports `EndpointUnavailable`, which the app shows as *atm isn't running on build-box*, with what to run
-there; corridor retries by itself.
+The socket, `~/.local/share/atm/corridor.sock`, is owner-only (0600, in the 0700 state folder). Only `atm service`
+holds the router to hand calls to; its path doesn't depend on the SSH shell's `PATH`, and a call costs no process
+start. The other two are compared in §8.
 
-**What a remote caller may do:** the caller is the SSH user, who could run `atm` in a shell there anyway, so:
-- changes act as that machine's user (its git identity), as a request from its own page does, and never as an agent:
-  the routes' rules decide, as for any request;
+**What a remote caller may do.** The caller is the SSH user, who could run `atm` in a shell there anyway:
+- changes act as that machine's user (its git identity), as from its own page, never as an agent;
 - the socket is the SSH user's alone (B10);
 - replies are data (B9): the page reads them as it reads `atm serve`'s, rendered under B4's rules, and a path in a
   reply never opens a local file.
 
-### 5.4 Who a remote caller is
+### 5.5 SSH tunnels: the details
 
-One rule for both directions, extending I23:
+- **Loopback `Host` and `Origin` on any port** (I10 changed): through `-L` the browser says `localhost:8765`, which is
+  refused today. DNS rebinding gives an attacker a *name*, never `localhost`, so I10 still does its job, and a write
+  still needs the token, which another origin can't read.
+- **Who acts:** the machine's user, as today: the tunnel is their own login. Only whoever can SSH to the server as
+  the user reaches it, and SSH encrypts it. A tailnet machine is reached the same way, through Tailscale SSH or
+  `sshd`.
+- **The guide** in the README, and `atm service status` printing the `ssh -L` line for its port.
+- **`tailscale serve` is not part of it:** it hands the server to every device the tailnet's policy allows, each
+  acting as the machine's user. It comes with sign-in (Appendix B), once atm reads who called.
 
-| Caller | Acts as | May |
+### 5.6 The threat model it adds
+
+| Actor | Trusted? | Reaches atm through |
 |---|---|---|
-| This machine's page (loopback) | the machine's user, as today | everything the page does today |
-| A tunnel (SSH forward) | the machine's user (their own login) | the same |
-| Direction 1 (corridor) | the remote machine's user (the SSH login) | what the REST routes allow that user |
-| An authenticated remote person (layers 1 to 3) | **that person**: their name and email, recorded on what they write, never the machine's git user | what their allowlist entry says: `read` or `write` |
-| An anonymous remote caller | nobody | read, under step 2 only; nothing under `--require-auth` |
+| **The development server, for the app** | as far as the user's SSH login to it is; its answers are data | corridor's connection |
+| **Another local user on the server** | no | nothing new: the socket is the SSH user's alone, as the loopback port is reachable today |
 
-- **A remote person is never an agent:** their identity can't take an agent's form (`claude:…`), so I23 holds: a
-  review's author can't decide it, and only a person decides a review.
-- **The allowlist** is the server's, in the state folder, keyed by email or tailnet login:
-  `atm service user allow <identity> --read|--write`, the user's to run (no skill pre-approves it). A layer-1
-  identity not on it is anonymous.
-- **Reviewers match by email** (ADR-012 §4): a review asked of `ana@example.com` can be decided by Ana signed in
-  remotely, not by Hakan's machine on her behalf.
-- **This is ADR-014's person from a new source:** the session instead of the working copy's git user, with the same
-  recorded fields (`{name, email}`).
-
-### 5.5 What the two directions share
-
-| | Direction 1 (corridor) | Direction 2 (browser) |
+| # | Boundary | Untrusted input |
 |---|---|---|
-| Transport and encryption | SSH (the system's `ssh` or Tailscale SSH) | a tunnel, a tailnet or VPN address, or plain HTTP on a LAN (read-only) |
-| Authentication | SSH's | none (step 2), then the tailnet's, a password, OAuth |
-| Who acts | the remote machine's user | the machine's user (tunnel), or a remote person |
-| The operations | the REST routes, carried by a corridor call | the REST routes: **the same code** |
-| On machine A | `atm service`, its socket | `atm service`, its HTTP listener |
-| Listens on the network | never | only in step 2, on one named address |
+| B9 | development server → the app | every corridor reply: task data (rendered under B4's rules), paths, sizes |
+| B10 | corridor's bridge → atm's socket on the server | every call reaching the socket: from the bridge as the SSH user, or from a local process that can open it |
 
-### 5.6 The entries for `docs/security-architecture.md`
+A tunnel adds no boundary: its caller is the machine's user, through their own login, as on the machine.
+
+### 5.7 The entries for `docs/security-architecture.md`
 
 Each added by the build task that ships it, with its checks:
-- **I10, changed (step 1):** loopback `Host` and `Origin` on any port. *Checks:* `serve.test.mjs` (a forwarded port
-  accepted, a rebinding name refused). Step 3 adds `--allow-host` names, exact only (an allowed name accepted, a
-  pattern refused).
-- **I37: a non-loopback listener only on the user's word, read-only for remote callers** (step 2). *Checks:* atm-api
-  unit tests of the address and peer rules; `serve.test.mjs` on a second loopback address standing in for a remote one.
-- **I38: a remote caller is a person or nobody** (§5.4). *Checks:* identity tests per layer (a fake `tailscaled`, a
-  password store in a test folder); `serve.test.mjs` for each refusal.
-- **I39: remote projects over corridor** (direction 1), replacing atm over corridor §5's entry: the socket hands
-  each call to the REST router and nothing else, as the machine's user; the socket is owner-only. *Checks:* the
-  handler's tests (a request reaches the router with its method, path and body, and a refused request is refused
-  the same way as over HTTP), the socket's mode, the integration tests over corridor's `Local` transport.
-- **§1's tables:** the actors and boundaries B8 to B10 of §5.1.
+- **I10, changed:** loopback `Host` and `Origin` on any port. *Checks:* `serve.test.mjs` (a forwarded port accepted, a
+  rebinding name refused).
+- **I39: remote projects over corridor**, replacing atm over corridor §5's entry: the socket hands each call to the
+  REST router and nothing else, as the machine's user; the socket is owner-only. *Checks:* the handler's tests (a
+  request reaches the router with its method, path and body, and a refused request is refused the same way as over
+  HTTP), the socket's mode, the integration tests over corridor's `Local` transport.
+- **§1's tables:** the actor and boundaries B9 and B10 of §5.6.
 
 ## 6. Risks
 
@@ -245,7 +339,7 @@ The two things proposed: remote access to the dashboard through a tunnel, and re
 
 ### 6.2 Risks of the later steps
 
-These come with the read-only network listener and sign-in (§5.2, steps 2 and 3), which are not proposed now. They
+These come with the read-only network listener and sign-in (Appendix B), which are not proposed now. They
 are listed so those steps are judged with them.
 
 | Risk | Likelihood | Impact | Mitigation |
@@ -293,7 +387,7 @@ are listed so those steps are judged with them.
 ## 9. Implementation plan
 
 Each a task through `/atm-create-tasks` once this design is approved; each security entry goes with the task that
-ships it (§5.6).
+ships it (§5.7, and B.4 for the later steps).
 
 **Direction 2:**
 1. **SSH tunnels (step 1):** I10's loopback on any port; `atm service status` printing the `ssh -L` line; the README's
@@ -370,7 +464,103 @@ What a reachable port would expose:
 
 - [atm over corridor](remote-bridge-design.md): its host program (§3, `atm corridor`, uploaded by the app) and its
   security entry (§5) are replaced by corridor 0.4's endpoint, and its typed messages for every use case (§6) by the
-  REST routes themselves, carried over corridor (§5.3).
+  REST routes themselves, carried over corridor (§5.4).
 - [Remote projects in the app](remote-projects-design.md): *Setting up atm on build-box* (§3.3) becomes corridor's
   *Installing* (the bridge, about 2 MiB) plus a new failure, *atm isn't running on build-box*. Route finding (§3.2)
   is simpler: a tailnet machine is a host like any other.
+
+## Appendix B. The later steps (not proposed now)
+
+For a browser without SSH (a LAN, a VPN) and for other people. Kept so those steps are judged with their risks
+(§6.2) when they are proposed.
+
+### B.1 The threat model they add
+
+New actors:
+
+| Actor | Trusted? | Reaches atm through |
+|---|---|---|
+| **A machine on the network** (a LAN neighbor, a café's Wi-Fi, a compromised tailnet node, anyone on the VPN) | no | a non-loopback listener (direction 2) |
+| **A remote person**, authenticated (B.3) | as far as their allowlist entry says: read, or read and write | the same listener, with a session |
+| **The remote machine, for the app** (direction 1) | as far as the user's SSH login to it is; its answers are data | corridor's connection |
+| **Another local user on the remote** (direction 1) | no | the endpoint, if it isn't the SSH user's alone |
+
+New trust boundaries:
+
+| # | Boundary | Untrusted input |
+|---|---|---|
+| B8 | network → dashboard server (direction 2) | every request from another machine: its `Host`, its claimed identity, its body; plain HTTP can be read on the wire |
+| B9 | remote machine → the app (direction 1) | every corridor reply and event: task data (rendered under B4's rules), paths, sizes |
+| B10 | corridor's bridge → atm's endpoint on the remote (direction 1) | every request reaching the socket: from the bridge as the SSH user, or from any local process that can open it |
+
+### B.2 A read-only network listener, then sign-in
+
+**A read-only listener, `--dangerously-accept-remote-connections <address>`** (step 2 of the browser path, after tunnels). For a network without SSH or Tailscale (a LAN, a
+VPN), the server also listens on one address:
+
+| Question | Proposal |
+|---|---|
+| Which address? | **one the user names**, beside loopback: a tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), private (RFC 1918, `fc00::/7`) or link-local address. **`0.0.0.0`, `::` and public addresses are refused.** A name is resolved once and must be one of the machine's own addresses |
+| Writes? | **refused for every caller not on loopback** (403, *read-only remote access*), until step 3 gives them an identity allowed to write. The page hides its write controls when `whoami` says read-only |
+| `Host` and `Origin` checks? | kept: the listened address joins loopback in I10's list |
+| The session token? | kept, as CSRF protection, not authentication |
+| Saved? | **never**: given on each start, never in a config file, never passed by a skill; refused from an agent |
+| Shown? | the start line and `atm service status` say *listening on 192.168.1.20, read-only, no authentication*; the page shows remote callers a banner |
+| Encryption? | the network's on a tailnet or VPN; none on a LAN, which the start line says |
+| Which projects? | every registered one, or one workspace's (open issue 4) |
+
+**Sign-in, in layers** (step 3). A remote request is authenticated by the first layer that knows it, otherwise it
+is anonymous: read-only under step 2, refused once `--require-auth` is given.
+
+| Layer | Who it is | How | Needs |
+|---|---|---|---|
+| 0. This machine | the machine's user, as today | the connection comes from loopback | nothing |
+| 1. The tailnet | a tailnet login (`hakan@github`) | `tailscaled`'s local API says who the peer address is (`tailscale whois`); or `tailscale serve`'s identity headers, on loopback | Tailscale on A; nothing stored |
+| 2. A password store | a person atm's server knows | `atm service user add <email> [--write]` keeps an Argon2id hash in the state folder (0600); a sign-in page gives an `HttpOnly`, `SameSite=Strict` cookie | TLS, a tailnet or a VPN: refused on a plain-LAN listener |
+| 3. OAuth / OIDC | an account at a provider (GitHub, Google) | the code flow with PKCE | TLS, a callback address, a client registration: **last, and only if asked** |
+
+Each layer is off unless configured, and gives only an identity; what that person may do is the allowlist's (B.3).
+Layer 1 comes first: no secret to keep, unforgeable from another machine (Tailscale vouches for the peer address),
+and the user is already on a tailnet. It is also when `tailscale serve` becomes usable: `--allow-host <name>` accepts
+its tailnet name as a `Host` (an exact name, never a pattern, given on each start), and its callers are people, not
+the machine's user.
+
+**Transport.** atm adds no encryption of its own:
+
+| Path | Encryption | Enough? |
+|---|---|---|
+| SSH forward | SSH | yes |
+| `tailscale serve` (step 3), or a tailnet address | WireGuard | yes |
+| A VPN | the VPN's | yes, on the user's word |
+| A plain LAN | none | for anonymous reading only: no password or cookie crosses it |
+
+### B.3 Who a remote caller is
+
+One rule for both directions, extending I23:
+
+| Caller | Acts as | May |
+|---|---|---|
+| This machine's page (loopback) | the machine's user, as today | everything the page does today |
+| A tunnel (SSH forward) | the machine's user (their own login) | the same |
+| Direction 1 (corridor) | the remote machine's user (the SSH login) | what the REST routes allow that user |
+| An authenticated remote person (layers 1 to 3) | **that person**: their name and email, recorded on what they write, never the machine's git user | what their allowlist entry says: `read` or `write` |
+| An anonymous remote caller | nobody | read, under step 2 only; nothing under `--require-auth` |
+
+- **A remote person is never an agent:** their identity can't take an agent's form (`claude:…`), so I23 holds: a
+  review's author can't decide it, and only a person decides a review.
+- **The allowlist** is the server's, in the state folder, keyed by email or tailnet login:
+  `atm service user allow <identity> --read|--write`, the user's to run (no skill pre-approves it). A layer-1
+  identity not on it is anonymous.
+- **Reviewers match by email** (ADR-012 §4): a review asked of `ana@example.com` can be decided by Ana signed in
+  remotely, not by Hakan's machine on her behalf.
+- **This is ADR-014's person from a new source:** the session instead of the working copy's git user, with the same
+  recorded fields (`{name, email}`).
+
+### B.4 Their entries for `docs/security-architecture.md`
+
+- **I37: a non-loopback listener only on the user's word, read-only for remote callers** (step 2). *Checks:* atm-api
+  unit tests of the address and peer rules; `serve.test.mjs` on a second loopback address standing in for a remote one.
+- **I38: a remote caller is a person or nobody** (B.3). *Checks:* identity tests per layer (a fake `tailscaled`, a
+  password store in a test folder); `serve.test.mjs` for each refusal.
+- **I10, step 3:** `--allow-host` names, exact only. *Checks:* `serve.test.mjs` (an allowed name accepted, a pattern
+  refused).
