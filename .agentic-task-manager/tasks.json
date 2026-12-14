@@ -20898,14 +20898,14 @@
       "description": "[Remote access](docs/remote-access-design.md) §5.3 (flows 1, 4 and 6) and §9, task 5.\n\n- One `corridor::Client<AtmProtocol>` per machine, opened on first use and kept, where the app and the CLI both reach it (the layer rule decides where; say which in the commit).\n- The app command `remote_request(machine, request)`, on the user's action in the page (I27's row): sends a REST request through that machine's client and returns the response as `fetch` would.\n- The connection's state (Connecting, Installing, AwaitingApproval, Connected, Reconnecting, EndpointUnavailable, VersionMismatch, Failed) reaches the page as an event per machine; `EndpointUnavailable` reads *atm isn't running on <machine>: run atm service start there*.\n\n## Tests\nUnit tests with corridor's test transport; integration tests over corridor's `Local` transport against `atm service`'s socket (a read, a 304, a refused write, the endpoint missing).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27368-ca29-7420-874b-4072cdc0b1d2",
         "01a27368-ca29-7420-874b-40746717c7f4"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:55:13Z",
+      "updated_at": "2026-12-14T09:23:11Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20930,15 +20930,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T08:55:13Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T08:55:13Z",
           "kind": "review",
           "text": "CR-387: A corridor client per machine, remote_request and the machines' states",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T09:23:02Z",
+          "kind": "note",
+          "text": "Approved: in CR-387 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T09:23:11Z",
+          "kind": "outcome",
+          "text": "CR-387 approved: a corridor client per machine in atm-lib, the app’s remote_request and subscribe_machine. A port other than 22 is refused for now (corridor’s ssh target takes none).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T08:55:13Z",
+          "to": "2026-12-14T09:23:02Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T09:23:11Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-4076d3aacedc",
@@ -21165,13 +21189,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §8 and §11 task 9.\n\n`atm serve` lists a workspace's remote entries as *on <machine>: open it in the app*, without their pages; the server connects to no other machine.\n\n## Tests\nThe projects route's tests with a remote entry; a component test of the row.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27368-ca29-7420-874b-40746717c7f4"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T08:55:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21181,7 +21205,13 @@
         }
       ],
       "sprint": "Remote Projects",
-      "number": 1043
+      "number": 1043,
+      "started_at": "2026-12-14T08:55:27Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-407ee98959f1",

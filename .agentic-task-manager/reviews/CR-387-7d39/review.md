@@ -2,12 +2,12 @@
 id = "01a273c3-60e8-75c2-be59-7689fe8e7d39"
 number = 387
 title = "A corridor client per machine, remote_request and the machines' states"
-status = "open"
+status = "approved"
 tasks = ["ATM-1035"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T08:55:13Z
-updated = 2026-12-14T08:55:13Z
+updated = 2026-12-14T09:23:02Z
 +++
 
 The client side of remote projects (docs/remote-access-design.md §5.3): one corridor connection per machine, the app's `remote_request`, and each machine's connection state told to the page.
