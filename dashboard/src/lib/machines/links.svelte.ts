@@ -5,10 +5,12 @@
 import { retryMachine, watchMachine, type ConnectionState } from '../api/machines';
 import { setMachineConnected } from '../api/remote';
 
-/** A machine's connection as last told: its state and the words for it */
+/** A machine's connection as last told: its state, the words for it, and when it was told (ms; a retry's time is
+ * counted from it, ATM-1055) */
 export interface MachineLink {
   state: ConnectionState;
   words: string | null;
+  toldAt: number;
 }
 
 class MachineLinks {
@@ -24,7 +26,10 @@ class MachineLinks {
     const ends = machines.map((machine) =>
       watchMachine(machine, (notice) => {
         setMachineConnected(notice.machine, notice.state.kind === 'connected');
-        this.states = { ...this.states, [notice.machine]: { state: notice.state, words: notice.words } };
+        this.states = {
+          ...this.states,
+          [notice.machine]: { state: notice.state, words: notice.words, toldAt: Date.now() },
+        };
       }),
     );
     return () => {

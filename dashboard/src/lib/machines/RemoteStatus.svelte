@@ -6,7 +6,7 @@
   // changes are pushed only while connected.
   import { remoteHome } from '../api/remote';
   import { openUrl } from '../api/shell';
-  import { linkShow, offersRetry } from '../machine-link';
+  import { linkShow, linkWords, offersRetry } from '../machine-link';
   import { dashboard } from '../state.svelte';
   import { machineLinks } from './links.svelte';
 
@@ -17,6 +17,15 @@
     new Date(dashboard.loadedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
   );
   let retrying = $state(false);
+  // The countdown to the next retry, a second at a time while it is away and retrying (ATM-1055)
+  let now = $state(Date.now());
+  $effect(() => {
+    if (link?.state.kind !== 'reconnecting') return;
+    now = Date.now();
+    const tick = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(tick);
+  });
+  const words = $derived(home && link ? linkWords(link, home.machineName, now) : null);
 
   $effect(() => {
     if (!dashboard.remoteDown) return;
@@ -40,7 +49,7 @@
     data-machine={home.machine}
     role={show === 'quiet' ? 'status' : 'alert'}
   >
-    <span class="remote-status-words">{link.words}</span>
+    <span class="remote-status-words">{words}</span>
     {#if (show === 'away' || show === 'stopped') && dashboard.loaded}
       <span class="remote-status-kept">Showing what it last answered, at {since}, read-only.</span>
     {/if}

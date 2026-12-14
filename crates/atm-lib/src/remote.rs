@@ -322,6 +322,8 @@ impl LinkState {
             Self::AwaitingApproval { .. } => {
                 format!("Approve the connection to {machine} in your browser")
             }
+            // Due now, or past due when told (ATM-1055): not "in 0 s"
+            Self::Reconnecting { retry_in: 0, .. } => format!("{machine} offline · retrying…"),
             Self::Reconnecting { retry_in, .. } => {
                 format!("{machine} offline · retrying in {retry_in} s")
             }

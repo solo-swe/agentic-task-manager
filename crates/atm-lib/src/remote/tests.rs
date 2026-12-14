@@ -432,6 +432,13 @@ fn each_state_but_connected_has_words_for_the_user() {
             },
             "box offline · retrying in 30 s",
         ),
+        (
+            LinkState::Reconnecting {
+                retry_in: 0,
+                why: "w".into(),
+            },
+            "box offline · retrying…",
+        ),
         (LinkState::Offline, "box offline · waiting for the network"),
         (
             LinkState::EndpointUnavailable,

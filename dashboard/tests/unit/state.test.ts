@@ -496,9 +496,9 @@ describe('loading', () => {
       expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined);
       expect(s.projectName).toBe('One @ Build box');
       expect(s.remoteDown).toBe(false);
-      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline' } };
+      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline', toldAt: 0 } };
       expect(s.remoteDown).toBe(true);
-      machineLinks.states = { box: { state: { kind: 'connected' }, words: null } };
+      machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
       expect(s.remoteDown).toBe(false);
       machineLinks.states = {};
     });
@@ -507,14 +507,14 @@ describe('loading', () => {
     it('the views across projects: a machine not connected left out, said, and not asked for their sources', async () => {
       f.loadProjects.mockResolvedValue(withRemote(remote(), remote({ id: 'other', name: 'Other' })));
       f.listRemote.mockResolvedValue(there('atm', 'other'));
-      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline' } };
+      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline', toldAt: 0 } };
       const s = new DashboardState();
       await s.load();
       expect(s.absent).toEqual([{ machine: 'box', machineName: 'Build box', projects: 2, why: 'offline' }]);
       expect(s.present.map((p) => p.id)).toEqual(['p1']);
       expect(f.loadProjectSources).toHaveBeenLastCalledWith([project('p1')], []);
       const before = s.absent;
-      machineLinks.states = { box: { state: { kind: 'connected' }, words: null } };
+      machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
       expect([s.absent, s.present.map((p) => p.id)]).toEqual([[], ['p1', 'atm@box', 'other@box']]);
       // Connected again: the machine's workspace read again, and their tasks asked for; nothing changed, nothing asked
       f.loadProjectSources.mockClear();

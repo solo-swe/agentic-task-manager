@@ -29,11 +29,15 @@ beforeEach(() => {
 });
 
 describe('the machines’ connections', () => {
-  it('each watched is kept as told, and the transport told whether it is connected; ended, every watch ends', () => {
+  it('each watched is kept as told, when, and the transport told whether it is connected; ended, every watch ends', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
     const end = machineLinks.watch(['box', 'mini']);
     f.told.get('box')!({ machine: 'box', state: { kind: 'offline' }, words: 'box offline' });
+    vi.setSystemTime(1_002_000);
     f.told.get('mini')!({ machine: 'mini', state: { kind: 'connected' }, words: null });
-    expect(machineLinks.of('box')).toEqual({ state: { kind: 'offline' }, words: 'box offline' });
+    vi.useRealTimers();
+    expect(machineLinks.of('box')).toEqual({ state: { kind: 'offline' }, words: 'box offline', toldAt: 1_000_000 });
+    expect(machineLinks.of('mini')?.toldAt).toBe(1_002_000);
     expect(machineLinks.of('mini')?.state.kind).toBe('connected');
     expect(machineLinks.of('other')).toBeUndefined();
     expect(f.connected.mock.calls).toEqual([

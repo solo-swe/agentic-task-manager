@@ -503,8 +503,8 @@ describe('WorkspacesPage', () => {
       remote('box', 'Build box', { id: 'lab', name: 'Lab' }),
     ];
     machineLinks.states = {
-      box: { state: { kind: 'connected' }, words: null },
-      home: { state: { kind: 'offline' }, words: 'home-server is offline' },
+      box: { state: { kind: 'connected' }, words: null, toldAt: 0 },
+      home: { state: { kind: 'offline' }, words: 'home-server is offline', toldAt: 0 },
     };
     const { container } = show();
     const groups = () => [...container.querySelectorAll<HTMLElement>('.workspace-machine-group')];

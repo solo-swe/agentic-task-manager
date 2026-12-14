@@ -46,6 +46,7 @@ test.describe('remote projects in the app', () => {
     tasksServer,
   }) => {
     await withRemote(tasksServer);
+    await page.clock.install();
     await page.goto('/projects/atm@box/kanban');
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
     await tasksServer.tellMachine(
@@ -55,6 +56,11 @@ test.describe('remote projects in the app', () => {
     );
     const banner = page.locator('#remote-status');
     await expect(banner).toContainText('Build box offline · retrying in 10 s');
+    // ATM-1055: counted down, then retrying… once due
+    await page.clock.runFor(3_000);
+    await expect(banner).toContainText('Build box offline · retrying in 7 s');
+    await page.clock.runFor(7_000);
+    await expect(banner).toContainText('Build box offline · retrying…');
     await expect(banner).toContainText('read-only');
     await expect(page.locator('#app-main')).toHaveClass(/remote-down/);
     // The last answer stays

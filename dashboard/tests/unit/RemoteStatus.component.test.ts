@@ -15,7 +15,7 @@ const f = vi.hoisted(() => ({
     reload: vi.fn(),
   },
   links: {
-    link: undefined as { state: ConnectionState; words: string | null } | undefined,
+    link: undefined as { state: ConnectionState; words: string | null; toldAt?: number } | undefined,
     problem: null as string | null,
     of: (machine: string) => (machine === 'box' ? f.links.link : undefined),
     retry: vi.fn(async () => {}),
@@ -109,6 +109,23 @@ describe('a remote project’s connection on its page', () => {
     render(RemoteStatus);
     expect($('.remote-status-kept')).toBeNull();
     f.dashboard.loaded = true;
+  });
+
+  // ATM-1055: not frozen at the seconds told: counted down, then retrying… once due
+  it('away and retrying: the seconds left count down, then it says retrying…', async () => {
+    vi.useFakeTimers({ now: 5_000_000 });
+    f.links.link = {
+      state: { kind: 'reconnecting', retry_in: 3, why: 'lost' } as ConnectionState,
+      words: 'Build box offline · retrying in 3 s',
+      toldAt: 5_000_000,
+    };
+    render(RemoteStatus);
+    const words = () => $('.remote-status-words')!.textContent;
+    expect(words()).toBe('Build box offline · retrying in 3 s');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(words()).toBe('Build box offline · retrying in 2 s');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(words()).toBe('Build box offline · retrying…');
   });
 
   it('while its machine is away, the page reads again on a timer', () => {

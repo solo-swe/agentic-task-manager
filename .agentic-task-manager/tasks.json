@@ -22398,14 +22398,14 @@
       "description": "Found by ATM-1049 (F5): while a machine is away the banner reads *retrying in 0 s* and doesn't change. Count the seconds down from the state's retry time, and say *retrying…* once it is due.\n\n## Tests\nUnit tests of the words at times around the retry (a fake clock).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/machines/RemoteStatus.svelte",
         "dashboard/src/lib/machine-link.ts"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:07:54Z",
+      "updated_at": "2026-12-14T18:30:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22418,7 +22418,13 @@
       "related": [
         "01a27553-7046-701a-ace7-d97516b1af6c"
       ],
-      "number": 1055
+      "number": 1055,
+      "started_at": "2026-12-14T18:30:01Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-2a012f77d68a",
