@@ -20723,7 +20723,7 @@
       "description": "[Remote access](docs/remote-access-design.md) §5.3 to §5.6 and §9, task 4.\n\n- `atm service` opens `~/.local/share/atm/corridor.sock` beside its HTTP listener (owner-only: 0600 in the 0700 state folder) and closes it when it stops; a stale socket file from a crash is replaced.\n- Its `corridor::remote::Handle` turns each `Call::Http` into a request to **the same REST router**, in-process, as from the server's own page (its session token and `Origin` filled in), as the machine's user, and returns the response as `Reply::Http`. Nothing else answers.\n- I39 in `docs/security-architecture.md` (replacing atm over corridor §5's entry), and B9 and B10 in §1's tables.\n\n## Tests\nUnit tests of the handler on a memory runtime: a read reaches the route with its method, path and body; an `If-None-Match` gets 304; a refused write is refused with the same status and body as over HTTP. An integration test: the socket's mode, and a call over corridor's `Local` transport.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27368-ca29-7420-874b-4072cdc0b1d2"
       ],
@@ -20731,7 +20731,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T08:32:02Z",
+      "updated_at": "2026-12-14T08:36:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20756,15 +20756,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T08:32:02Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T08:32:02Z",
           "kind": "review",
           "text": "CR-386: atm service serves corridor's socket, each call to its REST router",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T08:35:31Z",
+          "kind": "note",
+          "text": "Approved: in CR-386 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T08:36:05Z",
+          "kind": "outcome",
+          "text": "atm service serves corridor.sock, approved in CR-386",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T08:32:02Z",
+          "to": "2026-12-14T08:35:31Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T08:36:05Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-40746717c7f4",
@@ -20874,14 +20898,14 @@
       "description": "[Remote access](docs/remote-access-design.md) §5.3 (flows 1, 4 and 6) and §9, task 5.\n\n- One `corridor::Client<AtmProtocol>` per machine, opened on first use and kept, where the app and the CLI both reach it (the layer rule decides where; say which in the commit).\n- The app command `remote_request(machine, request)`, on the user's action in the page (I27's row): sends a REST request through that machine's client and returns the response as `fetch` would.\n- The connection's state (Connecting, Installing, AwaitingApproval, Connected, Reconnecting, EndpointUnavailable, VersionMismatch, Failed) reaches the page as an event per machine; `EndpointUnavailable` reads *atm isn't running on <machine>: run atm service start there*.\n\n## Tests\nUnit tests with corridor's test transport; integration tests over corridor's `Local` transport against `atm service`'s socket (a read, a 304, a refused write, the endpoint missing).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27368-ca29-7420-874b-4072cdc0b1d2",
         "01a27368-ca29-7420-874b-40746717c7f4"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T08:32:14Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20891,7 +20915,13 @@
         }
       ],
       "sprint": "Remote Projects",
-      "number": 1035
+      "number": 1035,
+      "started_at": "2026-12-14T08:32:14Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-4076d3aacedc",

@@ -2,12 +2,12 @@
 id = "01a273ae-2531-729e-8e14-587b5ea6af59"
 number = 386
 title = "atm service serves corridor's socket, each call to its REST router"
-status = "open"
+status = "approved"
 tasks = ["ATM-1033"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T08:32:02Z
-updated = 2026-12-14T08:32:02Z
+updated = 2026-12-14T08:35:31Z
 +++
 
 `atm service` serves corridor's socket and hands each call to its own REST router ([remote access](docs/remote-access-design.md) §5.4, I39).
