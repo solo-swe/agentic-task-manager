@@ -1,0 +1,837 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 338319aa..4c45006b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -378,6 +378,17 @@ dependencies = [
+  "sysinfo",
+ ]
+ 
++[[package]]
++name = "atm-protocol"
++version = "0.49.0"
++dependencies = [
++ "base64 0.22.1",
++ "corridor",
++ "serde",
++ "serde_json",
++ "thiserror 2.0.21",
++]
++
+ [[package]]
+ name = "atm-review"
+ version = "0.49.0"
+@@ -598,9 +609,9 @@ checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
+ 
+ [[package]]
+ name = "bytes"
+-version = "1.12.1"
++version = "1.12.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
++checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
+ dependencies = [
+  "serde",
+ ]
+@@ -928,6 +939,22 @@ dependencies = [
+  "libc",
+ ]
+ 
++[[package]]
++name = "corridor"
++version = "0.4.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a294a01b8a2d037e4621c317e4fb46c04200353d3e343f4d11b3ec1279c24b59"
++dependencies = [
++ "bytes",
++ "rustix",
++ "serde",
++ "serde_json",
++ "sha2 0.11.3",
++ "thiserror 2.0.21",
++ "tokio",
++ "tracing",
++]
++
+ [[package]]
+ name = "cpufeatures"
+ version = "0.2.17"
+diff --git a/Cargo.toml b/Cargo.toml
+index 1a48a759..3c16241d 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -27,6 +27,13 @@ atm-review = { path = "crates/atm-review" }
+ atm-docs = { path = "crates/atm-docs" }
+ atm-lib = { path = "crates/atm-lib" }
+ atm-api = { path = "crates/atm-api" }
++atm-protocol = { path = "crates/atm-protocol" }
++# Remote projects (docs/remote-access-design.md, approved in ATM-973): our SSH library, which carries atm's protocol
++# (atm-protocol) to `atm service` on a development server. Its default feature embeds its bridge builds, which only the
++# app needs, so it is off here
++corridor = { version = "0.4", default-features = false }
++# atm-protocol's bodies in JSON (ATM-1032, for Hakan's approval in its review). Already in the tree through Tauri
++base64 = "0.22"
+ # CompMD in a Tauri app (ADR-006, T-524): CompMD's own plugin serves the bundle the page's build wrote (the frames and
+ # the packs) on a compmd: scheme, embedded by the app's build.rs (the `build` feature). Its version is
+ # @compmd/sandbox's (dashboard/package.json): they are released together
+diff --git a/crates/atm-protocol/Cargo.toml b/crates/atm-protocol/Cargo.toml
+new file mode 100644
+index 00000000..7fda0abf
+--- /dev/null
++++ b/crates/atm-protocol/Cargo.toml
+@@ -0,0 +1,29 @@
++[package]
++name = "atm-protocol"
++version.workspace = true
++edition.workspace = true
++rust-version.workspace = true
++license.workspace = true
++repository.workspace = true
++publish.workspace = true
++
++# atm's protocol over corridor (docs/remote-access-design.md §5.4, ATM-1032): the one call that carries a REST request
++# from the app to `atm service` on a development server, and its reply. A crate of its own, at the bottom with
++# atm-common, so the two sides reach the same type without atm-common, which every crate builds on, waiting for
++# corridor and tokio to compile. It holds no rule of atm's: the REST routes answer the requests it carries
++[dependencies]
++# Our SSH library (0.4, crates.io; approved in the remote access design, ATM-973): its protocol trait and endpoint.
++# Without its default feature, which embeds its bridge builds for Linux remotes (about 2 MiB each): only the app
++# installs the bridge, and turns the feature on there (ATM-1035)
++corridor = { workspace = true }
++# A request's or reply's body in the call's JSON as base64 rather than an array of numbers (for Hakan's approval in its
++# review, ATM-1032). Already in the tree through Tauri
++base64.workspace = true
++serde.workspace = true
++thiserror.workspace = true
++
++[dev-dependencies]
++serde_json.workspace = true
++
++[lints]
++workspace = true
+diff --git a/crates/atm-protocol/src/lib.rs b/crates/atm-protocol/src/lib.rs
+new file mode 100644
+index 00000000..61f3390d
+--- /dev/null
++++ b/crates/atm-protocol/src/lib.rs
+@@ -0,0 +1,360 @@
++//! atm's protocol over corridor (docs/remote-access-design.md §5.4): the app sends a remote project's REST requests
++//! through corridor to `atm service` on the development server, which hands each to its REST router in-process and
++//! sends back the response. The routes stay the one implementation, with their checks, limits and `ETag`s; this crate
++//! only carries them.
++//!
++//! Every value is checked as it is made and as it is read off the wire (`try_from`), so a call that reaches the
++//! server's handler is one the router can be given, and fits in one corridor message.
++
++use std::fmt;
++
++use base64::Engine as _;
++use base64::engine::general_purpose::STANDARD as BASE64;
++use corridor::{Endpoint, Protocol};
++use serde::{Deserialize, Serialize};
++
++#[cfg(test)]
++mod tests;
++
++/// Where `atm service` listens for corridor's bridge on a Linux or macOS server: a fixed path under the SSH user's
++/// home, as corridor names it before it knows the server's platform, in a folder of its own outside atm's state folder
++/// (which differs by platform and can be moved). The service makes the folder owner-only (ATM-1033).
++pub const SOCKET: &str = "~/.local/share/atm/corridor.sock";
++
++/// The largest message corridor carries (its frames' limit, 4 MiB): a call or a reply, encoded, stays under it.
++pub const CORRIDOR_MESSAGE_LIMIT: usize = 4 * 1024 * 1024;
++
++/// The largest body a request or a response carries: with base64's third more, and the largest headers and path,
++/// the message stays under corridor's limit, with room for the JSON around them. The routes' own limits are lower
++/// (a request body); a response over it is the server handler's to refuse (ATM-1033).
++pub const MAX_BODY: usize = 3 * 1024 * 1024 - 128 * 1024;
++
++/// The most headers a request or a response carries, and their names and values together at most.
++pub const MAX_HEADERS: usize = 100;
++pub const MAX_HEADER_BYTES: usize = 64 * 1024;
++
++/// The longest path a request names, its query included.
++pub const MAX_PATH: usize = 8 * 1024;
++
++/// atm's protocol, which both the app's corridor client and `atm service`'s socket are typed by.
++pub struct AtmProtocol;
++
++impl Protocol for AtmProtocol {
++    type Call = Call;
++    type Reply = Reply;
++    type Subscribe = Subscription;
++    type Event = Event;
++
++    const NAME: &'static str = "atm";
++    /// Raised with the REST API: when a route the app calls changes so that an older server's answer, or an older
++    /// app's request, no longer works. `COMPATIBLE` is then the oldest version the new side still works with.
++    const VERSION: u32 = 1;
++    const COMPATIBLE: u32 = 1;
++    const ENDPOINT: Endpoint = Endpoint::unix(SOCKET);
++}
++
++/// A call with one answer: an HTTP request for `atm service`'s REST router.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "snake_case")]
++pub enum Call {
++    Http {
++        method: HttpMethod,
++        path: RequestPath,
++        headers: HttpHeaders,
++        body: HttpBody,
++    },
++}
++
++/// The router's response to a call.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "snake_case")]
++pub enum Reply {
++    Http {
++        status: HttpStatus,
++        headers: HttpHeaders,
++        body: HttpBody,
++    },
++}
++
++/// No subscription yet: live updates come by polling the routes, as in a browser (§5.4). Nothing can be made of it,
++/// so a client can't send one and a server refuses one it reads.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
++pub enum Subscription {}
++
++/// No subscription's events yet (`Subscription`).
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
++pub enum Event {}
++
++/// The methods atm's routes answer.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "UPPERCASE")]
++pub enum HttpMethod {
++    Get,
++    Head,
++    Post,
++    Put,
++    Patch,
++    Delete,
++}
++
++impl HttpMethod {
++    #[must_use]
++    pub fn as_str(self) -> &'static str {
++        match self {
++            Self::Get => "GET",
++            Self::Head => "HEAD",
++            Self::Post => "POST",
++            Self::Put => "PUT",
++            Self::Patch => "PATCH",
++            Self::Delete => "DELETE",
++        }
++    }
++}
++
++/// Why a value can't be carried.
++#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
++pub enum ProtocolError {
++    #[error(
++        "the path {0:?} isn't one from the server's root: no leading slash, no spaces, control characters, `#` or `..` parts"
++    )]
++    Path(String),
++    #[error("the path is {0} bytes, over {MAX_PATH}")]
++    PathTooLong(usize),
++    #[error("the header name {0:?} isn't a token")]
++    HeaderName(String),
++    #[error("the header {0:?}'s value has a line break or a NUL in it")]
++    HeaderValue(String),
++    #[error(
++        "{count} headers of {bytes} bytes, over {MAX_HEADERS} headers or {MAX_HEADER_BYTES} bytes"
++    )]
++    TooManyHeaders { count: usize, bytes: usize },
++    #[error("the body is {0} bytes, over {MAX_BODY}")]
++    BodyTooLarge(usize),
++    #[error("the body isn't base64")]
++    BodyEncoding,
++    #[error("{0} isn't an HTTP status (100 to 599)")]
++    Status(u16),
++}
++
++/// A request's path from the server's root, as the page's API URLs are (`api/v2/workspaces?x=1`): no leading slash,
++/// its query included.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(try_from = "String", into = "String")]
++pub struct RequestPath(String);
++
++impl RequestPath {
++    /// # Errors
++    /// A path over `MAX_PATH`, or not one from the server's root (`ProtocolError::Path`).
++    pub fn new(path: impl Into<String>) -> Result<Self, ProtocolError> {
++        let path = path.into();
++        if path.len() > MAX_PATH {
++            return Err(ProtocolError::PathTooLong(path.len()));
++        }
++        let route = path.split('?').next().unwrap_or_default();
++        let refused = path.starts_with(['/', '\\'])
++            || path
++                .chars()
++                .any(|c| c.is_control() || c.is_whitespace() || c == '#')
++            || route.split('/').any(|part| part == "..");
++        if refused {
++            Err(ProtocolError::Path(path))
++        } else {
++            Ok(Self(path))
++        }
++    }
++
++    #[must_use]
++    pub fn as_str(&self) -> &str {
++        &self.0
++    }
++}
++
++impl TryFrom<String> for RequestPath {
++    type Error = ProtocolError;
++    fn try_from(path: String) -> Result<Self, Self::Error> {
++        Self::new(path)
++    }
++}
++
++impl From<RequestPath> for String {
++    fn from(path: RequestPath) -> Self {
++        path.0
++    }
++}
++
++impl fmt::Display for RequestPath {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.write_str(&self.0)
++    }
++}
++
++/// One header: a name of HTTP's token characters, and a value without line breaks or NULs.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(try_from = "(String, String)", into = "(String, String)")]
++pub struct HttpHeader {
++    name: String,
++    value: String,
++}
++
++impl HttpHeader {
++    /// # Errors
++    /// A name that isn't a token, or a value with a line break or a NUL.
++    pub fn new(name: impl Into<String>, value: impl Into<String>) -> Result<Self, ProtocolError> {
++        let (name, value) = (name.into(), value.into());
++        let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
++        if name.is_empty() || !name.chars().all(token) {
++            return Err(ProtocolError::HeaderName(name));
++        }
++        if value.contains(['\r', '\n', '\0']) {
++            return Err(ProtocolError::HeaderValue(name));
++        }
++        Ok(Self { name, value })
++    }
++
++    #[must_use]
++    pub fn name(&self) -> &str {
++        &self.name
++    }
++
++    #[must_use]
++    pub fn value(&self) -> &str {
++        &self.value
++    }
++
++    fn bytes(&self) -> usize {
++        self.name.len() + self.value.len()
++    }
++}
++
++impl TryFrom<(String, String)> for HttpHeader {
++    type Error = ProtocolError;
++    fn try_from((name, value): (String, String)) -> Result<Self, Self::Error> {
++        Self::new(name, value)
++    }
++}
++
++impl From<HttpHeader> for (String, String) {
++    fn from(header: HttpHeader) -> Self {
++        (header.name, header.value)
++    }
++}
++
++/// A request's or response's headers, in order, at most `MAX_HEADERS` of `MAX_HEADER_BYTES` together.
++#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(try_from = "Vec<HttpHeader>", into = "Vec<HttpHeader>")]
++pub struct HttpHeaders(Vec<HttpHeader>);
++
++impl HttpHeaders {
++    /// # Errors
++    /// More than `MAX_HEADERS` headers, or more than `MAX_HEADER_BYTES` of names and values.
++    pub fn new(headers: Vec<HttpHeader>) -> Result<Self, ProtocolError> {
++        let bytes = headers.iter().map(HttpHeader::bytes).sum();
++        if headers.len() > MAX_HEADERS || bytes > MAX_HEADER_BYTES {
++            return Err(ProtocolError::TooManyHeaders {
++                count: headers.len(),
++                bytes,
++            });
++        }
++        Ok(Self(headers))
++    }
++
++    #[must_use]
++    pub fn as_slice(&self) -> &[HttpHeader] {
++        &self.0
++    }
++}
++
++impl TryFrom<Vec<HttpHeader>> for HttpHeaders {
++    type Error = ProtocolError;
++    fn try_from(headers: Vec<HttpHeader>) -> Result<Self, Self::Error> {
++        Self::new(headers)
++    }
++}
++
++impl From<HttpHeaders> for Vec<HttpHeader> {
++    fn from(headers: HttpHeaders) -> Self {
++        headers.0
++    }
++}
++
++/// A request's or response's body, at most `MAX_BODY` bytes; base64 in the call's JSON.
++#[derive(Debug, Clone, Default, PartialEq, Eq)]
++pub struct HttpBody(Vec<u8>);
++
++impl HttpBody {
++    /// # Errors
++    /// A body over `MAX_BODY`.
++    pub fn new(bytes: Vec<u8>) -> Result<Self, ProtocolError> {
++        if bytes.len() > MAX_BODY {
++            return Err(ProtocolError::BodyTooLarge(bytes.len()));
++        }
++        Ok(Self(bytes))
++    }
++
++    #[must_use]
++    pub fn as_bytes(&self) -> &[u8] {
++        &self.0
++    }
++
++    #[must_use]
++    pub fn into_bytes(self) -> Vec<u8> {
++        self.0
++    }
++}
++
++impl Serialize for HttpBody {
++    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
++        serializer.serialize_str(&BASE64.encode(&self.0))
++    }
++}
++
++impl<'de> Deserialize<'de> for HttpBody {
++    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
++        let text = String::deserialize(deserializer)?;
++        // Refused before decoding, so an oversized body costs no allocation of its size
++        if text.len() > MAX_BODY.div_ceil(3) * 4 {
++            return Err(serde::de::Error::custom(ProtocolError::BodyTooLarge(
++                text.len() / 4 * 3,
++            )));
++        }
++        let bytes = BASE64
++            .decode(text)
++            .map_err(|_| serde::de::Error::custom(ProtocolError::BodyEncoding))?;
++        Self::new(bytes).map_err(serde::de::Error::custom)
++    }
++}
++
++/// A response's status, 100 to 599.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(try_from = "u16", into = "u16")]
++pub struct HttpStatus(u16);
++
++impl HttpStatus {
++    /// # Errors
++    /// A number outside 100 to 599.
++    pub fn new(code: u16) -> Result<Self, ProtocolError> {
++        if (100..=599).contains(&code) {
++            Ok(Self(code))
++        } else {
++            Err(ProtocolError::Status(code))
++        }
++    }
++
++    #[must_use]
++    pub fn code(self) -> u16 {
++        self.0
++    }
++}
++
++impl TryFrom<u16> for HttpStatus {
++    type Error = ProtocolError;
++    fn try_from(code: u16) -> Result<Self, Self::Error> {
++        Self::new(code)
++    }
++}
++
++impl From<HttpStatus> for u16 {
++    fn from(status: HttpStatus) -> Self {
++        status.0
++    }
++}
+diff --git a/crates/atm-protocol/src/tests.rs b/crates/atm-protocol/src/tests.rs
+new file mode 100644
+index 00000000..1d7540d5
+--- /dev/null
++++ b/crates/atm-protocol/src/tests.rs
+@@ -0,0 +1,311 @@
++use corridor::{Endpoint, Protocol};
++use serde_json::json;
++
++use super::*;
++
++fn header(name: &str, value: &str) -> HttpHeader {
++    HttpHeader::new(name, value).unwrap()
++}
++
++fn get(path: &str) -> Call {
++    Call::Http {
++        method: HttpMethod::Get,
++        path: RequestPath::new(path).unwrap(),
++        headers: HttpHeaders::new(vec![header("If-None-Match", "\"e1\"")]).unwrap(),
++        body: HttpBody::default(),
++    }
++}
++
++#[test]
++fn the_protocol_is_atm_on_its_socket() {
++    assert_eq!(AtmProtocol::NAME, "atm");
++    assert_eq!(
++        AtmProtocol::ENDPOINT,
++        Endpoint::unix("~/.local/share/atm/corridor.sock")
++    );
++    const {
++        assert!(
++            AtmProtocol::COMPATIBLE <= AtmProtocol::VERSION,
++            "corridor refuses COMPATIBLE above VERSION"
++        )
++    };
++}
++
++/// corridor's rules for a protocol's name (`^[a-z0-9][a-z0-9.-]{0,63}$`) and a Unix socket's path (`~/…` or absolute;
++/// each part letters, digits, `.`, `_`, `-` or spaces, none `.` or `..`; at most 255 bytes), as its docs give them:
++/// it checks them only when it connects or serves, so they are checked here first.
++#[test]
++fn the_name_and_the_socket_are_in_corridors_patterns() {
++    let name = AtmProtocol::NAME.as_bytes();
++    assert!(name.len() <= 64 && (name[0].is_ascii_lowercase() || name[0].is_ascii_digit()));
++    assert!(
++        name.iter()
++            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b".-".contains(c))
++    );
++
++    let rest = SOCKET
++        .strip_prefix("~/")
++        .expect("under the SSH user's home");
++    assert!(SOCKET.len() <= 255);
++    for part in rest.split('/') {
++        assert!(!part.is_empty() && part != "." && part != "..", "{part:?}");
++        assert!(
++            part.chars()
++                .all(|c| c.is_ascii_alphanumeric() || "._- ".contains(c)),
++            "{part:?}"
++        );
++    }
++}
++
++#[test]
++fn a_call_and_a_reply_round_trip_as_json() {
++    let call = Call::Http {
++        method: HttpMethod::Post,
++        path: RequestPath::new(
++            "api/v2/workspaces/default/projects/1f3a9c2e/reviews/CR-12/decision?x=1",
++        )
++        .unwrap(),
++        headers: HttpHeaders::new(vec![header("Content-Type", "application/json")]).unwrap(),
++        body: HttpBody::new(br#"{"decision":"approved"}"#.to_vec()).unwrap(),
++    };
++    let text = serde_json::to_value(&call).unwrap();
++    assert_eq!(
++        text,
++        json!({"http": {
++            "method": "POST",
++            "path": "api/v2/workspaces/default/projects/1f3a9c2e/reviews/CR-12/decision?x=1",
++            "headers": [["Content-Type", "application/json"]],
++            "body": "eyJkZWNpc2lvbiI6ImFwcHJvdmVkIn0=",
++        }})
++    );
++    assert_eq!(serde_json::from_value::<Call>(text).unwrap(), call);
++
++    let reply = Reply::Http {
++        status: HttpStatus::new(304).unwrap(),
++        headers: HttpHeaders::new(vec![header("ETag", "\"e1\"")]).unwrap(),
++        body: HttpBody::new(vec![0, 159, 255]).unwrap(),
++    };
++    let text = serde_json::to_string(&reply).unwrap();
++    assert_eq!(serde_json::from_str::<Reply>(&text).unwrap(), reply);
++}
++
++#[test]
++fn every_method_reads_back_as_written() {
++    use HttpMethod::{Delete, Get, Head, Patch, Post, Put};
++    for method in [Get, Head, Post, Put, Patch, Delete] {
++        let text = serde_json::to_value(method).unwrap();
++        assert_eq!(text, json!(method.as_str()));
++        assert_eq!(serde_json::from_value::<HttpMethod>(text).unwrap(), method);
++    }
++    assert!(serde_json::from_value::<HttpMethod>(json!("OPTIONS")).is_err());
++}
++
++#[test]
++fn paths_from_the_servers_root_only() {
++    for path in [
++        "",
++        "api/v2/workspaces",
++        "p/1f3a9c2e/docs/a%20b.md",
++        "api/x?q=a/../b",
++        "__atm/whoami",
++    ] {
++        let made = RequestPath::new(path).unwrap();
++        assert_eq!((made.as_str(), made.to_string().as_str()), (path, path));
++    }
++    for path in [
++        "/api", "\\api", "api/../x", "..", "a b", "a\tb", "a\nb", "a#b", "a\u{7f}",
++    ] {
++        assert_eq!(
++            RequestPath::new(path),
++            Err(ProtocolError::Path(path.to_owned())),
++            "{path:?}"
++        );
++        assert!(
++            serde_json::from_value::<RequestPath>(json!(path)).is_err(),
++            "{path:?} read off the wire"
++        );
++    }
++    let long = "a".repeat(MAX_PATH + 1);
++    assert_eq!(
++        RequestPath::new(long),
++        Err(ProtocolError::PathTooLong(MAX_PATH + 1))
++    );
++    assert!(RequestPath::new("a".repeat(MAX_PATH)).is_ok());
++}
++
++#[test]
++fn headers_are_tokens_with_single_line_values() {
++    let made = header("X-Atm_1!", "a value: with \"quotes\" and ü");
++    assert_eq!(
++        (made.name(), made.value()),
++        ("X-Atm_1!", "a value: with \"quotes\" and ü")
++    );
++    for name in ["", "Bad Name", "Bad:Name", "Bad\nName", "ü"] {
++        assert_eq!(
++            HttpHeader::new(name, "v"),
++            Err(ProtocolError::HeaderName(name.to_owned())),
++            "{name:?}"
++        );
++    }
++    for value in ["a\r\nX-Injected: 1", "a\nb", "a\0b"] {
++        assert_eq!(
++            HttpHeader::new("X", value),
++            Err(ProtocolError::HeaderValue("X".to_owned())),
++            "{value:?}"
++        );
++    }
++    assert!(serde_json::from_value::<HttpHeader>(json!(["X", "a\nb"])).is_err());
++}
++
++#[test]
++fn headers_are_limited_in_number_and_size() {
++    let many = |n| {
++        (0..n)
++            .map(|i| header(&format!("X-{i}"), "v"))
++            .collect::<Vec<_>>()
++    };
++    assert_eq!(
++        HttpHeaders::new(many(MAX_HEADERS))
++            .unwrap()
++            .as_slice()
++            .len(),
++        MAX_HEADERS
++    );
++    assert!(matches!(
++        HttpHeaders::new(many(MAX_HEADERS + 1)),
++        Err(ProtocolError::TooManyHeaders { count: 101, .. })
++    ));
++
++    let at = header("X", &"v".repeat(MAX_HEADER_BYTES - 1));
++    assert!(HttpHeaders::new(vec![at.clone()]).is_ok());
++    let over = vec![at, header("Y", "")];
++    assert_eq!(
++        HttpHeaders::new(over.clone()),
++        Err(ProtocolError::TooManyHeaders {
++            count: 2,
++            bytes: MAX_HEADER_BYTES + 1
++        })
++    );
++    assert!(serde_json::from_value::<HttpHeaders>(serde_json::to_value(over).unwrap()).is_err());
++}
++
++#[test]
++fn bodies_are_limited_and_must_be_base64() {
++    assert_eq!(
++        HttpBody::new(vec![7; MAX_BODY]).unwrap().into_bytes().len(),
++        MAX_BODY
++    );
++    assert_eq!(
++        HttpBody::new(vec![7; MAX_BODY + 1]),
++        Err(ProtocolError::BodyTooLarge(MAX_BODY + 1))
++    );
++
++    let error = |text: String| {
++        serde_json::from_value::<HttpBody>(json!(text))
++            .unwrap_err()
++            .to_string()
++    };
++    assert_eq!(error("not base64!".to_owned()), "the body isn't base64");
++    // Refused by its encoded length (a whole number of base64's 3-byte groups, so the size told is exact)
++    assert_eq!((MAX_BODY + 5) % 3, 0);
++    let over = BASE64.encode(vec![7; MAX_BODY + 5]);
++    assert!(over.len() > MAX_BODY.div_ceil(3) * 4);
++    assert_eq!(
++        error(over),
++        format!("the body is {} bytes, over {MAX_BODY}", MAX_BODY + 5)
++    );
++    assert_eq!(HttpBody::new(vec![1, 2]).unwrap().as_bytes(), [1, 2]);
++    // At the encoded length's limit, but more bytes than MAX_BODY once decoded
++    let just_over = BASE64.encode(vec![7; MAX_BODY + 1]);
++    assert_eq!(just_over.len(), MAX_BODY.div_ceil(3) * 4);
++    assert_eq!(
++        error(just_over),
++        format!("the body is {} bytes, over {MAX_BODY}", MAX_BODY + 1)
++    );
++}
++
++#[test]
++fn statuses_are_100_to_599() {
++    for code in [100, 200, 304, 599] {
++        assert_eq!(u16::from(HttpStatus::new(code).unwrap()), code);
++        assert_eq!(HttpStatus::new(code).unwrap().code(), code);
++    }
++    for code in [0, 99, 600] {
++        assert_eq!(HttpStatus::new(code), Err(ProtocolError::Status(code)));
++        assert!(serde_json::from_value::<HttpStatus>(json!(code)).is_err());
++    }
++}
++
++/// The largest call and reply the limits allow fit in one corridor message.
++#[test]
++fn the_largest_call_and_reply_fit_in_a_corridor_message() {
++    let headers = (0..MAX_HEADERS)
++        .map(|i| {
++            header(
++                &format!("X-{i:03}"),
++                &"\"".repeat(MAX_HEADER_BYTES / MAX_HEADERS - 5),
++            )
++        })
++        .collect();
++    let headers = HttpHeaders::new(headers).unwrap();
++    let body = HttpBody::new(vec![255; MAX_BODY]).unwrap();
++    let call = Call::Http {
++        method: HttpMethod::Delete,
++        path: RequestPath::new("a".repeat(MAX_PATH)).unwrap(),
++        headers: headers.clone(),
++        body: body.clone(),
++    };
++    let reply = Reply::Http {
++        status: HttpStatus::new(200).unwrap(),
++        headers,
++        body,
++    };
++    for size in [
++        serde_json::to_vec(&call).unwrap().len(),
++        serde_json::to_vec(&reply).unwrap().len(),
++    ] {
++        assert!(
++            size < CORRIDOR_MESSAGE_LIMIT - 32 * 1024,
++            "{size} bytes leaves too little of corridor's room"
++        );
++    }
++    assert_eq!(get("api/v2/workspaces"), get("api/v2/workspaces"));
++}
++
++#[test]
++fn no_subscription_can_be_read() {
++    assert!(serde_json::from_value::<Subscription>(json!("anything")).is_err());
++    assert!(serde_json::from_value::<Event>(json!({"changed": 1})).is_err());
++}
++
++#[test]
++fn errors_say_what_is_wrong() {
++    assert_eq!(
++        ProtocolError::Path("/x".into()).to_string(),
++        "the path \"/x\" isn't one from the server's root: no leading slash, no spaces, control characters, `#` or `..` parts"
++    );
++    assert_eq!(
++        ProtocolError::PathTooLong(9000).to_string(),
++        "the path is 9000 bytes, over 8192"
++    );
++    assert_eq!(
++        ProtocolError::HeaderName("a b".into()).to_string(),
++        "the header name \"a b\" isn't a token"
++    );
++    assert_eq!(
++        ProtocolError::HeaderValue("X".into()).to_string(),
++        "the header \"X\"'s value has a line break or a NUL in it"
++    );
++    assert_eq!(
++        ProtocolError::TooManyHeaders {
++            count: 101,
++            bytes: 5
++        }
++        .to_string(),
++        "101 headers of 5 bytes, over 100 headers or 65536 bytes"
++    );
++    assert_eq!(
++        ProtocolError::Status(600).to_string(),
++        "600 isn't an HTTP status (100 to 599)"
++    );
++}
+diff --git a/docs/layered-architecture.md b/docs/layered-architecture.md
+index d38c104b..e88e6093 100644
+--- a/docs/layered-architecture.md
++++ b/docs/layered-architecture.md
+@@ -74,7 +74,9 @@ and the built `atm.py` enters as one or the other (§11.1). §11 says where the
+ follows.
+ 
+ **In the Rust port (ADR-003 §4, T-491 and T-492)** there is no boot layer: the front ends (`atm-cli`, `atm-api`, the
+-app) depend on atm-lib and atm-common only, which their `Cargo.toml` files enforce. A front end builds the atm it runs
++app) depend on atm-lib and atm-common only, which their `Cargo.toml` files enforce; and on `atm-protocol`, atm's
++protocol over corridor (ATM-1032), a contract beside atm-common rather than a layer: the app's corridor client and
++`atm service`'s socket share its types, and it holds no rule of atm's. A front end builds the atm it runs
+ in, an `AtmRuntime`, and opens a project through it by its address (`open_project`: a folder's, or a test's `memory:`
+ one), its scheme reading the project's `ProjectConfig` (key=value: `.agentic-task-manager/config`'s `store`, `vcs` and
+ `reviews`, and where the project is; ADR-013 §5) and calling `Project::open(config, runtime, …)`, which builds its
+diff --git a/docs/remote-access-design.md b/docs/remote-access-design.md
+index 76a5f704..6ec6886d 100644
+--- a/docs/remote-access-design.md
++++ b/docs/remote-access-design.md
+@@ -289,7 +289,11 @@ names). So the choice is which process on the server receives the stream:
+ | A command | a new `atm` process for each stream |
+ | A shared library | the bridge itself, loading atm-lib |
+ 
+-The socket, `~/.local/share/atm/corridor.sock`, is owner-only (0600, in the 0700 state folder). Only `atm service`
++The socket, `~/.local/share/atm/corridor.sock`, is owner-only (0600, in a 0700 folder of its own). The path is fixed
++on Linux and macOS because corridor sends it before it knows the server's platform, so it can't follow atm's state
++folder, which differs by platform and can be moved (`ATM_STATE_DIR`, `state.dir`): the `atm service` of the default
++state folder serves it, and one with `ATM_STATE_DIR` set, as in the tests, serves none unless asked (agreed in
++[ATM-1032](#task=ATM-1032), whose crate `atm-protocol` holds `AtmProtocol`). Only `atm service`
+ holds the router to hand calls to; its path doesn't depend on the SSH shell's `PATH`, and a call costs no process
+ start. The other two are compared in §8.
+ 
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+index 03d01892..b8b5b796 100644
+--- a/tests/coverage/floors.json
++++ b/tests/coverage/floors.json
+@@ -9,6 +9,7 @@
+     "crates/atm-docs": 100,
+     "crates/atm-fs": 100,
+     "crates/atm-lib": 100,
++    "crates/atm-protocol": 100,
+     "crates/atm-review": 100,
+     "crates/atm-vcs": 100
+   },

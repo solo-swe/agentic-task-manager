@@ -20560,14 +20560,14 @@
       "description": "[Remote access](docs/remote-access-design.md) §5.4 and §9, task 3.\n\n- Add `corridor` 0.4 (crates.io) as a dependency where both sides reach it (a small crate of its own, or atm-common if the layer rule allows: say which in the commit), and check it and its dependencies with `cargo deny`.\n- `AtmProtocol`: `NAME = \"atm\"`, `VERSION` and `COMPATIBLE` (moving with the REST API), `ENDPOINT = Endpoint::unix(\"~/.local/share/atm/corridor.sock\")`, one call `Call::Http { method, path, headers, body }` and its reply `Reply::Http { status, headers, body }`. No subscriptions or byte streams yet.\n\n## Tests\nThe protocol's values (name, endpoint pattern accepted by corridor), a request and a reply round-tripping through serde, the size limit.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "Cargo.toml",
         "deny.toml"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:56:10Z",
+      "updated_at": "2026-12-14T08:02:58Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20598,6 +20598,12 @@
           "kind": "answer",
           "text": "corridor’s ENDPOINT is one constant path, sent before the server’s OS is known, but atm’s state folder differs by platform and can be moved (ATM_STATE_DIR, state.dir). Proposed: a fixed ~/.local/share/atm/corridor.sock on Linux and macOS, in a 0700 folder of its own outside the state folder, served by the atm service using the default state folder (one with ATM_STATE_DIR set, as in tests, serves none unless asked). Agree, or another place? → Agreed: a fixed ~/.local/share/atm/corridor.sock on Linux and macOS, in a private folder outside atm’s state folder.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T08:02:58Z",
+          "kind": "review",
+          "text": "CR-384: AtmProtocol: corridor 0.4 and atm's one HTTP call",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-14T07:56:10Z",
@@ -20605,7 +20611,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "2a0006948882c5c623606db8289952454b0c58d6",
+      "code_reviews": [
+        {
+          "id": "01a27393-886d-74e4-bdc0-67fc2cbc1e9e",
+          "ref": "CR-384"
+        }
+      ],
+      "review_requested_at": "2026-12-14T08:02:58Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a27368-ca29-7420-874b-4073e93924e4",
