@@ -15,3 +15,11 @@
     9. **Implementation plan**: the 11 build tasks and their order.
 
     The content is the same, with no decisions changed. Repeats are gone (the "in short" list and "does corridor cover direction 2" are folded into the summary and the alternatives), and sections refer to each other by number.
+
+## docs/remote-access-design.md:28 · round 2 · t2
+> ## 2. Executive summary
+
+- [ ] **Hakan Serce** · 2026-12-14T06:23:16Z · c3
+  This is no executive summary, we need to make it simple straight. A two sentence proposal, and why we should do it this way. nothing else
+  - **claude:04883633** · 2026-12-14T06:23:44Z · c4
+    Cut to two sentences: the proposal, and why this way. The details stay in the proposal and the plan (round 3).
