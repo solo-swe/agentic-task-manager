@@ -18545,14 +18545,14 @@
       "description": "Measure where CI and the release spend their time, so every later task in the sprint can show what it saved.\n\n## Change\n- A script, `tests/ci/timings.mjs`, that reads a workflow run with `gh run view <id> --json jobs` and prints each job's steps with their durations, longest first, and the job's total.\n- `docs/ci-timings.md`: the table for the last three green CI runs on the sprint branch and the release runs of 0.48.0 and 0.49.0, with the targets: every CI job under 10 minutes, and a pushed tag to a drafted release under 10 minutes.\n\n## Known baseline\nThe green 0.49.0 run's Windows job took 43 min (clippy 10.5, the nextest install 6.7, the test compile 13, the tests 2.2, the build and the CLI suite 9). Linux and macOS took about 20 min, and the 0.48.0 release 27 min.\n\n## Tests\nThe script's table formatting has unit tests on a saved `gh` JSON sample.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "tests/ci/timings.mjs",
         "docs/ci-timings.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-14T17:12:11Z",
+      "updated_at": "2026-12-14T17:15:32Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18571,12 +18571,21 @@
       "components": [
         "docs"
       ],
-      "started_at": "2026-12-14T17:12:11Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      }
+      "attempts": [
+        {
+          "from": "2026-12-14T17:12:11Z",
+          "to": "2026-12-14T17:15:32Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-14T17:15:32Z",
+          "kind": "handoff",
+          "text": "Paused for ATM-1049. tests/ci/timings.mjs is written, untracked and uncommitted, and works on the real runs. Left: its unit tests on a saved REST jobs sample, and docs/ci-timings.md.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c4a7e78dbd",
@@ -21997,14 +22006,14 @@
       "description": "Test [remote projects](docs/remote-projects-design.md) end to end on real SSH connections to Docker containers, as a user would: by hand and with a script kept in the repository, **never run by CI** (no workflow, no `cargo make ci` or `pnpm run verify` step calls it).\n\n## Setup\n- `tests/remote-e2e/`: a Docker Compose file with two or three Linux containers, each running `sshd` and `atm service` (a Linux `atm`, as `pnpm run build:atm-linux` makes it), seeded with a workspace or two of projects with tasks, reviews and documents.\n- A throwaway SSH key and known-hosts file made for the run in a scratch folder, given to `ssh` through a config of the run's own: never the user's `~/.ssh` keys or config, and no credential committed.\n- One container on a port other than 22, reached through a `Host` entry; one that is stopped mid-run.\n- A `README.md` there saying how to run it and what it needs (Docker).\n\n## What it covers\n- The app (a debug build, driven through its window as the UI test reports do) and the CLI (`atm machine add|list|projects|rename|remove`, `atm workspace add-project --machine`): adding a machine, confirming its new host key, refusing a changed one, listing its projects, adding one and a whole workspace of them.\n- Remote projects at work: their pages through the machine (board, task details, documents, reviews), the `@ machine` marks, a change made there showing here, a write from here reaching there.\n- The connection's states: a container stopped (offline, dimmed and read-only, *Retry now*), started again, a write in flight when it drops.\n- Removing a machine: its projects leave the workspaces, nothing on it changes.\n\n## Deliverable\nA test report with screenshots in `docs/test-reports/<this task>/` (`report.md`: each step, what was expected, what happened, the screenshots), added to the task's review. Anything that fails becomes a finding in the report, and a follow-up task proposed to the user.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "tests/remote-e2e/README.md",
         "tests/remote-e2e/compose.yaml"
       ],
       "created_at": "2026-12-14T16:12:12Z",
-      "updated_at": "2026-12-14T16:16:39Z",
+      "updated_at": "2026-12-14T17:15:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22015,17 +22024,34 @@
       ],
       "sprint": "Remote Projects",
       "number": 1049,
-      "started_at": "2026-12-14T16:16:22Z",
+      "blocks": [
+        {
+          "from": "2026-12-14T16:16:39Z",
+          "to": "2026-12-14T17:15:32Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-14T16:16:22Z",
+          "to": "2026-12-14T16:16:39Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-14T17:15:32Z",
+          "kind": "answer",
+          "text": "Docker’s daemon refuses this session (permission denied on /var/run/docker.sock), and the Compose plugin isn’t installed (only buildx). Can you give my user access to Docker (the docker group, or rootless Docker) and install docker-compose-plugin, then answer here? → Docker access fixed, and the Compose plugin installed.",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-14T17:15:33Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Docker’s daemon refuses this session (permission denied on /var/run/docker.sock), and the Compose plugin isn’t installed (only buildx). Can you give my user access to Docker (the docker group, or rootless Docker) and install docker-compose-plugin, then answer here?"
-      ],
-      "blocked_at": "2026-12-14T16:16:39Z"
+      }
     },
     {
       "id": "01a2758a-2f40-73d3-a6a0-22d537a9296f",
