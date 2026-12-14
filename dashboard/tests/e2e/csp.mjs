@@ -1,14 +1,32 @@
 // The Content-Security-Policy `atm serve` sends with the dashboard (atm-common's page_csp), rebuilt here
 // for the e2e server (serve.mjs), so every e2e test runs under it; tests/scripts/serve.test.mjs checks the two agree.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+/** CompMD's part, as the dashboard's build wrote it for atm serve (build/compmd-csp.ts, ATM-1029), read when asked:
+ * the e2e build writes it after this module may be loaded */
+const POLICY = new URL('../../dist/compmd-csp.json', import.meta.url);
+
+/** atm's own part (page_csp's OWN_POLICY): its inline scripts by hash and the CompMD runtime join script-src */
+const OWN = [
+  ['default-src', ["'none'"]],
+  ['script-src', ["'wasm-unsafe-eval'"]],
+  ['style-src', ["'unsafe-inline'"]],
+  ['img-src', ["'self'", 'data:', 'blob:', 'https:', 'http:']],
+  ['connect-src', ["'self'"]],
+  ['base-uri', ["'none'"]],
+  ['form-action', ["'none'"]],
+  ['frame-ancestors', ["'none'"]],
+];
 
 /**
- * The policy for a page (its bytes): its own inline scripts by hash, and the CompMD runtime from `compmdAssets` (the
- * full URL of the asset folder it is served from, ending in `/`), which may compile WebAssembly, with its sandbox's
- * frames from there; a document's images from the web, which CompMD's image gate decides on; nothing else from
- * anywhere (docs/compmd-rendering-design.md §2, §3c)
+ * The policy for a page (its bytes) served at `origin` (`http://<host>`): its own inline scripts by hash and the
+ * CompMD runtime from the server's asset folder, which may compile WebAssembly; a document's images from the web,
+ * which CompMD's image gate decides on; and what CompMD's cspFor asks for its bundle there, its frames the only ones
+ * (docs/compmd-rendering-design.md §2, §3c)
  */
-export function pageCsp(page, compmdAssets) {
+export function pageCsp(page, origin) {
+  const compmd = JSON.parse(readFileSync(POLICY, 'utf8'));
   const hashes = [
     ...Buffer.from(page)
       .toString('latin1')
@@ -16,15 +34,15 @@ export function pageCsp(page, compmdAssets) {
   ]
     .filter(([, attrs]) => !attrs.includes('src='))
     .map(([, , body]) => `'sha256-${createHash('sha256').update(Buffer.from(body, 'latin1')).digest('base64')}'`);
-  return [
-    "default-src 'none'",
-    `script-src ${[...hashes, "'wasm-unsafe-eval'", compmdAssets].join(' ')}`,
-    `frame-src ${compmdAssets}`,
-    "style-src 'unsafe-inline'",
-    "img-src 'self' data: blob: https: http:",
-    "connect-src 'self'",
-    "base-uri 'none'",
-    "form-action 'none'",
-    "frame-ancestors 'none'",
-  ].join('; ');
+  const policy = new Map(OWN.map(([directive, sources]) => [directive, [...sources]]));
+  policy.get('script-src').unshift(...hashes);
+  policy.get('script-src').push(`${origin}/assets/compmd/${compmd.version}/compmd.js`);
+  // As atm-common reads it: by directive name, in order
+  for (const directive of Object.keys(compmd.server).sort()) {
+    if (!policy.has(directive)) policy.set(directive, []);
+    const list = policy.get(directive);
+    for (const source of compmd.server[directive].map((s) => s.replaceAll('{origin}', origin)))
+      if (!list.includes(source)) list.push(source);
+  }
+  return [...policy].map(([directive, sources]) => [directive, ...sources].join(' ')).join('; ');
 }

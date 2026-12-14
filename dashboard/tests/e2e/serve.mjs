@@ -60,7 +60,7 @@ createServer(async (req, res) => {
       .writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
-        'content-security-policy': pageCsp(body, `http://${req.headers.host}/assets/compmd/`),
+        'content-security-policy': pageCsp(body, `http://${req.headers.host}`),
         ...SECURITY,
       })
       .end(body);

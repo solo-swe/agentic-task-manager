@@ -2065,18 +2065,25 @@ describe('serve', () => {
     const page = await fetch(`http://localhost:${port}/`);
     const body = Buffer.from(await page.arrayBuffer());
     const policy = page.headers.get('content-security-policy');
-    assert.equal(policy, pageCsp(body, `http://localhost:${port}/assets/compmd/`));
-    // The page's own scripts by hash, and the CompMD runtime from the asset folder only, which may compile
-    // WebAssembly; never 'self', 'unsafe-eval' or 'unsafe-inline' (docs/compmd-rendering-design.md §2)
+    assert.equal(policy, pageCsp(body, `http://localhost:${port}`));
+    // The page's own scripts by hash, the CompMD runtime by its path, which may compile WebAssembly, and the frames'
+    // folder CompMD's cspFor names (ATM-1029); never 'self', 'unsafe-eval' or 'unsafe-inline', never the packs
+    // (docs/compmd-rendering-design.md §2)
+    const bundle = `http://localhost:${port}/assets/compmd/[^/]+/compmd/`;
     assert.match(
       policy,
       new RegExp(
-        `script-src 'sha256-[^']+' 'sha256-[^']+' 'wasm-unsafe-eval' http://localhost:${port}/assets/compmd/;`,
+        `script-src 'sha256-[^']+' 'sha256-[^']+' 'wasm-unsafe-eval' http://localhost:${port}/assets/compmd/[^/]+/compmd\\.js ${bundle}frames/;`,
       ),
     );
+    assert.match(policy, new RegExp(`; frame-src ${bundle}(;|$)`));
+    assert.doesNotMatch(policy, /packs/);
     // Opened as 127.0.0.1, the page names that origin: a source with a path needs the origin the browser uses
     const numeric = await fetch(`http://127.0.0.1:${port}/`);
-    assert.ok(numeric.headers.get('content-security-policy').includes(` http://127.0.0.1:${port}/assets/compmd/;`));
+    assert.match(
+      numeric.headers.get('content-security-policy'),
+      new RegExp(`; frame-src http://127\\.0\\.0\\.1:${port}/assets/compmd/[^/]+/compmd/(;|$)`),
+    );
     for (const p of ['/', '/api/projects', '/api/v1/projects/abcd1234/tasks', '/p/abcd1234/claims.json', '/nope']) {
       const r = await fetch(`http://localhost:${port}${p}`);
       assert.equal(r.headers.get('x-content-type-options'), 'nosniff', p);

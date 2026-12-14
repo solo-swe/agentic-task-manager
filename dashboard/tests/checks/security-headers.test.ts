@@ -1,11 +1,14 @@
 // @vitest-environment node
 // The dev page runs under atm serve's Content-Security-Policy plus only what Vite needs (T-386, §11.9): a policy the
-// server tightens, or the dev server loosens, fails here.
+// server tightens, or the dev server loosens, fails here. CompMD's part of both is what its cspFor asks (ATM-1029).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { compmdVersion } from '../../build/compmd';
+import { bundlePath, compmdConfig, sourcesFor } from '../../build/compmd-csp';
 import { DEV_ADDITIONS, devCsp, inlineScriptHashes } from '../../build/security-headers';
 
 const SERVER = readFileSync(new URL('../../../crates/atm-common/src/dashboard.rs', import.meta.url), 'utf8');
+const ORIGIN = 'http://localhost:5173';
 
 /** A policy as {directive: sources} */
 function parse(policy: string): Record<string, string[]> {
@@ -17,53 +20,47 @@ function parse(policy: string): Record<string, string[]> {
   );
 }
 
-/** page_csp's script-src, besides the page's inline scripts by hash: compiling WebAssembly, and the CompMD runtime's
- * asset folder on the page's own origin, which the dev page's `'self'` covers (docs/compmd-rendering-design.md §2) */
-const SERVER_SCRIPTS = ["'wasm-unsafe-eval'"];
-
-/** page_csp's body in atm-common's dashboard.rs */
-function pageCsp(): string {
-  const start = SERVER.indexOf('pub fn page_csp');
-  return SERVER.slice(start, SERVER.indexOf('\n}\n', start));
-}
-
-/** page_csp's directives, read from dashboard.rs; its script-src is the page's inline scripts by hash (`hashes`), and
- * SERVER_SCRIPTS. A source built from the page's origin (`{assets}`) is the dev page's `'self'`, so it is left out. */
-function serverPolicy(hashes: string[]): Record<string, string[]> {
-  const policy: Record<string, string[]> = {};
-  for (const [, name, sources] of pageCsp().matchAll(/^\s*(?:format!\()?"([a-z-]+)(?: ([^"]*))?"/gm)) {
-    policy[name] =
-      name === 'script-src'
-        ? [...hashes, ...SERVER_SCRIPTS]
-        : (sources ?? '').split(/\s+/).filter((s) => s && !/^\{.*\}$/.test(s));
-  }
-  return policy;
+/** page_csp's OWN_POLICY in atm-common's dashboard.rs: atm's own part of the server's policy */
+function serverOwn(): Record<string, string[]> {
+  const start = SERVER.indexOf('const OWN_POLICY');
+  const table = SERVER.slice(start, SERVER.indexOf('];', start));
+  return Object.fromEntries(
+    [...table.matchAll(/\("([a-z-]+)", "([^"]*)"\)/g)].map(([, name, sources]) => [name, sources.split(' ')]),
+  );
 }
 
 describe('the dev page’s Content-Security-Policy (T-386)', () => {
   const hashes = ["'sha256-abc='"];
 
-  it('is the server’s, directive by directive, plus only the dev server’s own scripts, styles and WebSocket', () => {
-    const server = serverPolicy(hashes);
-    const dev = parse(devCsp(hashes));
-    expect(Object.keys(server).sort()).toEqual(Object.keys(dev).sort());
-    expect(Object.keys(server)).toContain('frame-ancestors');
-    for (const [name, sources] of Object.entries(server)) {
-      expect([...dev[name]].sort(), name).toEqual([...sources, ...(DEV_ADDITIONS[name] ?? [])].sort());
+  it('is the server’s own, directive by directive, plus only the dev server’s own scripts, styles and WebSocket', () => {
+    const own = serverOwn();
+    expect(Object.keys(own)).toContain('frame-ancestors');
+    const compmd = sourcesFor([ORIGIN + bundlePath(compmdVersion())], compmdConfig());
+    const dev = parse(devCsp(hashes, ORIGIN));
+    expect(Object.keys(dev).sort()).toEqual([...new Set([...Object.keys(own), ...Object.keys(compmd)])].sort());
+    for (const name of Object.keys(dev)) {
+      const expected = new Set([
+        ...(own[name] ?? []),
+        ...(name === 'script-src' ? hashes : []),
+        ...(DEV_ADDITIONS[name] ?? []),
+        ...(compmd[name] ?? []),
+      ]);
+      expect([...dev[name]].sort(), name).toEqual([...expected].sort());
     }
   });
 
-  it('the server’s script-src is the hashes, WebAssembly and the asset folder only: never self or eval', () => {
-    const body = pageCsp();
-    expect(body).toContain('let mut scripts = hashes.to_vec();');
-    expect(body.match(/scripts\.push\(.*\);/g)).toEqual([
-      `scripts.push("'wasm-unsafe-eval'".into());`,
-      'scripts.push(assets.clone());',
-    ]);
-    expect(body).toContain('format!("script-src {}", scripts.join(" "))');
-    // Its only frames: CompMD's sandbox frames from the same folder (T-285)
-    expect(body).toContain('let assets = format!("{origin}{COMPMD_ASSETS}");');
-    expect(body).toContain('format!("frame-src {assets}")');
+  it('frames only CompMD’s bundle on the page’s origin, as its cspFor asks', () => {
+    const dev = parse(devCsp(hashes, ORIGIN));
+    expect(dev['frame-src']).toEqual([`${ORIGIN}${bundlePath(compmdVersion())}`]);
+    expect(Object.values(dev).flat().join(' ')).not.toContain('packs');
+  });
+
+  it('the server’s own script-src is WebAssembly only, with the hashes and the runtime by path: never self or eval', () => {
+    expect(serverOwn()['script-src']).toEqual(["'wasm-unsafe-eval'"]);
+    const body = SERVER.slice(SERVER.indexOf('fn page_csp_with'));
+    expect(body).toContain('let runtime = format!("{origin}{COMPMD_ASSETS}{}/compmd.js", compmd.version);');
+    expect(body).toContain('list.splice(0..0, hashes.iter().cloned());');
+    expect(body).toContain('list.push(runtime.clone());');
     expect(SERVER).toContain('pub const COMPMD_ASSETS: &str = "/assets/compmd/";');
   });
 
