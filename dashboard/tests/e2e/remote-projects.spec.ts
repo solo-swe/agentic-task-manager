@@ -117,6 +117,49 @@ test.describe('remote projects in the app', () => {
     await expect(page).toHaveURL(/\/workspaces/);
   });
 
+  // ATM-1041 (§5.4): the views across projects take the remote ones too; an offline machine's are left out, said so
+  test('in the views across projects with the others; left out, said so, while its machine is offline', async ({
+    page,
+    tasksServer,
+  }) => {
+    await withRemote(tasksServer);
+    await page.goto('/projects');
+    await expect(page.locator('.project-card[data-id="atm@box"]')).toBeVisible();
+    await page.goto('/board');
+    // The fixture's projects have no active sprint: every task
+    await page.locator('#board-scope [data-scope="all"]').click();
+    const cards = page.locator('#overview-panel [data-project="atm@box"]');
+    await expect(cards.first()).toBeVisible();
+
+    await tasksServer.tellMachine('box', { kind: 'offline' }, 'Build box offline');
+    await expect(page.locator('[data-absent="box"]')).toHaveText('Build box’s 1 project isn’t shown: offline');
+    await expect(cards).toHaveCount(0);
+
+    await tasksServer.tellMachine('box', { kind: 'connected' }, null);
+    await expect(page.locator('[data-absent="box"]')).toHaveCount(0);
+    await expect(cards.first()).toBeVisible();
+
+    // A page loaded while it was offline: its projects' tasks asked for once it connects
+    tasksServer.machineStates = { box: { state: { kind: 'offline' }, words: 'Build box offline' } };
+    await page.reload();
+    await expect(page.locator('[data-absent="box"]')).toBeVisible();
+    await expect(cards).toHaveCount(0);
+    await tasksServer.tellMachine('box', { kind: 'connected' }, null);
+    await expect(cards.first()).toBeVisible();
+  });
+
+  test('All projects’ search and timeline ask its machine', async ({ page, tasksServer }) => {
+    await withRemote(tasksServer);
+    await page.goto('/timeline');
+    await expect(page.locator('.tl-project[data-project="atm@box"]')).toBeVisible();
+    expect(tasksServer.remoteRequests.some((r) => r.startsWith('box GET api/v2/workspaces/work/timeline?'))).toBe(true);
+    await page.goto('/board');
+    await page.locator('#board-scope [data-scope="all"]').click();
+    await expect(page.locator('#overview-panel [data-project="atm@box"]').first()).toBeVisible();
+    await page.locator('#board-search').fill('only');
+    await expect.poll(() => tasksServer.remoteRequests).toContain('box GET api/v2/workspaces/work/search?q=only');
+  });
+
   test('its right-click: Copy path on its machine, no workspace changes', async ({ page, context, tasksServer }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await withRemote(tasksServer);

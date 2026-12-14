@@ -3,7 +3,17 @@ import { listRemoteProjects, onWriteLost, remoteHome, setRemoteHomes, type Remot
 import { keepProjects, keptProjects } from './kept-projects';
 import { linkDown } from './machine-link';
 import { machineLinks } from './machines/links.svelte';
-import { onMachine, remoteEntries, remoteSources, sourceKey, type RemoteEntry } from './remote-projects';
+import {
+  absentMachines,
+  onMachine,
+  presentProjects,
+  remoteEntries,
+  remoteSources,
+  returnedMachines,
+  sourceKey,
+  type AbsentMachine,
+  type RemoteEntry,
+} from './remote-projects';
 import {
   checkAppUpdate,
   installAppUpdate,
@@ -499,6 +509,11 @@ export class DashboardState {
     const home = this.projectId ? remoteHome(this.projectId) : undefined;
     return !!home && linkDown(machineLinks.of(home.machine)?.state);
   });
+  /** The machines the views across projects leave out now, as their connections say (ATM-1041,
+   * docs/remote-projects-design.md §5.4): each with how many projects and why */
+  absent = $derived(absentMachines(this.projects, (machine) => machineLinks.of(machine)?.state));
+  /** The projects the views across projects show: the workspace's, but those on a machine that isn't connected */
+  present = $derived(presentProjects(this.projects, this.absent));
   /** Whether the page polls: in the browser, with auto-refresh on (a remote page whose machine is away reads again on
    * its own timer: machines/RemoteStatus.svelte) */
   polls = $derived(!this.live && this.autoRefresh);
@@ -1220,13 +1235,22 @@ export class DashboardState {
     this.overviewTab = tab;
   }
 
+  /** The machines left out of the views across projects changed from `before` (ATM-1041): one connected again has
+   * its workspace's projects read again (their summaries are its list's) and their tasks asked for, on the overview,
+   * as a load while it was out left them out. Never piled on a load still out: done once it is over, as a poll is */
+  async machinesChanged(before: readonly AbsentMachine[]) {
+    if (this.route.page !== 'overview' || !returnedMachines(before, this.absent).length) return;
+    if (this.#loads.busy) this.#pollMissed = true;
+    else await this.reload();
+  }
+
   /** Every listed project's tasks and claims, for the overview's views across projects; a failure keeps what was
-   * there */
+   * there. A machine that isn't connected isn't asked: its projects are left out of those views (ATM-1041) */
   private async refreshProjectSources() {
     const key = this.workspace;
     const ticket = this.#sourcesLoads.ask();
     try {
-      const sources = await loadProjectSources(this.projects, this.projectSources);
+      const sources = await loadProjectSources(this.present, this.projectSources);
       // Another workspace by now, or a newer answer already in (ATM-675)
       if (!ticket.current(key)) return;
       this.projectSources = sources;

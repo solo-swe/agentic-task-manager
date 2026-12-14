@@ -146,6 +146,22 @@ export async function remoteFetch(route: RemoteRoute, init?: RequestInit): Promi
   }
 }
 
+/** What machine `machine` answers to a GET of `path` (a route from its server's root, its query included), read as
+ * JSON (ATM-1041: a workspace's search and timeline there); null when it can't be asked, answers anything but 2xx, or
+ * not JSON */
+export async function askMachine(machine: string, path: string): Promise<unknown> {
+  try {
+    const answer = await invoke<PageResponse>('remote_request', {
+      machine,
+      request: { method: 'GET', path, headers: [], body: [] },
+    });
+    if (answer.status < 200 || answer.status >= 300) return null;
+    return JSON.parse(new TextDecoder().decode(new Uint8Array(answer.body))) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 /** A machine's workspace's projects, as atm there lists them (`api/v2/workspaces/<w>/projects`), asked with the tag
  * the page last got: unchanged, its answer and tag, or why it can't be read now */
 export type RemoteListing =

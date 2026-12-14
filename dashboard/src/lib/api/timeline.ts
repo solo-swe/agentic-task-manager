@@ -55,8 +55,14 @@ export async function loadAllTimeline(
 ): Promise<AllTimelineResult> {
   const file = await fetchFile(allTimelineUrl(from, to), fetchFn, since);
   if (file.unchanged) return file;
-  const data = (isObject(file.data) ? file.data : {}) as Record<string, unknown>;
-  const timeline: AllTimeline = {
+  return { unchanged: false, timeline: allTimelineOf(file.data, from, to), validators: file.validators };
+}
+
+/** A workspace's timeline as its route answers it (this server's, or a machine's, ATM-1041), asked from `from` to `to`:
+ * a project without an ID and a name, a sprint or a release that isn't one, left out */
+export function allTimelineOf(answer: unknown, from: string, to: string): AllTimeline {
+  const data = (isObject(answer) ? answer : {}) as Record<string, unknown>;
+  return {
     from: isText(data.from) ? data.from : from,
     to: isText(data.to) ? data.to : to,
     projects: listOf<Record<string, unknown>>(data.projects, (p) => isText(p.id) && isText(p.name)).map((p) => ({
@@ -66,5 +72,4 @@ export async function loadAllTimeline(
       releases: releasesOf(p.releases),
     })),
   };
-  return { unchanged: false, timeline, validators: file.validators };
 }

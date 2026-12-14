@@ -1689,10 +1689,44 @@ export class TasksServer {
       },
     });
     if (request.path === '__atm/whoami') return answer(200, this.machineWhoami);
+    // A workspace's search and All projects' timeline there (ATM-1041), over its projects
+    const [whole, wholeWorkspace, across] =
+      /^api\/v2\/workspaces\/([^/]+)\/(search|timeline)$/.exec(request.path.split('?')[0]) ?? [];
+    if (whole) {
+      const listed = this.remoteMachines[machine]?.[decodeURIComponent(wholeWorkspace)];
+      if (!listed) return answer(404, { error: 'not found' });
+      const query = new URLSearchParams(request.path.split('?')[1] ?? '');
+      if (across === 'search') {
+        const words = (query.get('q') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+        return answer(
+          200,
+          Object.fromEntries(
+            listed.map((p) => [
+              p.id,
+              (JSON.parse(p.body) as TasksData).tasks
+                .filter((t) => words.every((w) => `${t.id} ${t.name}`.toLowerCase().includes(w)))
+                .map((t) => t.id),
+            ]),
+          ),
+        );
+      }
+      return answer(200, {
+        from: query.get('from'),
+        to: query.get('to'),
+        projects: listed.map((p) => {
+          const { sprints, releases } = JSON.parse(asTimeline(p.body, null, query)) as Record<string, unknown>;
+          return { id: p.id, name: p.name, sprints, releases };
+        }),
+      });
+    }
     const [, workspace, rest] = /^api\/v2\/workspaces\/([^/]+)\/projects(.*)$/.exec(request.path.split('?')[0]) ?? [];
     const projects = workspace ? this.remoteMachines[machine]?.[decodeURIComponent(workspace)] : undefined;
     if (!projects) return answer(404, { error: 'not found' });
-    if (!rest) return answer(200, { projects: projects.map(({ id, name, path }) => ({ id, name, path })) });
+    // With each one's summary, as atm serve lists them (its Omniboard cards: ATM-1041)
+    if (!rest)
+      return answer(200, {
+        projects: projects.map(({ id, name, path, body }) => ({ id, name, path, summary: atmSummary(body) })),
+      });
     const [, id, route] = /^\/([^/]+)\/(.+)$/.exec(rest) ?? [];
     const project = projects.find((p) => p.id === decodeURIComponent(id ?? ''));
     if (!project) return answer(404, { error: 'unknown project' });

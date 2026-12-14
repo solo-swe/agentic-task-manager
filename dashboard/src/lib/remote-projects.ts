@@ -3,8 +3,10 @@
 // projects under their own IDs (`<id>@<machine>`), named `ATM @ build-box` wherever a project's name shows. A machine
 // that can't be read now keeps the projects the workspace names, as it last named them; all of a workspace's, which it
 // can't know, wait for it.
+import type { ConnectionState } from './api/machines';
 import { remotePageId, type RemoteHome } from './api/remote';
 import { projectsFrom, type ProjectEntry, type RemoteProject } from './load';
+import { linkDown, linkShow } from './machine-link';
 
 /** One machine's workspace the workspace here lists from: every project of it, or these (their IDs there, with the
  * names the workspace file last gave them) */
@@ -79,4 +81,63 @@ export function remoteEntries(source: RemoteSource, listed: unknown): RemoteEntr
   if (source.all) return there.map(entry);
   // One the machine no longer lists is missing, as a local project whose folder is gone
   return source.projects.map((p) => entry(there.find((t) => t.id === p.id) ?? named(p, true)));
+}
+
+/** Where page project `project` is, when it is on another machine */
+export function homeOf(project: ProjectEntry): RemoteHome | undefined {
+  return (project as Partial<RemoteEntry>).home;
+}
+
+/** A machine the views across projects leave out now (§5.4, ATM-1041), as its connection says: how many of the
+ * projects it has, and why */
+export interface AbsentMachine {
+  machine: string;
+  machineName: string;
+  projects: number;
+  why: 'connecting' | 'offline' | 'stopped';
+}
+
+/** The machines of `projects` whose connection isn't up (`stateOf`: each one's as last told; one never told is taken
+ * as up, as a page takes it), in the order their projects come */
+export function absentMachines(
+  projects: readonly ProjectEntry[],
+  stateOf: (machine: string) => ConnectionState | undefined,
+): AbsentMachine[] {
+  const absent = new Map<string, AbsentMachine>();
+  for (const project of projects) {
+    const home = homeOf(project);
+    const state = home && stateOf(home.machine);
+    if (!home || !state || !linkDown(state)) continue;
+    const show = linkShow(state);
+    const why = show === 'quiet' || show === 'approval' ? 'connecting' : show === 'away' ? 'offline' : 'stopped';
+    const known = absent.get(home.machine);
+    if (known) known.projects += 1;
+    else absent.set(home.machine, { machine: home.machine, machineName: home.machineName, projects: 1, why });
+  }
+  return [...absent.values()];
+}
+
+/** `projects` without those on `absent`'s machines */
+export function presentProjects(projects: readonly ProjectEntry[], absent: readonly AbsentMachine[]): ProjectEntry[] {
+  const away = new Set(absent.map((a) => a.machine));
+  return projects.filter((p) => !away.has(homeOf(p)?.machine ?? ''));
+}
+
+/** The machines left out `before` that aren't `now`: connected again, their projects' tasks to be asked for (a load
+ * while they were out didn't) */
+export function returnedMachines(before: readonly AbsentMachine[], now: readonly AbsentMachine[]): string[] {
+  const still = new Set(now.map((a) => a.machine));
+  return before.map((a) => a.machine).filter((machine) => !still.has(machine));
+}
+
+const WHY: Record<AbsentMachine['why'], string> = {
+  connecting: 'connecting',
+  offline: 'offline',
+  stopped: 'not connected',
+};
+
+/** The line a view across projects says of a machine it leaves out: `home-server’s 2 projects aren’t shown: offline` */
+export function absentLine(absent: AbsentMachine): string {
+  const what = absent.projects === 1 ? 'project isn’t' : 'projects aren’t';
+  return `${absent.machineName}’s ${absent.projects} ${what} shown: ${WHY[absent.why]}`;
 }

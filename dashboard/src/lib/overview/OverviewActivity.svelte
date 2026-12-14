@@ -10,7 +10,7 @@
   // The projects the overview shows ("Hide inactive projects" applies here too)
   const shownIds = $derived(
     new Set(
-      dashboard.projects
+      dashboard.present
         .filter((p) => !dashboard.overviewActiveOnly || isActive(p, dashboard.loadedAt))
         .map((p) => p.id),
     ),

@@ -5,6 +5,7 @@ const app = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke, isTauri: () => false }));
 
 const {
+  askMachine,
   listRemoteProjects,
   offlineWrite,
   onWriteLost,
@@ -162,6 +163,27 @@ describe('a remote request', () => {
     app.invoke.mockRejectedValueOnce('gone');
     expect(await (await remoteFetch(route)).json()).toEqual({ error: 'gone' });
     expect(lost).not.toHaveBeenCalled();
+  });
+});
+
+// ATM-1041: a workspace's search and timeline there
+describe('a GET asked of a machine', () => {
+  it('its JSON answer, from the route given', async () => {
+    app.invoke.mockResolvedValue(answer(200, '{"atm":["ATM-1"]}'));
+    expect(await askMachine('box', 'api/v2/workspaces/work/search?q=x')).toEqual({ atm: ['ATM-1'] });
+    expect(app.invoke).toHaveBeenCalledWith('remote_request', {
+      machine: 'box',
+      request: { method: 'GET', path: 'api/v2/workspaces/work/search?q=x', headers: [], body: [] },
+    });
+  });
+
+  it('none when it can’t be asked, answers anything but 2xx, or not JSON', async () => {
+    app.invoke.mockRejectedValueOnce({ kind: 'not_found', message: 'no machine box' });
+    expect(await askMachine('box', 'x')).toBeNull();
+    app.invoke.mockResolvedValueOnce(answer(404, '{"error":"no"}'));
+    expect(await askMachine('box', 'x')).toBeNull();
+    app.invoke.mockResolvedValueOnce(answer(200, 'not json'));
+    expect(await askMachine('box', 'x')).toBeNull();
   });
 });
 

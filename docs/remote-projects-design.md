@@ -383,6 +383,18 @@ The Projects overview, the Board, Agents, Progress, the timeline and search cove
 projects together: the app asks each machine's client and merges the answers. A machine that's offline leaves its
 projects out of these views, with a line saying so (*home-server's 2 projects aren't shown: offline*).
 
+**As built (ATM-1041):** the views across projects take the page's projects but those on a machine whose connection
+isn't up (`dashboard.present`; `absentMachines` in `remote-projects.ts`, the rule a remote page dims by). A machine
+still connecting is *connecting*, one retrying or offline *offline*, one stopped (atm not running there, a changed host
+key, a failure) *not connected*. A machine the page hasn't been told about yet counts as up. Each one left out has its
+line on the Projects overview, and the page doesn't ask it for its projects' tasks. Once it connects again, the
+overview reads the project list and their tasks again, as a poll would. The Overview, the Omniboard, the Task List,
+Agents and Progress are made from those projects' own routes, which already reach the machine. Search and All
+projects' timeline are answered by this server for its own projects only, so `remote-views.ts` also asks each
+machine's workspace (`api/v2/workspaces/<w>/search`, `…/timeline`) through its connection. It keeps the projects the
+page lists, under their page IDs, and names the timeline's lanes with the machine. A machine that doesn't answer adds
+nothing. The timeline is then read whole each time, as the machines' answers share no tag with this server's.
+
 ## 6. The Workspaces screen's machines
 
 The Workspaces screen (workspaces design §5.1) lists the machines under the workspaces:

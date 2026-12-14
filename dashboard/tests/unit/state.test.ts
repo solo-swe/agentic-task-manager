@@ -502,6 +502,59 @@ describe('loading', () => {
       expect(s.remoteDown).toBe(false);
       machineLinks.states = {};
     });
+
+    // ATM-1041 (§5.4): a machine that isn't connected leaves its projects out of the views across projects
+    it('the views across projects: a machine not connected left out, said, and not asked for their sources', async () => {
+      f.loadProjects.mockResolvedValue(withRemote(remote(), remote({ id: 'other', name: 'Other' })));
+      f.listRemote.mockResolvedValue(there('atm', 'other'));
+      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline' } };
+      const s = new DashboardState();
+      await s.load();
+      expect(s.absent).toEqual([{ machine: 'box', machineName: 'Build box', projects: 2, why: 'offline' }]);
+      expect(s.present.map((p) => p.id)).toEqual(['p1']);
+      expect(f.loadProjectSources).toHaveBeenLastCalledWith([project('p1')], []);
+      const before = s.absent;
+      machineLinks.states = { box: { state: { kind: 'connected' }, words: null } };
+      expect([s.absent, s.present.map((p) => p.id)]).toEqual([[], ['p1', 'atm@box', 'other@box']]);
+      // Connected again: the machine's workspace read again, and their tasks asked for; nothing changed, nothing asked
+      f.loadProjectSources.mockClear();
+      f.listRemote.mockClear();
+      await s.machinesChanged(before);
+      expect(f.listRemote).toHaveBeenCalledTimes(1);
+      expect(f.loadProjectSources).toHaveBeenCalledTimes(1);
+      expect(f.loadProjectSources.mock.calls[0][0].map((p: { id: string }) => p.id)).toEqual([
+        'p1',
+        'atm@box',
+        'other@box',
+      ]);
+      await s.machinesChanged([]);
+      expect(f.loadProjectSources).toHaveBeenCalledTimes(1);
+
+      // While a load is out: done once it is over, not beside it
+      let answer: (v: unknown) => void = () => {};
+      f.loadProjects.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const out = s.reload();
+      await settle();
+      const asked = f.loadProjects.mock.calls.length;
+      await s.machinesChanged(before);
+      expect(f.loadProjects.mock.calls.length).toBe(asked);
+      answer({ unchanged: true });
+      await out;
+      await settle();
+      expect(f.loadProjects.mock.calls.length).toBe(asked + 1);
+      machineLinks.states = {};
+    });
+
+    it('a machine connected again off the overview: nothing asked until the overview loads', async () => {
+      f.address = '/projects/p1';
+      f.loadProjects.mockResolvedValue(withRemote(remote()));
+      f.listRemote.mockResolvedValue(there('atm'));
+      const s = new DashboardState();
+      await s.load();
+      f.loadProjectSources.mockClear();
+      await s.machinesChanged([{ machine: 'box', machineName: 'Build box', projects: 1, why: 'offline' }]);
+      expect(f.loadProjectSources).not.toHaveBeenCalled();
+    });
   });
 
   it('a project the address names that isn’t listed is its own page; none listed says how to add one', async () => {
