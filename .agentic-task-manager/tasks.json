@@ -20453,7 +20453,7 @@
       "description": "Part 1 of [remote access](docs/remote-access-design.md) (§9, task 1).\n\n## Change\n- **The forwarded port:** today the laptop must forward to the same port number `atm service` uses on the server, or the server refuses the request (its `Host` and `Origin` checks want its own port). Accept `localhost` and `127.0.0.1` (and `[::1]`) on any port; a DNS-rebinding name stays refused. I10 changes: update its entry in `docs/security-architecture.md`.\n- **`atm service status`** prints the `ssh -L <local>:127.0.0.1:<port> <this machine>` line for the running port.\n- **README:** a section on opening the dashboard from another machine through an SSH tunnel, with an example command, and that it is for the user's own devices.\n\n## Tests\n`tests/scripts/serve.test.mjs`: a request with `Host: localhost:<another port>` is answered, a write from that origin with the token works, a rebinding name is still refused. Unit tests of the host check.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "README.md",
@@ -20461,7 +20461,7 @@
         "tests/scripts/serve.test.mjs"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:27:47Z",
+      "updated_at": "2026-12-14T08:05:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20486,15 +20486,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T07:27:47Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T07:27:47Z",
           "kind": "review",
           "text": "CR-381: The dashboard through an SSH tunnel: any loopback port, the tunnel command, the README",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T08:05:09Z",
+          "kind": "note",
+          "text": "Approved: in CR-381 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T08:05:28Z",
+          "kind": "outcome",
+          "text": "Approved in CR-381: the dashboard through an SSH tunnel on any loopback port, with the tunnel command and the README section.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T07:27:47Z",
+          "to": "2026-12-14T08:05:09Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T08:05:28Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-40713771649a",
@@ -20666,13 +20690,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §2 and §11 task 1, with [remote access](docs/remote-access-design.md) Appendix A.3.\n\n- `machines.json` in the state folder (no credentials, no host keys), written atomically under the folder's lock: `id`, `name`, `host`, `user`, `port`, `route`, `added_at`; the id's pattern; host, user and port checked so they can only reach `ssh` as separate arguments.\n- Two workspace entry kinds: one project (`machine`, `workspace` on the server, default `default`, `id`, `name`, `path`) and all of a machine's (`machine`, `workspace`, `all: true`). Schema in `crates/atm-common/schema/`, ADR-003's note, and an older atm skipping them (checked).\n\n## Tests\nUnit tests in a `TestDir`: each check, each entry kind, malformed values read as missing, the older-atm skip.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/adr/ADR-003-workspaces.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:59:44Z",
+      "updated_at": "2026-12-14T08:03:10Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20704,7 +20728,13 @@
           "text": "Remote entries in projects are unsafe for atm 0.49 and older. An All entry (no path) makes WorkspaceRecord refuse the file, so its next write moves the file aside and empties the workspace. A one-project entry’s server path reads as a missing local folder that prune removes. Proposed: remote entries under a new key, remote_projects, which older atm keeps untouched, with the project order across both kept in its own field. Agree? → Grouped by machine (Hakan, 2026-12-14): a remote entry keeps its machine, and the workspace file lists them under a new key older atm leaves alone, one group per machine (its machine id, then its projects, or all of them from a server workspace), in the order shown. The sidebar may show them grouped by machine, as Herdr does, so no order field across local and remote projects is needed.",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-14T08:03:10Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-40756e85cfda",
