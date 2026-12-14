@@ -27,26 +27,10 @@ Terms used throughout:
 
 ## 2. Executive summary
 
-- **Today's server is safe only because no other machine can reach it.** Its other defenses stop *other websites*,
-  not a caller who can load the page: the session token is in the page, and every write acts as the machine's own
-  user. Opening its port to a network would let anyone who reaches it read every project and decide reviews as
-  Hakan.
-- **Direction 2 is built in three steps**, each usable on its own:
-  1. **Tunnels**, with the server still on loopback (`ssh -L`, `tailscale serve`): one small change and a guide.
-  2. **`--dangerously-accept-remote-connections <address>`**: one named address, read-only for every remote caller,
-     given on each start and never saved.
-  3. **Authentication in layers:** the tailnet's identity first, then a password store, then OAuth only if asked.
-- **Direction 1 uses corridor 0.4.0 as it is.** corridor now owns the bridge, so atm writes only a protocol and the
-  side that answers on machine A, a Unix socket that `atm service` serves. Our older design's host program goes.
-- **One rule for who a remote caller is**, in both directions: the machine's own user through their own login (a
-  tunnel, SSH), otherwise **a person**, never an agent and never the machine's user, allowed to read or write by an
-  allowlist.
-- **One set of operations:** the REST routes and corridor's handler call the same atm-lib functions, with the same
-  checks.
-- **No TLS of atm's own yet:** encryption comes from SSH, WireGuard or the VPN; a plain LAN gets read-only access
-  only.
-- **11 build tasks**, in two tracks that can start at once: tunnels (direction 2) and the protocol crate
-  (direction 1).
+We reach a remote project only through connections that already prove who is calling and encrypt the traffic: the
+app over the user's own SSH login (corridor), and a browser over an SSH or Tailscale tunnel to a server that stays on
+loopback, with a read-only network listener and real sign-in added later. This way no port is opened before atm can
+tell who is calling, every change is still made by a known person, and atm builds no login or encryption of its own.
 
 ## 3. Problem statement
 
