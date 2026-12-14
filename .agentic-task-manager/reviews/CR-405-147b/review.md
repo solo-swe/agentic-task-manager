@@ -2,12 +2,12 @@
 id = "01a275dc-60f4-721d-a130-2c1eb908147b"
 number = 405
 title = "The offline banner counts down to the next retry"
-status = "open"
+status = "approved"
 tasks = ["ATM-1055"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T18:41:46Z
-updated = 2026-12-14T18:41:50Z
+updated = 2026-12-14T19:13:37Z
 +++
 
 While a machine is away, the banner counts down to the next retry (*retrying in 7 s*, *6 s*, …) and says *retrying…* once one is due, instead of keeping the words it was told (ATM-1049's F5: *retrying in 0 s*).

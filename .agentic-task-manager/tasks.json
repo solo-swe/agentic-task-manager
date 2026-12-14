@@ -22468,14 +22468,14 @@
       "description": "Found by ATM-1049 (F5): while a machine is away the banner reads *retrying in 0 s* and doesn't change. Count the seconds down from the state's retry time, and say *retrying…* once it is due.\n\n## Tests\nUnit tests of the words at times around the retry (a fake clock).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/machines/RemoteStatus.svelte",
         "dashboard/src/lib/machine-link.ts"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:41:46Z",
+      "updated_at": "2026-12-14T19:13:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22503,15 +22503,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T18:41:46Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T18:41:46Z",
           "kind": "review",
           "text": "CR-405: The offline banner counts down to the next retry",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T19:13:37Z",
+          "kind": "note",
+          "text": "Approved: in CR-405 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T19:13:46Z",
+          "kind": "outcome",
+          "text": "The offline banner counts down to the next retry, then says retrying…, never stuck at 0 s. CR-405 approved.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T18:41:46Z",
+          "to": "2026-12-14T19:13:37Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T19:13:46Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-2a012f77d68a",
@@ -22532,9 +22556,9 @@
         "crates/atm-cli/src/commands/workspace.rs"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:29:49Z",
+      "updated_at": "2026-12-14T19:13:43Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -22560,15 +22584,22 @@
         }
       ],
       "review_requested_at": "2026-12-14T18:29:49Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-14T18:29:49Z",
           "kind": "review",
           "text": "CR-402: The CLI takes a machine's or a remote project's name",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T19:13:43Z",
+          "kind": "note",
+          "text": "Approved: in CR-402 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-14T19:13:43Z"
     }
   ]
 }
