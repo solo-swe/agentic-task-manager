@@ -2461,7 +2461,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1059,
+    "next_number": 1060,
     "review": "async"
   },
   "tasks": [
@@ -23146,6 +23146,35 @@
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/83"
       },
       "merged_at": "2026-12-14T22:30:59Z"
+    },
+    {
+      "id": "01a276d9-95f4-72bc-b9ff-b8ccbe2e8a39",
+      "name": "On-demand Mac runner for the release's macOS jobs",
+      "type": "infra",
+      "priority": "P3",
+      "labels": [
+        "ci"
+      ],
+      "description": "GitHub's hosted macOS runners sometimes aren't there (\"The job was not acquired by Runner of type hosted even after multiple attempts\"): both 0.50.0 release runs lost their macOS CLI builds to it. Let the release's macOS jobs run on the maintainer's own Mac, as a self-hosted runner started only when needed.\n\n## Change\n- The runner: registered for this repository only, with a label of its own (`atm-mac`), started by hand (`./run.sh`) when needed, never as a service. Its setup goes in `packaging/README.md`.\n- `.github/workflows/release.yml`: the macOS jobs (the `build` matrix's two macOS targets and `app-macos`) take their runner from a repository variable, defaulting to `macos-15`; setting it sends them to the Mac, clearing it sends them back.\n- **Release workflow only, never `ci.yml`**: the repository is public, and a fork's pull request must never run on the Mac. A tag starts the release, and only the maintainer can create tags (the ruleset).\n- **Signing on the Mac**: check that `packaging/keychain-macos.sh` deletes its temporary keychain and certificate when the job ends, failed or not (a hosted runner is thrown away; the Mac isn't), and fix it if not.\n- Find out, from GitHub's docs, whether rerunning failed jobs reads the variable again or keeps the first attempt's value; write down the steps for each case (rerun, or delete and push the tag again).\n- `docs/security-architecture.md`: the self-hosted runner, its trust boundary and its check, in the same PR.\n- `ci-workflow.test.ts`: what checks the runner choice (the default stays `macos-15`, the variable is used only in `release.yml`).\n\nA CI workflow change: the user's call, reviewed with them before merging.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        ".github/workflows/release.yml",
+        "packaging/README.md",
+        "packaging/keychain-macos.sh",
+        "docs/security-architecture.md",
+        "dashboard/tests/checks/ci-workflow.test.ts"
+      ],
+      "created_at": "2026-12-14T23:18:20Z",
+      "updated_at": "2026-12-14T23:18:23Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 1059,
+      "components": [
+        "ci"
+      ]
     }
   ]
 }
