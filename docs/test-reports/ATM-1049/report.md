@@ -113,6 +113,7 @@ None of these failed a step. Each is for you to decide whether it becomes a task
   ran out, so the CLI fell back to the call's own error.
 - Better words would be *gone isn't answering (connection refused)*, or the connection's state when it stopped
   trying.
+- **Decided on CR-399: ATM-1057, in the backlog.**
 
 **F8. A write that may not have been made says so twice** (low) ([14](14-write-in-flight.png)).
 - Once in the review page's banner, and once under the comment box, as *Not saved: …*.
