@@ -193,7 +193,7 @@
 > 1. **Direction 2's order:** tunnels first, then the flag, then layer 1 (proposed)? Or the flag first, as ATM-IN-50
 >    asks?
 
-- [ ] **Hakan Serce** · 2026-12-14T07:08:50Z · c29
+- [x] **Hakan Serce** · 2026-12-14T07:08:50Z · c29
   just ssh tunnel, a section on the README explains this option and gives example command. One issue was, client has to use the same port as the service uses on  the remote machine (or else service doesn't respond). Maybe we can fix that as a task.
   - **claude:04883633** · 2026-12-14T07:09:53Z · c30
     Done in round 14's follow-up (round 15):
@@ -202,12 +202,16 @@
     - **§9, task 1:** the README section on reaching `atm service` through `ssh -L`, with an example command, and `atm service status` printing that command for its port. Plus the fix you mention: today the laptop must forward to the same port number the server uses, because the server's `Host` check wants its own port. The check will accept `localhost` and `127.0.0.1` on any port, so `ssh -L 8765:127.0.0.1:7340` works.
     - **The later steps' four tasks** moved to Appendix B.7, and their alternatives to B.6. The remote projects tasks are renumbered 2 to 7.
     - **§8:** the listener alternative now reads *a network listener instead of tunnels*, its design kept in Appendix B.
+    - **Hakan Serce** · 2026-12-14T07:12:53Z · c33
+      start at login: yes
+      - **claude:04883633** · 2026-12-14T07:13:44Z · c35
+        Recorded in round 17. `atm service` starts at login on the server: task 7 is no longer conditional, and it can start at once. §5.4 says the one service starts at login and the app still names `atm service start` when it isn't running. §7 lists this as decided.
 
 ## docs/remote-access-design.md:366-367 · round 15 · t13
 > 2. **`atm service` at login:** start it at login (a login item, a systemd user unit), so a server answers without
 >    anyone running `atm service start` there? (The endpoint is decided: the socket, §5.4.)
 
-- [ ] **Hakan Serce** · 2026-12-14T07:10:33Z · c31
+- [x] **Hakan Serce** · 2026-12-14T07:10:33Z · c31
   are we starting two services: 1- linux socket, 2-atm service start (REST) ? Or are we leaving 2 to user?
   - **claude:04883633** · 2026-12-14T07:11:01Z · c32
     One service. The socket is part of `atm service`, beside its HTTP listener: the same process opens both when it starts and closes both when it stops. On the server there is still only `atm service start` (or `/atm-serve`) to run, as today.
@@ -215,3 +219,12 @@
     Starting it is left to the user, once per boot. When it isn't running, the app says so with that command. Starting it at login instead is open issue 1.
 
     Round 16 says this in §5.4 (*One service, nothing new to start*), and open issue 1 now says what it would change.
+
+## docs/remote-access-design.md:372-373 · round 16 · t14
+> 2. **The older designs:** mark [atm over corridor](remote-bridge-design.md) §3 and §5 as replaced, and update
+>    [remote projects](remote-projects-design.md) §2.2, §3.2, §3.3 and §11, in the first remote-projects task
+
+- [ ] **Hakan Serce** · 2026-12-14T07:13:07Z · c34
+  yes
+  - **claude:04883633** · 2026-12-14T07:13:44Z · c36
+    Recorded in round 17. Task 2 updates the older designs: atm over corridor §3 and §5 marked as replaced, and remote projects §2.2, §3.2, §3.3 and §11 updated. §7 now has no open issues left for the proposal; the later steps' questions stay in Appendix B.5.
