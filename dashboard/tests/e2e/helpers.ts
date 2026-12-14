@@ -1526,6 +1526,7 @@ export class TasksServer {
       // As the page asks, before any answer is held
       this.commands.push({ command, project: typeof args.project === 'string' ? args.project : null });
       if (command === 'install_update') return this.answerInstall(args);
+      if (command === 'add_machine') return this.answerAddMachine(args);
       if (command === 'list_projects') await this.listProjectsHeld;
       return this.reload(command, args);
     });
@@ -1950,8 +1951,6 @@ export class TasksServer {
       // The machines (ATM-1037): the suggestions, and each add played as the next script says
       case 'machine_suggestions':
         return { ok: { suggestions: this.machineSuggestions } };
-      case 'add_machine':
-        return this.answerAddMachine(args);
       case 'rename_machine':
         this.machineCalls.push({ command, args });
         return { ok: { id: args.machine, name: args.name } };

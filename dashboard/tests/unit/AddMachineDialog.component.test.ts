@@ -74,7 +74,9 @@ describe('the form', () => {
     await waitFor(() => expect(document.querySelectorAll('#add-machine-suggestions button')).toHaveLength(2));
     expect($('#add-machine-suggestions')).toHaveTextContent('build-box ~/.ssh/config');
     await fireEvent.input(host, { target: { value: 'gpu' } });
-    expect([...document.querySelectorAll('#add-machine-suggestions button')].map((b) => b.dataset.host)).toEqual([
+    expect(
+      [...document.querySelectorAll<HTMLElement>('#add-machine-suggestions button')].map((b) => b.dataset.host),
+    ).toEqual([
       'gpu-vm',
     ]);
     await fireEvent.click($('#add-machine-suggestions button')!);
