@@ -2,12 +2,12 @@
 id = "01a27557-0b06-73b5-b6bb-57c1e52a5952"
 number = 396
 title = "Security: machines and remote projects (I40)"
-status = "open"
+status = "approved"
 tasks = ["ATM-1045"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T16:16:08Z
-updated = 2026-12-14T16:16:08Z
+updated = 2026-12-14T16:26:32Z
 +++
 
 The security entry for machines and remote projects: **I40** in `docs/security-architecture.md` (I37 and I38 are taken by the remote access design).

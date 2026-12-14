@@ -21632,7 +21632,7 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §9 and §11 task 11.\n\nThe entry in `docs/security-architecture.md`: the app keeps `machines.json` (no credentials, no host keys) and remote workspace entries, written only on the user's action; a machine's host, user and port are validated and passed to `ssh` as separate arguments; nothing remote is written to disk; remote document links stay in their project. Each with its check (name the tests that hold it, adding any missing).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27368-ca29-7420-874b-4076d3aacedc",
         "01a27368-ca29-7420-874b-407951627075"
@@ -21641,7 +21641,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:16:08Z",
+      "updated_at": "2026-12-14T16:26:41Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21666,15 +21666,39 @@
         }
       ],
       "review_requested_at": "2026-12-14T16:16:08Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-14T16:16:08Z",
           "kind": "review",
           "text": "CR-396: Security: machines and remote projects (I40)",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-14T16:26:32Z",
+          "kind": "note",
+          "text": "Approved: in CR-396 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-14T16:26:41Z",
+          "kind": "outcome",
+          "text": "Approved in CR-396: I40, machines and remote projects, each rule with its tests.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-14T16:16:08Z",
+          "to": "2026-12-14T16:26:32Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-14T16:26:41Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-40809cdaf02e",
