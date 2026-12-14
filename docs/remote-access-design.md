@@ -295,8 +295,9 @@ start. The other two are compared in §8.
 
 **One service, nothing new to start.** The socket is part of `atm service`, as its HTTP listener is: the same
 process opens both when it starts and closes both when it stops. On the server there is still exactly one thing to
-run, `atm service start` (or `/atm-serve`), as today. It is the user's to start there, once per boot; when it isn't
-running, the app says so with that command (§5.3, 6). Starting it at login instead is open issue 1.
+run, `atm service`, as today, and it starts at login (task 7), so after a reboot the server answers without anyone
+logging in to start it. If it isn't running anyway (stopped, or never installed at login), the app says so with the
+command to run there, `atm service start` (§5.3, 6).
 
 **Its shortcoming: Windows servers.** A Unix socket is the one endpoint that is Unix-only. corridor hasn't tested a
 Windows machine as the remote yet, but nothing stops a command or a loopback TCP endpoint from working there; a socket
@@ -344,7 +345,7 @@ The two things proposed: remote access to the dashboard through a tunnel, and re
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` at login later (task 7) |
+| **`atm service` isn't running on the development server** | high, at first | the remote project shows nothing | a clear *atm isn't running there* message with what to run; `atm service` starts at login (task 7) |
 | **Version skew** between the app and the server's atm | high over time | the page asks for a route the server's atm doesn't have, or reads an older reply | corridor's `VERSION`/`COMPATIBLE` handshake refuses an incompatible pair with a message, `VERSION` moving with the REST API; the page already handles an older `atm serve` |
 | **Polling over SSH is slow** for a large project | medium | the remote project updates late | `ETag`s make an unchanged poll cheap; a corridor subscription that pushes changes can be added later without changing the routes |
 | **corridor is young** (0.4, our own; a Windows remote not tested yet) | medium | bugs on the connection path | we own it and fix it there; `cargo deny` covers its dependencies |
@@ -366,12 +367,13 @@ are listed so those steps are judged with them.
 
 ## 7. Open issues
 
-1. **`atm service` at login:** the server's one service (HTTP and the socket together, §5.4) is the user's to start
-   today. Start it at login instead (a login item on macOS, a systemd user unit on Linux), so a server answers after
-   a reboot without anyone logging in to run `atm service start`?
-2. **The older designs:** mark [atm over corridor](remote-bridge-design.md) §3 and §5 as replaced, and update
-   [remote projects](remote-projects-design.md) §2.2, §3.2, §3.3 and §11, in the first remote-projects task
-   (proposed)?
+None left for the proposal; decided in review:
+
+- **`atm service` starts at login** on the server (task 7), so it answers after a reboot without anyone logging in.
+- **The older designs are updated** in the first remote-projects task (task 2): [atm over corridor](remote-bridge-design.md)
+  §3 and §5 marked as replaced, [remote projects](remote-projects-design.md) §2.2, §3.2, §3.3 and §11 updated.
+
+The later steps' questions are in Appendix B.5.
 
 ## 8. Alternatives considered
 
@@ -401,7 +403,8 @@ ships it (§5.6, and B.4 for the later steps).
 
 **Remote projects** (then [remote projects](remote-projects-design.md) §11's tasks, updated):
 
-2. **The older designs updated** (open issue 2).
+2. **The older designs updated:** atm over corridor §3 and §5 marked as replaced; remote projects §2.2, §3.2, §3.3
+   and §11 updated.
 3. **`AtmProtocol`:** corridor 0.4 as a dependency, the protocol with its one HTTP call, `cargo deny` for corridor and
    its dependencies. *Small.*
 4. **The remote side:** `atm service` serving the socket (owner-only), its handler passing each call to the REST
@@ -411,10 +414,10 @@ ships it (§5.6, and B.4 for the later steps).
    `EndpointUnavailable` shown as *atm isn't running there*; integration tests over corridor's `Local` transport.
 6. **Remote projects' screens and CLI:** [remote projects](remote-projects-design.md) §11's tasks 1 to 11, as updated
     by task 2.
-7. **`atm service` at login** (if open issue 1 says so): a login item on macOS, a systemd user unit on Linux,
-    `atm service install` and `uninstall`, the user's to run.
+7. **`atm service` at login:** a login item on macOS, a systemd user unit on Linux, `atm service install` and
+   `uninstall`, the user's to run.
 
-**Order:** tasks 1, 2 and 3 can start at once; tasks 4 and 5 wait on 3, and 6 on 4 and 5.
+**Order:** tasks 1, 2, 3 and 7 can start at once; tasks 4 and 5 wait on 3, and 6 on 4 and 5.
 
 ## Appendix A. Background
 
