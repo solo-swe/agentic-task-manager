@@ -113,7 +113,8 @@ None of these failed a step. Each is for you to decide whether it becomes a task
   ran out, so the CLI fell back to the call's own error.
 - Better words would be *gone isn't answering (connection refused)*, or the connection's state when it stopped
   trying.
-- **Decided on CR-399: ATM-1057, in the backlog.**
+- **Decided on CR-399: ATM-1057**, then pulled into the sprint and fixed. Asked right after box restarted, the CLI
+  now says *box isn't answering (ssh: connect to host box port 22: Connection refused): try again once it is back*.
 
 **F8. A write that may not have been made says so twice** (low) ([14](14-write-in-flight.png)).
 - Once in the review page's banner, and once under the comment box, as *Not saved: …*.

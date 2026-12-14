@@ -567,6 +567,33 @@ async fn a_request_lost_under_a_stopped_connection_says_why_it_stopped() {
     assert_eq!(failed, Error::failed(words));
 }
 
+/// ATM-1057: a request lost while the connection tries again (a machine restarting, its sshd not listening yet) says
+/// the machine isn't answering, not that the link was lost
+#[tokio::test]
+async fn a_request_lost_while_the_connection_retries_says_the_machine_isnt_answering() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::LinkLost)));
+    link.set_state(LinkState::Reconnecting {
+        retry_in: 2,
+        why: "Connection refused".into(),
+    });
+    let memory = MemoryRuntime::default()
+        .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+    let runtime = runtime(&memory);
+    runtime
+        .machines()
+        .keep(&address("box"), Some("Build box"))
+        .unwrap();
+    let failed = runtime
+        .machines()
+        .request(&id("box"), whoami())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        failed,
+        Error::failed("Build box isn't answering (Connection refused): try again once it is back")
+    );
+}
+
 #[tokio::test]
 async fn a_machines_connection_state_is_told_and_an_unknown_machine_has_none() {
     let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));

@@ -22692,21 +22692,34 @@
       "description": "Found by ATM-1049's rerun (F7, [report](docs/test-reports/ATM-1049/report.md)): right after a machine restarts, before its `sshd` listens, `atm machine projects <machine>` says *<machine>: the link to the remote was lost*. A second later the same command gives the real answer (here, that the host key changed).\n\nATM-1054 (`after_loss` in `crates/atm-lib/src/remote.rs`) waits up to `LOSS_TOLD_WITHIN` (2 s) for the connection's state to settle after a call is lost. When the connection is still reconnecting at the end of that wait, the CLI falls back to the call's own error.\n\n## Change\n- A call lost while its connection is still trying to open says what the connection is doing in the user's words: the machine isn't answering (the connection refused, or no route), and that the CLI will connect once it does. Use the connection's last failure where it has one, not *the link to the remote was lost*.\n- Never wait longer than now for it: the CLI stays quick.\n\n## Tests\nUnit tests of the words for a lost call under each still-trying state, beside ATM-1054's in `remote/tests.rs` and `machines/tests.rs`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/remote.rs",
         "crates/atm-lib/src/machines.rs"
       ],
       "created_at": "2026-12-14T19:20:48Z",
-      "updated_at": "2026-12-14T19:20:48Z",
+      "updated_at": "2026-12-14T19:24:35Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
         "01a27553-7046-701a-ace7-d97516b1af6c",
         "01a275bd-5ef0-770f-83b0-29ffecb776d7"
       ],
-      "number": 1057
+      "number": 1057,
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T19:24:29Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "started_at": "2026-12-14T19:24:35Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

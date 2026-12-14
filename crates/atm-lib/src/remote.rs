@@ -530,18 +530,28 @@ pub async fn after_loss(
     states.borrow().clone()
 }
 
-/// A call's failure on the machine called `machine` whose connection is `now` in that state (ATM-1054): a call lost
-/// under a connection that stopped is told in the words of why it stopped (a changed host key, the login refused);
-/// any other as [`call_failure`] tells it.
+/// A call's failure on the machine called `machine` whose connection is `now` in that state: a call lost under a
+/// connection that stopped is told in the words of why it stopped (ATM-1054: a changed host key, the login refused);
+/// one lost while it goes on, in the words of what it is doing (ATM-1057: the machine not answering, the connection
+/// still opening), never as corridor's *the link to the remote was lost*; any other as [`call_failure`] tells it.
 #[must_use]
 pub fn call_failure_in(machine: &str, error: &::corridor::Error, now: &LinkState) -> Error {
     use ::corridor::Error as E;
-    match error {
-        E::LinkLost | E::Canceled if now.stopped() => {
-            Error::failed(now.words(machine).unwrap_or_else(|| error.to_string()))
-        }
-        _ => call_failure(machine, error),
+    if !matches!(error, E::LinkLost | E::Canceled) {
+        return call_failure(machine, error);
     }
+    Error::failed(match now {
+        LinkState::Reconnecting { why, .. } => {
+            format!("{machine} isn't answering ({why}): try again once it is back")
+        }
+        LinkState::Connecting | LinkState::Installing { .. } => format!(
+            "{machine} isn't answering yet: its connection is still opening, try again in a moment"
+        ),
+        LinkState::Connected => {
+            format!("{machine}'s connection dropped during the call and is back: try again")
+        }
+        other => other.words(machine).unwrap_or_else(|| error.to_string()),
+    })
 }
 
 /// A call's failure on the machine called `machine`, as atm's error: the handler's refusal by its code (`too_large`,

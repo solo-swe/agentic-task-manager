@@ -594,25 +594,63 @@ fn a_call_lost_under_a_stopped_connection_is_told_in_the_words_of_why() {
     }
 }
 
+// ATM-1057: a call lost while the connection goes on says what it is doing, never "the link to the remote was lost"
 #[test]
-fn a_call_lost_while_the_connection_goes_on_or_another_failure_is_told_as_before() {
-    let retrying = LinkState::Reconnecting {
-        retry_in: 3,
-        why: "reset".into(),
-    };
-    for state in [LinkState::Connected, LinkState::Connecting, retrying] {
+fn a_call_lost_while_the_connection_goes_on_is_told_in_the_words_of_what_it_is_doing() {
+    let cases = [
+        (
+            LinkState::Reconnecting {
+                retry_in: 3,
+                why: "Connection refused".into(),
+            },
+            "box isn't answering (Connection refused): try again once it is back",
+        ),
+        (
+            LinkState::Connecting,
+            "box isn't answering yet: its connection is still opening, try again in a moment",
+        ),
+        (
+            LinkState::Installing {
+                attempt: 1,
+                sent: 10,
+                total: 100,
+            },
+            "box isn't answering yet: its connection is still opening, try again in a moment",
+        ),
+        (
+            LinkState::Connected,
+            "box's connection dropped during the call and is back: try again",
+        ),
+        (LinkState::Offline, "box offline · waiting for the network"),
+        (
+            LinkState::AwaitingApproval { url: "u".into() },
+            "Approve the connection to box in your browser",
+        ),
+    ];
+    let lost_words = call_failure("box", &CorridorError::LinkLost);
+    for (state, words) in cases {
+        for lost in [CorridorError::LinkLost, CorridorError::Canceled] {
+            let told = call_failure_in("box", &lost, &state);
+            assert_eq!(told, Error::failed(words), "{state:?} {lost:?}");
+            assert_ne!(told, lost_words, "{state:?} {lost:?}");
+        }
+    }
+}
+
+#[test]
+fn a_failure_that_isnt_a_loss_is_the_calls_own_whatever_the_state() {
+    let refused = CorridorError::Remote(RemoteError::new("bad_request", "said"));
+    for state in [
+        LinkState::HostKeyChanged,
+        LinkState::Connecting,
+        LinkState::Connected,
+    ] {
         assert_eq!(
-            call_failure_in("box", &CorridorError::LinkLost, &state),
-            call_failure("box", &CorridorError::LinkLost),
+            call_failure_in("box", &refused, &state),
+            Error::Invalid("said".into()),
             "{state:?}"
         );
     }
-    // Not a loss: the call's own failure, whatever the state
-    let refused = CorridorError::Remote(RemoteError::new("bad_request", "said"));
-    assert_eq!(
-        call_failure_in("box", &refused, &LinkState::HostKeyChanged),
-        Error::Invalid("said".into())
-    );
 }
 
 #[test]
