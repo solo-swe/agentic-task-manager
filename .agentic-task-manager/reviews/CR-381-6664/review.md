@@ -2,12 +2,12 @@
 id = "01a27373-5349-7318-89d2-b471af336664"
 number = 381
 title = "The dashboard through an SSH tunnel: any loopback port, the tunnel command, the README"
-status = "open"
+status = "approved"
 tasks = ["ATM-1030"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T07:27:47Z
-updated = 2026-12-14T07:27:47Z
+updated = 2026-12-14T08:05:09Z
 +++
 
 The dashboard through an SSH tunnel ([remote access](docs/remote-access-design.md) §9, ATM-1030).
