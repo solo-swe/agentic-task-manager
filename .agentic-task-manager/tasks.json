@@ -22013,7 +22013,7 @@
         "tests/remote-e2e/compose.yaml"
       ],
       "created_at": "2026-12-14T16:12:12Z",
-      "updated_at": "2026-12-14T18:40:33Z",
+      "updated_at": "2026-12-14T19:13:07Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22075,7 +22075,7 @@
           "by": "claude:04883633"
         }
       ],
-      "commit": "6d666c7db893416186dbc040b12a093b06a14792",
+      "commit": "95105d0db4850c282516eaaeb710581dfc98500d",
       "code_reviews": [
         {
           "id": "01a275ae-2022-749b-87db-05e0dc84ce6b",

@@ -7,7 +7,7 @@ tasks = ["ATM-1051"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T18:41:39Z
-updated = 2026-12-14T18:41:46Z
+updated = 2026-12-14T19:13:01Z
 +++
 
 The app's changes to a remote project (review comments, replies, decisions, inbox changes) go to its machine, as its reads do, instead of to the app's local command with the page's `<id>@<machine>` ID, which refused them (ATM-1049's F1).
