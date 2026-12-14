@@ -133,6 +133,8 @@
 
 - [ ] **Hakan Serce** · 2026-12-14T06:56:38Z · c21
   can you make it two lanes one for each solution. in its' current form the paths are mixed
+  - **claude:04883633** · 2026-12-14T06:59:40Z · c24
+    Done in round 12: one lane per part, each running from the laptop down to the server. Lane 1, the SSH tunnel, is on the left, and lane 2, corridor, on the right. Both end in the shared REST routes below.
 
 ## docs/remote-access-design.md:129 · round 11 · t10
 > | `corridor.sock` and its handler | new, in `atm service` | receives each call from corridor's bridge and hands it to the REST router in-process |
