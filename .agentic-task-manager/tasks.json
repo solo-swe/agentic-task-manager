@@ -21579,7 +21579,7 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §9 and §11 task 11.\n\nThe entry in `docs/security-architecture.md`: the app keeps `machines.json` (no credentials, no host keys) and remote workspace entries, written only on the user's action; a machine's host, user and port are validated and passed to `ssh` as separate arguments; nothing remote is written to disk; remote document links stay in their project. Each with its check (name the tests that hold it, adding any missing).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27368-ca29-7420-874b-4076d3aacedc",
         "01a27368-ca29-7420-874b-407951627075"
@@ -21588,7 +21588,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T16:10:10Z",
+      "updated_at": "2026-12-14T16:16:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21604,7 +21604,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "ae73826b371b95bbb05a3a950de8da8b2d2677d9",
+      "code_reviews": [
+        {
+          "id": "01a27557-0b06-73b5-b6bb-57c1e52a5952",
+          "ref": "CR-396"
+        }
+      ],
+      "review_requested_at": "2026-12-14T16:16:08Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T16:16:08Z",
+          "kind": "review",
+          "text": "CR-396: Security: machines and remote projects (I40)",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27368-ca29-7420-874b-40809cdaf02e",
