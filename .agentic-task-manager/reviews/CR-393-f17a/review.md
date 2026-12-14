@@ -2,12 +2,12 @@
 id = "01a2743e-b88b-7194-a91c-5c58e275f17a"
 number = 393
 title = "Remote projects in the shell: their pages through remote_request, the @ machine marks, states and Retry now"
-status = "open"
+status = "approved"
 tasks = ["ATM-1039"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-14T11:09:57Z
-updated = 2026-12-14T11:09:57Z
+updated = 2026-12-14T16:09:48Z
 +++
 
 Remote projects in the app's shell (docs/remote-projects-design.md §5.1, §5.2): another machine's projects are projects of the page, their pages read through the app's `remote_request`, marked with their machine, with the connection's states and *Retry now*.
