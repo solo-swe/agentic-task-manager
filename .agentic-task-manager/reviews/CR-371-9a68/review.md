@@ -7,7 +7,7 @@ tasks = ["ATM-973"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T20:26:51Z
-updated = 2026-12-14T06:26:54Z
+updated = 2026-12-14T06:30:30Z
 +++
 
 The remote access design, both directions, for your review: `docs/remote-access-design.md`. Nothing is built.
