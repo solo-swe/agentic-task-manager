@@ -212,6 +212,14 @@ function seed() {
   step('Seed the machines', 'each machine has its projects', true, seeded.join('; '));
 }
 
+/** Wait for `machine` to take connections: atm service there, then sshd, which start.sh starts after it (a call
+ * before sshd listens is lost before any host key is checked). */
+const machineUp = (machine) =>
+  until(
+    () => atmOn(machine, 'service', 'status').status === 0 && inside(machine, ['pgrep', '-x', 'sshd']).status === 0,
+    30,
+  );
+
 function hostKeys(machine) {
   const r = inside(machine, ['sh', '-c', 'for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$k"; done']);
   return r.text;
@@ -273,13 +281,18 @@ function cli() {
   r = atm('workspace', 'add-project', '--machine', 'box', 'alpha');
   step(
     'Adding one of box’s projects by its name',
-    'refused or added (the command takes the project’s ID)',
-    true,
+    'alpha@box in the default workspace (ATM-1056: a project named by its name there)',
+    r.status === 0 && /Added/.test(r.text),
     r.text,
   );
 
   r = atm('workspace', 'add-project', '--machine', 'box', alphaId);
-  step('Adding one of box’s projects by its ID', 'alpha@box in the default workspace', r.status === 0, r.text);
+  step(
+    'The same project by its ID',
+    'already in the default workspace, nothing added twice',
+    r.status === 0 && /Already in/.test(r.text),
+    r.text,
+  );
 
   atm('workspace', 'create', 'remote-team');
   r = atm('workspace', 'add-project', '--machine', 'box', '--all', '--server-workspace', 'team', 'remote-team');
@@ -288,16 +301,16 @@ function cli() {
   r = atm('workspace', 'add-project', '--machine', 'alt', '--all');
   step(
     'Adding all of alt’s projects, by the name given it',
-    'refused or added (machines are named by their ID)',
-    true,
+    'all of alt’s default workspace in ours (ATM-1056: a machine named by its name)',
+    r.status === 0 && /Added/.test(r.text),
     r.text,
   );
 
   r = atm('workspace', 'add-project', '--machine', 'alt-ssh', '--all');
   step(
-    'Adding all of alt’s projects, by its ID (alt-ssh)',
-    'all of alt’s default workspace in ours',
-    r.status === 0,
+    'The same, by its ID (alt-ssh)',
+    'already in ours, nothing added twice',
+    r.status === 0 && /Already in/.test(r.text),
     r.text,
   );
 
@@ -384,6 +397,22 @@ async function app() {
     picker,
   );
 
+  // ATM-1053: the Workspaces screen lists the workspace's remote projects by machine, and counts them
+  await go('/workspaces?w=default');
+  ok =
+    (await seen('.workspace-machine-group h3', 'On box', 20)) &&
+    (await seen('.workspace-machine-group', 'All projects of its default workspace', 5)) &&
+    (await seen('.workspace-machine-group', 'omega', 5));
+  const groups = (await texts('.workspace-machine-group h3')).join(' | ');
+  const count = (await texts('#workspace-project-count')).join('');
+  step(
+    'The default workspace on the Workspaces screen',
+    'its remote projects after its own, by machine (alpha on box, all of alt’s default workspace, omega on gone), counted',
+    ok && Number(count) >= 3,
+    `groups: ${groups}; count: ${count}; entries: ${(await texts('.workspace-machine-group .workspace-project-name')).join(', ')}`,
+    await shot('19-workspace-remote-projects'),
+  );
+
   // A remote project's pages, through its machine
   await go(`/projects/${alpha}/kanban`);
   ok = await seen('#kanban .kanban-card', 'Sketch the alpha plan', 30);
@@ -467,6 +496,23 @@ async function app() {
     await shot('11-machine-offline'),
   );
 
+  // ATM-1055: while gone is away, the banner counts down to the next retry rather than staying at "0 s"
+  const words = () => run(`return document.querySelector('.remote-status-words')?.textContent ?? ''`);
+  const banner = [await words()];
+  for (let i = 0; i < 4; i += 1) {
+    await new Promise((r) => setTimeout(r, 1500));
+    banner.push(await words());
+  }
+  const countdownShot = await shot('20-offline-countdown');
+  step(
+    'The banner while gone is away',
+    'the seconds to the next retry count down, then retrying…; never frozen at “retrying in 0 s”',
+    !banner.some((w) => /retrying in 0 s/.test(w)) &&
+      (new Set(banner).size > 1 || banner.every((w) => /retrying…|waiting for the network/.test(w))),
+    banner.join(' → '),
+    countdownShot,
+  );
+
   await go('/board');
   await click('#board-scope [data-scope="all"]');
   ok = await seen('[data-absent="gone"]', 'offline', 10);
@@ -479,7 +525,7 @@ async function app() {
   );
 
   compose('start', 'gone');
-  await until(() => atmOn('gone', 'service', 'status').status === 0, 30);
+  await machineUp('gone');
   await go(`/projects/${omega}/kanban`);
   await press('#remote-retry');
   ok = await gone('#remote-status', 60);
@@ -491,7 +537,9 @@ async function app() {
     await shot('13-machine-back'),
   );
 
-  // A write in flight when the connection drops: gone paused, a comment sent, then gone stopped
+  // A write in flight when the connection drops: gone paused, a comment sent (it waits for an answer that can't
+  // come), then gone killed while still paused, so the request never reaches atm there (unpausing first lets it
+  // through: the first run's write completed before the stop)
   await go(`/projects/${omega}/reviews/CR-1`);
   await seen('body', 'The omega plan', 30);
   compose('pause', 'gone');
@@ -499,10 +547,17 @@ async function app() {
   await type('#review-comment-body', 'Sent as gone went away.');
   await click('.review-composer button', 'Comment');
   await new Promise((r) => setTimeout(r, 3000));
-  compose('unpause', 'gone');
-  compose('stop', 'gone');
-  await new Promise((r) => setTimeout(r, 5000));
-  const said = `${(await texts('#remote-status')).join(' ')} | ${(await texts('.review-composer, [role="alert"], .toast')).join(' | ')}`;
+  const killed = spawnSync('docker', ['compose', 'kill', 'gone'], { cwd: here, env, encoding: 'utf8' });
+  if (killed.status !== 0) {
+    compose('unpause', 'gone');
+    compose('kill', 'gone');
+  }
+  const told = () => run(`return [...document.querySelectorAll('#remote-status, .review-composer, [role="alert"], .toast')]
+    .map(e => e.textContent.trim()).filter(Boolean).join(' | ')`);
+  const said = (await until(async () => {
+    const now = await told();
+    return /may not have been/i.test(now) && now;
+  }, 30)) || (await told());
   step(
     'A comment in flight when gone drops',
     'it says the comment may not have been made, and reloads the page (docs/remote-projects-design.md §5.2)',
@@ -511,8 +566,8 @@ async function app() {
     await shot('14-write-in-flight'),
   );
   compose('start', 'gone');
-  await until(() => atmOn('gone', 'service', 'status').status === 0, 30);
-  there = inside('gone', ['sh', '-c', 'cd ~/work/omega && atm review comments CR-1']).text;
+  await machineUp('gone');
+  there =inside('gone', ['sh', '-c', 'cd ~/work/omega && atm review comments CR-1']).text;
   step(
     'What reached gone',
     'the comment there once, or not at all',
@@ -569,7 +624,7 @@ async function app() {
 async function changedKey(omega) {
   spawnSync('docker', ['compose', 'exec', '-T', 'gone', 'sh', '-c', 'rm -f /etc/ssh/ssh_host_*'], { cwd: here, env });
   compose('restart', 'gone');
-  await until(() => atmOn('gone', 'service', 'status').status === 0, 30);
+  await machineUp('gone');
   const r = atm('machine', 'projects', 'gone');
   step(
     'gone’s host key changed: the CLI',
@@ -593,7 +648,7 @@ async function main() {
   console.log(`run folder ${runDir}, screenshots to ${out}`);
   try {
     compose('up', '-d', '--build', '--wait');
-    await until(() => atmOn('gone', 'service', 'status').status === 0, 30);
+    for (const machine of ['box', 'alt', 'gone']) await machineUp(machine);
     seed();
     cli();
     if (!args.includes('--cli-only')) {

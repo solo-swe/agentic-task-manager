@@ -22289,7 +22289,7 @@
         "dashboard/src/lib/workspaces/"
       ],
       "created_at": "2026-12-14T18:07:54Z",
-      "updated_at": "2026-12-14T18:24:08Z",
+      "updated_at": "2026-12-14T18:39:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22309,7 +22309,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "fcfe198f7f27eacd4630c76b1df842b029d7f51e"
+      "commit": "34ce48e1cd6bccc72525819a471fb84c2be7347e"
     },
     {
       "id": "01a275bd-5ef0-770f-83b0-29ffecb776d7",
