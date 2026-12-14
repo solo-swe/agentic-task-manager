@@ -230,6 +230,21 @@ pub enum LinkState {
     HostKeyUnknown {
         fingerprint: String,
     },
+    /// The host key isn't the one trusted before: corridor never accepts it (ATM-1037)
+    HostKeyChanged,
+    /// The login was refused, for the reason `ssh` or the machine gave
+    AuthFailed {
+        reason: String,
+    },
+    /// corridor has no bridge for the machine's system (`uname -s`) and CPU (`uname -m`)
+    UnsupportedPlatform {
+        os: String,
+        arch: String,
+    },
+    /// corridor's bridge couldn't be installed there, for the reason given
+    InstallFailed {
+        reason: String,
+    },
     /// Stopped by something only the user can fix, in words
     Failed {
         message: String,
@@ -280,6 +295,17 @@ impl LinkState {
             E::HostKeyUnknown { fingerprint } => Self::HostKeyUnknown {
                 fingerprint: fingerprint.clone(),
             },
+            E::HostKeyChanged => Self::HostKeyChanged,
+            E::AuthFailed { reason } => Self::AuthFailed {
+                reason: reason.clone(),
+            },
+            E::UnsupportedPlatform { os, arch } => Self::UnsupportedPlatform {
+                os: os.clone(),
+                arch: arch.clone(),
+            },
+            E::InstallFailed { reason } => Self::InstallFailed {
+                reason: reason.clone(),
+            },
             other => Self::Failed {
                 message: other.to_string(),
             },
@@ -315,6 +341,22 @@ impl LinkState {
                     "{machine}'s host key isn't known yet: confirm its fingerprint, {fingerprint}"
                 )
             }
+            Self::HostKeyChanged => format!(
+                "{machine}'s host key changed since it was trusted: check with whoever runs it that it was \
+                 reinstalled or its key replaced. atm won't connect until the old key is removed from atm's known \
+                 hosts"
+            ),
+            Self::AuthFailed { reason } => format!(
+                "{machine} refused the login ({reason}): set up an ssh key for it (ssh-copy-id) and check that ssh \
+                 {machine} logs in without a password"
+            ),
+            Self::UnsupportedPlatform { os, arch } => format!(
+                "{machine} runs {os} on {arch}, which corridor has no bridge for: it works with Linux and macOS"
+            ),
+            Self::InstallFailed { reason } => format!(
+                "corridor's bridge couldn't be installed on {machine} ({reason}): check its disk space and that \
+                 your home folder there can be written to"
+            ),
             Self::Failed { message } => format!("{machine}: {message}"),
         })
     }

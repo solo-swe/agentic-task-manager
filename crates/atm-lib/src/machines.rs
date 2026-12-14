@@ -21,6 +21,9 @@ use crate::remote::{
 use crate::{AtmRuntime, OnChange, Subscription};
 
 pub mod catalog;
+pub mod suggestions;
+
+use suggestions::{MachineSuggestion, SuggestionSource, ssh_config_hosts};
 
 use catalog::{MachineWorkspace, all_listed, atm_version, projects_of, workspaces_of};
 
@@ -83,6 +86,34 @@ impl<'a> Machines<'a> {
     #[must_use]
     pub fn list(&self) -> Vec<Machine> {
         self.runtime.machine_store().machines().machines().to_vec()
+    }
+
+    /// What the Add machine dialog suggests for its host (ATM-1037): the `Host` aliases of `~/.ssh/config` in the
+    /// environment's home folder (its first [`suggestions::MAX_SSH_CONFIG`] bytes), but those a machine already has as
+    /// its host. None when there is no home folder or no such file, or it can't be read.
+    #[must_use]
+    pub fn suggestions(&self) -> Vec<MachineSuggestion> {
+        use std::io::Read;
+        let Some(home) = self.runtime.environment().home_folder() else {
+            return Vec::new();
+        };
+        let mut text = String::new();
+        let read = std::fs::File::open(home.join(".ssh").join("config")).and_then(|file| {
+            file.take(suggestions::MAX_SSH_CONFIG)
+                .read_to_string(&mut text)
+        });
+        if read.is_err() {
+            return Vec::new();
+        }
+        let machines = self.list();
+        ssh_config_hosts(&text)
+            .into_iter()
+            .filter(|host| !machines.iter().any(|m| m.host().as_str() == host))
+            .map(|host| MachineSuggestion {
+                host,
+                source: SuggestionSource::SshConfig,
+            })
+            .collect()
     }
 
     /// The machine `id`.

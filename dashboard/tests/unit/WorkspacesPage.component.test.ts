@@ -108,6 +108,17 @@ describe('WorkspacesPage', () => {
     expect(navigate.mock.lastCall?.[0]).toMatch(/^\/w\/work\/workspaces\?.*draft/);
   });
 
+  it('in the app, Add a machine opens its dialog; the web app has none (ATM-1037)', async () => {
+    const opened = vi.spyOn(dashboard, 'openDialog').mockImplementation(() => {});
+    const web = show();
+    expect(web.container.querySelector('#workspaces-add-machine')).toBeNull();
+    web.unmount();
+    page.inApp = true;
+    const { container } = show();
+    await fireEvent.click(container.querySelector('#workspaces-add-machine')!);
+    expect(opened).toHaveBeenCalledWith('add-machine');
+  });
+
   it('in the web app, which has no switcher, Open workspace opens its page (ATM-907)', async () => {
     const open = vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
     const { container } = show();

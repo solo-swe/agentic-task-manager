@@ -11,6 +11,7 @@
   import WhatsNew from './lib/dialogs/WhatsNew.svelte';
   import Footer from './lib/shell/Footer.svelte';
   import AgentsDialog from './lib/dialogs/AgentsDialog.svelte';
+  import AddMachineDialog from './lib/machines/AddMachineDialog.svelte';
   import HelpPage from './lib/help/HelpPage.svelte';
   import SettingsPage from './lib/settings/SettingsPage.svelte';
   import LandingPage from './lib/shell/LandingPage.svelte';
@@ -206,6 +207,7 @@
 />
 <WhatsNew />
 <AgentsDialog />
+{#if inApp}<AddMachineDialog />{/if}
 <!-- Once, after the update, to someone whose earlier preferences got Show everything (ATM-961) -->
 <TryMinimal />
 

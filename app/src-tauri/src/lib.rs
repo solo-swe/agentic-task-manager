@@ -34,8 +34,8 @@ use commands::{
     reply_inbox_item,
 };
 use commands::{
-    add_machine, add_remote_projects, list_machines, machine_projects, remove_machine,
-    rename_machine,
+    add_machine, add_remote_projects, list_machines, machine_projects, machine_suggestions,
+    remove_machine, rename_machine,
 };
 use commands::{
     add_review_comment, add_review_draft, close_review, create_review, list_review_drafts,
@@ -136,6 +136,7 @@ macro_rules! app_commands {
             subscribe_machine::<$runtime>,
             subscribe_remote::<$runtime>,
             list_machines,
+            machine_suggestions,
             add_machine,
             rename_machine,
             remove_machine,

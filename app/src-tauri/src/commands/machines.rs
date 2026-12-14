@@ -81,6 +81,18 @@ pub async fn list_machines(state: State<'_, AppState>) -> Result<Json, AppError>
     Ok(Json(json!({ "machines": machines })))
 }
 
+/// What the *Add a machine* dialog suggests for its host (ATM-1037): `{suggestions: [{host, source}]}`, the `Host`
+/// aliases of `~/.ssh/config` not yet a machine's; none when there is no such file.
+///
+/// # Errors
+/// None: a `Result` only as Tauri's async commands borrowing the app's state return one.
+#[tauri::command]
+#[specta::specta]
+pub async fn machine_suggestions(state: State<'_, AppState>) -> Result<Json, AppError> {
+    let suggestions = state.workspaces.runtime().machines().suggestions();
+    Ok(Json(json!({ "suggestions": suggestions })))
+}
+
 /// Add the machine in `form` once atm answers there (flow 1), telling `channel` the connection's states meanwhile:
 /// `{outcome: "added", machine, version}`, or `{outcome: "host_key_unknown", fingerprint}`, which keeps nothing until
 /// the user confirms that fingerprint and it is added again with it as `fingerprint`.

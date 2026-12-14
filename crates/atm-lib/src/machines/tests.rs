@@ -528,6 +528,32 @@ async fn a_subscription_is_refused_for_an_unknown_machine_or_a_closed_connection
     assert_eq!(link.subscriptions(), []);
 }
 
+/// ATM-1037: the dialog's suggestions are `~/.ssh/config`'s aliases in the home folder, but a machine's own host; none
+/// without a home folder or that file, or with one that isn't text
+#[test]
+fn suggestions_are_the_ssh_configs_aliases_not_yet_machines() {
+    use crate::machines::suggestions::{MachineSuggestion, SuggestionSource};
+    use atm_common::{FakeEnvironment, PathText, test_dir::TestDir};
+    let home = TestDir::new();
+    let environment = FakeEnvironment::of(&[("HOME", &home.path().shown())]);
+    let memory = MemoryRuntime::default().in_environment(environment);
+    let at_home = runtime(&memory);
+    assert_eq!(at_home.machines().suggestions(), [], "no file");
+    home.with_file(".ssh/config", "Host box.lan\nHost gpu-vm *.lan\n");
+    at_home.machines().keep(&address("box.lan"), None).unwrap();
+    assert_eq!(
+        at_home.machines().suggestions(),
+        [MachineSuggestion {
+            host: "gpu-vm".into(),
+            source: SuggestionSource::SshConfig,
+        }]
+    );
+    home.with_file(".ssh/config", [0xff_u8, 0xfe, 0x00].as_slice());
+    assert_eq!(at_home.machines().suggestions(), [], "not text");
+    let homeless = MemoryRuntime::default().in_environment(FakeEnvironment::of(&[]));
+    assert_eq!(runtime(&homeless).machines().suggestions(), [], "no home");
+}
+
 #[test]
 fn machines_a_newer_atm_kept_are_listed_and_kept() {
     let newer = r#"{"version":1,"machines":[{"id":"phone","host":"phone","route":"direct","added_at":"2026-12-01T00:00:00Z"}]}"#;

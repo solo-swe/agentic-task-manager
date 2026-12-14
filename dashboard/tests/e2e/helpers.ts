@@ -1562,6 +1562,39 @@ export class TasksServer {
     return this;
   }
 
+  /** What `machine_suggestions` answers (ATM-1037) */
+  machineSuggestions: { host: string; source: string }[] = [];
+  /** How each `add_machine` goes, in order: the notices it sends on the page's channel, then, once `held` settles,
+   * its answer (`ok`) or its error's message (`error`) */
+  addMachineScripts: {
+    notices: { state: Record<string, unknown>; words: string | null }[];
+    held?: Promise<unknown>;
+    ok?: Record<string, unknown>;
+    error?: string;
+  }[] = [];
+  /** The machine commands the page called, with their arguments (the channel left out) */
+  machineCalls: { command: string; args: Record<string, unknown> }[] = [];
+
+  private async answerAddMachine(args: Record<string, unknown>): Promise<{ ok?: unknown; error?: unknown }> {
+    const { channel, ...rest } = args;
+    this.machineCalls.push({ command: 'add_machine', args: rest });
+    const script = this.addMachineScripts.shift();
+    if (!script) return { error: { kind: 'failed', message: 'no script for this add_machine' } };
+    const id = channelId(channel);
+    for (const [index, message] of script.notices.entries()) {
+      await this.page.evaluate(
+        ([id, message, at]) => {
+          const callbacks = (window as unknown as { __atmCallbacks: Record<number, (m: unknown) => void> })
+            .__atmCallbacks;
+          callbacks[id as number]({ index: at, message });
+        },
+        [id, message, index] as const,
+      );
+    }
+    await script.held;
+    return script.error ? { error: { kind: 'failed', message: script.error } } : { ok: script.ok };
+  }
+
   /** `install_update` (T-526): its progress on the page's channel (`updateProgress`, in order), then, once
    * `updateInstallHeld` lets it go, installed (true), or why it failed (`updateFails`) */
   private async answerInstall(args: Record<string, unknown>): Promise<{ ok?: unknown; error?: unknown }> {
@@ -1914,6 +1947,14 @@ export class TasksServer {
       case 'open_url':
         this.openedUrls.push(String(args.url));
         return { ok: null };
+      // The machines (ATM-1037): the suggestions, and each add played as the next script says
+      case 'machine_suggestions':
+        return { ok: { suggestions: this.machineSuggestions } };
+      case 'add_machine':
+        return this.answerAddMachine(args);
+      case 'rename_machine':
+        this.machineCalls.push({ command, args });
+        return { ok: { id: args.machine, name: args.name } };
       // A new window at an address (T-514, ATM-699's menus): recorded, as the app would open it
       case 'open_window':
         this.openedWindows.push(String(args.address));

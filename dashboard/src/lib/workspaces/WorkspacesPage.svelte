@@ -2,8 +2,10 @@
   // The Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): every workspace on the left, in the
   // user's order (drag one, or Alt+↑/↓, to move it: the order is the switchers'), New workspace at the bottom; the one
   // selected on the right (`?w=<id>`, else the one shown), or a new, unsaved one (`?draft`). The same page in the app's
-  // two layouts and the browser; its changes are the app's commands there and the server's routes here.
+  // two layouts and the browser; its changes are the app's commands there and the server's routes here. In the app, a
+  // Machines heading under them, with Add a machine (ATM-1037; ATM-1042 lists the machines there).
   import { workspacesOf } from '../address';
+  import { inApp } from '../api/http';
   import { editWorkspace } from '../api/workspace-changes';
   import { navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
@@ -113,6 +115,12 @@
       onclick={() => navigate(dashboard.workspacesScreen({ draft: true }))}
       ><Icon name="plus" size={14} /> New workspace</button
     >
+    {#if inApp}
+      <h2 class="workspaces-heading machines">Machines</h2>
+      <button class="workspaces-new" id="workspaces-add-machine" onclick={() => dashboard.openDialog('add-machine')}
+        ><Icon name="plus" size={14} /> Add a machine</button
+      >
+    {/if}
     <p class="workspaces-hint">Drag a workspace, or Alt+↑/↓, to move it: the switcher shows them in this order.</p>
   </nav>
   <section class="workspaces-detail" aria-label="Workspace">
@@ -162,6 +170,9 @@
     letter-spacing: 0.04em;
     margin: 0 var(--space-4) var(--space-4);
     text-transform: uppercase;
+  }
+  .workspaces-heading.machines {
+    margin-top: var(--space-7);
   }
   .workspaces-list {
     display: flex;

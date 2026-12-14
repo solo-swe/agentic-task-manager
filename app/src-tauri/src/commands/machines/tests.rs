@@ -104,6 +104,23 @@ fn a_machine_is_added_once_atm_answers_and_then_listed() {
     assert_eq!(listed(&app), [json!("box")]);
 }
 
+/// ATM-1037: the dialog's suggestions, the `Host` aliases of `~/.ssh/config` in the user's home folder
+#[test]
+fn the_hosts_of_the_users_ssh_config_are_suggested() {
+    use atm_common::test_dir::TestDir;
+    use atm_common::{FakeEnvironment, PathText};
+    let home = TestDir::new();
+    home.with_file(".ssh/config", "Host box\nHost *\n");
+    let environment = FakeEnvironment::of(&[("HOME", &home.path().shown())]);
+    let atm = MemoryRuntime::default().in_environment(environment);
+    let app = app_on(&atm);
+    let suggested = block_on(machine_suggestions(app.state())).unwrap();
+    assert_eq!(
+        suggested.0,
+        json!({"suggestions": [{"host": "box", "source": "ssh_config"}]})
+    );
+}
+
 /// What the user typed is checked before any machine is reached: a host or user that could be an option, port 0, a
 /// blank name
 #[test]

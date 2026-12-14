@@ -281,8 +281,12 @@ fn corridors_states_are_atms() {
         (State::Offline, LinkState::Offline),
         (
             State::Failed(CorridorError::HostKeyChanged),
+            LinkState::HostKeyChanged,
+        ),
+        (
+            State::Failed(CorridorError::LinkLost),
             LinkState::Failed {
-                message: CorridorError::HostKeyChanged.to_string(),
+                message: CorridorError::LinkLost.to_string(),
             },
         ),
     ];
@@ -366,15 +370,37 @@ fn a_failure_is_the_state_the_user_acts_on() {
                 fingerprint: "SHA256:abc".into(),
             },
         ),
+        (CorridorError::HostKeyChanged, LinkState::HostKeyChanged),
         (
             CorridorError::AuthFailed {
                 reason: "denied".into(),
             },
+            LinkState::AuthFailed {
+                reason: "denied".into(),
+            },
+        ),
+        (
+            CorridorError::UnsupportedPlatform {
+                os: "FreeBSD".into(),
+                arch: "amd64".into(),
+            },
+            LinkState::UnsupportedPlatform {
+                os: "FreeBSD".into(),
+                arch: "amd64".into(),
+            },
+        ),
+        (
+            CorridorError::InstallFailed {
+                reason: "disk full".into(),
+            },
+            LinkState::InstallFailed {
+                reason: "disk full".into(),
+            },
+        ),
+        (
+            CorridorError::LinkLost,
             LinkState::Failed {
-                message: CorridorError::AuthFailed {
-                    reason: "denied".into(),
-                }
-                .to_string(),
+                message: CorridorError::LinkLost.to_string(),
             },
         ),
     ];
@@ -430,6 +456,32 @@ fn each_state_but_connected_has_words_for_the_user() {
             "box's host key isn't known yet: confirm its fingerprint, SHA256:abc",
         ),
         (
+            LinkState::HostKeyChanged,
+            "box's host key changed since it was trusted: check with whoever runs it that it was reinstalled or its \
+             key replaced. atm won't connect until the old key is removed from atm's known hosts",
+        ),
+        (
+            LinkState::AuthFailed {
+                reason: "publickey".into(),
+            },
+            "box refused the login (publickey): set up an ssh key for it (ssh-copy-id) and check that ssh box logs \
+             in without a password",
+        ),
+        (
+            LinkState::UnsupportedPlatform {
+                os: "FreeBSD".into(),
+                arch: "amd64".into(),
+            },
+            "box runs FreeBSD on amd64, which corridor has no bridge for: it works with Linux and macOS",
+        ),
+        (
+            LinkState::InstallFailed {
+                reason: "disk full".into(),
+            },
+            "corridor's bridge couldn't be installed on box (disk full): check its disk space and that your home \
+             folder there can be written to",
+        ),
+        (
             LinkState::Failed {
                 message: "denied".into(),
             },
@@ -462,6 +514,20 @@ fn a_page_reads_a_state_by_its_kind_with_its_fields() {
         (
             LinkState::EndpointUnavailable,
             r#"{"kind":"endpoint_unavailable"}"#,
+        ),
+        (LinkState::HostKeyChanged, r#"{"kind":"host_key_changed"}"#),
+        (
+            LinkState::AuthFailed {
+                reason: "publickey".into(),
+            },
+            r#"{"kind":"auth_failed","reason":"publickey"}"#,
+        ),
+        (
+            LinkState::UnsupportedPlatform {
+                os: "FreeBSD".into(),
+                arch: "amd64".into(),
+            },
+            r#"{"kind":"unsupported_platform","os":"FreeBSD","arch":"amd64"}"#,
         ),
     ];
     for (state, json) in cases {

@@ -81,6 +81,7 @@ const COMMANDS: &[&str] = &[
     "subscribe_machine",
     "subscribe_remote",
     "list_machines",
+    "machine_suggestions",
     "add_machine",
     "rename_machine",
     "remove_machine",

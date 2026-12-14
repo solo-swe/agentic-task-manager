@@ -191,7 +191,10 @@ annotation "Connects, then shows the machine's projects (§3.4)" target="connect
 - **Suggestions are a convenience, not a step.** Under the host field: the tailnet's online machines (one local call to
   `tailscaled`, `tailscale status --json`) and the `Host` aliases in `~/.ssh/config` (a file read). Each source is
   asked once when the dialog opens, with a short time limit (about 300 ms); a source that's missing, slow or fails is
-  left out without a word, and the field works the same.
+  left out without a word, and the field works the same. **As built (ATM-1037):** the `~/.ssh/config` aliases only
+  (the app's `machine_suggestions`: `Host` lines, patterns left out, hosts already added left out). The tailnet's
+  machines would need atm to run `tailscale`, outside what I24 lets atm start, so they wait on that decision; a
+  tailnet machine is typed by its MagicDNS name meanwhile.
 - **The machine's name in atm** defaults to the host's short name, editable after it connects.
 - **The machine must run atm**: `atm service`, which starts at login there (ATM-1046). The first connection asks it
   `__atm/whoami` through corridor, and nothing is saved until it answers.
@@ -223,7 +226,10 @@ Each failure stops here with what to do: *a changed host key* (what to check, an
 key is removed), *authentication failed* (set up a key; the public key to copy), *no build for this machine*
 (its OS and CPU: corridor's bridge is for Linux and macOS), *atm isn't running on build-box* (corridor's
 `EndpointUnavailable`: run `atm service start` there, or install it at login), *atm on build-box is too old or too new*
-(corridor's version check, naming the side to update), *couldn't reach it* (retry).
+(corridor's version check, naming the side to update), *couldn't reach it* (retry). atm-lib names each of these as a
+connection state of its own (`host_key_changed`, `auth_failed`, `unsupported_platform`, `install_failed`,
+`endpoint_unavailable`, `version_mismatch`), with words saying what to do (ATM-1037). Until ATM-1042 lists the
+machines there, the Workspaces screen has a *Machines* heading with only *Add a machine* under it.
 
 ### 3.4 Choosing its projects
 
