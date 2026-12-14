@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1047,
+    "next_number": 1048,
     "review": "async"
   },
   "tasks": [
@@ -17056,7 +17056,7 @@
         "docs/remote-access-design.md"
       ],
       "created_at": "2026-12-12T09:45:42Z",
-      "updated_at": "2026-12-14T07:13:43Z",
+      "updated_at": "2026-12-14T07:16:53Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
@@ -17091,7 +17091,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "69b21db5c04eb3e3c961d878c84af9fbaef29d6c",
+      "commit": "1764533ebb3cc93b3c09daec1351582d84adc904",
       "code_reviews": [
         {
           "id": "01a27116-3866-723d-a869-c3bf96de9a68",
@@ -20934,6 +20934,40 @@
       ],
       "sprint": "Remote Projects",
       "number": 1046
+    },
+    {
+      "id": "01a27369-8a56-7622-b224-c1f5d4d9f7c0",
+      "name": "A comment being written is saved as a draft when it loses focus",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews",
+        "ux"
+      ],
+      "description": "Today a review comment that is typed but neither sent nor added to the review is lost when the user clicks elsewhere in the document: the box closes and its text is gone.\n\n## Change\nWhen a comment box with text in it loses focus (or closes for any reason other than the user's *Cancel*), its text is saved as a draft comment of the review, as *Add to review* would, so it shows where it was written and can be edited or sent later. An empty box saves nothing. A reply box behaves the same.\n\n## Tests\nComponent tests: typing then blurring saves a draft with that text; blurring an empty box saves nothing; *Cancel* saves nothing. An e2e spec: type a comment, click elsewhere in the document, the draft is there after a reload. A UI test report with screenshots.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-14T07:17:06Z",
+      "updated_at": "2026-12-14T07:17:11Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-14T07:17:06Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1047,
+      "started_at": "2026-12-14T07:17:11Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
