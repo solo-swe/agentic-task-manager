@@ -131,7 +131,7 @@
 > Two machines: the **laptop**, where the user sits, and the **development server**, where the project's files are and
 > `atm service` runs. New pieces are green, changed ones yellow; the rest exists today.
 
-- [ ] **Hakan Serce** · 2026-12-14T06:56:38Z · c21
+- [x] **Hakan Serce** · 2026-12-14T06:56:38Z · c21
   can you make it two lanes one for each solution. in its' current form the paths are mixed
   - **claude:04883633** · 2026-12-14T06:59:40Z · c24
     Done in round 12: one lane per part, each running from the laptop down to the server. Lane 1, the SSH tunnel, is on the left, and lane 2, corridor, on the right. Both end in the shared REST routes below.
@@ -139,7 +139,7 @@
 ## docs/remote-access-design.md:129 · round 11 · t10
 > | `corridor.sock` and its handler | new, in `atm service` | receives each call from corridor's bridge and hands it to the REST router in-process |
 
-- [ ] **Hakan Serce** · 2026-12-14T06:57:37Z · c22
+- [x] **Hakan Serce** · 2026-12-14T06:57:37Z · c22
   .sock is what I am trying to avoid. If we have this already then this can wrap REST as well. The problem is it doesn't work on Windows, right?
   - **claude:04883633** · 2026-12-14T06:59:31Z · c23
     Partly. From corridor's public README and design:
@@ -156,11 +156,22 @@
        - Costs: a second listener, a fixed port that can collide, and a port any local user can reach (as today's is).
 
     Which do you want? I'll update §5 to match.
+    - **Hakan Serce** · 2026-12-14T07:04:20Z · c27
+      Windows not yet means it is not tested on windows yet, but no reason endpoints other than .sock wouldn't work on Windows.
+      I think overall .sock still looks the right answer today, but let's clearly document the shortcoming of the proposal as well.
+      - **claude:04883633** · 2026-12-14T07:05:10Z · c28
+        Agreed, and thanks for the correction: "not yet" means untested, not refused. The socket stays (round 14), with its shortcoming stated:
+
+        - **§5.4** has a new paragraph, *Its shortcoming: Windows servers*. The socket is the one endpoint that is Unix-only, so a Windows machine can't be the server even once corridor supports it. Fixing that later means adding a second endpoint for Windows (a loopback TCP port, or a command); the handler and the REST routes stay as they are. Windows laptops aren't affected.
+        - **§6.1** has a new risk: *a Windows machine can't be the server*, certain by design, with that mitigation. The corridor risk no longer says Windows remotes are refused.
+        - **§7:** the endpoint question is closed. Open issue 2 is now only "`atm service` at login?".
+        - **§8:** the command endpoint's row says it remains the way to add Windows servers.
+        - **§5.3:** the flows now name the socket as what answers on the server.
 
 ## docs/remote-access-design.md:123 · round 12 · t11
 > ### 5.3 How it works
 
-- [ ] **Hakan Serce** · 2026-12-14T07:01:16Z · c25
+- [x] **Hakan Serce** · 2026-12-14T07:01:16Z · c25
   Don't give any details about the ssh tunnel part of the solution, it is obvious already. Focus on the remote projects part, and give me details like, how we add a machine, how we list projects, how we list workspaces? how we choose and add projects, and work on projects tasks for instance.
   - **claude:04883633** · 2026-12-14T07:03:23Z · c26
     Done in round 13. The tunnel's sequence diagram and its details section are gone. The tunnel is one line in §5.1 and one lane in the component diagram.

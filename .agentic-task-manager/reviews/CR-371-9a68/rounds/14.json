@@ -1,0 +1,15 @@
+{
+  "number": 14,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/remote-access-design.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-14T07:05:10Z"
+}

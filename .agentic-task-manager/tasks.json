@@ -17056,7 +17056,7 @@
         "docs/remote-access-design.md"
       ],
       "created_at": "2026-12-12T09:45:42Z",
-      "updated_at": "2026-12-14T07:03:22Z",
+      "updated_at": "2026-12-14T07:05:09Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
@@ -17091,7 +17091,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "64265bb4ad29c568508e7f7505ee83833c6d17f5",
+      "commit": "23424979438fddb66e2caf9559e98ec144bab9ae",
       "code_reviews": [
         {
           "id": "01a27116-3866-723d-a869-c3bf96de9a68",
