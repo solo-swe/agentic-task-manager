@@ -1,0 +1,1669 @@
+diff --git a/README.md b/README.md
+index dec90853..3dd97bbe 100644
+--- a/README.md
++++ b/README.md
+@@ -784,6 +784,17 @@ This is for your own machines: anyone who can use the tunnel acts as you on the
+ (reviews, the inbox, your workspaces). atm's server must be running there first: `atm service start` on the server,
+ or `atm service install` once, so it starts whenever you log in there.
+ 
++### Adding another machine's projects (the app)
++
++In the atm app, a workspace's **Add project…** has **From another machine…**: it adds a machine you reach over SSH
++(its host, as in `~/.ssh/config`), installs what atm needs to talk to atm there on the first connection, then lists
++that machine's projects for you to choose, or all of one of its workspaces, now and later. A machine added before is
++listed there too, straight to its projects.
++
++Don't see your project? Run `atm db migrate` once in its folder on that machine: atm there lists only the projects it
++has met, so a clone nobody ran atm in yet is missing (`atm db init` for a folder with no tasks yet). The app doesn't
++create projects on another machine.
++
+ ### Watching live progress
+ 
+ 1. Start the dashboard (auto-refresh is on by default, every 5s)
+diff --git a/dashboard/src/lib/api/machines.ts b/dashboard/src/lib/api/machines.ts
+index 10158f9d..40306c23 100644
+--- a/dashboard/src/lib/api/machines.ts
++++ b/dashboard/src/lib/api/machines.ts
+@@ -96,6 +96,61 @@ export async function addMachine(
+   }
+ }
+ 
++/** The user's machines, in the order they were added; none outside the app or when the app can't say */
++export async function listMachines(): Promise<Machine[]> {
++  if (!inApp) return [];
++  try {
++    const answer = await invoke<{ machines?: unknown }>('list_machines');
++    return (Array.isArray(answer.machines) ? answer.machines : []).filter(
++      (m): m is Machine => !!m && typeof m === 'object' && typeof m.id === 'string' && typeof m.name === 'string',
++    );
++  } catch {
++    return [];
++  }
++}
++
++/** The workspaces of atm on machine `machine`, each with its projects, those workspace `workspace` here lists marked:
++ * the app's answer as it is (`{workspaces: [...]}`, read by `machine-projects.ts`), or why not */
++export async function machineCatalog(
++  machine: string,
++  workspace: string,
++): Promise<{ ok: true; answer: unknown } | { ok: false; message: string }> {
++  if (!inApp) return { ok: false, message: 'Another machine’s projects are added in the atm app.' };
++  try {
++    return { ok: true, answer: await invoke('machine_projects', { machine, workspace }) };
++  } catch (e) {
++    return { ok: false, message: message(e) };
++  }
++}
++
++/** A project of a machine's workspace, as the user chose it */
++export interface PickedRemoteProject {
++  id: string;
++  name: string;
++  path: string;
++}
++
++/** Workspace `workspace` here lists `projects` of the machine's workspace `serverWorkspace`, or all of it (now and
++ * later) with null: how many it didn't list before, or why not. Nothing on the machine changes */
++export async function addRemoteProjects(
++  workspace: string,
++  machine: string,
++  serverWorkspace: string,
++  projects: PickedRemoteProject[] | null,
++): Promise<{ ok: true; added: number } | { ok: false; message: string }> {
++  try {
++    const answer = await invoke<{ added?: unknown }>('add_remote_projects', {
++      workspace,
++      machine,
++      serverWorkspace,
++      projects,
++    });
++    return { ok: true, added: typeof answer.added === 'number' ? answer.added : 0 };
++  } catch (e) {
++    return { ok: false, message: message(e) };
++  }
++}
++
+ /** Machine `id` called `name` now */
+ export async function renameMachine(id: string, name: string): Promise<{ ok: true } | { ok: false; message: string }> {
+   try {
+diff --git a/dashboard/src/lib/machine-projects.ts b/dashboard/src/lib/machine-projects.ts
+new file mode 100644
+index 00000000..e5a7cc10
+--- /dev/null
++++ b/dashboard/src/lib/machine-projects.ts
+@@ -0,0 +1,131 @@
++// Choosing a machine's projects for a workspace here (docs/remote-projects-design.md §3.4, ATM-1038): the app's
++// answer read (atm on the machine's workspaces, each with its projects, those the workspace lists marked), what the
++// user picked, and the additions it makes: all of a machine's workspace (now and later), or some of its projects.
++import type { PickedRemoteProject } from './api/machines';
++
++/** One of the machine's projects, as its atm lists it */
++export interface MachineProject {
++  id: string;
++  name: string;
++  key: string | null;
++  /** Its folder on the machine */
++  path: string;
++  /** Its folder is gone there */
++  missing: boolean;
++  /** The workspace here lists it already */
++  listed: boolean;
++}
++
++/** One of the machine's workspaces, with its projects */
++export interface MachineWorkspace {
++  id: string;
++  name: string;
++  /** The workspace here lists all of it already */
++  allListed: boolean;
++  projects: MachineProject[];
++}
++
++const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
++const records = (v: unknown): Record<string, unknown>[] =>
++  Array.isArray(v) ? v.filter((e): e is Record<string, unknown> => !!e && typeof e === 'object') : [];
++
++/** The machine's workspaces in the app's answer (`{workspaces: [{id, name, all_listed, projects: [...]}]}`), read
++ * leniently: a workspace or a project without an ID, or a project without a folder, is left out; a name is its ID
++ * without one */
++export function catalogOf(answer: unknown): MachineWorkspace[] {
++  const workspaces = records((answer as { workspaces?: unknown } | null)?.workspaces);
++  return workspaces.flatMap((w) => {
++    const id = text(w.id);
++    if (!id) return [];
++    const projects = records(w.projects).flatMap((p) => {
++      const pid = text(p.id);
++      const path = text(p.path);
++      if (!pid || !path) return [];
++      return [
++        {
++          id: pid,
++          name: text(p.name) ?? pid,
++          key: text(p.key),
++          path,
++          missing: p.missing === true,
++          listed: p.listed === true,
++        },
++      ];
++    });
++    return [{ id, name: text(w.name) ?? id, allListed: w.all_listed === true, projects }];
++  });
++}
++
++/** What the user picked: the machine's workspaces taken whole, and the projects picked in each of the others */
++export interface ProjectPicks {
++  /** By the machine's workspace ID */
++  all: ReadonlySet<string>;
++  /** By the machine's workspace ID, the IDs of its projects picked */
++  projects: ReadonlyMap<string, ReadonlySet<string>>;
++}
++
++export const NO_PICKS: ProjectPicks = { all: new Set(), projects: new Map() };
++
++/** `picks` with the machine's workspace `workspace` taken whole, or no longer */
++export function pickAll(picks: ProjectPicks, workspace: string, on: boolean): ProjectPicks {
++  const all = new Set(picks.all);
++  if (on) all.add(workspace);
++  else all.delete(workspace);
++  return { all, projects: picks.projects };
++}
++
++/** `picks` with project `project` of the machine's workspace `workspace` picked, or no longer */
++export function pickProject(picks: ProjectPicks, workspace: string, project: string, on: boolean): ProjectPicks {
++  const projects = new Map(picks.projects);
++  const picked = new Set(projects.get(workspace));
++  if (on) picked.add(project);
++  else picked.delete(project);
++  projects.set(workspace, picked);
++  return { all: picks.all, projects };
++}
++
++/** One addition to make: all of the machine's workspace `serverWorkspace` (`projects` null), or those projects */
++export interface RemoteAddition {
++  serverWorkspace: string;
++  name: string;
++  projects: PickedRemoteProject[] | null;
++}
++
++/** The additions `picks` makes, in the catalog's order: a workspace taken whole that the workspace here doesn't list
++ * whole yet, and the projects picked of each other one that it doesn't list yet */
++export function additionsOf(catalog: readonly MachineWorkspace[], picks: ProjectPicks): RemoteAddition[] {
++  return catalog.flatMap((w): RemoteAddition[] => {
++    if (w.allListed) return [];
++    if (picks.all.has(w.id)) return [{ serverWorkspace: w.id, name: w.name, projects: null }];
++    const picked = picks.projects.get(w.id);
++    const projects = w.projects
++      .filter((p) => !p.listed && picked?.has(p.id))
++      .map(({ id, name, path }) => ({ id, name, path }));
++    return projects.length ? [{ serverWorkspace: w.id, name: w.name, projects }] : [];
++  });
++}
++
++const plural = (n: number) => `${n} project${n === 1 ? '' : 's'}`;
++
++/** The Add button's label for `additions`: how many projects, and the workspaces taken whole */
++export function addLabel(additions: readonly RemoteAddition[]): string {
++  const whole = additions.filter((a) => a.projects === null).map((a) => a.name);
++  const some = additions.reduce((n, a) => n + (a.projects?.length ?? 0), 0);
++  if (!whole.length) return some ? `Add ${plural(some)}` : 'Add';
++  const all = `Add all of ${whole.join(', ')}`;
++  return some ? `${all} and ${plural(some)}` : all;
++}
++
++/** The picker's last line, always shown, and in place of the list on a machine with no projects (Hakan, CR-382) */
++export function unlistedHint(machine: string): string {
++  return `Don’t see your project? Run atm db migrate once in its folder on ${machine}.`;
++}
++
++/** Why a project isn't listed: its tooltip */
++export function unlistedWhy(machine: string): string {
++  return (
++    `atm on ${machine} lists only the projects it has met there. A clone nobody ran atm in yet is missing until ` +
++    'atm db migrate runs once in its folder (atm db init for a folder with no tasks yet). The app doesn’t create ' +
++    'projects on another machine.'
++  );
++}
+diff --git a/dashboard/src/lib/machines/AddMachineDialog.svelte b/dashboard/src/lib/machines/AddMachineDialog.svelte
+index eb82ce8b..fbda554a 100644
+--- a/dashboard/src/lib/machines/AddMachineDialog.svelte
++++ b/dashboard/src/lib/machines/AddMachineDialog.svelte
+@@ -4,13 +4,18 @@
+   // connection's steps in place, one at a time, as the app tells them (corridor installing its bridge, with its
+   // progress; a Tailscale approval in the browser; a new host key's fingerprint to confirm), and each failure with what
+   // to do. Nothing is kept until atm answers on the machine; once it has, its name can be changed. Closing the dialog
+-  // only stops listening: a connection already started goes on in the app.
++  // only stops listening: a connection already started goes on in the app. Opened for a workspace here (ATM-1038:
++  // Add project's From another machine…), the machine's projects are chosen for it next; for a machine added before,
++  // the dialog starts there.
+   import { addMachine, machineSuggestions, renameMachine } from '../api/machines';
+   import type { ConnectionNotice, Machine, MachineForm, MachineSuggestion } from '../api/machines';
+   import { openUrl } from '../api/shell';
+   import { connectingView, formOf, matchingSuggestions, shortName, sourceLabel } from '../add-machine';
+   import { dashboard } from '../state.svelte';
+   import Dialog from '../ui/Dialog.svelte';
++  import { workspaceName } from '../ui/WorkspaceMark.svelte';
++  import MachineProjects from './MachineProjects.svelte';
++  import { machineDialog, type ChosenMachine } from './target.svelte';
+ 
+   const open = $derived(dashboard.dialog === 'add-machine');
+ 
+@@ -19,7 +24,14 @@
+     | { step: 'connecting' }
+     | { step: 'host_key'; fingerprint: string }
+     | { step: 'failure'; title: string; message: string }
+-    | { step: 'added'; machine: Machine; version: string };
++    | { step: 'added'; machine: Machine; version: string }
++    | { step: 'projects'; machine: ChosenMachine; workspace: string };
++
++  /** The workspace here projects are added to, by its name */
++  const nameOf = (id: string) => {
++    const known = dashboard.workspaces.find((w) => w.id === id);
++    return known ? workspaceName(known) : id;
++  };
+ 
+   let fields = $state({ host: '', user: '', port: '' });
+   let problem = $state<string | null>(null);
+@@ -47,6 +59,11 @@
+     view = { step: 'form' };
+     notice = null;
+     suggestions = [];
++    const { workspace, machine } = machineDialog;
++    if (workspace && machine) {
++      view = { step: 'projects', machine, workspace };
++      return;
++    }
+     void machineSuggestions().then((found) => (suggestions = found));
+   });
+ 
+@@ -100,21 +117,28 @@
+         return;
+       }
+     }
++    const workspace = machineDialog.workspace;
++    if (workspace) view = { step: 'projects', machine: { id: machine.id, name: wanted || machine.name }, workspace };
++    else close();
++  }
++
++  async function projectsAdded() {
++    await dashboard.reloadWorkspaces();
+     close();
+   }
+ 
++  const title = $derived.by(() => {
++    if (view.step === 'projects') return `Add projects from ${view.machine.name} to ${nameOf(view.workspace)}`;
++    return view.step === 'form' ? 'Add a machine' : `Add a machine: ${called}`;
++  });
++
+   function pick(suggestion: MachineSuggestion) {
+     fields.host = suggestion.host;
+     hostFocused = false;
+   }
+ </script>
+ 
+-<Dialog
+-  id="add-machine"
+-  title={view.step === 'form' ? 'Add a machine' : `Add a machine: ${called}`}
+-  {open}
+-  onclose={close}
+->
++<Dialog id="add-machine" {title} {open} onclose={close}>
+   {#if view.step === 'form'}
+     <form
+       class="add-machine-form"
+@@ -245,6 +269,16 @@
+         >
+       </div>
+     </section>
++  {:else if view.step === 'projects'}
++    {#key `${view.machine.id} ${view.workspace}`}
++      <MachineProjects
++        machine={view.machine}
++        workspace={view.workspace}
++        workspaceName={nameOf(view.workspace)}
++        oncancel={close}
++        onadded={() => void projectsAdded()}
++      />
++    {/key}
+   {:else}
+     <form
+       class="add-machine-step"
+@@ -255,13 +289,19 @@
+       }}
+     >
+       <h4>{view.machine.name} is added</h4>
+-      <p>atm {view.version} answered there. A workspace’s <em>Add project</em> adds its projects there.</p>
++      {#if machineDialog.workspace}
++        <p>atm {view.version} answered there. Next, choose its projects for {nameOf(machineDialog.workspace)}.</p>
++      {:else}
++        <p>atm {view.version} answered there. A workspace’s <em>Add project</em> adds its projects there.</p>
++      {/if}
+       <label class="add-machine-name"
+         >Its name in atm <input id="add-machine-name" bind:value={name} maxlength="64" /></label
+       >
+       {#if renameProblem}<p class="add-machine-problem" role="alert">{renameProblem}</p>{/if}
+       <div class="add-machine-actions">
+-        <button type="submit" class="workspace-button primary" id="add-machine-done">Done</button>
++        <button type="submit" class="workspace-button primary" id="add-machine-done"
++          >{machineDialog.workspace ? 'Choose its projects' : 'Done'}</button
++        >
+       </div>
+     </form>
+   {/if}
+diff --git a/dashboard/src/lib/machines/MachineProjects.svelte b/dashboard/src/lib/machines/MachineProjects.svelte
+new file mode 100644
+index 00000000..76b5c9c2
+--- /dev/null
++++ b/dashboard/src/lib/machines/MachineProjects.svelte
+@@ -0,0 +1,284 @@
++<script lang="ts">
++  // Choosing a machine's projects for a workspace here (docs/remote-projects-design.md §3.4, ATM-1038), in the Add
++  // machine dialog: atm on the machine's workspaces, each with its projects, read through its connection; each
++  // workspace whole (now and later) or some of its projects; those the workspace lists already checked and disabled.
++  // It always ends with how to get a project that isn't listed (Hakan, CR-382), with why; a machine with no projects
++  // says the same in place of the list. Adding writes entries in the workspace here only.
++  import { addRemoteProjects, machineCatalog } from '../api/machines';
++  import {
++    NO_PICKS,
++    addLabel,
++    additionsOf,
++    catalogOf,
++    pickAll,
++    pickProject,
++    unlistedWhy,
++    type MachineWorkspace,
++  } from '../machine-projects';
++  import InfoTip from '../ui/InfoTip.svelte';
++
++  let {
++    machine,
++    workspace,
++    workspaceName,
++    oncancel,
++    onadded,
++  }: {
++    machine: { id: string; name: string };
++    /** The workspace here, its ID */
++    workspace: string;
++    workspaceName: string;
++    oncancel: () => void;
++    /** Added: how many projects the workspace didn't list before */
++    onadded: (added: number) => void;
++  } = $props();
++
++  /** Between a project's key and its name: in an expression, as markup would lose its spaces at the {#if}'s end */
++  const BETWEEN = ' · ';
++
++  let catalog = $state.raw<MachineWorkspace[] | null>(null);
++  let failure = $state<string | null>(null);
++  let picks = $state.raw(NO_PICKS);
++  let problem = $state<string | null>(null);
++  let busy = $state(false);
++
++  async function load() {
++    catalog = null;
++    failure = null;
++    const read = await machineCatalog(machine.id, workspace);
++    if (read.ok) catalog = catalogOf(read.answer);
++    else failure = read.message;
++  }
++
++  $effect(() => {
++    void load();
++  });
++
++  const additions = $derived(catalog ? additionsOf(catalog, picks) : []);
++  const empty = $derived(!!catalog && catalog.every((w) => w.projects.length === 0));
++  const single = $derived(catalog?.length === 1);
++
++  async function add() {
++    if (!additions.length || busy) return;
++    busy = true;
++    problem = null;
++    let added = 0;
++    for (const addition of additions) {
++      const result = await addRemoteProjects(workspace, machine.id, addition.serverWorkspace, addition.projects);
++      if (!result.ok) {
++        problem = result.message;
++        busy = false;
++        return;
++      }
++      added += result.added;
++    }
++    busy = false;
++    onadded(added);
++  }
++</script>
++
++<section class="machine-projects" id="machine-projects" aria-label="{machine.name}’s projects">
++  {#if failure}
++    <p class="machine-projects-problem" id="machine-projects-failure" role="alert">{failure}</p>
++    <div class="machine-projects-actions">
++      <button type="button" class="workspace-button" onclick={oncancel}>Cancel</button>
++      <button type="button" class="workspace-button primary" id="machine-projects-retry" onclick={() => void load()}
++        >Try again</button
++      >
++    </div>
++  {:else if !catalog}
++    <p class="machine-projects-note" id="machine-projects-loading">Reading {machine.name}’s projects…</p>
++  {:else}
++    {#if !empty}
++      <!-- Only the list scrolls: the hint's tooltip, below it, isn't clipped -->
++      <div class="machine-projects-scroll">
++        {#each catalog as server (server.id)}
++          <fieldset class="machine-projects-workspace" data-workspace={server.id}>
++            {#if !single}<legend>{server.name}</legend>{/if}
++            <label class="machine-projects-all">
++              <input
++                type="checkbox"
++                data-all={server.id}
++                checked={server.allListed || picks.all.has(server.id)}
++                disabled={server.allListed || busy}
++                onchange={(e) => (picks = pickAll(picks, server.id, e.currentTarget.checked))}
++              />
++              <span>
++                {single ? `All projects on ${machine.name}` : `All of ${server.name} on ${machine.name}`}, now and later{#if server.allListed}<span
++                    class="machine-projects-listed">{` · already in ${workspaceName}`}</span
++                  >{/if}
++              </span>
++            </label>
++            {#if server.projects.length}
++              <ul class="machine-projects-list">
++                {#each server.projects as project (project.id)}
++                  {@const whole = server.allListed || picks.all.has(server.id)}
++                  <li>
++                    <label class:missing={project.missing}>
++                      <input
++                        type="checkbox"
++                        data-project={project.id}
++                        checked={whole || project.listed || !!picks.projects.get(server.id)?.has(project.id)}
++                        disabled={whole || project.listed || busy}
++                        onchange={(e) => (picks = pickProject(picks, server.id, project.id, e.currentTarget.checked))}
++                      />
++                      <span class="machine-project-text">
++                        <span class="machine-project-name"
++                          >{#if project.key}<span class="machine-project-key">{project.key}</span
++                            >{BETWEEN}{/if}{project.name}</span
++                        >
++                        <span class="machine-project-path" title={project.path}>{project.path}</span>
++                        {#if project.listed}<span class="machine-projects-listed">already in {workspaceName}</span
++                          >{:else if project.missing}<span class="machine-projects-listed"
++                            >its folder is gone there</span
++                          >{/if}
++                      </span>
++                    </label>
++                  </li>
++                {/each}
++              </ul>
++            {:else}
++              <p class="machine-projects-note">No projects in it yet.</p>
++            {/if}
++          </fieldset>
++        {/each}
++      </div>
++    {/if}
++    <p class="machine-projects-hint" class:alone={empty} id="machine-projects-hint" title={unlistedWhy(machine.name)}>
++      <!-- unlistedHint's words, the command as code -->
++      <span>Don’t see your project? Run <code>atm db migrate</code> once in its folder on {machine.name}.</span>
++      {#if !empty}
++        <InfoTip label="projects that aren’t listed" id="machine-projects-why">{unlistedWhy(machine.name)}</InfoTip>
++      {/if}
++    </p>
++    <!-- With nothing listed, why is what there is to say: in full, as no tooltip fits the short dialog -->
++    {#if empty}<p class="machine-projects-note" id="machine-projects-why-text">{unlistedWhy(machine.name)}</p>{/if}
++    {#if problem}<p class="machine-projects-problem" role="alert">{problem}</p>{/if}
++    <div class="machine-projects-actions">
++      <button type="button" class="workspace-button" onclick={oncancel}>Cancel</button>
++      <button
++        type="button"
++        class="workspace-button primary"
++        id="machine-projects-add"
++        disabled={!additions.length || busy}
++        onclick={() => void add()}>{addLabel(additions)}</button
++      >
++    </div>
++  {/if}
++</section>
++
++<style>
++  .machine-projects {
++    display: flex;
++    flex-direction: column;
++    font-size: var(--text-sm);
++    gap: var(--space-4);
++    min-width: min(520px, 80vw);
++  }
++  .machine-projects-scroll {
++    display: flex;
++    flex-direction: column;
++    gap: var(--space-4);
++    max-height: 50vh;
++    overflow-y: auto;
++  }
++  .machine-projects-workspace {
++    border: 1px solid var(--border);
++    border-radius: var(--radius-md);
++    display: flex;
++    flex-direction: column;
++    gap: var(--space-3);
++    margin: 0;
++    padding: var(--space-4);
++  }
++  .machine-projects-workspace legend {
++    color: var(--text-muted);
++    font-size: var(--text-xs);
++    letter-spacing: 0.04em;
++    padding: 0 var(--space-2);
++    text-transform: uppercase;
++  }
++  label {
++    align-items: flex-start;
++    cursor: pointer;
++    display: flex;
++    gap: var(--space-3);
++  }
++  label:has(input:disabled) {
++    cursor: default;
++  }
++  input[type='checkbox'] {
++    accent-color: var(--accent);
++    margin-top: var(--space-1);
++  }
++  .machine-projects-all {
++    font-weight: 600;
++  }
++  .machine-projects-list {
++    display: flex;
++    flex-direction: column;
++    gap: var(--space-2);
++    list-style: none;
++    margin: 0;
++    padding: 0 0 0 var(--space-5);
++  }
++  .machine-project-text {
++    display: flex;
++    flex-direction: column;
++    min-width: 0;
++  }
++  .machine-project-key {
++    font-family: var(--font-mono);
++    font-size: var(--text-xs);
++  }
++  .machine-project-path {
++    color: var(--text-muted);
++    font-family: var(--font-mono);
++    font-size: var(--text-xs);
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++  }
++  .missing .machine-project-name {
++    color: var(--text-muted);
++  }
++  .machine-projects-listed {
++    color: var(--text-muted);
++    font-size: var(--text-xs);
++    font-weight: normal;
++  }
++  .machine-projects-hint {
++    align-items: center;
++    color: var(--text-muted);
++    display: flex;
++    font-size: var(--text-sm);
++    gap: var(--space-2);
++    margin: 0;
++  }
++  /* At the dialog's foot, the why opens upward, over the list, where the dialog doesn't clip it */
++  .machine-projects-hint :global(.infotip-popover) {
++    bottom: calc(100% + var(--space-3));
++    top: auto;
++  }
++  .machine-projects-hint.alone {
++    color: var(--text);
++  }
++  .machine-projects-note {
++    color: var(--text-muted);
++    font-size: var(--text-sm);
++    margin: 0;
++  }
++  .machine-projects-problem {
++    color: var(--red);
++    margin: 0;
++  }
++  .machine-projects-hint code {
++    font-family: var(--font-mono);
++    font-size: var(--text-xs);
++  }
++  .machine-projects-actions {
++    display: flex;
++    gap: var(--space-3);
++    justify-content: flex-end;
++  }
++</style>
+diff --git a/dashboard/src/lib/machines/target.svelte.ts b/dashboard/src/lib/machines/target.svelte.ts
+new file mode 100644
+index 00000000..6ad9cc31
+--- /dev/null
++++ b/dashboard/src/lib/machines/target.svelte.ts
+@@ -0,0 +1,27 @@
++// What the Add machine dialog is opened for (docs/remote-projects-design.md §3.1, ATM-1038): a machine only (the
++// Workspaces screen's Add a machine), a machine for a workspace here (Add project's From another machine…: once it
++// answers, its projects are chosen for that workspace), or the projects of a machine added before (Add project's
++// machines list: straight to choosing them).
++
++import { dashboard } from '../state.svelte';
++
++/** A machine already added, by its ID and what the user calls it */
++export interface ChosenMachine {
++  id: string;
++  name: string;
++}
++
++/** The workspace here projects are added to, and the machine whose projects are chosen; each none when not given */
++export interface MachineDialogTarget {
++  workspace: string | null;
++  machine: ChosenMachine | null;
++}
++
++export const machineDialog = $state<MachineDialogTarget>({ workspace: null, machine: null });
++
++/** Opens the Add machine dialog for `target` (nothing given: a machine only) */
++export function openAddMachine(target: Partial<MachineDialogTarget> = {}) {
++  machineDialog.workspace = target.workspace ?? null;
++  machineDialog.machine = target.machine ?? null;
++  dashboard.openDialog('add-machine');
++}
+diff --git a/dashboard/src/lib/ui/Icon.svelte b/dashboard/src/lib/ui/Icon.svelte
+index 2c1b0bcc..f1b81bf8 100644
+--- a/dashboard/src/lib/ui/Icon.svelte
++++ b/dashboard/src/lib/ui/Icon.svelte
+@@ -63,6 +63,7 @@
+     Scan,
+     Search,
+     Send,
++    Server,
+     Settings,
+     SlidersHorizontal,
+     Snowflake,
+@@ -135,6 +136,7 @@
+     scan: Scan,
+     search: Search,
+     send: Send,
++    server: Server,
+     settings: Settings,
+     'sliders-horizontal': SlidersHorizontal,
+     snowflake: Snowflake,
+diff --git a/dashboard/src/lib/workspaces/WorkspaceAddProject.svelte b/dashboard/src/lib/workspaces/WorkspaceAddProject.svelte
+index af8db6fd..87dd0172 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceAddProject.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceAddProject.svelte
+@@ -2,11 +2,14 @@
+   // Add project… on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): one menu with two ways in.
+   // A project atm knows (another workspace lists it), in the app and the browser; a folder, in the app only, picked in
+   // the system's folder dialog or by its path: a folder with no project yet is set up only after a confirmation naming
+-  // it.
++  // it. In the app, a third: another machine's projects (ATM-1038), a new machine's through the Add machine dialog, or
++  // those of a machine added before, chosen in the same dialog.
+   import { Popover } from 'bits-ui';
+   import { untrack } from 'svelte';
+   import { inApp } from '../api/http';
++  import { listMachines, type Machine } from '../api/machines';
+   import { addFolder, addKnownProject, chooseFolder, setUpFolder } from '../api/workspace-changes';
++  import { openAddMachine } from '../machines/target.svelte';
+   import Icon from '../ui/Icon.svelte';
+   import type { KnownProject } from '../workspace-screen';
+ 
+@@ -71,6 +74,18 @@
+     await onchanged({ ok: true });
+   }
+ 
++  // The machines added before, read each time it opens, in the app (ATM-1038)
++  let machines = $state.raw<Machine[]>([]);
++  $effect(() => {
++    if (open && inApp) void listMachines().then((found) => (machines = found));
++  });
++
++  /** The Add machine dialog for this workspace: a new machine (null), or the projects of one added before */
++  function fromMachine(machine: Machine | null) {
++    open = false;
++    openAddMachine({ workspace, machine: machine && { id: machine.id, name: machine.name } });
++  }
++
+   async function confirmSetUp(folder: string) {
+     busy = true;
+     const made = await setUpFolder(workspace, folder);
+@@ -162,6 +177,28 @@
+                 >
+               </form>
+             {/if}
++            {#if inApp}
++              <span class="menu-label">Another machine</span>
++              <button class="workspace-button" id="workspace-from-machine" onclick={() => fromMachine(null)}
++                ><Icon name="server" size={14} /> From another machine…</button
++              >
++              {#if machines.length}
++                <ul class="workspace-known" id="workspace-machines">
++                  {#each machines as machine (machine.id)}
++                    <li>
++                      <button
++                        class="workspace-known-project"
++                        data-machine={machine.id}
++                        onclick={() => fromMachine(machine)}
++                      >
++                        <span class="workspace-project-name">{machine.name}</span>
++                        <span class="workspace-project-path">{machine.host}</span>
++                      </button>
++                    </li>
++                  {/each}
++                </ul>
++              {/if}
++            {/if}
+             {#if problem}<p class="workspace-problem" role="alert">{problem}</p>{/if}
+           </div>
+         </div>
+@@ -181,6 +218,7 @@
+   .workspace-known {
+     display: flex;
+     flex-direction: column;
++    font-size: var(--text-sm);
+     gap: var(--space-1);
+     list-style: none;
+     margin: 0;
+diff --git a/dashboard/src/lib/workspaces/WorkspacesPage.svelte b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+index 646612f7..ee843764 100644
+--- a/dashboard/src/lib/workspaces/WorkspacesPage.svelte
++++ b/dashboard/src/lib/workspaces/WorkspacesPage.svelte
+@@ -7,6 +7,7 @@
+   import { workspacesOf } from '../address';
+   import { inApp } from '../api/http';
+   import { editWorkspace } from '../api/workspace-changes';
++  import { openAddMachine } from '../machines/target.svelte';
+   import { navigate } from '../navigation';
+   import { dashboard } from '../state.svelte';
+   import Icon from '../ui/Icon.svelte';
+@@ -117,7 +118,7 @@
+     >
+     {#if inApp}
+       <h2 class="workspaces-heading machines">Machines</h2>
+-      <button class="workspaces-new" id="workspaces-add-machine" onclick={() => dashboard.openDialog('add-machine')}
++      <button class="workspaces-new" id="workspaces-add-machine" onclick={() => openAddMachine()}
+         ><Icon name="plus" size={14} /> Add a machine</button
+       >
+     {/if}
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 53eb5647..e3963e91 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1573,6 +1573,10 @@ export class TasksServer {
+     ok?: Record<string, unknown>;
+     error?: string;
+   }[] = [];
++  /** The machines `list_machines` answers (ATM-1038) */
++  machines: { id: string; name: string; host: string }[] = [];
++  /** What `machine_projects` answers, by machine ID: its workspaces with their projects */
++  machineCatalogs: Record<string, { workspaces: unknown[] }> = {};
+   /** The machine commands the page called, with their arguments (the channel left out) */
+   machineCalls: { command: string; args: Record<string, unknown> }[] = [];
+ 
+@@ -1951,6 +1955,15 @@ export class TasksServer {
+       // The machines (ATM-1037): the suggestions, and each add played as the next script says
+       case 'machine_suggestions':
+         return { ok: { suggestions: this.machineSuggestions } };
++      // A machine's projects (ATM-1038): its catalog as `machineCatalogs` gives it, the additions recorded
++      case 'list_machines':
++        return { ok: { machines: this.machines } };
++      case 'machine_projects':
++        this.machineCalls.push({ command, args });
++        return { ok: this.machineCatalogs[String(args.machine)] ?? { workspaces: [] } };
++      case 'add_remote_projects':
++        this.machineCalls.push({ command, args });
++        return { ok: { added: Array.isArray(args.projects) ? args.projects.length : 1 } };
+       case 'rename_machine':
+         this.machineCalls.push({ command, args });
+         return { ok: { id: args.machine, name: args.name } };
+diff --git a/dashboard/tests/e2e/machine-projects.spec.ts b/dashboard/tests/e2e/machine-projects.spec.ts
+new file mode 100644
+index 00000000..2371a3b0
+--- /dev/null
++++ b/dashboard/tests/e2e/machine-projects.spec.ts
+@@ -0,0 +1,117 @@
++// Choosing a machine's projects for a workspace (ATM-1038, docs/remote-projects-design.md §3.1, §3.4) in the app, from
++// a workspace's Add project: a machine added before, straight to its projects, and a new one through the Add machine
++// dialog. The fixture plays the app's machine commands.
++import { expect, test } from './helpers';
++
++const project = (id: string, fields: Record<string, unknown> = {}) => ({
++  id,
++  name: id.toUpperCase(),
++  key: id.toUpperCase(),
++  path: `/home/me/${id}`,
++  missing: false,
++  listed: false,
++  ...fields,
++});
++
++const catalog = {
++  workspaces: [
++    {
++      id: 'default',
++      name: 'default',
++      all_listed: false,
++      projects: [project('atm'), project('fig'), project('lab', { listed: true })],
++    },
++  ],
++};
++
++test.describe('a machine’s projects', () => {
++  test('a machine added before: its projects chosen from Add project, the hint always last', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp();
++    tasksServer.use('standard');
++    tasksServer.machines = [{ id: 'build-box', name: 'build-box', host: 'build-box' }];
++    tasksServer.machineCatalogs = { 'build-box': catalog };
++    await page.goto('/workspaces?w=default');
++    await page.locator('#workspace-add').click();
++    await page.locator('#workspace-machines [data-machine="build-box"]').click();
++
++    const picker = page.locator('#machine-projects');
++    await expect(page.locator('#add-machine-panel h3')).toHaveText('Add projects from build-box to default');
++    await expect(picker.locator('[data-project="lab"]')).toBeChecked();
++    await expect(picker.locator('[data-project="lab"]')).toBeDisabled();
++    await expect(page.locator('#machine-projects-hint')).toHaveText(
++      'Don’t see your project? Run atm db migrate once in its folder on build-box.',
++    );
++    await picker.locator('[data-project="fig"]').check();
++    await expect(page.locator('#machine-projects-add')).toHaveText('Add 1 project');
++    await page.locator('#machine-projects-add').click();
++    await expect(page.locator('#add-machine-panel')).toBeHidden();
++    expect(tasksServer.machineCalls.filter((c) => c.command === 'add_remote_projects')).toEqual([
++      {
++        command: 'add_remote_projects',
++        args: {
++          workspace: 'default',
++          machine: 'build-box',
++          serverWorkspace: 'default',
++          projects: [{ id: 'fig', name: 'FIG', path: '/home/me/fig' }],
++        },
++      },
++    ]);
++  });
++
++  test('a new machine: added through the dialog, then all its projects, now and later', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp();
++    tasksServer.use('standard');
++    tasksServer.machineCatalogs = { 'build-box': catalog };
++    tasksServer.addMachineScripts = [
++      {
++        notices: [],
++        ok: { outcome: 'added', machine: { id: 'build-box', name: 'build-box', host: 'build-box' }, version: '0.50.0' },
++      },
++    ];
++    await page.goto('/workspaces?w=default');
++    await page.locator('#workspace-add').click();
++    await page.locator('#workspace-from-machine').click();
++    await page.locator('#add-machine-host').fill('build-box');
++    await page.locator('#add-machine-connect').click();
++    await expect(page.locator('#add-machine-added')).toContainText('Next, choose its projects for default.');
++    await page.locator('#add-machine-done').click();
++    await page.locator('[data-all="default"]').check();
++    await expect(page.locator('#machine-projects [data-project="atm"]')).toBeChecked();
++    await expect(page.locator('#machine-projects-add')).toHaveText('Add all of default');
++    await page.locator('#machine-projects-add').click();
++    await expect(page.locator('#add-machine-panel')).toBeHidden();
++    expect(tasksServer.machineCalls.filter((c) => c.command === 'add_remote_projects')).toEqual([
++      {
++        command: 'add_remote_projects',
++        args: { workspace: 'default', machine: 'build-box', serverWorkspace: 'default', projects: null },
++      },
++    ]);
++  });
++
++  test('a machine with no projects says how to get one there, in place of the list', async ({ page, tasksServer }) => {
++    await tasksServer.asApp();
++    tasksServer.use('standard');
++    tasksServer.machines = [{ id: 'empty-box', name: 'empty-box', host: 'empty-box' }];
++    tasksServer.machineCatalogs = { 'empty-box': { workspaces: [{ id: 'default', projects: [] }] } };
++    await page.goto('/workspaces?w=default');
++    await page.locator('#workspace-add').click();
++    await page.locator('#workspace-machines [data-machine="empty-box"]').click();
++    await expect(page.locator('#machine-projects-hint')).toHaveClass(/alone/);
++    await expect(page.locator('#machine-projects fieldset')).toHaveCount(0);
++    await expect(page.locator('#machine-projects-add')).toBeDisabled();
++  });
++
++  test('the browser’s Add project has no other machine', async ({ page, tasksServer }) => {
++    tasksServer.use('standard');
++    await page.goto('/workspaces?w=default');
++    await page.locator('#workspace-add').click();
++    await expect(page.locator('#workspace-add-panel')).toBeVisible();
++    await expect(page.locator('#workspace-from-machine')).toHaveCount(0);
++  });
++});
+diff --git a/dashboard/tests/unit/AddMachineDialog.component.test.ts b/dashboard/tests/unit/AddMachineDialog.component.test.ts
+index 148e7418..23a5ab4a 100644
+--- a/dashboard/tests/unit/AddMachineDialog.component.test.ts
++++ b/dashboard/tests/unit/AddMachineDialog.component.test.ts
+@@ -3,6 +3,7 @@ import { tick } from 'svelte';
+ import { beforeEach, describe, expect, it, vi } from 'vitest';
+ import type { AdditionResult, ConnectionNotice, MachineForm } from '../../src/lib/api/machines';
+ import AddMachineDialog from '../../src/lib/machines/AddMachineDialog.svelte';
++import { machineDialog, openAddMachine } from '../../src/lib/machines/target.svelte';
+ import { dashboard } from '../../src/lib/state.svelte';
+ 
+ // The Add machine dialog (ATM-1037): each step of the first connection and each failure, the app's commands a fake's.
+@@ -14,6 +15,11 @@ const api = vi.hoisted(() => ({
+   ]),
+   addMachine: vi.fn(),
+   renameMachine: vi.fn(async (): Promise<{ ok: true } | { ok: false; message: string }> => ({ ok: true })),
++  machineCatalog: vi.fn(async () => ({
++    ok: true as const,
++    answer: { workspaces: [{ id: 'default', projects: [{ id: 'atm', name: 'ATM', path: '/src/atm' }] }] },
++  })),
++  addRemoteProjects: vi.fn(async () => ({ ok: true as const, added: 1 })),
+ }));
+ vi.mock('../../src/lib/api/machines', () => api);
+ const shell = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+@@ -58,6 +64,8 @@ const added: AdditionResult = {
+ beforeEach(() => {
+   held = [];
+   dashboard.closeDialog();
++  machineDialog.workspace = null;
++  machineDialog.machine = null;
+   for (const fn of [...Object.values(api), ...Object.values(shell)]) fn.mockClear();
+   api.addMachine.mockImplementation(
+     (form: MachineForm, fingerprint: string | null, tell: (n: ConnectionNotice) => void) =>
+@@ -76,9 +84,7 @@ describe('the form', () => {
+     await fireEvent.input(host, { target: { value: 'gpu' } });
+     expect(
+       [...document.querySelectorAll<HTMLElement>('#add-machine-suggestions button')].map((b) => b.dataset.host),
+-    ).toEqual([
+-      'gpu-vm',
+-    ]);
++    ).toEqual(['gpu-vm']);
+     await fireEvent.click($('#add-machine-suggestions button')!);
+     expect(host).toHaveValue('gpu-vm');
+     expect($('#add-machine-suggestions')).toBeNull();
+@@ -193,3 +199,41 @@ describe('connecting the first time', () => {
+     expect($('#add-machine-failure')).toBeNull();
+   });
+ });
++
++describe('opened for a workspace (ATM-1038)', () => {
++  it('for a machine added before, starts at choosing its projects, and closes once they are added', async () => {
++    const reload = vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
++    openAddMachine({ workspace: 'work', machine: { id: 'box', name: 'Build box' } });
++    render(AddMachineDialog);
++    expect(await found('#add-machine-panel h3')).toHaveTextContent('Add projects from Build box to work');
++    await waitFor(() => expect(api.machineCatalog).toHaveBeenCalledWith('box', 'work'));
++    expect(api.machineSuggestions).not.toHaveBeenCalled();
++    await fireEvent.click(await found('[data-project="atm"]'));
++    await fireEvent.click($('#machine-projects-add')!);
++    await waitFor(() => expect(dashboard.dialog).toBeNull());
++    expect(api.addRemoteProjects).toHaveBeenCalledWith('work', 'box', 'default', [
++      { id: 'atm', name: 'ATM', path: '/src/atm' },
++    ]);
++    expect(reload).toHaveBeenCalled();
++    reload.mockRestore();
++  });
++
++  it('for a new machine, goes on to choosing its projects once it is added, by the name it was given', async () => {
++    openAddMachine({ workspace: 'work' });
++    render(AddMachineDialog);
++    await fireEvent.input(await found('#add-machine-host'), { target: { value: 'build-box' } });
++    await fireEvent.click($('#add-machine-connect')!);
++    await tick();
++    held[0].answer(added);
++    expect(await found('#add-machine-added')).toHaveTextContent('Next, choose its projects for work.');
++    await fireEvent.input($('#add-machine-name')!, { target: { value: 'Build box' } });
++    expect($('#add-machine-done')).toHaveTextContent('Choose its projects');
++    await fireEvent.click($('#add-machine-done')!);
++    expect(await found('#machine-projects')).toBeInTheDocument();
++    expect($('#add-machine-panel h3')).toHaveTextContent('Add projects from Build box to work');
++    expect(api.machineCatalog).toHaveBeenCalledWith('build-box', 'work');
++    // Cancel there closes the dialog: the machine stays added
++    await fireEvent.click(await found('#machine-projects .workspace-button:not(.primary)'));
++    expect(dashboard.dialog).toBeNull();
++  });
++});
+diff --git a/dashboard/tests/unit/MachineProjects.component.test.ts b/dashboard/tests/unit/MachineProjects.component.test.ts
+new file mode 100644
+index 00000000..2b6ea2e6
+--- /dev/null
++++ b/dashboard/tests/unit/MachineProjects.component.test.ts
+@@ -0,0 +1,181 @@
++import { fireEvent, render, waitFor } from '@testing-library/svelte';
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import MachineProjects from '../../src/lib/machines/MachineProjects.svelte';
++import { unlistedHint, unlistedWhy } from '../../src/lib/machine-projects';
++
++// Choosing a machine's projects for a workspace here (ATM-1038): the app's commands a fake's
++const api = vi.hoisted(() => ({
++  machineCatalog: vi.fn(),
++  addRemoteProjects: vi.fn(),
++}));
++vi.mock('../../src/lib/api/machines', () => api);
++
++const project = (id: string, fields: Record<string, unknown> = {}) => ({
++  id,
++  name: id.toUpperCase(),
++  key: id.toUpperCase(),
++  path: `/home/me/${id}`,
++  missing: false,
++  listed: false,
++  ...fields,
++});
++
++const machine = { id: 'build-box', name: 'build-box' };
++const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
++const box = (selector: string) => $<HTMLInputElement>(selector)!;
++
++function show() {
++  const oncancel = vi.fn();
++  const onadded = vi.fn();
++  render(MachineProjects, { machine, workspace: 'work', workspaceName: 'Work', oncancel, onadded });
++  return { oncancel, onadded };
++}
++
++beforeEach(() => {
++  api.machineCatalog.mockReset();
++  api.addRemoteProjects.mockReset();
++  api.addRemoteProjects.mockResolvedValue({ ok: true, added: 1 });
++});
++
++describe('a machine with one workspace', () => {
++  beforeEach(() =>
++    api.machineCatalog.mockResolvedValue({
++      ok: true,
++      answer: {
++        workspaces: [
++          {
++            id: 'default',
++            name: 'default',
++            all_listed: false,
++            projects: [project('atm'), project('fig'), project('lab', { listed: true })],
++          },
++        ],
++      },
++    }),
++  );
++
++  it('lists its projects, those in the workspace already checked and disabled, and ends with the hint', async () => {
++    show();
++    await waitFor(() => expect(document.querySelectorAll('[data-project]')).toHaveLength(3));
++    expect(api.machineCatalog).toHaveBeenCalledWith('build-box', 'work');
++    expect(box('[data-project="lab"]')).toBeChecked();
++    expect(box('[data-project="lab"]')).toBeDisabled();
++    expect(box('[data-project="lab"]').closest('label')).toHaveTextContent('already in Work');
++    expect(box('[data-project="atm"]')).not.toBeChecked();
++    expect($('[data-all="default"]')!.closest('label')).toHaveTextContent('All projects on build-box, now and later');
++    expect($('legend')).toBeNull();
++    // The hint, always, with why in its tooltip
++    const hint = $('#machine-projects-hint')!;
++    expect(hint).toHaveTextContent(unlistedHint('build-box'));
++    expect(hint).toHaveAttribute('title', unlistedWhy('build-box'));
++    expect($('#machine-projects-why')).toHaveAccessibleName('About projects that aren’t listed');
++    expect($('#machine-projects-why-text')).toBeNull();
++    await fireEvent.click($('#machine-projects-why')!);
++    await waitFor(() => expect(document.body).toHaveTextContent(unlistedWhy('build-box')));
++  });
++
++  it('adds the projects picked; Add waits for one', async () => {
++    const { onadded } = show();
++    await waitFor(() => expect($('#machine-projects-add')).toBeDisabled());
++    await fireEvent.click(box('[data-project="fig"]'));
++    expect($('#machine-projects-add')).toHaveTextContent('Add 1 project');
++    await fireEvent.click($('#machine-projects-add')!);
++    await waitFor(() => expect(onadded).toHaveBeenCalledWith(1));
++    expect(api.addRemoteProjects).toHaveBeenCalledWith('work', 'build-box', 'default', [
++      { id: 'fig', name: 'FIG', path: '/home/me/fig' },
++    ]);
++  });
++
++  it('All takes the workspace whole, now and later, its projects checked with it', async () => {
++    const { onadded } = show();
++    await waitFor(() => expect($('[data-all="default"]')).not.toBeNull());
++    await fireEvent.click(box('[data-all="default"]'));
++    expect(box('[data-project="atm"]')).toBeChecked();
++    expect(box('[data-project="atm"]')).toBeDisabled();
++    expect($('#machine-projects-add')).toHaveTextContent('Add all of default');
++    await fireEvent.click($('#machine-projects-add')!);
++    await waitFor(() => expect(onadded).toHaveBeenCalled());
++    expect(api.addRemoteProjects).toHaveBeenCalledWith('work', 'build-box', 'default', null);
++  });
++
++  it('says why an addition was refused, and stays', async () => {
++    api.addRemoteProjects.mockResolvedValueOnce({ ok: false, message: 'no workspace work' });
++    const { onadded } = show();
++    await waitFor(() => expect($('[data-project="atm"]')).not.toBeNull());
++    await fireEvent.click(box('[data-project="atm"]'));
++    await fireEvent.click($('#machine-projects-add')!);
++    await waitFor(() => expect($('#machine-projects')).toHaveTextContent('no workspace work'));
++    expect(onadded).not.toHaveBeenCalled();
++  });
++});
++
++describe('a machine with several workspaces', () => {
++  it('groups its projects by them, a project in two listed under each, a workspace listed whole marked', async () => {
++    api.machineCatalog.mockResolvedValue({
++      ok: true,
++      answer: {
++        workspaces: [
++          { id: 'default', name: 'default', projects: [project('atm'), project('fig')] },
++          { id: 'home', name: 'Home', all_listed: true, projects: [project('atm')] },
++          { id: 'empty', name: 'Empty', projects: [] },
++        ],
++      },
++    });
++    const { onadded } = show();
++    await waitFor(() => expect(document.querySelectorAll('fieldset')).toHaveLength(3));
++    expect([...document.querySelectorAll('legend')].map((l) => l.textContent)).toEqual(['default', 'Home', 'Empty']);
++    const home = $('[data-workspace="home"]')!;
++    expect(home.querySelector('[data-all="home"]')).toBeChecked();
++    expect(home.querySelector('[data-all="home"]')).toBeDisabled();
++    expect(home).toHaveTextContent('All of Home on build-box, now and later · already in Work');
++    expect(home.querySelector('[data-project="atm"]')).toBeDisabled();
++    expect(home.querySelector('.machine-project-name')).toHaveTextContent('ATM · ATM');
++    expect($('[data-workspace="empty"]')).toHaveTextContent('No projects in it yet.');
++    await fireEvent.click($('[data-workspace="default"] [data-project="atm"]')!);
++    await fireEvent.click($('[data-all="empty"]')!);
++    expect($('#machine-projects-add')).toHaveTextContent('Add all of Empty and 1 project');
++    await fireEvent.click($('#machine-projects-add')!);
++    await waitFor(() => expect(onadded).toHaveBeenCalledWith(2));
++    expect(api.addRemoteProjects.mock.calls).toEqual([
++      ['work', 'build-box', 'default', [{ id: 'atm', name: 'ATM', path: '/home/me/atm' }]],
++      ['work', 'build-box', 'empty', null],
++    ]);
++  });
++});
++
++describe('a machine with no projects', () => {
++  it('says how to get one there in place of the list', async () => {
++    api.machineCatalog.mockResolvedValue({
++      ok: true,
++      answer: { workspaces: [{ id: 'default', name: 'default', projects: [] }] },
++    });
++    show();
++    await waitFor(() => expect($('#machine-projects-hint')).not.toBeNull());
++    expect($('fieldset')).toBeNull();
++    expect($('#machine-projects-hint')).toHaveClass('alone');
++    expect($('#machine-projects-hint')).toHaveTextContent(unlistedHint('build-box'));
++    expect($('#machine-projects-why-text')).toHaveTextContent(unlistedWhy('build-box'));
++    expect($('#machine-projects-why')).toBeNull();
++    expect($('#machine-projects-add')).toBeDisabled();
++  });
++});
++
++describe('a machine that can’t be read', () => {
++  it('says why, and reads it again on Try again; Cancel cancels', async () => {
++    api.machineCatalog.mockResolvedValueOnce({ ok: false, message: 'build-box offline · retrying in 30 s' });
++    api.machineCatalog.mockResolvedValueOnce({
++      ok: true,
++      answer: { workspaces: [{ id: 'default', projects: [project('atm')] }] },
++    });
++    const { oncancel } = show();
++    expect(await waitFor(() => $('#machine-projects-loading') ?? $('#machine-projects-failure'))).not.toBeNull();
++    await waitFor(() =>
++      expect($('#machine-projects-failure')).toHaveTextContent('build-box offline · retrying in 30 s'),
++    );
++    await fireEvent.click($('#machine-projects-retry')!);
++    await waitFor(() => expect($('[data-project="atm"]')).not.toBeNull());
++    expect(api.machineCatalog).toHaveBeenCalledTimes(2);
++    await fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!);
++    expect(oncancel).toHaveBeenCalled();
++  });
++});
+diff --git a/dashboard/tests/unit/WorkspaceAddProject.component.test.ts b/dashboard/tests/unit/WorkspaceAddProject.component.test.ts
+index 05ac3f49..7feb04f8 100644
+--- a/dashboard/tests/unit/WorkspaceAddProject.component.test.ts
++++ b/dashboard/tests/unit/WorkspaceAddProject.component.test.ts
+@@ -22,11 +22,17 @@ const api = vi.hoisted(() => ({
+   })),
+ }));
+ vi.mock('../../src/lib/api/workspace-changes', () => api);
++const machines = vi.hoisted(() => ({
++  listMachines: vi.fn(async (): Promise<{ id: string; name: string; host: string }[]> => []),
++}));
++vi.mock('../../src/lib/api/machines', () => machines);
++const target = vi.hoisted(() => ({ openAddMachine: vi.fn() }));
++vi.mock('../../src/lib/machines/target.svelte', () => target);
+ 
+ describe('WorkspaceAddProject in the app', () => {
+   const onchanged = vi.fn(async () => {});
+   beforeEach(() => {
+-    for (const fn of [...Object.values(api), onchanged]) fn.mockClear();
++    for (const fn of [...Object.values(api), onchanged, machines.listMachines, target.openAddMachine]) fn.mockClear();
+   });
+ 
+   /** The menu open, a path typed and Add pressed */
+@@ -112,4 +118,35 @@ describe('WorkspaceAddProject in the app', () => {
+     );
+     expect(onchanged).not.toHaveBeenCalled();
+   });
++
++  // ATM-1038: another machine's projects
++  it('from another machine: a new one through the Add machine dialog, or one added before straight to its projects', async () => {
++    machines.listMachines.mockResolvedValueOnce([{ id: 'box', name: 'Build box', host: 'box.lan' }]);
++    render(WorkspaceAddProject, { workspace: 'work', known: [], opened: true, onchanged });
++    const listed = await waitFor(() => {
++      const found = document.querySelector<HTMLButtonElement>('#workspace-machines [data-machine="box"]');
++      expect(found).not.toBeNull();
++      return found!;
++    });
++    expect(listed).toHaveTextContent('Build box box.lan');
++    await fireEvent.click(listed);
++    expect(target.openAddMachine).toHaveBeenLastCalledWith({
++      workspace: 'work',
++      machine: { id: 'box', name: 'Build box' },
++    });
++    await waitFor(() => expect(document.querySelector('#workspace-add-panel')).toBeNull());
++  });
++
++  it('from another machine…, with none added yet, opens the Add machine dialog for the workspace', async () => {
++    render(WorkspaceAddProject, { workspace: 'work', known: [], opened: true, onchanged });
++    const button = await waitFor(() => {
++      const found = document.querySelector<HTMLButtonElement>('#workspace-from-machine');
++      expect(found).not.toBeNull();
++      return found!;
++    });
++    await waitFor(() => expect(machines.listMachines).toHaveBeenCalled());
++    expect(document.querySelector('#workspace-machines')).toBeNull();
++    await fireEvent.click(button);
++    expect(target.openAddMachine).toHaveBeenLastCalledWith({ workspace: 'work', machine: null });
++  });
+ });
+diff --git a/dashboard/tests/unit/api-machines.test.ts b/dashboard/tests/unit/api-machines.test.ts
+index fe49f344..0429559c 100644
+--- a/dashboard/tests/unit/api-machines.test.ts
++++ b/dashboard/tests/unit/api-machines.test.ts
+@@ -14,8 +14,15 @@ vi.mock('@tauri-apps/api/core', () => ({
+   },
+ }));
+ 
+-const { SUGGESTIONS_WAIT_MS, addMachine, machineSuggestions, renameMachine } =
+-  await import('../../src/lib/api/machines');
++const {
++  SUGGESTIONS_WAIT_MS,
++  addMachine,
++  addRemoteProjects,
++  listMachines,
++  machineCatalog,
++  machineSuggestions,
++  renameMachine,
++} = await import('../../src/lib/api/machines');
+ 
+ beforeEach(() => {
+   app.inApp = true;
+@@ -104,6 +111,49 @@ describe('adding a machine', () => {
+   });
+ });
+ 
++describe('a machine’s projects (ATM-1038)', () => {
++  it('lists the machines, those without an ID or name left out; none on a failure or in the browser', async () => {
++    app.invoke.mockResolvedValueOnce({ machines: [{ id: 'box', name: 'Box', host: 'box.lan' }, { id: 'x' }, null] });
++    expect(await listMachines()).toEqual([{ id: 'box', name: 'Box', host: 'box.lan' }]);
++    expect(app.invoke).toHaveBeenCalledWith('list_machines');
++    app.invoke.mockResolvedValueOnce({ machines: 'box' });
++    expect(await listMachines()).toEqual([]);
++    app.invoke.mockRejectedValueOnce(new Error('no'));
++    expect(await listMachines()).toEqual([]);
++    app.inApp = false;
++    expect(await listMachines()).toEqual([]);
++  });
++
++  it('reads a machine’s catalog for a workspace here, or says why not', async () => {
++    app.invoke.mockResolvedValueOnce({ workspaces: [] });
++    expect(await machineCatalog('box', 'work')).toEqual({ ok: true, answer: { workspaces: [] } });
++    expect(app.invoke).toHaveBeenCalledWith('machine_projects', { machine: 'box', workspace: 'work' });
++    app.invoke.mockRejectedValueOnce({ kind: 'failed', message: 'box: offline' });
++    expect(await machineCatalog('box', 'work')).toEqual({ ok: false, message: 'box: offline' });
++    app.inApp = false;
++    expect(await machineCatalog('box', 'work')).toEqual({
++      ok: false,
++      message: 'Another machine’s projects are added in the atm app.',
++    });
++  });
++
++  it('adds some projects of a machine’s workspace, or all of it, saying how many were new', async () => {
++    const projects = [{ id: 'atm', name: 'ATM', path: '/src/atm' }];
++    app.invoke.mockResolvedValueOnce({ added: 1 });
++    expect(await addRemoteProjects('work', 'box', 'default', projects)).toEqual({ ok: true, added: 1 });
++    expect(app.invoke).toHaveBeenCalledWith('add_remote_projects', {
++      workspace: 'work',
++      machine: 'box',
++      serverWorkspace: 'default',
++      projects,
++    });
++    app.invoke.mockResolvedValueOnce({});
++    expect(await addRemoteProjects('work', 'box', 'default', null)).toEqual({ ok: true, added: 0 });
++    app.invoke.mockRejectedValueOnce({ kind: 'not_found', message: 'no machine box' });
++    expect(await addRemoteProjects('work', 'box', 'default', null)).toEqual({ ok: false, message: 'no machine box' });
++  });
++});
++
+ describe('renaming a machine', () => {
+   it('is the app’s command, or why not', async () => {
+     app.invoke.mockResolvedValueOnce({});
+diff --git a/dashboard/tests/unit/machine-dialog-target.test.ts b/dashboard/tests/unit/machine-dialog-target.test.ts
+new file mode 100644
+index 00000000..d40fc622
+--- /dev/null
++++ b/dashboard/tests/unit/machine-dialog-target.test.ts
+@@ -0,0 +1,22 @@
++import { afterEach, describe, expect, it } from 'vitest';
++import { machineDialog, openAddMachine } from '../../src/lib/machines/target.svelte';
++import { dashboard } from '../../src/lib/state.svelte';
++
++// ATM-1038: what the Add machine dialog is opened for
++describe('opening the Add machine dialog', () => {
++  afterEach(() => dashboard.closeDialog());
++
++  it('for a machine only, by default, forgetting what it was opened for before', () => {
++    openAddMachine({ workspace: 'work', machine: { id: 'box', name: 'Box' } });
++    openAddMachine();
++    expect(machineDialog).toEqual({ workspace: null, machine: null });
++    expect(dashboard.dialog).toBe('add-machine');
++  });
++
++  it('for a workspace, and a machine added before', () => {
++    openAddMachine({ workspace: 'work' });
++    expect(machineDialog).toEqual({ workspace: 'work', machine: null });
++    openAddMachine({ workspace: 'work', machine: { id: 'box', name: 'Box' } });
++    expect(machineDialog).toEqual({ workspace: 'work', machine: { id: 'box', name: 'Box' } });
++  });
++});
+diff --git a/dashboard/tests/unit/machine-projects.test.ts b/dashboard/tests/unit/machine-projects.test.ts
+new file mode 100644
+index 00000000..c2251ccc
+--- /dev/null
++++ b/dashboard/tests/unit/machine-projects.test.ts
+@@ -0,0 +1,132 @@
++import { describe, expect, it } from 'vitest';
++import {
++  NO_PICKS,
++  addLabel,
++  additionsOf,
++  catalogOf,
++  pickAll,
++  pickProject,
++  unlistedHint,
++  unlistedWhy,
++  type MachineWorkspace,
++} from '../../src/lib/machine-projects';
++
++// ATM-1038: choosing a machine's projects for a workspace here
++const project = (id: string, fields: Partial<MachineWorkspace['projects'][number]> = {}) => ({
++  id,
++  name: id.toUpperCase(),
++  key: null,
++  path: `/src/${id}`,
++  missing: false,
++  listed: false,
++  ...fields,
++});
++
++describe('the machine’s catalog', () => {
++  it('is its workspaces with their projects, as the app answers', () => {
++    expect(
++      catalogOf({
++        workspaces: [
++          {
++            id: 'default',
++            name: 'Default',
++            all_listed: false,
++            projects: [
++              { id: 'atm', name: 'ATM', key: 'ATM', path: '/src/atm', missing: false, listed: true },
++              { id: 'lab', path: '/src/lab', missing: true },
++            ],
++          },
++          { id: 'work', all_listed: true, projects: [] },
++        ],
++      }),
++    ).toEqual([
++      {
++        id: 'default',
++        name: 'Default',
++        allListed: false,
++        projects: [
++          { id: 'atm', name: 'ATM', key: 'ATM', path: '/src/atm', missing: false, listed: true },
++          { id: 'lab', name: 'lab', key: null, path: '/src/lab', missing: true, listed: false },
++        ],
++      },
++      { id: 'work', name: 'work', allListed: true, projects: [] },
++    ]);
++  });
++
++  it('leaves out what has no ID or folder, and reads a malformed answer as none', () => {
++    expect(
++      catalogOf({
++        workspaces: [
++          { name: 'no id' },
++          null,
++          { id: 'w', projects: [{ id: 'no-path' }, { path: '/no/id' }, 'text', { id: 'ok', path: '/ok' }] },
++        ],
++      }),
++    ).toEqual([
++      {
++        id: 'w',
++        name: 'w',
++        allListed: false,
++        projects: [{ id: 'ok', name: 'ok', key: null, path: '/ok', missing: false, listed: false }],
++      },
++    ]);
++    for (const answer of [null, 'text', {}, { workspaces: 'w' }, { workspaces: [{ id: 'w', projects: 'p' }] }])
++      expect(catalogOf(answer).flatMap((w) => w.projects)).toEqual([]);
++  });
++});
++
++describe('the additions picked', () => {
++  const catalog: MachineWorkspace[] = [
++    { id: 'default', name: 'Default', allListed: false, projects: [project('atm', { listed: true }), project('fig')] },
++    { id: 'work', name: 'Work', allListed: false, projects: [project('lab'), project('web')] },
++    { id: 'old', name: 'Old', allListed: true, projects: [project('x')] },
++  ];
++
++  it('are none until something is picked', () => {
++    expect(additionsOf(catalog, NO_PICKS)).toEqual([]);
++    expect(addLabel([])).toBe('Add');
++  });
++
++  it('are the projects picked in each workspace, in its order, but those listed already', () => {
++    let picks = pickProject(NO_PICKS, 'default', 'atm', true);
++    picks = pickProject(picks, 'default', 'fig', true);
++    picks = pickProject(picks, 'work', 'web', true);
++    picks = pickProject(picks, 'work', 'lab', true);
++    picks = pickProject(picks, 'work', 'lab', false);
++    const additions = additionsOf(catalog, picks);
++    expect(additions).toEqual([
++      { serverWorkspace: 'default', name: 'Default', projects: [{ id: 'fig', name: 'FIG', path: '/src/fig' }] },
++      { serverWorkspace: 'work', name: 'Work', projects: [{ id: 'web', name: 'WEB', path: '/src/web' }] },
++    ]);
++    expect(addLabel(additions)).toBe('Add 2 projects');
++    expect(addLabel(additions.slice(0, 1))).toBe('Add 1 project');
++  });
++
++  it('take a workspace whole over its projects picked, unless the workspace here lists it whole', () => {
++    let picks = pickProject(NO_PICKS, 'work', 'lab', true);
++    picks = pickAll(picks, 'work', true);
++    picks = pickAll(picks, 'old', true);
++    picks = pickProject(picks, 'default', 'fig', true);
++    const additions = additionsOf(catalog, picks);
++    expect(additions).toEqual([
++      { serverWorkspace: 'default', name: 'Default', projects: [{ id: 'fig', name: 'FIG', path: '/src/fig' }] },
++      { serverWorkspace: 'work', name: 'Work', projects: null },
++    ]);
++    expect(addLabel(additions)).toBe('Add all of Work and 1 project');
++    expect(addLabel(additions.slice(1))).toBe('Add all of Work');
++    expect(additionsOf(catalog, pickAll(picks, 'work', false))).toHaveLength(2);
++    expect(additionsOf(catalog, pickAll(picks, 'work', false))[1].projects).toEqual([
++      { id: 'lab', name: 'LAB', path: '/src/lab' },
++    ]);
++  });
++});
++
++describe('a project that isn’t listed', () => {
++  it('is how to get it there, and why, naming the machine', () => {
++    expect(unlistedHint('build-box')).toBe(
++      'Don’t see your project? Run atm db migrate once in its folder on build-box.',
++    );
++    expect(unlistedWhy('build-box')).toContain('atm on build-box lists only the projects it has met there.');
++    expect(unlistedWhy('build-box')).toContain('atm db init for a folder with no tasks yet');
++  });
++});
+diff --git a/docs/help.md b/docs/help.md
+index 118ff7a4..1c6f5bd1 100644
+--- a/docs/help.md
++++ b/docs/help.md
+@@ -43,7 +43,11 @@ Projects and search cover the workspace shown.
+   - make a new workspace: its name, then the icon and color it suggests, or your own from its grid of icons;
+   - rename it, change its icon and color, and drag the list to change the order the switcher shows;
+   - **Add project…**: one atm knows already, or, in the app, a folder (set up as a project there if it has none,
+-    after you confirm);
++    after you confirm), or another machine's projects: **From another machine…** adds a machine reached over SSH,
++    then you choose its projects (or all of a workspace there, now and later); a machine added before is listed
++    under it. Don't see your project? Run `atm db migrate` once in its folder on that machine: atm there lists only
++    the projects it has met (`atm db init` for a folder with no tasks yet). The app doesn't create projects on
++    another machine;
+   - **Remove** a project from the workspace (its tabs there close), or, in the app, **Remove missing projects** (those
+     whose folder is gone);
+   - **Delete** a workspace (not default): its tabs close. Removing and deleting never touch a project's folder or tasks,
+diff --git a/docs/remote-projects-design.md b/docs/remote-projects-design.md
+index 5400e1e2..5db170bf 100644
+--- a/docs/remote-projects-design.md
++++ b/docs/remote-projects-design.md
+@@ -260,6 +260,14 @@ annotation "Always shown, with a tooltip saying why: atm lists only the projects
+   machine with no atm projects says the same in place of the list. The app doesn't create projects on another machine.
+ - **The same words in the README and Help:** the README's remote projects section and the Help page's say it in the
+   same terms ([ATM-1038](#task=ATM-1038), which builds this dialog).
++- **As built (ATM-1038):** the step is the Add machine dialog's last (`machines/MachineProjects.svelte`, its rules in
++  `machine-projects.ts`), from the app's `machine_projects` and `add_remote_projects`. *All* is a checkbox per
++  workspace of the machine rather than one radio, since a machine may have several: checked, it checks that
++  workspace's projects with it and adds the workspace whole (one entry that follows it); a workspace already listed
++  whole here shows checked and disabled. With one workspace there, its name isn't shown and the checkbox reads *All
++  projects on build-box, now and later*. *From another machine…* opens the Add machine dialog for the workspace
++  (`machines/target.svelte.ts`), which goes on to this step once the machine is added; a machine added before opens
++  the dialog at this step. Adding reloads the workspaces and closes the dialog.
+ 
+ ## 4. Removing
+ 
+diff --git a/docs/test-reports/ATM-1038/01-add-project-dark.png b/docs/test-reports/ATM-1038/01-add-project-dark.png
+new file mode 100644
+index 00000000..089922ee
+Binary files /dev/null and b/docs/test-reports/ATM-1038/01-add-project-dark.png differ
+diff --git a/docs/test-reports/ATM-1038/01-add-project-light.png b/docs/test-reports/ATM-1038/01-add-project-light.png
+new file mode 100644
+index 00000000..bbe77e74
+Binary files /dev/null and b/docs/test-reports/ATM-1038/01-add-project-light.png differ
+diff --git a/docs/test-reports/ATM-1038/02-one-workspace-dark.png b/docs/test-reports/ATM-1038/02-one-workspace-dark.png
+new file mode 100644
+index 00000000..b38b00b9
+Binary files /dev/null and b/docs/test-reports/ATM-1038/02-one-workspace-dark.png differ
+diff --git a/docs/test-reports/ATM-1038/02-one-workspace-light.png b/docs/test-reports/ATM-1038/02-one-workspace-light.png
+new file mode 100644
+index 00000000..9312dc18
+Binary files /dev/null and b/docs/test-reports/ATM-1038/02-one-workspace-light.png differ
+diff --git a/docs/test-reports/ATM-1038/03-why-dark.png b/docs/test-reports/ATM-1038/03-why-dark.png
+new file mode 100644
+index 00000000..b8e7c2ab
+Binary files /dev/null and b/docs/test-reports/ATM-1038/03-why-dark.png differ
+diff --git a/docs/test-reports/ATM-1038/03-why-light.png b/docs/test-reports/ATM-1038/03-why-light.png
+new file mode 100644
+index 00000000..82ee9305
+Binary files /dev/null and b/docs/test-reports/ATM-1038/03-why-light.png differ
+diff --git a/docs/test-reports/ATM-1038/04-several-workspaces-dark.png b/docs/test-reports/ATM-1038/04-several-workspaces-dark.png
+new file mode 100644
+index 00000000..1a594297
+Binary files /dev/null and b/docs/test-reports/ATM-1038/04-several-workspaces-dark.png differ
+diff --git a/docs/test-reports/ATM-1038/04-several-workspaces-light.png b/docs/test-reports/ATM-1038/04-several-workspaces-light.png
+new file mode 100644
+index 00000000..9cad5cf3
+Binary files /dev/null and b/docs/test-reports/ATM-1038/04-several-workspaces-light.png differ
+diff --git a/docs/test-reports/ATM-1038/05-no-projects-dark.png b/docs/test-reports/ATM-1038/05-no-projects-dark.png
+new file mode 100644
+index 00000000..ac6260c1
+Binary files /dev/null and b/docs/test-reports/ATM-1038/05-no-projects-dark.png differ
+diff --git a/docs/test-reports/ATM-1038/05-no-projects-light.png b/docs/test-reports/ATM-1038/05-no-projects-light.png
+new file mode 100644
+index 00000000..c662049a
+Binary files /dev/null and b/docs/test-reports/ATM-1038/05-no-projects-light.png differ
+diff --git a/docs/test-reports/ATM-1038/06-added-next-dark.png b/docs/test-reports/ATM-1038/06-added-next-dark.png
+new file mode 100644
+index 00000000..166a3176
+Binary files /dev/null and b/docs/test-reports/ATM-1038/06-added-next-dark.png differ
+diff --git a/docs/test-reports/ATM-1038/07-then-projects-dark.png b/docs/test-reports/ATM-1038/07-then-projects-dark.png
+new file mode 100644
+index 00000000..9649bf21
+Binary files /dev/null and b/docs/test-reports/ATM-1038/07-then-projects-dark.png differ
+diff --git a/docs/test-reports/ATM-1038/report.md b/docs/test-reports/ATM-1038/report.md
+new file mode 100644
+index 00000000..45753bee
+--- /dev/null
++++ b/docs/test-reports/ATM-1038/report.md
+@@ -0,0 +1,64 @@
++# Test report: ATM-1038, choosing a machine's projects
++
++Tested on 2026-12-14 in Chromium (Playwright) against this branch's build, the page playing the atm app (the e2e
++fixture's `asApp`). The fixture answered the app's commands: `list_machines` with three machines, `machine_projects`
++with each machine's workspaces and projects, `add_remote_projects` with how many were added, and `add_machine` with a
++machine added. The e2e spec `machine-projects.spec.ts` and the component tests `MachineProjects.component.test.ts`,
++`AddMachineDialog.component.test.ts` and `WorkspaceAddProject.component.test.ts` check the same steps; the rules (what
++is added for what is picked, the button's words, the hint) are unit-tested in `machine-projects.test.ts`.
++
++## Results
++
++| Check | Result |
++|---|---|
++| A workspace's *Add project…* has *Another machine* in the app: *From another machine…*, and the machines added before | ✅ |
++| The browser's *Add project…* has no other machine | ✅ |
++| A machine added before opens straight on choosing its projects, titled *Add projects from build-box to default* | ✅ |
++| *From another machine…* opens the Add machine dialog, which goes on to choosing the projects once the machine is added (*Choose its projects*), under the name given | ✅ |
++| Each project with its key, name and folder there; one in this workspace already checked and disabled, *already in default*; one whose folder is gone says so | ✅ |
++| *All projects on build-box, now and later* checks every project with it and adds the workspace whole | ✅ |
++| A machine with several workspaces: grouped by them, *All* per workspace; one listed whole here checked and disabled | ✅ |
++| The button says what it adds: *Add 1 project*, *Add all of default*, *Add all of Empty and 1 project*; disabled with nothing picked | ✅ |
++| The hint always ends the list, *Don’t see your project? Run atm db migrate once in its folder on build-box.*, its ⓘ saying why (opening upward, inside the dialog) | ✅ |
++| A machine with no projects: the hint and why in full, in place of the list | ✅ |
++| A machine that can't be read says why, with *Try again*; an addition refused says why and stays | ✅ |
++| Added: the workspaces reload and the dialog closes | ✅ |
++| Readable in the dark and the light theme | ✅ |
++
++## Screenshots
++
++*Add project…* with *Another machine*:
++
++![Add project, dark](01-add-project-dark.png)
++![Add project, light](01-add-project-light.png)
++
++A machine's projects, one picked:
++
++![One workspace, dark](02-one-workspace-dark.png)
++![One workspace, light](02-one-workspace-light.png)
++
++Why a project may be missing:
++
++![Why, dark](03-why-dark.png)
++![Why, light](03-why-light.png)
++
++A machine with several workspaces, one added whole:
++
++![Several workspaces, dark](04-several-workspaces-dark.png)
++![Several workspaces, light](04-several-workspaces-light.png)
++
++A machine with no projects:
++
++![No projects, dark](05-no-projects-dark.png)
++![No projects, light](05-no-projects-light.png)
++
++A new machine, added from *From another machine…*, then its projects:
++
++![Added, next its projects](06-added-next-dark.png)
++![Then its projects](07-then-projects-dark.png)
++
++## Found and fixed while testing
++
++- The machines under *Add project…*, like the projects atm knows above them, were in the page's base size, larger
++  than the rest of the popover: now its small text.
++- The why's tooltip was cut off by the dialog: only the list scrolls now, and the tooltip opens upward.
