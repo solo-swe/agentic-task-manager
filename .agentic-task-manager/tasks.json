@@ -21276,13 +21276,13 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §4, §6 and §11 task 8.\n\nThe *Machines* section under the workspaces: each machine's route, state, atm version and platform, the workspaces using it; *Reconnect*, *Rename*, *Remove machine…* (its entries leave every workspace, its pinned host key is forgotten, the dialog says how to delete corridor's files there).\n\n## Tests\nComponent tests; an e2e spec. A UI test report with screenshots.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27368-ca29-7420-874b-4076d3aacedc"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T11:10:13Z",
+      "updated_at": "2026-12-14T11:25:36Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21298,7 +21298,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "cbfe098467aef1197a5b322ef7f3a05e77a45ad9",
+      "code_reviews": [
+        {
+          "id": "01a2744d-0c19-72f9-8775-7ad822f3ea5c",
+          "ref": "CR-394"
+        }
+      ],
+      "review_requested_at": "2026-12-14T11:25:36Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-14T11:25:36Z",
+          "kind": "review",
+          "text": "CR-394: The Workspaces screen's machines: route and state, atm's version and platform, the workspaces using each, Reconnect, Rename, Remove",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27368-ca29-7420-874b-407d721381ff",
