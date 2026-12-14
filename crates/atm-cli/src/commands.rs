@@ -9,6 +9,7 @@ pub mod db;
 pub mod inbox;
 pub mod label;
 pub mod loop_;
+pub mod machine;
 pub mod maintenance;
 pub mod meta;
 pub mod project;

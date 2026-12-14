@@ -21405,14 +21405,14 @@
       "description": "[Remote projects](docs/remote-projects-design.md) §8 and §11 task 10.\n\n`atm machine list|add|projects|rename|remove`, `atm workspace add-project --machine <machine> (<project id> | --all) [--server-workspace W] [<workspace>]`, remote entries in `atm workspace projects`; an unknown host key's fingerprint confirmed on the terminal, a Tailscale approval's URL printed. The user's to run: `docs/agent/` says so and no skill pre-approves them.\n\n## Tests\nUnit tests of each command in a `WorkingFolder` with fakes; scenarios in `tests/scripts/` for the parts without a connection.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27368-ca29-7420-874b-40756e85cfda",
         "01a27368-ca29-7420-874b-4076d3aacedc"
       ],
       "files": [],
       "created_at": "2026-12-14T07:16:17Z",
-      "updated_at": "2026-12-14T07:16:17Z",
+      "updated_at": "2026-12-14T11:25:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21422,7 +21422,13 @@
         }
       ],
       "sprint": "Remote Projects",
-      "number": 1044
+      "number": 1044,
+      "started_at": "2026-12-14T11:25:51Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27368-ca29-7420-874b-407f949b9f49",

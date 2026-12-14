@@ -446,6 +446,14 @@ annotation "Removes it and its projects from this app's workspaces at once; noth
   `atm workspace projects` lists remote entries with their machine. Like `atm workspace create`, these are the
   user's to run: the skills don't pre-approve them, and an agent runs one only on the user's word. A check-mode
   approval prints its URL for the user to open.
+- **As built (ATM-1044):** as the table, on SSH only (corridor's route; the Tailscale route is CR-391's question). The
+  connection's states are printed on stderr as they change, each once, so stdout holds only the result (`--json`
+  prints no states). The host key question is asked on stderr and read from the terminal: atm's input not a terminal,
+  the answer is no and nothing is added. `atm machine projects` marks what the workspace given with `--workspace`
+  (`default` when not given) lists already, and a project whose folder is gone there. `add-project --machine M --all`
+  needs no connection; one project is read through it, for its name and folder. `atm machine list` shows each
+  machine's address (`me@host:port`) and, per workspace, which of its projects are listed. `atm workspace projects
+  --json` gains `remote`, the workspace's remote entries as the app's `list_machines` gives them.
 
 ## 9. Security
 

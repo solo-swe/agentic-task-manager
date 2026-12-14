@@ -1,0 +1,47 @@
+[
+  {
+    "name": "machine list says there are none at first",
+    "args": ["machine", "list"],
+    "expect": { "stdout": "No machines. `atm machine add <host>` adds one reached over SSH.\n" }
+  },
+  {
+    "name": "machine list --json lists no machines and no uses",
+    "args": ["machine", "list", "--json"],
+    "expect": { "json": { "machines": [], "uses": [] } }
+  },
+  {
+    "name": "machine add --dry-run connects to nothing and keeps nothing",
+    "args": ["machine", "add", "build-box.lan", "--user", "me", "--port", "2222", "--dry-run"],
+    "expect": { "stdout": "[dry-run] would connect to build-box.lan and add it once atm answers there\n" }
+  },
+  {
+    "name": "machine add refuses port 0 before connecting",
+    "args": ["machine", "add", "build-box.lan", "--port", "0"],
+    "expect": { "exit": 2, "stderrIncludes": ["--port 0 isn't a port"] }
+  },
+  {
+    "name": "machine rename refuses a machine that isn't there, naming the list",
+    "args": ["machine", "rename", "nope", "Other"],
+    "expect": { "exit": 1, "stderrIncludes": ["no machine nope (see `atm machine list`)"] }
+  },
+  {
+    "name": "machine remove refuses a machine that isn't there",
+    "args": ["machine", "remove", "nope"],
+    "expect": { "exit": 1, "stderrIncludes": ["no machine nope (see `atm machine list`)"] }
+  },
+  {
+    "name": "machine projects refuses a machine that isn't there",
+    "args": ["machine", "projects", "nope"],
+    "expect": { "exit": 1, "stderrIncludes": ["no machine nope (see `atm machine list`)"] }
+  },
+  {
+    "name": "workspace add-project --machine refuses a machine that isn't there",
+    "args": ["workspace", "add-project", "--machine", "nope", "--all"],
+    "expect": { "exit": 1, "stderrIncludes": ["no machine nope (see `atm machine list`)"] }
+  },
+  {
+    "name": "workspace add-project --all needs --machine",
+    "args": ["workspace", "add-project", "--all"],
+    "expect": { "exit": 2, "stderrIncludes": ["--machine <MACHINE>"] }
+  }
+]

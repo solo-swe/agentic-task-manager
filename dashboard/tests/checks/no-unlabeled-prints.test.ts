@@ -22,6 +22,8 @@ const PLAIN_PRINTS: Record<string, string> = {
   'crates/atm-cli/src/commands/agents.rs': 'the harnesses’ files atm installs',
   'crates/atm-cli/src/commands/meta.rs': 'atm’s version and its documentation',
   'crates/atm-cli/src/commands/workspace.rs': 'workspaces and the projects they list',
+  'crates/atm-cli/src/commands/machine.rs': 'machines, their connections’ states and their projects',
+  'crates/atm-cli/src/terminal_question.rs': 'a yes-or-no question (a machine’s host key)',
   'crates/atm-cli/src/commands/project/settings.rs': 'the project’s configuration, workflow and logo',
   'crates/atm-cli/src/commands/maintenance.rs': 'the dashboard server (atm doctor’s lines are labeled)',
   'crates/atm-cli/src/commands/tests.rs': 'the test that the plain macros only clean',

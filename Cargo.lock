@@ -308,12 +308,14 @@ dependencies = [
  "atm-api",
  "atm-common",
  "atm-lib",
+ "atm-protocol",
  "clap",
  "clap_complete",
  "serde",
  "serde_json",
  "static_vcruntime",
  "terminal_size",
+ "tokio",
 ]
 
 [[package]]

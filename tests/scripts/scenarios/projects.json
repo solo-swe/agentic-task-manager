@@ -182,7 +182,8 @@
             "missing": true
           }
         ],
-        "damaged": null
+        "damaged": null,
+        "remote": []
       }
     }
   },

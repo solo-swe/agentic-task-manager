@@ -140,6 +140,12 @@
       "run_by": "program"
     },
     {
+      "file": "crates/atm-cli/src/terminal_question.rs",
+      "why": "asks the user a yes-or-no question on the terminal (atm machine add's new host key, ATM-1044); what is done with the answer is commands::machine's, unit-tested with the answer given",
+      "tested_by": "the CLI suite's atm machine scenarios (no terminal there: none asks); a host key confirmed by hand on a machine added from a terminal",
+      "run_by": "program"
+    },
+    {
       "file": "app/src-tauri/src/start.rs",
       "why": "the app's start on the system's windows: Tauri's real runtime, which no test can build, handing its events to functions tested on the mock runtime (ATM-955)",
       "tested_by": "the app started by hand (cargo tauri dev): its window, its menus, a second instance focusing it",
