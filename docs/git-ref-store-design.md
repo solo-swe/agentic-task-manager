@@ -1,7 +1,8 @@
 # Design: an item store, synced with Loro over git, for atm's tasks, reviews and claims (ATM-1061)
 
-- **Status:** draft for review with Hakan, 2026-12-15, round 2. Round 1 put tasks on a git ref as JSON files. Hakan's
-  comment in CR-414 widened it: a data store for arbitrary items, a public crate of its own others can use, with a data
+- **Status:** draft for review with Hakan, 2026-12-15, round 3: §9 is the task plan the spike leads to (ATM-1065,
+  [its report](item-store-spike.md)). Round 1 put tasks on a git ref as JSON files. In round 2, Hakan's comment in
+  CR-414 widened it: a data store for arbitrary items, a public crate of its own others can use, with a data
   model (items, IDs, key/value data, links, a search index, push/pull/merge sync with Loro, derived data on update and
   merge) that serves atm's task store, review store and claims, and makes archiving unnecessary.
 - **From:** ATM-IN-56: task data kept in git but never in the working tree, the default for new projects if it works
@@ -377,25 +378,93 @@ branch's tasks, the watchers, membership). The review store and the claims store
 
 ## 9. Implementation, in order
 
-Proposed, each green on its own. They go into the backlog through `/atm-create-tasks` once this design and its ADR are
-approved:
+Step 1, the spike (ATM-1065), is done: [its report](item-store-spike.md) says go. This section is the plan it leads to,
+task by task, for review before any of them is created. Each task is green on its own. The tasks go in through
+`/atm-create-tasks` once this plan is approved: atm's here, the crate's in its own repository's task list once ATM-1066
+has made it.
 
-1. **Spike: Loro proves the merge.** Two replicas of a task item, changed apart. The concurrent writes found (§3.3),
-   text merged, a deletion merged, a shallow snapshot behind every replica's version, an import of a corrupt blob
-   refused. Measured: 10k items' load, query and sync. The result decides whether the rest goes ahead.
-2. **The ADR** (§11).
-3. **The crate's core:** items, kinds and schemas, the local documents, the index with search, derived-data hooks, the
-   folder transport; tests on its own kinds, fuzzing the import.
-4. **The git-ref transport:** the tree, compare-and-set, pull by tree diff, push with retries, offline, a rewritten
-   remote; integration tests on real git.
-5. **The JSON store's leaks closed** (round 1's §7, here §8), so a second store fits; no behavior change.
-6. **atm's task store on it** (`store = items`), the archive's commands mapped (§8), `atm sync` for both stores, the
-   skills moved to it (the agent sandbox run before the release PR).
-7. **The review store on it,** rounds staying files.
-8. **Claims on it,** behind `CoordinationService`.
-9. **`atm db convert`,** both ways, and a stale clone meeting a converted project.
-10. **The dashboard:** the worktree view without per-copy tasks, the sync line, conflicts shown, no archive view.
-11. **Security and docs,** and the benchmark: 1k, 10k and 50k tasks against the JSON store's.
+### 9.1 What the spike changed in the plan
+
+| Finding (the report's section) | Where it lands |
+|---|---|
+| Concurrent writes are found from Loro's history as JSON, one call per side, only for items changed on both sides (*What held*) | S5 implements exactly that, the spike's check its first test |
+| The kept value of a concurrent write is arbitrary: the higher Lamport time, then the higher peer ID (*What it settles* 1) | S6's hook gets every concurrent write; A4's rules decide, never the kept value |
+| An edit from before a trim is refused whole, the document unchanged (*What it settles* 2) | S7 trims only behind every replica's recorded version, and reports a refused import as a replica too far behind |
+| `decode_import_blob_meta` refuses a bad blob before any import (*What it settles* 3) | S5 runs it on everything a pull brings, then imports; S9 fuzzes both |
+| The SQLite file is twice the snapshots: the description is in the snapshot and in FTS5 (*Measured*) | S4 decides between FTS5's own copy and an external-content table, measured |
+| 10,000 items: writes in 226 ms, queries under a millisecond, a 40-item sync in 7 ms (*Measured*) | No change to §4.1's option C. A12's benchmark checks it end to end, with git |
+| The git transport, Windows and fuzzing weren't covered (*What it didn't cover*) | S10 measures the transport's costs; S1's CI runs on Windows; S9 fuzzes |
+| The five checks (*The spike's code*) | The crate's first tests (S2, S5, S7, S9), against its API |
+
+### 9.2 The item store's repository (S1 to S11)
+
+Created in that repository's task list, once ATM-1066 has made it and named the crate. Until then they are planned
+here.
+
+| | Task | What it is | Done when | After |
+|---|---|---|---|---|
+| S1 | **The skeleton** (ATM-1066's own work) | README with the model (§2), Apache-2.0, CI on Linux, macOS and Windows, `cargo deny`, `loro` pinned at an exact version (§4.3) | an empty crate is green on all three | ATM-1066 |
+| S2 | **Items and their documents** | the item (§2.1: a UUID v7, a kind set once, fields, links), the value types (scalar, text, list, counter), kinds and schemas with unknown fields carried through (§2.3), a fresh random peer per process (§3.4); `get` and `put` | the spike's *text merged* and *a deletion merged* pass on the crate's API | S1 |
+| S3 | **The local store** | §4.1's option C: one SQLite file with the documents' snapshots and pending updates; a write is one transaction, documents and index together; `Store::open(path, schema)` | a crash between a document and its index rows can't happen (a test kills a write midway) | S2 |
+| S4 | **The index** | fields, links both ways and FTS5 search (§2.4), rebuilt from the documents when missing or older; `query`, `links_of`, `search`; the FTS5 copy decided by measuring (§9.1) | 10,000 items queried under a millisecond, as in the spike | S3 |
+| S5 | **Sync and the folder transport** | the `Transport` trait; pull, merge and push by version vectors (§3.1); every blob checked before its import; concurrent writes found from both sides' history (§3.3); caps on a document's size and a pull's total (§6.4); the folder transport | the spike's *concurrent writes found* and *a corrupt blob refused* pass between two stores sharing a folder | S4 |
+| S6 | **Derived data** | the hook after every write and merge, with the merge's concurrent writes (§2.5); the `events` table; a query over time windows and buckets | a test kind's derived field and events come out the same on two replicas and after an index rebuild | S5 |
+| S7 | **History trimmed** | §4.2: each replica's last version recorded, a shallow snapshot only behind all of them, over 1 MB or on demand, a replica unseen for 90 days dropped and said so | the spike's *shallow snapshot, then sync* passes, and a too-old edit is reported, not lost silently | S5 |
+| S8 | **The encoding policy** | §4.3: fixtures written by each pinned Loro version, read by every upgrade in CI; the writing version recorded; a newer one refuses to write and still reads | CI reads the fixtures; a store marked by a newer Loro is read-only | S2 |
+| S9 | **Fuzzing the import** | `cargo fuzz` targets for a document's import and a pull's blobs (§6.4) | an hour's run on each target without a crash or an unbounded allocation | S5 |
+| S10 | **The git-ref transport** | §3.2: the fan-out tree and `store.json`, pull by tree diff, push by compare-and-set under the clone's lock, retries, offline, a rewritten or deleted remote ref (§6.4); integration tests on real git; the costs the spike didn't measure (a commit for a sync of 1, 20 and 1,000 items, the tree diff) | two clones of one bare repository converge, offline edits included, on all three platforms | S5 |
+| S11 | **Export and the first release** | `export --json` (§4.4), `history`, the docs others need (§7: the model, the merge, trimming, the encoding caveat); version 0.1 on crates.io | published, with the user's approval | S6 to S10 |
+
+### 9.3 atm's tasks (A1 to A12)
+
+Created here. A1 and A2 can start now; the others need the crate's 0.1.
+
+| | Task | What it is | Done when | After |
+|---|---|---|---|---|
+| A1 | **The ADR** | ADR-017, recording §11 with the spike's findings | approved by the user | ATM-1065 |
+| A2 | **The JSON store's leaks closed** (§8), no behavior change, in four tasks | **A2a** the `Store` trait without its file methods (`sizes`, `stamp`, `subscribe`, `working_copies`, `read_coordination`, `raw`); **A2b** atm-lib off `atm_db::jsongit` (the eleven files: the project folder, the model rules kept there, the merge driver); **A2c** claims behind ADR-013's `CoordinationService`, implemented on today's claims first; **A2d** `ReviewStore` without its folder in its API | each: every suite green, nothing a user sees changed | A1 |
+| A3 | **The task store on items** | `store = items` (`store.ref`, `store.remote`); the kinds of §5.1 registered; the `Store` trait mapped onto queries and writes; `ProjectRecord` assembled from the index and the documents a rule touches (§5.3) | the CLI suite passes on a project with `store = items` | A2a, A2b, S11 |
+| A4 | **`atm sync` and the merge's rules** | one command for both stores; the hook's concurrent writes turned into ADR-012 §6's classes (resolved by a rule, or a `conflicts` entry for a person); ADR-009's renumbering of clashing keys | two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness | A3 |
+| A5 | **The archive's commands mapped** (§8) | `atm db archive` and `unarchive` on items, `suggest.archive` gone, `atm db compact` | no archive file for a project on items; compact trims as S7 does | A3 |
+| A6 | **The review store on items** | `reviews = items`: comments and decisions as items, rounds' diffs staying files (§5.1) | the review suites pass on items; two machines' comments on one review both kept | A2d, A3 |
+| A7 | **Claims on items** | `claim` items behind `CoordinationService`, synced (§10 question 4), a lease as an expiry field, a concurrent claim kept by its time (§5.2) | an agent on a second machine is refused a task claimed on the first, after a sync | A2c, A4 |
+| A8 | **`atm db convert`, both ways** | §6.3: JSON store, review folders and claims to items and back, under the locks; a stale clone meeting a converted project | this repository converted there and back with nothing lost (a test on a copy of it) | A5, A6, A7 |
+| A9 | **The dashboard** | the worktree view without per-copy tasks, the sync line, conflicts shown, no archive view (§8) | e2e specs for each, and the app's view checked by hand, with screenshots | A4 |
+| A10 | **The skills and the agents' docs** | `docs/agent/` and the skills for `atm sync` and the item store; the agent sandbox run | the sandbox passes | A8 |
+| A11 | **Security and the dependencies** | `docs/security-architecture.md` (§6.4: the ref as a new place data comes from, malformed input, no item text in commits); `loro` and `rusqlite` through `cargo deny`; atm's own encoding fixtures | the security checks pass, with the new invariants and their checks | A3 |
+| A12 | **The benchmark, and the default** | 1,000, 10,000 and 50,000 tasks against the JSON store's, through git (`tests/scripts/bench.mjs`); §10 question 8 answered with the user | the numbers in `docs/`, and the user's decision on the default | A8 |
+
+### 9.4 The order
+
+```mermaid
+flowchart LR
+  SP["ATM-1065<br/>the spike, done"] --> R["ATM-1066<br/>the repository, named"]
+  SP --> A1[A1 ADR]
+  R --> S1[S1 skeleton] --> S2[S2 items] --> S3[S3 local store] --> S4[S4 index] --> S5[S5 sync, folder]
+  S2 --> S8[S8 encoding]
+  S5 --> S6[S6 derived data]
+  S5 --> S7[S7 trimming]
+  S5 --> S9[S9 fuzzing]
+  S5 --> S10[S10 git ref]
+  S6 & S7 & S8 & S9 & S10 --> S11[S11 0.1 on crates.io]
+  A1 --> A2[A2a to A2d<br/>leaks closed]
+  A2 & S11 --> A3[A3 task store]
+  A3 --> A4[A4 sync, rules] --> A7[A7 claims]
+  A3 --> A5[A5 archive] & A6[A6 reviews] & A11[A11 security]
+  A4 --> A9[A9 dashboard]
+  A5 & A6 & A7 --> A8[A8 convert] --> A10[A10 skills] & A12[A12 benchmark, default]
+```
+
+**ATM-1067** (atm on the item store from crates.io) planned what §9.3 now plans, with §10's atm questions. This plan
+replaces its task list. §10's questions are settled in A1's ADR, so ATM-1067 is skipped once this plan is approved.
+
+### 9.5 With the user
+
+- **The crate's name** (§10 question 1), with ATM-1066; creating the repository and publishing (S11) are the user's to
+  approve.
+- **§10's questions 2 to 7**, in A1's ADR. This plan follows each one's recommendation; a different answer changes
+  the task it names.
+- **The default for new projects** (question 8), with A12's numbers.
 
 ## 10. Open questions for review
 
