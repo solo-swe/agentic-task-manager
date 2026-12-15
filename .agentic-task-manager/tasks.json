@@ -23366,7 +23366,7 @@
       "description": "From ATM-IN-58: when the app's **Add machine** dialog connects to a machine, what it says when that fails is wrong or missing. ATM-1054 and ATM-1057 made the CLI say why a connection stopped; the dialog needs the same for every step of connecting.\n\n## First: reproduce\nAgainst the Docker machines from ATM-1049 (`docs/test-reports/ATM-1049/`), try each case in the dialog and note what it says today: which messages are wrong, which are silent.\n\n## Each case, its own message\n- **The host can't be found** (the name doesn't resolve).\n- **The host can't be reached** (refused, no route, timed out).\n- **SSH refused** (the login, or the host key).\n- **Connected, but no atm there**, or **atm there but its service isn't running**: say to install atm on that machine and start its service (`atm service install`), with a link to the help's *Projects on another machine* section (`docs/help.md`).\n- **The versions don't match**: both versions, and which one to upgrade.\n\nThe CLI's `atm machine add` gets the same words where it shares the step (atm-lib's mapping, one place).\n\n## Tests\n- Unit tests of the mapping from each failure to its message (atm-lib, beside ATM-1054's in `remote/tests.rs`).\n- Component tests of the dialog showing each one, with its link.\n- A test report with screenshots of each case in the app, in `docs/test-reports/<task>/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/machines/AddMachineDialog.svelte",
@@ -23375,7 +23375,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-15T00:02:07Z",
-      "updated_at": "2026-12-15T01:23:46Z",
+      "updated_at": "2026-12-15T01:47:30Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -23402,7 +23402,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "5677b3e983131a2e05be5c5e1bf34f17ee3095ac",
+      "code_reviews": [
+        {
+          "id": "01a27762-2713-70ca-abb4-4e1457188069",
+          "ref": "CR-410"
+        }
+      ],
+      "review_requested_at": "2026-12-15T01:47:30Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-15T01:47:30Z",
+          "kind": "review",
+          "text": "CR-410: The Add machine dialog says which step of connecting failed",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27701-ab9b-75a5-8ab6-95dd412047cc",
