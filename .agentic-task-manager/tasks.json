@@ -2160,6 +2160,11 @@
         "due": "2026-12-25"
       },
       {
+        "id": "atm on sidedb",
+        "state": "planned",
+        "goal": "atm's tasks, reviews and who works on what kept in sidedb, from crates.io: the ADR, the JSON store's leaks closed, both stores on sidedb, background sync, conversion both ways, and the analysis of sidedb as the default"
+      },
+      {
         "id": "Fast Releases",
         "state": "active",
         "goal": "CI under 10 minutes on every platform, a tag to a drafted release under 10 minutes, and the Windows app installer",
@@ -22604,9 +22609,9 @@
         "docs/sidedb-design.md"
       ],
       "created_at": "2026-12-15T05:56:14Z",
-      "updated_at": "2026-12-15T19:44:54Z",
+      "updated_at": "2026-12-15T19:45:35Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "with": "user",
       "related": [
         "01a27701-ab9b-75a5-8ab6-95dd412047cc"
@@ -22630,6 +22635,12 @@
           "kind": "review",
           "text": "CR-423: sidedb repository seeded, 0.0.0 on crates.io",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T19:45:35Z",
+          "kind": "note",
+          "text": "Approved: in CR-423 (round 1)",
+          "by": "Hakan Serce"
         }
       ],
       "commit": "acd1fb682f1a1d68aed49b759058070c63e4c6b1",
@@ -22640,14 +22651,15 @@
         }
       ],
       "review_requested_at": "2026-12-15T18:58:42Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "sprint_history": [
         {
           "sprint": "Fast Releases",
           "from": "2026-12-15T19:44:54Z"
         }
       ],
-      "sprint": "Fast Releases"
+      "sprint": "Fast Releases",
+      "reviewed_at": "2026-12-15T19:45:35Z"
     },
     {
       "id": "01a27845-dfbf-71ec-982a-1dbede85621c",
