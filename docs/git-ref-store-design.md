@@ -410,12 +410,12 @@ has made it.
 
 ### 9.2 sidedb's repository (S1 to S11)
 
-Created in that repository's task list (`solo-swe/sidedb`), once ATM-1066 has made it. Until then they are planned
-here.
+Created in that repository's task list (`solo-swe/sidedb`) by A0 (ATM-1066), which makes the repository. Until then
+they are planned here.
 
 | | Task | What it is | Done when | After |
 |---|---|---|---|---|
-| S1 | **The skeleton** (ATM-1066's own work) | README with the model (§2), Apache-2.0, CI on Linux, macOS and Windows, `cargo deny`, `loro` pinned at an exact version (§4.3) | an empty crate is green on all three | ATM-1066 |
+| S1 | **The skeleton** | on A0's repository: the workspace, README with the model (§2), CI on Linux, macOS and Windows, `cargo deny`, `loro` pinned at an exact version (§4.3) | an empty crate is green on all three | A0 |
 | S2 | **Items and their documents** | the item (§2.1: a UUID v7, a kind set once, fields, links), the value types (scalar, text, list, counter), kinds and schemas with unknown fields carried through (§2.3), a fresh random peer per process (§3.4); `get` and `put` | the spike's *text merged* and *a deletion merged* pass on the crate's API | S1 |
 | S3 | **The local store** | §4.1's option C: one SQLite file with the documents' snapshots and pending updates; a write is one transaction, documents and index together; `Store::open(path, schema)` | a crash between a document and its index rows can't happen (a test kills a write midway) | S2 |
 | S4 | **The index** | fields, links both ways and FTS5 search (§2.4), rebuilt from the documents when missing or older; `query`, `links_of`, `search`; the FTS5 copy decided by measuring (§9.1) | 10,000 items queried under a millisecond, as in the spike | S3 |
@@ -429,10 +429,11 @@ here.
 
 ### 9.3 atm's tasks (A1 to A12)
 
-Created here. A1 and A2 can start now; the others need the crate's 0.1.
+Created here. A0 comes first (Hakan, CR-422); A1 and A2 can start beside it; the others need the crate's 0.1.
 
 | | Task | What it is | Done when | After |
 |---|---|---|---|---|
+| A0 | **sidedb's repository, bootstrapped** (ATM-1066) | create `solo-swe/sidedb` (public, Apache-2.0) and bootstrap it with this design: the design as its first document, its README pointing to it, and S1 to S11 as its own task list; publish a placeholder `sidedb` 0.0.0 on crates.io to hold the name (an empty library, its README saying what it will be) | the repository exists with the design and its tasks, and `sidedb` 0.0.0 is on crates.io; creating the repository and publishing are the user's to approve | ATM-1065 |
 | A1 | **The ADR** | ADR-017, recording §11 with the spike's findings | approved by the user | ATM-1065 |
 | A2 | **The JSON store's leaks closed** (§8), no behavior change, in four tasks | **A2a** the `Store` trait without its file methods (`sizes`, `stamp`, `subscribe`, `working_copies`, `read_coordination`, `raw`); **A2b** atm-lib off `atm_db::jsongit` (the eleven files: the project folder, the model rules kept there, the merge driver); **A2c** claims behind ADR-013's `CoordinationService`, implemented on today's claims first; **A2d** `ReviewStore` without its folder in its API | each: every suite green, nothing a user sees changed | A1 |
 | A3 | **The task store on items** | `store = items` (`store.ref`, `store.remote`); the kinds of §5.1 registered; the `Store` trait mapped onto queries and writes; `ProjectRecord` assembled from the index and the documents a rule touches (§5.3) | the CLI suite passes on a project with `store = items` | A2a, A2b, S11 |
@@ -450,7 +451,7 @@ Created here. A1 and A2 can start now; the others need the crate's 0.1.
 
 ```mermaid
 flowchart LR
-  SP["ATM-1065<br/>the spike, done"] --> R["ATM-1066<br/>solo-swe/sidedb"]
+  SP["ATM-1065<br/>the spike, done"] --> R["A0, ATM-1066<br/>solo-swe/sidedb, sidedb 0.0.0"]
   SP --> A1[A1 ADR]
   R --> S1[S1 skeleton] --> S2[S2 items] --> S3[S3 local store] --> S4[S4 index] --> S5[S5 sync, folder]
   S2 --> S8[S8 encoding]
@@ -473,10 +474,10 @@ replaces its task list. §10's questions are settled in A1's ADR, so ATM-1067 is
 
 ### 9.5 With the user
 
-- **Creating `solo-swe/sidedb`** (ATM-1066) and **publishing it** (S11): the user's to approve. Its name is settled
-  (§10 question 1).
-- **§10's questions 2 to 7**, in A1's ADR. This plan follows each one's recommendation; a different answer changes
-  the task it names.
+- **Creating `solo-swe/sidedb` and publishing its placeholder** (A0, ATM-1066), and **publishing 0.1** (S11): the
+  user's to approve. Its name is settled (§10 question 1).
+- **§10's open questions**, in A1's ADR (1, 2, 3 and 7 are settled). This plan follows each one's recommendation; a
+  different answer changes the task it names.
 - **The default for new projects** (question 8), with A12's numbers.
 
 ## 10. Open questions for review
@@ -484,9 +485,11 @@ replaces its task list. §10's questions are settled in A1's ADR, so ATM-1067 is
 1. **The crate's name.** Settled: **sidedb** (Hakan, CR-422). Free on crates.io and as `solo-swe/sidedb` on
    2026-12-15. Two small personal GitHub repositories use the name (`Viesha/sidedb`, last changed 2022, and
    `Parkchansik/sideDb`, 2023).
-2. **One document per item** (recommended: small sync units, lazy loading, per-item history and trimming) or one per
-   kind? One per kind would make a list one import, at the cost of loading everything for everything.
-3. **The index:** SQLite with FTS5 (recommended), tantivy plus tables, or an index of our own?
+2. **One document per item:** settled (Hakan, CR-422). Small sync units, lazy loading, per-item history and trimming;
+   lists come from the index, so one per kind's single import isn't needed (the spike: 10,000 items load in 67 ms,
+   and a list opens none).
+3. **The index:** settled (Hakan, CR-422): SQLite with FTS5, as the spike used (queries under a millisecond at 10,000
+   items, 2 ms full-text at 50,000).
 4. **Claims:** synced, so machines see each other's claims (recommended), or kept local as today?
 5. **Status and branches:** "done everywhere at once", with merged PRs saying when work reached the base branch? Or
    *done on `<branch>`* until it merges?
