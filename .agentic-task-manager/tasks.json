@@ -17996,7 +17996,7 @@
       "description": "Only if new-10 shows a platform still over its budget; otherwise skip this task with that reason.\n\nMove that platform to the runner ADR-016 chose as the next step: a larger GitHub-hosted runner, or a self-hosted one that runs only this repository's own pushes (never forks' pull requests), in a throwaway VM per job, with no release secrets on it. Update `docs/security-architecture.md` for a self-hosted runner.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08cc98006e2f"
       ],
@@ -18005,7 +18005,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T06:16:09Z",
+      "updated_at": "2026-12-15T16:36:10Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18020,7 +18020,18 @@
       "components": [
         "ci",
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-15T16:35:44Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "ATM-1008: warm runs have every job under 10 min. Still over: a branch’s first (cold) Rust build, 11m Linux, 13m macOS, 23m Windows, once per branch. And Clippy (Windows), 7m 43s to 11m 53s warm, as its cache is saved from main only. Which: (a) skip this task, cold runs being once per branch, (b) also save Clippy’s cache from branch pushes, no runner change (a CI change, I19), (c) a larger hosted Windows runner, billed by the minute, or (d) a self-hosted runner per ADR-016 §3?"
+      ],
+      "blocked_at": "2026-12-15T16:36:10Z"
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cef51a03a2",
