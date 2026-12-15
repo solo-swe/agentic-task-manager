@@ -2163,7 +2163,8 @@
         "id": "Fast Releases",
         "state": "planned",
         "goal": "CI under 10 minutes on every platform, a tag to a drafted release under 10 minutes, and the Windows app installer",
-        "due": "2026-12-17"
+        "due": "2026-12-17",
+        "release": "0.51.0"
       }
     ],
     "releases": [
@@ -2486,6 +2487,11 @@
           "url": "https://github.com/solo-swe/agentic-task-manager/pull/82"
         },
         "released_at": "2026-12-14T21:29:44Z"
+      },
+      {
+        "id": "0.51.0",
+        "state": "planned",
+        "target": "2026-12-17"
       }
     ],
     "migrations": [
@@ -23279,13 +23285,20 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-14T23:18:20Z",
-      "updated_at": "2026-12-14T23:18:23Z",
+      "updated_at": "2026-12-15T01:11:00Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1059,
       "components": [
         "ci"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-15T01:11:00Z"
+        }
+      ],
+      "sprint": "Fast Releases"
     },
     {
       "id": "01a27701-ab9b-75a5-8ab6-95dcc63b161d",
@@ -23308,7 +23321,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-15T00:02:07Z",
-      "updated_at": "2026-12-15T00:02:12Z",
+      "updated_at": "2026-12-15T01:11:00Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -23322,7 +23335,14 @@
       ],
       "from": [
         "IN-58"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-15T01:11:00Z"
+        }
+      ],
+      "sprint": "Fast Releases"
     },
     {
       "id": "01a27701-ab9b-75a5-8ab6-95dd412047cc",
@@ -23342,7 +23362,7 @@
         "docs/git-ref-store-design.md"
       ],
       "created_at": "2026-12-15T00:02:07Z",
-      "updated_at": "2026-12-15T00:02:07Z",
+      "updated_at": "2026-12-15T01:11:00Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -23352,7 +23372,14 @@
       "number": 1061,
       "from": [
         "IN-56"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-15T01:11:00Z"
+        }
+      ],
+      "sprint": "Fast Releases"
     }
   ]
 }
