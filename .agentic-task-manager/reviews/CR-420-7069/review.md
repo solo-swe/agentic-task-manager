@@ -2,12 +2,12 @@
 id = "01a27a58-9986-706f-bf96-9167929c7069"
 number = 420
 title = "CompMD components: timeline border tokens, registry packs in the app, document data files"
-status = "open"
+status = "approved"
 tasks = ["ATM-1070"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T15:35:56Z
-updated = 2026-12-15T16:37:22Z
+updated = 2026-12-15T16:52:20Z
 +++
 
 CompMD components in the dashboard and the app, compared with compmd.dev in Docker (the report: `docs/test-reports/ATM-1070/README.md`, with screenshots of the web page and the app, local and remote).

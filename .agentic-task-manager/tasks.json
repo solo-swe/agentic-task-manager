@@ -22698,11 +22698,11 @@
       "description": "Reported by Hakan: a CompMD component (a timeline, for one) in a document or task renders only partly in the dashboard (the web page) and not at all when the project is opened as a remote project. CompMD's components still don't show with their styling, colors and liveliness in atm, though the last release meant to fix that.\n\n## Do\n- Find why a remote project's documents don't render components (what the page loads for them that a remote project's route doesn't answer: the CompMD runtime, its packs or styles, its scripts under the page's Content-Security-Policy).\n- Find why components render without their styling, colors and behavior in the dashboard and the app, against CompMD's own rendering of the same text.\n- Fix both, with tests, and a test report with screenshots (local and remote, web page and app) in `docs/test-reports/<task>/`; the remote case in the Docker harness (`tests/remote-e2e/`).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-15T07:00:24Z",
-      "updated_at": "2026-12-15T15:35:56Z",
+      "updated_at": "2026-12-15T16:52:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22732,6 +22732,18 @@
           "kind": "review",
           "text": "CR-420: CompMD components: timeline border tokens, registry packs in the app, document data files",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T16:52:20Z",
+          "kind": "note",
+          "text": "Approved: in CR-420 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T16:52:29Z",
+          "kind": "outcome",
+          "text": "CR-420 approved: CompMD border tokens fixed, registry packs fetched from npm in the app, a document’s data files and imports read through the viewer.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-15T15:16:01Z",
@@ -22748,7 +22760,19 @@
         }
       ],
       "review_requested_at": "2026-12-15T15:35:56Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-15T15:35:56Z",
+          "to": "2026-12-15T16:52:20Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T16:52:29Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

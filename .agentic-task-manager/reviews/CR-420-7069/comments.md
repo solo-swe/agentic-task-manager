@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-15T16:37:04Z · c1
+- [x] **Hakan Serce** · 2026-12-15T16:37:04Z · c1
   so, what were the issues, and what were the fixes?
   - **claude:04883633** · 2026-12-15T16:37:22Z · c2
     I found three issues. The report, `docs/test-reports/ATM-1070/README.md`, has before and after screenshots of each.
