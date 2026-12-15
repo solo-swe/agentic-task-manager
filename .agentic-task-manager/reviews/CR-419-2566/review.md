@@ -2,12 +2,12 @@
 id = "01a2787a-0c62-73f9-bb53-48d703422566"
 number = 419
 title = "Release: thin LTO over 4 codegen units, and a dry run to time it"
-status = "open"
+status = "approved"
 tasks = ["ATM-1006"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T06:53:14Z
-updated = 2026-12-15T06:53:14Z
+updated = 2026-12-15T08:09:21Z
 +++
 
 Your decisions in this task: thin LTO with 4 codegen units, the release still built from nothing (ADR-016 §1), and a dispatched dry run to time it.
