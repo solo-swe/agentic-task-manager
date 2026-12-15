@@ -219,7 +219,7 @@
 ## docs/git-ref-store-design.md:432 · round 9 · t12
 > ### 9.3 atm's tasks (A1 to A12)
 
-- [ ] **Hakan Serce** · 2026-12-15T18:12:13Z · c25
+- [x] **Hakan Serce** · 2026-12-15T18:12:13Z · c25
   As we are going to move sidedb design to its own repo, it will be easier if we separate this doc into two: 1- sidedb design, 2- a design of how atm will use sidedb (1st will go and seed sidedb repo, 2nd will remain here)
   - **claude:04883633** · 2026-12-15T18:15:55Z · c27
     Done. The design is now two documents, both in this review from round 10.
@@ -271,3 +271,26 @@
       - `atm sync` syncs at once.
       - A4 now covers this. Its "done when" adds: a change on one machine shows on the other within the interval with no command run there, and offline commands keep working.
     - **sidedb (§3.1):** a sync is made to run often. With nothing new, the git transport asks the remote for its ref's commit and stops there. It pushes only when there are local changes. A failed sync leaves the replica as it was. S10's "done when" adds that a sync with nothing new costs one remote query and writes nothing.
+    - **Hakan Serce** · 2026-12-15T18:19:28Z · c29
+      Let's think about this done-on-branch vs done-everywhere comparison from a different perspective, what if we were using JIRA for instance for task management. What would we do?
+      - **claude:04883633** · 2026-12-15T18:19:49Z · c30
+        Good lens. With Jira, nobody asks this question, because of three things:
+
+        1. **The status is global.** An issue has one status, in one place. It never varies by branch: Jira doesn't know branches exist until a tool tells it.
+        2. **The code's whereabouts are shown beside the status, not as the status.** Jira's development panel on an issue lists the branches, commits and pull requests that mention its key, and whether each PR is open, merged or declined. Its fix version says which release contains the work. "Done, and its PR merged into main, in 0.51.0" is read off the two together.
+        3. **Automation ties them, when a team wants that.** A workflow rule moves an issue to In Review when its PR opens and to Done when the PR merges into the main branch. Or the workflow forbids Done while a linked PR is still open. It's the team's choice, in its workflow, not a property of the data.
+
+        **For atm, that answers question 5 as "done everywhere at once", plus where the work is:**
+        - **One status per task, on sidedb, seen from every branch and worktree:** what question 5 calls done everywhere.
+        - **Where its work is, shown beside the status, derived and never stored:**
+          - its commits (atm already records them on the task);
+          - its branch;
+          - its PR, and whether that PR is merged into the base branch (`/atm-push` already records PRs);
+          - the release that contains it.
+
+          This is a derived field computed by atm's hook from version control, shown on the card and in details, much like Jira's development panel.
+        - **Whether done must wait for the merge is a workflow rule, not the data model.** The `pull-request` workflow could refuse done until the task's PR is merged, or move the task on when it merges. That belongs to the workflow work ATM-974 case 4 has in mind (workflows a project defines). This design doesn't decide it, and makes it easy: the merge is a derived fact a rule can read.
+
+        **What this means for "done on `<branch>`":** it is the derived field, not a second status. A card can say "Done · on `fast-releases`, not in `main` yet" without the status being different per branch.
+
+        If you agree, I'll settle question 5 this way in atm's design, add the derived field to §2.1's kinds and A3's tasks (with the dashboard's part in A9), and note the workflow rule as ATM-974's.
