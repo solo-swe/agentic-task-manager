@@ -22016,7 +22016,7 @@
         "docs/git-ref-store-design.md"
       ],
       "created_at": "2026-12-15T00:02:07Z",
-      "updated_at": "2026-12-15T03:48:36Z",
+      "updated_at": "2026-12-15T04:30:34Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -22040,7 +22040,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "24362ee07a465c71e8a45e0d7c176ab0c62150cd",
+      "commit": "edcdde7d7e832e9fc59bcb4d5ed5edafad744ae9",
       "code_reviews": [
         {
           "id": "01a277d1-0353-7684-8d9d-f6c9db8b4010",
