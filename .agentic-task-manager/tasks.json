@@ -19205,14 +19205,14 @@
       "description": "A platform failure shows up 40 minutes into CI today. Catch it on the developer's machine in seconds.\n\n## Change\n- `cargo make dev` also runs clippy for the `x86_64-pc-windows-gnu` target (cross-compiled, as done by hand in ATM-994), when that target is installed, and says how to install it when it isn't.\n- `cargo make cross`: `cargo check --all-targets` for the Windows and macOS targets that can be checked from the machine.\n- AGENTS.md's cargo-make line lists them.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "Makefile.toml",
         "AGENTS.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T02:07:47Z",
+      "updated_at": "2026-12-15T03:42:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19228,7 +19228,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "9dd734eaa9ce14b393e9736178fbbfd0e3a13933",
+      "code_reviews": [
+        {
+          "id": "01a277cb-7bd8-7355-8d53-83ab505cb9b6",
+          "ref": "CR-413"
+        }
+      ],
+      "review_requested_at": "2026-12-15T03:42:33Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-15T03:42:33Z",
+          "kind": "review",
+          "text": "CR-413: cargo make dev and cross run clippy for Windows through cargo-xwin",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cc98006e2f",

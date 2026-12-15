@@ -1,0 +1,70 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index e2c7184d..1e467be7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -153,8 +153,11 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain
+   every other `src/` test is a unit test. In the dashboard, Vitest's projects: `unit` (Node, no DOM), `integration`
+   (`*.component.test.ts`, `*.integration.test.ts`, jsdom) and `checks` (`tests/checks/`, the repository read to check
+   something about it).
+-- **cargo-make** (`Makefile.toml`) runs them: `cargo make dev` while developing (clippy, then the unit tests with
+-  their coverage), `cargo make unit` for the unit tests alone, `cargo make integration` and `cargo make e2e` for the
++- **cargo-make** (`Makefile.toml`) runs them: `cargo make dev` while developing (clippy, here and for Windows, then
++  the unit tests with their coverage), `cargo make cross` for the other platforms' builds checked from this machine
++  (from Linux or macOS, clippy for Windows through cargo-xwin, CI's MSVC target, so a Windows-only failure shows in
++  seconds rather than 40 minutes into CI; it says how to set cargo-xwin up when it isn't, and macOS can only be
++  checked on a Mac, ATM-1007), `cargo make unit` for the unit tests alone, `cargo make integration` and `cargo make e2e` for the
+   rest, `cargo make ci` for every check CI runs. `cargo make dashboard` builds the dashboard atm embeds.
+ - **Rust coverage's gate (ATM-946).** `cargo make coverage-rust` fails when a crate's unit line coverage is under its
+   floor in `tests/coverage/floors.json` (`tests/coverage/report.mjs`), and lists the files with lines missed, most
+diff --git a/Makefile.toml b/Makefile.toml
+index 929bd27d..7dc3aba2 100644
+--- a/Makefile.toml
++++ b/Makefile.toml
+@@ -26,9 +26,45 @@ TEST_CODE = "(integration_tests|test_dir|test_support|/tests)(\\.rs|/)"
+ # While developing
+ 
+ [tasks.dev]
+-description = "While developing: clippy, the repository checks, then the unit tests with their coverage (`coverage`); `ci` runs every check"
++description = "While developing: clippy, here and for Windows (`cross`, when cargo-xwin is installed), the repository checks, then the unit tests with their coverage (`coverage`); `ci` runs every check"
+ clear = true
+-dependencies = ["clippy", "checks", "coverage"]
++dependencies = ["clippy", "clippy-windows", "checks", "coverage"]
++
++[tasks.cross]
++description = "The other platforms' builds, checked from this machine: clippy for Windows (MSVC, CI's target) through cargo-xwin. macOS can't be checked from Linux or Windows: its crates' C code needs Apple's SDK, so CI is the only check of it there"
++clear = true
++dependencies = ["clippy-windows"]
++
++[tasks.clippy-windows]
++description = "Clippy for Windows (`x86_64-pc-windows-msvc`, as CI's Windows jobs build it), cross-compiled through cargo-xwin, from Linux or macOS; says how to set it up when it isn't"
++clear = true
++condition = { platforms = ["linux", "mac"] }
++# A platform failure (a `cfg(windows)` path, a Unix-only call) used to show 40 minutes into CI; this shows it in the
++# time clippy takes (ATM-1007). cargo-xwin brings the Windows SDK and CRT headers (downloaded once, into its cache) and
++# compiles the crates' C code (ring's) with clang-cl, so no MinGW or Visual Studio is needed. In a target folder of its
++# own, so the host's build isn't rebuilt after it. The app's build compiles its Windows resources with llvm-rc, which
++# Debian and Ubuntu install only under a versioned folder and Homebrew keeps off the PATH: the newest found is used.
++# Without cargo-xwin, the target or llvm-rc, it says how to get them and passes: the check is a help, not a gate (CI's
++# Windows jobs are).
++script = '''
++set -e
++if ! command -v llvm-rc >/dev/null 2>&1; then
++  for dir in /usr/lib/llvm-*/bin /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin; do
++    if [ -x "$dir/llvm-rc" ]; then llvm_bin="$dir"; fi
++  done
++  if [ -n "${llvm_bin:-}" ]; then export PATH="$llvm_bin:$PATH"; fi
++fi
++if ! cargo xwin --version >/dev/null 2>&1 \
++  || ! rustup target list --installed | grep -qx x86_64-pc-windows-msvc \
++  || ! command -v llvm-rc >/dev/null 2>&1; then
++  echo "Skipped clippy for Windows: it needs cargo-xwin, the Windows target and LLVM (clang-cl, lld-link, llvm-rc):"
++  echo "  cargo install --locked cargo-xwin"
++  echo "  rustup target add x86_64-pc-windows-msvc"
++  echo "  LLVM from your package manager (Debian and Ubuntu: clang, lld and llvm; macOS: brew install llvm)"
++  exit 0
++fi
++cargo xwin clippy --locked --workspace --all-targets --target x86_64-pc-windows-msvc --target-dir target/xwin-check -- -D warnings
++'''
+ 
+ [tasks.unit]
+ description = "The unit tests alone, without coverage: Rust's (cargo-nextest) and the dashboard's (Vitest)"
