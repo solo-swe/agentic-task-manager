@@ -28,7 +28,7 @@
 ## docs/item-store-spike.md:55 · round 2 · t2
 > **How it used SQLite.** One file, as §4.1's option C proposes, with three tables:
 
-- [ ] **Hakan Serce** · 2026-12-15T17:00:45Z · c3
+- [x] **Hakan Serce** · 2026-12-15T17:00:45Z · c3
   can you tell me more about this file? Is it a ref, is it visible in working folder to the user or agents? is it authoritative or computed from refs?
   - **claude:04883633** · 2026-12-15T17:01:10Z · c4
     In the spike, it was only a temporary file, deleted when the program ended. In the design (§4.1, option C), it is `.git/atm/items.sqlite`:
@@ -46,7 +46,7 @@
 ## docs/item-store-spike.md:154 · round 3 · t3
 > ## The spike's code
 
-- [ ] **Hakan Serce** · 2026-12-15T17:04:30Z · c5
+- [x] **Hakan Serce** · 2026-12-15T17:04:30Z · c5
   keep the spike code in a spikes/ folder
   - **claude:04883633** · 2026-12-15T17:06:21Z · c7
     Done. The spike's code is now kept, exactly as it ran, in `spikes/loro-item-store/`:
@@ -61,7 +61,7 @@
 ## docs/item-store-spike.md:139 · round 3 · t4
 > - **The git transport:** the cost of writing blobs, trees and commits for a sync, and of git's tree diff. That's
 
-- [ ] **Hakan Serce** · 2026-12-15T17:05:06Z · c6
+- [x] **Hakan Serce** · 2026-12-15T17:05:06Z · c6
   is this coming next? new task or using another round for the same task/cr?
   - **claude:04883633** · 2026-12-15T17:06:22Z · c8
     It doesn't need a new round of this review or a new task here.
@@ -70,3 +70,41 @@
     - **When it's measured:** the transport's costs (writing blobs, trees and commits, and git's tree diff) get measured when it's built there.
 
     The report called this step 3 and called the crate's first tests step 2. Both numbers were off by one. I've fixed them, and the line now names ATM-1066 (round 4).
+
+## docs/item-store-spike.md:1 · round 4 · t5
+> # Spike: Loro carries the item store (ATM-1065)
+
+- [ ] **Hakan Serce** · 2026-12-15T17:17:36Z · c9
+  Based on spikes findings we need to now show a detailed plan of the tasks to be created. You can update the design doc and add to the CR as appropriate
+  - **claude:04883633** · 2026-12-15T17:19:17Z · c10
+    Done. The design's §9 (`docs/git-ref-store-design.md`) is now the detailed plan, and round 5 adds the design to this review alongside the report. No tasks are created until you approve it.
+
+    - **§9.1 What the spike changed:** each finding, mapped to the task it lands in.
+      - Concurrent writes are found from Loro's history (S5).
+      - Which value Loro keeps is arbitrary, so atm's rules decide (S6, A4).
+      - Trimming happens only behind every replica's version (S7).
+      - Each blob is checked before it is imported (S5, S9).
+      - Whether the search index keeps its own copy of the text gets measured (S4).
+      - The git transport and Windows are measured when they're built (S10, S1).
+    - **§9.2 The item store's repository: S1 to S11.**
+      - S1, the repository's skeleton, is ATM-1066's own work. S2 to S5 build the core in order: items and their documents, the local SQLite store, the index, then sync with the folder transport.
+      - The rest come after S5: derived data, trimming, the encoding fixtures, fuzzing and the git-ref transport. S11 is version 0.1 on crates.io, with your approval.
+      - Each task says what it is and when it's done. The spike's five checks are the first tests.
+      - These tasks go into that repository's task list once ATM-1066 has created it.
+    - **§9.3 atm's tasks: A1 to A12.** A1, the ADR (ADR-017), and A2, closing the JSON store's leaks (four tasks with no behavior change), can start now. The rest need the crate's 0.1:
+      - the task store on items;
+      - `atm sync` and the merge rules;
+      - the archive commands mapped;
+      - reviews, then claims, on items;
+      - `atm db convert`, both ways;
+      - the dashboard;
+      - the skills and the agent sandbox;
+      - security;
+      - the benchmark, and your decision on the default.
+    - **§9.4 The order:** a dependency graph of all of them.
+    - **§9.5 What's yours to decide:**
+      - the crate's name;
+      - §10's questions 2 to 7, settled in the ADR (the plan follows each one's recommendation);
+      - the default for new projects.
+
+    **One change to existing tasks:** ATM-1067 planned these atm tasks, so this plan replaces it. I propose skipping ATM-1067 once the plan is approved.
