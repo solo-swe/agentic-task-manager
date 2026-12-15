@@ -2577,7 +2577,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1091,
+    "next_number": 1092,
     "review": "async"
   },
   "tasks": [
@@ -23558,6 +23558,41 @@
         "docs"
       ],
       "number": 1090
+    },
+    {
+      "id": "01a27c1b-ca0f-7720-ad9d-467da0c47b8f",
+      "name": "Settings: what the sidebar's tab titles show, with a preview",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "description": "Hakan's request. A section in the Settings screen that says what the sidebar's rows and tabs show, with a live preview of the sidebar on its right, as the View, Look and Documents sections have (`dashboard/src/lib/settings/`).\n\n## Options\n- **Color:** whether a row or tab shows its project's color at its left edge.\n- **The project's name:** its key, its name, or both (`ATM · Agentic Task Manager`).\n- **A remote project's machine:** either `@machine` in the title, or a header in the Projects section naming each machine, its projects grouped under it (as herdr groups them). This machine's projects come first, under no header or under its own name.\n- **Regular tabs (pinned and open alike):** either the project's name in each tab's title, or the tabs grouped by project under a project header.\n\n## Notes\n- The settings are the user's, kept as the other Settings sections keep theirs, and the sidebar follows them at once.\n- Grouping must keep dragging and ⌥↑ ⌥↓ working: within a group, and, for the machine grouping, never across machines if the order is per machine.\n- Rows' accessible names follow what the title shows, so a screen reader hears the same.\n\n## Done when\n- Each option changes the sidebar and its preview, with unit and component tests for each.\n- An e2e spec covers the grouped layouts.\n- The app is checked by hand on Linux, with screenshots in `docs/test-reports/`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/settings/",
+        "dashboard/src/lib/shell/Sidebar.svelte",
+        "dashboard/src/lib/app-tabs.svelte.ts"
+      ],
+      "created_at": "2026-12-15T23:48:45Z",
+      "updated_at": "2026-12-15T23:48:45Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-15T23:48:45Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "components": [
+        "dashboard",
+        "docs"
+      ],
+      "number": 1091
     }
   ]
 }
