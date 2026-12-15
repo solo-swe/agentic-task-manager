@@ -177,6 +177,23 @@ describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-100
     );
   });
 
+  // ATM-1008: each job warns when it went over its 10-minute budget, timed from its first step to its last; the steps
+  // are written once, as YAML anchors, and named in every other job
+  it('every job but the gate starts its clock first and checks its budget last, whatever happened', () => {
+    for (const job of jobs.filter((j) => !j.startsWith('ci-passed:'))) {
+      const id = job.split(':')[0];
+      const steps = [...job.slice(job.indexOf('\n    steps:\n')).matchAll(/^ {6}- (.*)$/gm)].map((m) => m[1]);
+      expect(steps[0], id).toMatch(/^[&*]clock$/);
+      expect(steps.at(-1), id).toMatch(/^[&*]budget$/);
+    }
+    expect(workflow.match(/^ {6}- &clock$/gm)).toHaveLength(1);
+    expect(workflow.match(/^ {6}- &budget$/gm)).toHaveLength(1);
+    const budget = workflow.slice(workflow.indexOf('- &budget'));
+    expect(budget).toMatch(/^ {8}if: \$\{\{ always\(\) \}\}$/m);
+    expect(budget).toContain('over=$(( took - 600 ))');
+    expect(budget).toContain('::warning title=Over the 10-minute budget::');
+  });
+
   const SHARD_IN_NAME = "${{ matrix.shard && format(' {0}', matrix.shard) || '' }}";
   /** A matrix's entries (`- { platform: Windows, os: windows-2025, shard: 1/2 }`), each its keys and values */
   const matrixEntries = (job: string) =>

@@ -17900,7 +17900,7 @@
       "description": "Measure again with new-1's script and update `docs/ci-timings.md` with before and after. Add a last step to each CI job that writes a warning annotation when the job ran over its budget (10 minutes). Report what is still over, and by how much, in a note on this task.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c4a7e78dbd",
         "01a26e0b-26ca-73fe-9313-08c5437d0b54",
@@ -17914,7 +17914,7 @@
         ".github/workflows/ci.yml"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T06:16:08Z",
+      "updated_at": "2026-12-15T15:36:12Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17928,7 +17928,13 @@
       "components": [
         "ci",
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-15T15:36:12Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cd68aa1e3c",
