@@ -255,7 +255,7 @@
 ## docs/git-ref-store-design.md:498 · round 9 · t13
 > 5. **Status and branches:** "done everywhere at once", with merged PRs saying when work reached the base branch? Or
 
-- [ ] **Hakan Serce** · 2026-12-15T18:15:08Z · c26
+- [x] **Hakan Serce** · 2026-12-15T18:15:08Z · c26
   we should sync sidedb as frequently as possible, asynchronously, with a configurable sync frequency. 
 
   is 5 about that or something else?
@@ -327,3 +327,44 @@
     **Done:**
     - **ATM-1072 (new, in the backlog):** "The signal ref is the JSON store's implementation detail, not a coordination backend". It changes ADR-013 §4 and ADR-012 §5.2–5.3, through a new ADR or inside ADR-017 if A1 comes first.
     - **Question 6** in atm's design is settled this way.
+    - **Hakan Serce** · 2026-12-15T18:29:32Z · c35
+      I am starting to question the whole claim and coordinationservice abstraction. Again let's look at it from the lens of JIRA, because it is a valid usecase. How does this work with folks using JIRA? It is just who the task is assigned to correct? Maybe in this case we need a human task owner and an agent task worker? How would that work in JIRA? There is no claims there. 
+
+      Also, a big part of needing claims and coordination service is not being able to sync the task db, correct? So we needed a lighter weight thing that we can sync in peculiar ways. In sidedb we can sync the whole thing as an example. JIRA or GH Issues will be the same? Is that right?
+      - **claude:04883633** · 2026-12-15T18:30:11Z · c36
+        You're right on both points, with one thing JIRA doesn't cover. I haven't changed the design: this is my analysis, to agree on first.
+
+        **How JIRA does it: no claims, just the record.**
+        - Coordination is the assignee plus the status: "In Progress, assigned to Ada". Everyone reads the same record at once, so you see who has a task before you take it.
+        - There's no lock. Two people assigning themselves at the same moment is last-write-wins, and that's rare and visible.
+        - There's no lease either. An abandoned In Progress stays until a person notices.
+
+        **Human owner and agent worker: yes, and that's how the tools already do it.**
+        - GitHub's coding agent is assigned to an issue like a person: you assign the issue to the agent, it works and opens a PR, and the human who asked stays responsible.
+        - JIRA does the same with an agent as a user. The assignee is the worker, and the accountable person is the reporter or an "owner" field.
+        - For atm, that's two fields on a task:
+          - **owner:** the person, ADR-012's assignment;
+          - **worker:** who is on it now, an agent or the person.
+
+        **Claims mostly exist because the task store doesn't sync: yes.** Today's claim does four jobs:
+
+        | Job | Why it's a claim today | With a store that syncs (sidedb, JIRA, GitHub Issues) |
+        |---|---|---|
+        | 1. Two agents never take one task | `tasks.json` differs per branch and per worktree, so the record can't say who's on what | the record's **worker** field does it, as JIRA's assignee does |
+        | 2. A crashed agent's task comes back (the lease) | the record can't be written every few minutes | a **heartbeat** on the worker (last seen). On sidedb it's a field that syncs. On JIRA or GitHub, write it rarely (every 15 minutes, say) or keep it local |
+        | 3. One code-changing agent per working copy (ADR-013 C2) | it's about this machine's folders, not the task | **still local**: a lock in the clone, whatever the store |
+        | 4. A session's current task (C3) | the same | **still local**: the session's own state |
+
+        So jobs 1 and 2 move into the record, as **owner, worker and the worker's heartbeat**, which every task store can carry. Jobs 3 and 4 are about the machine, not the project, and stay a small local lock. The `CoordinationService` as a cross-machine abstraction, with its backends, tiers and domains (ADR-013 §4), has nothing left to do.
+
+        **JIRA and GitHub Issues: the same, with one difference.**
+        - They're central and near-instant, so taking a task is close to exact. But they need the network, and with no compare-and-set two agents can still both take one task at the same moment, which then shows.
+        - sidedb is the reverse. It works offline, and a minute's window resolves at the merge (the earlier start kept). The worker field and the conflict rule are the same either way.
+        - `json-git` stays the odd one out: its record is slow. The signal ref (ATM-1072) was its way to publish the worker field faster.
+
+        **What this would change if you agree** (a bigger change than one design comment, so a task):
+        - **ADR-013 §4** is replaced: coordination is the record's owner, worker and heartbeat, plus a local lock for working copies and sessions. ATM-1072's signal ref becomes how `json-git` publishes the worker field.
+        - **In this design:** A2c becomes "the local lock, out of the claims store". A7 becomes "worker and heartbeat as task fields", and the `claim` kind goes.
+        - **It overlaps ATM-974** (reviews and approvals across sessions, machines and people), which asks the same "who owns this, who's on it" question about reviews.
+
+        I suggest a design task in Code Reviews That Work beside ATM-974, or folded into ATM-974, so owner, worker and review ownership are designed together. Which do you prefer?
