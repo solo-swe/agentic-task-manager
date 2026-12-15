@@ -180,7 +180,7 @@
 ## docs/git-ref-store-design.md:430 · round 7 · t8
 > ### 9.3 atm's tasks (A1 to A12)
 
-- [ ] **Hakan Serce** · 2026-12-15T18:06:11Z · c17
+- [x] **Hakan Serce** · 2026-12-15T18:06:11Z · c17
   as a first task here we should create the repo, and bootstrap with this design document. And create a placeholder crate in crates.io
   - **claude:04883633** · 2026-12-15T18:07:24Z · c20
     Done: this is now **A0**, the first task in §9.3, and ATM-1066 is that task.
@@ -195,7 +195,7 @@
 ## docs/git-ref-store-design.md:487 · round 7 · t9
 > 2. **One document per item** (recommended: small sync units, lazy loading, per-item history and trimming) or one per
 
-- [ ] **Hakan Serce** · 2026-12-15T18:06:40Z · c18
+- [x] **Hakan Serce** · 2026-12-15T18:06:40Z · c18
   one per item
   - **claude:04883633** · 2026-12-15T18:07:24Z · c21
     Settled in §10 question 2: one document per item.
@@ -203,7 +203,15 @@
 ## docs/git-ref-store-design.md:489 · round 7 · t10
 > 3. **The index:** SQLite with FTS5 (recommended), tantivy plus tables, or an index of our own?
 
-- [ ] **Hakan Serce** · 2026-12-15T18:06:59Z · c19
+- [x] **Hakan Serce** · 2026-12-15T18:06:59Z · c19
   sqlite + fts5
   - **claude:04883633** · 2026-12-15T18:07:25Z · c22
     Settled in §10 question 3: SQLite with FTS5.
+
+## docs/git-ref-store-design.md:490 · round 8 · t11
+> 4. **Claims:** synced, so machines see each other's claims (recommended), or kept local as today?
+
+- [ ] **Hakan Serce** · 2026-12-15T18:07:42Z · c23
+  synced, but we should be able to keep going when machines are offline, and sync when back online.
+  - **claude:04883633** · 2026-12-15T18:08:09Z · c24
+    Settled in §10 question 4, and in §5.2’s claims: synced, and claiming never waits for the network. Offline, a machine claims and works on the state it last synced. Its claims go out when it is back online, and two claims on one task made apart are resolved then (the earlier one kept by its time, the other agent told at its next command). A7’s test covers it: claims made on two machines while offline, then synced.
