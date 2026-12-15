@@ -2161,10 +2161,11 @@
       },
       {
         "id": "Fast Releases",
-        "state": "planned",
+        "state": "active",
         "goal": "CI under 10 minutes on every platform, a tag to a drafted release under 10 minutes, and the Windows app installer",
         "due": "2026-12-17",
-        "release": "0.51.0"
+        "release": "0.51.0",
+        "start": "2026-12-15T01:11:52Z"
       }
     ],
     "releases": [
