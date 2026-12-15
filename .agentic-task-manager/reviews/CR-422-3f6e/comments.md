@@ -294,6 +294,21 @@
         **What this means for "done on `<branch>`":** it is the derived field, not a second status. A card can say "Done · on `fast-releases`, not in `main` yet" without the status being different per branch.
 
         If you agree, I'll settle question 5 this way in atm's design, add the derived field to §2.1's kinds and A3's tasks (with the dashboard's part in A9), and note the workflow rule as ATM-974's.
+        - **Hakan Serce** · 2026-12-15T18:23:05Z · c33
+          agreed
+          - **claude:04883633** · 2026-12-15T18:23:40Z · c34
+            Done, in round 12.
+
+            - **§6 question 5 is settled:** one status per task, done everywhere at once.
+            - **§2.1 gains *Where the work is*.** It is derived from version control and never stored. It shows:
+              - the task's commits;
+              - the branch they're on;
+              - its PR, and whether that PR is merged into the base branch;
+              - the release that contains it.
+
+              A card would read "Done · on `fast-releases`, not in `main` yet". This replaces round 1's *done on `<branch>`*.
+            - **A3** derives it, with a test before and after a PR merges. **A9** shows it on the card and in the details.
+            - **Waiting for the merge before done** is left to the workflows a project defines (ATM-974 case 4).
 
 ## docs/git-ref-store-design.md:244 · round 10 · t14
 > 6. **The signal ref** (ADR-012 §5.2): retired for projects on sidedb, since the data ref pushed on every start
