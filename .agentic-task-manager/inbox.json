@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 60,
+  "next": 61,
   "items": [
     {
       "id": "IN-20",
@@ -858,10 +858,46 @@
     {
       "id": "IN-59",
       "text": "in omniboard the colors we can choose for projects needs to be more diverse, currently there are 3 of one and 2 of the other same colors in the list.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-15T16:34:42Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-15T16:34:42Z"
+      "updated_at": "2026-12-15T19:20:55Z",
+      "tasks": [
+        "ATM-1075"
+      ],
+      "decided_at": "2026-12-15T19:20:55Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-15T19:20:55Z",
+          "body": "Became ATM-1075 (backlog, P2): the palette has eight tokens, but some themes render several of them nearly alike. The task measures them per theme, makes 8 to 12 distinct colors, and adds a check against close pairs."
+        }
+      ]
+    },
+    {
+      "id": "IN-60",
+      "text": "Every project on the sidebar should keep it's own tab selection. One could be on Inbox, while another on Kanban and yet another on Dependencies. Currently it applies the selection to all.",
+      "state": "injected",
+      "created_at": "2026-12-15T19:17:13Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-15T19:20:55Z",
+      "tasks": [
+        "ATM-1074"
+      ],
+      "decided_at": "2026-12-15T19:20:55Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-15T19:20:55Z",
+          "body": "Became ATM-1074 (backlog, P2): each project remembers its own tab across sidebar switches and reloads, and an address naming a tab still wins."
+        }
+      ]
     }
   ]
 }

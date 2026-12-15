@@ -2572,7 +2572,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1074,
+    "next_number": 1076,
     "review": "async"
   },
   "tasks": [
@@ -22936,6 +22936,66 @@
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
       ],
       "number": 1073
+    },
+    {
+      "id": "01a27b26-7509-73d3-b974-5e8fb90d82b4",
+      "name": "Each project remembers its own tab",
+      "type": "polish",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "description": "From ATM-IN-60. Today the tab chosen in one project (Inbox, Kanban, Dependencies, …) applies to every project: switching projects in the sidebar carries it over.\n\n## Change\n- Opening a project from the sidebar shows the tab it was last on, or the default the first time.\n- An address that names a tab (`/projects/<id>/<tab>`) still opens that tab, and becomes the project's remembered one.\n- The choice is kept per project and survives a reload (the dashboard's preferences, `src/lib/prefs.ts`).\n- Navigation stays through `lib/navigation.ts` and `src/lib/address.ts`.\n\n## Tests\n- Unit tests for the per-project memory (a first visit, a remembered tab, an address that overrides it, a tab that no longer exists).\n- An e2e spec switching between three projects left on three different tabs.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/prefs.ts",
+        "dashboard/src/lib/address.ts",
+        "dashboard/src/lib/navigation.ts"
+      ],
+      "created_at": "2026-12-15T19:20:47Z",
+      "updated_at": "2026-12-15T19:20:55Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 1074,
+      "from": [
+        "IN-60"
+      ],
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a27b26-7509-73d3-b974-5e905edf102e",
+      "name": "Project colors that are distinct in every theme",
+      "type": "polish",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "description": "From ATM-IN-59. The project color picker offers colors that look alike: three of one and two of another. The palette (`PHASE_PALETTE` in `src/lib/theme.ts`: green, accent, purple, orange, pink, cyan, yellow, red) has eight named tokens, but in some themes several resolve to nearly the same color (accent, cyan and purple; orange, yellow and red). The same palette colors sprints, labels, components and workspaces, so they suffer too.\n\n## Change\n- Measure the palette in every theme (`src/tokens.css`): the pairs too close to tell apart (a perceptual distance, such as OKLab ΔE).\n- Make the tokens distinct in every theme, and widen the palette if needed, so 8 to 12 colors can be told apart, readable in light and dark. `WORKSPACE_COLORS` (atm-db's too) follows if the count changes.\n\n## Tests\n- A check (`tests/checks/`) that fails when two palette colors in any theme come closer than the threshold.\n- Screenshots of the picker in each theme.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/theme.ts",
+        "dashboard/src/tokens.css",
+        "dashboard/src/lib/project-colors.ts"
+      ],
+      "created_at": "2026-12-15T19:20:47Z",
+      "updated_at": "2026-12-15T19:20:55Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 1075,
+      "from": [
+        "IN-59"
+      ],
+      "components": [
+        "dashboard"
+      ]
     }
   ]
 }
