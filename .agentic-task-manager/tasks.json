@@ -23485,13 +23485,13 @@
       "description": "From ATM-IN-56: a second task store, kept in git but never in the working tree. The task data lives on a ref of its own (`refs/heads/data-store`, say), read from the ref and written as commits straight to it (git2 in Rust: a blob, a tree, a commit, the ref moved), without touching the working directory or the index.\n\nThe architecture already takes other stores ([ADR-013](docs/adr/ADR-013-stores-addresses-and-config.md): a project is its parts, opened by its scheme from its config), so this is a **design, not an architecture decision**. It is also the first real test of that architecture: write down every place that turns out to be wired to today's JSON store (in atm-lib, the CLI, the API, the app, the merge driver, migrations, archives, `atm vcs commit`), and what each needs to become pluggable.\n\n## What the design settles\n- **The store**: its scheme and config, how it reads and writes the ref, and locking between processes on one machine.\n- **Several people and machines**: pushing and fetching the ref, two writers at once, and merging their changes (why this could work better than a file in the branch).\n- **The format**: JSON or another. Loro (a CRDT: concurrent edits merge by design) is the candidate; weigh it against a text format that can be read and diffed, and what each means for `git log`, debugging and recovery.\n- **What changes for users and agents**: the task file no longer in commits, `atm vcs commit`, branches and worktrees, the dashboard's history.\n- **Migration** from the JSON store and back.\n- **If it works well, it becomes the default store** for new projects: what that takes.\n\nThe outcome is a design document in `docs/`, reviewed with the user, and the implementation tasks it leads to.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "docs/git-ref-store-design.md"
       ],
       "created_at": "2026-12-15T00:02:07Z",
-      "updated_at": "2026-12-15T03:43:02Z",
+      "updated_at": "2026-12-15T03:48:36Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -23514,7 +23514,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "24362ee07a465c71e8a45e0d7c176ab0c62150cd",
+      "code_reviews": [
+        {
+          "id": "01a277d1-0353-7684-8d9d-f6c9db8b4010",
+          "ref": "CR-414"
+        }
+      ],
+      "review_requested_at": "2026-12-15T03:48:36Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-15T03:48:36Z",
+          "kind": "review",
+          "text": "CR-414: Design: a task store on its own git ref",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27743-45b5-73b5-b874-bd18967b1191",
