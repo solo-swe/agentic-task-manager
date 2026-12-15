@@ -26,6 +26,8 @@ gray, canceled; ATM-824). `dashboard/tests/checks/american-english.test.ts` fail
   TypeScript into `.generated/dashboard/`, imported as `$generated/…` (`pnpm run generate`; `pnpm install` and the
   dashboard's scripts run it)
 - `tests/scripts/` — the CLI suite, run against the binary
+- `spikes/` — spikes kept as they ran, each a workspace of its own outside atm's, never built by CI, its report in
+  `docs/` (`loro-item-store/`: ATM-1065, `docs/item-store-spike.md`)
 - `packaging/` — the release: the release script, macOS signing, the Homebrew formula, the public skills repo's export
 - `.agentic-task-manager/tasks.json` — this repo's own task list; we dogfood atm here (`/atm-serve` shows it)
 - `docs/` — requirements, designs and plans the tasks were created from (they describe atm as it was when written)

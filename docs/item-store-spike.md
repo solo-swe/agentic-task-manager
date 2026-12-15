@@ -11,7 +11,7 @@ it settles three points the design left open (below, *What it settles*).
   `rusqlite` 0.44 with its bundled SQLite and FTS5.
 - **Measured:** on a Linux developer machine, a release build (`codegen-units = 4`). The 10,000-item figures are from
   the second of two runs, which agreed to within 20%; the 50,000-item ones from one run.
-- **The code:** about 480 lines, one `main.rs`. Not kept (below, *The spike's code*).
+- **The code:** about 480 lines, one `main.rs`, kept in `spikes/loro-item-store/` (below, *The spike's code*).
 
 ## What it tried
 
@@ -137,7 +137,8 @@ indexed fields (with an index on status and sprint), and an FTS5 table of title 
 ## What it didn't cover
 
 - **The git transport:** the cost of writing blobs, trees and commits for a sync, and of git's tree diff. That's
-  step 3 of the plan.
+  step 4 of the plan, measured when it is built: ATM-1066 plans the crate's core and both transports as its own
+  repository's work.
 - **Windows:** measured on Linux only. The spike keeps everything in one SQLite file, which is option C's reason for
   being (§4.1); Windows' costs are in files and processes, which this design avoids.
 - **Bad blobs beyond four kinds:** not fuzzed. A fuzz test of `import` belongs in the crate's tests.
@@ -153,6 +154,10 @@ upgrade must read, and record in `store.json` the version that wrote the store. 
 
 ## The spike's code
 
-Not kept. It is short, and what it proved is above. Its five checks become the item store crate's first tests (step 2
-of the plan), written against the crate's API rather than Loro's directly: concurrent writes found, text merged, a
-deletion merged, a shallow snapshot then a sync, and a corrupt blob refused.
+Kept, as it ran, in [`spikes/loro-item-store/`](../spikes/loro-item-store/README.md): a workspace of its own, outside
+atm's, that CI never builds. `cargo run --release --manifest-path spikes/loro-item-store/Cargo.toml -- 10000` runs it
+again.
+
+Its five checks also become the item store crate's first tests (step 3 of the plan, the crate's core), written against
+the crate's API rather than Loro's directly: concurrent writes found, text merged, a deletion merged, a shallow
+snapshot then a sync, and a corrupt blob refused.

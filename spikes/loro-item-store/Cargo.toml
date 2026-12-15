@@ -1,0 +1,20 @@
+# ATM-1065's spike: Loro carries the item store (docs/item-store-spike.md). Not part of atm's workspace: its own
+# workspace, built and run by hand, never by CI
+[package]
+name = "loro-item-store-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+loro = "=1.21.1"
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+[profile.release]
+codegen-units = 4
+
+[profile.dev]
+codegen-units = 4
