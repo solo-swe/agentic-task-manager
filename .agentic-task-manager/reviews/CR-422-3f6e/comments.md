@@ -126,3 +126,36 @@
     - **Availability today:** the name is free on crates.io, and solo-swe has no `sidedb` repository. Two small personal GitHub repositories use the name, `Viesha/sidedb` (last changed 2022) and `Parkchansik/sideDb` (2023). I've noted both in §10.
 
     I kept the file names as they are (`docs/item-store-spike.md`, `docs/git-ref-store-design.md`, `spikes/loro-item-store/`), so links to them still work. I can rename them if you'd like.
+
+## docs/git-ref-store-design.md:371 · round 6 · t7
+> - **The review store:** `ReviewStore` reads and writes a review's folder of files. Its comments and decisions move into
+
+- [ ] **Hakan Serce** · 2026-12-15T17:54:19Z · c13
+  why not move everything there? Give me a comparison before making any changes to the design
+  - **claude:04883633** · 2026-12-15T17:55:08Z · c14
+    You're right to question it: §5.1 keeps each round's diff as a file in the review's folder, and that's the one part of atm's data still left in the working tree. Here's a comparison. I haven't changed the design.
+
+    **What's at stake, measured in this repository today:** about 420 review folders with about 600 round diffs, 41 MB on disk. No diff is over 1 MB; the largest are around 230 to 290 KB. Every round also costs a commit of its folder (the `chore: CR-… round N` commits), and that commit carries a diff of the diff.
+
+    | | A. Rounds stay files (§5.1 now) | B. Everything in sidedb, the diff inside the round's Loro document | C. Everything in sidedb, the diff as an attachment (recommended) |
+    |---|---|---|---|
+    | What a round is | `rounds/N.diff` and `rounds/N.json` in the working tree; the review item names them | a `round` item whose diff is a field of its document | a `round` item, plus its diff stored by its hash beside the documents: a blob on the ref, a row in the SQLite file. The item holds the hash and size |
+    | Task data in the working tree (ATM-IN-56's goal) | stays: one folder per review | none | none |
+    | Commits for reviews | a commit per round, as now | none: rounds sync with the data ref | none |
+    | Merging | never needed (written once), but the folder can still conflict in a git merge | Loro merges what is never edited concurrently, which buys nothing | none needed: a hash names one content, so two sides can't disagree |
+    | Size | as now; git deltas the diffs | about twice the diff: once in the document's state, once in its history; as Loro text, far more | the diff once; git compresses and deltas the blobs |
+    | Within sidedb's limits | n/a | a 290 KB diff fits the 1 MB trimming threshold and §6.4's caps, but several rounds of a large change push a document over them | outside documents, so no effect on trimming or document caps; its own cap per attachment |
+    | Loading a review | reads files | loads a large document even for its comments | the review's items load small; a diff is read only when it's shown |
+    | Rounds trimmed later | by deleting files | trimming history doesn't shrink a diff in the current state | an old, decided review's attachments can be dropped by rule (§4.2's spirit), the item keeping the hash |
+    | New work | none | none in sidedb; A6 grows | **sidedb gains attachments**: a store and both transports carry immutable blobs by hash (one more task, S12, after S5 and S10); A6 moves rounds too |
+    | Readable without atm | a file you can open | Loro | `git cat-file` on the blob, as for any git object; `sidedb export` writes them out |
+
+    **My recommendation is C, moving everything.** It finishes what the design set out to do: no task data in the working tree, and no commits for reviews. It also avoids B's cost of putting large, never-merged text into CRDT documents. Attachments fit sidedb as a general crate: other applications have files that belong to an item too.
+
+    **If you agree, the design would change in these places:**
+    - §2.1 gains attachments.
+    - §5.1 drops "a round's diff stays a file".
+    - §3.2's tree gains `blobs/<hash>`, and §4.1's SQLite file gains a table for them.
+    - §10 question 7 is settled.
+    - §9 gains S12 (attachments), and A6 widens to rounds.
+    - The review folder in the working tree goes away. Its diffs move with `atm db convert` (A8).
