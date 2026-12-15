@@ -43,15 +43,24 @@ impl MachineId {
         }
     }
 
-    /// The ID made from `host` (its first label's letters and digits, lowercased, the rest `-`), the first of it,
-    /// `<it>-2`, `<it>-3`, … that `taken` doesn't refuse: what a machine added without one is known by.
+    /// The ID made from `host` (its first label's letters and digits, lowercased, the rest `-`; an IP address whole,
+    /// as its first label alone names nothing: `192-0-2-1`, ATM-1060), the first of it, `<it>-2`, `<it>-3`, … that
+    /// `taken` doesn't refuse: what a machine added without one is known by.
     #[must_use]
     pub fn from_host(host: &MachineHost, taken: impl Fn(&Self) -> bool) -> Self {
-        let label = host
-            .as_str()
-            .split(['.', ':'])
-            .find(|label| !label.is_empty())
-            .unwrap_or("machine");
+        let text = host.as_str();
+        let address = text
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok();
+        let label = if address {
+            text
+        } else {
+            text.split(['.', ':'])
+                .find(|label| !label.is_empty())
+                .unwrap_or("machine")
+        };
         let mut base: String = label
             .chars()
             .map(|c| {
@@ -62,7 +71,12 @@ impl MachineId {
                 }
             })
             .collect();
-        base = base.trim_matches('-').to_string();
+        // One `-` for each run (an IPv6 address's `::`)
+        base = base
+            .split('-')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
         if base.is_empty() {
             base = "machine".to_string();
         }

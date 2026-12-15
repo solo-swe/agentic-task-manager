@@ -10,7 +10,14 @@
   import { addMachine, machineSuggestions, renameMachine } from '../api/machines';
   import type { ConnectionNotice, Machine, MachineForm, MachineSuggestion } from '../api/machines';
   import { openUrl } from '../api/shell';
-  import { connectingView, formOf, matchingSuggestions, shortName, sourceLabel } from '../add-machine';
+  import {
+    connectingView,
+    formOf,
+    MACHINES_HELP_TOPIC,
+    matchingSuggestions,
+    shortName,
+    sourceLabel,
+  } from '../add-machine';
   import { dashboard } from '../state.svelte';
   import Dialog from '../ui/Dialog.svelte';
   import { workspaceName } from '../ui/WorkspaceMark.svelte';
@@ -71,6 +78,12 @@
   function close() {
     attempt += 1;
     dashboard.closeDialog();
+  }
+
+  /** Help's topic on machines (docs/help.md, *Projects on another machine*), the dialog closed to show it */
+  function openSetupHelp() {
+    close();
+    dashboard.openHelp(MACHINES_HELP_TOPIC);
   }
 
   async function connect(fingerprint: string | null) {
@@ -262,6 +275,12 @@
     <section class="add-machine-step add-machine-failure" id="add-machine-failure" role="alert">
       <h4>{view.title}</h4>
       <p>{view.message}</p>
+      <!-- What a machine needs, step by step, in Help (ATM-1060) -->
+      <p class="add-machine-note">
+        <button type="button" class="add-machine-help" id="add-machine-help" onclick={openSetupHelp}
+          >How to set up a machine</button
+        >
+      </p>
       <div class="add-machine-actions">
         <button type="button" class="workspace-button" onclick={close}>Close</button>
         <button
@@ -384,6 +403,16 @@
   }
   .add-machine-failure h4 {
     color: var(--red);
+  }
+  /* A link to Help, as the page's links look */
+  .add-machine-help {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .add-machine-fingerprint {
     font-family: var(--font-mono, monospace);

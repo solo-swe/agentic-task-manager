@@ -6,6 +6,10 @@ import type { ConnectionState, MachineForm, MachineSuggestion } from './api/mach
 /** The most suggestions shown under the host field */
 export const SHOWN_SUGGESTIONS = 8;
 
+/** Help's topic on what a machine needs (docs/help.md's *Projects on another machine*, by its heading's slug), which a
+ * failure links to (ATM-1060) */
+export const MACHINES_HELP_TOPIC = 'projects-on-another-machine';
+
 /** The dialog's fields, as typed */
 export interface MachineFields {
   host: string;

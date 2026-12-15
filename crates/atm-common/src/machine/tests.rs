@@ -54,13 +54,23 @@ fn a_hosts_id_is_its_first_label_made_unique() {
         MachineId::from_host(&host("Build_Box"), none_taken).as_str(),
         "build-box"
     );
+    // An IP address whole: its first label alone names nothing (ATM-1060: "192 couldn't be reached")
     assert_eq!(
         MachineId::from_host(&host("10.0.0.7"), none_taken).as_str(),
-        "10"
+        "10-0-0-7"
     );
     assert_eq!(
         MachineId::from_host(&host("fe80::1"), none_taken).as_str(),
-        "fe80"
+        "fe80-1"
+    );
+    assert_eq!(
+        MachineId::from_host(&host("2001:db8:85a3::8a2e:370:7334"), none_taken).as_str(),
+        "2001-db8-85a3-8a2e-370-7334"
+    );
+    // A host name is still its first label
+    assert_eq!(
+        MachineId::from_host(&host("10.lan"), none_taken).as_str(),
+        "10"
     );
     assert_eq!(
         MachineId::from_host(&host("_"), none_taken).as_str(),

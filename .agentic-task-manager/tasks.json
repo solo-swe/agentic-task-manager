@@ -2572,7 +2572,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1063,
+    "next_number": 1064,
     "review": "async"
   },
   "tasks": [
@@ -18902,7 +18902,7 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T01:24:09Z",
+      "updated_at": "2026-12-15T01:28:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18949,6 +18949,12 @@
           "at": "2026-12-15T01:24:09Z",
           "kind": "outcome",
           "text": "CR-409 approved. The workspace compiles once per platform. The new ruleset, with twelve Rust checks, is for Hakan to apply on GitHub.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T01:28:05Z",
+          "kind": "note",
+          "text": "The ruleset was applied on GitHub on 2026-12-15, at Hakan’s word.",
           "by": "claude:04883633"
         }
       ],
@@ -23447,14 +23453,14 @@
       "description": "Asked by Hakan: CompMD asks before it shows an image from an address outside the page (a confirmation per origin). Images from any origin show at once, in task text, documents, reviews, Help and What's new, in atm serve's page and the app alike.\n\n## Change\n- Find what asks: CompMD's request options (`origins` in `compmdRequest`, `dashboard/src/lib/compmd.ts`) or its sandbox's, from CompMD's public docs and GitHub (`@compmd/*` 1.0.0). Set it so an image from any `http:` or `https:` address loads without a confirmation. Only images: whatever else CompMD asks before (remote data, embeds, scripts) stays as it is.\n- The page policies already allow them (`img-src 'self' data: blob: https: http:`, `dashboard/build/security-headers.ts`, `crates/atm-common/src/dashboard.rs`, the app's); check nothing else in atm blocks one (in the app, a remote image isn't read through `api/images.ts`).\n- **Security** (`docs/security-architecture.md`, same PR): an image loads from wherever the text says, so whoever wrote a task, a document or a review can learn that someone opened it, when and from which IP address (a tracking image), as for any web page. Hakan's decision; write it down as an accepted risk with its reason, and keep everything else CompMD guards behind its confirmation.\n\n## Tests\n- A unit test of the request: images allowed from any origin, nothing else changed.\n- An integration test (CompMD's real processor): a remote image renders as an `<img>` with no confirmation; a remote embed still asks.\n- An e2e spec: a task with a remote image (the fixture server answers it) shows it at once.\n- The app on macOS and in the Windows VM: a screenshot of a remote image showing, in the test report (`docs/test-reports/<task>/`).",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/compmd.ts",
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T01:13:47Z",
-      "updated_at": "2026-12-15T01:23:41Z",
+      "updated_at": "2026-12-15T01:27:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23468,17 +23474,47 @@
       "components": [
         "dashboard"
       ],
-      "started_at": "2026-12-15T01:21:19Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "CompMD allows an origin for its images and its remote data together (no images-only setting). A, origins any (nothing ever asked, CompMD advises it only for documents you publish yourself), or B, answer image-only questions with allow and keep asking when data is involved (an origin allowed for an image then loads its data too)? I recommend B."
+      "blocks": [
+        {
+          "from": "2026-12-15T01:23:41Z",
+          "to": "2026-12-15T01:27:04Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-15T01:23:41Z"
+      "attempts": [
+        {
+          "from": "2026-12-15T01:21:19Z",
+          "to": "2026-12-15T01:23:41Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-15T01:27:04Z",
+          "kind": "answer",
+          "text": "CompMD allows an origin for its images and its remote data together (no images-only setting). A, origins any (nothing ever asked, CompMD advises it only for documents you publish yourself), or B, answer image-only questions with allow and keep asking when data is involved (an origin allowed for an image then loads its data too)? I recommend B. → A: origins any. Nothing is asked about remote images or data.",
+          "by": "claude:04883633"
+        }
+      ]
+    },
+    {
+      "id": "01a27754-b846-7615-858b-76ee3fc7a9d8",
+      "name": "atm machine add --yes, to add a machine without a question",
+      "type": "feature",
+      "priority": "P2",
+      "description": "`atm machine add` asks a yes-or-no question before it adds a machine (the `confirm` in `crates/atm-cli/src/commands/machine.rs`), and nothing else answers it. An agent can't answer it either: feeding it with `yes |` or `< file` is refused by the permission checks agents run under, and refused outright when no one is there to approve (the remote e2e run in Docker hit this).\n\nAdd a `--yes` (`-y`) option that answers the question with yes, so a script, a test or an agent can add a machine without a terminal.\n\n- Without `--yes` the command behaves as today: it asks on a terminal, and with no terminal it does what it does now.\n- With `--yes` it doesn't ask; whatever it prints when the user says yes, it prints.\n- Unit tests in `crates/atm-cli/src/commands/machine.rs`: with `--yes`, without it (the user answers yes, the user answers no).\n- The CLI's help, `docs/agent/` where machines are described, and the changelog.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-cli/src/commands/machine.rs"
+      ],
+      "created_at": "2026-12-15T01:32:50Z",
+      "updated_at": "2026-12-15T01:32:50Z",
+      "created_by": "claude:1a3505fc",
+      "updated_by": "claude:1a3505fc",
+      "number": 1063
     }
   ]
 }

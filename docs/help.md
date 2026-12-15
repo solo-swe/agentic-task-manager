@@ -69,9 +69,14 @@ Projects and search cover the workspace shown.
 In the app, a workspace can list projects from another machine you reach over SSH, such as a build box or a server:
 added with **From another machine…** (above).
 
-- **atm runs there as a service:** `atm service start` on the machine, or `atm service install` once, so it starts at
-  login. The app connects through it, over SSH, as your user there; nothing of the machine's is saved on your computer
-  but its name and address.
+- **What the machine needs:** `ssh <machine>` logging in without a password (an SSH key; the app uses your ssh setup,
+  `~/.ssh/config` too), and atm installed there, at a version close to the app's, running as a service:
+  `atm service start` on the machine, or `atm service install` once, so it starts at login. The app connects through
+  it, over SSH, as your user there; nothing of the machine's is saved on your computer but its name and address.
+- **When adding one fails,** the app says which step did: the machine not found (check its name, or its `Host` entry),
+  the connection refused or not answered (is it on, on your network, with ssh on that port?), the login refused (set
+  up a key), atm not running there (install it and start its service), or atm's versions too far apart (update the
+  side it names).
 - **They show with their machine:** _ATM @ build-box_ wherever the project's name shows, and grouped by machine on the
   Workspaces screen. A link to one carries the machine (`/projects/ATM@build-box/…`).
 - **They work as your own do:** their pages, changes from agents there as they happen, and what you write (comments,

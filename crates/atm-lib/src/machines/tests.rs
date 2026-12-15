@@ -851,6 +851,42 @@ async fn a_machine_that_doesnt_answer_as_atm_is_refused_and_nothing_kept() {
     assert_eq!(unreached.machines().list().len(), 0);
 }
 
+/// ATM-1060: a first connection lost as it opens says the step ssh failed at, from the state it went on to, never
+/// *the link to the remote was lost*; nothing is kept and its connection is closed
+#[tokio::test]
+async fn a_machine_whose_connection_cant_be_opened_says_which_step_failed() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::LinkLost)));
+    link.set_state(LinkState::Reconnecting {
+        retry_in: 0,
+        why: "ssh: Could not resolve hostname box: Name or service not known".into(),
+    });
+    let memory = reaching(&link);
+    let runtime = runtime(&memory);
+    let failed = runtime
+        .machines()
+        .add(&address("box"), Some("Build box"), None, |_| {})
+        .await
+        .unwrap_err();
+    assert_eq!(
+        failed,
+        Error::failed(
+            "Build box wasn't found (ssh: Could not resolve hostname box: Name or service not known): check its \
+             name, or the Host entry for it in ~/.ssh/config"
+        )
+    );
+    assert_eq!(runtime.machines().list().len(), 0);
+    runtime
+        .machines()
+        .add(&address("box"), None, None, |_| {})
+        .await
+        .unwrap_err();
+    assert_eq!(
+        memory.link_opener().opened(),
+        [id("box"), id("box")],
+        "its connection closed, a new one for the next try"
+    );
+}
+
 /// ATM-1036: a machine kept under the ID an adding one would have, while that one waits for atm to answer, keeps it:
 /// the one added takes the next free ID, and the connection it opened isn't left as the other one's
 #[tokio::test]

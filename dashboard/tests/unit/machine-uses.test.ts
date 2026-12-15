@@ -99,7 +99,7 @@ describe('a machine’s state in a word or two', () => {
     [{ kind: 'reconnecting', retry_in: 30, why: 'lost' }, 'reconnecting'],
     [{ kind: 'offline' }, 'offline'],
     [{ kind: 'endpoint_unavailable' }, 'atm not running'],
-    [{ kind: 'version_mismatch', update: 'machine' }, 'versions differ'],
+    [{ kind: 'version_mismatch', update: 'machine', here: 3, there: 2 }, 'versions differ'],
     [{ kind: 'host_key_unknown', fingerprint: 'SHA256:x' }, 'host key to confirm'],
     [{ kind: 'host_key_changed' }, 'host key changed'],
     [{ kind: 'auth_failed', reason: 'no key' }, 'sign-in failed'],

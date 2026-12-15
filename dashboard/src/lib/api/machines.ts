@@ -27,7 +27,8 @@ export type ConnectionState =
   | { kind: 'reconnecting'; retry_in: number; why: string }
   | { kind: 'offline' }
   | { kind: 'endpoint_unavailable' }
-  | { kind: 'version_mismatch'; update: 'this_app' | 'machine' }
+  // `here` and `there`: the protocol's version on each side (ATM-1060)
+  | { kind: 'version_mismatch'; update: 'this_app' | 'machine'; here: number; there: number }
   | { kind: 'host_key_unknown'; fingerprint: string }
   | { kind: 'host_key_changed' }
   | { kind: 'auth_failed'; reason: string }

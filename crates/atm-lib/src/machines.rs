@@ -16,7 +16,7 @@ use atm_common::{
 
 use crate::remote::{
     LOSS_TOLD_WITHIN, LinkState, MachineLink, RemoteReply, RemoteRequest, RemoteWatch, after_loss,
-    call_failure, call_failure_in, tell_states, tell_updates,
+    call_failure, call_failure_in, first_connection_failure, tell_states, tell_updates,
 };
 use crate::workspaces::{RemoteListEntry, remote_entries};
 use crate::{AtmRuntime, OnChange, Subscription};
@@ -299,6 +299,13 @@ impl<'a> Machines<'a> {
         let reply = match link.request(whoami.call()?).await {
             Err(::corridor::Error::HostKeyUnknown { fingerprint }) => {
                 return Ok(MachineAddition::HostKeyUnknown { fingerprint });
+            }
+            // Lost while the first connection opens (ATM-1060): why it stopped, in the words of the step that failed
+            // (the host not found, the connection refused, no answer), never *the link to the remote was lost*
+            Err(lost @ (::corridor::Error::LinkLost | ::corridor::Error::Canceled)) => {
+                let now = after_loss(link.states(), LOSS_TOLD_WITHIN).await;
+                links.forget(machine.id());
+                return Err(first_connection_failure(machine.name(), &lost, &now));
             }
             Err(e) => {
                 links.forget(machine.id());

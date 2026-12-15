@@ -137,8 +137,8 @@ fn a_machines_state_is_told_with_its_words_until_the_window_ends_it() {
         json!({
             "machine": "box",
             "state": {"kind": "endpoint_unavailable"},
-            "words": "atm isn't running on Build box: run atm service start there (atm service install starts it at every \
-                      login)"
+            "words": "atm isn't running on Build box: install atm there if it isn't, then run atm service start there \
+                      (atm service install starts it at every login)"
         })
     );
     let ended = block_on(super::super::unsubscribe(main.clone(), app.state(), id));

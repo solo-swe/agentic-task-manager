@@ -75,7 +75,8 @@ test.describe('the Add machine dialog', () => {
     await tasksServer.asApp();
     tasksServer.use('standard');
     const words =
-      'atm isn’t running on build-box: run atm service start there (atm service install starts it at every login)';
+      'atm isn’t running on build-box: install atm there if it isn’t, then run atm service start there (atm service ' +
+      'install starts it at every login)';
     tasksServer.addMachineScripts = [{ notices: [{ state: { kind: 'endpoint_unavailable' }, words }], error: words }];
     await page.goto('/workspaces');
     await page.locator('#workspaces-add-machine').click();
@@ -86,6 +87,34 @@ test.describe('the Add machine dialog', () => {
     await expect(failure).toContainText(words);
     await page.locator('#add-machine-retry').click();
     await expect(page.locator('#add-machine-host')).toHaveValue('build-box');
+  });
+
+  // ATM-1060: the step that failed in the app's words, and what a machine needs a click away, in Help
+  test('a host that isn’t found says so, and How to set up a machine opens Help at its topic', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    const why = 'ssh: Could not resolve hostname nosuchhost: Name or service not known';
+    const words = `nosuchhost wasn’t found (${why}): check its name, or the Host entry for it in ~/.ssh/config`;
+    tasksServer.addMachineScripts = [
+      {
+        notices: [{ state: { kind: 'reconnecting', retry_in: 0, why }, words: 'nosuchhost offline · retrying…' }],
+        error: words,
+      },
+    ];
+    await page.goto('/workspaces');
+    await page.locator('#workspaces-add-machine').click();
+    await page.locator('#add-machine-host').fill('nosuchhost');
+    await page.locator('#add-machine-connect').click();
+    const failure = page.locator('#add-machine-failure');
+    await expect(failure.locator('h4')).toHaveText('Couldn’t add nosuchhost');
+    await expect(failure).toContainText(words);
+    await page.locator('#add-machine-help').click();
+    await expect(page.locator('#add-machine-panel')).toBeHidden();
+    await expect(page.locator('#help-topic')).toHaveAttribute('data-topic', 'projects-on-another-machine');
+    await expect(page.locator('#help-topic')).toContainText('When adding one fails');
   });
 
   test('the browser has no Add a machine', async ({ page, tasksServer }) => {
