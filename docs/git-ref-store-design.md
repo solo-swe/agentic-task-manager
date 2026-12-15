@@ -118,12 +118,31 @@ third question.
 ### 2.5 Derived data
 
 The application's hook runs after every local write and after every merge, for each item that changed and the items
-linked to it. It writes derived fields into the index, never into the document, because they're a function of the data
-and must never conflict. For atm:
-- **a task:** its kind of status, ready or blocked (from its dependencies' statuses, through links), waiting-for,
-  overdue;
-- **a sprint:** its counts and progress;
-- **a review:** its open comments.
+linked to it. It writes into the index, never into the documents, because derived data is a function of the data and
+must never conflict. There are three levels:
+
+1. **An item's derived fields:**
+   - a task's kind of status, ready or blocked (from its dependencies' statuses, through links), waiting-for, overdue;
+   - a review's open comments.
+2. **Events,** one row each in the index's `events` table: `(time, item, kind, actor, what)`. They are the facts that
+   timelines and statistics are built from: a task created, started, claimed, blocked, sent for review, done; a review
+   opened, commented, decided; an inbox item added or injected. The hook emits them from what changed.
+3. **Aggregates over many items,** kept up to date as events arrive, or queried from the events table with its
+   indexes (by time, item, actor, kind):
+   - **project statistics:** throughput, cycle and lead times, the burndown and burnup, a sprint's counts and
+     progress (today's stats route);
+   - **the project timeline:** what happened, by day and by sprint (today's timeline route);
+   - **the agent timeline:** each agent's and person's sessions and what they did (today's agents view);
+   - **the workspace's** over all its projects, by the same queries across their index files.
+
+**Events come from the data, not from Loro's history.** Loro's history is trimmed (§4.2), and an index is rebuilt
+from the documents whenever it's missing. A timeline read from the change log would lose its past at the first trim,
+and every replica would show a different past. So everything a timeline needs is kept in the items themselves, as atm
+keeps it today: a status's time and actor, a task's notes, a review's rounds. The hook turns that into events, and a
+rebuilt index has the same events on every replica.
+
+Each aggregate is the application's, registered like a kind. The crate gives the event table, the incremental hook,
+and a query over time windows and buckets, which is what today's stats and timeline routes compute in memory.
 
 A merge's hook also gets the merge's **concurrent writes** (§3.3), so the application can turn them into what ADR-012
 §6 calls "needs a person": for atm, a `conflicts` entry on the task, written as a normal change, which the dashboard
