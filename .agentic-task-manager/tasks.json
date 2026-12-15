@@ -22132,14 +22132,14 @@
       "description": "In the atm app, a remote project's images (a document's relative image, an image in task text, its logo) never load: they stay at their API address.\n\n## Cause\n`dashboard/src/lib/api/images.ts` reads them with `ipcFetch`, the app's own commands, which refuse a remote project's page ID (`<id>@<machine>`). Every other request goes through `browserFetch` (`api/http.ts`), which sends a remote project's route to its machine.\n\n## Fix\nRead images through `browserFetch`. Unit tests in `tests/unit/images.test.ts`.\n\n## Check\nIn the remote harness (`tests/remote-e2e/`), a document with images in `alpha` on `box`, opened in the app: both images load. A test report with screenshots in `docs/test-reports/<task>/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/api/images.ts",
         "dashboard/tests/unit/images.test.ts"
       ],
       "created_at": "2026-12-15T04:01:17Z",
-      "updated_at": "2026-12-15T04:06:03Z",
+      "updated_at": "2026-12-15T04:08:18Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22167,15 +22167,39 @@
         }
       ],
       "review_requested_at": "2026-12-15T04:06:03Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-15T04:06:03Z",
           "kind": "review",
           "text": "CR-415: A remote project’s images load in the app",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T04:08:10Z",
+          "kind": "note",
+          "text": "Approved: in CR-415 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T04:08:18Z",
+          "kind": "outcome",
+          "text": "Approved in CR-415.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-15T04:06:03Z",
+          "to": "2026-12-15T04:08:10Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T04:08:18Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

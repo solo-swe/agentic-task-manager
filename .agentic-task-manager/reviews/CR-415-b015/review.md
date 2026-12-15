@@ -2,12 +2,12 @@
 id = "01a277e0-fdb6-754c-ac50-6b3059d7b015"
 number = 415
 title = "A remote project’s images load in the app"
-status = "open"
+status = "approved"
 tasks = ["ATM-1064"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T04:06:03Z
-updated = 2026-12-15T04:06:03Z
+updated = 2026-12-15T04:08:10Z
 +++
 
 In the app, a remote project's images (a document's relative images, images in task text, its logo) never loaded. `api/images.ts` read them with `ipcFetch`, the app's own commands, which refuse a remote project's ID (`<id>@<machine>`). It now reads them through `browserFetch`, the transport every other request uses, which sends a remote project's route to its machine (`api/remote.ts`).
