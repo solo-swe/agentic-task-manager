@@ -220,7 +220,7 @@ A0 comes first (Hakan, CR-422); A1 and A2 can start beside it; A3 onwards need s
 | A9 | **The dashboard** | the worktree view without per-copy tasks, the sync line, conflicts shown, no archive view (§4), where each task's work is on its card and in its details (§2.1) | e2e specs for each, and the app's view checked by hand, with screenshots | A4 |
 | A10 | **The skills and the agents' docs** | `docs/agent/` and the skills for `atm sync` and sidedb; the agent sandbox run | the sandbox passes | A8 |
 | A11 | **Security and the dependencies** | `docs/security-architecture.md` (§3.4); `sidedb`, `loro` and `rusqlite` through `cargo deny`; atm's own encoding fixtures | the security checks pass, with the new invariants and their checks | A3 |
-| A12 | **The benchmark, and the default** | 1,000, 10,000 and 50,000 tasks against the JSON store's, through git (`tests/scripts/bench.mjs`); §6 question 8 answered with the user | the numbers in `docs/`, and the user's decision on the default | A8 |
+| A12 | **The benchmark, and the default** | 1,000, 10,000 and 50,000 tasks against the JSON store's, through git (`tests/scripts/bench.mjs`); its numbers feed ATM-1073's analysis of the default (§6 question 8) | the numbers in `docs/` | A8 |
 
 ### 5.2 The order
 
@@ -246,9 +246,8 @@ its task list. §6's questions are settled in A1's ADR, so ATM-1067 is skipped o
 
 - **Creating `solo-swe/sidedb` and publishing its placeholder** (A0, ATM-1066), and **publishing 0.1** (sidedb's S11):
   the user's to approve.
-- **§6's open questions**, in A1's ADR. This plan follows each one's recommendation; a different answer changes the
-  task it names.
-- **The default for new projects** (question 8), with A12's numbers.
+- **§6's questions** are all settled; A1's ADR records them.
+- **The default for new projects** (question 8): ATM-1073's analysis, reviewed with the user, after A12.
 
 ## 6. Open questions for review
 
@@ -271,9 +270,9 @@ sidedb's own (its name, one document per item, the index) are settled, in
    and ADR-013 to say so.
 7. **Rounds' diffs:** settled (Hakan, CR-422): not stored at all. A round stores how to compute its diff, and the diff
    is cached locally (§2.1, ATM-1071).
-8. **The default:** new projects get `items` when A12's benchmark is no slower than the JSON store, the merge has met
-   real concurrent changes on two machines (the remote harness), and it has run on this repository for a sprint,
-   converted there and back with nothing lost?
+8. **The default:** settled (Hakan, 2026-12-15): decided once the integration is done, with an analysis (ATM-1073:
+   A12's benchmark, real concurrent merges, a sprint of dogfooding, the three platforms, hosts that refuse custom
+   refs). If it finds no issues, new projects get sidedb by default.
 
 The numbers are kept from the questions' first list (1 to 3 were sidedb's), so replies in CR-414 and CR-422 still
 point at the right one.

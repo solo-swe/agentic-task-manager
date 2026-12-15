@@ -2572,7 +2572,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1073,
+    "next_number": 1074,
     "review": "async"
   },
   "tasks": [
@@ -18000,7 +18000,7 @@
       "description": "Only if new-10 shows a platform still over its budget; otherwise skip this task with that reason.\n\nMove that platform to the runner ADR-016 chose as the next step: a larger GitHub-hosted runner, or a self-hosted one that runs only this repository's own pushes (never forks' pull requests), in a throwaway VM per job, with no release secrets on it. Update `docs/security-architecture.md` for a self-hosted runner.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "skipped",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08cc98006e2f"
       ],
@@ -18009,7 +18009,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T16:36:10Z",
+      "updated_at": "2026-12-15T18:47:43Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18031,11 +18031,22 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "waiting_on": "user",
-      "questions": [
-        "ATM-1008: warm runs have every job under 10 min. Still over: a branch’s first (cold) Rust build, 11m Linux, 13m macOS, 23m Windows, once per branch. And Clippy (Windows), 7m 43s to 11m 53s warm, as its cache is saved from main only. Which: (a) skip this task, cold runs being once per branch, (b) also save Clippy’s cache from branch pushes, no runner change (a CI change, I19), (c) a larger hosted Windows runner, billed by the minute, or (d) a self-hosted runner per ADR-016 §3?"
+      "blocks": [
+        {
+          "from": "2026-12-15T16:36:10Z",
+          "to": "2026-12-15T18:47:43Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-15T16:36:10Z"
+      "skipped_at": "2026-12-15T18:47:43Z",
+      "notes": [
+        {
+          "at": "2026-12-15T18:47:43Z",
+          "kind": "note",
+          "text": "Skipped: Hakan chose (a), 2026-12-15: no paid CI runners. Faster CI comes from the free changes already made (ATM-1001 to ATM-1008).",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cef51a03a2",
@@ -22870,6 +22881,32 @@
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
       ],
       "number": 1072
+    },
+    {
+      "id": "01a27b08-4d84-73b1-94d7-7c6326db222d",
+      "name": "Analysis: sidedb as the default store for new projects",
+      "type": "docs",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "description": "Question 8 of [atm on sidedb](docs/git-ref-store-design.md#6-open-questions-for-review), settled by Hakan on 2026-12-15: decide once atm's sidedb integration is done (A3 to A12 of [its plan](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12)), with an analysis. **If it finds no issues, new projects get sidedb (`store = items`, `reviews = items`) by default.**\n\n## The analysis\n- **Speed:** A12's benchmark at 1,000, 10,000 and 50,000 tasks against the JSON store, through git.\n- **Merges:** real concurrent changes on two machines (the remote harness), and how often a person had to resolve a `conflicts` entry.\n- **Dogfooding:** this repository on sidedb for at least a sprint, converted there and back with nothing lost.\n- **Platforms:** Linux, macOS and Windows, the sync in the background and offline.\n- **Hosts:** remotes that refuse custom refs, and what a project on one of them gets instead.\n- **What a user loses:** plain-git readability of task data, and how the JSON export covers it.\n\n## Output\nThe analysis in `docs/`, reviewed with Hakan. With no issues found, a change making sidedb the default for `atm db init` (existing projects stay on what they use, and `atm db convert` moves them). Any issue found becomes a task, and the default waits for it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/"
+      ],
+      "created_at": "2026-12-15T18:47:51Z",
+      "updated_at": "2026-12-15T18:47:51Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "related": [
+        "01a27701-ab9b-75a5-8ab6-95dd412047cc",
+        "01a27845-dfbf-71ec-982a-1dbc55fada6b"
+      ],
+      "number": 1073
     }
   ]
 }
