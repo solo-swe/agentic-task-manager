@@ -17458,7 +17458,7 @@
       "description": "Implement [ADR-016](docs/adr/ADR-016-fast-ci-and-releases.md) §1 in `ci.yml`: the Rust build cache is saved from `main` and from a push to this repository's own branches, never from a pull request's run (a fork's or ours). Only the build jobs save, not clippy's. The release workflow still uses no cache. Update I19 in `docs/security-architecture.md` and its check in `dashboard/tests/checks/ci-workflow.test.ts` to the new rule, in the same commit, and AGENTS.md's paragraph on the Rust build cache.\n\n## Done when\nA second push to a branch, with one crate changed, compiles only that crate and what depends on it (measured with `tests/ci/timings.mjs`), and `main`'s cache is still there afterwards (`gh cache list`).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c6c2baa1dd"
       ],
@@ -17468,7 +17468,7 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T04:21:21Z",
+      "updated_at": "2026-12-15T05:22:30Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17491,7 +17491,29 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "baea034a0dd4ae045f295d638698693dcbd0fa93"
+      "commit": "baea034a0dd4ae045f295d638698693dcbd0fa93",
+      "code_reviews": [
+        {
+          "id": "01a27826-fa6b-70ab-acc8-e28cc884df3b",
+          "ref": "CR-417"
+        }
+      ],
+      "review_requested_at": "2026-12-15T05:22:30Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-15T05:22:30Z",
+          "kind": "review",
+          "text": "CR-417: Branches keep their own build cache (ADR-016 §1)",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T05:22:30Z",
+          "kind": "note",
+          "text": "Cold 49462380570: Rust build Windows 22m42s, macOS 13m05s, Linux 11m19s. Warm 49467454342 (branch cache): 5m47s, 4m38s, 3m19s, wall 8m00s. Workspace crates still recompile (rust-cache keeps dependencies only, and cargo goes by file times), 2m54s on Windows.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c8660ecbea",

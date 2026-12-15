@@ -1,0 +1,123 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 800ba212..8ae0486b 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -89,12 +89,14 @@ jobs:
+         with:
+           persist-credentials: false
+       - run: rustup show active-toolchain
+-      # The build's cache, per platform and job (ATM-487): saved from main only, so a pull request or a branch reads
+-      # main's and never writes one another run would read (docs/security-architecture.md I19). Never in the release
+-      # workflow
++      # The build's cache, per platform (ATM-487), saved from a push to any of this repository's branches, main's
++      # included (ADR-016 §1, ATM-1003): GitHub restores a branch's cache only for that branch (and pull requests into
++      # it), never for main or another branch, so a branch can only poison its own; its first run starts from main's.
++      # Never saved from a pull request's run, a fork's or ours, nor a dispatch (docs/security-architecture.md I19).
++      # Never in the release workflow
+       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+         with:
+-          save-if: ${{ github.ref == 'refs/heads/main' }}
++          save-if: ${{ github.event_name == 'push' }}
+       # The atm app (T-455) is in the workspace and builds on the system's webview: WebKitGTK on Linux (macOS and
+       # Windows have theirs), from Ubuntu's own packages
+       - name: The webview's libraries
+@@ -153,6 +155,8 @@ jobs:
+         with:
+           persist-credentials: false
+       - run: rustup show active-toolchain
++      # Clippy's cache is saved from main only (I19): a branch reads main's. Only the build saves a branch's (ADR-016
++      # §1), to keep the caches inside the repository's 10 GB, past which GitHub evicts the least recently used
+       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+         with:
+           save-if: ${{ github.ref == 'refs/heads/main' }}
+diff --git a/AGENTS.md b/AGENTS.md
+index 1e467be7..cb912ff6 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -265,8 +265,10 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain
+   On Windows the CLI suite runs in two shards on two machines (`node tests/scripts/run.mjs --shard=N/M`, ATM-1004).
+   The jobs are named by platform (`Rust build (Linux)`, …, `CLI suite (Windows 1/2)`), and `.github/rulesets/main.json` requires them by those
+   names: rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
+-- **The Rust build cache** (`Swatinem/rust-cache`): per platform, saved from `main` only, so a branch's first run
+-  after `Cargo.lock` changes builds more; the release workflow has none.
++- **The Rust build cache** (`Swatinem/rust-cache`, ADR-016 §1): per platform. The build job's is saved from every
++  push, and a branch's cache is read by that branch alone. So a branch's first run starts from `main`'s, and later
++  ones from its own, building only what changed. Clippy's and cargo-deny's are saved from `main` only. No pull
++  request's run saves one, and the release workflow has none.
+ - **Playwright's two steps:** the functional specs, then the screenshots (`visual`). Mid-sprint, screenshots the
+   sprint changed on purpose fail until the release task regenerates them; the functional step's result is the one to
+   read then.
+diff --git a/dashboard/tests/checks/ci-workflow.test.ts b/dashboard/tests/checks/ci-workflow.test.ts
+index d8b9f3e2..77ccd4e3 100644
+--- a/dashboard/tests/checks/ci-workflow.test.ts
++++ b/dashboard/tests/checks/ci-workflow.test.ts
+@@ -53,11 +53,29 @@ describe('CI workflow hardening (T-230)', () => {
+     for (const image of images) expect(image).toMatch(/^(ubuntu|macos|windows)-\d[\d.]*(-arm)?$/);
+   });
+ 
+-  it('the build cache is saved from main only (ATM-487, I19)', () => {
++  // ADR-016 §1 (ATM-1003): the build's cache is saved from a push to any of this repository's branches, which only that
++  // branch reads; every other cache from main only. None from a pull request's run or a dispatch
++  it('the build’s cache is saved from pushes, every other cache from main only (ATM-487, ADR-016, I19)', () => {
+     const caches = lines.flatMap((line, i) => (/uses: Swatinem\/rust-cache@/.test(line) ? [i] : []));
+     expect(caches.length).toBeGreaterThan(0);
+-    for (const i of caches)
+-      expect(lines.slice(i + 1, i + 3).join('\n')).toMatch(/save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
++    /** The job a line is in: the last job key (`  rust-build:`) above it */
++    const jobOf = (i: number) => {
++      for (let j = i; j >= 0; j -= 1) {
++        const key = /^ {2}([\w-]+):$/.exec(lines[j]);
++        if (key) return key[1];
++      }
++      return undefined;
++    };
++    const saves = caches.map((i) => [
++      jobOf(i),
++      lines
++        .slice(i + 1, i + 3)
++        .join('\n')
++        .match(/save-if: (.*)$/m)?.[1],
++    ]);
++    expect(saves).toContainEqual(['rust-build', "${{ github.event_name == 'push' }}"]);
++    for (const [job, saveIf] of saves)
++      if (job !== 'rust-build') expect([job, saveIf]).toEqual([job, "${{ github.ref == 'refs/heads/main' }}"]);
+   });
+ });
+ 
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 7eae6064..235a0698 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -110,7 +110,7 @@ with the task that adds it.
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Enforced by                                                                                                                                |
+ | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+ | I18 | **CI tokens are read-only by default; checkouts don't keep credentials.** The one exception is the release workflow's last job, which drafts the release and builds nothing (T-452)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `dashboard/tests/checks/ci-workflow.test.ts`                                                                                                 |
+-| I19 | **Actions are pinned by commit SHA and images by digest, pnpm by version, CI's runner images by version (never a `-latest` label, ATM-487); installs take exactly the lockfile** (`pnpm install --frozen-lockfile`) and `cargo build --locked` exactly `Cargo.lock`, its crates checked by `cargo deny`; Dependabot proposes action and package updates, grouped (one PR a week per ecosystem; a major apart). **The Rust build cache** (`Swatinem/rust-cache`, ATM-487) **is saved from `main` only**: a pull request, a fork's or a release branch's run reads main's cache and never writes one another run would read (cache poisoning); the release workflow uses no cache and builds from nothing | `ci-workflow.test.ts` (the pins, the runner images, `save-if` on every cache, no cache in the release workflows); `.github/dependabot.yml` |
++| I19 | **Actions are pinned by commit SHA and images by digest, pnpm by version, CI's runner images by version (never a `-latest` label, ATM-487); installs take exactly the lockfile** (`pnpm install --frozen-lockfile`) and `cargo build --locked` exactly `Cargo.lock`, its crates checked by `cargo deny`; Dependabot proposes action and package updates, grouped (one PR a week per ecosystem; a major apart). **The Rust build cache** (`Swatinem/rust-cache`, ATM-487) **is never written where another branch reads it** (cache poisoning): the build job's is saved from a push to any of this repository's branches, which GitHub restores only for that branch and pull requests into it, never for `main` or another branch (ADR-016 §1, ATM-1003); every other cache (clippy's, cargo-deny's) is saved from `main` only; a pull request's run, a fork's or ours, and a dispatch save none; the release workflow uses no cache and builds from nothing | `ci-workflow.test.ts` (the pins, the runner images, `save-if` on every cache by its job, no cache in the release workflows); `.github/dependabot.yml` |
+ | I20 | **What users run is what was reviewed**: the dashboard and CompMD's runtime are never committed; CI and the release workflow build them from the reviewed sources (the lockfile, exactly) before the binary that embeds them (T-477); a release is built from a `v*` tag on `main`, the macOS builds signed and notarized, every archive in `SHA256SUMS`, and the formula's checksums are the release's (T-452). Nothing generated is committed since the Python atm went (T-454)                                                                                                                                                                                                                       | the `rust` jobs and `release.yml` build the dashboard first; `ci-workflow.test.ts`                                                         |
+ | I21 | **`main` takes only reviewed changes with green checks**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | the ruleset `.github/rulesets/main.json`, applied by the owner (T-231)                                                                     |
+ | I36 | **No commit message carries AI attribution** (ATM-1018): no `Co-Authored-By` naming an AI assistant, no session trailer, no link to an AI session, no "generated with" line. One check (`.githooks/attribution.mjs`) runs in the repository's `commit-msg` hook and in CI on every commit a push or pull request adds (`origin/main..HEAD`), the backstop for a clone without the hook or `--no-verify` | `tests/scripts/attribution.test.mjs` (the check's cases, the hook, the CI script); the `check` job's commit step; `ci-workflow.test.ts` |
+@@ -2018,6 +2018,23 @@ its host, with no question either.
+   the policy unchanged), and the e2e `detail.spec.ts` and `documents.spec.ts` (an image from another origin shows at
+   once in task text and in a document, with no question).
+ 
++**A branch keeps its own build cache (ATM-1003, ADR-016 §1, Hakan's decision).** I19 changes: CI's `Rust build` jobs
++save their cache from a push to any of this repository's branches, where only `main`'s runs did. A fork's pushes never
++run this repository's workflows, so only people who can push here write one.
++- **Why it can't poison another run:** GitHub restores a branch's cache only for runs on that branch and for pull
++  requests whose base is that branch, never for `main` or a sibling branch. A branch can poison only its own cache,
++  which only its own pushers write. `main`'s cache is still written by `main`'s runs alone, and it is the one every
++  branch and pull request starts from.
++- **What saves nothing:** a pull request's run (a fork's or ours) and a dispatch. Clippy's and cargo-deny's caches are
++  still saved from `main` only. The release workflow still uses no cache and builds from nothing, so a cache never
++  reaches a shipped binary.
++- **The cost:** more caches share the repository's 10 GB, past which GitHub evicts the least recently used. `main`'s
++  build caches, which a warm branch no longer reads, can be evicted. That makes a new branch's first run cold, as every
++  branch run was before. It never lets one branch read another's cache.
++- **Unchanged:** the token stays read-only, and no secret, action or permission is added.
++- **Tests:** `ci-workflow.test.ts` checks each cache's `save-if` by its job: the build's saves on a push, every other
++  cache on `main` only.
++
+ **Release 0.50.0 (the sprint Remote Projects, released by ATM-1058).** The sprint's changes record their invariants
+ in the tables and entries above as they landed. Together:
+ 
