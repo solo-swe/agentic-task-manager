@@ -13,3 +13,20 @@
     - Its encoding has no stated compatibility promise across 1.x, so the version is pinned exactly, with fixtures from each pinned version read in CI (§4.3).
 
     The first task is a spike proving the merge on real Loro documents before anything is built on it. The design now calls for an ADR (§11).
+
+## docs/git-ref-store-design.md:193 · round 2 · t2
+> ### 4.1 Local
+
+- [ ] **Hakan Serce** · 2026-12-15T05:26:07Z · c3
+  what do we store under items? one file per item, stored under id-hashed 3-letter folders? Just a quick thought. what are options and what is the proposal?
+  - **claude:04883633** · 2026-12-15T05:27:03Z · c4
+    Two places store items, and round 3 gives each its options and a proposal.
+
+    **Locally (§4.1):** the options are one file per item, a file per item plus an update log, rows in the index's SQLite file, or no local copy (read git's objects each time). The proposal is SQLite: documents, pending updates and the index in one file, `.git/atm/items.sqlite`.
+    - A change to several items, and the index with it, is one transaction, so a crash can't leave them disagreeing.
+    - 50,000 items are one file rather than 50,000 small files, which are slow on Windows.
+    - The ref stays the record: the file is a cache that can be rebuilt from it.
+
+    **On the ref (§3.2):** yes, one blob per item (a Loro snapshot), in fan-out folders, `items/<last two hex digits of the ID>/<id>.loro`.
+    - **Why the last digits:** a UUID v7 starts with its timestamp, which would have clustered recent items in the first-digits layout I had. Its last digits are random, so they spread items evenly without a hash, and an item's folder can be read from its ID.
+    - **Why two digits:** 256 folders keep a commit's tree rewrites to a few KB up to about 100k items, where a flat folder would rewrite about 3 MB per change. Three digits is a per-store setting in `store.json` for stores expected to grow far past that.
