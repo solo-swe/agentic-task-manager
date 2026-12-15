@@ -1,8 +1,8 @@
-# Design: an item store, synced with Loro over git, for atm's tasks, reviews and claims (ATM-1061)
+# Design: sidedb, an item store synced with Loro over git, for atm's tasks, reviews and claims (ATM-1061)
 
 - **Status:** draft for review with Hakan, 2026-12-15, round 3: §9 is the task plan the spike leads to (ATM-1065,
-  [its report](item-store-spike.md)). Round 1 put tasks on a git ref as JSON files. In round 2, Hakan's comment in
-  CR-414 widened it: a data store for arbitrary items, a public crate of its own others can use, with a data
+  [its report](item-store-spike.md)), and the store is named **sidedb** (Hakan, CR-422; §10's first question).
+  Round 1 put tasks on a git ref as JSON files. In round 2, Hakan's comment in CR-414 widened it: a data store for arbitrary items, a public crate of its own others can use, with a data
   model (items, IDs, key/value data, links, a search index, push/pull/merge sync with Loro, derived data on update and
   merge) that serves atm's task store, review store and claims, and makes archiving unnecessary.
 - **From:** ATM-IN-56: task data kept in git but never in the working tree, the default for new projects if it works
@@ -18,7 +18,7 @@
 
 Two layers:
 
-1. **The item store, a crate of its own** (working name `itemstore`, the name is §10's first question). It knows
+1. **sidedb, an item store in a crate of its own** (the name: §10's first question, settled). It knows
    nothing about tasks:
    - **Items:** each has an ID, a kind, key/value fields and links to other items.
    - **History and merging:** each item is a Loro document, so its history is kept and two replicas' changes merge.
@@ -28,7 +28,7 @@ Two layers:
    - **Sync:** push, pull and merge through a transport. A git ref is the first transport. A folder is the second, for
      tests and for replicas sharing a disk.
 2. **atm on it:** an adapter maps the project's tasks, sprints, releases, meta, inbox, reviews and claims to kinds of
-   items. It implements ADR-013's store, review store and coordination parts over the item store, behind the traits
+   items. It implements ADR-013's store, review store and coordination parts over sidedb, behind the traits
    they already have.
 
 ```mermaid
@@ -36,7 +36,7 @@ flowchart TB
   subgraph atm["atm"]
     L[atm-lib rules] --> A[adapter: Store, ReviewStore, claims]
   end
-  subgraph crate["itemstore (a crate of its own)"]
+  subgraph crate["sidedb (a crate of its own)"]
     A --> S[Store API: get, put, query, link, search]
     S --> D[(items: one Loro document each)]
     S --> I[(local index: fields, links, text, derived)]
@@ -232,7 +232,7 @@ Where a replica keeps its documents between commands, in the clone's common dir 
 | A change to several items (a sprint closed, a merge) | several files: a crash can leave some written | the same | atomic | atomic (one commit) |
 | The index and the documents agreeing | two places, made to agree after a crash | the same | always: one transaction | the index rebuilt from the ref |
 | 50,000 items | 50,000 files: slow to list and scan on Windows (NTFS, antivirus on every small file) | 100,000 files | one file | git's pack |
-| Readable from the shell | `itemstore export` either way | the same | the same, or `sqlite3` | `git cat-file`, still Loro |
+| Readable from the shell | `sidedb export` either way | the same | the same, or `sqlite3` | `git cat-file`, still Loro |
 | New dependency | none | none | none beyond the index's (SQLite, §2.4) | none |
 
 **Proposed: C.** Documents, pending updates and the index live in one SQLite file, `.git/atm/items.sqlite`. A command
@@ -271,10 +271,10 @@ Loro's docs state no promise that 1.x stays able to read what an earlier 1.x wro
 
 ### 4.4 Readable without Loro
 
-`itemstore export --json` (and `atm db export`) writes every item as JSON: its fields, links and history summary. It's
+`sidedb export --json` (and `atm db export`) writes every item as JSON: its fields, links and history summary. It's
 the way out, the input for debugging, and what `atm doctor` checks against the schema.
 
-## 5. atm on the item store
+## 5. atm on sidedb
 
 ### 5.1 The kinds
 
@@ -373,7 +373,7 @@ branch's tasks, the watchers, membership). The review store and the claims store
 - **Claims:** `atm_db::claims` is reached through the JSON store (`read_coordination`). It becomes ADR-013's
   `CoordinationService`, which nothing implements yet.
 - **Archiving:** `atm db archive`, `unarchive`, the archive hint (`suggest.archive`), `Store::sizes`, the dashboard's
-  archived view and its footer notice. For the item store, these become a list filter on done tasks and `atm db
+  archived view and its footer notice. On sidedb, these become a list filter on done tasks and `atm db
   compact`.
 
 ## 9. Implementation, in order
@@ -396,9 +396,9 @@ has made it.
 | The git transport, Windows and fuzzing weren't covered (*What it didn't cover*) | S10 measures the transport's costs; S1's CI runs on Windows; S9 fuzzes |
 | The five checks (*The spike's code*) | The crate's first tests (S2, S5, S7, S9), against its API |
 
-### 9.2 The item store's repository (S1 to S11)
+### 9.2 sidedb's repository (S1 to S11)
 
-Created in that repository's task list, once ATM-1066 has made it and named the crate. Until then they are planned
+Created in that repository's task list (`solo-swe/sidedb`), once ATM-1066 has made it. Until then they are planned
 here.
 
 | | Task | What it is | Done when | After |
@@ -430,7 +430,7 @@ Created here. A1 and A2 can start now; the others need the crate's 0.1.
 | A7 | **Claims on items** | `claim` items behind `CoordinationService`, synced (§10 question 4), a lease as an expiry field, a concurrent claim kept by its time (§5.2) | an agent on a second machine is refused a task claimed on the first, after a sync | A2c, A4 |
 | A8 | **`atm db convert`, both ways** | §6.3: JSON store, review folders and claims to items and back, under the locks; a stale clone meeting a converted project | this repository converted there and back with nothing lost (a test on a copy of it) | A5, A6, A7 |
 | A9 | **The dashboard** | the worktree view without per-copy tasks, the sync line, conflicts shown, no archive view (§8) | e2e specs for each, and the app's view checked by hand, with screenshots | A4 |
-| A10 | **The skills and the agents' docs** | `docs/agent/` and the skills for `atm sync` and the item store; the agent sandbox run | the sandbox passes | A8 |
+| A10 | **The skills and the agents' docs** | `docs/agent/` and the skills for `atm sync` and sidedb; the agent sandbox run | the sandbox passes | A8 |
 | A11 | **Security and the dependencies** | `docs/security-architecture.md` (§6.4: the ref as a new place data comes from, malformed input, no item text in commits); `loro` and `rusqlite` through `cargo deny`; atm's own encoding fixtures | the security checks pass, with the new invariants and their checks | A3 |
 | A12 | **The benchmark, and the default** | 1,000, 10,000 and 50,000 tasks against the JSON store's, through git (`tests/scripts/bench.mjs`); §10 question 8 answered with the user | the numbers in `docs/`, and the user's decision on the default | A8 |
 
@@ -438,7 +438,7 @@ Created here. A1 and A2 can start now; the others need the crate's 0.1.
 
 ```mermaid
 flowchart LR
-  SP["ATM-1065<br/>the spike, done"] --> R["ATM-1066<br/>the repository, named"]
+  SP["ATM-1065<br/>the spike, done"] --> R["ATM-1066<br/>solo-swe/sidedb"]
   SP --> A1[A1 ADR]
   R --> S1[S1 skeleton] --> S2[S2 items] --> S3[S3 local store] --> S4[S4 index] --> S5[S5 sync, folder]
   S2 --> S8[S8 encoding]
@@ -455,27 +455,29 @@ flowchart LR
   A5 & A6 & A7 --> A8[A8 convert] --> A10[A10 skills] & A12[A12 benchmark, default]
 ```
 
-**ATM-1067** (atm on the item store from crates.io) planned what §9.3 now plans, with §10's atm questions. This plan
+**ATM-1067** (atm on sidedb from crates.io) planned what §9.3 now plans, with §10's atm questions. This plan
 replaces its task list. §10's questions are settled in A1's ADR, so ATM-1067 is skipped once this plan is approved.
 
 ### 9.5 With the user
 
-- **The crate's name** (§10 question 1), with ATM-1066; creating the repository and publishing (S11) are the user's to
-  approve.
+- **Creating `solo-swe/sidedb`** (ATM-1066) and **publishing it** (S11): the user's to approve. Its name is settled
+  (§10 question 1).
 - **§10's questions 2 to 7**, in A1's ADR. This plan follows each one's recommendation; a different answer changes
   the task it names.
 - **The default for new projects** (question 8), with A12's numbers.
 
 ## 10. Open questions for review
 
-1. **The crate's name.** `itemstore` is a placeholder. A name of its own matters for crates.io.
+1. **The crate's name.** Settled: **sidedb** (Hakan, CR-422). Free on crates.io and as `solo-swe/sidedb` on
+   2026-12-15. Two small personal GitHub repositories use the name (`Viesha/sidedb`, last changed 2022, and
+   `Parkchansik/sideDb`, 2023).
 2. **One document per item** (recommended: small sync units, lazy loading, per-item history and trimming) or one per
    kind? One per kind would make a list one import, at the cost of loading everything for everything.
 3. **The index:** SQLite with FTS5 (recommended), tantivy plus tables, or an index of our own?
 4. **Claims:** synced, so machines see each other's claims (recommended), or kept local as today?
 5. **Status and branches:** "done everywhere at once", with merged PRs saying when work reached the base branch? Or
    *done on `<branch>`* until it merges?
-6. **The signal ref** (ADR-012 §5.2): retired for projects on the item store, since the data ref pushed on every start
+6. **The signal ref** (ADR-012 §5.2): retired for projects on sidedb, since the data ref pushed on every start
    does its job?
 7. **Rounds' diffs:** stay files in the working tree (recommended for now), or blobs on the ref?
 8. **The default:** new projects get `items` when §9's last step's benchmark is no slower than the JSON store, the
@@ -484,7 +486,7 @@ replaces its task list. §10's questions are settled in A1's ADR, so ATM-1067 is
 
 ## 11. What the ADR records
 
-- The item store as its own crate, its model (§2) and its sync (§3), with Loro as the merge.
+- sidedb as its own crate, its model (§2) and its sync (§3), with Loro as the merge.
 - Its place in ADR-013: the store, the review store and coordination as parts implemented on it.
 - ADR-012 §6's merge classes kept, by derived-data rules over the concurrent writes Loro's history shows.
 - No archive: history trimmed behind every replica's version instead.

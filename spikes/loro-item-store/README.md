@@ -1,4 +1,4 @@
-# Spike: Loro carries the item store (ATM-1065)
+# Spike: Loro carries sidedb, the item store (ATM-1065)
 
 The program behind [the spike's report](../../docs/item-store-spike.md), kept as it ran. It isn't part of atm's
 workspace: it has a workspace of its own, CI never builds it, and atm depends on nothing in it.

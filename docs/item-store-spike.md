@@ -1,6 +1,6 @@
-# Spike: Loro carries the item store (ATM-1065)
+# Spike: Loro carries sidedb, the item store (ATM-1065)
 
-Step 1 of [the item store's design](git-ref-store-design.md#9-implementation-in-order): a throwaway program, outside
+Step 1 of [sidedb's design](git-ref-store-design.md#9-implementation-in-order) (the item store, named sidedb in CR-422): a throwaway program, outside
 atm's crates, that puts Loro through what the design needs from it before anything is built on it.
 
 **Result: go.** Every behavior the design relies on held, and 10,000 items cost well under a second to write, a
@@ -137,8 +137,8 @@ indexed fields (with an index on status and sprint), and an FTS5 table of title 
 ## What it didn't cover
 
 - **The git transport:** the cost of writing blobs, trees and commits for a sync, and of git's tree diff. That's
-  step 4 of the plan, measured when it is built: ATM-1066 plans the crate's core and both transports as its own
-  repository's work.
+  S10 in [the plan](git-ref-store-design.md#92-sidedbs-repository-s1-to-s11), measured when it is built, in
+  sidedb's own repository (ATM-1066).
 - **Windows:** measured on Linux only. The spike keeps everything in one SQLite file, which is option C's reason for
   being (§4.1); Windows' costs are in files and processes, which this design avoids.
 - **Bad blobs beyond four kinds:** not fuzzed. A fuzz test of `import` belongs in the crate's tests.
@@ -158,6 +158,6 @@ Kept, as it ran, in [`spikes/loro-item-store/`](../spikes/loro-item-store/README
 atm's, that CI never builds. `cargo run --release --manifest-path spikes/loro-item-store/Cargo.toml -- 10000` runs it
 again.
 
-Its five checks also become the item store crate's first tests (step 3 of the plan, the crate's core), written against
+Its five checks also become sidedb's first tests (S2, S5, S7 and S9 in the plan), written against
 the crate's API rather than Loro's directly: concurrent writes found, text merged, a deletion merged, a shallow
 snapshot then a sync, and a corrupt blob refused.
