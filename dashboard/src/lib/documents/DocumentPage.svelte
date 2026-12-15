@@ -29,6 +29,7 @@
     parts,
     marked,
     imageUrl,
+    readText,
     onopen,
     onplaced,
     onunfold,
@@ -60,6 +61,8 @@
     marked?: (from: number, to: number) => boolean;
     /** A project file's address, from its path: what the document's relative images load from (ATM-898) */
     imageUrl?: (path: string) => string | null;
+    /** A file of the project as text: what the document's frontmatter names (its data, its imports; ATM-1070) */
+    readText?: (path: string) => Promise<string | null>;
     onopen?: (ref: DocumentRef) => void;
     /** Where the lines were drawn, in the page's coordinates, and the margin's rows, each time they move */
     onplaced?: (placed: { drawn: DrawnLine[]; rows: GutterRow[] }) => void;
@@ -238,6 +241,7 @@
             {text}
             {path}
             {imageUrl}
+            {readText}
             {onopen}
             only={folded ? [part.from, part.to] : undefined}
             onlines={(drawnLines, from) => measure(part, drawnLines, from)}

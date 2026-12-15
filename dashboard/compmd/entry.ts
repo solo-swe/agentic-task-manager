@@ -3,8 +3,8 @@
 // beside it, and @compmd/vite's `request` (the packs compmd.config.json lists, ambient, with their policy), `sandbox`
 // (where its frames and the packs' built modules are, with their hashes) and `registry` (the registries a document's
 // other packs come from, through the host's proxy), with @compmd/registry's `resolvePacks`. Only what
-// src/lib/compmd.ts uses (CompmdModule there).
-export { init, OpenDocument } from '@compmd/processor';
+// src/lib/compmd.ts uses (CompmdModule there): `frontmatterOf` names the files a document reads (ATM-1070).
+export { frontmatterOf, init, OpenDocument } from '@compmd/processor';
 export { createSandbox } from '@compmd/sandbox';
 export { defaultCache, resolvePacks } from '@compmd/registry';
 export { registry, request, sandbox } from 'virtual:compmd';

@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => {
   (globalThis as { location?: { href: string } }).location ??= { href: 'http://localhost:8765/' };
 });
-import { initSync, OpenDocument, process } from '@compmd/processor';
+import { frontmatterOf, initSync, OpenDocument, process } from '@compmd/processor';
 import { request as base, sandbox } from 'virtual:compmd';
 import {
   blocksIn,
@@ -18,6 +18,7 @@ import {
   projectTree,
   taskOfHref,
   topBlocks,
+  withDocumentFiles,
 } from '../../src/lib/compmd';
 import type { Task } from '../../src/lib/types';
 import compmdConfig from '../../compmd.config.json';
@@ -119,6 +120,39 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
     expect(topBlocks(blocksIn(tree, [20, 30]))).toEqual([]);
     // Task text has no lines: no blocks
     expect(topBlocks(run('# Title\n\nText.').expanded)).toEqual([]);
+  });
+});
+
+// ATM-1070: a document's data files, which the viewer reads from the project and gives the processor
+describe('a document’s data files through the real processor', () => {
+  const text =
+    '---\nmd:\n  data:\n    - from: ./sales.csv\n      as: sales\n---\n' +
+    '::: each {in=(md.data.sales) as=row}\n{{row.month}}: {{row.total}}\n::: /each\n';
+  const project: Record<string, string> = { 'docs/sales.csv': 'month,total\nJan,12\nFeb,30\n' };
+  const read = async (path: string) => project[path] ?? null;
+
+  it('its frontmatter names them, and with them given it renders their rows, with no diagnostic', async () => {
+    const asked = documentRequest(base, 'docs/report.md', text, NOW, 'UTC');
+    const request = await withDocumentFiles({ frontmatterOf }, asked, read);
+    expect(Object.keys(request.files)).toEqual(['docs/report.md', 'docs/sales.csv']);
+    const document = new OpenDocument(request);
+    try {
+      expect(textOf(document.expanded)).toContain('Jan: 12');
+      expect(textOf(document.expanded)).toContain('Feb: 30');
+      expect(document.diagnostics.map((d: { code: string }) => d.code)).not.toContain('F026');
+    } finally {
+      document.free();
+    }
+  });
+
+  it('without them, the source is missing (F026), as before', () => {
+    const document = new OpenDocument(documentRequest(base, 'docs/report.md', text, NOW, 'UTC'));
+    try {
+      expect(document.diagnostics.map((d: { code: string }) => d.code)).toContain('F026');
+      expect(textOf(document.expanded)).not.toContain('Jan');
+    } finally {
+      document.free();
+    }
   });
 });
 

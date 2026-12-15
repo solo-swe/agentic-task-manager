@@ -77,8 +77,8 @@ export function compmdRequest(
 
 /** What CompMD's processor is given for a file of the project in the document viewer (docs/compmd-viewer-design.md
  * §5): the document as atm wrapped it, under its own path, with its own frontmatter (none of the dashboard's), and the
- * rest as for task text: the plugin's packs, only this file (its imports of other files fail and show their
- * fallbacks), no remote data, no `host:` data */
+ * rest as for task text: the plugin's packs, no `host:` data. Only this file: the viewer adds the project's files it
+ * reads (withDocumentFiles, ATM-1070) */
 export function documentRequest(
   base: BaseRequest,
   path: string,
@@ -261,16 +261,26 @@ function fetchedModule(place: ModulePlace) {
 let cache: unknown = null;
 
 /**
+ * How the page fetches registry packs (@compmd/registry's `fetch`): under atm serve through the host's proxy, on the
+ * page's own origin (`host`); in the app from the registries themselves (`direct`, ATM-1070, the user's decision):
+ * `host` lets a page fetch only from its own origin, and the app's proxy is CompMD's plugin's, on `compmd:`, another
+ * origin than the app's page, so every registry pack was refused there. The app's `connect-src` names the registries.
+ */
+export function registryOptions(registry: Record<string, unknown>, cache: unknown, app = inApp) {
+  return app ? { ...registry, fetch: 'direct', cache } : { ...registry, cache };
+}
+
+/**
  * `request` with the packs its document imports that atm doesn't bundle, fetched from the registries the
- * configuration names, through the host's proxy (@compmd/registry's `resolvePacks`, as @compmd/vite's README has a
- * page do it). Without registries, or when resolving fails, the request as it was: the processor then reports the
- * missing pack and its uses show their fallbacks.
+ * configuration names (@compmd/registry's `resolvePacks`, as @compmd/vite's README has a page do it; who fetches:
+ * registryOptions). Without registries, or when resolving fails, the request as it was: the processor then reports
+ * the missing pack and its uses show their fallbacks.
  */
 export async function withRegistryPacks<R>(compmd: CompmdModule, request: R): Promise<R> {
   if (!compmd.registry) return request;
   try {
     cache ??= compmd.defaultCache();
-    const resolved = await compmd.resolvePacks(request, { ...compmd.registry, cache });
+    const resolved = await compmd.resolvePacks(request, registryOptions(compmd.registry, cache));
     resolves.unshift(resolved);
     resolves.length = Math.min(resolves.length, RESOLVES_KEPT);
     return resolved.request as R;
@@ -280,9 +290,63 @@ export async function withRegistryPacks<R>(compmd: CompmdModule, request: R): Pr
   }
 }
 
+/** What a document's frontmatter names (@compmd/processor's `frontmatterOf`, as far as withDocumentFiles reads it):
+ * its data sources and its component imports, each `from` as written */
+export interface FrontmatterSources {
+  data: readonly { from: string }[];
+  settings: { import?: readonly { from: string }[] };
+}
+
+/** The most files a document is given beside itself: its data and the documents it imports, theirs too */
+export const DOCUMENT_FILES_MAX = 20;
+
+/** Whether a `from` names a file of the project: not a URL, a `host:` source or a pack's file (`@acme/kit/x.json`), and
+ * not one written with an expression (`{{md.input.x}}`), which only the processor can resolve */
+const projectSource = (from: string) => !from.startsWith('@') && !from.includes('{{');
+
+/**
+ * `request` with the project's files its document reads (ATM-1070: `md.data`'s `from: ./sales.csv`, an `md.import`
+ * of another document of the project), read with `read` (the viewer's source, as it reads the document; null when it
+ * can't be), so CompMD processes them as it does on its own: `files` is the document's root folder
+ * (spec §8.6). An imported document's own files too, to DOCUMENT_FILES_MAX in all. Each `from` resolves from the file
+ * it is written in and never leaves the project (resolvePath); a file that can't be read is left out, and the
+ * processor reports it and shows its fallback, as before. A frontmatter CompMD can't read gives nothing more.
+ */
+export async function withDocumentFiles<R extends { path: string; files: Record<string, string> }>(
+  compmd: Pick<CompmdModule, 'frontmatterOf'>,
+  request: R,
+  read: (path: string) => Promise<string | null>,
+): Promise<R> {
+  const files = { ...request.files };
+  const tried = new Set(Object.keys(files));
+  const documents = [request.path];
+  for (let next = documents.shift(); next !== undefined; next = documents.shift()) {
+    let named: FrontmatterSources;
+    try {
+      named = compmd.frontmatterOf({ ...request, files, path: next });
+    } catch {
+      continue;
+    }
+    const sources = [...named.data, ...(named.settings.import ?? [])].map((s) => s.from).filter(projectSource);
+    for (const from of sources) {
+      const file = resolvePath(from, next);
+      if (!file || tried.has(file)) continue;
+      if (tried.size - 1 >= DOCUMENT_FILES_MAX) return { ...request, files };
+      tried.add(file);
+      const text = await read(file);
+      if (text === null) continue;
+      files[file] = text;
+      if (/\.md$/i.test(file)) documents.push(file);
+    }
+  }
+  return { ...request, files };
+}
+
 /** What the served module gives (dashboard/compmd/entry.ts) */
 export interface CompmdModule {
   init(): Promise<unknown>;
+  /** What a document's frontmatter names (@compmd/processor's `frontmatterOf`, given a request) */
+  frontmatterOf(request: unknown): FrontmatterSources;
   OpenDocument: new (request: ReturnType<typeof compmdRequest> | ReturnType<typeof documentRequest>) => {
     readonly expanded: unknown;
     readonly components: readonly unknown[];

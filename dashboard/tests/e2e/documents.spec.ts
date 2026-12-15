@@ -1087,6 +1087,35 @@ test.describe('the document viewer: CompMD’s basics', () => {
   });
 });
 
+// ATM-1070: the files a document's frontmatter names (its data, the documents it imports) are read through the
+// documents route, as the viewer reads the document, and given to CompMD
+test.describe('the document viewer: a document’s data files', () => {
+  const REPORT =
+    '---\nmd:\n  data:\n    - from: ./sales.csv\n      as: sales\n    - from: ../../outside.csv\n      as: out\n---\n' +
+    '# Sales\n\n::: each {in=(md.data.sales) as=row}\n- {{row.month}}: {{row.amount}}\n::: /each\n';
+  const SALES = 'month,amount\nJan,12\nFeb,15\n';
+
+  test('a CSV it names renders its rows; one leaving the project is never asked for', async ({ page, tasksServer }) => {
+    tasksServer.setDocument(projectDocument('docs/report.md', REPORT));
+    tasksServer.setDocument(
+      projectDocument('docs/sales.csv', SALES, { kind: 'text', document: '```\n' + SALES + '```\n' }),
+    );
+    const asked: string[] = [];
+    page.on('request', (r) => {
+      const path = new URL(r.url()).searchParams.get('path');
+      if (r.url().includes('/documents?') && path) asked.push(path);
+    });
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/report.md');
+    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    const page_ = viewer(page).locator('.compmd-page');
+    await expect(page_.getByText('Jan: 12')).toBeVisible();
+    await expect(page_.getByText('Feb: 15')).toBeVisible();
+    expect(asked).toContain('docs/sales.csv');
+    expect(asked.some((p) => p.includes('outside'))).toBe(false);
+  });
+});
+
 // ATM-897: a pack a document imports that atm doesn't bundle comes from the registry, through atm's proxy under the
 // bundle (`compmd/registry/`), which this test plays (atm-api's own tests cover the proxy itself)
 test.describe('the document viewer: packs from the registry', () => {

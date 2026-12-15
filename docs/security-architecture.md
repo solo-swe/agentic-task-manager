@@ -2061,6 +2061,37 @@ fails unless each succeeded.
 - **Tests:** `ci-workflow.test.ts` (the ruleset requires only `CI passed`, the gate needs every other job, its
   condition, no pull request trigger in `ci.yml`, `ci-fork.yml`'s trigger, permission, condition and reuse).
 
+**The app's page fetches registry packs from npm itself (ATM-1070, Hakan's decision).** Replaces, in the app only,
+"only the server or the app reaches npm, never the reader's page" in ATM-897's section above.
+- **Why:** `@compmd/registry` 1.0.0's `fetch: "host"` refuses a registry URL that isn't on the page's own origin. The
+  app's proxy is CompMD's plugin's, on `compmd://localhost/registry/`, which isn't the app page's origin, so every
+  registry pack was refused in the app and showed its fallback, in local and remote projects alike. Under atm serve the
+  proxy is on the page's origin, and nothing changes there.
+- **The change:** in the app the page resolves packs with `fetch: "direct"` (`registryOptions` in
+  `dashboard/src/lib/compmd.ts`), and the window's `connect-src` (and `devCsp`'s) adds the registries
+  `compmd.config.json` names, `https://registry.npmjs.org/` alone. Never as a script source: a pack's code still runs
+  only in a strict frame, from the module `resolvePacks` checked against the metadata's integrity.
+- **What it exposes:** npm sees the reader's address and the app's requests for a pack's metadata and tarballs, when a
+  document that imports one is opened. The page can now connect to npm's registry, and to nothing else new.
+- **Tests:** `app/src-tauri/src/tests.rs` (`the_windows_csp_is_strict`: `connect-src` is Tauri's IPC, atm's CompMD
+  folder and `compmd.config.json`'s registries), `tests/unit/compmd.test.ts` (direct in the app, through the proxy
+  under atm serve).
+
+**A document reads its own data files and imports (ATM-1070, Hakan's decision).** The document viewer gives CompMD
+the project's files a document names in its frontmatter (`md.data`'s `from`, an `md.import` of another document of
+the project, and those documents' own), read as the viewer reads the document itself: its source's documents route
+(I11, I12: the working copy, or a review's revision; in the app, the app's commands or a remote project's machine), so
+a file the viewer wouldn't open (ignored, hidden, too large, a symlink) isn't given either. No new route or command;
+the images-only files route is unchanged.
+- **What it reads:** only paths CompMD's `frontmatterOf` names, resolved from the file that names them by
+  `resolvePath`, which never leaves the project (no `..` past the root, no scheme, no `//host`); a `host:` source, a
+  URL, a pack's file and a `from` with an expression are not read. At most 20 files beside the document; one that can't
+  be read is left out, and CompMD shows its fallback as before.
+- **What it can do:** show what the viewer could already open, as data in the document: the documents route's own
+  limits and refusals hold. The data is CompMD's to evaluate, in the page's processor, as the document's own text is.
+- **Tests:** `tests/unit/compmd.test.ts` (`withDocumentFiles`: what is read, what never is, the cap), and
+  `compmd-processor.integration.test.ts` (a CSV's rows rendered by the real processor).
+
 **Release 0.50.0 (the sprint Remote Projects, released by ATM-1058).** The sprint's changes record their invariants
 in the tables and entries above as they landed. Together:
 

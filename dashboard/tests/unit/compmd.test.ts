@@ -19,13 +19,16 @@ import {
   linkAt,
   loadCompmd,
   NOWHERE,
+  registryOptions,
   resetCompmd,
   safeDecode,
   sandboxOptions,
   slug,
   taskData,
   taskOfHref,
+  withDocumentFiles,
   withRegistryPacks,
+  DOCUMENT_FILES_MAX,
   type GutterRow,
 } from '../../src/lib/compmd';
 import type { Task } from '../../src/lib/types';
@@ -132,6 +135,14 @@ describe('packs from the registry (ATM-897)', () => {
     expect(asked).toEqual([{ request: { path: 'a.md' }, options: { registries: 'the proxy', cache: 'the cache' } }]);
   });
 
+  // ATM-1070: @compmd/registry's `host` fetch takes only the page's own origin, and the app's proxy is on `compmd:`
+  it('the page fetches through the host’s proxy under atm serve, and from the registries directly in the app', () => {
+    const registry = { registries: { '*': 'https://registry.npmjs.org/' }, fetch: 'host' };
+    expect(registryOptions(registry, 'the cache', false)).toEqual({ ...registry, cache: 'the cache' });
+    expect(registryOptions(registry, 'the cache', true)).toEqual({ ...registry, fetch: 'direct', cache: 'the cache' });
+    expect(registryOptions({ registries: {} }, null, true)).toEqual({ registries: {}, fetch: 'direct', cache: null });
+  });
+
   it('without registries the request is as it was, and nothing is asked', async () => {
     const { compmd, asked } = served(async () => ({}), null);
     expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ path: 'a.md' });
@@ -156,6 +167,119 @@ describe('packs from the registry (ATM-897)', () => {
     expect(modules(place)).toBe(module);
     const bundled = { pack: '@comp-markdown/mermaid', version: MERMAID, path: 'dist/mermaid.js' };
     expect(modules(bundled)).toEqual(sandbox.modules(bundled));
+  });
+});
+
+describe('a document’s own files (ATM-1070)', () => {
+  /** A fake processor's frontmatterOf: what each document names, by its path; asked records each call */
+  function processor(named: Record<string, { data?: string[]; import?: string[] }>) {
+    const asked: { path: string; files: string[] }[] = [];
+    return {
+      asked,
+      compmd: {
+        frontmatterOf: (request: unknown) => {
+          const { path, files } = request as { path: string; files: Record<string, string> };
+          asked.push({ path, files: Object.keys(files) });
+          if (!(path in named)) throw new Error('F001: no frontmatter');
+          const n = named[path];
+          return {
+            data: (n.data ?? []).map((from) => ({ from })),
+            settings: n.import ? { import: n.import.map((from) => ({ from })) } : {},
+          };
+        },
+      },
+    };
+  }
+  /** A project's files, read as the viewer reads them; reads records each */
+  function project(files: Record<string, string>) {
+    const reads: string[] = [];
+    return { reads, read: async (path: string) => (reads.push(path), files[path] ?? null) };
+  }
+  const request = (path = 'docs/report.md') => ({ path, files: { [path]: 'the report' }, host: {} });
+
+  it('gives a document the data files it names, resolved from its folder', async () => {
+    const { compmd } = processor({ 'docs/report.md': { data: ['./sales.csv', '../shared/regions.json'] } });
+    const { read, reads } = project({ 'docs/sales.csv': 'month,total', 'shared/regions.json': '[]' });
+    const out = await withDocumentFiles(compmd, request(), read);
+    expect(out.files).toEqual({
+      'docs/report.md': 'the report',
+      'docs/sales.csv': 'month,total',
+      'shared/regions.json': '[]',
+    });
+    expect(reads).toEqual(['docs/sales.csv', 'shared/regions.json']);
+    expect(out.host).toEqual({});
+  });
+
+  it('a `/` path is from the project’s root', async () => {
+    const { compmd } = processor({ 'docs/report.md': { data: ['/data/sales.csv'] } });
+    const { read } = project({ 'data/sales.csv': 'a' });
+    expect((await withDocumentFiles(compmd, request(), read)).files['data/sales.csv']).toBe('a');
+  });
+
+  it('follows an imported document of the project, and gives it its own data, read once each', async () => {
+    const { compmd, asked } = processor({
+      'docs/report.md': { import: ['./parts/kit.comp.md'], data: ['./sales.csv'] },
+      'docs/parts/kit.comp.md': { data: ['./icons.json', '../sales.csv'] },
+    });
+    const { read, reads } = project({
+      'docs/parts/kit.comp.md': 'kit',
+      'docs/parts/icons.json': '{}',
+      'docs/sales.csv': 's',
+    });
+    const out = await withDocumentFiles(compmd, request(), read);
+    expect(Object.keys(out.files)).toEqual([
+      'docs/report.md',
+      'docs/sales.csv',
+      'docs/parts/kit.comp.md',
+      'docs/parts/icons.json',
+    ]);
+    expect(reads).toEqual(['docs/sales.csv', 'docs/parts/kit.comp.md', 'docs/parts/icons.json']);
+    expect(asked.map((a) => a.path)).toEqual(['docs/report.md', 'docs/parts/kit.comp.md']);
+  });
+
+  it('reads nothing that isn’t a file of the project', async () => {
+    const { compmd } = processor({
+      'docs/report.md': {
+        data: ['https://example.com/x.csv', 'host:task', '@acme/kit/icons.json', '{{md.input.file}}', '../../out.csv'],
+        import: ['@comp-markdown/timeline@1'],
+      },
+    });
+    const { read, reads } = project({});
+    expect((await withDocumentFiles(compmd, request(), read)).files).toEqual(request().files);
+    expect(reads).toEqual([]);
+  });
+
+  it('leaves out a file that can’t be read: the processor reports it and shows the fallback', async () => {
+    const { compmd } = processor({ 'docs/report.md': { data: ['./gone.csv', './here.csv'] } });
+    const { read } = project({ 'docs/here.csv': 'h' });
+    expect(Object.keys((await withDocumentFiles(compmd, request(), read)).files)).toEqual([
+      'docs/report.md',
+      'docs/here.csv',
+    ]);
+  });
+
+  it('a frontmatter the processor can’t read gives nothing more', async () => {
+    const { compmd } = processor({});
+    const { read, reads } = project({});
+    expect(await withDocumentFiles(compmd, request(), read)).toEqual(request());
+    expect(reads).toEqual([]);
+  });
+
+  it(`reads at most ${DOCUMENT_FILES_MAX} files beside the document`, async () => {
+    const many = Array.from({ length: DOCUMENT_FILES_MAX + 5 }, (_, i) => `./d${i}.csv`);
+    const { compmd } = processor({ 'docs/report.md': { data: many } });
+    const files = Object.fromEntries(many.map((f) => [`docs/${f.slice(2)}`, 'x']));
+    const { read, reads } = project(files);
+    const out = await withDocumentFiles(compmd, request(), read);
+    expect(reads).toHaveLength(DOCUMENT_FILES_MAX);
+    expect(Object.keys(out.files)).toHaveLength(DOCUMENT_FILES_MAX + 1);
+  });
+
+  it('a file the request has already is not read again', async () => {
+    const { compmd } = processor({ 'docs/report.md': { data: ['./report.md'] } });
+    const { read, reads } = project({});
+    await withDocumentFiles(compmd, request(), read);
+    expect(reads).toEqual([]);
   });
 });
 

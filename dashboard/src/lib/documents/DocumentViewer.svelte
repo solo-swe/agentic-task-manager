@@ -174,6 +174,14 @@
    * folder (V5, ATM-898) */
   const imageUrl = (path: string): string | null => source?.imageUrl(path) ?? null;
 
+  /** A file of the project as text, as the source reads it (the working copy, or a review's revision): what a
+   * document's frontmatter names (its data, the documents it imports; ATM-1070). Null for one it can't read, or that
+   * has no text (an image, a binary file) */
+  const readText = async (path: string): Promise<string | null> => {
+    const read = await source?.load(path).catch(() => null);
+    return read && !read.unchanged && 'document' in read ? read.document.text : null;
+  };
+
   // A code or text file's lines (V2a): CompMD renders it as one code block, its lines never wrapping, so the gutter
   // numbers them at the block's top and line height, measured after each render and on resize. A Markdown document's
   // come from CompMD (T-406): every source line, where CompMD drew it (its origins and the view's lines(), CompMD
@@ -871,6 +879,7 @@
               kind={doc.kind}
               lines={doc.lines}
               {imageUrl}
+              {readText}
               {onopen}
               marked={inLink}
               onplaced={placedOn}

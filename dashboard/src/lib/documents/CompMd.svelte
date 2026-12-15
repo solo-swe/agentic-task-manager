@@ -11,6 +11,7 @@
     processText,
     safeDecode,
     textRequest,
+    withDocumentFiles,
     withRegistryPacks,
     slug,
     taskData,
@@ -50,6 +51,7 @@
     task,
     path,
     imageUrl,
+    readText,
     inline = false,
     plain,
     only,
@@ -62,6 +64,10 @@
     task?: TextData;
     path?: string;
     imageUrl?: (path: string) => string | null;
+    /** In the document viewer: a file of the project as text, by its path from the root, or null when it can't be
+     * read (the viewer's source, at its revision). The files a document's frontmatter names are read with it and given
+     * to CompMD (its data, the documents it imports; ATM-1070); without it, a document has its own file only */
+    readText?: (path: string) => Promise<string | null>;
     inline?: boolean;
     /** Code shown as written until CompMD has drawn the text, which then waits its turn among the page's other such
      * renders, the one nearest the view first (ATM-587: a review's runs of code, `render-turns.ts`) */
@@ -195,8 +201,11 @@
         // A project's document's packs that atm doesn't bundle, from the registries (ATM-897): fetched before its turn.
         // Only a document imports: task text and comments get the dashboard's own frontmatter, so they skip the
         // second pass resolving takes (a review renders hundreds of them)
+        // A document's own files too: its data and the documents it imports, from the project (ATM-1070)
         const asked = textRequest(compmd, text, task, path, !!onlines);
-        const request = path ? await withRegistryPacks(compmd, asked) : asked;
+        const request = path
+          ? await withRegistryPacks(compmd, readText ? await withDocumentFiles(compmd, asked, readText) : asked)
+          : asked;
         if (key !== rendered) return;
         if (!paced) return draw(compmd, target, request);
         cancelTurn = takeTurn(
