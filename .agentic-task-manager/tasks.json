@@ -2572,7 +2572,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1070,
+    "next_number": 1071,
     "review": "async"
   },
   "tasks": [
@@ -17736,7 +17736,7 @@
       "description": "The release (`release.yml`, 27 min for 0.48.0) compiles every platform from nothing. Make a pushed tag reach a drafted GitHub release in under 10 minutes.\n\n## Change\n- Each platform's build runs in parallel, starting from the cache or the CI artifacts of the tagged commit, as ADR-016 allows.\n- Signing and notarizing stay as they are (no secret in a build step's environment, ATM-661).\n- `packaging/README.md` says what the release reuses.\n\n## Done when\nA test tag on a branch (not pushed as a release) shows the timing, with new-1's script.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c5437d0b54",
         "01a26e0b-26ca-73fe-9313-08c6c2baa1dd"
@@ -17746,7 +17746,7 @@
         "packaging/README.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T06:53:14Z",
+      "updated_at": "2026-12-15T08:09:40Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17775,15 +17775,39 @@
         }
       ],
       "review_requested_at": "2026-12-15T06:53:14Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-15T06:53:14Z",
           "kind": "review",
           "text": "CR-419: Release: thin LTO over 4 codegen units, and a dry run to time it",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T08:09:21Z",
+          "kind": "note",
+          "text": "Approved: in CR-419 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T08:09:40Z",
+          "kind": "outcome",
+          "text": "CR-419 approved: thin LTO over 4 codegen units, and the Release dry run workflow. It can be dispatched once it is on main: time it then with gh workflow run against main.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-15T06:53:14Z",
+          "to": "2026-12-15T08:09:21Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T08:09:40Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cb39a97194",
@@ -22574,6 +22598,40 @@
         "Waiting on corridor’s next release with the first-connection fix (the corridor agents are making it). Answer with its version once it is on crates.io."
       ],
       "blocked_at": "2026-12-15T06:24:39Z"
+    },
+    {
+      "id": "01a27880-9d0e-71db-ade7-fe4b3f60ad1b",
+      "name": "CompMD components render wrong, and not at all in a remote project",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "compmd"
+      ],
+      "description": "Reported by Hakan: a CompMD component (a timeline, for one) in a document or task renders only partly in the dashboard (the web page) and not at all when the project is opened as a remote project. CompMD's components still don't show with their styling, colors and liveliness in atm, though the last release meant to fix that.\n\n## Do\n- Find why a remote project's documents don't render components (what the page loads for them that a remote project's route doesn't answer: the CompMD runtime, its packs or styles, its scripts under the page's Content-Security-Policy).\n- Find why components render without their styling, colors and behavior in the dashboard and the app, against CompMD's own rendering of the same text.\n- Fix both, with tests, and a test report with screenshots (local and remote, web page and app) in `docs/test-reports/<task>/`; the remote case in the Docker harness (`tests/remote-e2e/`).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-15T07:00:24Z",
+      "updated_at": "2026-12-15T07:01:36Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-15T07:00:24Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "number": 1070,
+      "started_at": "2026-12-15T07:01:36Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
