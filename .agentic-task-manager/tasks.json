@@ -17736,7 +17736,7 @@
       "description": "The release (`release.yml`, 27 min for 0.48.0) compiles every platform from nothing. Make a pushed tag reach a drafted GitHub release in under 10 minutes.\n\n## Change\n- Each platform's build runs in parallel, starting from the cache or the CI artifacts of the tagged commit, as ADR-016 allows.\n- Signing and notarizing stay as they are (no secret in a build step's environment, ATM-661).\n- `packaging/README.md` says what the release reuses.\n\n## Done when\nA test tag on a branch (not pushed as a release) shows the timing, with new-1's script.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c5437d0b54",
         "01a26e0b-26ca-73fe-9313-08c6c2baa1dd"
@@ -17746,7 +17746,7 @@
         "packaging/README.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T06:25:18Z",
+      "updated_at": "2026-12-15T06:53:14Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17766,7 +17766,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "78f06e6e92f945899b725c7e23acfaec16b3120e",
+      "code_reviews": [
+        {
+          "id": "01a2787a-0c62-73f9-bb53-48d703422566",
+          "ref": "CR-419"
+        }
+      ],
+      "review_requested_at": "2026-12-15T06:53:14Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-15T06:53:14Z",
+          "kind": "review",
+          "text": "CR-419: Release: thin LTO over 4 codegen units, and a dry run to time it",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cb39a97194",
