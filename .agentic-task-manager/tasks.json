@@ -17372,7 +17372,7 @@
       "description": "Three decisions Hakan makes, recorded as `docs/adr/ADR-016-fast-ci-and-releases.md`, replacing the parts of [ADR-015](docs/adr/ADR-015-ci-on-every-branch.md) it changes. Bring each with its options, their cost in minutes (from ATM-999) and their risk.\n\n1. **The branch build cache.** Branches never save their build cache (I19, against cache poisoning), so each branch run rebuilds nearly everything. Options: sccache with a backend only CI writes, a cache per branch that only that branch reads, or keeping I19 as it is.\n2. **One run per commit.** The release PR runs the whole of CI again on a commit the branch already tested. Options: a merge queue, or the PR's required checks satisfied by the branch run of the same commit.\n3. **The runners.** GitHub's standard hosted runners, larger hosted runners (paid), or a self-hosted runner. The repository is public: a self-hosted runner runs only this repository's own pushes, in a throwaway VM, with no release secrets.\n\nThe agent sandbox is decided already (the retrospective, P8): Hakan runs it by hand about every week, and it doesn't gate releases. It is not part of this ADR.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c341b34b79"
       ],
@@ -17382,7 +17382,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T08:32:31Z",
+      "updated_at": "2026-12-15T04:09:12Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17396,7 +17396,13 @@
       "number": 1002,
       "components": [
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-15T04:09:12Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c7d02e6e71",
@@ -17408,7 +17414,7 @@
         "ci",
         "security"
       ],
-      "description": "Implement the build cache ADR-016 chose, in `ci.yml` (and `release.yml` if the ADR says so). Update I19 in `docs/security-architecture.md` and its check in `dashboard/tests/checks/` to the new rule, in the same commit.\n\n## Done when\nA second push to a branch, with one crate changed, compiles only that crate and what depends on it (measured with new-1's script).",
+      "description": "Implement [ADR-016](docs/adr/ADR-016-fast-ci-and-releases.md) §1 in `ci.yml`: the Rust build cache is saved from `main` and from a push to this repository's own branches, never from a pull request's run (a fork's or ours). Only the build jobs save, not clippy's. The release workflow still uses no cache. Update I19 in `docs/security-architecture.md` and its check in `dashboard/tests/checks/ci-workflow.test.ts` to the new rule, in the same commit, and AGENTS.md's paragraph on the Rust build cache.\n\n## Done when\nA second push to a branch, with one crate changed, compiles only that crate and what depends on it (measured with `tests/ci/timings.mjs`), and `main`'s cache is still there afterwards (`gh cache list`).\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -17421,7 +17427,7 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T06:16:03Z",
+      "updated_at": "2026-12-15T04:13:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17541,7 +17547,7 @@
         "release-speed",
         "ci"
       ],
-      "description": "Implement ADR-016's choice for the release PR (a merge queue, or the branch run's checks satisfying the PR), in `ci.yml` and `.github/rulesets/main.json`, with `ci-workflow.test.ts` updated and AGENTS.md's CI section saying how a release PR merges now. Applying the ruleset on GitHub is Hakan's.\n\n## Done when\nOpening the release PR on a commit whose branch run passed lets it merge with no new full run.",
+      "description": "Implement [ADR-016](docs/adr/ADR-016-fast-ci-and-releases.md) §2: a pull request from this repository's own branches doesn't run CI again, and its required checks come from the branch's push run of the same commit. A fork's pull request still runs CI.\n\n## Constraints\n- No job in a pull request's run may skip under a check name the ruleset requires: a job skipped by an `if:` reports Success and would pass the check with nothing tested.\n- Try it on a test repository first (two same-named checks on one commit, as GitHub's docs don't say how they are settled), and say what was found in the review.\n\n## Change\n`ci.yml`, `.github/rulesets/main.json` if it needs to change, `ci-workflow.test.ts`, and AGENTS.md's CI section saying how a release PR merges now (and what to do when its commit has no branch run). Applying the ruleset on GitHub is Hakan's.\n\n## Done when\nOpening the release PR on a commit whose branch run passed lets it merge with no new full run.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -17554,7 +17560,7 @@
         "AGENTS.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T06:16:03Z",
+      "updated_at": "2026-12-15T04:13:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
