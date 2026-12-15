@@ -30,3 +30,16 @@
     **On the ref (§3.2):** yes, one blob per item (a Loro snapshot), in fan-out folders, `items/<last two hex digits of the ID>/<id>.loro`.
     - **Why the last digits:** a UUID v7 starts with its timestamp, which would have clustered recent items in the first-digits layout I had. Its last digits are random, so they spread items evenly without a hash, and an item's folder can be read from its ID.
     - **Why two digits:** 256 folders keep a commit's tree rewrites to a few KB up to about 100k items, where a flat folder would rewrite about 3 MB per change. Three digits is a per-store setting in `store.json` for stores expected to grow far past that.
+
+## docs/git-ref-store-design.md:118 · round 3 · t3
+> ### 2.5 Derived data
+
+- [ ] **Hakan Serce** · 2026-12-15T05:28:18Z · c5
+  also project level statistics, agent timeline, project timeline, ...
+  - **claude:04883633** · 2026-12-15T05:28:56Z · c6
+    Added in round 4 (§2.5): derived data now has three levels.
+    - **An item's derived fields:** ready or blocked, waiting-for, overdue.
+    - **Events:** rows of `(time, item, kind, actor, what)` in the index, emitted by the hook from what changed.
+    - **Aggregates over many items:** project statistics (throughput, cycle and lead times, burndown), the project timeline, the agent timeline, and the workspace's across its projects. Each is kept up to date as events arrive, or queried from the event table by time window and bucket, as today's stats and timeline routes compute in memory.
+
+    One rule matters: events come from data the items keep (a status's time and actor, notes, rounds), as atm keeps it today, never from Loro's change history. That history gets trimmed (§4.2), and a rebuilt index would lose its past. Every replica would also show a different one.
