@@ -74,7 +74,7 @@
 ## docs/item-store-spike.md:1 · round 4 · t5
 > # Spike: Loro carries the item store (ATM-1065)
 
-- [ ] **Hakan Serce** · 2026-12-15T17:17:36Z · c9
+- [x] **Hakan Serce** · 2026-12-15T17:17:36Z · c9
   Based on spikes findings we need to now show a detailed plan of the tasks to be created. You can update the design doc and add to the CR as appropriate
   - **claude:04883633** · 2026-12-15T17:19:17Z · c10
     Done. The design's §9 (`docs/git-ref-store-design.md`) is now the detailed plan, and round 5 adds the design to this review alongside the report. No tasks are created until you approve it.
@@ -112,7 +112,7 @@
 ## docs/git-ref-store-design.md:1 · round 5 · t6
 > # Design: an item store, synced with Loro over git, for atm's tasks, reviews and claims (ATM-1061)
 
-- [ ] **Hakan Serce** · 2026-12-15T17:46:49Z · c11
+- [x] **Hakan Serce** · 2026-12-15T17:46:49Z · c11
   Let's call this database sidedb moving forward
   - **claude:04883633** · 2026-12-15T17:48:28Z · c12
     Done. The store is now **sidedb** throughout, and the change is in round 6.
@@ -159,3 +159,20 @@
     - §10 question 7 is settled.
     - §9 gains S12 (attachments), and A6 widens to rounds.
     - The review folder in the working tree goes away. Its diffs move with `atm db convert` (A8).
+    - **Hakan Serce** · 2026-12-15T18:03:07Z · c15
+      I am also thinking we should move everything. Projects can define which store they want to use for each of tasks and reviews separately, so if folks prefer keeping folder/files in the repo they can keep using the current db implementation for reviews, anyway, we should keep this option.
+
+      Separately, I think we need to optimize the diff of diffs part. We don't need to store anything, We should be able to define the diff in terms of the commits it is involved with, so instead of storing the actual diff, we can simply store how to deterministically calculate the diff, then the actual diff becomes a not-committed, not-stored, but cached-for-performance transient data. Can we actually create a task for this in the Reviews that work sprint?
+      - **claude:04883633** · 2026-12-15T18:04:51Z · c16
+        Agreed on both points. Round 7 updates the design, and the task is created.
+
+        **Move everything, with the store chosen per project.** §5.2 already sets `store` and `reviews` separately. It now says so outright: a project can keep its reviews as folders of files in the repository while its tasks are on sidedb, or the other way round. Today's implementations stay supported and aren't retired by this design. A6 now has to pass on both.
+
+        **Rounds as recipes: ATM-1071, in Code Reviews That Work.** "A review round stores how to compute its diff, never the diff."
+        - **The recipe:** the task's own commits, not a plain range, so interleaved tasks' commits stay out (that also fixes ATM-IN-43's case). It also records the diff options under a version. A `--file` or `--uncommitted` round gets a commit atm makes on no branch, the way `git stash` does.
+        - **What's never stored:** the round's diff and the diff between rounds. Both are computed when shown and cached in `.git/atm/`, never in the working tree.
+        - **Commits kept reachable:** under `refs/atm/rounds/<CR>/<N>`, pushed with the review, so a rebase or `git gc` can't drop them. The task decides what a clone without those refs sees.
+        - **Old rounds** keep reading from their `.diff` files.
+        - **Order:** it depends on ATM-979, so the rounds' scenario tests check it, and sidedb's A6 now depends on it.
+
+        **This also simplifies sidedb.** With nothing to store, a round is a small item, so the attachments I proposed in the comparison (option C, S12) aren't needed. §5.1, §8, A6, the order graph and §10 question 7 (now settled) are updated.
