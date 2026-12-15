@@ -257,8 +257,10 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   pull requests, and dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the
   branch's run still going (not on `main`); with the release PR open, a push runs twice, the push's and the PR's.
   The Rust tests run under cargo-nextest with `--no-fail-fast`, so a run lists every failing test on every platform.
-  The jobs are named by platform (`Rust (Linux)`, …), and `.github/rulesets/main.json` requires them by those names:
-  rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
+  The workspace compiles once per platform (ATM-1001): `Rust build` makes a nextest archive of the tests and the atm
+  the suite runs, `Rust tests` and `CLI suite` run from them with no compile, and `Clippy` runs beside the build.
+  The jobs are named by platform (`Rust build (Linux)`, …), and `.github/rulesets/main.json` requires them by those
+  names: rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
 - **The Rust build cache** (`Swatinem/rust-cache`): per platform, saved from `main` only, so a branch's first run
   after `Cargo.lock` changes builds more; the release workflow has none.
 - **Playwright's two steps:** the functional specs, then the screenshots (`visual`). Mid-sprint, screenshots the

@@ -23,9 +23,18 @@
         "strict_required_status_checks_policy": true,
         "required_status_checks": [
           { "context": "Lint, unit tests, build freshness" },
-          { "context": "Rust (Linux)" },
-          { "context": "Rust (macOS)" },
-          { "context": "Rust (Windows)" },
+          { "context": "Rust build (Linux)" },
+          { "context": "Rust build (macOS)" },
+          { "context": "Rust build (Windows)" },
+          { "context": "Clippy (Linux)" },
+          { "context": "Clippy (macOS)" },
+          { "context": "Clippy (Windows)" },
+          { "context": "Rust tests (Linux)" },
+          { "context": "Rust tests (macOS)" },
+          { "context": "Rust tests (Windows)" },
+          { "context": "CLI suite (Linux)" },
+          { "context": "CLI suite (macOS)" },
+          { "context": "CLI suite (Windows)" },
           { "context": "cargo-deny" },
           { "context": "Playwright regression suite" }
         ]

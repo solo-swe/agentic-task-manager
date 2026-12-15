@@ -76,7 +76,30 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
       /^ {6}- uses: taiki-e\/install-action@[0-9a-f]{40} # v[\d.]+\n {8}with:\n {10}tool: cargo-nextest@\d+\.\d+\.\d+\n {10}fallback: none$/m,
     );
     expect(lines.filter((line) => /cargo install cargo-nextest/.test(line))).toEqual([]);
-    expect(workflow).toMatch(/^ {6}- run: cargo nextest run --workspace --locked --no-fail-fast$/m);
+    expect(workflow).toMatch(
+      /^ {6}- run: cargo-nextest nextest run --archive-file target\/nextest-archive\.tar\.zst --no-fail-fast$/m,
+    );
+  });
+
+  // ATM-1001: clippy and the tests each compiled the workspace, one after the other (23 min on Windows)
+  it('the workspace compiles once per platform: the tests and the suite run from the build job’s archive', () => {
+    const jobs = workflow.split(/^ {2}(?=[\w-]+:\n)/m).slice(1);
+    const job = (id: string) => jobs.find((j) => j.startsWith(`${id}:`)) ?? '';
+    expect(job('rust-build')).toMatch(
+      /^ {6}- run: cargo nextest archive --workspace --locked --archive-file target\/nextest-archive\.tar\.zst$/m,
+    );
+    // The jobs that run what it built wait for it, and compile nothing
+    for (const id of ['rust-test', 'cli-suite']) {
+      expect(job(id), id).toMatch(/^ {4}needs: rust-build$/m);
+      expect(job(id), id).toMatch(/name: rust-build-\$\{\{ matrix\.platform \}\}/);
+      expect(job(id), id).not.toMatch(/run: cargo (build|nextest run|test|clippy)/);
+    }
+    // Clippy beside the build, not before it
+    expect(job('clippy')).not.toMatch(/^ {4}needs:/m);
+    expect(job('clippy')).toMatch(/^ {6}- run: cargo clippy --all-targets --locked -- -D warnings$/m);
+    // No other job compiles the workspace's tests or runs clippy
+    const compiling = jobs.filter((j) => /run: cargo (nextest (run|archive)|test|clippy)/.test(j));
+    expect(compiling.map((j) => j.split(':')[0]).sort()).toEqual(['clippy', 'rust-build']);
   });
 
   it('every commit not on main yet is checked for AI attribution, with the history fetched (I36, ATM-1018)', () => {
@@ -112,7 +135,18 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
   });
 
   it('the jobs are named by platform, not by runner image', () => {
-    expect(jobNames).toEqual(expect.arrayContaining(['Rust (Linux)', 'Rust (macOS)', 'Rust (Windows)', 'cargo-deny']));
+    const platforms = ['Linux', 'macOS', 'Windows'];
+    const rust = ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'].flatMap((job) =>
+      platforms.map((platform) => `${job} (${platform})`),
+    );
+    expect(jobNames).toEqual(expect.arrayContaining([...rust, 'cargo-deny']));
+  });
+
+  // A job skipped because one it needs failed counts as passing a required check: the build is required too, or a
+  // failed build would let its tests' skipped jobs through (ATM-1001)
+  it('every Rust job is required, the build the others need included', () => {
+    for (const job of ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'])
+      for (const platform of ['Linux', 'macOS', 'Windows']) expect(required).toContain(`${job} (${platform})`);
   });
 });
 
