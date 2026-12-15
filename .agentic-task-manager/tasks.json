@@ -17900,7 +17900,7 @@
       "description": "Measure again with new-1's script and update `docs/ci-timings.md` with before and after. Add a last step to each CI job that writes a warning annotation when the job ran over its budget (10 minutes). Report what is still over, and by how much, in a note on this task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c4a7e78dbd",
         "01a26e0b-26ca-73fe-9313-08c5437d0b54",
@@ -17914,7 +17914,7 @@
         ".github/workflows/ci.yml"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T15:39:29Z",
+      "updated_at": "2026-12-15T16:35:35Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17948,6 +17948,18 @@
           "kind": "review",
           "text": "CR-421: CI timings after the sprint, and a 10-minute budget warning on every job",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T16:35:22Z",
+          "kind": "note",
+          "text": "Approved: in CR-421 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T16:35:35Z",
+          "kind": "outcome",
+          "text": "CR-421 approved: timings in docs/ci-timings.md, a 10-minute budget warning on every CI job. The release is timed once the release PR merges.",
+          "by": "claude:04883633"
         }
       ],
       "code_reviews": [
@@ -17957,7 +17969,19 @@
         }
       ],
       "review_requested_at": "2026-12-15T15:39:29Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-15T15:39:29Z",
+          "to": "2026-12-15T16:35:22Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T16:35:35Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cd68aa1e3c",

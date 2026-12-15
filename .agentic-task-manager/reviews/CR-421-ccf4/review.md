@@ -2,12 +2,12 @@
 id = "01a27a5b-d9ee-75a1-9db8-d6426b5bccf4"
 number = 421
 title = "CI timings after the sprint, and a 10-minute budget warning on every job"
-status = "open"
+status = "approved"
 tasks = ["ATM-1008"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T15:39:29Z
-updated = 2026-12-15T15:39:29Z
+updated = 2026-12-15T16:35:22Z
 +++
 
 CI measured against the 10-minute target after this sprint, and a warning on each job that goes over it.
