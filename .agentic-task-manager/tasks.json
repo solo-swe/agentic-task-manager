@@ -2565,7 +2565,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1060,
+    "next_number": 1062,
     "review": "async"
   },
   "tasks": [
@@ -16818,29 +16818,35 @@
     },
     {
       "id": "01a2693a-d9cc-7604-b96c-12634254c0e2",
-      "name": "Task cards: a color you pick for each label and component",
+      "name": "Design: custom theming, with task-card colors, fonts and sizes, and themes as files",
       "type": "feature",
-      "priority": "P3",
+      "priority": "P2",
       "labels": [
         "ux",
-        "ui-simplification"
+        "ui-simplification",
+        "themes"
       ],
-      "description": "From CR-330 (ATM-905): on task cards, a color you pick for each label and each component, instead of only the automatic one.\n\n## What\n- In Settings ▸ Look ▸ Task cards, a chip set to **Color** gets its values listed: each label, each component, with a row of swatches from the theme's palette and **Automatic** (today's color), the default.\n- Per person, as the rest of the customization, kept by atm with it.\n- The sample cards in Look and every card follow the choice.\n\n## Tests\n- Unit tests for the stored choice (default Automatic, a color kept, an unknown value read as Automatic).\n- Component tests for Look's swatches and the card drawing the chosen color.\n- An e2e spec: a color picked shows on the Kanban board.\n",
+      "description": "Custom theming, designed first: what a theme can set, where your own themes live, and how they are installed. It takes in the per-label and per-component colors this task first asked for (from CR-330, ATM-905) and ATM-IN-57.\n\n## What the design settles\n- **Task cards apart from the rest of the app**: a theme sets the cards' own colors (background, text, the border) separately from the page's.\n- **Label and component colors**: a color you pick for each label and each component, instead of only the automatic one. Today's plan was Settings ▸ Look ▸ Task cards listing each label and component with the theme palette's swatches and **Automatic** (today's color), the default; whether that stays a setting or becomes part of a theme.\n- **Fonts and text sizes**: which a theme sets (the page's, the cards', code), and how they fall back.\n- **A theme as a file**: its format, what it may set (colors, fonts, sizes, nothing that runs), and how atm checks one and what it does with a bad one.\n- **Your own themes, installed**: a user config file in `$HOME/.config/agentic-task-manager/` with theme files beside it. Whether `~/.config` holds on macOS and Windows too, where atm keeps its data in the system's own folders today.\n- **The built-in themes as files**: whether they are copied there at install (and updated on upgrade without overwriting your changes), or stay built in with yours added beside them.\n- **What carries between machines and people**: themes are per person, as the rest of the customization.\n\n## Where things are today\nThe themes are CSS files in `dashboard/src/themes/`, built into the dashboard; the choice and card settings are in `dashboard/src/lib/theme.ts`, `appearance.ts` and `card-state.ts`.\n\nThe outcome is a design document in `docs/`, reviewed with the user, and the implementation tasks it leads to.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
       "dependencies": [
         "01a2674e-1f0b-73da-b048-4e160bfcf2eb"
       ],
-      "files": [],
+      "files": [
+        "docs/theming-design.md"
+      ],
       "created_at": "2026-12-12T07:49:54Z",
-      "updated_at": "2026-12-12T07:49:54Z",
+      "updated_at": "2026-12-15T00:02:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
         "01a24d02-b6c2-7629-9492-cf0d70851cec"
       ],
-      "number": 968
+      "number": 968,
+      "from": [
+        "IN-57"
+      ]
     },
     {
       "id": "01a2694e-76e3-74a9-85b2-5be65d6ec221",
@@ -23278,6 +23284,73 @@
       "number": 1059,
       "components": [
         "ci"
+      ]
+    },
+    {
+      "id": "01a27701-ab9b-75a5-8ab6-95dcc63b161d",
+      "name": "The Add machine dialog says which step of connecting failed, and what to do",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "ux"
+      ],
+      "description": "From ATM-IN-58: when the app's **Add machine** dialog connects to a machine, what it says when that fails is wrong or missing. ATM-1054 and ATM-1057 made the CLI say why a connection stopped; the dialog needs the same for every step of connecting.\n\n## First: reproduce\nAgainst the Docker machines from ATM-1049 (`docs/test-reports/ATM-1049/`), try each case in the dialog and note what it says today: which messages are wrong, which are silent.\n\n## Each case, its own message\n- **The host can't be found** (the name doesn't resolve).\n- **The host can't be reached** (refused, no route, timed out).\n- **SSH refused** (the login, or the host key).\n- **Connected, but no atm there**, or **atm there but its service isn't running**: say to install atm on that machine and start its service (`atm service install`), with a link to the help's *Projects on another machine* section (`docs/help.md`).\n- **The versions don't match**: both versions, and which one to upgrade.\n\nThe CLI's `atm machine add` gets the same words where it shares the step (atm-lib's mapping, one place).\n\n## Tests\n- Unit tests of the mapping from each failure to its message (atm-lib, beside ATM-1054's in `remote/tests.rs`).\n- Component tests of the dialog showing each one, with its link.\n- A test report with screenshots of each case in the app, in `docs/test-reports/<task>/`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/machines/AddMachineDialog.svelte",
+        "crates/atm-lib/src/remote.rs",
+        "crates/atm-lib/src/machines.rs",
+        "docs/help.md"
+      ],
+      "created_at": "2026-12-15T00:02:07Z",
+      "updated_at": "2026-12-15T00:02:12Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "related": [
+        "01a27368-ca29-7420-874b-407747a90ecd",
+        "01a275bd-5ef0-770f-83b0-29ffecb776d7",
+        "01a27600-1b2e-7015-9c89-968e46df7a39"
+      ],
+      "number": 1060,
+      "components": [
+        "dashboard"
+      ],
+      "from": [
+        "IN-58"
+      ]
+    },
+    {
+      "id": "01a27701-ab9b-75a5-8ab6-95dd412047cc",
+      "name": "Design: a task store on its own git ref, with no working-tree files",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "multi-user",
+        "storage"
+      ],
+      "description": "From ATM-IN-56: a second task store, kept in git but never in the working tree. The task data lives on a ref of its own (`refs/heads/data-store`, say), read from the ref and written as commits straight to it (git2 in Rust: a blob, a tree, a commit, the ref moved), without touching the working directory or the index.\n\nThe architecture already takes other stores ([ADR-013](docs/adr/ADR-013-stores-addresses-and-config.md): a project is its parts, opened by its scheme from its config), so this is a **design, not an architecture decision**. It is also the first real test of that architecture: write down every place that turns out to be wired to today's JSON store (in atm-lib, the CLI, the API, the app, the merge driver, migrations, archives, `atm vcs commit`), and what each needs to become pluggable.\n\n## What the design settles\n- **The store**: its scheme and config, how it reads and writes the ref, and locking between processes on one machine.\n- **Several people and machines**: pushing and fetching the ref, two writers at once, and merging their changes (why this could work better than a file in the branch).\n- **The format**: JSON or another. Loro (a CRDT: concurrent edits merge by design) is the candidate; weigh it against a text format that can be read and diffed, and what each means for `git log`, debugging and recovery.\n- **What changes for users and agents**: the task file no longer in commits, `atm vcs commit`, branches and worktrees, the dashboard's history.\n- **Migration** from the JSON store and back.\n- **If it works well, it becomes the default store** for new projects: what that takes.\n\nThe outcome is a design document in `docs/`, reviewed with the user, and the implementation tasks it leads to.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/git-ref-store-design.md"
+      ],
+      "created_at": "2026-12-15T00:02:07Z",
+      "updated_at": "2026-12-15T00:02:07Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "related": [
+        "01a2342f-044e-7670-ac47-1bebc6f670b2",
+        "01a269aa-e40e-7798-a17f-b083e78a5d19"
+      ],
+      "number": 1061,
+      "from": [
+        "IN-56"
       ]
     }
   ]
