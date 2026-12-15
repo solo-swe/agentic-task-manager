@@ -81,6 +81,12 @@ attachments for diffs.
 **Keys:** a task's key (`ATM-12`) is atm's field. ADR-009 keeps it: numbers are given locally, and a clash a merge
 brings is renumbered by atm's derived-data hook, on the side that isn't the remote's.
 
+**Where the work is** (§6 question 5): a task has one status, the same from every branch and worktree, as in a task
+tracker like JIRA. Beside it, atm derives where the task's work is, from version control and never stored: its
+commits (already recorded on the task), the branch they are on, its PR and whether it is merged into the base branch
+(`/atm-push` records PRs), and the release that contains it. The card and the details show it, like JIRA's
+development panel: "Done · on `fast-releases`, not in `main` yet". It replaces round 1's *done on `<branch>`*.
+
 **Derived data and events** are atm's hooks on sidedb's ([sidedb §2.5](sidedb-design.md#25-derived-data)): a task's
 ready or blocked, waiting-for and overdue; a review's open comments; the events today's stats, timeline and agents
 views are built from.
@@ -141,7 +147,8 @@ value Loro kept is never taken as the answer: it is arbitrary.
 ### 3.2 Branches and worktrees
 
 Every worktree of a clone shares the ref and the local store, so all of them see one state, and a task's status no
-longer follows its branch (round 1's §3.3, §6's question 5).
+longer follows its branch (round 1's §3.3). Where its work is, on which branch and whether merged, is shown beside the
+status (§2.1, §6's question 5).
 
 ### 3.3 Migration
 
@@ -190,13 +197,13 @@ A0 comes first (Hakan, CR-422); A1 and A2 can start beside it; A3 onwards need s
 | A0 | **sidedb's repository, bootstrapped** (ATM-1066) | create `solo-swe/sidedb` (public, Apache-2.0) and bootstrap it with [sidedb's design](sidedb-design.md): the design as its first document, its README pointing to it, and S1 to S11 as its own task list; publish a placeholder `sidedb` 0.0.0 on crates.io to hold the name (an empty library, its README saying what it will be) | the repository exists with the design and its tasks, and `sidedb` 0.0.0 is on crates.io; creating the repository and publishing are the user's to approve | ATM-1065 |
 | A1 | **The ADR** | ADR-017, recording §7 with the spike's findings | approved by the user | ATM-1065 |
 | A2 | **The JSON store's leaks closed** (§4), no behavior change, in four tasks | **A2a** the `Store` trait without its file methods (`sizes`, `stamp`, `subscribe`, `working_copies`, `read_coordination`, `raw`); **A2b** atm-lib off `atm_db::jsongit` (the eleven files: the project folder, the model rules kept there, the merge driver); **A2c** claims behind ADR-013's `CoordinationService`, implemented on today's claims first; **A2d** `ReviewStore` without its folder in its API | each: every suite green, nothing a user sees changed | A1 |
-| A3 | **The task store on items** | `store = items` (`store.ref`, `store.remote`); the kinds of §2.1 registered; the `Store` trait mapped onto queries and writes; `ProjectRecord` assembled from the index and the documents a rule touches (§2.3) | the CLI suite passes on a project with `store = items` | A2a, A2b, S11 |
+| A3 | **The task store on items** | `store = items` (`store.ref`, `store.remote`); the kinds of §2.1 registered; the `Store` trait mapped onto queries and writes; `ProjectRecord` assembled from the index and the documents a rule touches (§2.3); *where the work is* derived for each task (§2.1) | the CLI suite passes on a project with `store = items`; a task's branch, PR, merge and release come out right before and after its PR merges | A2a, A2b, S11 |
 | A4 | **Sync in the background, `atm sync`, and the merge's rules** | `atm service` syncing each project on sidedb in the background, soon after a write and every `store.sync_interval` (§2.2); `atm sync` at once, one command for both stores; the hook's concurrent writes turned into ADR-012 §6's classes (resolved by a rule, or a `conflicts` entry for a person, §2.3); ADR-009's renumbering of clashing keys | two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness; a change made on one machine is seen on the other within the interval, with no command run there; offline, commands go on and the change goes out once back | A3 |
 | A5 | **The archive's commands mapped** (§4) | `atm db archive` and `unarchive` on items, `suggest.archive` gone, `atm db compact` | no archive file for a project on items; compact trims as sidedb does | A3 |
 | A6 | **The review store on items** | `reviews = items`: comments, decisions and rounds' recipes as items, no review folder (§2.1); the folders kept as the other choice (§2.2) | the review suites pass on items and on folders; two machines' comments on one review both kept | A2d, A3, ATM-1071 |
 | A7 | **Claims on items** | `claim` items behind `CoordinationService`, synced (§6 question 4), a lease as an expiry field, a concurrent claim kept by its time (§2.2) | an agent on a second machine is refused a task claimed on the first, after a sync; claims made on two machines while offline are resolved at the next sync | A2c, A4 |
 | A8 | **`atm db convert`, both ways** | §3.3: JSON store, review folders and claims to items and back, under the locks; a stale clone meeting a converted project | this repository converted there and back with nothing lost (a test on a copy of it) | A5, A6, A7 |
-| A9 | **The dashboard** | the worktree view without per-copy tasks, the sync line, conflicts shown, no archive view (§4) | e2e specs for each, and the app's view checked by hand, with screenshots | A4 |
+| A9 | **The dashboard** | the worktree view without per-copy tasks, the sync line, conflicts shown, no archive view (§4), where each task's work is on its card and in its details (§2.1) | e2e specs for each, and the app's view checked by hand, with screenshots | A4 |
 | A10 | **The skills and the agents' docs** | `docs/agent/` and the skills for `atm sync` and sidedb; the agent sandbox run | the sandbox passes | A8 |
 | A11 | **Security and the dependencies** | `docs/security-architecture.md` (§3.4); `sidedb`, `loro` and `rusqlite` through `cargo deny`; atm's own encoding fixtures | the security checks pass, with the new invariants and their checks | A3 |
 | A12 | **The benchmark, and the default** | 1,000, 10,000 and 50,000 tasks against the JSON store's, through git (`tests/scripts/bench.mjs`); §6 question 8 answered with the user | the numbers in `docs/`, and the user's decision on the default | A8 |
@@ -236,11 +243,10 @@ sidedb's own (its name, one document per item, the index) are settled, in
 4. **Claims:** settled (Hakan, CR-422): synced, and never needing the network. Offline, a machine keeps claiming and
    working on what it last saw; its claims go out at the next sync, and two claims on one task made apart are resolved
    then (§2.2).
-5. **Status and branches:** today a task's status lives in `tasks.json`, a file on each branch, so a task done on a
-   feature branch still shows to do on `main` until that branch merges. On sidedb the status is in one place for every
-   branch and worktree (§3.2). So: is a task "done everywhere at once", with merged PRs saying when its work reached
-   the base branch? Or does atm show *done on `<branch>`* until it merges? (This is about where a status is seen, not
-   how often it syncs: syncing is §2.2's, in the background.)
+5. **Status and branches:** settled (Hakan, CR-422), as a task tracker like JIRA does it: **one status per task,
+   done everywhere at once**, and **where its work is** shown beside it, never as a second status (§2.1's *Where the
+   work is*). Whether done must wait for the merge is a workflow rule a project can choose (ATM-974's case 4,
+   workflows a project defines), not the data model.
 6. **The signal ref** (ADR-012 §5.2): settled (Hakan, CR-422): it is the `json-git` store's implementation detail,
    not a coordination backend and not an API. sidedb needs none: its data ref, synced every minute, carries the claims.
    What the rules read is one fact any store gives ("someone else is working on this task"). ATM-1072 fixes ADR-012
