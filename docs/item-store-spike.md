@@ -13,11 +13,59 @@ it settles three points the design left open (below, *What it settles*).
   the second of two runs, which agreed to within 20%; the 50,000-item ones from one run.
 - **The code:** about 480 lines, one `main.rs`. Not kept (below, *The spike's code*).
 
+## What it tried
+
+One Rust program, run once, in two parts. Part 1 runs five checks on small items. Part 2 builds a store of 10,000
+items (or 50,000) and times it. Both play the parts the design gives the crate (§1): items as Loro documents, an index
+in SQLite, and a sync between replicas. They use no git and no network: the second replica is another document in the
+same process, standing in for the remote a transport would reach.
+
+```mermaid
+flowchart LR
+  subgraph p1["Part 1: the checks"]
+    A1["replica A<br/>a LoroDoc, peer 1"] <-- "updates, both ways<br/>(export, import)" --> B1["replica B<br/>a LoroDoc, peer 2"]
+    A1 & B1 --> F["concurrent writes found<br/>(the JSON of each side’s changes)"]
+  end
+  subgraph p2["Part 2: 10,000 items"]
+    D["10,000 LoroDocs<br/>(this replica)"] -- "a snapshot each, and its index rows<br/>one transaction" --> S
+    S[("SQLite file<br/>items: snapshot, version<br/>fields: kind, status, sprint, deleted<br/>search: FTS5 on title, description")]
+    S -- "load: import a snapshot" --> D
+    Q["queries by field<br/>and full text"] --> S
+    D <-- "sync: only the items<br/>whose versions differ" --> R["10,000 LoroDocs<br/>(the other replica)"]
+  end
+```
+
+**How it used Loro.** Each item is one `LoroDoc`, as §2.1 has it:
+- a root map `fields` (kind, title, status, sprint, and a `deleted` tombstone), where the last writer wins;
+- a root text `description`, merged character by character.
+
+Each replica has its own peer ID (`set_peer_id`), and every change is a `commit()`. Loro's binary formats carry the
+data:
+- a **snapshot** (`ExportMode::snapshot()`): the whole document, which a new replica starts from and which SQLite
+  stores;
+- **updates** (`ExportMode::updates(&their_version)`): only the changes the other replica lacks, found from its version
+  vector (`oplog_vv()`). A sync is each side exporting the updates the other lacks and importing the other's;
+- a **shallow snapshot** (`ExportMode::shallow_snapshot(&frontiers)`): the document with its history trimmed before a
+  version, for §4.2.
+
+To find concurrent writes, it reads Loro's history as JSON (`export_json_updates_without_peer_compression`): each
+side's changes since the two replicas last agreed, with each map key they wrote. A key written on both sides is a
+concurrent write.
+
+**How it used SQLite.** One file, as §4.1's option C proposes, with three tables:
+- `items`: each item's ID, its Loro snapshot and its version vector, encoded. This is the replica's copy of the
+  documents. A command loads one item by importing its snapshot.
+- `fields`: the indexed fields (kind, status, sprint, deleted), with an index on status and sprint. Lists and filters
+  are plain SQL on it and never open a document.
+- `search`: an FTS5 table of each item's title and description, for full-text search.
+
+A write puts an item's snapshot and its index rows in **one transaction**, so the documents and the index can't
+disagree. After a sync, only the items that changed are rewritten and re-indexed. The fields and the text come out of
+the Loro document (`get_map("fields").get(…)`, `get_text("description")`), as §2.4's index would.
+
 ## What held
 
-An item is a Loro document with a `fields` map and a `description` text, as §2.1 has it. Each check makes two
-replicas from one snapshot, changes them apart, then syncs both ways: each exports the updates the other lacks
-(`ExportMode::updates(&their_version)`) and imports the other's.
+Each check makes two replicas from one snapshot, changes them apart, then syncs both ways.
 
 | What | What it did | Held |
 |---|---|---|

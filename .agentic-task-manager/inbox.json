@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 59,
+  "next": 60,
   "items": [
     {
       "id": "IN-20",
@@ -854,6 +854,14 @@
           "body": "Became ATM-1060: the Add machine dialog (the app, where this was seen) says which step of connecting failed and what to do, each case reproduced first against the Docker machines."
         }
       ]
+    },
+    {
+      "id": "IN-59",
+      "text": "in omniboard the colors we can choose for projects needs to be more diverse, currently there are 3 of one and 2 of the other same colors in the list.",
+      "state": "created",
+      "created_at": "2026-12-15T16:34:42Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-15T16:34:42Z"
     }
   ]
 }
