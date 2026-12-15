@@ -17650,7 +17650,7 @@
       "description": "Implement [ADR-016](docs/adr/ADR-016-fast-ci-and-releases.md) §2: a pull request from this repository's own branches doesn't run CI again, and its required checks come from the branch's push run of the same commit. A fork's pull request still runs CI. Also add a gate job, so the ruleset requires one check instead of every job by name (Hakan's decision, 2026-12-15).\n\n## The gate job\n- A last job, `CI passed`, that `needs` every other job and runs always (`if: always()`).\n- It fails unless every job it needs succeeded. A failed, canceled or skipped job fails it: a skipped job reports Success to a required check, so the gate must never pass on one.\n- `.github/rulesets/main.json` requires `CI passed` (and `cargo-deny` or any other check only if it's kept visible on its own), in place of the 15 job names. Jobs can then be split, renamed or added with no ruleset change.\n- `ci-workflow.test.ts`: the gate needs every job in the workflow (a new job left out fails the check), it runs always, it fails on any result but success, and the ruleset requires it. The per-job name checks against the ruleset go.\n- AGENTS.md's CI section: the ruleset requires the gate. A new job is added to its `needs`, and the ruleset isn't touched.\n\n## Constraints\n- No job in a pull request's run may skip under a check name the ruleset requires (the gate's included): a job skipped by an `if:` reports Success.\n- Try it on a test repository first (two same-named checks on one commit, since GitHub's docs don't say how they're settled, and the gate with a skipped and a canceled job), and say what was found in the review.\n\n## Change\n`ci.yml`, `.github/rulesets/main.json`, `ci-workflow.test.ts`, and AGENTS.md's CI section, saying how a release PR merges now (and what to do when its commit has no branch run). Applying the ruleset on GitHub is Hakan's. The live ruleset still requires `CLI suite (Windows)`, which no job reports since ATM-1004, so this ruleset must be applied before the release PR can merge.\n\n## Done when\nOpening the release PR on a commit whose branch run passed lets it merge with no new full run, and the ruleset names only the gate (and anything kept on purpose).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c6c2baa1dd"
       ],
@@ -17660,7 +17660,7 @@
         "AGENTS.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T05:44:09Z",
+      "updated_at": "2026-12-15T05:57:07Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17680,7 +17680,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "60cd90c7bd615b5de343f5ab454943b7c702f941",
+      "code_reviews": [
+        {
+          "id": "01a27846-ac37-756a-a5ed-e88fa6f31546",
+          "ref": "CR-418"
+        }
+      ],
+      "review_requested_at": "2026-12-15T05:57:07Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-15T05:57:07Z",
+          "kind": "review",
+          "text": "CR-418: No second CI run on the release PR, one gate check",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cade5f8132",
