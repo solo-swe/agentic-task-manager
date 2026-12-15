@@ -6,7 +6,7 @@
   [atm on sidedb](git-ref-store-design.md).
 - **From:** atm's item store (ATM-1061, rounds 1 and 2, reviewed in CR-414), and the spike that proved Loro carries
   it ([its report](item-store-spike.md), ATM-1065, CR-422).
-- **First user:** atm, for its tasks, reviews and claims. The examples below are atm's, but nothing in sidedb knows
+- **First user:** atm, for its tasks and reviews. The examples below are atm's, but nothing in sidedb knows
   about them.
 
 ## 1. Summary
@@ -52,7 +52,7 @@ What it costs:
 | Part | What | In the Loro document as |
 |---|---|---|
 | `id` | a UUID v7: unique without coordination, ordered by creation | the document's identity (its file name in the transport) |
-| `kind` | the application's name for what it is (atm: `task`, `review`, `claim`) | a field set once at creation, never changed |
+| `kind` | the application's name for what it is (atm: `task`, `review`, `comment`) | a field set once at creation, never changed |
 | `fields` | key → value | a map, one entry per field |
 | `links` | typed edges to other items: `(rel, target, attributes)` | a map of link ID → link, so two replicas adding links both keep theirs |
 | history | who changed what, when | Loro's changes: peer, Lamport clock, dependencies, timestamp, message |
