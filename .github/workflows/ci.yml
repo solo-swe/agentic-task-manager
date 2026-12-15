@@ -212,9 +212,11 @@ jobs:
       # cargo-nextest itself, not through cargo: the archive needs no Rust toolchain
       - run: cargo-nextest nextest run --archive-file target/nextest-archive.tar.zst --no-fail-fast
 
-  # The suite (tests/scripts/) against rust-build's atm, on the three platforms (ATM-482, approved by Hakan 2026-11-17)
+  # The suite (tests/scripts/) against rust-build's atm, on the three platforms (ATM-482, approved by Hakan 2026-11-17).
+  # On Windows, where each process starts several times slower, it runs in two shards on two machines, each half of
+  # the files (run.mjs --shard, ATM-1004): a sharded platform lists every one of its shards (ci-workflow.test.ts)
   cli-suite:
-    name: CLI suite (${{ matrix.platform }})
+    name: CLI suite (${{ matrix.platform }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
     needs: rust-build
     runs-on: ${{ matrix.os }}
     strategy:
@@ -223,7 +225,8 @@ jobs:
         include:
           - { platform: Linux, os: ubuntu-24.04 }
           - { platform: macOS, os: macos-15 }
-          - { platform: Windows, os: windows-2025 }
+          - { platform: Windows, os: windows-2025, shard: 1/2 }
+          - { platform: Windows, os: windows-2025, shard: 2/2 }
     defaults:
       run:
         working-directory: .
@@ -246,7 +249,7 @@ jobs:
       - run: chmod +x target/debug/atm
         if: runner.os != 'Windows'
       - name: The suite
-        run: node tests/scripts/run.mjs
+        run: node tests/scripts/run.mjs ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
       # Large task files (1k and 10k tasks): fails only far over generous limits (tests/scripts/bench.mjs)
       - name: Benchmark atm
         if: runner.os == 'Linux'

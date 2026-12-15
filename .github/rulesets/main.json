@@ -34,7 +34,8 @@
           { "context": "Rust tests (Windows)" },
           { "context": "CLI suite (Linux)" },
           { "context": "CLI suite (macOS)" },
-          { "context": "CLI suite (Windows)" },
+          { "context": "CLI suite (Windows 1/2)" },
+          { "context": "CLI suite (Windows 2/2)" },
           { "context": "cargo-deny" },
           { "context": "Playwright regression suite" }
         ]

@@ -118,7 +118,13 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
   const required = ruleset.rules
     .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
     .map((check) => check.context);
-  /** Each job's name, a matrix's expanded by its `platform`s */
+  const SHARD_IN_NAME = "${{ matrix.shard && format(' {0}', matrix.shard) || '' }}";
+  /** A matrix's entries (`- { platform: Windows, os: windows-2025, shard: 1/2 }`), each its keys and values */
+  const matrixEntries = (job: string) =>
+    [...job.matchAll(/^ +- \{ (.+) \}$/gm)].map(
+      (m) => Object.fromEntries(m[1].split(', ').map((pair) => pair.split(': '))) as Record<string, string>,
+    );
+  /** Each job's name, a matrix's expanded by its entries' `platform` and `shard` */
   const jobNames = workflow
     .split(/^ {2}(?=[\w-]+:\n)/m)
     .slice(1)
@@ -126,8 +132,17 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
       const name = /^ {4}name: (.+)$/m.exec(job)?.[1];
       if (!name) return [];
       if (!name.includes('${{ matrix.platform }}')) return [name];
-      return [...job.matchAll(/platform: ([\w-]+)/g)].map((m) => name.replace('${{ matrix.platform }}', m[1]));
+      return matrixEntries(job).map((entry) =>
+        name
+          .replace('${{ matrix.platform }}', entry.platform)
+          .replace(SHARD_IN_NAME, entry.shard ? ` ${entry.shard}` : ''),
+      );
     });
+  /** A Rust job's names on a platform: the job's, or one per shard where it is split (ATM-1004) */
+  const onPlatform = (job: string, platform: string) => {
+    const shards = jobNames.filter((n) => n.startsWith(`${job} (${platform} `));
+    return shards.length ? shards : [`${job} (${platform})`];
+  };
 
   it('every required check is one of ci.yml’s jobs', () => {
     expect(required.length).toBeGreaterThan(0);
@@ -137,16 +152,34 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
   it('the jobs are named by platform, not by runner image', () => {
     const platforms = ['Linux', 'macOS', 'Windows'];
     const rust = ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'].flatMap((job) =>
-      platforms.map((platform) => `${job} (${platform})`),
+      platforms.flatMap((platform) => onPlatform(job, platform)),
     );
     expect(jobNames).toEqual(expect.arrayContaining([...rust, 'cargo-deny']));
   });
 
   // A job skipped because one it needs failed counts as passing a required check: the build is required too, or a
   // failed build would let its tests' skipped jobs through (ATM-1001)
-  it('every Rust job is required, the build the others need included', () => {
+  it('every Rust job is required, the build the others need included, each shard of one that is split', () => {
     for (const job of ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'])
-      for (const platform of ['Linux', 'macOS', 'Windows']) expect(required).toContain(`${job} (${platform})`);
+      for (const platform of ['Linux', 'macOS', 'Windows'])
+        for (const name of onPlatform(job, platform)) expect(required).toContain(name);
+  });
+
+  // A shard left out of the matrix is a share of the suite's files that never runs, and nothing would fail (ATM-1004)
+  it('a split job lists every one of its shards, N/M from 1 to M, and passes its shard to the suite', () => {
+    const cli = workflow.split(/^ {2}(?=[\w-]+:\n)/m).find((job) => job.startsWith('cli-suite:'))!;
+    expect(cli).toContain(`name: CLI suite (\${{ matrix.platform }}${SHARD_IN_NAME})`);
+    expect(cli).toContain(
+      "run: node tests/scripts/run.mjs ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}",
+    );
+    const byPlatform = new Map<string, string[]>();
+    for (const { platform, shard } of matrixEntries(cli))
+      if (shard) byPlatform.set(platform, [...(byPlatform.get(platform) ?? []), shard]);
+    expect(byPlatform.size).toBeGreaterThan(0);
+    for (const [platform, shards] of byPlatform) {
+      const count = Number(shards[0].split('/')[1]);
+      expect(shards.sort(), platform).toEqual(Array.from({ length: count }, (_, i) => `${i + 1}/${count}`));
+    }
   });
 });
 

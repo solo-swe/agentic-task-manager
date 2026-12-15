@@ -259,7 +259,8 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   The Rust tests run under cargo-nextest with `--no-fail-fast`, so a run lists every failing test on every platform.
   The workspace compiles once per platform (ATM-1001): `Rust build` makes a nextest archive of the tests and the atm
   the suite runs, `Rust tests` and `CLI suite` run from them with no compile, and `Clippy` runs beside the build.
-  The jobs are named by platform (`Rust build (Linux)`, …), and `.github/rulesets/main.json` requires them by those
+  On Windows the CLI suite runs in two shards on two machines (`node tests/scripts/run.mjs --shard=N/M`, ATM-1004).
+  The jobs are named by platform (`Rust build (Linux)`, …, `CLI suite (Windows 1/2)`), and `.github/rulesets/main.json` requires them by those
   names: rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
 - **The Rust build cache** (`Swatinem/rust-cache`): per platform, saved from `main` only, so a branch's first run
   after `Cargo.lock` changes builds more; the release workflow has none.

@@ -1,6 +1,7 @@
 // Runs every tests/scripts/*.test.mjs file with node:test, against this checkout's atm (`cargo build` first; T-478).
 // The tests drive atm as a user would. `pnpm run test:scripts` in dashboard/ builds the binary and runs it.
-// Usage: node tests/scripts/run.mjs [--file-limit=<seconds>] [--quiet] [<file>.test.mjs …]
+// Usage: node tests/scripts/run.mjs [--file-limit=<seconds>] [--quiet] [--shard=N/M] [<file>.test.mjs …]
+// `--shard=N/M` runs the N-th of M shards (shard.mjs): CI splits the suite across machines where it is slow.
 //
 // Each file runs in its own `node --test` process, four at a time, its TAP read: a test's identity is its file and the
 // names of the suites it is in, "claims.test.mjs > claims > start claims the task …". A test waiting on something
@@ -12,13 +13,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { shardFiles, shardOption } from './shard.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 // `run.mjs merge.test.mjs serve.test.mjs`: only those files (one in a folder by its path, `reviews/watch.test.mjs`,
 // or its name)
 const only = process.argv.slice(2).filter((a) => a.endsWith('.test.mjs'));
+const shard = shardOption(process.argv.slice(2));
 // The tests here, and in the folders here, one level down (an area's tests together, `reviews/`, ATM-642)
-const files = fs
+const all = fs
   .readdirSync(dir, { withFileTypes: true })
   .flatMap((e) =>
     e.isDirectory()
@@ -32,6 +35,8 @@ const files = fs
   )
   .filter((f) => !only.length || only.includes(f) || only.includes(path.basename(f)))
   .sort();
+const files = shard ? shardFiles(all, shard) : all;
+if (shard) console.log(`# shard ${shard.index} of ${shard.count}: ${files.length} of ${all.length} files`);
 
 const limitArg = process.argv.find((a) => a.startsWith('--file-limit='));
 // A watchdog for hangs, not a time budget: Windows starts processes several times slower (scenarios.test.mjs takes
