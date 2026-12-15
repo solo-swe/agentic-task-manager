@@ -2572,7 +2572,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1071,
+    "next_number": 1072,
     "review": "async"
   },
   "tasks": [
@@ -22773,6 +22773,44 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a27ae0-505b-741b-a769-167afd8ba8eb",
+      "name": "A review round stores how to compute its diff, never the diff",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "reviews",
+        "storage"
+      ],
+      "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`, beside `rounds/N.json`). The folder's commit then carries a diff of that diff: CR-422's rounds added 700 lines each. About 600 diffs take 41 MB in this repository.\n\nA round should instead store **how to compute its diff deterministically**: the commits it covers and the options that shape the output. The diff becomes transient data, never committed or stored. It is computed when it's shown and cached locally for speed. Hakan proposed this in CR-422 (c15), for every review store, and before sidedb (`docs/git-ref-store-design.md`) so that sidedb's review store only holds the recipe.\n\n## The recipe\n- **A range round:** the task's own commits, not a plain `BASE..HEAD`, so other tasks' commits interleaved on the branch never show up in it (ATM-IN-43, ATM-979's scenario 2). Also the diff options that change the output, under a recipe version: rename detection, the diff algorithm, context lines, and binary files.\n- **A `--file` round, or `--uncommitted`:** atm makes a commit of those files, on no branch, as `git stash` does, and the round names it. So every round is commits.\n- **The diff between two rounds** is computed from their two recipes, never stored either.\n\n## Commits that must not disappear\nA rebase, a squash or `git gc` can drop the commits a recipe names. atm keeps them reachable under a ref of its own (`refs/atm/rounds/<CR>/<N>`, outside `refs/heads/`, so CI and branch rules ignore it) and pushes it with the review. Decide, and say in the design part of this task:\n- what happens in a clone that hasn't fetched those refs;\n- what a reviewer sees if a commit is gone anyway;\n- whether the refs ride on sidedb's data ref later.\n\n## The cache\nComputed diffs are cached in the clone's common git folder (`.git/atm/`, never the working tree), keyed by the recipe. Deleting the cache only costs time.\n\n## Old reviews\nRounds already stored as `.diff` files keep reading as they are. A round without a recipe falls back to its file. Converting old rounds is optional, and only where their commits still exist.\n\n## Done when\n- ATM-979's scenario tests pass on recipe rounds: one task, interleaved work, binary files, a rebase between rounds.\n- A new round adds no diff to the working tree, and the review folder's commit holds only the recipe.\n- The dashboard's diff and between-rounds views are as fast as now on a warm cache, measured on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the new ref.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a269c3-2d6c-71e3-864f-ea51d8a0b63f"
+      ],
+      "files": [
+        "crates/atm-review/src/rounds.rs",
+        "crates/atm-review/src/",
+        "crates/atm-vcs/src/",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-15T18:04:10Z",
+      "updated_at": "2026-12-15T18:04:10Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-15T18:04:10Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a27845-dfbf-71ec-982a-1dbc55fada6b"
+      ],
+      "number": 1071
     }
   ]
 }

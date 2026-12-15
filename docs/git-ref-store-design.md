@@ -289,16 +289,28 @@ the way out, the input for debugging, and what `atm doctor` checks against the s
 | `comment` | *body*, path, lines, state | `on` → review, `reply_to` → comment |
 | `claim` | agent, branch, worktree, lease until | `of` → task |
 
-A round's diff stays a file in the review's folder in the working tree, as now: it's large, written once and never
-merged. The review item names it. Moving rounds into the store as blobs is for later.
+**Everything moves, rounds included** (Hakan, CR-422). A round is an item too, small, because it stores no diff: only
+how to compute it (ATM-1071, built first on today's review store):
+- the commits it covers (the task's own, never a plain range that would take in other tasks' commits), and for a
+  `--file` or `--uncommitted` round a commit atm makes on no branch;
+- the options that shape the output, under a recipe version.
+
+The diff, and the diff between two rounds, are computed when shown and cached in the clone's common git folder, never
+stored or committed. The commits a round names stay reachable under `refs/atm/rounds/…` (ATM-1071 decides whether
+they ride on the data ref instead). So nothing of a review is left in the working tree, and sidedb needs no
+attachments for diffs.
 
 ### 5.2 The parts (ADR-013)
 
 - **The store:** a new `StoreKind`, `items`, in the config (`store = items`, `store.ref`, `store.remote`). The `Store`
   trait's methods map onto queries and writes. Round 1's §7 inventory of where atm assumes `tasks.json` still holds,
   and is the first work (§9).
-- **The review store:** a new kind, `reviews = items`. Its comments and decisions merge like tasks, and the review
-  folder keeps only rounds' diffs.
+- **The review store:** a new kind, `reviews = items`. Its comments, decisions and rounds' recipes merge like tasks,
+  and there is no review folder.
+- **Chosen per project, and per store:** `store` and `reviews` are set separately in the project's config (ADR-013),
+  so a project can keep its tasks on sidedb and its reviews as folders of files in the repository, or the other way
+  round. Today's implementations (`json-git`, and the review folders) stay supported; they aren't retired by this
+  design.
 - **Claims:** `atm_db`'s claims store moves behind ADR-013's `CoordinationService`, implemented on `claim` items:
   - **synced:** a claim pushed is seen by other machines, and taking a task another machine's agent holds is refused
     after a pull;
@@ -306,7 +318,7 @@ merged. The review item names it. Moving rounds into the store as blobs is for l
   - **concurrent claims:** two replicas claiming one task while apart is a concurrent write on `of`. The derived-data
     hook keeps the earlier claim by its timestamp and tells the other agent at its next command.
   - Whether claims sync, or stay local items synced with nothing, is §10's question 4.
-- **What stays outside:** the project's folder (`config`, README, logo, rounds' diffs), workspaces (the user's state
+- **What stays outside:** the project's folder (`config`, README, logo), workspaces (the user's state
   folder), and version control.
 
 ### 5.3 What the rules see
@@ -368,8 +380,8 @@ Round 1's §7 still holds for the task store: the `Store` trait where it says fi
 `working_copies`, `read_coordination`, `raw`), eleven atm-lib files reaching into `atm_db::jsongit` (the project folder,
 model rules kept there, the merge driver), and atm-lib naming the files (`atm vcs commit`, review keys, the base
 branch's tasks, the watchers, membership). The review store and the claims store add their own:
-- **The review store:** `ReviewStore` reads and writes a review's folder of files. Its comments and decisions move into
-  items, and its rounds stay files.
+- **The review store:** `ReviewStore` reads and writes a review's folder of files. Its comments, decisions and rounds
+  move into items, each round as its recipe (ATM-1071).
 - **Claims:** `atm_db::claims` is reached through the JSON store (`read_coordination`). It becomes ADR-013's
   `CoordinationService`, which nothing implements yet.
 - **Archiving:** `atm db archive`, `unarchive`, the archive hint (`suggest.archive`), `Store::sizes`, the dashboard's
@@ -426,7 +438,7 @@ Created here. A1 and A2 can start now; the others need the crate's 0.1.
 | A3 | **The task store on items** | `store = items` (`store.ref`, `store.remote`); the kinds of §5.1 registered; the `Store` trait mapped onto queries and writes; `ProjectRecord` assembled from the index and the documents a rule touches (§5.3) | the CLI suite passes on a project with `store = items` | A2a, A2b, S11 |
 | A4 | **`atm sync` and the merge's rules** | one command for both stores; the hook's concurrent writes turned into ADR-012 §6's classes (resolved by a rule, or a `conflicts` entry for a person); ADR-009's renumbering of clashing keys | two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness | A3 |
 | A5 | **The archive's commands mapped** (§8) | `atm db archive` and `unarchive` on items, `suggest.archive` gone, `atm db compact` | no archive file for a project on items; compact trims as S7 does | A3 |
-| A6 | **The review store on items** | `reviews = items`: comments and decisions as items, rounds' diffs staying files (§5.1) | the review suites pass on items; two machines' comments on one review both kept | A2d, A3 |
+| A6 | **The review store on items** | `reviews = items`: comments, decisions and rounds' recipes as items, no review folder (§5.1); the folders kept as the other choice (§5.2) | the review suites pass on items and on folders; two machines' comments on one review both kept | A2d, A3, ATM-1071 |
 | A7 | **Claims on items** | `claim` items behind `CoordinationService`, synced (§10 question 4), a lease as an expiry field, a concurrent claim kept by its time (§5.2) | an agent on a second machine is refused a task claimed on the first, after a sync | A2c, A4 |
 | A8 | **`atm db convert`, both ways** | §6.3: JSON store, review folders and claims to items and back, under the locks; a stale clone meeting a converted project | this repository converted there and back with nothing lost (a test on a copy of it) | A5, A6, A7 |
 | A9 | **The dashboard** | the worktree view without per-copy tasks, the sync line, conflicts shown, no archive view (§8) | e2e specs for each, and the app's view checked by hand, with screenshots | A4 |
@@ -451,6 +463,7 @@ flowchart LR
   A2 & S11 --> A3[A3 task store]
   A3 --> A4[A4 sync, rules] --> A7[A7 claims]
   A3 --> A5[A5 archive] & A6[A6 reviews] & A11[A11 security]
+  RR["ATM-1071<br/>rounds as recipes"] --> A6
   A4 --> A9[A9 dashboard]
   A5 & A6 & A7 --> A8[A8 convert] --> A10[A10 skills] & A12[A12 benchmark, default]
 ```
@@ -479,7 +492,8 @@ replaces its task list. §10's questions are settled in A1's ADR, so ATM-1067 is
    *done on `<branch>`* until it merges?
 6. **The signal ref** (ADR-012 §5.2): retired for projects on sidedb, since the data ref pushed on every start
    does its job?
-7. **Rounds' diffs:** stay files in the working tree (recommended for now), or blobs on the ref?
+7. **Rounds' diffs:** settled (Hakan, CR-422): not stored at all. A round stores how to compute its diff, and the diff
+   is cached locally (§5.1, ATM-1071).
 8. **The default:** new projects get `items` when §9's last step's benchmark is no slower than the JSON store, the
    merge has met real concurrent changes on two machines (the remote harness), and it has run on this repository for a
    sprint, converted there and back with nothing lost?
