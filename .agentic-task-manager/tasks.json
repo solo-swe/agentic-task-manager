@@ -18894,7 +18894,7 @@
       "description": "Clippy and the tests each compile the whole workspace, one after the other (23 min on Windows). Compile once per platform and run the rest beside it.\n\n## Change\n- A build job per platform makes a nextest archive (`cargo nextest archive`) of the tests and uploads it with the `atm` binary the CLI suite needs.\n- Clippy runs in its own job, in parallel with the build, not before it.\n- The test and CLI suite jobs download the archive and run from it, with no compile.\n- The required job names in `.github/rulesets/main.json` are kept in step (`ci-workflow.test.ts` checks), and the ruleset change is noted for Hakan to apply on GitHub.\n\n## Done when\nNo job compiles the workspace twice, and a failing test still lists every failure (`--no-fail-fast`).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         ".github/workflows/ci.yml",
@@ -18902,7 +18902,7 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T01:11:59Z",
+      "updated_at": "2026-12-15T01:17:11Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18923,7 +18923,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "0775747bfe86f7c1bceb5811f09d17763984a106",
+      "code_reviews": [
+        {
+          "id": "01a27746-61ff-7279-a41a-5d2ab587b403",
+          "ref": "CR-409"
+        }
+      ],
+      "review_requested_at": "2026-12-15T01:17:11Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-15T01:17:11Z",
+          "kind": "review",
+          "text": "CR-409: CI compiles the workspace once per platform",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c6c2baa1dd",
