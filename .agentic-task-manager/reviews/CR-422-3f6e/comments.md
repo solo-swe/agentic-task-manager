@@ -368,3 +368,18 @@
         - **It overlaps ATM-974** (reviews and approvals across sessions, machines and people), which asks the same "who owns this, who's on it" question about reviews.
 
         I suggest a design task in Code Reviews That Work beside ATM-974, or folded into ATM-974, so owner, worker and review ownership are designed together. Which do you prefer?
+        - **Hakan Serce** · 2026-12-15T18:38:00Z · c37
+          Mostly agreed, one thing I would like to ease a bit is the "lock" aspect. This aspect of claims has been hurting us a lot, as we had to go through multiple repeated steps on the workflow to be able to get a task back to a working state when there is a handover or a claude restart. This is also captured in one of the tasks inthe Reviews that work sprint. Other than that, I am aligned.
+          - **claude:04883633** · 2026-12-15T18:39:43Z · c38
+            Agreed, and done in round 13: **no lock**. The worker field informs and never refuses.
+
+            **atm's design, §2.2, now says:**
+            - **Owner, worker, heartbeat** are the task's own fields, synced like the rest.
+            - **`atm loop next` skips** a task with a live worker. That's all two agents need to stay apart.
+            - **Taking a task on purpose takes it over in one step.** This covers a handover, a restarted session, or someone running `atm task state … in_progress`. The worker changes, the handover goes in the task's history, and the old worker is told at its next command. Nothing has to go back to to do first.
+            - **A person is never blocked** by an agent's worker field.
+            - **An idle worker** (no heartbeat for a while) is shown, and anyone may pick the task up.
+            - **What's about one machine stays local, as warnings naming the other session:** one code-changing agent per working copy, and a session's current task.
+            - The `claim` kind and ADR-013 §4's coordination service are gone. Question 4 is settled this way, A2c and A7 are rewritten, and the ADR list says it.
+
+            **The task:** I folded it into **ATM-974** as case 5. ATM-974 is the task you meant: its cases 1 and 3 are the handover and restart detours. Owner and worker for tasks are now designed there together with review ownership, so one model covers both. A7 depends on it. ATM-1020's audit of the refusals feeds it, as before.
