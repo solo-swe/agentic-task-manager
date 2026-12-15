@@ -17372,7 +17372,7 @@
       "description": "Three decisions Hakan makes, recorded as `docs/adr/ADR-016-fast-ci-and-releases.md`, replacing the parts of [ADR-015](docs/adr/ADR-015-ci-on-every-branch.md) it changes. Bring each with its options, their cost in minutes (from ATM-999) and their risk.\n\n1. **The branch build cache.** Branches never save their build cache (I19, against cache poisoning), so each branch run rebuilds nearly everything. Options: sccache with a backend only CI writes, a cache per branch that only that branch reads, or keeping I19 as it is.\n2. **One run per commit.** The release PR runs the whole of CI again on a commit the branch already tested. Options: a merge queue, or the PR's required checks satisfied by the branch run of the same commit.\n3. **The runners.** GitHub's standard hosted runners, larger hosted runners (paid), or a self-hosted runner. The repository is public: a self-hosted runner runs only this repository's own pushes, in a throwaway VM, with no release secrets.\n\nThe agent sandbox is decided already (the retrospective, P8): Hakan runs it by hand about every week, and it doesn't gate releases. It is not part of this ADR.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c341b34b79"
       ],
@@ -17382,7 +17382,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T04:13:37Z",
+      "updated_at": "2026-12-15T04:17:52Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17411,15 +17411,39 @@
         }
       ],
       "review_requested_at": "2026-12-15T04:13:37Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-15T04:13:37Z",
           "kind": "review",
           "text": "CR-416: ADR-016: fast CI and releases",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T04:17:39Z",
+          "kind": "note",
+          "text": "Approved: in CR-416 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T04:17:52Z",
+          "kind": "outcome",
+          "text": "Approved in CR-416.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-15T04:13:37Z",
+          "to": "2026-12-15T04:17:39Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T04:17:52Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c7d02e6e71",
