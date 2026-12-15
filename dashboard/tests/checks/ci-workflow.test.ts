@@ -128,14 +128,55 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
   });
 });
 
-// The ruleset requires checks by their names (I21): a job renamed in ci.yml would block every merge to main
-describe('the ruleset names CI’s jobs (ATM-487)', () => {
+// The ruleset requires one check, the gate job's (I21, ATM-1005): jobs are split, renamed or added without touching it
+describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-1005)', () => {
   const ruleset = JSON.parse(readFileSync(new URL('../../../.github/rulesets/main.json', import.meta.url), 'utf8')) as {
     rules: { type: string; parameters?: { required_status_checks?: { context: string }[] } }[];
   };
   const required = ruleset.rules
     .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
     .map((check) => check.context);
+  /** ci.yml's jobs, each from its key to the next (only under `jobs:`, where the triggers' keys aren't) */
+  const jobs = workflow
+    .slice(workflow.indexOf('\njobs:\n'))
+    .split(/^ {2}(?=[\w-]+:\n)/m)
+    .slice(1);
+  const gate = jobs.find((job) => job.startsWith('ci-passed:')) ?? '';
+
+  it('the ruleset requires CI passed, and only it', () => {
+    expect(required).toEqual(['CI passed']);
+    expect(gate).toMatch(/^ {4}name: CI passed$/m);
+  });
+
+  // A job left out of the gate's needs could fail and the pull request still merge
+  it('the gate needs every other job in ci.yml', () => {
+    const ids = jobs.map((job) => job.split(':')[0]).filter((id) => id !== 'ci-passed');
+    const needs = /^ {4}needs: \[(.+)\]$/m.exec(gate)?.[1].split(', ') ?? [];
+    expect(needs.sort()).toEqual(ids.sort());
+  });
+
+  // A skipped job reports Success to a required check: the gate fails on one, as on a failure or a cancellation, and
+  // runs whatever happened to the jobs it needs (a probe repository showed all three, ATM-1005)
+  it('the gate always runs, and fails unless every job it needs succeeded', () => {
+    expect(gate).toMatch(/^ {4}if: \$\{\{ always\(\) \}\}$/m);
+    expect(gate).toContain(
+      "if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }} # american-english: keep (GitHub's result)\n        run: exit 1", // american-english: keep
+    );
+  });
+
+  // ADR-016 §2: the release PR gets CI passed from its branch's push run; a pull request run would post another check
+  // of that name on the same commit, and a skipped one would report Success under it
+  it('no pull request runs ci.yml directly: a fork’s runs it through ci-fork.yml, under that workflow’s job name', () => {
+    expect(workflow).not.toMatch(/^ {2}pull_request(_target)?:/m);
+    expect(workflow).toMatch(/^ {2}workflow_call:$/m);
+    const fork = readFileSync(new URL('../../../.github/workflows/ci-fork.yml', import.meta.url), 'utf8');
+    expect(fork).toMatch(/^on:\n {2}pull_request:\n/m);
+    expect(fork).toMatch(/^permissions:\n {2}contents: read$/m);
+    expect(fork).toContain(
+      '    name: Fork CI\n    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}\n    uses: ./.github/workflows/ci.yml\n',
+    );
+  });
+
   const SHARD_IN_NAME = "${{ matrix.shard && format(' {0}', matrix.shard) || '' }}";
   /** A matrix's entries (`- { platform: Windows, os: windows-2025, shard: 1/2 }`), each its keys and values */
   const matrixEntries = (job: string) =>
@@ -162,25 +203,12 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
     return shards.length ? shards : [`${job} (${platform})`];
   };
 
-  it('every required check is one of ci.yml’s jobs', () => {
-    expect(required.length).toBeGreaterThan(0);
-    for (const check of required) expect(jobNames).toContain(check);
-  });
-
   it('the jobs are named by platform, not by runner image', () => {
     const platforms = ['Linux', 'macOS', 'Windows'];
     const rust = ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'].flatMap((job) =>
       platforms.flatMap((platform) => onPlatform(job, platform)),
     );
     expect(jobNames).toEqual(expect.arrayContaining([...rust, 'cargo-deny']));
-  });
-
-  // A job skipped because one it needs failed counts as passing a required check: the build is required too, or a
-  // failed build would let its tests' skipped jobs through (ATM-1001)
-  it('every Rust job is required, the build the others need included, each shard of one that is split', () => {
-    for (const job of ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'])
-      for (const platform of ['Linux', 'macOS', 'Windows'])
-        for (const name of onPlatform(job, platform)) expect(required).toContain(name);
   });
 
   // A shard left out of the matrix is a share of the suite's files that never runs, and nothing would fail (ATM-1004)

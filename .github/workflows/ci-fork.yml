@@ -1,0 +1,18 @@
+name: Fork CI
+
+# A fork's pull request (ADR-016 §2, ATM-1005): CI's jobs, reused from ci.yml, so a contributor sees their results.
+# They run under this workflow's job name (`Fork CI / CI passed`, …), so they never stand in for the `CI passed` the
+# ruleset requires. A fork's pull request merges once its commits are pushed to a branch here, whose push run is the
+# one that counts. A pull request from this repository's own branches skips the one job here, under its own name,
+# and gets its checks from its branch's push run. Read-only like CI, with no secrets (I18)
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  fork:
+    name: Fork CI
+    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+    uses: ./.github/workflows/ci.yml

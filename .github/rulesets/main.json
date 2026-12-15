@@ -21,24 +21,7 @@
       "type": "required_status_checks",
       "parameters": {
         "strict_required_status_checks_policy": true,
-        "required_status_checks": [
-          { "context": "Lint, unit tests, build freshness" },
-          { "context": "Rust build (Linux)" },
-          { "context": "Rust build (macOS)" },
-          { "context": "Rust build (Windows)" },
-          { "context": "Clippy (Linux)" },
-          { "context": "Clippy (macOS)" },
-          { "context": "Clippy (Windows)" },
-          { "context": "Rust tests (Linux)" },
-          { "context": "Rust tests (macOS)" },
-          { "context": "Rust tests (Windows)" },
-          { "context": "CLI suite (Linux)" },
-          { "context": "CLI suite (macOS)" },
-          { "context": "CLI suite (Windows 1/2)" },
-          { "context": "CLI suite (Windows 2/2)" },
-          { "context": "cargo-deny" },
-          { "context": "Playwright regression suite" }
-        ]
+        "required_status_checks": [{ "context": "CI passed" }]
       }
     }
   ]

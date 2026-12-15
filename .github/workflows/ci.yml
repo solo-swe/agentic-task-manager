@@ -3,12 +3,17 @@ name: CI
 on:
   # Pushes to every branch (ATM-487: runs are free for open source), so a sprint branch is tested on every platform as
   # it goes (ATM-993: Windows didn't run on one for five days), except a push that changes only the task folder: a
-  # shared branch's task starts and review files (ADR-015). A pull request runs too, so with one open a push to its
-  # branch runs twice (the push's, the pull request's)
+  # shared branch's task starts and review files (ADR-015).
+  # No pull request runs it (ADR-016 §2, ATM-1005): a pull request from this repository's branches gets its required
+  # check, `CI passed`, from its branch's push run of the same commit, so the release PR doesn't run everything
+  # again. A fork's pull request runs it through ci-fork.yml (workflow_call), under that workflow's job name, so its
+  # checks never stand in for `CI passed`; it merges once its commits are pushed to a branch here.
   push:
     branches: ["**"]
     paths-ignore: [".agentic-task-manager/**"]
-  pull_request:
+  workflow_call:
+  # A dispatched run's checks don't satisfy a required check (GitHub's rule): it's for update-snapshots, never for
+  # a release PR's commit, which a push run (or its rerun) tests
   workflow_dispatch:
     inputs:
       update-snapshots:
@@ -374,3 +379,21 @@ jobs:
           path: |
             dashboard/playwright-report/
             dashboard/test-results/
+
+  # The one check the ruleset requires (.github/rulesets/main.json, ATM-1005), so a job can be split, renamed or added
+  # without touching the ruleset: add it to `needs` (ci-workflow.test.ts fails on a job left out). It always runs, a
+  # failed or canceled run's too, and passes only when every job it needs succeeded: a skipped job reports Success to
+  # a required check, so here a skip fails it like a failure or a cancellation (tried in a probe repository)
+  ci-passed:
+    name: CI passed
+    if: ${{ always() }}
+    needs: [check, rust-build, clippy, rust-test, cli-suite, cargo-deny, atm-linux, e2e]
+    runs-on: ubuntu-24.04
+    # Nothing is checked out: the workspace's root, not dashboard/
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Every job it needs passed
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }} # american-english: keep (GitHub's result)
+        run: exit 1

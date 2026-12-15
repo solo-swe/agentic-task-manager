@@ -30,9 +30,15 @@
        bucket and a new write secret in CI.
      - **Keeping I19 as it was:** a branch stays cold, 23 minutes on Windows, until `main`'s cache matches.
 2. **A pull request from this repository's own branches doesn't run CI again.** Its required checks are matched on its
-   head commit, and the branch's push run of that commit has the same check names. A fork's pull request still runs CI,
-   since its branch's pushes ran nothing here. `main`'s merge commit still runs on its push, which is the run that saves
-   `main`'s cache.
+   head commit, and the branch's push run of that commit has the same check names. `main`'s merge commit still runs on
+   its push, which is the run that saves `main`'s cache.
+   - **A fork's pull request** (decided with Hakan in ATM-1005): it runs CI through a workflow of its own, under
+     prefixed check names that never satisfy the required check, so contributors see results. It merges once its
+     commits are pushed to a branch here, after a maintainer has read them, and that branch's push run counts. Within
+     `ci.yml` the only way to skip our own pull requests would be job conditions, whose skipped jobs post Success under
+     the required names.
+   - **One required check** (ATM-1005): the ruleset requires a gate job that needs every other job and fails unless
+     all succeeded, so CI's jobs can change without the ruleset changing.
    - **No skipped stand-ins.** A job skipped by an `if:` reports *Success* to a required check. A pull request's run
      must never have a same-named job that skips, or a required check would pass with nothing tested.
    - **Tried on a test repository first.** GitHub's docs don't say how two same-named checks on one commit are

@@ -256,15 +256,21 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
 - **Workflow:** `pull-request` (also in `tasks.json` `meta.workflow`, so `/atm-push` knows): work happens on a
   release branch (e.g. `dev/v4`) and reaches `main` through **one combined PR per release branch**.
 - **When CI runs** (ATM-487, [docs/ci-review.md](docs/ci-review.md), [ADR-015](docs/adr/ADR-015-ci-on-every-branch.md)):
-  on every push to any branch, except one that changes only `.agentic-task-manager/` (task starts, review files), on
-  pull requests, and dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the
-  branch's run still going (not on `main`); with the release PR open, a push runs twice, the push's and the PR's.
+  on every push to any branch, except one that changes only `.agentic-task-manager/` (task starts, review files), and
+  dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the branch's run still
+  going (not on `main`). **No pull request runs it** (ADR-016 §2, ATM-1005): the release PR gets its required check
+  from its branch's push run of the same commit, so it merges with no second run. If that run was canceled (a newer
+  push came and went), rerun it (`gh run rerun <id>`) or push again: a dispatched run's checks don't count for a
+  pull request. A fork's pull request runs CI through `.github/workflows/ci-fork.yml`, under `Fork CI / …` names that
+  never count; to merge one, push its commits to a branch here, after reading them.
   The Rust tests run under cargo-nextest with `--no-fail-fast`, so a run lists every failing test on every platform.
   The workspace compiles once per platform (ATM-1001): `Rust build` makes a nextest archive of the tests and the atm
   the suite runs, `Rust tests` and `CLI suite` run from them with no compile, and `Clippy` runs beside the build.
   On Windows the CLI suite runs in two shards on two machines (`node tests/scripts/run.mjs --shard=N/M`, ATM-1004).
-  The jobs are named by platform (`Rust build (Linux)`, …, `CLI suite (Windows 1/2)`), and `.github/rulesets/main.json` requires them by those
-  names: rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
+  The jobs are named by platform (`Rust build (Linux)`, …, `CLI suite (Windows 1/2)`). `.github/rulesets/main.json`
+  requires one check, `CI passed`: the last job, which needs every other job and fails unless all of them succeeded
+  (a skipped or canceled one too). A new job goes into its `needs` (`ci-workflow.test.ts` fails otherwise); jobs are
+  split, renamed or added without touching the ruleset.
 - **The Rust build cache** (`Swatinem/rust-cache`, ADR-016 §1): per platform. The build job's is saved from every
   push, and a branch's cache is read by that branch alone. So a branch's first run starts from `main`'s, and later
   ones from its own, building only what changed. Clippy's and cargo-deny's are saved from `main` only. No pull

@@ -6,7 +6,9 @@ to `dev/**` too, automatically ("runs are free for open source"), with cancel-in
 the PR is open; 2.7 the screenshots as their own step, regenerated in the release task as before; 2.6 a backlog task.
 Made in ATM-487's commit. **Later (2026-12-13, ATM-993):** CI runs on every branch's push except one that changes
 only the task folder, and the Rust tests under cargo-nextest with `--no-fail-fast`
-([ADR-015](adr/ADR-015-ci-on-every-branch.md)).
+([ADR-015](adr/ADR-015-ci-on-every-branch.md)). **Later (2026-12-15, ADR-016):** a branch's build cache is its own
+(ATM-1003); no pull request runs CI, the release PR taking its check from its branch's push run, and the ruleset
+requires one gate job, `CI passed`, in place of every job by name (ATM-1005).
 
 What CI taught us from the Rust port to 0.38.0, and the changes proposed for `.github/workflows/`. Each change is
 Hakan's decision (editing CI is the user's call); the decisions to make are at the end, §4.
