@@ -317,7 +317,9 @@ attachments for diffs.
   - **a lease is an expiry field:** an expired claim is ignored, never deleted in a hurry;
   - **concurrent claims:** two replicas claiming one task while apart is a concurrent write on `of`. The derived-data
     hook keeps the earlier claim by its timestamp and tells the other agent at its next command.
-  - Whether claims sync, or stay local items synced with nothing, is §10's question 4.
+  - **offline:** claiming never waits for the network (§10 question 4, settled). A machine offline claims and works on
+    the state it last synced; its claims go out when it is back online, and any concurrent claim is resolved then, as
+    above.
 - **What stays outside:** the project's folder (`config`, README, logo), workspaces (the user's state
   folder), and version control.
 
@@ -476,7 +478,7 @@ replaces its task list. §10's questions are settled in A1's ADR, so ATM-1067 is
 
 - **Creating `solo-swe/sidedb` and publishing its placeholder** (A0, ATM-1066), and **publishing 0.1** (S11): the
   user's to approve. Its name is settled (§10 question 1).
-- **§10's open questions**, in A1's ADR (1, 2, 3 and 7 are settled). This plan follows each one's recommendation; a
+- **§10's open questions**, in A1's ADR (1 to 4 and 7 are settled). This plan follows each one's recommendation; a
   different answer changes the task it names.
 - **The default for new projects** (question 8), with A12's numbers.
 
@@ -490,7 +492,9 @@ replaces its task list. §10's questions are settled in A1's ADR, so ATM-1067 is
    and a list opens none).
 3. **The index:** settled (Hakan, CR-422): SQLite with FTS5, as the spike used (queries under a millisecond at 10,000
    items, 2 ms full-text at 50,000).
-4. **Claims:** synced, so machines see each other's claims (recommended), or kept local as today?
+4. **Claims:** settled (Hakan, CR-422): synced, and never needing the network. Offline, a machine keeps claiming and
+   working on what it last saw; its claims go out at the next sync, and two claims on one task made apart are resolved
+   then (§5.2).
 5. **Status and branches:** "done everywhere at once", with merged PRs saying when work reached the base branch? Or
    *done on `<branch>`* until it merges?
 6. **The signal ref** (ADR-012 §5.2): retired for projects on sidedb, since the data ref pushed on every start
