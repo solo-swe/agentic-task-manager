@@ -1,7 +1,8 @@
 # Spike: Loro carries sidedb, the item store (ATM-1065)
 
-Step 1 of [sidedb's design](git-ref-store-design.md#9-implementation-in-order) (the item store, named sidedb in CR-422): a throwaway program, outside
-atm's crates, that puts Loro through what the design needs from it before anything is built on it.
+Step 1 of [sidedb's design](sidedb-design.md#7-implementation-in-order) (the item store, named sidedb in CR-422): a
+throwaway program, outside atm's crates, that puts Loro through what the design needs from it before anything is built
+on it. Its section numbers (§) are that design's; how atm uses sidedb is [atm's own design](git-ref-store-design.md).
 
 **Result: go.** Every behavior the design relies on held, and 10,000 items cost well under a second to write, a
 fraction of a millisecond to query and a few milliseconds to sync. What it showed changes nothing in the design, and
@@ -137,7 +138,7 @@ indexed fields (with an index on status and sprint), and an FTS5 table of title 
 ## What it didn't cover
 
 - **The git transport:** the cost of writing blobs, trees and commits for a sync, and of git's tree diff. That's
-  S10 in [the plan](git-ref-store-design.md#92-sidedbs-repository-s1-to-s11), measured when it is built, in
+  S10 in [the plan](sidedb-design.md#72-the-tasks-s1-to-s11), measured when it is built, in
   sidedb's own repository (ATM-1066).
 - **Windows:** measured on Linux only. The spike keeps everything in one SQLite file, which is option C's reason for
   being (§4.1); Windows' costs are in files and processes, which this design avoids.
