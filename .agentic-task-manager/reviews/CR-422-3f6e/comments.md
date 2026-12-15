@@ -130,7 +130,7 @@
 ## docs/git-ref-store-design.md:371 · round 6 · t7
 > - **The review store:** `ReviewStore` reads and writes a review's folder of files. Its comments and decisions move into
 
-- [ ] **Hakan Serce** · 2026-12-15T17:54:19Z · c13
+- [x] **Hakan Serce** · 2026-12-15T17:54:19Z · c13
   why not move everything there? Give me a comparison before making any changes to the design
   - **claude:04883633** · 2026-12-15T17:55:08Z · c14
     You're right to question it: §5.1 keeps each round's diff as a file in the review's folder, and that's the one part of atm's data still left in the working tree. Here's a comparison. I haven't changed the design.
@@ -211,7 +211,63 @@
 ## docs/git-ref-store-design.md:490 · round 8 · t11
 > 4. **Claims:** synced, so machines see each other's claims (recommended), or kept local as today?
 
-- [ ] **Hakan Serce** · 2026-12-15T18:07:42Z · c23
+- [x] **Hakan Serce** · 2026-12-15T18:07:42Z · c23
   synced, but we should be able to keep going when machines are offline, and sync when back online.
   - **claude:04883633** · 2026-12-15T18:08:09Z · c24
     Settled in §10 question 4, and in §5.2’s claims: synced, and claiming never waits for the network. Offline, a machine claims and works on the state it last synced. Its claims go out when it is back online, and two claims on one task made apart are resolved then (the earlier one kept by its time, the other agent told at its next command). A7’s test covers it: claims made on two machines while offline, then synced.
+
+## docs/git-ref-store-design.md:432 · round 9 · t12
+> ### 9.3 atm's tasks (A1 to A12)
+
+- [ ] **Hakan Serce** · 2026-12-15T18:12:13Z · c25
+  As we are going to move sidedb design to its own repo, it will be easier if we separate this doc into two: 1- sidedb design, 2- a design of how atm will use sidedb (1st will go and seed sidedb repo, 2nd will remain here)
+  - **claude:04883633** · 2026-12-15T18:15:55Z · c27
+    Done. The design is now two documents, both in this review from round 10.
+
+    **1. `docs/sidedb-design.md` (new), which seeds sidedb's repository.**
+    - What it covers:
+      - the summary;
+      - the data model (§2: items, IDs, kinds, the index, derived data);
+      - sync (§3: the git-ref transport, concurrent writes, peers);
+      - storage (§4: the SQLite file, trimming, the encoding policy, export);
+      - the crate's own security (§5) and the crate in public (§6);
+      - its plan (§7: what the spike changed, and S1 to S11 with their order);
+      - its decisions (§8: the name, one document per item, SQLite with FTS5) and what its first ADR records.
+    - atm appears only as the first user, in examples.
+    - §2 to §4 keep their old numbers, so the spike report's references still hold.
+
+    **2. `docs/git-ref-store-design.md`, which stays here as atm on sidedb.**
+    - What it covers:
+      - the summary and what it changes for users;
+      - atm's kinds (rounds are now a kind of their own), keys and hooks;
+      - ADR-013's parts, chosen per project and per store;
+      - claims, and where the SQLite file lives;
+      - what the rules see, with the concurrent writes going through ADR-012 §6;
+      - what's carried over from round 1 (the ref, worktrees, migration, atm's security);
+      - where atm is wired to today's stores;
+      - atm's tasks A0 to A12 with their order (sidedb's tasks shown as one box);
+      - the open questions and the ADR.
+    - I kept its path, so links in tasks and earlier reviews still work.
+    - Its open questions keep their numbers (4 to 8), so earlier replies still point at the right one.
+
+    I also updated the links in ATM-1066's description and in the spike report.
+
+## docs/git-ref-store-design.md:498 · round 9 · t13
+> 5. **Status and branches:** "done everywhere at once", with merged PRs saying when work reached the base branch? Or
+
+- [ ] **Hakan Serce** · 2026-12-15T18:15:08Z · c26
+  we should sync sidedb as frequently as possible, asynchronously, with a configurable sync frequency. 
+
+  is 5 about that or something else?
+  - **claude:04883633** · 2026-12-15T18:15:55Z · c28
+    **5 is something else.** It's about *where* a task's status is seen, not how often it syncs.
+    - **Today:** a task's status lives in `tasks.json`, a file on each branch. A task marked done on a feature branch still shows to do on `main` until that branch merges.
+    - **On sidedb:** the status is in one place for every branch and worktree.
+    - **The question:** should a task show done everywhere at once, with the merged PR saying when its work reached the base branch? Or should atm show "done on `<branch>`" until it merges? I've reworded question 5 to say this, and that it isn't about sync frequency.
+
+    **Sync frequency is now in both designs** (round 10):
+    - **atm (§2.2):** no command waits for the network. A write commits to the local ref and returns. `atm service`, the one server per user, syncs every project on sidedb in the background: soon after a local write, and otherwise every `store.sync_interval`. That's configurable per project, a minute by default.
+      - Offline, it retries quietly, and the dashboard's sync line says how long it has been.
+      - `atm sync` syncs at once.
+      - A4 now covers this. Its "done when" adds: a change on one machine shows on the other within the interval with no command run there, and offline commands keep working.
+    - **sidedb (§3.1):** a sync is made to run often. With nothing new, the git transport asks the remote for its ref's commit and stops there. It pushes only when there are local changes. A failed sync leaves the replica as it was. S10's "done when" adds that a sync with nothing new costs one remote query and writes nothing.
