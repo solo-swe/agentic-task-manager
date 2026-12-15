@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// An image from the server (lib/api/images.ts): its URL in the browser; in the app, through the IPC transport, as a
-// `data:` URL made once per URL. The transport is stubbed: where the page runs, and ipcFetch.
+// An image from the server (lib/api/images.ts): its URL in the browser; in the app, through the app's transport
+// (browserFetch, which sends a remote project's route to its machine), as a `data:` URL made once per URL. The
+// transport is stubbed: where the page runs, and browserFetch.
 const where = vi.hoisted(() => ({ app: false }));
-const { ipcFetch } = vi.hoisted(() => ({ ipcFetch: vi.fn<(url: string) => Promise<Response>>() }));
+const { browserFetch } = vi.hoisted(() => ({ browserFetch: vi.fn<(url: string) => Promise<Response>>() }));
 vi.mock('../../src/lib/api/http', () => ({
   get inApp() {
     return where.app;
   },
+  browserFetch,
 }));
-vi.mock('../../src/lib/api/ipc', () => ({ ipcFetch }));
 
 /** A fresh module each test: the URLs it made are its own */
 async function images() {
@@ -41,7 +42,7 @@ class FakeFileReader {
 
 beforeEach(() => {
   where.app = false;
-  ipcFetch.mockReset();
+  browserFetch.mockReset();
   FakeFileReader.failing = false;
   vi.stubGlobal('FileReader', FakeFileReader);
 });
@@ -55,20 +56,20 @@ describe('imageSource', () => {
   it('in the browser is the URL itself, asking nothing', async () => {
     const { imageSource } = await images();
     expect(await imageSource('/p/p1/logo')).toBe('/p/p1/logo');
-    expect(ipcFetch).not.toHaveBeenCalled();
+    expect(browserFetch).not.toHaveBeenCalled();
   });
 
   it('in the app is the image as a data: URL', async () => {
     where.app = true;
-    ipcFetch.mockResolvedValue(png([137, 80, 78, 71]));
+    browserFetch.mockResolvedValue(png([137, 80, 78, 71]));
     const { imageSource } = await images();
     expect(await imageSource('/p/p1/logo')).toBe('data:image/png;base64,iVBORw==');
-    expect(ipcFetch).toHaveBeenCalledWith('/p/p1/logo');
+    expect(browserFetch).toHaveBeenCalledWith('/p/p1/logo');
   });
 
   it('in the app is asked once per URL, each URL its own', async () => {
     where.app = true;
-    ipcFetch.mockImplementation(async (url) => png(url.includes('p1') ? [1] : [2]));
+    browserFetch.mockImplementation(async (url) => png(url.includes('p1') ? [1] : [2]));
     const { imageSource } = await images();
     const [a, again, b] = await Promise.all([
       imageSource('/p/p1/logo'),
@@ -77,7 +78,7 @@ describe('imageSource', () => {
     ]);
     expect(a).toBe(again);
     expect(a).not.toBe(b);
-    expect(ipcFetch).toHaveBeenCalledTimes(2);
+    expect(browserFetch).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -85,16 +86,16 @@ describe('imageSource', () => {
     ['fails', () => Promise.reject(new Error('no app'))],
   ])('in the app is null when the app %s, and isn’t asked again', async (_, answer) => {
     where.app = true;
-    ipcFetch.mockImplementation(answer);
+    browserFetch.mockImplementation(answer);
     const { imageSource } = await images();
     expect(await imageSource('/p/p1/logo')).toBeNull();
     expect(await imageSource('/p/p1/logo')).toBeNull();
-    expect(ipcFetch).toHaveBeenCalledTimes(1);
+    expect(browserFetch).toHaveBeenCalledTimes(1);
   });
 
   it('in the app is null when the image can’t be read', async () => {
     where.app = true;
-    ipcFetch.mockResolvedValue(png([1]));
+    browserFetch.mockResolvedValue(png([1]));
     FakeFileReader.failing = true;
     const { imageSource } = await images();
     expect(await imageSource('/p/p1/logo')).toBeNull();
@@ -107,17 +108,26 @@ describe('appFile (ATM-898)', () => {
   it('in the browser is none, asking nothing: the page loads the address', async () => {
     const { appFile } = await images();
     expect(await appFile(url)).toBeUndefined();
-    expect(ipcFetch).not.toHaveBeenCalled();
+    expect(browserFetch).not.toHaveBeenCalled();
   });
 
   it('in the app is the file the app read, with its type', async () => {
     where.app = true;
-    ipcFetch.mockResolvedValue(png([137, 80]));
+    browserFetch.mockResolvedValue(png([137, 80]));
     const { appFile } = await images();
     const file = await appFile(url);
     expect(file?.type).toBe('image/png');
     expect([...new Uint8Array(await file!.arrayBuffer())]).toEqual([137, 80]);
-    expect(ipcFetch).toHaveBeenCalledWith(url);
+    expect(browserFetch).toHaveBeenCalledWith(url);
+  });
+
+  it('in the app asks the transport for a remote project’s file too, which its machine answers', async () => {
+    where.app = true;
+    const remote = '/api/v1/projects/d23a1c73%40box/files?path=docs%2Flogo.png';
+    browserFetch.mockResolvedValue(png([137, 80]));
+    const { appFile } = await images();
+    expect((await appFile(remote))?.type).toBe('image/png');
+    expect(browserFetch).toHaveBeenCalledWith(remote);
   });
 
   it.each([
@@ -125,7 +135,7 @@ describe('appFile (ATM-898)', () => {
     ['fails', () => Promise.reject(new Error('no app'))],
   ])('in the app is none when the app %s', async (_, answer) => {
     where.app = true;
-    ipcFetch.mockImplementation(answer);
+    browserFetch.mockImplementation(answer);
     const { appFile } = await images();
     expect(await appFile(url)).toBeUndefined();
   });
