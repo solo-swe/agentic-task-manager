@@ -2,12 +2,12 @@
 id = "01a27826-fa6b-70ab-acc8-e28cc884df3b"
 number = 417
 title = "Branches keep their own build cache (ADR-016 §1)"
-status = "open"
+status = "approved"
 tasks = ["ATM-1003"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T05:22:30Z
-updated = 2026-12-15T05:22:30Z
+updated = 2026-12-15T05:43:43Z
 +++
 
 ADR-016 §1 in CI: a push to any of this repository's branches saves the Rust build job's cache, which GitHub restores only for that branch (and pull requests into it). Clippy's and cargo-deny's caches are still saved from main only, and no pull request's run or dispatch saves one.

@@ -34,7 +34,7 @@
 ## docs/git-ref-store-design.md:118 · round 3 · t3
 > ### 2.5 Derived data
 
-- [ ] **Hakan Serce** · 2026-12-15T05:28:18Z · c5
+- [x] **Hakan Serce** · 2026-12-15T05:28:18Z · c5
   also project level statistics, agent timeline, project timeline, ...
   - **claude:04883633** · 2026-12-15T05:28:56Z · c6
     Added in round 4 (§2.5): derived data now has three levels.

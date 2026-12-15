@@ -17458,7 +17458,7 @@
       "description": "Implement [ADR-016](docs/adr/ADR-016-fast-ci-and-releases.md) §1 in `ci.yml`: the Rust build cache is saved from `main` and from a push to this repository's own branches, never from a pull request's run (a fork's or ours). Only the build jobs save, not clippy's. The release workflow still uses no cache. Update I19 in `docs/security-architecture.md` and its check in `dashboard/tests/checks/ci-workflow.test.ts` to the new rule, in the same commit, and AGENTS.md's paragraph on the Rust build cache.\n\n## Done when\nA second push to a branch, with one crate changed, compiles only that crate and what depends on it (measured with `tests/ci/timings.mjs`), and `main`'s cache is still there afterwards (`gh cache list`).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c6c2baa1dd"
       ],
@@ -17468,7 +17468,7 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T05:22:30Z",
+      "updated_at": "2026-12-15T05:43:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17499,7 +17499,6 @@
         }
       ],
       "review_requested_at": "2026-12-15T05:22:30Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-15T05:22:30Z",
@@ -17512,8 +17511,33 @@
           "kind": "note",
           "text": "Cold 49462380570: Rust build Windows 22m42s, macOS 13m05s, Linux 11m19s. Warm 49467454342 (branch cache): 5m47s, 4m38s, 3m19s, wall 8m00s. Workspace crates still recompile (rust-cache keeps dependencies only, and cargo goes by file times), 2m54s on Windows.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T05:43:43Z",
+          "kind": "note",
+          "text": "Approved: in CR-417 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T05:43:56Z",
+          "kind": "outcome",
+          "text": "Approved in CR-417, as is: the dependencies are cached per branch, and the workspace crates still compile (2m54s on Windows warm).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-15T05:22:30Z",
+          "to": "2026-12-15T05:43:43Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T05:43:56Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c8660ecbea",
