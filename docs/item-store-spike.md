@@ -59,6 +59,17 @@ concurrent write.
   are plain SQL on it and never open a document.
 - `search`: an FTS5 table of each item's title and description, for full-text search.
 
+In the spike, the file is a temporary one, deleted when the program ends. In the design (§4.1), it is
+`.git/atm/items.sqlite`:
+- **Not a ref, and not in the working folder.** It sits in the clone's common git folder, shared by every worktree,
+  so `git status` never shows it, it is never committed, and an agent or a person sees it only by looking inside
+  `.git`. atm reads and writes it, as it does the task file today.
+- **Not the record:** the ref `refs/atm/data` is. The file is a local cache of the ref, plus the changes not yet
+  committed to it. Each write commits to the local ref right after its transaction, so the file can always be
+  rebuilt from the ref: deleted, it is made again on the next command, and its index tables are derived data in any
+  case.
+- **Outside git** (another application using the crate), there is no ref, and the file is the replica itself.
+
 A write puts an item's snapshot and its index rows in **one transaction**, so the documents and the index can't
 disagree. After a sync, only the items that changed are rewritten and re-indexed. The fields and the text come out of
 the Loro document (`get_map("fields").get(…)`, `get_text("description")`), as §2.4's index would.
