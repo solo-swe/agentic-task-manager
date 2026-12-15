@@ -147,9 +147,20 @@ A replica keeps every item's document locally (§4.1). Sync with a transport is:
 Round 1's choices stand for the ref (§2.2 of round 1, kept in §6.1 below): `refs/atm/data`, outside `refs/heads/`, so
 CI and branch rules don't apply, configurable for hosts that refuse custom refs.
 
-- **The ref's tree:** `items/<first two hex digits>/<id>.loro`, each a Loro snapshot of one item. There is also
-  `store.json`, holding the store's format version, the encoding's Loro version and the replicas' last known versions
-  (§4.2).
+- **The ref's tree:** one blob per item, each a Loro snapshot of that item, in fan-out folders:
+  `items/<the ID's last two hex digits>/<id>.loro`. There is also `store.json`, holding the store's format version,
+  its fan-out, the encoding's Loro version and the replicas' last known versions (§4.2).
+  - **Why a fan-out:** a commit rewrites every tree on the path to each changed blob. A flat `items/` tree of 50,000
+    entries is about 3 MB, rewritten on every change. With 256 folders, a change rewrites the root's 256 entries and
+    one folder's roughly 200, a few KB.
+  - **Why the last digits:** a UUID v7 begins with its timestamp, so its first digits would put each period's items
+    in one folder. Its last 12 hex digits are random, so the last two spread items evenly without hashing, and anyone
+    can tell an item's folder from its ID.
+  - **Why two digits (256 folders), not three (4,096):** 256 keeps folders to a few hundred entries up to about
+    100,000 items, and a commit's root tree small. A store expected to grow far past that sets three in `store.json`
+    when it's created; changing it later rewrites the tree once.
+  - **Alternatives:** one blob per kind (any change rewrites a large blob), or update blobs appended per change and
+    compacted (smaller writes, more objects). Measure before choosing either over snapshots.
 - **Pulling:**
   - `git fetch <remote> +refs/atm/data:refs/atm/remotes/<remote>/data`.
   - git's tree diff between the last merged commit and the fetched one names the items that changed there, so only
@@ -192,11 +203,28 @@ longer, which history trimming (§4.2) shortens.
 
 ### 4.1 Local
 
-- Each replica keeps its documents in the clone's common dir (`.git/atm/items/`, shared by every worktree), with the
-  index beside them (`.git/atm/index.sqlite`).
-- **The ref is the record:** the local folder is a cache of it plus the changes not yet committed to the ref. Each
-  write commits to the local ref at once (round 1 §2.4), so the cache can always be rebuilt from the ref.
-- Outside git (another application using the crate), the folder transport is the record.
+Where a replica keeps its documents between commands, in the clone's common dir (shared by every worktree):
+
+| | A. One file per item | B. A file per item plus an update log | C. In the index's SQLite file (proposed) | D. No local copy: git's objects only |
+|---|---|---|---|---|
+| What | `items/<fan-out>/<id>.loro`, a snapshot, replaced whole on each change | the snapshot, plus each change appended to `<id>.log`, folded in now and then | a table `items(id, kind, version, snapshot)` and a table of pending updates, beside the index's tables | each command reads the item's blob from the ref with `git cat-file` |
+| A write | write a temp file, then rename it; one file sync per item | an append; cheap | one transaction: documents and index together, any number of items | blobs, trees, a commit: several git processes |
+| A change to several items (a sprint closed, a merge) | several files: a crash can leave some written | the same | atomic | atomic (one commit) |
+| The index and the documents agreeing | two places, made to agree after a crash | the same | always: one transaction | the index rebuilt from the ref |
+| 50,000 items | 50,000 files: slow to list and scan on Windows (NTFS, antivirus on every small file) | 100,000 files | one file | git's pack |
+| Readable from the shell | `itemstore export` either way | the same | the same, or `sqlite3` | `git cat-file`, still Loro |
+| New dependency | none | none | none beyond the index's (SQLite, §2.4) | none |
+
+**Proposed: C.** Documents, pending updates and the index live in one SQLite file, `.git/atm/items.sqlite`. A command
+reads only the rows it needs, and a write is one transaction that also updates the index, so the two can never
+disagree. Files per item (A, B) cost the most on Windows, which is where atm's process and file costs already hurt.
+D makes every command pay for git processes, and atm runs many short commands.
+
+- **The ref is still the record:** the SQLite file is a cache of it plus the changes not yet committed to the ref.
+  Each write commits to the local ref (round 1 §2.4) after its transaction, so the cache can always be rebuilt from
+  the ref.
+- **Outside git** (another application using the crate), the same SQLite file is the replica and the folder
+  transport is what replicas share.
 
 ### 4.2 No archive: history trimmed instead
 
