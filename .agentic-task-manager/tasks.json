@@ -19065,7 +19065,7 @@
       "description": "Split the slowest work so no job runs past 10 minutes.\n\n## Change\n- The Rust tests run from new-3's archive with `cargo nextest run --partition count:N/M`, one job per shard where a platform needs it.\n- The CLI suite (`tests/scripts/run.mjs`, 7 min on Windows) takes a shard option (`--shard N/M`, splitting its files evenly by name), one job per shard on Windows.\n- Required job names in `.github/rulesets/main.json` kept in step.\n\n## Tests\n`run.mjs`'s sharding: every file runs in exactly one shard, for 1, 2 and 3 shards.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c5437d0b54"
       ],
@@ -19075,7 +19075,7 @@
         ".github/rulesets/main.json"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T02:02:31Z",
+      "updated_at": "2026-12-15T02:07:30Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19096,7 +19096,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "763c92fb03dce9612c891442a103abe30fd8f829",
+      "code_reviews": [
+        {
+          "id": "01a27774-731d-779d-ab29-1334b81e5543",
+          "ref": "CR-412"
+        }
+      ],
+      "review_requested_at": "2026-12-15T02:07:30Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-15T02:07:30Z",
+          "kind": "review",
+          "text": "CR-412: The CLI suite runs in two shards on Windows",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c90781f799",
