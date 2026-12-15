@@ -17900,7 +17900,7 @@
       "description": "Measure again with new-1's script and update `docs/ci-timings.md` with before and after. Add a last step to each CI job that writes a warning annotation when the job ran over its budget (10 minutes). Report what is still over, and by how much, in a note on this task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c4a7e78dbd",
         "01a26e0b-26ca-73fe-9313-08c5437d0b54",
@@ -17914,7 +17914,7 @@
         ".github/workflows/ci.yml"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T15:36:12Z",
+      "updated_at": "2026-12-15T15:39:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17934,7 +17934,30 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "a96825a9bded2f0337981400dc824f654e31d118",
+      "notes": [
+        {
+          "at": "2026-12-15T15:39:29Z",
+          "kind": "note",
+          "text": "Still over 10 min: warm, only Clippy (Windows) at times (7m 43s to 11m 53s, its cache is main’s only), and Playwright once (13m 04s, at the line). Cold, a branch’s first run: Rust build 11m (Linux), 13m (macOS), 23m (Windows: nextest archive 16 to 17m). Wall time warm 12m 48s (build, then tests and suite). The release is timed after the PR merges. Details: docs/ci-timings.md.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T15:39:29Z",
+          "kind": "review",
+          "text": "CR-421: CI timings after the sprint, and a 10-minute budget warning on every job",
+          "by": "claude:04883633"
+        }
+      ],
+      "code_reviews": [
+        {
+          "id": "01a27a5b-d9ee-75a1-9db8-d6426b5bccf4",
+          "ref": "CR-421"
+        }
+      ],
+      "review_requested_at": "2026-12-15T15:39:29Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cd68aa1e3c",
