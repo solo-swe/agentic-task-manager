@@ -2,12 +2,12 @@
 id = "01a2776f-b6ad-7006-9236-27f0f68e25f6"
 number = 411
 title = "Images from any address show without CompMD asking first"
-status = "open"
+status = "approved"
 tasks = ["ATM-1062"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T02:02:19Z
-updated = 2026-12-15T02:02:19Z
+updated = 2026-12-15T04:06:42Z
 +++
 
 Images from any address now show at once, with nothing asked, as you decided ("1062: a"). That covers task text, documents, reviews, Help and What's new, in the page and the app.
