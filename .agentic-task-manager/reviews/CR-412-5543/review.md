@@ -2,12 +2,12 @@
 id = "01a27774-731d-779d-ab29-1334b81e5543"
 number = 412
 title = "The CLI suite runs in two shards on Windows"
-status = "open"
+status = "approved"
 tasks = ["ATM-1004"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T02:07:30Z
-updated = 2026-12-15T02:07:30Z
+updated = 2026-12-15T04:02:42Z
 +++
 
 On Windows, the CLI suite now runs in two shards on two machines. The Rust tests stay whole: the last CI run's numbers say they don't need splitting.

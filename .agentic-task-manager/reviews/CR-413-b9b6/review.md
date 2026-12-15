@@ -2,12 +2,12 @@
 id = "01a277cb-7bd8-7355-8d53-83ab505cb9b6"
 number = 413
 title = "cargo make dev and cross run clippy for Windows through cargo-xwin"
-status = "open"
+status = "approved"
 tasks = ["ATM-1007"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T03:42:33Z
-updated = 2026-12-15T03:42:33Z
+updated = 2026-12-15T04:03:30Z
 +++
 
 `cargo make dev` now also runs clippy for Windows, cross-compiled from Linux or macOS. `cargo make cross` runs it alone. A Windows-only failure shows in the seconds clippy takes, rather than 40 minutes into CI.

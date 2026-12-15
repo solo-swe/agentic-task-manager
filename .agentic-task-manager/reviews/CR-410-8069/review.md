@@ -2,12 +2,12 @@
 id = "01a27762-2713-70ca-abb4-4e1457188069"
 number = 410
 title = "The Add machine dialog says which step of connecting failed"
-status = "open"
+status = "approved"
 tasks = ["ATM-1060"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T01:47:30Z
-updated = 2026-12-15T01:47:30Z
+updated = 2026-12-15T04:04:00Z
 +++
 
 Adding a machine whose first connection can't be opened now says which step failed, and what to check. Before, it said *the link to the remote was lost* every time.
