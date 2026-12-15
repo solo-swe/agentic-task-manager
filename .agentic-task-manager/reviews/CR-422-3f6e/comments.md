@@ -294,3 +294,21 @@
         **What this means for "done on `<branch>`":** it is the derived field, not a second status. A card can say "Done · on `fast-releases`, not in `main` yet" without the status being different per branch.
 
         If you agree, I'll settle question 5 this way in atm's design, add the derived field to §2.1's kinds and A3's tasks (with the dashboard's part in A9), and note the workflow rule as ATM-974's.
+
+## docs/git-ref-store-design.md:244 · round 10 · t14
+> 6. **The signal ref** (ADR-012 §5.2): retired for projects on sidedb, since the data ref pushed on every start
+
+- [ ] **Hakan Serce** · 2026-12-15T18:21:34Z · c31
+  this design shows us that the signal ref is a detail of db abstraction, we should fix it as such (create a task) we don't even need an api from the db layer for this I believe. JsonGit dbs use it as part of their impelementation detail, sidedb doesn't. Is that a correct way to look at it? Anything I am missing?
+  - **claude:04883633** · 2026-12-15T18:22:45Z · c32
+    **Yes, that's the right way to look at it.** The signal exists only because `json-git`'s record is slow: `tasks.json` travels on branches, through PRs, so who's on what needs a fast side channel. sidedb's record syncs every minute on its data ref, claims included, so it needs no signal. ADR-012 §5.3 already half-says this ("`jsongit` implements [Sync] with fetch, the merge driver and the signal ref").
+
+    **What you might be missing (three things):**
+
+    1. **ADR-013 says the opposite.** Its §4 lists "a signal ref in git" as one of the `CoordinationService`'s shared-tier backends (the backends table, and case C5), and names it the default. That's the part to fix. The signal was never a real coordination backend anyway: it has no compare-and-set, so it's "eventual, none exact" in that table, and it belongs to one store.
+    2. **"No API" holds, but the rules still need one fact.** `atm loop next` must leave a task someone else is working on. With `json-git` that fact comes from the fetched signals; with sidedb it comes from synced `claim` items. So the interface isn't a signal API. It's that fact, in the model the rules read: the store's view of a task, or the coordination service's answer, says "being worked on by X elsewhere", and nothing above the store knows how it was learned.
+    3. **It's only a design so far.** No code writes or reads `refs/atm/people/*` today. So the fix costs nothing but the ADRs, and the signal is built (if ever) inside the `json-git` store.
+
+    **Done:**
+    - **ATM-1072 (new, in the backlog):** "The signal ref is the JSON store's implementation detail, not a coordination backend". It changes ADR-013 §4 and ADR-012 §5.2–5.3, through a new ADR or inside ADR-017 if A1 comes first.
+    - **Question 6** in atm's design is settled this way.
