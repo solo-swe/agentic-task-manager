@@ -108,3 +108,21 @@
       - the default for new projects.
 
     **One change to existing tasks:** ATM-1067 planned these atm tasks, so this plan replaces it. I propose skipping ATM-1067 once the plan is approved.
+
+## docs/git-ref-store-design.md:1 · round 5 · t6
+> # Design: an item store, synced with Loro over git, for atm's tasks, reviews and claims (ATM-1061)
+
+- [ ] **Hakan Serce** · 2026-12-15T17:46:49Z · c11
+  Let's call this database sidedb moving forward
+  - **claude:04883633** · 2026-12-15T17:48:28Z · c12
+    Done. The store is now **sidedb** throughout, and the change is in round 6.
+
+    - **The design:**
+      - The title, the summary, its diagram, §4's export command (`sidedb export`), §5's heading, the plan (§9.2 is now `solo-swe/sidedb`'s tasks) and the ADR's list all use the name.
+      - §10's first question now reads as settled.
+      - "Item" stays as the data model's word: sidedb stores items.
+    - **The report and the spike's README:** both now say sidedb. The report's pointers now name the plan's tasks (S10, and S2, S5, S7 and S9).
+    - **ATM-1066:** its description now names `solo-swe/sidedb` and S1 to S11.
+    - **Availability today:** the name is free on crates.io, and solo-swe has no `sidedb` repository. Two small personal GitHub repositories use the name, `Viesha/sidedb` (last changed 2022) and `Parkchansik/sideDb` (2023). I've noted both in §10.
+
+    I kept the file names as they are (`docs/item-store-spike.md`, `docs/git-ref-store-design.md`, `spikes/loro-item-store/`), so links to them still work. I can rename them if you'd like.
