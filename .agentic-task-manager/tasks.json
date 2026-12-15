@@ -17468,7 +17468,7 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T04:18:02Z",
+      "updated_at": "2026-12-15T04:21:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17490,7 +17490,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "baea034a0dd4ae045f295d638698693dcbd0fa93"
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c8660ecbea",
