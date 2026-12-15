@@ -22604,7 +22604,7 @@
         "docs/sidedb-design.md"
       ],
       "created_at": "2026-12-15T05:56:14Z",
-      "updated_at": "2026-12-15T18:58:42Z",
+      "updated_at": "2026-12-15T19:44:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
@@ -22640,7 +22640,14 @@
         }
       ],
       "review_requested_at": "2026-12-15T18:58:42Z",
-      "review_state": "waiting"
+      "review_state": "waiting",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-15T19:44:54Z"
+        }
+      ],
+      "sprint": "Fast Releases"
     },
     {
       "id": "01a27845-dfbf-71ec-982a-1dbede85621c",
