@@ -2,12 +2,12 @@
 id = "01a27846-ac37-756a-a5ed-e88fa6f31546"
 number = 418
 title = "No second CI run on the release PR, one gate check"
-status = "open"
+status = "approved"
 tasks = ["ATM-1005"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T05:57:07Z
-updated = 2026-12-15T05:57:07Z
+updated = 2026-12-15T06:46:33Z
 +++
 
 ADR-016 §2, with your decisions in this task (fork PRs: their own workflow, merged through a branch here).
