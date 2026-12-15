@@ -153,8 +153,11 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   every other `src/` test is a unit test. In the dashboard, Vitest's projects: `unit` (Node, no DOM), `integration`
   (`*.component.test.ts`, `*.integration.test.ts`, jsdom) and `checks` (`tests/checks/`, the repository read to check
   something about it).
-- **cargo-make** (`Makefile.toml`) runs them: `cargo make dev` while developing (clippy, then the unit tests with
-  their coverage), `cargo make unit` for the unit tests alone, `cargo make integration` and `cargo make e2e` for the
+- **cargo-make** (`Makefile.toml`) runs them: `cargo make dev` while developing (clippy, here and for Windows, then
+  the unit tests with their coverage), `cargo make cross` for the other platforms' builds checked from this machine
+  (from Linux or macOS, clippy for Windows through cargo-xwin, CI's MSVC target, so a Windows-only failure shows in
+  seconds rather than 40 minutes into CI; it says how to set cargo-xwin up when it isn't, and macOS can only be
+  checked on a Mac, ATM-1007), `cargo make unit` for the unit tests alone, `cargo make integration` and `cargo make e2e` for the
   rest, `cargo make ci` for every check CI runs. `cargo make dashboard` builds the dashboard atm embeds.
 - **Rust coverage's gate (ATM-946).** `cargo make coverage-rust` fails when a crate's unit line coverage is under its
   floor in `tests/coverage/floors.json` (`tests/coverage/report.mjs`), and lists the files with lines missed, most
