@@ -7,7 +7,8 @@ use std::path::Path;
 use serde_json::json;
 
 use super::super::{
-    LOCK_DIR, LOCK_OWNER, LockOwner, Next, Queue, break_lock, host_name, lock, next, owner_of, take,
+    LOCK_DIR, LOCK_OWNER, LockOwner, LockStep, Queue, break_lock, host_name, lock, next, owner_of,
+    take,
 };
 use atm_common::Instant;
 use atm_common::test_dir::TestDir;
@@ -68,11 +69,11 @@ fn each_try_at_the_lock_is_taken_waited_on_or_refused() {
     let start = Now::now();
     let queue = || Queue::new(Duration::from_secs(1), start);
     let taken = next(Ok(()), &path, &mut queue(), start, false);
-    assert_eq!(taken.unwrap(), Next::Taken);
+    assert_eq!(taken.unwrap(), LockStep::Taken);
     let exists = || Err(Io::from(ErrorKind::AlreadyExists));
     assert_eq!(
         next(exists(), &path, &mut queue(), start, false).unwrap(),
-        Next::Wait
+        LockStep::Wait
     );
     let late = start + Duration::from_secs(2);
     let over = next(exists(), &path, &mut queue(), late, false).unwrap_err();
@@ -84,7 +85,7 @@ fn each_try_at_the_lock_is_taken_waited_on_or_refused() {
     let pending = || Err(Io::from(ErrorKind::PermissionDenied));
     assert_eq!(
         next(pending(), &path, &mut queue(), start, true).unwrap(),
-        Next::Wait
+        LockStep::Wait
     );
     assert!(
         next(pending(), &path, &mut queue(), late, true).is_err(),
@@ -99,7 +100,7 @@ fn each_try_at_the_lock_is_taken_waited_on_or_refused() {
     fs::write(path.join(LOCK_OWNER), old.to_string()).unwrap();
     assert_eq!(
         next(exists(), &path, &mut queue(), start, false).unwrap(),
-        Next::Again
+        LockStep::Again
     );
 }
 

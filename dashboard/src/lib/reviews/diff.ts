@@ -340,8 +340,8 @@ export function renderedParts(
     return false;
   };
   // Runs of blocks shown or folded, in order
-  type Run = { shown: boolean; from: number; to: number };
-  const runs: Run[] = [];
+  type BlockRun = { shown: boolean; from: number; to: number };
+  const runs: BlockRun[] = [];
   for (const b of blocks) {
     const shown = near(b);
     const last = runs.at(-1);

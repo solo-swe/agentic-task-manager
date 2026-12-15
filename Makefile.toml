@@ -26,9 +26,9 @@ TEST_CODE = "(integration_tests|test_dir|test_support|/tests)(\\.rs|/)"
 # While developing
 
 [tasks.dev]
-description = "While developing: clippy, here and for Windows (`cross`, when cargo-xwin is installed), the repository checks, then the unit tests with their coverage (`coverage`); `ci` runs every check"
+description = "While developing: the type names (`type-names`), clippy, here and for Windows (`cross`, when cargo-xwin is installed), the repository checks, then the unit tests with their coverage (`coverage`); `ci` runs every check"
 clear = true
-dependencies = ["clippy", "clippy-windows", "checks", "coverage"]
+dependencies = ["type-names", "clippy", "clippy-windows", "checks", "coverage"]
 
 [tasks.cross]
 description = "The other platforms' builds, checked from this machine: clippy for Windows (MSVC, CI's target) through cargo-xwin. macOS can't be checked from Linux or Windows: its crates' C code needs Apple's SDK, so CI is the only check of it there"
@@ -98,6 +98,13 @@ description = "Lint every Rust target; warnings are errors"
 clear = true
 command = "cargo"
 args = ["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]
+
+[tasks.type-names]
+description = "Check type names against the naming rules with ast-grep (sgconfig.yml, rules/, from hstack; AGENTS.md, Naming and types)"
+clear = true
+install_crate = { crate_name = "ast-grep", binary = "ast-grep", test_arg = "--version" }
+command = "ast-grep"
+args = ["scan"]
 
 [tasks.deny]
 description = "Check the Rust dependencies: licenses, advisories, bans, sources"
@@ -257,6 +264,7 @@ description = "Every check CI runs, but the screenshots: the lints, coverage (th
 clear = true
 dependencies = [
   "fmt",
+  "type-names",
   "dashboard",
   "clippy",
   "deny",

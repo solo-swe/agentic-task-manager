@@ -226,7 +226,7 @@ impl Queue {
 
 /// What to do after a try at creating the lock's folder.
 #[derive(Debug, PartialEq, Eq)]
-enum Next {
+enum LockStep {
     /// The lock is ours
     Taken,
     /// Try again at once: a stale lock was broken
@@ -247,19 +247,19 @@ fn next(
     queue: &mut Queue,
     now: Instant,
     windows: bool,
-) -> Result<Next> {
+) -> Result<LockStep> {
     match tried {
-        Ok(()) => Ok(Next::Taken),
+        Ok(()) => Ok(LockStep::Taken),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
             let owner = owner_of(lock);
             if lock_is_stale(lock, owner.as_ref(), &host_name(), pid_alive)
                 && break_lock(lock, owner.as_ref())
             {
-                return Ok(Next::Again);
+                return Ok(LockStep::Again);
             }
             // Another holder than the last one seen: the queue moves, so the wait starts again
             if queue.waits_on(holding(owner.as_ref()), now) {
-                return Ok(Next::Wait);
+                return Ok(LockStep::Wait);
             }
             Err(Error::failed(format!(
                 "timed out waiting for the lock {} (held by {})",
@@ -270,7 +270,7 @@ fn next(
         Err(e)
             if windows && e.kind() == io::ErrorKind::PermissionDenied && now < queue.deadline =>
         {
-            Ok(Next::Wait)
+            Ok(LockStep::Wait)
         }
         Err(e) => Err(io_error(lock)(e)),
     }
@@ -289,9 +289,9 @@ fn take(lock: &Path, queue: &mut Queue, pause: &mut dyn FnMut()) -> Result<()> {
             Instant::now(),
             cfg!(windows),
         )? {
-            Next::Taken => return Ok(()),
-            Next::Again => {}
-            Next::Wait => pause(),
+            LockStep::Taken => return Ok(()),
+            LockStep::Again => {}
+            LockStep::Wait => pause(),
         }
     }
 }

@@ -14,10 +14,10 @@ async function fresh() {
 
 /** An element with an ID, faked: where it is scrolled */
 const scrolled = (id: string, top = 0, left = 0) => ({ id, scrollTop: top, scrollLeft: left });
-type Scrolled = ReturnType<typeof scrolled>;
+type ScrollElement = ReturnType<typeof scrolled>;
 
 /** The page, faked: the elements with an ID it holds, as the scroll memo asks for them */
-function page(...elements: Scrolled[]) {
+function page(...elements: ScrollElement[]) {
   vi.stubGlobal('document', {
     querySelectorAll: (selector: string) => (selector === '[id]' ? elements : []),
     getElementById: (id: string) => elements.find((el) => el.id === id) ?? null,

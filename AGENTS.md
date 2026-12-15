@@ -50,6 +50,11 @@ These hold in every language here (Rust, TypeScript, Svelte); the guides say how
   the outcomes (`enum TaskOutcome { Completed, Skipped }`).
 - **Past participles only for typestate markers:** zero-sized marker types used only as generic parameters in a
   typestate pattern (`Connection<Authenticated>`), never as data containers or return types.
+- **Checked by ast-grep:** `ast-grep scan` (`cargo make type-names`, part of `dev` and `ci`, and CI's first job) runs
+  the rules in `rules/`, from [hstack](https://github.com/hakanserce/hstack/tree/main/ast-grep) (`sgconfig.yml`), on
+  Rust, TypeScript and Svelte's `<script lang="ts">`: a type named by a standalone past participle or adjective fails.
+  A rule is changed in hstack first, then copied here. One place is skipped with
+  `// ast-grep-ignore: <rule-id>` on the line above it.
 - **No tautological doc comments.** A comment that restates the type's name as a sentence (`/// Represents a seen
   item` on `struct Seen`) is not written. A doc comment says what the name can't: a domain invariant, a lifecycle
   constraint, non-obvious behavior.
