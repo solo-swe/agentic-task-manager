@@ -19075,7 +19075,7 @@
         ".github/rulesets/main.json"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T02:07:30Z",
+      "updated_at": "2026-12-15T03:43:00Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19111,6 +19111,12 @@
           "at": "2026-12-15T02:07:30Z",
           "kind": "review",
           "text": "CR-412: The CLI suite runs in two shards on Windows",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T03:43:00Z",
+          "kind": "note",
+          "text": "CI run 49444117424, green: CLI suite (Windows 1/2) 4m39s, (Windows 2/2) 5m10s, against 7m02s as one job. Rust build (Windows) 22m45s is the long pole, a compile, for ATM-1003 and ATM-1005.",
           "by": "claude:04883633"
         }
       ]
@@ -23479,13 +23485,13 @@
       "description": "From ATM-IN-56: a second task store, kept in git but never in the working tree. The task data lives on a ref of its own (`refs/heads/data-store`, say), read from the ref and written as commits straight to it (git2 in Rust: a blob, a tree, a commit, the ref moved), without touching the working directory or the index.\n\nThe architecture already takes other stores ([ADR-013](docs/adr/ADR-013-stores-addresses-and-config.md): a project is its parts, opened by its scheme from its config), so this is a **design, not an architecture decision**. It is also the first real test of that architecture: write down every place that turns out to be wired to today's JSON store (in atm-lib, the CLI, the API, the app, the merge driver, migrations, archives, `atm vcs commit`), and what each needs to become pluggable.\n\n## What the design settles\n- **The store**: its scheme and config, how it reads and writes the ref, and locking between processes on one machine.\n- **Several people and machines**: pushing and fetching the ref, two writers at once, and merging their changes (why this could work better than a file in the branch).\n- **The format**: JSON or another. Loro (a CRDT: concurrent edits merge by design) is the candidate; weigh it against a text format that can be read and diffed, and what each means for `git log`, debugging and recovery.\n- **What changes for users and agents**: the task file no longer in commits, `atm vcs commit`, branches and worktrees, the dashboard's history.\n- **Migration** from the JSON store and back.\n- **If it works well, it becomes the default store** for new projects: what that takes.\n\nThe outcome is a design document in `docs/`, reviewed with the user, and the implementation tasks it leads to.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/git-ref-store-design.md"
       ],
       "created_at": "2026-12-15T00:02:07Z",
-      "updated_at": "2026-12-15T01:11:00Z",
+      "updated_at": "2026-12-15T03:43:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -23502,7 +23508,13 @@
           "from": "2026-12-15T01:11:00Z"
         }
       ],
-      "sprint": "Fast Releases"
+      "sprint": "Fast Releases",
+      "started_at": "2026-12-15T03:43:02Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27743-45b5-73b5-b874-bd18967b1191",
