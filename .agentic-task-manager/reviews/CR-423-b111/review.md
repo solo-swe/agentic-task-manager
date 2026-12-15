@@ -2,12 +2,12 @@
 id = "01a27b12-3b21-77b5-b9fe-c3739a9eb111"
 number = 423
 title = "sidedb repository seeded, 0.0.0 on crates.io"
-status = "open"
+status = "approved"
 tasks = ["ATM-1066"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T18:58:42Z
-updated = 2026-12-15T18:58:42Z
+updated = 2026-12-15T19:45:35Z
 +++
 
 ATM-1066 (A0): sidedb's repository, bootstrapped. Most of the work is outside this repository. What to check:

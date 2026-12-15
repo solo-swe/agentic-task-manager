@@ -22600,7 +22600,7 @@
       "description": "A0 in [atm's plan](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12), the first task after the spike (Hakan, CR-422). The spike said go ([its report](docs/item-store-spike.md)), so the item store, **sidedb**, becomes its own public crate in its own repository, `solo-swe/sidedb`. It is Apache-2.0 like atm ([sidedb's design §6](docs/sidedb-design.md#6-the-crate-in-public)) and built outside atm's workspace from the start.\n\n## Steps\n1. **Create the repository:** `solo-swe/sidedb`, public, Apache-2.0.\n2. **Bootstrap it with [sidedb's design](docs/sidedb-design.md)** (split from atm's in CR-422 for this):\n   - the design as its first document, its links to atm's documents made absolute;\n   - a README with the model in a paragraph, linking to the design;\n   - its S1 to S11 ([§7.2](docs/sidedb-design.md#72-the-tasks-s1-to-s11)) as the repository's own task list.\n3. **Hold the name on crates.io:** publish a placeholder `sidedb` 0.0.0, an empty library whose README says what it will be and links to the repository.\n\n## With the user\n- The name is settled: `sidedb`. It was free on crates.io and as `solo-swe/sidedb` on 2026-12-15 ([sidedb's decisions](docs/sidedb-design.md#8-decisions)).\n- Creating the repository and publishing to crates.io are outward-facing: the user approves each one before it's done.\n\n## Done when\n- The repository exists with the design and its task list.\n- `sidedb` 0.0.0 is on crates.io.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
       ],
@@ -22609,9 +22609,9 @@
         "docs/sidedb-design.md"
       ],
       "created_at": "2026-12-15T05:56:14Z",
-      "updated_at": "2026-12-15T19:45:35Z",
+      "updated_at": "2026-12-15T19:45:48Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "with": "user",
       "related": [
         "01a27701-ab9b-75a5-8ab6-95dd412047cc"
@@ -22641,6 +22641,12 @@
           "kind": "note",
           "text": "Approved: in CR-423 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T19:45:48Z",
+          "kind": "outcome",
+          "text": "CR-423 approved. solo-swe/sidedb is seeded with its design, SDB-1 to SDB-11, AGENTS.md, the Rust guide and the commit-msg hook. sidedb 0.0.0 is on crates.io.",
+          "by": "claude:04883633"
         }
       ],
       "commit": "acd1fb682f1a1d68aed49b759058070c63e4c6b1",
@@ -22651,7 +22657,6 @@
         }
       ],
       "review_requested_at": "2026-12-15T18:58:42Z",
-      "review_state": "approved",
       "sprint_history": [
         {
           "sprint": "Fast Releases",
@@ -22659,7 +22664,19 @@
         }
       ],
       "sprint": "Fast Releases",
-      "reviewed_at": "2026-12-15T19:45:35Z"
+      "reviews": [
+        {
+          "from": "2026-12-15T18:58:42Z",
+          "to": "2026-12-15T19:45:35Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T19:45:48Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27845-dfbf-71ec-982a-1dbede85621c",
