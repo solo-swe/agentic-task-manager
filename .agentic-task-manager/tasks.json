@@ -2572,7 +2572,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1065,
+    "next_number": 1068,
     "review": "async"
   },
   "tasks": [
@@ -17650,7 +17650,7 @@
       "description": "Implement [ADR-016](docs/adr/ADR-016-fast-ci-and-releases.md) §2: a pull request from this repository's own branches doesn't run CI again, and its required checks come from the branch's push run of the same commit. A fork's pull request still runs CI. Also add a gate job, so the ruleset requires one check instead of every job by name (Hakan's decision, 2026-12-15).\n\n## The gate job\n- A last job, `CI passed`, that `needs` every other job and runs always (`if: always()`).\n- It fails unless every job it needs succeeded. A failed, canceled or skipped job fails it: a skipped job reports Success to a required check, so the gate must never pass on one.\n- `.github/rulesets/main.json` requires `CI passed` (and `cargo-deny` or any other check only if it's kept visible on its own), in place of the 15 job names. Jobs can then be split, renamed or added with no ruleset change.\n- `ci-workflow.test.ts`: the gate needs every job in the workflow (a new job left out fails the check), it runs always, it fails on any result but success, and the ruleset requires it. The per-job name checks against the ruleset go.\n- AGENTS.md's CI section: the ruleset requires the gate. A new job is added to its `needs`, and the ruleset isn't touched.\n\n## Constraints\n- No job in a pull request's run may skip under a check name the ruleset requires (the gate's included): a job skipped by an `if:` reports Success.\n- Try it on a test repository first (two same-named checks on one commit, since GitHub's docs don't say how they're settled, and the gate with a skipped and a canceled job), and say what was found in the review.\n\n## Change\n`ci.yml`, `.github/rulesets/main.json`, `ci-workflow.test.ts`, and AGENTS.md's CI section, saying how a release PR merges now (and what to do when its commit has no branch run). Applying the ruleset on GitHub is Hakan's. The live ruleset still requires `CLI suite (Windows)`, which no job reports since ATM-1004, so this ruleset must be applied before the release PR can merge.\n\n## Done when\nOpening the release PR on a commit whose branch run passed lets it merge with no new full run, and the ruleset names only the gate (and anything kept on purpose).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c6c2baa1dd"
       ],
@@ -17660,7 +17660,7 @@
         "AGENTS.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T05:43:00Z",
+      "updated_at": "2026-12-15T05:44:09Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17674,7 +17674,13 @@
       "number": 1005,
       "components": [
         "ci"
-      ]
+      ],
+      "started_at": "2026-12-15T05:44:09Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08cade5f8132",
@@ -22062,13 +22068,13 @@
       "description": "From ATM-IN-56: a second task store, kept in git but never in the working tree. The task data lives on a ref of its own (`refs/heads/data-store`, say), read from the ref and written as commits straight to it (git2 in Rust: a blob, a tree, a commit, the ref moved), without touching the working directory or the index.\n\nThe architecture already takes other stores ([ADR-013](docs/adr/ADR-013-stores-addresses-and-config.md): a project is its parts, opened by its scheme from its config), so this is a **design, not an architecture decision**. It is also the first real test of that architecture: write down every place that turns out to be wired to today's JSON store (in atm-lib, the CLI, the API, the app, the merge driver, migrations, archives, `atm vcs commit`), and what each needs to become pluggable.\n\n## What the design settles\n- **The store**: its scheme and config, how it reads and writes the ref, and locking between processes on one machine.\n- **Several people and machines**: pushing and fetching the ref, two writers at once, and merging their changes (why this could work better than a file in the branch).\n- **The format**: JSON or another. Loro (a CRDT: concurrent edits merge by design) is the candidate; weigh it against a text format that can be read and diffed, and what each means for `git log`, debugging and recovery.\n- **What changes for users and agents**: the task file no longer in commits, `atm vcs commit`, branches and worktrees, the dashboard's history.\n- **Migration** from the JSON store and back.\n- **If it works well, it becomes the default store** for new projects: what that takes.\n\nThe outcome is a design document in `docs/`, reviewed with the user, and the implementation tasks it leads to.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/git-ref-store-design.md"
       ],
       "created_at": "2026-12-15T00:02:07Z",
-      "updated_at": "2026-12-15T05:28:50Z",
+      "updated_at": "2026-12-15T05:56:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -22100,15 +22106,39 @@
         }
       ],
       "review_requested_at": "2026-12-15T03:48:36Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-15T03:48:36Z",
           "kind": "review",
           "text": "CR-414: Design: a task store on its own git ref",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T05:50:01Z",
+          "kind": "note",
+          "text": "Approved: in CR-414 (round 4)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T05:56:21Z",
+          "kind": "outcome",
+          "text": "Design approved in CR-414. Follow-ups: ATM-1065 the spike (this sprint), then ATM-1066 the public repository and ATM-1067 atm on the crate from crates.io (backlog).",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-15T03:48:36Z",
+          "to": "2026-12-15T05:50:01Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T05:56:21Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27743-45b5-73b5-b874-bd18967b1191",
@@ -22306,6 +22336,93 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a27845-dfbf-71ec-982a-1dbc55fada6b",
+      "name": "Spike: Loro proves the item store's merge",
+      "type": "infra",
+      "priority": "P2",
+      "labels": [
+        "storage",
+        "multi-user"
+      ],
+      "description": "Step 1 of [the item store's design](docs/git-ref-store-design.md#9-implementation-in-order) (ATM-1061, approved in CR-414): a throwaway spike, outside atm's crates, that shows whether Loro can carry the item store. Its result decides whether the rest goes ahead.\n\n## What it shows\nTwo replicas of a task item, changed apart, then synced both ways:\n- the **concurrent writes found** from Loro's change history ([§3.3](docs/git-ref-store-design.md#33-concurrent-writes-found)): the same field set on both sides is reported, not silently lost;\n- **text merged** (a description edited on both sides);\n- **a deletion merged** (a tombstone on one side, an edit on the other);\n- **a shallow snapshot** taken behind every replica's version ([§4.2](docs/git-ref-store-design.md#42-no-archive-history-trimmed-instead)), and the replicas still syncing after it;\n- **an import of a corrupt blob refused**, leaving the document as it was.\n\n## Measured\n10k items: load, query (by field, and full-text through SQLite FTS5), and a sync of a few changed items; sizes on disk.\n\n## Outcome\nA short report in `docs/` (what held, what didn't, the numbers, Loro's version and its encoding caveat from [§4.3](docs/git-ref-store-design.md#43-encoding)), and a go or no-go for the public crate, reviewed with the user. The spike's code is kept only if the report says so.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/item-store-spike.md"
+      ],
+      "created_at": "2026-12-15T05:56:14Z",
+      "updated_at": "2026-12-15T05:56:14Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-15T05:56:14Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "related": [
+        "01a27701-ab9b-75a5-8ab6-95dd412047cc"
+      ],
+      "number": 1065
+    },
+    {
+      "id": "01a27845-dfbf-71ec-982a-1dbde021b6f2",
+      "name": "Create the item store's public repository",
+      "type": "infra",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "description": "If the spike (its report) says go: the item store becomes its own public crate in its own repository under solo-swe, Apache-2.0 like atm ([§7](docs/git-ref-store-design.md#7-the-crate-in-public)), built from the start outside atm's workspace.\n\n## With the user\n- **The name**: `itemstore` is a placeholder; pick one free on crates.io and GitHub ([§10](docs/git-ref-store-design.md#10-open-questions-for-review) question 1).\n- Creating the repository and publishing to crates.io are the user's to approve.\n\n## Then\nThe repository's skeleton (README with the model, license, CI), and the crate's implementation steps from [§9](docs/git-ref-store-design.md#9-implementation-in-order) (its core, the folder and git-ref transports) planned as that repository's own work.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27845-dfbf-71ec-982a-1dbc55fada6b"
+      ],
+      "files": [],
+      "created_at": "2026-12-15T05:56:14Z",
+      "updated_at": "2026-12-15T05:56:14Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "with": "user",
+      "related": [
+        "01a27701-ab9b-75a5-8ab6-95dd412047cc"
+      ],
+      "number": 1066
+    },
+    {
+      "id": "01a27845-dfbf-71ec-982a-1dbede85621c",
+      "name": "Design: atm on the item store from crates.io",
+      "type": "docs",
+      "priority": "P3",
+      "labels": [
+        "storage",
+        "multi-user"
+      ],
+      "description": "When the item store is published on crates.io and ready: design how atm uses it, by version, as its task store, review store and claims ([§5](docs/git-ref-store-design.md#5-atm-on-the-item-store), [§8](docs/git-ref-store-design.md#8-where-atm-is-wired-to-todays-stores)). Starts from ATM-1061's design and the spike's report, and settles what is open there for atm ([§10](docs/git-ref-store-design.md#10-open-questions-for-review): claims synced or local, status and branches, the signal ref, rounds' diffs, when it becomes the default), the ADR ([§11](docs/git-ref-store-design.md#11-what-the-adr-records)), and atm's implementation tasks (the JSON store's leaks closed, the task store, the review store, claims, `atm db convert`, the dashboard, security and the benchmark). Reviewed with the user.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27845-dfbf-71ec-982a-1dbde021b6f2"
+      ],
+      "files": [
+        "docs/"
+      ],
+      "created_at": "2026-12-15T05:56:14Z",
+      "updated_at": "2026-12-15T05:56:14Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "related": [
+        "01a27701-ab9b-75a5-8ab6-95dd412047cc"
+      ],
+      "number": 1067
     }
   ]
 }

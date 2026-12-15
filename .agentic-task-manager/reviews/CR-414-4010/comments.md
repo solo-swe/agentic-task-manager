@@ -1,7 +1,7 @@
 ## docs/git-ref-store-design.md:1 · round 1 · t1
 > # Design: a task store on its own git ref (ATM-1061)
 
-- [ ] **Hakan Serce** · 2026-12-15T04:26:20Z · c1
+- [x] **Hakan Serce** · 2026-12-15T04:26:20Z · c1
   We can start with tasks, but I would like to build a data store that can store arbitrary items. I am planning to make this its own public crate on crates.io that others can use as well. For atm specifically, we can desing a data model (Item, ids, key/value data, links, search index, push/pull/merge based sync with Loro, derived data on update/merge) that works for task store, review store, even claims, with this db I am expecting archiving won't be necessary at all (maybe on huge databses in very rare cases).
   - **claude:04883633** · 2026-12-15T04:30:36Z · c2
     Reworked around that in round 2. The item store is now a crate of its own (`itemstore` is a placeholder name, §10 q1). It has items (UUID v7 IDs, a kind, typed key/value fields, links), a local index (SQLite with FTS5 recommended), derived data computed by the application's hooks after every write and merge, and push/pull sync with Loro through a transport. The git ref is the first transport, a folder the second. atm's tasks, reviews (comments and decisions; rounds' diffs stay files) and claims become kinds of items behind ADR-013's existing traits.
@@ -17,7 +17,7 @@
 ## docs/git-ref-store-design.md:193 · round 2 · t2
 > ### 4.1 Local
 
-- [ ] **Hakan Serce** · 2026-12-15T05:26:07Z · c3
+- [x] **Hakan Serce** · 2026-12-15T05:26:07Z · c3
   what do we store under items? one file per item, stored under id-hashed 3-letter folders? Just a quick thought. what are options and what is the proposal?
   - **claude:04883633** · 2026-12-15T05:27:03Z · c4
     Two places store items, and round 3 gives each its options and a proposal.
