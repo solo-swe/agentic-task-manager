@@ -187,11 +187,14 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
 }
 /* Markdown rendered with CompMD (CompMd.svelte, docs/compmd-rendering-design.md): task text, Help and What's new.
    CompMD's h1–h6 at the dashboard's sizes, h3 and below muted; tables, task lists and alerts. CompMD's own theme
-   tokens take the dashboard's colors */
+   tokens take the dashboard's colors. A border token is a whole border, as CompMD's spec defines it (§9.4: a
+   timeline's line is `--compmd-border-strong`, ATM-1070); `--compmd-border-subtle-color` is the color the sandbox's
+   tabs and steps draw with */
 .compmd {
   --compmd-accent: var(--accent);
+  --compmd-border-subtle: 1px solid var(--border);
   --compmd-border-subtle-color: var(--border);
-  --compmd-border-strong: var(--text-muted);
+  --compmd-border-strong: 1px solid var(--text-muted);
   /* the toolbar a box with controls shows (CompMD 0.17.0: code blocks and image boxes by default) */
   --compmd-control-background: var(--surface);
   --compmd-control-color: var(--text);

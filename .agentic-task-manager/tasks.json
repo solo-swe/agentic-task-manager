@@ -22615,7 +22615,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-15T07:00:24Z",
-      "updated_at": "2026-12-15T07:01:36Z",
+      "updated_at": "2026-12-15T15:16:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22626,7 +22626,22 @@
       ],
       "sprint": "Fast Releases",
       "number": 1070,
-      "started_at": "2026-12-15T07:01:36Z",
+      "attempts": [
+        {
+          "from": "2026-12-15T07:01:36Z",
+          "to": "2026-12-15T07:01:36Z",
+          "outcome": "lapsed",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-15T15:15:56Z",
+          "kind": "failure",
+          "text": "lease expired (claude:04883633)"
+        }
+      ],
+      "started_at": "2026-12-15T15:16:01Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
