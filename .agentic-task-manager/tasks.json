@@ -2572,7 +2572,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1064,
+    "next_number": 1065,
     "review": "async"
   },
   "tasks": [
@@ -17452,7 +17452,7 @@
       "description": "Split the slowest work so no job runs past 10 minutes.\n\n## Change\n- The Rust tests run from new-3's archive with `cargo nextest run --partition count:N/M`, one job per shard where a platform needs it.\n- The CLI suite (`tests/scripts/run.mjs`, 7 min on Windows) takes a shard option (`--shard N/M`, splitting its files evenly by name), one job per shard on Windows.\n- Required job names in `.github/rulesets/main.json` kept in step.\n\n## Tests\n`run.mjs`'s sharding: every file runs in exactly one shard, for 1, 2 and 3 shards.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c5437d0b54"
       ],
@@ -17462,7 +17462,7 @@
         ".github/rulesets/main.json"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T03:43:00Z",
+      "updated_at": "2026-12-15T04:02:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17492,7 +17492,6 @@
         }
       ],
       "review_requested_at": "2026-12-15T02:07:30Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-15T02:07:30Z",
@@ -17505,8 +17504,33 @@
           "kind": "note",
           "text": "CI run 49444117424, green: CLI suite (Windows 1/2) 4m39s, (Windows 2/2) 5m10s, against 7m02s as one job. Rust build (Windows) 22m45s is the long pole, a compile, for ATM-1003 and ATM-1005.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T04:02:42Z",
+          "kind": "note",
+          "text": "Approved: in CR-412 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T04:02:54Z",
+          "kind": "outcome",
+          "text": "Approved in CR-412. The ruleset in .github/rulesets/main.json, which requires CLI suite (Windows 1/2) and (Windows 2/2), is applied on GitHub only on the user’s word.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-15T02:07:30Z",
+          "to": "2026-12-15T04:02:42Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T04:02:54Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c90781f799",
@@ -22027,6 +22051,42 @@
       "created_by": "claude:1a3505fc",
       "updated_by": "claude:1a3505fc",
       "number": 1063
+    },
+    {
+      "id": "01a277dc-9feb-704e-89ff-1eb4ad91ab58",
+      "name": "Images don't show in a remote project's documents and tasks in the app",
+      "type": "bugfix",
+      "priority": "P1",
+      "description": "In the atm app, a remote project's images (a document's relative image, an image in task text, its logo) never load: they stay at their API address.\n\n## Cause\n`dashboard/src/lib/api/images.ts` reads them with `ipcFetch`, the app's own commands, which refuse a remote project's page ID (`<id>@<machine>`). Every other request goes through `browserFetch` (`api/http.ts`), which sends a remote project's route to its machine.\n\n## Fix\nRead images through `browserFetch`. Unit tests in `tests/unit/images.test.ts`.\n\n## Check\nIn the remote harness (`tests/remote-e2e/`), a document with images in `alpha` on `box`, opened in the app: both images load. A test report with screenshots in `docs/test-reports/<task>/`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/api/images.ts",
+        "dashboard/tests/unit/images.test.ts"
+      ],
+      "created_at": "2026-12-15T04:01:17Z",
+      "updated_at": "2026-12-15T04:01:20Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-15T04:01:17Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "number": 1064,
+      "components": [
+        "dashboard"
+      ],
+      "started_at": "2026-12-15T04:01:20Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
