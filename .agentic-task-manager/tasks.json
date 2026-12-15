@@ -18894,7 +18894,7 @@
       "description": "Clippy and the tests each compile the whole workspace, one after the other (23 min on Windows). Compile once per platform and run the rest beside it.\n\n## Change\n- A build job per platform makes a nextest archive (`cargo nextest archive`) of the tests and uploads it with the `atm` binary the CLI suite needs.\n- Clippy runs in its own job, in parallel with the build, not before it.\n- The test and CLI suite jobs download the archive and run from it, with no compile.\n- The required job names in `.github/rulesets/main.json` are kept in step (`ci-workflow.test.ts` checks), and the ruleset change is noted for Hakan to apply on GitHub.\n\n## Done when\nNo job compiles the workspace twice, and a failing test still lists every failure (`--no-fail-fast`).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         ".github/workflows/ci.yml",
@@ -18902,7 +18902,7 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T01:17:11Z",
+      "updated_at": "2026-12-15T01:24:09Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18932,15 +18932,39 @@
         }
       ],
       "review_requested_at": "2026-12-15T01:17:11Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-15T01:17:11Z",
           "kind": "review",
           "text": "CR-409: CI compiles the workspace once per platform",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T01:23:54Z",
+          "kind": "note",
+          "text": "Approved: in CR-409 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T01:24:09Z",
+          "kind": "outcome",
+          "text": "CR-409 approved. The workspace compiles once per platform. The new ruleset, with twelve Rust checks, is for Hakan to apply on GitHub.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-15T01:17:11Z",
+          "to": "2026-12-15T01:23:54Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T01:24:09Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c6c2baa1dd",
@@ -23336,7 +23360,7 @@
       "description": "From ATM-IN-58: when the app's **Add machine** dialog connects to a machine, what it says when that fails is wrong or missing. ATM-1054 and ATM-1057 made the CLI say why a connection stopped; the dialog needs the same for every step of connecting.\n\n## First: reproduce\nAgainst the Docker machines from ATM-1049 (`docs/test-reports/ATM-1049/`), try each case in the dialog and note what it says today: which messages are wrong, which are silent.\n\n## Each case, its own message\n- **The host can't be found** (the name doesn't resolve).\n- **The host can't be reached** (refused, no route, timed out).\n- **SSH refused** (the login, or the host key).\n- **Connected, but no atm there**, or **atm there but its service isn't running**: say to install atm on that machine and start its service (`atm service install`), with a link to the help's *Projects on another machine* section (`docs/help.md`).\n- **The versions don't match**: both versions, and which one to upgrade.\n\nThe CLI's `atm machine add` gets the same words where it shares the step (atm-lib's mapping, one place).\n\n## Tests\n- Unit tests of the mapping from each failure to its message (atm-lib, beside ATM-1054's in `remote/tests.rs`).\n- Component tests of the dialog showing each one, with its link.\n- A test report with screenshots of each case in the app, in `docs/test-reports/<task>/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/machines/AddMachineDialog.svelte",
@@ -23345,7 +23369,7 @@
         "docs/help.md"
       ],
       "created_at": "2026-12-15T00:02:07Z",
-      "updated_at": "2026-12-15T01:11:00Z",
+      "updated_at": "2026-12-15T01:23:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -23366,7 +23390,13 @@
           "from": "2026-12-15T01:11:00Z"
         }
       ],
-      "sprint": "Fast Releases"
+      "sprint": "Fast Releases",
+      "started_at": "2026-12-15T01:23:46Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27701-ab9b-75a5-8ab6-95dd412047cc",

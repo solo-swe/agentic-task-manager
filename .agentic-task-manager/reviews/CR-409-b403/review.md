@@ -2,12 +2,12 @@
 id = "01a27746-61ff-7279-a41a-5d2ab587b403"
 number = 409
 title = "CI compiles the workspace once per platform"
-status = "open"
+status = "approved"
 tasks = ["ATM-1001"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T01:17:11Z
-updated = 2026-12-15T01:17:11Z
+updated = 2026-12-15T01:23:54Z
 +++
 
 CI's one Rust job per platform (fmt, clippy, nextest compiling and running, `cargo build`, the suite, one after the other: 14 min on Windows, 23 before ATM-1000) becomes four, so the workspace's tests compile once per platform and the rest runs beside each other.
