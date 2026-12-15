@@ -241,8 +241,10 @@ sidedb's own (its name, one document per item, the index) are settled, in
    branch and worktree (§3.2). So: is a task "done everywhere at once", with merged PRs saying when its work reached
    the base branch? Or does atm show *done on `<branch>`* until it merges? (This is about where a status is seen, not
    how often it syncs: syncing is §2.2's, in the background.)
-6. **The signal ref** (ADR-012 §5.2): retired for projects on sidedb, since the data ref pushed on every start
-   does its job?
+6. **The signal ref** (ADR-012 §5.2): settled (Hakan, CR-422): it is the `json-git` store's implementation detail,
+   not a coordination backend and not an API. sidedb needs none: its data ref, synced every minute, carries the claims.
+   What the rules read is one fact any store gives ("someone else is working on this task"). ATM-1072 fixes ADR-012
+   and ADR-013 to say so.
 7. **Rounds' diffs:** settled (Hakan, CR-422): not stored at all. A round stores how to compute its diff, and the diff
    is cached locally (§2.1, ATM-1071).
 8. **The default:** new projects get `items` when A12's benchmark is no slower than the JSON store, the merge has met
