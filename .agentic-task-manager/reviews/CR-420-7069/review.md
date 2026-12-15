@@ -7,7 +7,7 @@ tasks = ["ATM-1070"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-15T15:35:56Z
-updated = 2026-12-15T15:35:56Z
+updated = 2026-12-15T16:37:22Z
 +++
 
 CompMD components in the dashboard and the app, compared with compmd.dev in Docker (the report: `docs/test-reports/ATM-1070/README.md`, with screenshots of the web page and the app, local and remote).
