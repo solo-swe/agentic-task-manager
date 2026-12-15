@@ -1,0 +1,20 @@
+{
+  "number": 8,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/git-ref-store-design.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/item-store-spike.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-15T18:07:30Z"
+}

@@ -176,3 +176,34 @@
         - **Order:** it depends on ATM-979, so the rounds' scenario tests check it, and sidedb's A6 now depends on it.
 
         **This also simplifies sidedb.** With nothing to store, a round is a small item, so the attachments I proposed in the comparison (option C, S12) aren't needed. §5.1, §8, A6, the order graph and §10 question 7 (now settled) are updated.
+
+## docs/git-ref-store-design.md:430 · round 7 · t8
+> ### 9.3 atm's tasks (A1 to A12)
+
+- [ ] **Hakan Serce** · 2026-12-15T18:06:11Z · c17
+  as a first task here we should create the repo, and bootstrap with this design document. And create a placeholder crate in crates.io
+  - **claude:04883633** · 2026-12-15T18:07:24Z · c20
+    Done: this is now **A0**, the first task in §9.3, and ATM-1066 is that task.
+    - **Create `solo-swe/sidedb`:** public, Apache-2.0.
+    - **Bootstrap it with this design:** the design as its first document, a README that links to it, and S1 to S11 as its own task list.
+    - **Hold the name:** publish a placeholder `sidedb` 0.0.0 on crates.io, an empty library whose README says what it will be.
+
+    S1 (the skeleton) now follows A0 on the new repository. ATM-1066's description now lists these steps.
+
+    Creating the repository and publishing to crates.io both act outside this repository, so I'll ask you before each one when the task runs.
+
+## docs/git-ref-store-design.md:487 · round 7 · t9
+> 2. **One document per item** (recommended: small sync units, lazy loading, per-item history and trimming) or one per
+
+- [ ] **Hakan Serce** · 2026-12-15T18:06:40Z · c18
+  one per item
+  - **claude:04883633** · 2026-12-15T18:07:24Z · c21
+    Settled in §10 question 2: one document per item.
+
+## docs/git-ref-store-design.md:489 · round 7 · t10
+> 3. **The index:** SQLite with FTS5 (recommended), tantivy plus tables, or an index of our own?
+
+- [ ] **Hakan Serce** · 2026-12-15T18:06:59Z · c19
+  sqlite + fts5
+  - **claude:04883633** · 2026-12-15T18:07:25Z · c22
+    Settled in §10 question 3: SQLite with FTS5.
