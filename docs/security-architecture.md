@@ -715,6 +715,12 @@ CI permission beyond reading and the first secrets:
   nothing, and the signing step fails if anything compiles in it (ATM-749: in 0.43.0 a fresh checkout's first compile
   left atm-app dirty, and the signing step compiled it again with the secrets). The runners are pinned by version
   (A11). `ci-workflow.test.ts` checks the order, the passes, the environment and the runners.
+- **The release dry run** (`.github/workflows/release-dry-run.yml`, ATM-1006): `release.yml`'s compile steps on a
+  branch, to time them. It is dispatched only (so only those with write access start it, on code they could push
+  anyway), read-only, and in no environment, so the `release` environment's secrets are out of its reach (there are no
+  repository secrets). It signs, notarizes, uploads and drafts nothing, and compiles the app without bundling it.
+  `ci-workflow.test.ts` checks all of this, and that its steps are `release.yml`'s word for word up to each job's last
+  compile.
 - **What users install** is checksummed in the formula, from the release's `SHA256SUMS`; the macOS binaries are signed
   with the Developer ID (hardened runtime) and notarized. Actions are pinned by SHA (I19).
 

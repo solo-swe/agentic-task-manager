@@ -362,6 +362,53 @@ describe('release workflows (I18, I19; T-452)', () => {
     });
   }
 
+  // ATM-1006: the release's builds timed on a branch, with nothing of the release's secrets in reach, and no drift
+  describe('the release dry run', () => {
+    const dry = read('release-dry-run.yml');
+    /** A step's text without its comment and blank lines */
+    const bare = (step: string) =>
+      step
+        .split('\n')
+        .filter((line) => line.trim() !== '' && !line.trim().startsWith('#'))
+        .join('\n');
+    const jobOf = (w: string, name: string) => jobsOf(w).find((j) => j.startsWith(`${name}:`)) ?? '';
+
+    it('is dispatched only, read-only, in no environment, with no secret, and signs, uploads or drafts nothing', () => {
+      expect(dry).toMatch(/^on:\n {2}workflow_dispatch:\n\n/m);
+      expect(dry).toMatch(/^permissions:\n {2}contents: read$/m);
+      expect(dry).not.toMatch(
+        /secrets\.|environment:|contents: write|upload-artifact|gh release|keychain-macos|sign-macos|notarize-dmg/,
+      );
+      // The app is only compiled, never bundled: bundling is where the release signs
+      for (const line of dry.split('\n').filter((l) => l.includes('app:bundle'))) expect(line).toContain('--no-bundle');
+    });
+
+    it('pins its actions and runners, and drops its checkouts’ credentials', () => {
+      const lines = dry.split('\n');
+      for (const line of lines.filter((l) => /^\s*-?\s*uses:/.test(l)))
+        expect(line).toMatch(/uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+/);
+      lines.forEach((line, i) => {
+        if (/uses: actions\/checkout@/.test(line))
+          expect(lines.slice(i + 1, i + 3).join('\n')).toMatch(/persist-credentials: false/);
+      });
+      for (const line of lines.filter((l) => /runs-on:|\bos: /.test(l))) expect(line).not.toMatch(/-latest/);
+    });
+
+    // Its times are the release's only while it builds what the release builds, as the release builds it
+    it('each job’s steps are release.yml’s, word for word, up to its last compile, on the same platforms', () => {
+      for (const name of ['build', 'app-macos', 'app-windows']) {
+        const steps = stepsOf(jobOf(release, name)).map(bare);
+        const lastCompile = steps.reduce((last, s, i) => (compiles(s) ? i : last), -1);
+        expect(lastCompile, name).toBeGreaterThan(0);
+        expect(stepsOf(jobOf(dry, name)).map(bare), name).toEqual(steps.slice(0, lastCompile + 1));
+        const platforms = (w: string) =>
+          [...jobOf(w, name).matchAll(/^ +(- \{ os: .+\}|runs-on: .+)$/gm)].map((m) => m[1]);
+        expect(platforms(dry), name).toEqual(platforms(release));
+      }
+      expect(jobsOf(dry).map((j) => j.split(':')[0])).toEqual(['build', 'app-macos', 'app-windows']);
+    });
+  });
+
   // ATM-1011: Check for Updates works on every platform the app ships on, from one manifest written with no secret
   it('the update manifest names both apps, and is written by a read-only job with no secret', () => {
     const manifest = jobsOf(release).find((j) => j.startsWith('updater-manifest:'))!;

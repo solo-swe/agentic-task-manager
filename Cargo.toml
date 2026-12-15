@@ -126,7 +126,10 @@ pedantic = { level = "warn", priority = -1 }
 [profile.dev.package."*"]
 opt-level = 2
 
+# The release's builds (ATM-1006, Hakan's decision): thin LTO over 4 codegen units, not fat LTO over one. Built from
+# cold with 4 jobs (a hosted runner's cores), the app took 1m38s against 3m20s, its binary 51.4 MB against 46.4 MB. No
+# more than 4 units: a runner has 3 or 4 cores, and a developer's machine is shared with other builds
 [profile.release]
-lto = true
-codegen-units = 1
+lto = "thin"
+codegen-units = 4
 strip = true

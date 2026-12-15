@@ -1,0 +1,108 @@
+name: Release dry run
+
+# release.yml's builds, timed on a branch with nothing signed, notarized, uploaded or drafted (ATM-1006):
+# `gh workflow run "Release dry run" --ref <branch>`. Dispatched only, read-only, in no environment, so none of the
+# release's secrets (the `release` environment's, v* tags only) can reach it. Each compile step is release.yml's own,
+# word for word (ci-workflow.test.ts checks), so its times are the release's less signing and notarizing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15, target: x86_64-apple-darwin }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, container: "rust:1-bullseye@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9" }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, container: "rust:1-bullseye@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9" }
+          - { os: windows-2025, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup target add ${{ matrix.target }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@12.14.0
+      - run: pnpm install --frozen-lockfile
+        working-directory: dashboard
+      - run: pnpm run build
+        working-directory: dashboard
+      - run: cargo build --release --locked --target ${{ matrix.target }} -p atm-cli
+
+  app-macos:
+    name: The app (universal DMG)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@12.14.0
+      - run: pnpm install --frozen-lockfile
+        working-directory: dashboard
+      - run: pnpm run build
+        working-directory: dashboard
+      - name: The universal atm CLI
+        run: |
+          mkdir -p app/src-tauri/binaries
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target "$target" -p atm-cli
+            cp "target/$target/release/atm" "app/src-tauri/binaries/atm-$target"
+          done
+          lipo -create -output app/src-tauri/binaries/atm-universal-apple-darwin \
+            target/aarch64-apple-darwin/release/atm target/x86_64-apple-darwin/release/atm
+      - name: Compile the app, with no secrets
+        run: |
+          set -o pipefail
+          for pass in 1 2 3; do
+            pnpm --dir dashboard run app:bundle --target universal-apple-darwin --no-bundle 2>&1 | tee "$RUNNER_TEMP/compile.log"
+            grep -q 'Compiling ' "$RUNNER_TEMP/compile.log" || exit 0
+          done
+          echo "::error::the app still compiles after three passes: the signing step would compile it with the secrets"
+          exit 1
+
+  app-windows:
+    name: The app (Windows installer)
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@12.14.0
+      - run: pnpm install --frozen-lockfile
+        working-directory: dashboard
+      - run: pnpm run build
+        working-directory: dashboard
+      - name: The atm CLI
+        run: |
+          cargo build --release --locked -p atm-cli
+          mkdir -p app/src-tauri/binaries
+          cp target/release/atm.exe app/src-tauri/binaries/atm-x86_64-pc-windows-msvc.exe
+      - name: Compile the app, with no secrets
+        run: |
+          set -o pipefail
+          for pass in 1 2 3; do
+            pnpm --dir dashboard run app:bundle --bundles nsis --no-bundle 2>&1 | tee "$RUNNER_TEMP/compile.log"
+            grep -q 'Compiling ' "$RUNNER_TEMP/compile.log" || exit 0
+          done
+          echo "::error::the app still compiles after three passes: the signing step would compile it with the secrets"
+          exit 1
