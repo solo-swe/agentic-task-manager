@@ -17458,7 +17458,7 @@
       "description": "Implement [ADR-016](docs/adr/ADR-016-fast-ci-and-releases.md) §1 in `ci.yml`: the Rust build cache is saved from `main` and from a push to this repository's own branches, never from a pull request's run (a fork's or ours). Only the build jobs save, not clippy's. The release workflow still uses no cache. Update I19 in `docs/security-architecture.md` and its check in `dashboard/tests/checks/ci-workflow.test.ts` to the new rule, in the same commit, and AGENTS.md's paragraph on the Rust build cache.\n\n## Done when\nA second push to a branch, with one crate changed, compiles only that crate and what depends on it (measured with `tests/ci/timings.mjs`), and `main`'s cache is still there afterwards (`gh cache list`).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08c6c2baa1dd"
       ],
@@ -17468,7 +17468,7 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-15T04:13:27Z",
+      "updated_at": "2026-12-15T04:18:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17484,7 +17484,13 @@
         "dashboard",
         "ci",
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-15T04:18:02Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c8660ecbea",

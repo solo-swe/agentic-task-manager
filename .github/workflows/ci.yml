@@ -89,12 +89,14 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show active-toolchain
-      # The build's cache, per platform and job (ATM-487): saved from main only, so a pull request or a branch reads
-      # main's and never writes one another run would read (docs/security-architecture.md I19). Never in the release
-      # workflow
+      # The build's cache, per platform (ATM-487), saved from a push to any of this repository's branches, main's
+      # included (ADR-016 §1, ATM-1003): GitHub restores a branch's cache only for that branch (and pull requests into
+      # it), never for main or another branch, so a branch can only poison its own; its first run starts from main's.
+      # Never saved from a pull request's run, a fork's or ours, nor a dispatch (docs/security-architecture.md I19).
+      # Never in the release workflow
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'push' }}
       # The atm app (T-455) is in the workspace and builds on the system's webview: WebKitGTK on Linux (macOS and
       # Windows have theirs), from Ubuntu's own packages
       - name: The webview's libraries
@@ -153,6 +155,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show active-toolchain
+      # Clippy's cache is saved from main only (I19): a branch reads main's. Only the build saves a branch's (ADR-016
+      # §1), to keep the caches inside the repository's 10 GB, past which GitHub evicts the least recently used
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}

@@ -265,8 +265,10 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   On Windows the CLI suite runs in two shards on two machines (`node tests/scripts/run.mjs --shard=N/M`, ATM-1004).
   The jobs are named by platform (`Rust build (Linux)`, …, `CLI suite (Windows 1/2)`), and `.github/rulesets/main.json` requires them by those
   names: rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
-- **The Rust build cache** (`Swatinem/rust-cache`): per platform, saved from `main` only, so a branch's first run
-  after `Cargo.lock` changes builds more; the release workflow has none.
+- **The Rust build cache** (`Swatinem/rust-cache`, ADR-016 §1): per platform. The build job's is saved from every
+  push, and a branch's cache is read by that branch alone. So a branch's first run starts from `main`'s, and later
+  ones from its own, building only what changed. Clippy's and cargo-deny's are saved from `main` only. No pull
+  request's run saves one, and the release workflow has none.
 - **Playwright's two steps:** the functional specs, then the screenshots (`visual`). Mid-sprint, screenshots the
   sprint changed on purpose fail until the release task regenerates them; the functional step's result is the one to
   read then.

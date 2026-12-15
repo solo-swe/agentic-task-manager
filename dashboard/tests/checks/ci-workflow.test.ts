@@ -53,11 +53,29 @@ describe('CI workflow hardening (T-230)', () => {
     for (const image of images) expect(image).toMatch(/^(ubuntu|macos|windows)-\d[\d.]*(-arm)?$/);
   });
 
-  it('the build cache is saved from main only (ATM-487, I19)', () => {
+  // ADR-016 §1 (ATM-1003): the build's cache is saved from a push to any of this repository's branches, which only that
+  // branch reads; every other cache from main only. None from a pull request's run or a dispatch
+  it('the build’s cache is saved from pushes, every other cache from main only (ATM-487, ADR-016, I19)', () => {
     const caches = lines.flatMap((line, i) => (/uses: Swatinem\/rust-cache@/.test(line) ? [i] : []));
     expect(caches.length).toBeGreaterThan(0);
-    for (const i of caches)
-      expect(lines.slice(i + 1, i + 3).join('\n')).toMatch(/save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
+    /** The job a line is in: the last job key (`  rust-build:`) above it */
+    const jobOf = (i: number) => {
+      for (let j = i; j >= 0; j -= 1) {
+        const key = /^ {2}([\w-]+):$/.exec(lines[j]);
+        if (key) return key[1];
+      }
+      return undefined;
+    };
+    const saves = caches.map((i) => [
+      jobOf(i),
+      lines
+        .slice(i + 1, i + 3)
+        .join('\n')
+        .match(/save-if: (.*)$/m)?.[1],
+    ]);
+    expect(saves).toContainEqual(['rust-build', "${{ github.event_name == 'push' }}"]);
+    for (const [job, saveIf] of saves)
+      if (job !== 'rust-build') expect([job, saveIf]).toEqual([job, "${{ github.ref == 'refs/heads/main' }}"]);
   });
 });
 
