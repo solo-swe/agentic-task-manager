@@ -23417,14 +23417,14 @@
       "description": "Asked by Hakan: CompMD asks before it shows an image from an address outside the page (a confirmation per origin). Images from any origin show at once, in task text, documents, reviews, Help and What's new, in atm serve's page and the app alike.\n\n## Change\n- Find what asks: CompMD's request options (`origins` in `compmdRequest`, `dashboard/src/lib/compmd.ts`) or its sandbox's, from CompMD's public docs and GitHub (`@compmd/*` 1.0.0). Set it so an image from any `http:` or `https:` address loads without a confirmation. Only images: whatever else CompMD asks before (remote data, embeds, scripts) stays as it is.\n- The page policies already allow them (`img-src 'self' data: blob: https: http:`, `dashboard/build/security-headers.ts`, `crates/atm-common/src/dashboard.rs`, the app's); check nothing else in atm blocks one (in the app, a remote image isn't read through `api/images.ts`).\n- **Security** (`docs/security-architecture.md`, same PR): an image loads from wherever the text says, so whoever wrote a task, a document or a review can learn that someone opened it, when and from which IP address (a tracking image), as for any web page. Hakan's decision; write it down as an accepted risk with its reason, and keep everything else CompMD guards behind its confirmation.\n\n## Tests\n- A unit test of the request: images allowed from any origin, nothing else changed.\n- An integration test (CompMD's real processor): a remote image renders as an `<img>` with no confirmation; a remote embed still asks.\n- An e2e spec: a task with a remote image (the fixture server answers it) shows it at once.\n- The app on macOS and in the Windows VM: a screenshot of a remote image showing, in the test report (`docs/test-reports/<task>/`).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/compmd.ts",
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T01:13:47Z",
-      "updated_at": "2026-12-15T01:13:50Z",
+      "updated_at": "2026-12-15T01:23:41Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23437,7 +23437,18 @@
       "number": 1062,
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-15T01:21:19Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "CompMD allows an origin for its images and its remote data together (no images-only setting). A, origins any (nothing ever asked, CompMD advises it only for documents you publish yourself), or B, answer image-only questions with allow and keep asking when data is involved (an origin allowed for an image then loads its data too)? I recommend B."
+      ],
+      "blocked_at": "2026-12-15T01:23:41Z"
     }
   ]
 }
