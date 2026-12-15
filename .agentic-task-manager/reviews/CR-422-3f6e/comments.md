@@ -313,7 +313,7 @@
 ## docs/git-ref-store-design.md:244 · round 10 · t14
 > 6. **The signal ref** (ADR-012 §5.2): retired for projects on sidedb, since the data ref pushed on every start
 
-- [ ] **Hakan Serce** · 2026-12-15T18:21:34Z · c31
+- [x] **Hakan Serce** · 2026-12-15T18:21:34Z · c31
   this design shows us that the signal ref is a detail of db abstraction, we should fix it as such (create a task) we don't even need an api from the db layer for this I believe. JsonGit dbs use it as part of their impelementation detail, sidedb doesn't. Is that a correct way to look at it? Anything I am missing?
   - **claude:04883633** · 2026-12-15T18:22:45Z · c32
     **Yes, that's the right way to look at it.** The signal exists only because `json-git`'s record is slow: `tasks.json` travels on branches, through PRs, so who's on what needs a fast side channel. sidedb's record syncs every minute on its data ref, claims included, so it needs no signal. ADR-012 §5.3 already half-says this ("`jsongit` implements [Sync] with fetch, the merge driver and the signal ref").

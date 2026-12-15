@@ -22505,13 +22505,13 @@
       "description": "Step 1 of [the item store's design](docs/git-ref-store-design.md#9-implementation-in-order) (ATM-1061, approved in CR-414): a throwaway spike, outside atm's crates, that shows whether Loro can carry the item store. Its result decides whether the rest goes ahead.\n\n## What it shows\nTwo replicas of a task item, changed apart, then synced both ways:\n- the **concurrent writes found** from Loro's change history ([§3.3](docs/git-ref-store-design.md#33-concurrent-writes-found)): the same field set on both sides is reported, not silently lost;\n- **text merged** (a description edited on both sides);\n- **a deletion merged** (a tombstone on one side, an edit on the other);\n- **a shallow snapshot** taken behind every replica's version ([§4.2](docs/git-ref-store-design.md#42-no-archive-history-trimmed-instead)), and the replicas still syncing after it;\n- **an import of a corrupt blob refused**, leaving the document as it was.\n\n## Measured\n10k items: load, query (by field, and full-text through SQLite FTS5), and a sync of a few changed items; sizes on disk.\n\n## Outcome\nA short report in `docs/` (what held, what didn't, the numbers, Loro's version and its encoding caveat from [§4.3](docs/git-ref-store-design.md#43-encoding)), and a go or no-go for the public crate, reviewed with the user. The spike's code is kept only if the report says so.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/item-store-spike.md"
       ],
       "created_at": "2026-12-15T05:56:14Z",
-      "updated_at": "2026-12-15T18:39:42Z",
+      "updated_at": "2026-12-15T18:41:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22539,15 +22539,39 @@
         }
       ],
       "review_requested_at": "2026-12-15T15:46:04Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-15T15:46:04Z",
           "kind": "review",
           "text": "CR-422: Loro spike report, a go for the item store",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-15T18:41:22Z",
+          "kind": "note",
+          "text": "Approved: in CR-422 (round 13)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-15T18:41:33Z",
+          "kind": "outcome",
+          "text": "CR-422 approved: Loro spike says go (docs/item-store-spike.md, code in spikes/loro-item-store/). The design split into docs/sidedb-design.md and docs/git-ref-store-design.md, with the plan A0 to A12 and S1 to S11.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-15T15:46:04Z",
+          "to": "2026-12-15T18:41:22Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-15T18:41:33Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27845-dfbf-71ec-982a-1dbde021b6f2",
