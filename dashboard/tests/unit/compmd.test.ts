@@ -97,6 +97,14 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
     expect(options).toEqual({ ...stub.sandbox, modules: expect.any(Function), page: 'host' });
     expect('origin' in options).toBe(false);
   });
+
+  // ATM-1062: the sandbox's image gate is told every origin is allowed, so it asks about none, in the page and the app
+  it('every origin allowed, as compmd.config.json says, in the page and the app', () => {
+    for (const app of [false, true]) {
+      const options = sandboxOptions({ sandbox } as never, app) as { origins?: { configured?: unknown } };
+      expect(options.origins?.configured).toBe('any');
+    }
+  });
 });
 
 describe('packs from the registry (ATM-897)', () => {
@@ -200,6 +208,8 @@ describe('what CompMD is given', () => {
       tz: 'Europe/Berlin',
       host: { task: taskData(task) },
     });
+    // Images and remote data from every origin, nothing asked (ATM-1062)
+    expect(request.allowedOrigins).toBe('any');
     // The task's data is the dashboard's to give
     const overridden = compmdRequest({ ...base, host: { y: 1 } } as never, '', task);
     expect(Object.keys(overridden.host)).toEqual(['task']);

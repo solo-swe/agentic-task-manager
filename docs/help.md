@@ -259,7 +259,8 @@ and render as (this Help and What's new render with CompMD too):
 - **The task's own values** — `{{md.data.task.status}}` shows the task's status as it is now;
 - **References** — a link to a file of the project opens it in the document viewer; a requirement, a use case or a
   sentence linked by its text (a link ending in `#:~:text=…`) opens the document there, marked;
-- **As written** — anything the dashboard won't run: scripts, raw HTML, images from elsewhere.
+- **Images** — an image from the web shows as it is written, from its full address, with nothing to allow first;
+- **As written** — anything the dashboard won't run: scripts and raw HTML.
 
 A diagram is a fenced code block whose language is `mermaid`, holding the diagram's source, such as:
 

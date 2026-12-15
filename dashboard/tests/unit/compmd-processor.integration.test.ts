@@ -9,7 +9,7 @@ vi.hoisted(() => {
   (globalThis as { location?: { href: string } }).location ??= { href: 'http://localhost:8765/' };
 });
 import { initSync, OpenDocument, process } from '@compmd/processor';
-import { request as base } from 'virtual:compmd';
+import { request as base, sandbox } from 'virtual:compmd';
 import {
   blocksIn,
   compmdRequest,
@@ -181,6 +181,17 @@ describe('task text through the real processor', () => {
     });
     expect(Object.keys((request.policy as { packs: object }).packs).sort()).toEqual([...BUNDLED].sort());
     expect([...(request.ambient ?? [])].sort()).toEqual([...BUNDLED, BASICS].sort());
+  });
+
+  // ATM-1062: images and remote data from every origin, nothing asked (the user's decision; docs/security-architecture.md)
+  it('every origin is allowed, for task text and documents alike, and given to the sandbox', () => {
+    expect(compmdConfig.origins).toBe('any');
+    expect(requestFor('').allowedOrigins).toBe('any');
+    expect(documentRequest(base, 'docs/x.md', '', NOW, 'UTC').allowedOrigins).toBe('any');
+    expect((sandbox as { origins?: { configured?: unknown } }).origins?.configured).toBe('any');
+    // The rest of the policy is as it was: no data source but the task, the bundled packs strict
+    expect(requestFor('').policy).toMatchObject({ imports: 'any' });
+    expect(run('![a](https://images.example/a.png)').diagnostics).toEqual([]);
   });
 
   it('tabs render from the basics without importing them (ATM-896)', () => {

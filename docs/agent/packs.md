@@ -65,8 +65,9 @@ A walk along the old quay, an hour before the boats come in.
 ::: /card
 ```
 
-The title is a heading you write, at the level the text needs. `:: #image` starts the image slot; in task text an
-image shows only its alt text, so leave it out there. A card without an image or a footer leaves them out. It is a box
+The title is a heading you write, at the level the text needs. `:: #image` starts the image slot: an image from the
+web, by its full address (a relative image shows only in a document the viewer opens). A card without an image or a
+footer leaves them out. It is a box
 like any other: `::: card {background=subtle border=none}`.
 
 ## Columns

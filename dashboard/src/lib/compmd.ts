@@ -44,9 +44,11 @@ export const FRONTMATTER_LINES = frontmatter().split('\n').length - 1;
 
 export const DOCUMENT = 'task.comp.md';
 
-/** @compmd/vite's request (`virtual:compmd`, from compmd.config.json): the packs, which are ambient, and their policy.
- * The module served from the asset folder gives it; tests give it from the same configuration. */
-export type BaseRequest = Pick<Request, 'packs' | 'ambient' | 'policy'>;
+/** @compmd/vite's request (`virtual:compmd`, from compmd.config.json): the packs, which are ambient, and their policy,
+ * and the origins images and remote data load from without asking: every one (`"any"`, ATM-1062, the user's decision;
+ * docs/security-architecture.md). The module served from the asset folder gives it; tests give it from the same
+ * configuration. */
+export type BaseRequest = Pick<Request, 'packs' | 'ambient' | 'policy' | 'allowedOrigins'>;
 
 /** What CompMD's processor is given for one task text (§3): @compmd/vite's request (the plugin's packs, each strict:
  * its components run in a strict frame with no network), and the dashboard's own parts: the text alone, behind the

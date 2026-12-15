@@ -438,26 +438,30 @@ test.describe('task text with CompMD', () => {
     expect(ran).toEqual([undefined, undefined, undefined, undefined]);
   });
 
-  test('an image from elsewhere shows its text and is never requested; web links open in a new tab', async ({
-    page,
-    tasksServer,
-  }) => {
-    const requested: string[] = [];
-    page.on('request', (r) => requested.push(r.url()));
+  // ATM-1062: an image from any origin shows at once, nothing asked, Markdown's and an <img>'s alike
+  test('an image from elsewhere shows at once; web links open in a new tab', async ({ page, tasksServer }) => {
+    // Another origin (another port: the e2e guard refuses hosts other than localhost), as a site serves it
+    const remote = 'http://localhost:9/chart.png';
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      'base64',
+    );
+    await page.route('http://localhost:9/**', (route) => route.fulfill({ contentType: 'image/png', body: png }));
     await openDashboard(
       page,
       tasksServer,
-      withText(
-        '![a chart](https://example.com/chart.png) <img src="https://example.com/x.png"> [docs](https://example.com)',
-      ),
+      withText(`![a chart](${remote}) <img src="http://localhost:9/x.png"> [docs](https://example.com)`),
       { tab: 'list' },
     );
     await openFromCard(page, 'T-1');
-    await expect(description(page)).toContainText('a chart');
-    await expect(description(page).locator('img')).toHaveCount(0);
+    const img = description(page).locator('img');
+    await expect(img).toHaveCount(2);
+    await expect(img.first()).toHaveAttribute('src', remote);
+    await expect(img.last()).toHaveAttribute('src', 'http://localhost:9/x.png');
+    await expect.poll(() => img.first().evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
+    await expect(page.getByRole('dialog').filter({ hasText: 'show images from' })).toHaveCount(0);
     await expect(description(page).locator('a')).toHaveAttribute('target', '_blank');
     await expect(description(page).locator('a')).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(requested.filter((url) => url.includes('example.com'))).toEqual([]);
   });
 
   test('notes, the review note and questions render with CompMD too', async ({ page, tasksServer }) => {

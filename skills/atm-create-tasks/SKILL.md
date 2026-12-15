@@ -251,7 +251,7 @@ Rules for task generation:
   `::: columns` (`atm docs packs`); CompMD's own components (`::: row`, `::: grid`, `::: if`, `::: each`,
   `:value[…]{of=(…)}`) and its basics (`::: tabs` with `::: tab {label=…}`, `::: foldable`, `::: steps`), math
   (`$x^2$`, and `$$…$$` blocks), and code blocks highlighted by their fence's language. Raw HTML is CompMD's own short
-  list; other tags show as text. An image from the web shows once the reader allows its site (CompMD asks them); a
+  list; other tags show as text. An image from the web shows at once, from its full address; a
   relative image shows the project's image file, its path from the project's root, as a relative link's is.
   Imports, data files and URLs don't render (their fallback text shows)
 - **The task's own data:** the dashboard puts its own frontmatter in front of every text (never write one: a text
