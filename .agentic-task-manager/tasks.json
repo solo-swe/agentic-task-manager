@@ -21942,7 +21942,7 @@
       "description": "Guard 6 of [the guards analysis](docs/compmd-guards-removal.md): task text, notes and comments get the project's files and registry packs, as documents do. A text's own frontmatter is merged with the one the dashboard adds (`md.data.task` stays); texts with no frontmatter of their own skip the extra work.\n\n## Change\n`dashboard/src/lib/compmd.ts`, `CompMd.svelte`, their tests; `docs/agent/tasks.md` and `skills/atm-create-tasks/SKILL.md` no longer say a text must not have a frontmatter or that imports and data files don't render.\n\n## Tests\nUnit and component tests; the test report with a task using a registry pack and a data file. The agent sandbox runs before the release, since a skill and an agent doc change.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/compmd.ts",
@@ -21951,7 +21951,7 @@
         "skills/atm-create-tasks/SKILL.md"
       ],
       "created_at": "2026-12-16T21:11:36Z",
-      "updated_at": "2026-12-16T22:09:11Z",
+      "updated_at": "2026-12-16T22:23:32Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21971,7 +21971,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "d5c1966329d30f09735b4d279ed869e6cec11c61",
+      "code_reviews": [
+        {
+          "id": "01a280f4-205c-702d-aa81-32c70288681e",
+          "ref": "CR-436"
+        }
+      ],
+      "review_requested_at": "2026-12-16T22:23:32Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-16T22:23:32Z",
+          "kind": "review",
+          "text": "CR-436: Task text renders like documents: its own frontmatter, files and packs",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
