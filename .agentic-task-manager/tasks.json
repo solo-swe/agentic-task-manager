@@ -15653,7 +15653,7 @@
       "description": "An unsigned installer gets SmartScreen's warning, and some managed machines refuse it. With Hakan: he picks the signing service (Azure Trusted Signing, or an OV code-signing certificate), sets up the account and adds the secret to the release environment. Then the `app-windows` job signs the installer and the app's binaries (no secret in a build step's environment, ATM-661), `packaging/README.md` lists the secret, `docs/security-architecture.md` names it, and the README drops the SmartScreen note.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a26e0b-26ca-73fe-9313-08cf1a30ebc2"
       ],
@@ -15664,7 +15664,7 @@
         "README.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T06:16:09Z",
+      "updated_at": "2026-12-16T06:05:32Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15680,6 +15680,15 @@
       "components": [
         "ci",
         "docs"
+      ],
+      "skipped_at": "2026-12-16T06:05:32Z",
+      "notes": [
+        {
+          "at": "2026-12-16T06:05:32Z",
+          "kind": "note",
+          "text": "Skipped: Skipped on Hakan’s word: the Windows installer stays unsigned, with the SmartScreen note in the README. The free Microsoft Store route (MSIX, signed by the Store) is an option for later.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
