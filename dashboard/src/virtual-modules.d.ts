@@ -17,6 +17,13 @@ declare module 'virtual:atm-compmd' {
   export const homepage: string;
 }
 
+declare module 'virtual:atm-corridor' {
+  /** The corridor version atm is built with (Cargo.lock), its license and its repository, for About */
+  export const version: string;
+  export const license: string;
+  export const repository: string;
+}
+
 declare module 'virtual:atm-plugin-info' {
   const info: import('./lib/plugin-info').PluginInfo;
   export default info;
