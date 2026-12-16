@@ -2,7 +2,7 @@
 > - **The top-level window:** the guard is also the only thing keeping the window itself on the app's page. Without it, a
 >   navigation of the window to a web page would load that page in the app's window. What could navigate the window:
 
-- [ ] **Hakan Serce** · 2026-12-16T09:27:26Z · c1
+- [x] **Hakan Serce** · 2026-12-16T09:27:26Z · c1
   this is unacceptable. what is the proper way to do this so that compmd can do whatever it needs, while not allowing this kinds of behavior?
   - **claude:04883633** · 2026-12-16T09:31:58Z · c2
     Agreed. Opening the guard wide was the wrong answer. Section 1 is rewritten in round 2.

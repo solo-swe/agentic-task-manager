@@ -21795,7 +21795,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-16T21:11:36Z",
-      "updated_at": "2026-12-16T21:11:42Z",
+      "updated_at": "2026-12-16T21:26:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21815,7 +21815,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "7c76f31a18ab011a7ce6396f6fe050fde5296c19"
     },
     {
       "id": "01a280b2-453f-7669-9dd5-b0c92aaaefe5",
