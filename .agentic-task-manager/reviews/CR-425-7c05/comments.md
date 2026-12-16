@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-16T01:25:55Z · c1
+- [x] **Hakan Serce** · 2026-12-16T01:25:55Z · c1
   flaky tests are not acceptable, dig in and find teh cause before moving further
   - **claude:04883633** · 2026-12-16T01:57:48Z · c2
     Agreed: my "100 of 100 under stress" proved nothing (0.4 passed 300 of 300 the same way). I dug in, and the cause is found, reproduced and shown fixed.

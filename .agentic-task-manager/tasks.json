@@ -23631,7 +23631,7 @@
       "description": "Hakan's request. A section in the Settings screen that says what the sidebar's rows and tabs show, with a live preview of the sidebar on its right, as the View, Look and Documents sections have (`dashboard/src/lib/settings/`).\n\n## Options\n- **Color:** whether a row or tab shows its project's color at its left edge.\n- **The project's name:** its key, its name, or both (`ATM · Agentic Task Manager`).\n- **Regular tabs (pinned and open alike):** either the project's name in each tab's title, or the tabs grouped by project under a project header.\n\nRemote projects are always grouped under a header per machine (ATM-1092, Hakan's decision): no setting for it. The preview shows that grouping.\n\n## Notes\n- The settings are the user's, kept as the other Settings sections keep theirs, and the sidebar follows them at once.\n- Grouping tabs by project must keep dragging and ⌥↑ ⌥↓ working, within a group.\n- Rows' accessible names follow what the title shows, so a screen reader hears the same.\n\n## Done when\n- Each option changes the sidebar and its preview, with unit and component tests for each.\n- An e2e spec covers the grouped layouts.\n- The app is checked by hand on Linux, with screenshots in `docs/test-reports/`.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27c20-29bb-71cc-a9c8-1a78bb09543f"
       ],
@@ -23641,7 +23641,7 @@
         "dashboard/src/lib/app-tabs.svelte.ts"
       ],
       "created_at": "2026-12-15T23:48:45Z",
-      "updated_at": "2026-12-16T02:25:51Z",
+      "updated_at": "2026-12-16T03:01:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23660,7 +23660,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "a658c1eef0c19547183a1ef62cef1f158a6e2654",
+      "code_reviews": [
+        {
+          "id": "01a27ccc-4b7b-75b0-af27-cb71a4620256",
+          "ref": "CR-426"
+        }
+      ],
+      "review_requested_at": "2026-12-16T03:01:33Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-16T03:01:33Z",
+          "kind": "review",
+          "text": "CR-426: Settings ▸ Sidebar: stripe, project names, tabs grouped by project",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27c20-29bb-71cc-a9c8-1a78bb09543f",
