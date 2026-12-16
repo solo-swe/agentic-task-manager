@@ -7,7 +7,7 @@ tasks = ["ATM-1098"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T09:20:33Z
-updated = 2026-12-16T09:20:33Z
+updated = 2026-12-16T09:31:58Z
 +++
 
 The analysis of removing each guard that atm adds on top of CompMD (CR-359 c9), in `docs/compmd-guards-removal.md`. Each guard has what it does, what CompMD already does in its place (from its 1.2.0 READMEs and spec §15), the risk of removing it, detailed steps, and a recommendation. Nothing in the code changed.

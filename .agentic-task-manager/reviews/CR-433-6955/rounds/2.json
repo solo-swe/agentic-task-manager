@@ -1,0 +1,17 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "range",
+    "base": "a043178ee837f6a1c34d61e7e7ff803d757b99a4",
+    "head": "50d6715e19facad983181f7f54f8b6bfb0c9c1d6"
+  },
+  "files": [
+    {
+      "path": "docs/compmd-guards-removal.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-16T09:31:58Z"
+}
