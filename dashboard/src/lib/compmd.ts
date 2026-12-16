@@ -12,6 +12,7 @@ import { addressOf, isPagePath } from './address';
 import { resolvePath } from './documents';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { inApp, webFetch, type Fetch } from './api/http';
+import { parse as parseYaml } from 'yaml';
 
 /** "Filters and saved views" → "filters-and-saved-views": what a `#` link names a heading by (CompMD gives headings no
  * IDs, so a link finds its heading by this) */
@@ -29,14 +30,58 @@ export function taskData(task: Task): Record<string, unknown> {
   return { ...stored, ...(derived ?? {}) };
 }
 
-/** The frontmatter in front of every text: the same for each, never stored in tasks.json (§3b). Written as JSON,
- * which YAML reads as it is, so no value needs quoting rules. A task's text gets its task as `md.data.task`; a text
- * that isn't a task's (Help) gets none. `host:task` has no `schema`: in CompMD 0.3.0 a schema makes data a list of
- * records, and the task is one record; its values are typed when evaluated instead. Packs aren't here:
- * compmd.config.json makes the Mermaid pack ambient (§3c). */
-export function frontmatter(withTask = true): string {
-  const md = withTask ? { version: 1, data: [{ from: 'host:task', as: 'task' }] } : { version: 1 };
-  return `---\n${JSON.stringify({ md })}\n---\n`;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The frontmatter in front of every text, never stored in tasks.json (§3b). Written as JSON, which YAML reads as it
+ * is, so no value needs quoting rules. A task's text gets its task as `md.data.task`; a text that isn't a task's (Help)
+ * gets none. `host:task` has no `schema`: in CompMD 0.3.0 a schema makes data a list of records, and the task is one
+ * record; its values are typed when evaluated instead. Packs aren't here: compmd.config.json makes the Mermaid pack
+ * ambient (§3c).
+ *
+ * `own`: the text's own frontmatter, read (ownFrontmatter, ATM-1102), merged in: CompMD reads one frontmatter, never
+ * two (spec §2.1), so its fields, imports and data join the dashboard's. The dashboard's `md.version` stands, and so
+ * does its `task`: an entry of the text's own named `task` is left out, so a text can't replace `md.data.task`. */
+export function frontmatter(withTask = true, own: Record<string, unknown> = {}): string {
+  const ownMd = isRecord(own.md) ? own.md : {};
+  const ownData = Array.isArray(ownMd.data)
+    ? ownMd.data.filter((entry) => !(isRecord(entry) && entry.as === 'task'))
+    : [];
+  const data = withTask ? [{ from: 'host:task', as: 'task' }, ...ownData] : ownData;
+  const md: Record<string, unknown> = { ...ownMd, version: 1, data };
+  if (!data.length) delete md.data;
+  return `---\n${JSON.stringify({ ...own, md })}\n---\n`;
+}
+
+/** A YAML frontmatter at the start of a text (spec §2.1: `---` lines, a byte order mark ignored), its block and the
+ * text after it */
+const FRONTMATTER_BLOCK = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
+const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
+
+/**
+ * A text's own frontmatter (ATM-1102): its fields, read as YAML, and the text after it. null when the text starts with
+ * none, or with one that isn't a map of fields (a list, a scalar, YAML that doesn't parse): the text is then rendered
+ * as it was before, behind the dashboard's frontmatter, its `---` lines shown as written. YAML's core schema: no
+ * dates or custom tags, so every value is JSON's.
+ */
+export function ownFrontmatter(written: string): { fields: Record<string, unknown>; body: string } | null {
+  const text = written.startsWith(BYTE_ORDER_MARK) ? written.slice(1) : written;
+  const found = FRONTMATTER_BLOCK.exec(text);
+  if (!found) return null;
+  let fields: unknown;
+  try {
+    fields = parseYaml(found[1] ?? '', { schema: 'core' }) ?? {};
+  } catch {
+    return null;
+  }
+  return isRecord(fields) ? { fields, body: text.slice(found[0].length) } : null;
+}
+
+/** The document CompMD is given for a text: the dashboard's frontmatter, merged with the text's own if it has one, then
+ * the text. A text with its own frontmatter starts after the merged one, which is FRONTMATTER_LINES long too */
+export function textDocument(text: string, withTask = true): string {
+  const own = ownFrontmatter(text);
+  return own ? frontmatter(withTask, own.fields) + own.body : frontmatter(withTask) + text;
 }
 
 /** How many lines the frontmatter takes: a diagnostic's line in the text is its line in the document less these */
@@ -51,9 +96,10 @@ export const DOCUMENT = 'task.comp.md';
 export type BaseRequest = Pick<Request, 'packs' | 'ambient' | 'policy' | 'allowedOrigins'>;
 
 /** What CompMD's processor is given for one task text (§3): @compmd/vite's request (the plugin's packs, each strict:
- * its components run in a strict frame with no network), and the dashboard's own parts: the text alone, behind the
- * frontmatter, with no files to import and no remote data, and the task's own data, if it is a task's, as the one
- * `host:` source */
+ * its components run in a strict frame with no network), and the dashboard's own parts: the text behind the
+ * dashboard's frontmatter, merged with its own (textDocument), and the task's own data, if it is a task's, as the
+ * `host:task` source. The files, packs and remote data a text's own frontmatter names are added by CompMd.svelte
+ * (withDocumentFiles, withRegistryPacks, withRemoteData; ATM-1102) */
 export function compmdRequest(
   base: BaseRequest,
   text: string,
@@ -65,7 +111,7 @@ export function compmdRequest(
   return {
     ...base,
     path: DOCUMENT,
-    files: { [DOCUMENT]: frontmatter(!!task) + text },
+    files: { [DOCUMENT]: textDocument(text, !!task) },
     now: now.toISOString(),
     tz: timeZone,
     host: task ? { task: taskData(task) } : {},

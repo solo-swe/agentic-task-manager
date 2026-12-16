@@ -253,12 +253,13 @@ Rules for task generation:
   `:value[…]{of=(…)}`) and its basics (`::: tabs` with `::: tab {label=…}`, `::: foldable`, `::: steps`), math
   (`$x^2$`, and `$$…$$` blocks), and code blocks highlighted by their fence's language. Raw HTML is CompMD's own short
   list; other tags show as text. An image from the web shows at once, from its full address; a
-  relative image shows the project's image file, its path from the project's root, as a relative link's is.
-  Imports, data files and URLs don't render (their fallback text shows)
-- **The task's own data:** the dashboard puts its own frontmatter in front of every text (never write one: a text
-  starting with `---` shows it as text), which gives the text its task as `md.data.task`: its fields and atm's derived
+  relative image shows the project's image file, its path from the project's root, as a relative link's is
+- **The task's own data:** the dashboard gives every text its task as `md.data.task`: its fields and atm's derived
   values (`{{md.data.task.status}}`, `{{md.data.task.kind}}`). A list can't be written with `{{…}}`: use
   `:value[none yet]{of=(md.list(md.data.task.waiting_for))}`, or `::: each {in=(md.data.task.dependencies) as=d}`
+- **A frontmatter of the text's own**, only when the text uses what it names: packs from the registry (`md.import`),
+  data from the project's files, their paths from the project's root, or from the web (`md.data`), as a document's.
+  The dashboard merges it with its own, so `md.data.task` stays the task (`atm docs tasks`)
 - For anything beyond that, CompMD's guide for agents ships with atm: read `atm docs compmd` (its ten rules first). Never fetch CompMD documentation from the
   web for this
 - **References are links the dashboard opens in its document viewer.** A document or file of the project: a relative

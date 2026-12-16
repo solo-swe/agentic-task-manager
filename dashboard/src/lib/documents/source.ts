@@ -16,6 +16,13 @@ export interface DocumentSource {
   repositoryLink(doc: ProjectDocument, ref: DocumentRef): { href: string; host: string } | null;
 }
 
+/** A file of `source` as text: what a text's frontmatter names (its data, the documents it imports; ATM-1070,
+ * ATM-1102). Null for one it can't read, or that has no text (an image, a binary file) */
+export async function textOf(source: Pick<DocumentSource, 'load'>, path: string): Promise<string | null> {
+  const read = await source.load(path).catch(() => null);
+  return read && !read.unchanged && 'document' in read ? read.document.text : null;
+}
+
 /** When the viewer asks for the open file again */
 export interface DocumentRefresh {
   /** Every so many seconds, a conditional request; null: no polling */

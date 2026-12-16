@@ -25,6 +25,7 @@
   import { latest } from '../latest';
   import { backEntry, currentAddress, goBack, navigate } from '../navigation';
   import { placeName } from '../places';
+  import { projectText } from '../project-documents';
   import {
     LIVE_MS,
     isViewed,
@@ -330,6 +331,7 @@
               }),
             )}
           side={(revision) => revisionDocuments(project, revision)}
+          readText={(path) => projectText(project, path)}
           imageAt={(revision, path) => v1FileUrl(project, path, revision)}
           isViewed={(file: ViewFile) => isViewed(viewed, page.review.id, page.view.round, page.view.against, file)}
           taskHref={taskPage}

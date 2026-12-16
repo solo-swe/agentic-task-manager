@@ -169,6 +169,10 @@ overrides:
 importers:
 
   .:
+    dependencies:
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@comp-markdown/card':
         specifier: 1.0.0

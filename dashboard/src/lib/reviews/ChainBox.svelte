@@ -6,7 +6,7 @@
   import { draftActions } from './drafts';
   import { untrack } from 'svelte';
   import { focusOnShow } from './focus';
-  import { commentEdits, documentLinks, taskLinks } from './links';
+  import { commentEdits, documentLinks, fileTexts, taskLinks } from './links';
   import type { Chain, ReviewComment } from './types';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
   import { seenInView, unseenMarks } from './unseen';
@@ -41,6 +41,8 @@
   const openLink = documentLinks();
   /** A task's key in a comment: a link to it, for a task the page knows (ATM-593) */
   const tasks = taskLinks();
+  /** The project's files a comment names in its own frontmatter (ATM-1102) */
+  const readText = fileTexts();
 
   /** What drafting does on this page (ATM-612); none where drafts can't be kept */
   const drafts = draftActions();
@@ -226,7 +228,7 @@
     {:else if c.body.trim()}
       <!-- Drawn in its turn, nearest the view first, its text as written until then (ATM-789): a review of many comments
            opened at once froze the page for each, and left the page busy after it was gone -->
-      <div class="chain-body"><CompMd text={c.body} plain={c.body} onopen={openLink} {tasks} /></div>
+      <div class="chain-body"><CompMd text={c.body} plain={c.body} onopen={openLink} {tasks} {readText} /></div>
     {:else if c.poke}
       <div class="chain-body chain-poke-empty">Poked</div>
     {/if}

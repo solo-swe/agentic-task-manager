@@ -158,6 +158,42 @@ describe('a document’s data files through the real processor', () => {
   });
 });
 
+// ATM-1102: task text with a frontmatter of its own, merged with the dashboard's, reads the project's files as a
+// document does, and still has its task
+describe('task text with its own frontmatter through the real processor', () => {
+  const own =
+    '---\ntitle: Sales\nmd:\n  data:\n    - from: data/sales.csv\n      as: sales\n---\n' +
+    '# {{md.doc.title}} for {{md.data.task.id}}\n\n' +
+    '::: each {in=(md.data.sales) as=row}\n{{row.month}}: {{row.total}}\n::: /each\n';
+  const read = async (path: string) => (path === 'data/sales.csv' ? 'month,total\nJan,12\nFeb,30\n' : null);
+
+  it('its data file is read from the project’s root and its rows render, beside its task and its own fields', async () => {
+    const request = await withDocumentFiles({ frontmatterOf }, requestFor(own), read);
+    expect(Object.keys(request.files)).toEqual(['task.comp.md', 'data/sales.csv']);
+    const document = new OpenDocument(request);
+    try {
+      const shown = textOf(document.expanded);
+      expect(shown).toContain('Sales for T-7');
+      expect(shown).toContain('Jan: 12');
+      expect(shown).toContain('Feb: 30');
+      expect(document.diagnostics.map((d: { code: string }) => d.code)).not.toContain('F026');
+    } finally {
+      document.free();
+    }
+  });
+
+  it('its own `task` entry is left out: `md.data.task` is still the task', () => {
+    const r = run('---\nmd:\n  data:\n    - from: host:other\n      as: task\n---\nIt is {{md.data.task.id}}.\n');
+    expect(textOf(r.expanded)).toContain('It is T-7.');
+  });
+
+  it('without its files given, the source is missing (F026) and the rest still renders', () => {
+    const r = run(own);
+    expect(r.diagnostics.map((d: { code: string }) => d.code)).toContain('F026');
+    expect(textOf(r.expanded)).toContain('Sales for T-7');
+  });
+});
+
 // ATM-1101: a document's remote data, which the viewer fetches for the processor (it fetches nothing)
 describe('a document’s remote data through the real processor', () => {
   const URL_A = 'https://data.example/sales.csv';
@@ -232,12 +268,18 @@ describe('task text through the real processor', () => {
     expect(r.diagnostics.every((d) => d.stage === 'evaluate')).toBe(true);
   });
 
-  it('a frontmatter written in the task text is only text: it can’t import data, packs or files', () => {
-    const r = run(
-      '---\nmd:\n  data:\n    - from: https://example.com/x.json\n      as: x\n  import:\n    - from: "@kit/ui@1"\n      names: [card]\n---\n',
-    );
+  it('a frontmatter written in the task text is the text’s own (ATM-1102): read, not shown; what it names is asked for', () => {
+    const text =
+      '---\nmd:\n  data:\n    - from: https://example.com/x.json\n      as: x\n  import:\n    - from: "@kit/ui@1"\n      names: [card]\n---\n';
+    const r = run(text);
+    // Every origin is allowed (ATM-1062): the remote source is listed for the page to fetch, never refused
     expect(codes(r)).not.toContain('F028');
-    expect(textOf(r.expanded)).toContain('https://example.com/x.json');
+    expect(sources(requestFor(text)).remote).toEqual(['https://example.com/x.json']);
+    // The pack it imports is one to resolve from the registry
+    const { packs } = sources(requestFor(text));
+    expect(packs).toHaveLength(1);
+    expect(JSON.stringify(packs)).toContain('@kit/ui');
+    expect(textOf(r.expanded)).not.toContain('https://example.com/x.json');
   });
 
   // The packs atm bundles (ATM-791): Mermaid, and the wireframe, card and columns packs

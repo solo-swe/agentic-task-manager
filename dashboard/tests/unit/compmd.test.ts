@@ -12,6 +12,8 @@ import {
   externalLinks,
   frontmatter,
   FRONTMATTER_LINES,
+  ownFrontmatter,
+  textDocument,
   gutterRows,
   hrefOf,
   legibleRows,
@@ -459,6 +461,102 @@ describe('what CompMD is given', () => {
     const request = compmdRequest(base, '# Help', undefined);
     expect(request.files['task.comp.md']).toBe(text + '# Help');
     expect(request.host).toEqual({});
+  });
+});
+
+describe('a text’s own frontmatter (ATM-1102)', () => {
+  /** The fields of a frontmatter the dashboard wrote */
+  const fieldsOf = (document: string) => JSON.parse(document.split('\n')[1]);
+  const TASK = { from: 'host:task', as: 'task' };
+
+  it('a text that starts with one: its fields read as YAML, and the text after it', () => {
+    const own = ownFrontmatter(
+      '---\ntitle: Sales\nmd:\n  import:\n    - from: "@comp-markdown/chart@1"\n---\n# Body\n',
+    );
+    expect(own).toEqual({
+      fields: { title: 'Sales', md: { import: [{ from: '@comp-markdown/chart@1' }] } },
+      body: '# Body\n',
+    });
+  });
+
+  it('its forms: an empty one, a byte order mark, CRLF, trailing spaces, the text ending at it', () => {
+    expect(ownFrontmatter('---\n---\nx')).toEqual({ fields: {}, body: 'x' });
+    expect(ownFrontmatter(String.fromCharCode(0xfeff) + '---\na: 1\n---\nx')).toEqual({ fields: { a: 1 }, body: 'x' });
+    expect(ownFrontmatter('---\r\na: 1\r\n---\r\nx')).toEqual({ fields: { a: 1 }, body: 'x' });
+    expect(ownFrontmatter('--- \na: 1\n---  \nx')).toEqual({ fields: { a: 1 }, body: 'x' });
+    expect(ownFrontmatter('---\na: 1\n---')).toEqual({ fields: { a: 1 }, body: '' });
+  });
+
+  it('none: no `---` first, a block never closed, a list or a scalar, YAML that doesn’t parse', () => {
+    for (const text of [
+      '# Title\n---\na: 1\n---\n',
+      ' ---\na: 1\n---\n',
+      '---\na: 1\n',
+      '---\n- a\n- b\n---\n',
+      '---\njust words\n---\n',
+      '---\na: [1, 2\n---\n',
+      '',
+    ])
+      expect(ownFrontmatter(text), JSON.stringify(text)).toBeNull();
+  });
+
+  it('YAML’s core schema: a date stays a string, so every value is JSON’s', () => {
+    expect(ownFrontmatter('---\ndue: 2026-12-17\n---\n')?.fields).toEqual({ due: '2026-12-17' });
+  });
+
+  it('merged: the text’s fields, imports and data join the dashboard’s, the task first; the version is the dashboard’s', () => {
+    const merged = frontmatter(true, {
+      title: 'Sales',
+      md: {
+        version: 7,
+        import: [{ from: '@comp-markdown/chart@1', names: ['chart'] }],
+        data: [{ from: './s.csv', as: 's' }],
+      },
+    });
+    expect(fieldsOf(merged)).toEqual({
+      title: 'Sales',
+      md: {
+        version: 1,
+        import: [{ from: '@comp-markdown/chart@1', names: ['chart'] }],
+        data: [TASK, { from: './s.csv', as: 's' }],
+      },
+    });
+    expect(merged.split('\n').length - 1).toBe(FRONTMATTER_LINES);
+  });
+
+  it('a text can’t replace `md.data.task`: its own entry named `task` is left out', () => {
+    const merged = frontmatter(true, {
+      md: {
+        data: [
+          { from: './fake.json', as: 'task' },
+          { from: './s.csv', as: 's' },
+        ],
+      },
+    });
+    expect(fieldsOf(merged).md.data).toEqual([TASK, { from: './s.csv', as: 's' }]);
+  });
+
+  it('a text that is no task’s keeps its own data only; with none, no data at all', () => {
+    expect(fieldsOf(frontmatter(false, { md: { data: [{ from: './s.csv', as: 's' }] } })).md).toEqual({
+      version: 1,
+      data: [{ from: './s.csv', as: 's' }],
+    });
+    expect(fieldsOf(frontmatter(false, { title: 'Help' }))).toEqual({ title: 'Help', md: { version: 1 } });
+  });
+
+  it('an `md` or `md.data` that isn’t what CompMD reads is the dashboard’s alone', () => {
+    expect(fieldsOf(frontmatter(true, { md: 'nonsense' })).md).toEqual({ version: 1, data: [TASK] });
+    expect(fieldsOf(frontmatter(true, { md: { data: 'x' } })).md).toEqual({ version: 1, data: [TASK] });
+    expect(fieldsOf(frontmatter(false, { md: { data: 'x' } })).md).toEqual({ version: 1 });
+  });
+
+  it('the document CompMD is given: the merged frontmatter, then the text after its own; without one, as before', () => {
+    expect(textDocument('---\ntitle: T\n---\n# Body')).toBe(frontmatter(true, { title: 'T' }) + '# Body');
+    expect(textDocument('# Body')).toBe(frontmatter() + '# Body');
+    expect(textDocument('---\n- a\n---\n# Body', false)).toBe(frontmatter(false) + '---\n- a\n---\n# Body');
+    expect(compmdRequest(base, '---\ntitle: T\n---\nx', task).files['task.comp.md']).toBe(
+      frontmatter(true, { title: 'T' }) + 'x',
+    );
   });
 });
 

@@ -1695,6 +1695,18 @@ page's script is atm's own by hash and CompMD's runtime by path, never inline or
 page's `connect-src`, so this needs script atm didn't ship running in the page first, which the rest of the policy
 still refuses. The rest of both policies is unchanged.
 
+**Task text renders like documents (ATM-1102).** Guard 6 of `docs/compmd-guards-removal.md` is gone: a task's text,
+its notes and questions, a review's summary and its comments may start with a frontmatter of their own. The dashboard
+merges it with its own (`frontmatter` in `dashboard/src/lib/compmd.ts`: the text's YAML read with `yaml`'s core
+schema, a direct dependency now, then written back as JSON), keeping its `md.version` and its `md.data.task`: an entry
+of the text's own named `task` is left out, so no text can pass another record off as its task. What the frontmatter
+names is then given as a document's is: the project's files (`withDocumentFiles`, from the working copy through the
+same documents route, paths from the project's root, at most 20), registry packs (`withRegistryPacks`, run in
+CompMD's frames) and remote data (`withRemoteData`, ATM-1101). The risk is the analysis's: a text anyone who can change
+`tasks.json` or a review's files wrote can show the project's files in the details panel or a review, which its reader
+can already open in the viewer, and run a registry pack's code in CompMD's frames, as a document can. A text with no
+frontmatter of its own, nearly every one, does none of this. No entry point, command or field is added.
+
 **CompMD's part of the page policies comes from its `cspFor` (ATM-1029).** atm no longer writes what a host page must
 allow for CompMD: the dashboard's CompMD build asks `@compmd/vite`'s `cspFor` for each origin atm serves the bundle
 at (atm serve's `<page origin>/assets/compmd/<version>/compmd/`, written `{origin}`, and the app's `compmd://localhost`
