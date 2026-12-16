@@ -48,3 +48,11 @@
     **Checks that pin these:** `dashboard/tests/checks/security-headers.test.ts`, invariants I13 and I26 in `docs/security-architecture.md`, the app's `tests.rs`, which asserts the window has no `frame-src`, and `navigation.rs`'s own tests.
 
     One I would keep, for you to decide: number 4 doesn't limit what renders. It stops any frame, including a pack's code, from calling the app's commands (writing files, opening URLs). Also not a guard but related: atm serve serves CompMD's frames on the dashboard's own origin, which is why `player.html` runs as the dashboard (Finding 2).
+    - **Hakan Serce** · 2026-12-16T09:15:38Z · c10
+      Cool, now create a task that provides an analysis of removing the guards above, what risk we are taking and what it takes to implement with detailed implementation steps, and start working on it.
+      - **claude:04883633** · 2026-12-16T09:16:25Z · c11
+        Created ATM-1098 (Fast Releases, P1): the analysis of removing each guard, with the risk, what CompMD covers in its place, and detailed implementation steps, in docs/compmd-guards-removal.md. Started on it, and it comes to you as a document review.
+        - **Hakan Serce** · 2026-12-16T09:17:08Z · c12
+          now add a dependency from 1017 to 1098, we will repeat the test after 1098 and related implementations tasks are completed.
+          - **claude:04883633** · 2026-12-16T09:18:02Z · c13
+            Done: ATM-1017 now depends on ATM-1098. It stays with your changes requested until ATM-1098 and its implementation tasks are done, then the test runs again (atm refuses to start it before).

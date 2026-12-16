@@ -2,12 +2,12 @@
 id = "01a26e5c-cbd1-7702-b751-02ac5ee2caf3"
 number = 359
 title = "Test: chart, data table, Spotify and YouTube in a CompMD document"
-status = "open"
+status = "changes_requested"
 tasks = ["ATM-1017"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T07:45:04Z
-updated = 2026-12-16T09:12:03Z
+updated = 2026-12-16T09:18:02Z
 +++
 
 ATM-1017 run again, without the user, in the Docker harness (`tests/remote-e2e/`). Chromium ran in the pinned Playwright container, and the app's WebKitGTK over WebKitWebDriver, against CompMD 1.2.0 and the packs at 1.0.0. The report is `docs/test-reports/ATM-1017/report.md`, with screenshots.
