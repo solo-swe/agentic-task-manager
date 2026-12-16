@@ -7,7 +7,7 @@ tasks = ["ATM-1102"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T22:23:32Z
-updated = 2026-12-16T22:23:32Z
+updated = 2026-12-16T22:31:57Z
 +++
 
 Task text, notes, questions, a review's summary and its comments can now start with a frontmatter of their own, as a
