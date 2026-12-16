@@ -949,9 +949,9 @@ dependencies = [
 
 [[package]]
 name = "corridor"
-version = "0.4.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a294a01b8a2d037e4621c317e4fb46c04200353d3e343f4d11b3ec1279c24b59"
+checksum = "20366ae0adb404e4b20d092feaee4873859b8627d4ab4f4c811cf62c162391e0"
 dependencies = [
  "bytes",
  "corridor-bridges",
@@ -966,9 +966,9 @@ dependencies = [
 
 [[package]]
 name = "corridor-bridges"
-version = "0.4.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0dd901fc2c8b49f7faac10d69707bd7847bc929b6ec05d4903ef317611d8a78c"
+checksum = "fa79e57ed9f6fa8605ed21673662a0493987778802fa8cad633e157bbc3c92d6"
 
 [[package]]
 name = "cpufeatures"

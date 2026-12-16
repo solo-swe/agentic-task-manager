@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ::corridor::Error as CorridorError;
-use ::corridor::{BuildSource, Fix, RemoteError, State, Versions};
+use ::corridor::{BuildSource, Fix, LinkLoss, RemoteError, State, Versions};
 use atm_common::{
     Error, Instant, Machine, MachineHost, MachineId, MachineUser, ProjectId, WorkspaceId,
 };
@@ -257,27 +257,29 @@ fn corridors_states_are_atms() {
             },
         ),
         (
+            // corridor's reason, in its words (corridor 1.0's LinkLoss)
             State::Reconnecting {
                 attempt: 3,
                 at: now + Duration::from_secs(30),
-                why: "the link was lost".into(),
+                why: LinkLoss::BridgeSilent,
             },
             LinkState::Reconnecting {
                 retry_in: 30,
-                why: "the link was lost".into(),
+                why: LinkLoss::BridgeSilent.to_string(),
             },
         ),
         (
             State::Reconnecting {
                 attempt: 1,
                 at: now.checked_sub(Duration::from_secs(5)).unwrap_or(now),
-                why: "now".into(),
+                why: LinkLoss::Network("connection refused".into()),
             },
             LinkState::Reconnecting {
                 retry_in: 0,
-                why: "now".into(),
+                why: LinkLoss::Network("connection refused".into()).to_string(),
             },
         ),
+        (State::WaitingForRemoteSide, LinkState::Connecting),
         (State::Offline, LinkState::Offline),
         (
             State::Failed(CorridorError::HostKeyChanged),
@@ -848,18 +850,42 @@ async fn after_a_loss_the_state_it_is_in_or_the_first_past_underway() {
     );
 }
 
+/// ssh is given the host with its user; another port than 22 as an ssh URI (corridor 1.0), an IPv6 address bracketed
 #[test]
-fn ssh_is_given_the_host_with_its_user_and_never_a_port() {
-    assert_eq!(ssh_destination(&machine(None, None)).unwrap(), "box.lan");
-    assert_eq!(
-        ssh_destination(&machine(Some("ana"), Some(22))).unwrap(),
-        "ana@box.lan"
-    );
-    let other_port = ssh_destination(&machine(Some("ana"), Some(2222))).unwrap_err();
-    assert!(
-        matches!(&other_port, Error::Refused(m) if m.contains("port 2222") && m.contains("~/.ssh/config")),
-        "{other_port}"
-    );
+fn ssh_is_given_the_host_with_its_user_and_another_port_as_a_uri() {
+    let at = |host: &str, user: Option<&str>, port: Option<u16>| {
+        let m = Machine::new(
+            id("box"),
+            "Build box",
+            MachineHost::parse(host).unwrap(),
+            user.map(|u| MachineUser::parse(u).unwrap()),
+            port.map(|p| NonZeroU16::new(p).unwrap()),
+            Instant::from_unix_seconds(1_777_622_400),
+        );
+        ssh_destination(&m).unwrap()
+    };
+    for (host, user, port, destination) in [
+        ("box.lan", None, None, "box.lan"),
+        ("box.lan", Some("ana"), None, "ana@box.lan"),
+        ("box.lan", Some("ana"), Some(22), "ana@box.lan"),
+        ("box.lan", None, Some(22), "box.lan"),
+        ("box.lan", Some("ana"), Some(2222), "ssh://ana@box.lan:2222"),
+        ("box.lan", None, Some(2222), "ssh://box.lan:2222"),
+        ("10.0.0.5", None, Some(2222), "ssh://10.0.0.5:2222"),
+        (
+            "fe80::1",
+            Some("ana"),
+            Some(2222),
+            "ssh://ana@[fe80::1]:2222",
+        ),
+        ("fe80::1", None, None, "fe80::1"),
+    ] {
+        assert_eq!(
+            at(host, user, port),
+            destination,
+            "{host} {user:?} {port:?}"
+        );
+    }
     let newer: Machine =
         serde_json::from_str(r#"{"id": "box", "host": "box.lan", "route": "carrier-pigeon"}"#)
             .unwrap();

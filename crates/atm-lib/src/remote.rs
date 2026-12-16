@@ -268,7 +268,8 @@ impl LinkState {
         use ::corridor::State as S;
         match state {
             _ if connected => Self::Connected,
-            S::Connecting | S::Connected(_) => Self::Connecting,
+            // The bridge runs there and waits for atm service's answer (corridor 1.0): still connecting, to the user
+            S::Connecting | S::WaitingForRemoteSide | S::Connected(_) => Self::Connecting,
             S::Installing {
                 attempt,
                 sent,
@@ -282,7 +283,7 @@ impl LinkState {
             S::AwaitingApproval { url } => Self::AwaitingApproval { url: url.clone() },
             S::Reconnecting { at, why, .. } => Self::Reconnecting {
                 retry_in: at.saturating_duration_since(now).as_secs(),
-                why: why.clone(),
+                why: why.to_string(),
             },
             S::Offline => Self::Offline,
             S::Failed(error) => Self::failed(error),
@@ -674,12 +675,12 @@ pub fn call_failure(machine: &str, error: &::corridor::Error) -> Error {
     }
 }
 
-/// What `ssh` is given to reach `machine`: its host, as `user@host` with a user. A port isn't, as corridor's route
-/// through the system's `ssh` takes none: a machine on another port is reached by a `Host` entry of `~/.ssh/config`
-/// named as its host, with its port there.
+/// What `ssh` is given to reach `machine`: its host, as `user@host` with a user; on a port other than 22, an ssh URI
+/// with it, `ssh://user@host:2222` (corridor 1.0 takes a port only in the destination, so the user's `~/.ssh/config`
+/// still says the rest).
 ///
 /// # Errors
-/// `Refused` for a route this atm doesn't know, or a port other than 22.
+/// `Refused` for a route this atm doesn't know.
 pub fn ssh_destination(machine: &Machine) -> Result<String> {
     if machine.route() != Some(MachineRoute::Ssh) {
         return Err(Error::Refused(format!(
@@ -687,17 +688,15 @@ pub fn ssh_destination(machine: &Machine) -> Result<String> {
             machine.name()
         )));
     }
-    if machine.port().is_some_and(|port| port.get() != 22) {
-        return Err(Error::Refused(format!(
-            "{} is on port {}, which atm can't give ssh yet: add a Host entry for it to ~/.ssh/config, with its \
-             port, and use that name as its host",
-            machine.name(),
-            machine.port().map_or(0, std::num::NonZeroU16::get)
-        )));
-    }
-    Ok(match machine.user() {
-        Some(user) => format!("{}@{}", user.as_str(), machine.host().as_str()),
-        None => machine.host().as_str().to_string(),
+    let host = machine.host().as_str();
+    let user = machine.user().map(|user| format!("{}@", user.as_str()));
+    let user = user.as_deref().unwrap_or("");
+    Ok(match machine.port().map(std::num::NonZeroU16::get) {
+        // Another port is part of the destination, as an ssh URI (corridor 1.0, OpenSSH 7.7 on): an IPv6 address in
+        // brackets there; on 22, or none, ssh's own form, so the user's ~/.ssh/config says the rest
+        Some(port) if port != 22 && host.contains(':') => format!("ssh://{user}[{host}]:{port}"),
+        Some(port) if port != 22 => format!("ssh://{user}{host}:{port}"),
+        _ => format!("{user}{host}"),
     })
 }
 
