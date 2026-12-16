@@ -21221,14 +21221,14 @@
       "description": "## The bugs\n1. A problem with remote projects (as the refused project reorder showed) is shown at the bottom of the app's sidebar. It belongs in the footer (the status bar), where the page's other notices are.\n2. A long footer message pushes the footer's other parts (the copyright, the version, the links) onto a second line. The footer is never two lines.\n\n## Change\n- The workspace notice (`dashboard.workspaceNotice`) shows in the footer, not at the sidebar's foot.\n- The footer is always one line: when there isn't room, its parts are cut short with `…`, and hovering a part that is cut shows its whole text.\n\n## Tests\nUnit or component tests for where the notice shows and for the footer's cut parts' titles; an e2e spec that a long notice leaves the footer one line high, in the app's layout and the web's.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/Footer.svelte",
         "dashboard/src/lib/shell/Sidebar.svelte"
       ],
       "created_at": "2026-12-16T03:24:28Z",
-      "updated_at": "2026-12-16T03:36:26Z",
+      "updated_at": "2026-12-16T04:56:12Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21253,15 +21253,39 @@
         }
       ],
       "review_requested_at": "2026-12-16T03:36:26Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-16T03:36:26Z",
           "kind": "review",
           "text": "CR-428: A remote project's notice in the footer, a footer of one line",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T04:55:57Z",
+          "kind": "note",
+          "text": "Approved: in CR-428 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-16T04:56:12Z",
+          "kind": "outcome",
+          "text": "Footer notice, one-line footer with cut parts titled whole. CR-428 approved.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-16T03:36:26Z",
+          "to": "2026-12-16T04:55:57Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-16T04:56:12Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

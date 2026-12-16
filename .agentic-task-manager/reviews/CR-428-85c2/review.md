@@ -2,12 +2,12 @@
 id = "01a27cec-3d09-7049-b067-bd82d35785c2"
 number = 428
 title = "A remote project's notice in the footer, a footer of one line"
-status = "open"
+status = "approved"
 tasks = ["ATM-1093"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T03:36:26Z
-updated = 2026-12-16T03:36:26Z
+updated = 2026-12-16T04:55:57Z
 +++
 
 ## What changed
