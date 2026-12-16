@@ -21597,7 +21597,7 @@
       "description": "When neither a task, nor its first component, nor the project (`meta.review`) sets a review mode, atm falls back to `none`: an agent marks the task done with no review. Make that fallback `async`, so an agent's work gets a code review by default while agents go on with other tasks.\n\n## Change\n- The fallback in atm's review-mode resolution (`none` → `async`); a project, component or task that says `none` keeps it.\n- Everything that names the fallback: the schema's description of `review`, `atm docs` (the review modes, the rules), the skills that say \"else `none`\" (`atm-do-task`, `atm-loop-tasks`, `atm-create-tasks`), the dashboard where it shows a task's effective mode, and the docs that describe it.\n- A project that relied on the old fallback: say in the changelog how to keep it (`meta.review: none`).\n\n## Tests\nUnit tests of the resolution (nothing set → `async`; each level's `none` kept), the CLI scenarios that finish a task with no mode set, and the dashboard's display of the effective mode.\n\nThe skills and `docs/agent/` change, so the agent sandbox runs before the release PR merges.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-common/schema/tasks.schema.json",
@@ -21608,7 +21608,7 @@
         "CHANGELOG.md"
       ],
       "created_at": "2026-12-16T07:35:27Z",
-      "updated_at": "2026-12-16T07:48:29Z",
+      "updated_at": "2026-12-16T08:46:53Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21636,15 +21636,39 @@
         }
       ],
       "review_requested_at": "2026-12-16T07:48:29Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-16T07:48:29Z",
           "kind": "review",
           "text": "CR-432: The default review mode is async, not none",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T08:46:41Z",
+          "kind": "note",
+          "text": "Approved: in CR-432 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-16T08:46:53Z",
+          "kind": "outcome",
+          "text": "CR-432 approved: the default review mode is async, the detail chip hides the default.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-16T07:48:29Z",
+          "to": "2026-12-16T08:46:41Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-16T08:46:53Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

@@ -2,12 +2,12 @@
 id = "01a27dd2-fecf-755c-85ca-94b77be8d3a5"
 number = 432
 title = "The default review mode is async, not none"
-status = "open"
+status = "approved"
 tasks = ["ATM-1097"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T07:48:29Z
-updated = 2026-12-16T07:48:29Z
+updated = 2026-12-16T08:46:41Z
 +++
 
 With nothing set (task, its first component, the project's `meta.review`), atm now gives a task the `async` review
