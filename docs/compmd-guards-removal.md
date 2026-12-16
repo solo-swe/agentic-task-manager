@@ -48,73 +48,77 @@ provider's page (ATM-1017, Finding 1).
 app's page. Allowing every `https:` page would let the window load any web page, which would look like part of the
 app. The goal is: CompMD's frames load what CompMD's policy says they may, and the window loads nothing else.
 
-**What the platforms let the app tell apart.** Checked against wry 0.57.1's source (the app's version) and the vendors'
-docs:
-- The handler (`on_navigation`, wry's `with_navigation_handler`) gets only the URL, never the frame, on every
-  platform.
-- **Windows:** it is wired to WebView2's `NavigationStarting`, which Microsoft documents as the main frame's only
-  (frames raise `FrameNavigationStarting`, which wry doesn't use). So on Windows frames already pass, the window is
-  guarded, and the players should draw today. That is still to be checked in the Windows VM.
-- **Linux, and very likely macOS:** wry checks no frame, and a frame's navigation reaches the handler. ATM-1017 saw
-  this on Linux: `atm-app: a webview's navigation to https://www.youtube-nocookie.com/… was refused`. On macOS, wry
-  reads no `targetFrame` either.
-- A main-frame-only rule can't be written with what Tauri gives. It would need a native policy per platform
-  (`with_webview`, beside wry's own handlers), or a change to wry that passes the frame.
+**What Tauri gives.** Checked against wry 0.57.1's source (the app's version) and the vendors' docs: the handler
+(`on_navigation`, wry's `with_navigation_handler`) gets only the URL, never the frame, on every platform. On Linux a
+frame's navigation reaches it too (ATM-1017: `atm-app: a webview's navigation to https://www.youtube-nocookie.com/…
+was refused`).
 
-**The proper rule: CompMD's own policy decides where a frame goes.** The bundle the app ships says, in its
-manifest's policy, which origins each pack's frames may reach: the `network` of each permissive pack. With atm's
-`compmd.config.json`, those are the seven embed packs' providers:
-- `https://www.youtube-nocookie.com`
-- `https://player.vimeo.com`
-- `https://open.spotify.com`
-- `https://w.soundcloud.com`
-- `https://embed.bsky.app`
-- `https://platform.twitter.com`
-- `https://www.instagram.com`
+**The rule (CR-433 c3): the main frame goes nowhere but the app's own page; frames are CompMD's.**
+- **The main frame** may load only the app's page (`tauri://localhost`, or the dev server's origin in a dev build)
+  and `about:blank`, as today.
+- **Frames** get no check from atm. The page's `frame-src`, which CompMD's `cspFor` gives and `runCheck` requires,
+  decides where they may go, and `player.html`'s own policy decides for a provider's page inside it. That is exactly
+  what CompMD asks for, with no atm list of providers to keep in step.
 
-So the rule becomes: a navigation may go to the app's page, CompMD's frames, atm's files and `about:`, as now, **or
-to an origin that CompMD's policy gives a pack**. Read from the bundle when the app is built, it is not a list of
-atm's own: a pack added to `compmd.config.json`, or a CompMD release that changes a pack's providers, changes it with no
-change in atm. Everything else stays refused, in frames and in the window:
-- any other web page;
-- `file:`, `data:`, `javascript:`, `blob:`.
+**How each platform can tell the main frame apart.** None can through Tauri's `on_navigation`, so the main-frame check
+is built per platform, at the level where the platform knows the frame:
 
-**What this risks.**
-- **The window** could go only to one of those providers' embed pages, and only if something navigates it:
-  - pack code and provider pages can't, since their frames' sandboxes have no `allow-top-navigation`;
-  - atm's own page script is the page's only script;
-  - a link click goes to the browser (`external-links.ts`).
+- **Windows (WebView2).** wry wires the handler to `NavigationStarting`, which Microsoft documents as "raised when the
+  WebView main frame is requesting permission to navigate"; frames raise `FrameNavigationStarting`, which wry
+  doesn't use. So on Windows `on_navigation` *is* the main-frame guard already: `may_load` keeps today's rule there,
+  and frames are free. Nothing to build; to check in the Windows VM.
+- **Linux (WebKitGTK).** `decide-policy`'s navigation action is raised "in either the main frame or a subframe", and
+  no public API on it says which (only `get_frame_name`, for `target="_blank"`). wry's handler also consumes every
+  navigation action (it calls `use` or `ignore` and returns `TRUE`, which stops later handlers). But the **response**
+  decision says it: `webkit_response_policy_decision_is_main_frame_main_resource` ("whether the request is the main
+  frame main resource", WebKitGTK 2.40; `ResponsePolicyDecisionExt::is_main_frame_main_resource` in webkit2gtk-rs
+  2.0, feature `v2_40`), and wry leaves response decisions alone (returns `FALSE`). So:
+  - `on_navigation` stops judging the web: it allows any navigation, frames and main frame alike, except the schemes
+    no page needs (`file:`, `javascript:` and the like stay refused, as CSP refuses them in frames anyway);
+  - a `decide-policy` handler of atm's, connected through `WebviewWindow::with_webview` on the WebKitGTK view,
+    ignores a **response** that is the main frame's main resource unless its URL is the app's own. The request has
+    gone out, but nothing of the page is parsed, run or shown: the window stays on the app's page.
   
-  An embed page in the window gets no commands: Tauri gives remote origins no capability, and guard 4 refuses any
-  origin but the page's.
-- **A provider page's own frames.** A provider page that frames another origin of its own (a sign-in, an ad) has that
-  frame refused, as now. YouTube's and Spotify's players drew under atm serve. Whether they draw fully in the app with
-  this rule is what ATM-1017's repeat checks.
-- **A strict embed:** a use of an embed pack that isn't trusted, whose page CompMD shows on the reader's
-  confirmation, for any `https:` page. It stays refused in the app: its origin is in no pack's `network`. That is the
-  rule doing its job. CompMD's confirmation exists because such a page is arbitrary.
+  The floor goes up to WebKitGTK 2.40 (March 2023). Ubuntu 22.04 and Debian 11/12 ship later ones through their
+  security updates; the app's install notes and `cargo make cross` say so, and the app refuses to start below it
+  rather than run unguarded.
+- **macOS (WKWebView).** WebKit gives the frame on both decisions (`WKNavigationAction.targetFrame.isMainFrame`,
+  `WKNavigationResponse.isForMainFrame`), but wry's navigation delegate reads neither and hands on only the URL. Its
+  delegate is wry's own class, so atm can't add a method to it. Two ways, in this order:
+  1. **Upstream:** a change to wry (and Tauri's `on_navigation`) that passes whether the navigation is the main
+     frame's, on all three platforms (WebView2's two events, WebKitGTK's response decision, WebKit's `targetFrame`).
+     It is the clean answer, and it would replace the per-platform code here. It waits on their review and release.
+  2. **Meanwhile, in atm:** through `with_webview`, wrap the `WKWebView`'s navigation delegate in one of atm's that
+     answers `decidePolicyForNavigationResponse` itself (refusing a main-frame response off the app's page) and
+     forwards every other message to wry's delegate (`forwardingTargetForSelector:`), so downloads and page-load
+     events keep working. It is Objective-C runtime work, tested only on a Mac.
+  
+  Until one of them is in, macOS keeps today's strict rule (frames included), so the players stay blank on macOS and
+  nothing is opened there.
+
+**What this risks.** Nothing new for the window: on Linux and Windows it can't load any page but the app's, exactly
+as today. Frames go where CompMD's `frame-src` lets them, which is CompMD's design. On Linux, a refused main-frame
+navigation still sends its request (the response decision comes after it): a GET to a web page, with no cookies of
+the app's and nothing loaded. On macOS nothing changes until the wrapper or wry's change is in.
 
 **What it takes.**
-1. `app/src-tauri/build.rs` already hands the bundle to CompMD's plugin
-   (`dashboard/dist/assets/compmd/<version>/compmd`). It also reads that bundle's `manifest.json` policy, and writes
-   the packs' `network` origins into the generated code, beside the asset table.
-2. In `navigation.rs`, `may_load` allows a URL whose origin (scheme, host and port) is one of them, exactly, after the
-   app's own origins. Nothing else changes: the window, `about:` and the schemes refused stay as they are.
-3. Update the tests:
-   - `a_webview_loads_…`: a provider's embed URL allowed, `https://example.com/` still refused, and a look-alike
-     host refused (`https://www.youtube-nocookie.com.example.com/`);
-   - a test that the origins come from the bundle's policy, not from a list in atm's code.
-4. `docs/security-architecture.md`: the navigation rule (audit A6) says frames and the window go where CompMD's policy
-   allows, and nowhere else.
-5. Test it in the Docker harness's app: ATM-1017's document, the players draw, and the log shows no refusal. Also check
-   on Windows in the VM that nothing changed there.
+1. `navigation.rs`: `may_load` per platform. Windows: as today. Linux: the web allowed, the odd schemes refused. macOS:
+   as today, until step 4. Its tests, by platform.
+2. A new adapter, `app/src-tauri/src/main_frame.rs` (Linux): connects the `decide-policy` handler through
+   `with_webview` when the window is made, and refuses a main-frame main resource off the app's page. The decision
+   itself (`main_frame_may_load(url)`) is a function in `navigation.rs`, unit-tested; the adapter goes on the coverage
+   allowlist, run by an integration test that navigates the window to a web page and sees it stay.
+3. `webkit2gtk` with `v2_40` in `app/src-tauri/Cargo.toml` (Linux only), the floor in the install notes and the
+   startup check.
+4. macOS: the delegate wrapper, in its own task, tested on a Mac; and the wry issue or pull request for the main-frame
+   flag, linked from it.
+5. `docs/security-architecture.md`: audit A6 says the main frame stays on the app's page on every platform, and frames
+   go where the page's `frame-src` lets them.
+6. Test it: the Docker harness's app (Linux) with ATM-1017's document, the players draw and the log shows no refusal;
+   a navigation of the window to a web page is refused. The same in the Windows VM.
 
-**Later, if it is wanted: the main frame alone.** A rule for the main frame only would also keep the window off the
-providers' pages. That needs a native navigation policy on Linux and macOS through `with_webview`, or a change to wry
-that passes the frame. Windows has it already. It is a change of its own, and not needed for CompMD.
-
-**Recommendation:** the proper rule above. CompMD's frames get everything its policy grants, and the window can't load
-any other page.
+**Recommendation:** this rule. It gives CompMD's frames everything CompMD allows, and keeps the main frame on the
+app's page. Linux and Windows get it now. macOS gets it with the delegate wrapper, or with wry's change when it lands.
 
 ### 2. The app window's own policy
 
@@ -361,7 +365,7 @@ departing from CompMD's host model.
 
 | # | Guard | Limits CompMD? | Risk if removed | Recommendation |
 |---|---|---|---|---|
-| 1 | App navigation guard | Yes: the players | Opened wide, the window could load any page | Allow the origins CompMD's policy gives packs, nothing else |
+| 1 | App navigation guard | Yes: the players | Opened wide, the window could load any page | Main frame: the app's page only; frames: CompMD's `frame-src` |
 | 2 | App window policy | `connect-src`: remote data | `connect-src`: low. The rest: no backstop for script in the page | Open `connect-src`; keep the rest |
 | 3 | `open_url` schemes | No (same as `safeUrl`) | Other schemes handed to the system | Keep |
 | 4 | Only the page calls commands | No | A pack's code calling the app's commands (high) | Keep |
@@ -372,8 +376,8 @@ departing from CompMD's host model.
 | 9 | External links: new tab, no opener | No | Reverse tabnabbing, Referer | Keep |
 | 10 | Help's relative links | No | None | Not a guard |
 
-So the guards that limit what CompMD does are 1, `connect-src` in 2 and 5, and 6. Replacing 1 with CompMD's own
-policy, and opening or removing the others, gives CompMD everything it asks for. The others either repeat a CompMD rule on atm's side of a boundary CompMD doesn't own (3, 4),
+So the guards that limit what CompMD does are 1, `connect-src` in 2 and 5, and 6. Narrowing 1 to the main
+frame, and opening or removing the others, gives CompMD everything it asks for. The others either repeat a CompMD rule on atm's side of a boundary CompMD doesn't own (3, 4),
 or concern atm's own page rather than what CompMD renders (2 and 5's other parts, 9).
 
 ## Implementation, if all four go
@@ -381,9 +385,11 @@ or concern atm's own page rather than what CompMD renders (2 and 5's other parts
 The order matters only for the release notes. Each line is a task of its own, each `async` reviewed, with a test report
 for the app's.
 
-1. **The players in the app (guard 1):** `build.rs` reads the packs' `network` origins from the bundle's policy,
-   `may_load` allows them, plus its tests and the security doc. Test it in the Docker harness's app (ATM-1017's
-   document, the players draw), and in the Windows VM.
+1. **The main-frame guard (guard 1), Linux and Windows:** `may_load` per platform, the WebKitGTK response-decision
+   adapter, the 2.40 floor, the security doc. Test it in the Docker harness's app (ATM-1017's document, the players
+   draw, the window can't leave the app's page), and in the Windows VM.
+1b. **The main-frame guard on macOS:** the navigation-delegate wrapper, tested on a Mac; and a wry issue or pull
+   request for a main-frame flag on the navigation handler, which would replace both.
 2. **Remote data (`connect-src`, guards 2 and 5):** `tauri.conf.json`, `OWN_POLICY`, `DEV_OWN`, `csp.mjs`, their
    tests, I13 and I26. Test it: a document with a remote CSV, under atm serve and in the app.
 3. **Task text like documents (guard 6):** a text's own frontmatter merged with the dashboard's, its packs and files
