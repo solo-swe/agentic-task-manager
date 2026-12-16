@@ -7,29 +7,13 @@ tasks = ["ATM-1092"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T00:04:02Z
-updated = 2026-12-16T00:04:02Z
+updated = 2026-12-16T00:26:34Z
 +++
 
-Your report: dragging a remote project in the app's sidebar showed an error. A remote row (`<id>@<machine>`) was sent to `move_workspace_project`, which only knows local projects, so atm refused it.
+Round 2 (4acb368), as asked in the conversation: icons for machines (Set A) and a subtle header.
 
-As decided with ATM-1091: remote projects are always grouped under a header per machine, and a project moves only within its group.
+- **The machine's system is kept.** Corridor's host information says the system a machine runs once connected; atm keeps it on the machine as `os` (`linux`, `macos`, `windows`; anything else reads as none and is written back as it was). It is saved each time the connection reaches Connected (`Machines::watch_link`), so the icon stays while the machine is away. It goes to the page with the workspace's remote entries (`machine_os`).
+- **The header** shows the system's icon and the machine's name, small and muted: no uppercase, no bold, no rule, a little space above. macOS `apple`, Windows `grid-2x2`, Linux `square-terminal`, and `server` until the machine has said. On the rail, the icon alone at the same height.
+- **The icon picker** (workspace icons in Settings, the one icon list users pick from) gains `square-terminal`, `laptop`, `laptop-minimal`, `monitor`, `computer` and `grid-2x2`; `apple` and `server` were there. atm's list (`workspace-icons.json`) and the page's are kept equal by their tests.
 
-## What to check
-- **atm:** `MachineGroup::move_project` and `WorkspaceRecord::move_remote` (atm-common) move a project among its machine workspace's entries. `None` means after that workspace's last entry. atm-lib's `Machines::move_in_workspace` writes it; a refusal writes nothing.
-- **The app:** a new command, `move_remote_project`, added to the build list and to `capabilities/main.json` as `allow-move-remote-project`. That is a permission change, needed for the command to run from the page.
-- **The sidebar:**
-  - Local projects come first, then a header per machine (`.app-sidebar-machine`). The rail keeps each header's line.
-  - Under its header, a row's name drops its ` @ machine`; a screen reader still hears ", on <machine>".
-  - Drops, and ⌥↑ ⌥↓, stay within a row's group.
-  - Rows of an *all of a workspace* entry follow the machine's order and don't move.
-  - The rules are in `dashboard/src/lib/row-groups.ts`. `rowStep` was replaced by `groupStep`, and its test cases moved with it.
-- **The design:** the order bullet in `docs/remote-projects-design.md` §2.2.
-
-## Tests
-- The record's move, atm-lib's, and the app's command.
-- The page's call.
-- The sidebar component, for headers, names, keys, drags and the rail.
-- Results: Rust 1,925 unit tests, dashboard 3,782 tests (unit, integration, checks). Clippy, fmt, svelte-check, ESLint and ast-grep are clean.
-
-## Not done
-The hand check in the app with a real remote machine, with screenshots. No machine is set up in this atm, and adding one needs SSH access. Please try a drag on your remote project, or tell me which machine I may set up to test against.
+To check: the header's look in the app with a real machine (none here, so no screenshot yet), and that `os` on the machine record is fine as a display hint only (nothing decides by it).
