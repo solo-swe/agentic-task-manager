@@ -15,7 +15,7 @@ viewer fetches them from registry.npmjs.org through atm's registry proxy (CR-430
 ## A definition pack: timeline
 
 ::: timeline
-::: event {date=1897 title="The harbour wall"}
+::: event {date=1897 title="The harbor wall"}
 Built in a single summer, of granite from the quarry.
 ::: /event
 
