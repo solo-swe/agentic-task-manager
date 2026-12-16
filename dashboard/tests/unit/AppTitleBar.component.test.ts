@@ -97,4 +97,36 @@ describe('AppTitleBar (T-513)', () => {
     expect(container.querySelector('#dashboard-title')).toHaveTextContent('fixture - Tasks');
     expect(await pressBar(container)).toEqual([]);
   });
+
+  it('the workspace’s count of what Settings counts, beside the title and in the window’s title (ATM-1094)', async () => {
+    const titles: unknown[] = [];
+    mockIPC((command, args) => {
+      if (command === 'shell') return LINUX;
+      if (command === 'set_title') titles.push((args as { title: string }).title);
+      return null;
+    });
+    const scoped = (review: number, blocked: number) => ({
+      needs_you: { review: 0, blocked_on_user: 0, together: 0, code_reviews: 0 },
+      needs_you_by_scope: {
+        all: { review, blocked_on_user: blocked, together: 0, code_reviews: 0 },
+        active_sprint: { review: 0, blocked_on_user: blocked, together: 0, code_reviews: 0 },
+      },
+    });
+    dashboard.projects = [
+      { id: 'a', name: 'A', path: '/a', missing: false, summary: scoped(2, 1) },
+      { id: 'b', name: 'B', path: '/b', missing: false, summary: scoped(1, 0) },
+    ] as unknown as typeof dashboard.projects;
+    const { container } = render(AppTitleBar, { title: 'Standard Project' });
+    const count = () => container.querySelector('#app-titlebar-count')?.textContent ?? null;
+    expect(count()).toBe('4');
+    await waitFor(() => expect(titles.at(-1)).toBe('(4) Standard Project'));
+    expect(document.title).toBe('(4) Standard Project');
+    dashboard.setNeedsYouChoice({ active_sprint_only: true });
+    await waitFor(() => expect(count()).toBe('1'));
+    dashboard.setNeedsYouTitle(false);
+    await waitFor(() => expect(count()).toBeNull());
+    expect(document.title).toBe('Standard Project');
+    dashboard.setNeedsYouTitle(true);
+    dashboard.setNeedsYouChoice({ active_sprint_only: false });
+  });
 });

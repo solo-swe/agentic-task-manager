@@ -416,6 +416,16 @@ describe('the Projects section (ATM-904)', () => {
       { name: 'Gamma', badge: null },
       { name: 'All Projects', badge: '2' },
     ]);
+    // What Settings counts (ATM-1094): code reviews not counted, then no count on the rows at all
+    dashboard.setNeedsYouChoice({ code_reviews: false });
+    flushSync();
+    expect(projectRows(container)[0].badge).toBeNull();
+    dashboard.setNeedsYouChoice({ code_reviews: true });
+    dashboard.setNeedsYouTab(false);
+    flushSync();
+    expect(projectRows(container).map((r) => r.badge)).toEqual([null, null, null, null]);
+    dashboard.setNeedsYouTab(true);
+    flushSync();
     const order = [...container.querySelectorAll('#app-sidebar-projects, #app-sidebar-pinned')];
     expect(order.map((el) => el.id)).toEqual(['app-sidebar-projects', 'app-sidebar-pinned']);
     expect(rowOf(container, '*')).toHaveClass('all');

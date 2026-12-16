@@ -63,7 +63,20 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
     'Workspaces',
     'Remote projects',
   ],
-  general: ['Updates', 'Auto-refresh', 'Notifications', 'The count on the app’s icon', 'What needs you'],
+  general: [
+    'Updates',
+    'Auto-refresh',
+    'Notifications',
+    'What needs you',
+    'Tasks in review',
+    'Code reviews needing your input',
+    'Blocked tasks',
+    'Tasks to be done with you',
+    'Active sprint only',
+    'The count on the app’s icon',
+    'The count on the title bar',
+    'The count on a project’s tab',
+  ],
   about: ['Version', 'License', 'Source', 'Author', 'Rendering', 'CompMD'],
 };
 

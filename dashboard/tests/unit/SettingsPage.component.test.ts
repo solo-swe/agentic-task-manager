@@ -125,14 +125,15 @@ describe('SettingsPage', () => {
     dashboard.live = false;
   });
 
-  it('General has Updates, then Notifications, which in the browser says the app does them', () => {
+  it('General has Updates, then Notifications, whose icon and notification in the browser it says are the app’s', () => {
     const { container } = render(SettingsPage, { address: '/settings/general' });
     expect([...container.querySelectorAll('#settings-general .settings-label')].map((l) => l.textContent)).toEqual([
       'Updates',
       'Notifications',
     ]);
-    expect(container.querySelector('#notifications-app-only')).toHaveTextContent('The atm app tells you');
+    expect(container.querySelector('#notifications-app-only')).toHaveTextContent('The atm app can also show');
     expect(container.querySelector('#needs-you-badge-check')).toBeNull();
+    expect(container.querySelector('#needs-you-notify-check')).toBeNull();
   });
 });
 

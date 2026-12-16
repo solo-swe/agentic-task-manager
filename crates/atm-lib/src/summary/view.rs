@@ -85,7 +85,7 @@ pub struct TaskForYou {
 }
 
 /// How many things need the user, by why.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct NeedsYouCounts {
     pub review: usize,
     pub blocked_on_user: usize,
@@ -94,12 +94,31 @@ pub struct NeedsYouCounts {
 }
 
 impl NeedsYouCounts {
+    /// One more task needing the user, for `reason`.
+    pub fn add(&mut self, reason: UserNeedReason) {
+        let count = match reason {
+            UserNeedReason::Review => &mut self.review,
+            UserNeedReason::Blocked => &mut self.blocked_on_user,
+            UserNeedReason::Together => &mut self.together,
+        };
+        *count += 1;
+    }
+
     /// Everything that needs the user, as the dashboard counts it (`needsYou`): a task in review through a code review
     /// is counted once already (ATM-606).
     #[must_use]
     pub fn total(&self) -> usize {
         self.review + self.blocked_on_user + self.together + self.code_reviews
     }
+}
+
+/// What needs the user counted in each of Settings' scopes (ATM-1094): every task's, and the active sprint's only (every
+/// task's without an active sprint). Work to do together counts in either once it is ready, its dependencies done; a
+/// code review counts in the active sprint's when one of its tasks is there, or it reviews no task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct NeedsYouByScope {
+    pub all: NeedsYouCounts,
+    pub active_sprint: NeedsYouCounts,
 }
 
 /// A code review waiting on the user.
@@ -235,6 +254,8 @@ pub struct ProjectSummary {
     pub next: Vec<NamedTask>,
     pub last_done: Option<FinishedTask>,
     pub needs_you: NeedsYouCounts,
+    /// The same, by Settings' scope (ATM-1094), for the counts the app shows.
+    pub needs_you_by_scope: NeedsYouByScope,
     pub needs_you_tasks: Vec<TaskForYou>,
     pub needs_you_reviews: Vec<ReviewForYou>,
     pub git: GitLine,

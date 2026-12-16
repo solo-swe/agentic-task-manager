@@ -4,7 +4,8 @@ import { addressParams, itemOf, reviewOf } from './address';
 import { ALL_PROJECTS_ROW, isRow, type AppTab } from './app-tabs.svelte';
 import type { ProjectEntry } from './load';
 import { getPref, setPref } from './prefs';
-import { inboxBadge, inboxQuestions, needsYou, reviewsWaiting } from './projects';
+import { chosenCount, type NeedsYouChoice } from './needs-you-choice';
+import { inboxBadge, inboxQuestions, reviewsWaiting } from './projects';
 
 /** The badge on a tab's row, by its page: Inbox, the items waiting there and the questions waiting on you; Code Reviews, the reviews waiting on you (All
  * projects' sums its projects'); a review, 1 while it waits on you; none for any other page */
@@ -22,11 +23,17 @@ export function tabBadge(address: string, projects: readonly ProjectEntry[]): nu
 }
 
 /** The badge on a Projects row (ATM-904, docs/ui-simplification-design.md §3.1): what waits on you in its project,
- * whichever of its tabs it shows: the tasks and reviews its *N need you* counts, and the inbox's questions asked of
- * you, with the Inbox on (`inbox`, ATM-964); All Projects', every project's. None for a project the workspace no
- * longer lists */
-export function rowBadge(home: string, projects: readonly ProjectEntry[], inbox: boolean): number {
-  const count = (p: ProjectEntry) => (p.missing ? 0 : needsYou(p) + (inbox ? inboxQuestions(p) : 0));
+ * whichever of its tabs it shows: the tasks and reviews Settings counts (`choice`, ATM-1094; none while Settings
+ * leaves the count off the rows: null), and the inbox's questions asked of you, with the Inbox on (`inbox`, ATM-964);
+ * All Projects', every project's. None for a project the workspace no longer lists */
+export function rowBadge(
+  home: string,
+  projects: readonly ProjectEntry[],
+  inbox: boolean,
+  choice: NeedsYouChoice | null,
+): number {
+  const count = (p: ProjectEntry) =>
+    p.missing ? 0 : (choice ? chosenCount(p, choice) : 0) + (inbox ? inboxQuestions(p) : 0);
   if (home === ALL_PROJECTS_ROW) return projects.reduce((n, p) => n + count(p), 0);
   const project = projects.find((p) => p.id === home);
   return project ? count(project) : 0;

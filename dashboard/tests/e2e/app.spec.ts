@@ -1,7 +1,7 @@
 // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
 // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
 import { fileURLToPath } from 'node:url';
-import { addressOf, expect, loadFixture, openSettings, openView, projectDocument, test } from './helpers';
+import { addressOf, atmSummaryOf, expect, loadFixture, openSettings, openView, projectDocument, test } from './helpers';
 import { PREFS_KEY } from '../../src/lib/prefs';
 
 test.describe('the dashboard in the atm app', () => {
@@ -2533,20 +2533,86 @@ test.describe('the dashboard in the atm app', () => {
     await tasksServer.asApp();
     tasksServer.use('standard');
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
-    // Only the workspace and the two switches: the app reads the counts and writes the notifications itself
+    // Only the workspace, what Settings counts (ATM-1094) and the two switches: the app reads the counts and writes
+    // the notifications itself
+    const every = { review: true, code_reviews: true, blocked: true, together: true, active_sprint_only: false };
     await expect
       .poll(() => tasksServer.needsYouCalls.at(-1))
-      .toEqual({ workspace: 'default', badge: true, notify: true });
+      .toEqual({ workspace: 'default', choice: every, badge: true, notify: true });
     await tasksServer.chooseMenu({ kind: 'settings' });
     await page.locator('#settings-item-general').click();
     await page.locator('label:has(#needs-you-badge-check)').click();
     await expect
       .poll(() => tasksServer.needsYouCalls.at(-1))
-      .toEqual({ workspace: 'default', badge: false, notify: true });
+      .toEqual({ workspace: 'default', choice: every, badge: false, notify: true });
     await page.locator('label:has(#needs-you-notify-check)').click();
     await expect
       .poll(() => tasksServer.needsYouCalls.at(-1))
-      .toEqual({ workspace: 'default', badge: false, notify: false });
+      .toEqual({ workspace: 'default', choice: every, badge: false, notify: false });
+    // A kind turned off, and the active sprint's only: told at once
+    await page.locator('label:has(#notify-kind-blocked)').click();
+    await page.locator('#notify-scope-active').click();
+    await expect
+      .poll(() => tasksServer.needsYouCalls.at(-1))
+      .toEqual({
+        workspace: 'default',
+        choice: { ...every, blocked: false, active_sprint_only: true },
+        badge: false,
+        notify: false,
+      });
+  });
+
+  test('what needs you, as Settings counts it (ATM-1094): on the title bar and a project’s row, of every sprint or the active one', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    // In review in the active sprint; blocked on you and to do with you in a later one
+    const data = {
+      meta: { project: 'Counted', sprints: [{ id: 'Now', state: 'active' }, { id: 'Later' }] },
+      tasks: [
+        { id: 'T-1', name: 'Reviewed', type: 'feature', status: 'in_review', sprint: 'Now' },
+        { id: 'T-2', name: 'Asked', type: 'feature', status: 'blocked', waiting_on: 'user', sprint: 'Later' },
+        { id: 'T-3', name: 'Together', type: 'feature', status: 'todo', with: 'user', sprint: 'Later' },
+      ],
+    };
+    tasksServer.use(data).withOwnSummary(atmSummaryOf(data));
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    const titleCount = page.locator('#app-titlebar-count');
+    const rowCount = page.locator(`#app-sidebar-projects [data-row="${tasksServer.projectId}"] .app-sidebar-badge`);
+    // Every kind, of every sprint
+    await expect(titleCount).toHaveText('3');
+    await expect(rowCount).toHaveText('3');
+    await expect.poll(() => page.title()).toMatch(/^\(3\) /);
+
+    await tasksServer.chooseMenu({ kind: 'settings' });
+    await page.locator('#settings-item-general').click();
+    // The active sprint's only: the task in review
+    await page.locator('#notify-scope-active').click();
+    await expect(titleCount).toHaveText('1');
+    await expect(rowCount).toHaveText('1');
+    // Without tasks in review, nothing waits there
+    await page.locator('label:has(#notify-kind-review)').click();
+    await expect(titleCount).toHaveCount(0);
+    await expect(rowCount).toHaveCount(0);
+    await expect.poll(() => page.title()).not.toMatch(/^\(/);
+    // Every sprint again: blocked and to do with you
+    await page.locator('#notify-scope-all').click();
+    await expect(titleCount).toHaveText('2');
+    await expect(rowCount).toHaveText('2');
+    // Each place turned off on its own
+    await page.locator('label:has(#needs-you-title-check)').click();
+    await expect(titleCount).toHaveCount(0);
+    await expect(rowCount).toHaveText('2');
+    await page.locator('label:has(#needs-you-tab-check)').click();
+    await expect(rowCount).toHaveCount(0);
+    // Remembered
+    await page.reload();
+    await expect(page.locator('#settings-page')).toBeVisible();
+    await expect(page.locator('#notify-scope-all')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('#notify-kind-review')).not.toBeChecked();
+    await expect(page.locator('#needs-you-title-check')).not.toBeChecked();
+    await expect(page.locator('#needs-you-tab-check')).not.toBeChecked();
   });
 
   test('deep links (T-459): the one the app was started with opens its page; a later one too; anything else is ignored', async ({

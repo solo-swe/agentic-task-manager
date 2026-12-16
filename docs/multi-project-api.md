@@ -685,6 +685,7 @@ and `key_final` too, as the task views give them; a project before task keys has
 | `needs_you.blocked_on_user` | blocked-kind tasks with `waiting_on: "user"` |
 | `needs_you.together` | to-do tasks with `with: "user"` the user can take up now (T-347): in the active sprint (in any sprint or the backlog without an active sprint), their dependencies done (an archived one counts as done) |
 | `needs_you_tasks` | those same tasks, in file order: `{ id, name, reason }`, `reason` being `"review"`, `"blocked"` (on a question for the user) or `"together"`. The card's "needs you" chip opens them |
+| `needs_you_by_scope` | the same four counts in each of Settings ▸ General ▸ Notifications' scopes (ATM-1094): `all`, every task's (work together counted once ready, in any sprint or the backlog), and `active_sprint`, the active sprint's only (every task's without an active sprint; a code review counted when one of its tasks is in it, or when it reviews no task). The app's icon, its title bar and the sidebar's project rows count what the user chose of them |
 | `last_activity` | the newest of all tasks' `updated_at`, `started_at`, `completed_at`, `review_requested_at`, `blocked_at` and `skipped_at`, and of note times; `null` without any |
 | `completions_14d` | 14 integers, oldest first, ending with today: done-kind tasks by the UTC day of `completed_at` (tasks without `completed_at` aren't counted) |
 | `board` | the cards for the All projects board (§3.3) |

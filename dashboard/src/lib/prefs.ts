@@ -60,6 +60,12 @@ export interface Prefs {
   needsYouBadge: boolean;
   /** The app notifies when a project's needs-you count goes up (T-520) */
   needsYouNotify: boolean;
+  /** What counts as needing the user: the kinds and the scope (lib/needs-you-choice.ts, ATM-1094) */
+  needsYouChoice: Record<string, boolean>;
+  /** The title bar shows the workspace's needs-you count (ATM-1094) */
+  needsYouTitle: boolean;
+  /** The sidebar's project rows show their needs-you count (ATM-1094) */
+  needsYouTab: boolean;
   /** The Documents page's open folders, by project id (ATM-766): their paths */
   documentFolders: Record<string, string[]>;
   /** The colors picked for projects on the All projects board, by project id (ATM-795): an index of the palette */

@@ -120,6 +120,9 @@
   const sections = $derived(tabSections(appTabs.shown));
   /** Whether the rows' badges count the inbox's questions: with the Inbox on (ATM-964) */
   const inboxOn = $derived(featureOn(customization.value, 'inbox'));
+  // What the project rows count as waiting for you, as Settings chose; none while it leaves the count off them
+  // (ATM-1094)
+  const rowChoice = $derived(dashboard.needsYouTab ? dashboard.needsYouChoice : null);
   /** Whether the workspaces show at its foot, and a swipe switches them: with the Workspaces feature on (ATM-964) */
   const workspacesOn = $derived(featureOn(customization.value, 'workspaces'));
   const currentWorkspace = $derived(
@@ -542,7 +545,7 @@
   >
     {#each sections.rows as tab (tab.id)}
       {@const name = rowName(tab)}
-      {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn)}
+      {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn, rowChoice)}
       {@const active = tab.id === appTabs.active}
       {@const all = tab.home === ALL_PROJECTS_ROW}
       {@const header = all ? null : machineHeader(rowIds, rowIds.indexOf(tab.home ?? ''), remoteHome)}
@@ -596,7 +599,7 @@
       {@const home = tab.home ?? ''}
       {@const machine = home === ALL_PROJECTS_ROW ? undefined : remoteHome(home)?.machineName}
       {@const name = machine ? `${rowName(tab)}, on ${machine}` : rowName(tab)}
-      {@const badge = rowBadge(home, dashboard.projects, inboxOn)}
+      {@const badge = rowBadge(home, dashboard.projects, inboxOn, rowChoice)}
       {@const header = home === ALL_PROJECTS_ROW ? null : machineHeader(rowIds, rowIds.indexOf(home), remoteHome)}
       {#if header}
         <!-- The machine's header's line, its icon alone, so each row stays on its line (ATM-1092) -->

@@ -211,12 +211,17 @@
   });
 
   // In the atm app, what needs the user: the workspace's count on the app's icon and a notification when it goes up,
-  // each unless Settings turns it off (T-518, T-520). Told again whenever the workspace's projects change; the app
-  // reads the counts itself
+  // each unless Settings turns it off (T-518, T-520), of the kinds and scope Settings chose (ATM-1094). Told again
+  // whenever the workspace's projects or that choice change; the app reads the counts itself
   $effect(() => {
     if (!inApp || !dashboard.projectsLoaded) return;
     void dashboard.projects;
-    void reportNeedsYou(dashboard.workspace, dashboard.needsYouBadge, dashboard.needsYouNotify);
+    void reportNeedsYou(
+      dashboard.workspace,
+      { ...dashboard.needsYouChoice },
+      dashboard.needsYouBadge,
+      dashboard.needsYouNotify,
+    );
   });
 
   // In the atm app the page reacts to changes (T-506): the app says when the workspace's list or the open project's

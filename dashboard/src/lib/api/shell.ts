@@ -3,6 +3,7 @@
 // (app/src-tauri/src/windows.rs). In the browser none of this applies.
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { linkTarget } from './links';
+import type { NeedsYouChoice } from '../needs-you-choice';
 
 /** What the window has of the platform's own: the page draws only the rest */
 export interface AppShell {
@@ -182,12 +183,18 @@ export async function saveTabs(tabs: KeptTabs): Promise<void> {
   }
 }
 
-/** What needs the user (T-518, T-520): the page shows `workspace`, whose projects changed; the app reads how many
- * tasks need the user in them, shows the total on its icon (`badge`) and notifies a project whose count went up
- * (`notify`). The counts and the notifications' text are the app's own */
-export async function reportNeedsYou(workspace: string, badge: boolean, notify: boolean): Promise<void> {
+/** What needs the user (T-518, T-520): the page shows `workspace`, whose projects (or the user's Settings) changed;
+ * the app reads how many things need the user in them, of what `choice` counts (ATM-1094), shows the total on its
+ * icon (`badge`) and notifies a project whose count went up (`notify`). The counts and the notifications' text are
+ * the app's own */
+export async function reportNeedsYou(
+  workspace: string,
+  choice: NeedsYouChoice,
+  badge: boolean,
+  notify: boolean,
+): Promise<void> {
   try {
-    await invoke('needs_you', { workspace, badge, notify });
+    await invoke('needs_you', { workspace, choice, badge, notify });
   } catch (e) {
     console.error('Telling the app what needs you failed:', e);
   }

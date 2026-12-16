@@ -1266,10 +1266,14 @@ fn the_pinned_tabs_are_set_by_one_window_and_read_by_every_one() {
 fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
     let home = a_state_with_a_project("needs-you");
     let (app, windows) = mock_app(&home, tauri::generate_handler![needs_you], &["main"]);
+    // Settings' choice (ATM-1094): every kind, of every task
+    let choice = json!({
+        "review": true, "code_reviews": true, "blocked": true, "together": true, "active_sprint_only": false
+    });
     let unknown = call(
         &windows[0],
         "needs_you",
-        &json!({"workspace": "nope", "badge": true, "notify": true}),
+        &json!({"workspace": "nope", "choice": choice, "badge": true, "notify": true}),
     )
     .expect_err("no such workspace");
     assert_eq!(
@@ -1281,7 +1285,7 @@ fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
             call(
                 &windows[0],
                 "needs_you",
-                &json!({"workspace": "work", "badge": badge, "notify": false}),
+                &json!({"workspace": "work", "choice": choice, "badge": badge, "notify": false}),
             ),
             Ok(Value::Null)
         );

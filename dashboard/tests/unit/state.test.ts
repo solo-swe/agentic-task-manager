@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoadedTasks, ProjectEntry, RemoteProject } from '../../src/lib/load';
 import type { Task } from '../../src/lib/types';
+import { EVERY_KIND } from '../../src/lib/needs-you-choice';
 
 // The dashboard's state (lib/state.svelte.ts) alone. What it loads (load.ts, claims.ts, worktrees.ts, stats.ts,
 // overview-data.ts, the app's updates), where it is (navigation.ts), what it keeps (prefs.ts, view-store.ts,
@@ -1196,10 +1197,24 @@ describe('preferences', () => {
     ['setOverviewActiveOnly', false, 'overviewActiveOnly', false],
     ['setNeedsYouBadge', false, 'needsYouBadge', false],
     ['setNeedsYouNotify', false, 'needsYouNotify', false],
+    ['setNeedsYouTitle', false, 'needsYouTitle', false],
+    ['setNeedsYouTab', false, 'needsYouTab', false],
   ] as const)('%s(%j) is kept as %s', (method, value, key, kept) => {
     const s = new DashboardState() as unknown as Record<string, (v: unknown) => void>;
     s[method](value);
     expect(f.prefs[key]).toEqual(kept);
+  });
+
+  it('what counts as needing you (ATM-1094): a part changed, the rest kept, the whole choice kept', () => {
+    const s = new DashboardState();
+    expect(s.needsYouChoice).toEqual(EVERY_KIND);
+    s.setNeedsYouChoice({ blocked: false });
+    s.setNeedsYouChoice({ active_sprint_only: true });
+    const chosen = { ...EVERY_KIND, blocked: false, active_sprint_only: true };
+    expect([s.needsYouChoice, f.prefs.needsYouChoice]).toEqual([chosen, chosen]);
+    // As kept, read again; a malformed part as its default
+    f.prefs.needsYouChoice = { ...chosen, review: 'no' };
+    expect(new DashboardState().needsYouChoice).toEqual({ ...chosen, review: true });
   });
 
   it('the sidebar toggled is kept', () => {

@@ -2,7 +2,6 @@
   // The Settings page (ATM-964, docs/settings-page-design.md §3): every setting, its sections down the left under a
   // search, the one chosen (its address's) on the right. Changes apply at once, as before: no Save button
   import { tick } from 'svelte';
-  import { inApp } from '../api/http';
   import { settingsPage, settingsSectionOf, withWorkspace, type SettingsSection } from '../address';
   import type { Feature } from '../customization';
   import { navigate } from '../navigation';
@@ -14,6 +13,7 @@
   import DocumentsSection from './DocumentsSection.svelte';
   import FeaturesSection from './FeaturesSection.svelte';
   import LookSection from './LookSection.svelte';
+  import NotificationsSettings from './NotificationsSettings.svelte';
   import SidebarSection from './SidebarSection.svelte';
   import ViewSection from './ViewSection.svelte';
 
@@ -125,30 +125,7 @@
           >
         </div>
       {/if}
-      <h2 class="settings-label" id="settings-notifications-title">Notifications</h2>
-      {#if inApp}
-        <p class="settings-note">When a task starts needing you</p>
-        <label class="auto-refresh-toggle" title="The number of tasks that need you, on the app's icon"
-          ><input
-            type="checkbox"
-            id="needs-you-badge-check"
-            checked={dashboard.needsYouBadge}
-            onchange={(e) => dashboard.setNeedsYouBadge(e.currentTarget.checked)}
-          /><span class="toggle-track"></span> The count on the app’s icon</label
-        >
-        <label class="auto-refresh-toggle" title="A notification when a task in a project starts needing you"
-          ><input
-            type="checkbox"
-            id="needs-you-notify-check"
-            checked={dashboard.needsYouNotify}
-            onchange={(e) => dashboard.setNeedsYouNotify(e.currentTarget.checked)}
-          /><span class="toggle-track"></span> A notification</label
-        >
-      {:else}
-        <p class="settings-note" id="notifications-app-only">
-          The atm app tells you when a task starts needing you: a count on its icon, and a notification.
-        </p>
-      {/if}
+      <NotificationsSettings />
     </section>
   {:else}
     <AboutSection />

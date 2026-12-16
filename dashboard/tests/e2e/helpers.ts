@@ -1466,7 +1466,7 @@ export class TasksServer {
   savedTabs: KeptTabs | null = null;
   /** What the page told the app about what needs you (`needs_you`, T-518, T-520), in order: the workspace it shows,
    * and whether the badge and the notifications are on (the app reads the counts itself) */
-  needsYouCalls: { workspace: string; badge: boolean; notify: boolean }[] = [];
+  needsYouCalls: { workspace: string; choice: Record<string, boolean>; badge: boolean; notify: boolean }[] = [];
   /** The external links the page asked the app to open in the user's browser (`open_url`, T-551), in order */
   openedUrls: string[] = [];
   /** The harnesses that have atm's skills (connect_agents adds one) */
@@ -2124,7 +2124,7 @@ export class TasksServer {
         setTimeout(() => void this.page.evaluate(() => location.assign('/')).catch(() => {}), 0);
         return { ok: null };
       case 'needs_you':
-        this.needsYouCalls.push(args as { workspace: string; badge: boolean; notify: boolean });
+        this.needsYouCalls.push(args as TasksServer['needsYouCalls'][number]);
         return { ok: null };
       case 'open_url':
         this.openedUrls.push(String(args.url));

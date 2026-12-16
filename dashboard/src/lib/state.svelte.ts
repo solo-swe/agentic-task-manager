@@ -43,6 +43,7 @@ import { compareVersions } from './changelog';
 import { getPref, setPref, storageAvailable } from './prefs';
 import { dashboardBuild, dashboardVersion } from './release-notes';
 import { knownProjectName, knownTabLayout, type ProjectNameShown, type TabLayout } from './sidebar-look';
+import { knownChoice, type NeedsYouChoice } from './needs-you-choice';
 import {
   DEFAULT_DOC_STYLE,
   isModePref,
@@ -342,6 +343,30 @@ export class DashboardState {
   setNeedsYouNotify(on: boolean) {
     this.needsYouNotify = on;
     setPref('needsYouNotify', on);
+  }
+
+  /** What counts as needing the user, its kinds and scope (Settings, ATM-1094; lib/needs-you-choice.ts); remembered */
+  needsYouChoice = $state<NeedsYouChoice>(knownChoice(getPref('needsYouChoice', {})));
+
+  setNeedsYouChoice(change: Partial<NeedsYouChoice>) {
+    this.needsYouChoice = knownChoice({ ...this.needsYouChoice, ...change });
+    setPref('needsYouChoice', { ...this.needsYouChoice });
+  }
+
+  /** The title bar shows the workspace's count (Settings, ATM-1094); remembered */
+  needsYouTitle = $state(getPref('needsYouTitle', true));
+
+  setNeedsYouTitle(on: boolean) {
+    this.needsYouTitle = on;
+    setPref('needsYouTitle', on);
+  }
+
+  /** The sidebar's project rows show their count (Settings, ATM-1094); remembered */
+  needsYouTab = $state(getPref('needsYouTab', true));
+
+  setNeedsYouTab(on: boolean) {
+    this.needsYouTab = on;
+    setPref('needsYouTab', on);
   }
 
   /** A project's page is shown */
