@@ -44,34 +44,77 @@ gives and `runCheck` requires. A provider's page loads inside `player.html`, und
 (`frame-src https: http:`), and nowhere else. The guard adds nothing for CompMD's own frames, and it is what refuses the
 provider's page (ATM-1017, Finding 1).
 
-**What removing it risks.**
-- **Frames:** none beyond what CompMD already allows. A provider page in `player.html` is cross-origin and its
-  sandbox has no `allow-top-navigation`, so it can't move the window.
-- **The top-level window:** the guard is also the only thing keeping the window itself on the app's page. Without it, a
-  navigation of the window to a web page would load that page in the app's window. What could navigate the window:
-  - atm's own page script, which is the page's only script (hashed);
-  - a link click that `external-links.ts` doesn't hand to the browser.
+**Why simply opening it is wrong (CR-433 c1).** The guard is also the only thing keeping the window itself on the
+app's page. Allowing every `https:` page would let the window load any web page, which would look like part of the
+app. The goal is: CompMD's frames load what CompMD's policy says they may, and the window loads nothing else.
+
+**What the platforms let the app tell apart.** Checked against wry 0.57.1's source (the app's version) and the vendors'
+docs:
+- The handler (`on_navigation`, wry's `with_navigation_handler`) gets only the URL, never the frame, on every
+  platform.
+- **Windows:** it is wired to WebView2's `NavigationStarting`, which Microsoft documents as the main frame's only
+  (frames raise `FrameNavigationStarting`, which wry doesn't use). So on Windows frames already pass, the window is
+  guarded, and the players should draw today. That is still to be checked in the Windows VM.
+- **Linux, and very likely macOS:** wry checks no frame, and a frame's navigation reaches the handler. ATM-1017 saw
+  this on Linux: `atm-app: a webview's navigation to https://www.youtube-nocookie.com/… was refused`. On macOS, wry
+  reads no `targetFrame` either.
+- A main-frame-only rule can't be written with what Tauri gives. It would need a native policy per platform
+  (`with_webview`, beside wry's own handlers), or a change to wry that passes the frame.
+
+**The proper rule: CompMD's own policy decides where a frame goes.** The bundle the app ships says, in its
+manifest's policy, which origins each pack's frames may reach: the `network` of each permissive pack. With atm's
+`compmd.config.json`, those are the seven embed packs' providers:
+- `https://www.youtube-nocookie.com`
+- `https://player.vimeo.com`
+- `https://open.spotify.com`
+- `https://w.soundcloud.com`
+- `https://embed.bsky.app`
+- `https://platform.twitter.com`
+- `https://www.instagram.com`
+
+So the rule becomes: a navigation may go to the app's page, CompMD's frames, atm's files and `about:`, as now, **or
+to an origin that CompMD's policy gives a pack**. Read from the bundle when the app is built, it is not a list of
+atm's own: a pack added to `compmd.config.json`, or a CompMD release that changes a pack's providers, changes it with no
+change in atm. Everything else stays refused, in frames and in the window:
+- any other web page;
+- `file:`, `data:`, `javascript:`, `blob:`.
+
+**What this risks.**
+- **The window** could go only to one of those providers' embed pages, and only if something navigates it:
+  - pack code and provider pages can't, since their frames' sandboxes have no `allow-top-navigation`;
+  - atm's own page script is the page's only script;
+  - a link click goes to the browser (`external-links.ts`).
   
-  Pack code and provider pages can't: their frames' sandboxes have no `allow-top-navigation`. A web page in the window
-  would get no commands: Tauri gives remote origins no capability, and guard 4 refuses any origin but the page's. It
-  would be a page that looks like it is part of the app (phishing), until the app is restarted.
+  An embed page in the window gets no commands: Tauri gives remote origins no capability, and guard 4 refuses any
+  origin but the page's.
+- **A provider page's own frames.** A provider page that frames another origin of its own (a sign-in, an ad) has that
+  frame refused, as now. YouTube's and Spotify's players drew under atm serve. Whether they draw fully in the app with
+  this rule is what ATM-1017's repeat checks.
+- **A strict embed:** a use of an embed pack that isn't trusted, whose page CompMD shows on the reader's
+  confirmation, for any `https:` page. It stays refused in the app: its origin is in no pack's `network`. That is the
+  rule doing its job. CompMD's confirmation exists because such a page is arbitrary.
 
 **What it takes.**
-1. Tauri 2's `on_navigation` gives the handler only the URL, not the frame. So a narrower rule ("frames may go to
-   `https:`, the window may not") can't be written there. Either:
-   - (a) remove the plugin (`navigation::plugin()` in `lib.rs`, and `may_load` and `navigates` with their tests); or
-   - (b) allow `https:` and `http:` too in `may_load`. This has the same effect as (a) for the web, but keeps
-     `file:`, `data:`, `javascript:`, `blob:` and other schemes out of the window.
-2. Update the tests:
-   - `a_webview_loads_only_the_apps_page_compmds_frames_atms_files_and_about`: `https://example.com/` moves from refused
-     to allowed in (b), or the test goes in (a);
-   - `the_guard_lets_a_webview_go_only_where_it_may_load`;
-   - the module's doc comment.
-3. `docs/security-architecture.md`: the navigation rule in the app section and audit A6's line say what holds now.
-4. The remote-e2e harness or a WebDriver check: the YouTube and Spotify players draw in the app (ATM-1017 repeats it).
+1. `app/src-tauri/build.rs` already hands the bundle to CompMD's plugin
+   (`dashboard/dist/assets/compmd/<version>/compmd`). It also reads that bundle's `manifest.json` policy, and writes
+   the packs' `network` origins into the generated code, beside the asset table.
+2. In `navigation.rs`, `may_load` allows a URL whose origin (scheme, host and port) is one of them, exactly, after the
+   app's own origins. Nothing else changes: the window, `about:` and the schemes refused stay as they are.
+3. Update the tests:
+   - `a_webview_loads_…`: a provider's embed URL allowed, `https://example.com/` still refused, and a look-alike
+     host refused (`https://www.youtube-nocookie.com.example.com/`);
+   - a test that the origins come from the bundle's policy, not from a list in atm's code.
+4. `docs/security-architecture.md`: the navigation rule (audit A6) says frames and the window go where CompMD's policy
+   allows, and nowhere else.
+5. Test it in the Docker harness's app: ATM-1017's document, the players draw, and the log shows no refusal. Also check
+   on Windows in the VM that nothing changed there.
 
-**Recommendation:** (b). It does what CompMD needs (the players draw) and keeps the window off schemes that no
-provider page uses.
+**Later, if it is wanted: the main frame alone.** A rule for the main frame only would also keep the window off the
+providers' pages. That needs a native navigation policy on Linux and macOS through `with_webview`, or a change to wry
+that passes the frame. Windows has it already. It is a change of its own, and not needed for CompMD.
+
+**Recommendation:** the proper rule above. CompMD's frames get everything its policy grants, and the window can't load
+any other page.
 
 ### 2. The app window's own policy
 
@@ -318,7 +361,7 @@ departing from CompMD's host model.
 
 | # | Guard | Limits CompMD? | Risk if removed | Recommendation |
 |---|---|---|---|---|
-| 1 | App navigation guard | Yes: the players | The window could load a web page (low) | Allow `https:`/`http:` (b) |
+| 1 | App navigation guard | Yes: the players | Opened wide, the window could load any page | Allow the origins CompMD's policy gives packs, nothing else |
 | 2 | App window policy | `connect-src`: remote data | `connect-src`: low. The rest: no backstop for script in the page | Open `connect-src`; keep the rest |
 | 3 | `open_url` schemes | No (same as `safeUrl`) | Other schemes handed to the system | Keep |
 | 4 | Only the page calls commands | No | A pack's code calling the app's commands (high) | Keep |
@@ -329,8 +372,8 @@ departing from CompMD's host model.
 | 9 | External links: new tab, no opener | No | Reverse tabnabbing, Referer | Keep |
 | 10 | Help's relative links | No | None | Not a guard |
 
-So the guards that limit what CompMD does are 1, `connect-src` in 2 and 5, and 6. Removing those gives CompMD
-everything it asks for. The others either repeat a CompMD rule on atm's side of a boundary CompMD doesn't own (3, 4),
+So the guards that limit what CompMD does are 1, `connect-src` in 2 and 5, and 6. Replacing 1 with CompMD's own
+policy, and opening or removing the others, gives CompMD everything it asks for. The others either repeat a CompMD rule on atm's side of a boundary CompMD doesn't own (3, 4),
 or concern atm's own page rather than what CompMD renders (2 and 5's other parts, 9).
 
 ## Implementation, if all four go
@@ -338,8 +381,9 @@ or concern atm's own page rather than what CompMD renders (2 and 5's other parts
 The order matters only for the release notes. Each line is a task of its own, each `async` reviewed, with a test report
 for the app's.
 
-1. **The players in the app (guard 1, (b)):** `may_load`, its tests, the security doc. Test it in the Docker harness's
-   app: ATM-1017's document, the players draw.
+1. **The players in the app (guard 1):** `build.rs` reads the packs' `network` origins from the bundle's policy,
+   `may_load` allows them, plus its tests and the security doc. Test it in the Docker harness's app (ATM-1017's
+   document, the players draw), and in the Windows VM.
 2. **Remote data (`connect-src`, guards 2 and 5):** `tauri.conf.json`, `OWN_POLICY`, `DEV_OWN`, `csp.mjs`, their
    tests, I13 and I26. Test it: a document with a remote CSV, under atm serve and in the app.
 3. **Task text like documents (guard 6):** a text's own frontmatter merged with the dashboard's, its packs and files
