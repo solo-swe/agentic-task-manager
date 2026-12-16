@@ -12,7 +12,8 @@ several statuses, `--status <id>` picks one; otherwise atm uses the first listed
 - `done --note '<one-line outcome>'`: finished, once its work is committed.
 - `in_review --note '<what the reviewer should check>'`: in review, when the task's review mode needs one
   (`blocker`: reviewed before anything goes on; `async`: reviewed while agents go on; `batch`: in the end-of-sprint
-  review, so it can be done; `none`). **An agent's review is a code review**: its review puts the task in review
+  review, so it can be done; `none`). The mode is the task's own, else its first component's, else the project's
+  (`meta.review`), else `async` (ATM-1097; a project that wants no reviews sets `none`). **An agent's review is a code review**: its review puts the task in review
   (`atm review create --task <key> …`, `atm review round CR-N`; `atm docs reviews`), and atm refuses an agent's
   `in_review` with no review the task waits on (waiting, live or sent back), as the dashboard decides a task only
   through its review. Work with no change to review is blocked on the user instead. A person may still ask for a

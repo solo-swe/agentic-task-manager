@@ -10,11 +10,14 @@ const isMode = (v: unknown): v is ReviewMode => REVIEW_MODES.includes(v as Revie
 /**
  * A task's review mode, as atm says it (`derived.effective_review`, T-371: its own, else its first component's that
  * has one, else the project's), for every task: the working ones, the archived ones and a linked worktree's copies
- * (T-387) all come with atm's values. None when atm gives none.
+ * (T-387) all come with atm's values. atm's default, async (ATM-1097), when atm gives none.
  */
 export function effectiveReview(task: Task): ReviewMode {
-  return isMode(task.derived?.effective_review) ? task.derived.effective_review : 'none';
+  return isMode(task.derived?.effective_review) ? task.derived.effective_review : DEFAULT_REVIEW;
 }
+
+/** The mode a task has when nothing sets one (ATM-1097): its chip is left out, as every other mode says something */
+export const DEFAULT_REVIEW: ReviewMode = 'async';
 
 /** The review state as a short label: "Changes requested", "Approved", "Rejected", "Waiting for review" */
 export const REVIEW_STATE_LABELS: Record<string, string> = {

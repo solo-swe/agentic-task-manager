@@ -49,7 +49,8 @@ fn an_empty_meta_has_the_defaults() {
     );
     assert_eq!(vocab.default_priority, "P2");
     assert_eq!(vocab.types.len(), 7);
-    assert_eq!(vocab.review, "none");
+    // ATM-1097: an agent's work is reviewed unless the project says otherwise
+    assert_eq!(vocab.review, "async");
     assert_eq!(vocab.sprint_names, "people");
     assert_eq!(vocab.sprints.len(), 0);
     assert_eq!(Vocabulary::of_info(&info(json!({}))).unwrap(), vocab);
@@ -587,7 +588,7 @@ fn a_lenient_read_lists_what_the_strict_one_refuses_and_reads_on() {
             .collect::<Vec<_>>(),
         ["feature"]
     );
-    assert_eq!(vocab.review, "none");
+    assert_eq!(vocab.review, "async");
     assert_eq!(vocab.sprints.len(), 1);
     // What the settings mean is refused as the strict read refuses it, with what was listed before
     let (vocab, found) = Vocabulary::of_info_lenient(&info(json!({

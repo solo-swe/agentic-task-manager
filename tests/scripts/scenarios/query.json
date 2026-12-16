@@ -44,7 +44,7 @@
             "ready": true,
             "waiting_for": [],
             "priority": "P2",
-            "effective_review": "none",
+            "effective_review": "async",
             "archived": false,
             "agent_work": true
           }
@@ -63,7 +63,7 @@
             "ready": false,
             "waiting_for": ["T-2"],
             "priority": "P0",
-            "effective_review": "none",
+            "effective_review": "async",
             "archived": false,
             "waiting": { "on": "dependencies" },
             "agent_work": true

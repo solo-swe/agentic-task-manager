@@ -19531,7 +19531,7 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-14T23:18:20Z",
-      "updated_at": "2026-12-15T03:49:56Z",
+      "updated_at": "2026-12-16T07:38:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1059,
@@ -19541,10 +19541,10 @@
       "sprint_history": [
         {
           "sprint": "Fast Releases",
-          "from": "2026-12-15T01:11:00Z"
+          "from": "2026-12-15T01:11:00Z",
+          "to": "2026-12-16T07:37:58Z"
         }
       ],
-      "sprint": "Fast Releases",
       "started_at": "2026-12-15T03:48:44Z",
       "started_by": "claude:04883633",
       "started_by_person": {
@@ -19556,7 +19556,15 @@
         "A fork PR runs its own workflow files, so it could target runs-on atm-mac and run code on your Mac while ./run.sh is up (GitHub advises self-hosted runners only for private repos). (a) as planned: runner up only during a release, outside contributors need approval before workflows run. (b) an org runner group allowed only for release.yml, if your plan offers that. (c) no self-hosted runner: a documented rerun, or a paid larger macOS runner. Which?",
         "GitHub docs say a rerun keeps the commit and ref but not whether it rereads repository variables. Fine to find out on the first release that uses it, deleting and pushing the tag again as the fallback?"
       ],
-      "blocked_at": "2026-12-15T03:49:56Z"
+      "blocked_at": "2026-12-15T03:49:56Z",
+      "notes": [
+        {
+          "at": "2026-12-16T07:38:02Z",
+          "kind": "note",
+          "text": "Punted to the backlog by Hakan: revisit when the missing Mac runner causes an issue again.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27701-ab9b-75a5-8ab6-95dcc63b161d",
@@ -21589,7 +21597,7 @@
       "description": "When neither a task, nor its first component, nor the project (`meta.review`) sets a review mode, atm falls back to `none`: an agent marks the task done with no review. Make that fallback `async`, so an agent's work gets a code review by default while agents go on with other tasks.\n\n## Change\n- The fallback in atm's review-mode resolution (`none` → `async`); a project, component or task that says `none` keeps it.\n- Everything that names the fallback: the schema's description of `review`, `atm docs` (the review modes, the rules), the skills that say \"else `none`\" (`atm-do-task`, `atm-loop-tasks`, `atm-create-tasks`), the dashboard where it shows a task's effective mode, and the docs that describe it.\n- A project that relied on the old fallback: say in the changelog how to keep it (`meta.review: none`).\n\n## Tests\nUnit tests of the resolution (nothing set → `async`; each level's `none` kept), the CLI scenarios that finish a task with no mode set, and the dashboard's display of the effective mode.\n\nThe skills and `docs/agent/` change, so the agent sandbox runs before the release PR merges.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-common/schema/tasks.schema.json",
@@ -21600,7 +21608,7 @@
         "CHANGELOG.md"
       ],
       "created_at": "2026-12-16T07:35:27Z",
-      "updated_at": "2026-12-16T07:35:27Z",
+      "updated_at": "2026-12-16T07:37:25Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21613,7 +21621,13 @@
       "components": [
         "docs"
       ],
-      "number": 1097
+      "number": 1097,
+      "started_at": "2026-12-16T07:37:25Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

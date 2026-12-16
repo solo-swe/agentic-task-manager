@@ -225,7 +225,7 @@ shared branch, push as Step 2 says.
 (A task you blocked in Step 5 is already finished here.)
 
 Once the commit is in, the task ends by its **review mode**: its own `review`, else its first component's, else the
-project's (`meta.review`), else `none`. Run `atm task state $TASK_ID done --note '<one-line outcome>'`; atm applies the mode:
+project's (`meta.review`), else `async`. Run `atm task state $TASK_ID done --note '<one-line outcome>'`; atm applies the mode:
 
 - `none`: it is done.
 - `batch`: it is done, and waits for the end-of-sprint review (`sprint_review: pending`): write the note as what

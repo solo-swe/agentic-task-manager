@@ -6,7 +6,7 @@
   import { tick } from 'svelte';
   import { dashboard } from '../state.svelte';
   import { kindStyle, phaseColor, typeStyle } from '../theme';
-  import { effectiveReview, REVIEW_STATE_LABELS } from '../review';
+  import { DEFAULT_REVIEW, effectiveReview, REVIEW_STATE_LABELS } from '../review';
   import { effectiveRelease } from '../sprints';
   import { RESOLUTION_LABELS, relationsOf, resolutionOf } from '../relations';
   import { kindOf, statusLabel, taskKind } from '../vocab';
@@ -253,8 +253,10 @@
   >
   {#if release}<span class="badge detail-release" id="detail-release" title="Release {release}">release {release}</span
     >{/if}
-  {#if reviewMode !== 'none'}<span class="badge component-chip" id="detail-review-mode" title="How it is reviewed"
-      >review: {reviewMode}</span
+  {#if reviewMode !== DEFAULT_REVIEW}<span
+      class="badge component-chip"
+      id="detail-review-mode"
+      title="How it is reviewed">review: {reviewMode}</span
     >{/if}
   {#if task.review_state}<span class="badge review-state-chip" data-review-state={task.review_state}
       >{REVIEW_STATE_LABELS[task.review_state] ?? task.review_state}</span

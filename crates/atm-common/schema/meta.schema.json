@@ -58,7 +58,7 @@
     "releases": { "type": "array", "items": { "$ref": "#/$defs/Release" }, "description": "In order" },
     "components": { "type": "array", "items": { "$ref": "#/$defs/Component" } },
     "sprint_names": { "type": "string", "description": "How a sprint created without a name is named: people or time" },
-    "review": { "type": "string", "description": "The project's default review mode: blocker, async, batch or none" }
+    "review": { "type": "string", "description": "The project's default review mode: blocker, async, batch or none; async when missing" }
   },
   "$defs": {
     "DeletedTask": {

@@ -79,7 +79,8 @@ For each requirement or feature:
   every task. Don't start a sprint here: `/atm-plan-sprint` plans and starts sprints with the user
 - In a project with **components** (`meta.components`, the parts of the project with the globs of their files),
   give each task the components its `files` are in (`"components": "auto"` sets them from the files; or name them)
-- Propose a **review mode** where a task needs one other than its component's or the project's (`meta.review`):
+- Propose a **review mode** where a task needs one other than its component's or the project's (`meta.review`,
+  `async` when the project sets none):
   `blocker` (reviewed before anything goes on), `async` (reviewed while agents go on), `batch` (in the end-of-sprint
   review) or `none`; set it with `"review"`
 - Mark work the user wants to **do together** (a live session, a review in the browser, a decision made as it goes)
