@@ -21443,7 +21443,7 @@
         "pnpm-lock.yaml"
       ],
       "created_at": "2026-12-16T06:06:21Z",
-      "updated_at": "2026-12-16T06:21:25Z",
+      "updated_at": "2026-12-16T07:36:07Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21463,7 +21463,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "248b832b1c338094d8e27f45b120124c3e4db5c0",
+      "commit": "e5dbaeae0854994fb038f1f78022cf86c44e7266",
       "code_reviews": [
         {
           "id": "01a27d83-491a-7591-8b6c-48ede828bdc3",
@@ -21489,15 +21489,15 @@
       "description": "Settings ▸ About (`dashboard/src/lib/settings/AboutSection.svelte`) lists what atm is built on: its Rendering line names CompMD, linked to its site, with its version and license.\n\n## Change\nAdd a **Remoting** line right after Rendering. It says **corridor**, linked to the corridor project (its repository, as its crate's metadata gives it), with the version atm is built with and its license, in the same way as CompMD's line. Take the version and license from the build, as `virtual:atm-compmd` does for CompMD, rather than writing them by hand.\n\n## Tests\n- The About component test checks the new line, its link and its version.\n- The e2e spec of Settings ▸ About.\n- A test report with a screenshot in `docs/test-reports/<task>/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/settings/AboutSection.svelte"
       ],
       "created_at": "2026-12-16T06:12:38Z",
-      "updated_at": "2026-12-16T07:36:05Z",
+      "updated_at": "2026-12-16T07:36:22Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Fast Releases",
@@ -21523,7 +21523,6 @@
         }
       ],
       "review_requested_at": "2026-12-16T06:25:37Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-16T06:25:37Z",
@@ -21536,9 +21535,27 @@
           "kind": "note",
           "text": "Approved: in CR-431 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-16T07:36:22Z",
+          "kind": "outcome",
+          "text": "CR-431 approved: About shows Remoting, corridor with its version and license, linked to its repository.",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-16T07:36:05Z"
+      "reviews": [
+        {
+          "from": "2026-12-16T06:25:37Z",
+          "to": "2026-12-16T07:36:05Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-16T07:36:22Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27dc7-10a8-74aa-812c-d105aefc6ee1",

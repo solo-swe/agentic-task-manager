@@ -2,12 +2,12 @@
 id = "01a27d87-1fce-72d7-b6ab-13197644c8e5"
 number = 431
 title = "About: a Remoting line for corridor, after Rendering"
-status = "open"
+status = "approved"
 tasks = ["ATM-1096"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T06:25:37Z
-updated = 2026-12-16T06:25:37Z
+updated = 2026-12-16T07:36:05Z
 +++
 
 Settings ▸ About gets a **Remoting** line right after Rendering. It says *corridor*, linked to github.com/solo-swe/corridor, with its version and license, laid out like CompMD's line.

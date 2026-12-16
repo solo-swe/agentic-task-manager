@@ -7,7 +7,7 @@ tasks = ["ATM-1095"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T06:21:25Z
-updated = 2026-12-16T06:21:25Z
+updated = 2026-12-16T07:36:38Z
 +++
 
 CompMD 1.0.0 → 1.2.0 (the npm packages and the Rust crates `compmd-host` and `tauri-plugin-compmd`), and the four bundled packs (Mermaid, wireframe, card, columns) 0.3 and 0.4 → 1.0.0.
