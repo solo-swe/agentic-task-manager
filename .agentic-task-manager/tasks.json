@@ -2577,7 +2577,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1099,
+    "next_number": 1103,
     "review": "async"
   },
   "tasks": [
@@ -15907,13 +15907,16 @@
       "status": "in_review",
       "dependencies": [
         "01a27d75-7e89-7689-94f3-84c20dcb2db8",
-        "01a27e23-4a8c-736b-aac6-477f0186ccb4"
+        "01a27e23-4a8c-736b-aac6-477f0186ccb4",
+        "01a280b2-453f-7669-9dd5-b0c842342a9c",
+        "01a280b2-453f-7669-9dd5-b0ca309cda1d",
+        "01a280b2-453f-7669-9dd5-b0cbf189d59d"
       ],
       "files": [
         "docs/tests/compmd-components.comp.md"
       ],
       "created_at": "2026-12-13T07:44:53Z",
-      "updated_at": "2026-12-16T09:17:42Z",
+      "updated_at": "2026-12-16T21:11:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21770,6 +21773,153 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a280b2-453f-7669-9dd5-b0c842342a9c",
+      "name": "Main-frame navigation guard on Linux and Windows",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "compmd",
+        "security"
+      ],
+      "description": "Guard 1 of [the guards analysis](docs/compmd-guards-removal.md): the app's main frame loads only the app's own page; frames are left to CompMD's `frame-src`.\n\n## Change\n- `app/src-tauri/src/navigation.rs`: `may_load` per platform. Windows keeps today's rule (wry's handler sees the main frame only, `NavigationStarting`). Linux allows the web in `on_navigation`, odd schemes still refused.\n- Linux: a `decide-policy` handler connected through `with_webview` refuses a **response** decision that is the main frame's main resource (`is_main_frame_main_resource`, webkit2gtk `v2_40`) unless it is the app's own page. The decision is a unit-tested function; the adapter goes on the coverage allowlist with an integration test.\n- WebKitGTK 2.40 floor: `Cargo.toml` feature, install notes, a startup check.\n- `docs/security-architecture.md` (audit A6).\n\n## Tests\nUnit tests per platform; the test report in `docs/test-reports/<task>/`: in the Docker harness's app the YouTube and Spotify players draw, and a navigation of the window to a web page is refused. The same in the Windows VM.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/src/navigation.rs",
+        "app/src-tauri/src/main_frame.rs",
+        "app/src-tauri/Cargo.toml",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-16T21:11:36Z",
+      "updated_at": "2026-12-16T21:11:36Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-16T21:11:36Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "async",
+      "related": [
+        "01a27e23-4a8c-736b-aac6-477f0186ccb4"
+      ],
+      "number": 1099
+    },
+    {
+      "id": "01a280b2-453f-7669-9dd5-b0c92aaaefe5",
+      "name": "Main-frame navigation guard on macOS",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "compmd",
+        "security"
+      ],
+      "description": "Guard 1 of [the guards analysis](docs/compmd-guards-removal.md), on macOS: wrap the `WKWebView`'s navigation delegate (through `with_webview`) in one of atm's that refuses a main-frame navigation response off the app's page (`isForMainFrame`) and forwards every other message to wry's delegate, so downloads and page-load events keep working. Until then macOS keeps today's strict rule.\n\nAlso draft a wry issue or pull request for a main-frame flag on the navigation handler, which would replace the per-platform code; it is filed only with Hakan's go-ahead.\n\nDone together with the user: it needs a Mac to test.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a280b2-453f-7669-9dd5-b0c842342a9c"
+      ],
+      "files": [
+        "app/src-tauri/src/navigation.rs"
+      ],
+      "created_at": "2026-12-16T21:11:36Z",
+      "updated_at": "2026-12-16T21:11:36Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-16T21:11:36Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "async",
+      "with": "user",
+      "related": [
+        "01a27e23-4a8c-736b-aac6-477f0186ccb4"
+      ],
+      "number": 1100
+    },
+    {
+      "id": "01a280b2-453f-7669-9dd5-b0ca309cda1d",
+      "name": "Remote data: open connect-src in the app and atm serve",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "compmd",
+        "security"
+      ],
+      "description": "Guards 2 and 5 of [the guards analysis](docs/compmd-guards-removal.md): `connect-src` opened to `https:` and `http:`, so CompMD's per-origin gate decides remote data, as it does for images. The rest of both page policies stays.\n\n## Change\n`app/src-tauri/tauri.conf.json`, `OWN_POLICY` in `crates/atm-common/src/dashboard.rs`, `DEV_OWN` in `dashboard/build/security-headers.ts`, `tests/e2e/csp.mjs`, the `page_csp` tests, invariants I13 and I26 in `docs/security-architecture.md`.\n\n## Tests\nThe test report: a document with a remote CSV renders after CompMD's prompt, under atm serve and in the app.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/tauri.conf.json",
+        "crates/atm-common/src/dashboard.rs",
+        "dashboard/build/security-headers.ts",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-16T21:11:36Z",
+      "updated_at": "2026-12-16T21:11:36Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-16T21:11:36Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "async",
+      "related": [
+        "01a27e23-4a8c-736b-aac6-477f0186ccb4"
+      ],
+      "number": 1101
+    },
+    {
+      "id": "01a280b2-453f-7669-9dd5-b0cbf189d59d",
+      "name": "Task text renders like documents: its own frontmatter, files and packs",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "compmd"
+      ],
+      "description": "Guard 6 of [the guards analysis](docs/compmd-guards-removal.md): task text, notes and comments get the project's files and registry packs, as documents do. A text's own frontmatter is merged with the one the dashboard adds (`md.data.task` stays); texts with no frontmatter of their own skip the extra work.\n\n## Change\n`dashboard/src/lib/compmd.ts`, `CompMd.svelte`, their tests; `docs/agent/tasks.md` and `skills/atm-create-tasks/SKILL.md` no longer say a text must not have a frontmatter or that imports and data files don't render.\n\n## Tests\nUnit and component tests; the test report with a task using a registry pack and a data file. The agent sandbox runs before the release, since a skill and an agent doc change.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/compmd.ts",
+        "dashboard/src/lib/CompMd.svelte",
+        "docs/agent/tasks.md",
+        "skills/atm-create-tasks/SKILL.md"
+      ],
+      "created_at": "2026-12-16T21:11:36Z",
+      "updated_at": "2026-12-16T21:11:36Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-16T21:11:36Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "async",
+      "related": [
+        "01a27e23-4a8c-736b-aac6-477f0186ccb4"
+      ],
+      "number": 1102
     }
   ]
 }
