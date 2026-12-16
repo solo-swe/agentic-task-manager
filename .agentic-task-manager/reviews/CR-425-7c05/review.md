@@ -7,7 +7,7 @@ tasks = ["ATM-1069"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T01:03:57Z
-updated = 2026-12-16T01:03:57Z
+updated = 2026-12-16T01:57:48Z
 +++
 
 corridor 0.4 → 1.0.0 (on crates.io 2026-12-16), with its first-connection fix: a missing bridge whose start command closed its input before its exit came is installed, no longer called a lost link.
