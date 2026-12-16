@@ -20,3 +20,13 @@
     A main-frame-only rule would need a native policy per platform, or a change to wry. The doc lists that as a later option.
 
     **What's left:** the window could still be sent to one of those seven embed pages. Only atm's own page script could do it: pack code and provider pages have no `allow-top-navigation`, and links go to the browser. Such a page would get no commands (guard 4).
+    - **Hakan Serce** · 2026-12-16T19:56:09Z · c3
+      we need to build the guard to not send main-frame to anywhere other than app's own.
+      - **claude:04883633** · 2026-12-16T19:58:33Z · c4
+        Done in round 3: the main frame stays on the app's page, and atm leaves frames alone. CompMD's `frame-src` decides where frames go. The provider list from round 2 is gone. Each platform builds the main-frame check where it knows the frame:
+
+        - **Windows:** wry already wires `on_navigation` to WebView2's `NavigationStarting`, which fires for the main frame only, so today's rule already is the main-frame guard. Nothing to build; I'll check it in the VM.
+        - **Linux:** WebKitGTK's navigation decision doesn't say which frame it is for, but its response decision does (`is_main_frame_main_resource`, WebKitGTK 2.40). atm connects a `decide-policy` handler through `with_webview` that refuses a main-frame response off the app's page, so nothing of that page loads or runs. `on_navigation` then lets frames through. The cost is a WebKitGTK floor of 2.40.
+        - **macOS:** WebKit gives the frame (`targetFrame.isMainFrame`, `isForMainFrame`), but wry's delegate doesn't pass it on. Either we wrap the delegate in one of atm's that forwards everything else to wry's, or we get wry to add a main-frame flag to the handler (a PR upstream, which would replace the code on all three platforms). Until then, macOS keeps today's strict rule.
+
+        The implementation plan now has the Linux and Windows guard as one task and macOS as another.
