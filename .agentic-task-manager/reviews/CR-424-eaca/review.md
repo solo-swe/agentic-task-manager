@@ -2,12 +2,12 @@
 id = "01a27c29-c90f-7797-b3cb-ab4fe1b1eaca"
 number = 424
 title = "Remote projects reorder within their machine, under a header per machine"
-status = "open"
+status = "approved"
 tasks = ["ATM-1092"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T00:04:02Z
-updated = 2026-12-16T00:26:34Z
+updated = 2026-12-16T01:01:18Z
 +++
 
 Round 2 (4acb368), as asked in the conversation: icons for machines (Set A) and a subtle header.

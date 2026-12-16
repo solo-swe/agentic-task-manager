@@ -22775,14 +22775,14 @@
       "description": "Waits on corridor's next release (after 0.4.0), which the corridor agents are making.\n\n## The bug, in corridor 0.4.0\nOn a machine where the bridge isn't installed, the first connection's start command exits at once with 65 (missing). A call the app made meanwhile has been written to that command's stdin, and the write fails. If corridor's supervisor (`src/client/supervisor/link.rs`) sees the failed write or stderr's end before stdout's end, it calls the connection lost without reading the exit code, and fails the call with `LinkLost` instead of installing the bridge and sending it again. The fix makes a write failure before the bridge's HELLO wait for the exit code, as stdout's end does.\n\nIn atm it shows as `atm-api`'s `a_machines_connection_reads_gets_304s_and_is_refused_as_over_http` and `a_machine_without_atm_service_says_so` failing now and then under load (CI run 49471356669; reproduced here once with the workspace's tests running beside them), and for users as a first `atm machine add` that sometimes fails with a wrong reason.\n\n## Do\nBump `corridor` in `Cargo.toml` and `Cargo.lock` to the release, read its changelog for anything else that changes, and run both tests under stress with the workspace's tests as load (`cargo nextest run --stress-count`); then ATM-1068 is done.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "Cargo.toml",
         "Cargo.lock"
       ],
       "created_at": "2026-12-15T06:24:36Z",
-      "updated_at": "2026-12-16T00:59:39Z",
+      "updated_at": "2026-12-16T01:03:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22809,6 +22809,12 @@
           "kind": "answer",
           "text": "Waiting on corridor’s next release with the first-connection fix (the corridor agents are making it). Answer with its version once it is on crates.io. → corridor 1.0.0 (on crates.io since 2026-12-16): its fix for a missing bridge whose start command closed its input before its exit came.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T01:03:57Z",
+          "kind": "review",
+          "text": "CR-425: corridor 1.0.0, and a machine on another port",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-16T00:59:39Z",
@@ -22816,7 +22822,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "62eddfab1d905c6d887e834c88715bfaeae0c1ac",
+      "code_reviews": [
+        {
+          "id": "01a27c60-a215-7065-88d1-564d50be7c05",
+          "ref": "CR-425"
+        }
+      ],
+      "review_requested_at": "2026-12-16T01:03:57Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a27880-9d0e-71db-ade7-fe4b3f60ad1b",
