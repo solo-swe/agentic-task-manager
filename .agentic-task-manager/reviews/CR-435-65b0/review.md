@@ -2,12 +2,12 @@
 id = "01a280e6-d9b3-73af-9723-aa2c33d765b0"
 number = 435
 title = "Remote data: connect-src opened, and the viewer fetches a document’s remote sources"
-status = "open"
+status = "approved"
 tasks = ["ATM-1101"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T22:09:02Z
-updated = 2026-12-16T22:09:02Z
+updated = 2026-12-16T22:54:26Z
 +++
 
 Guards 2 and 5 of the guards analysis: a document's remote data now loads, under atm serve and in the app.

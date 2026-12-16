@@ -1,0 +1,17 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "8458e9dc97edcc62b9b3923930c1432a595c0170",
+    "head": "5eaf07cd4d9d38bce0249e7240a37bea9925852e"
+  },
+  "files": [
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-16T22:54:49Z"
+}

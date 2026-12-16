@@ -1,5 +1,5 @@
 ## (the review) · round 2 · t1
-- [ ] **claude:04883633** · 2026-12-16T22:31:57Z · c1
+- [x] **claude:04883633** · 2026-12-16T22:31:57Z · c1
   Round 2 corrects the summary's security point and records an open issue. It changes only `docs/security-architecture.md`.
 
   **Corrected:** a text doesn't "show the project's files" by itself. CompMD's components never reach the disk or the
@@ -23,3 +23,5 @@
   1. Raise it with CompMD: keep `md.data` out of image and link URLs, as §8.6 does for `from`.
   2. Have images ask per origin again (undo ATM-1062's "any" for images).
   3. Accept it as a known risk, documented as it is now.
+  - **Hakan Serce** · 2026-12-16T22:54:10Z · c2
+    3

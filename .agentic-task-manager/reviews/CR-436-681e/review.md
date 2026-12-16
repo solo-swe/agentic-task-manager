@@ -2,12 +2,12 @@
 id = "01a280f4-205c-702d-aa81-32c70288681e"
 number = 436
 title = "Task text renders like documents: its own frontmatter, files and packs"
-status = "open"
+status = "approved"
 tasks = ["ATM-1102"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T22:23:32Z
-updated = 2026-12-16T22:31:57Z
+updated = 2026-12-16T22:54:14Z
 +++
 
 Task text, notes, questions, a review's summary and its comments can now start with a frontmatter of their own, as a
