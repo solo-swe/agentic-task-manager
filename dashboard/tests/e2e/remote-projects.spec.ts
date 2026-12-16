@@ -25,7 +25,12 @@ test.describe('remote projects in the app', () => {
     await withRemote(tasksServer);
     await page.goto('/');
     const row = page.locator('#app-sidebar-projects .app-sidebar-row[data-row="atm@box"]');
-    await expect(row).toContainText('ATM @ Build box');
+    // Under its machine's header (ATM-1092): the row's name without the machine, said to a screen reader only
+    await expect(page.locator('#app-sidebar-projects .app-sidebar-machine[data-machine="box"]')).toHaveText(
+      'Build box',
+    );
+    await expect(row.locator('.app-sidebar-name')).toHaveText('ATM, on Build box');
+    await expect(row.locator('.app-sidebar-name .visually-hidden')).toHaveText(', on Build box');
     // Only the one the workspace names
     await expect(page.locator('#app-sidebar-projects .app-sidebar-row[data-row="other@box"]')).toHaveCount(0);
     await row.locator('[role="tab"]').click();

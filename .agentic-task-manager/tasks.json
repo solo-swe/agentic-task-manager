@@ -22775,14 +22775,14 @@
       "description": "Waits on corridor's next release (after 0.4.0), which the corridor agents are making.\n\n## The bug, in corridor 0.4.0\nOn a machine where the bridge isn't installed, the first connection's start command exits at once with 65 (missing). A call the app made meanwhile has been written to that command's stdin, and the write fails. If corridor's supervisor (`src/client/supervisor/link.rs`) sees the failed write or stderr's end before stdout's end, it calls the connection lost without reading the exit code, and fails the call with `LinkLost` instead of installing the bridge and sending it again. The fix makes a write failure before the bridge's HELLO wait for the exit code, as stdout's end does.\n\nIn atm it shows as `atm-api`'s `a_machines_connection_reads_gets_304s_and_is_refused_as_over_http` and `a_machine_without_atm_service_says_so` failing now and then under load (CI run 49471356669; reproduced here once with the workspace's tests running beside them), and for users as a first `atm machine add` that sometimes fails with a wrong reason.\n\n## Do\nBump `corridor` in `Cargo.toml` and `Cargo.lock` to the release, read its changelog for anything else that changes, and run both tests under stress with the workspace's tests as load (`cargo nextest run --stress-count`); then ATM-1068 is done.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "Cargo.toml",
         "Cargo.lock"
       ],
       "created_at": "2026-12-15T06:24:36Z",
-      "updated_at": "2026-12-16T01:03:57Z",
+      "updated_at": "2026-12-16T02:22:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22815,6 +22815,18 @@
           "kind": "review",
           "text": "CR-425: corridor 1.0.0, and a machine on another port",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T02:22:39Z",
+          "kind": "note",
+          "text": "Approved: in CR-425 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-16T02:22:50Z",
+          "kind": "outcome",
+          "text": "corridor 1.0.0 with its first-connection fix, and a machine on another port as an ssh URI. CR-425 approved.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-16T00:59:39Z",
@@ -22831,7 +22843,19 @@
         }
       ],
       "review_requested_at": "2026-12-16T01:03:57Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-16T01:03:57Z",
+          "to": "2026-12-16T02:22:39Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-16T02:22:50Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27880-9d0e-71db-ade7-fe4b3f60ad1b",

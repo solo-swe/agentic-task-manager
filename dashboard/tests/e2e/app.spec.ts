@@ -2024,7 +2024,8 @@ test.describe('the dashboard in the atm app', () => {
       await page.goto('/');
       await page.locator('#workspace-look-trigger').click();
       const menu = page.locator('#workspace-look-menu');
-      await expect(menu.locator('.workspace-icon-choice')).toHaveCount(101);
+      // Its initial, the hundred icons, and the machines' six (ATM-1092)
+      await expect(menu.locator('.workspace-icon-choice')).toHaveCount(107);
       // Each drawn in the workspace's color, as it will show
       const blue = await menu.locator('[data-icon="rocket"]').evaluate((el) => getComputedStyle(el).color);
       await menu.locator('[data-icon="rocket"]').click();
