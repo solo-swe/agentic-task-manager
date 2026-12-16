@@ -2577,7 +2577,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1098,
+    "next_number": 1099,
     "review": "async"
   },
   "tasks": [
@@ -15906,13 +15906,14 @@
       "use_cases": [],
       "status": "in_review",
       "dependencies": [
-        "01a27d75-7e89-7689-94f3-84c20dcb2db8"
+        "01a27d75-7e89-7689-94f3-84c20dcb2db8",
+        "01a27e23-4a8c-736b-aac6-477f0186ccb4"
       ],
       "files": [
         "docs/tests/compmd-components.comp.md"
       ],
       "created_at": "2026-12-13T07:44:53Z",
-      "updated_at": "2026-12-16T09:01:00Z",
+      "updated_at": "2026-12-16T09:17:42Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15992,6 +15993,12 @@
           "kind": "review",
           "text": "CR-359: round 2",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T09:17:12Z",
+          "kind": "rejection",
+          "text": "CR-359 round 2: 3 open comments",
+          "by": "Hakan Serce"
         }
       ],
       "reviews": [
@@ -16039,7 +16046,8 @@
         "email": "hakanserce@gmail.com"
       },
       "review_requested_at": "2026-12-16T09:01:00Z",
-      "review_state": "waiting"
+      "review_state": "changes_requested",
+      "reviewed_at": "2026-12-16T09:17:12Z"
     },
     {
       "id": "01a26e7a-269b-76bd-845d-1d125d09cc6f",
@@ -21679,6 +21687,45 @@
       "completed_at": "2026-12-16T08:46:53Z",
       "completed_by": "claude:04883633",
       "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a27e23-4a8c-736b-aac6-477f0186ccb4",
+      "name": "Analysis: removing the guards atm adds on top of CompMD",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "compmd",
+        "security"
+      ],
+      "description": "Hakan's decision (CR-359 c8, c10): atm adds no guards of its own on top of CompMD. This task writes the analysis that comes before removing them, in `docs/compmd-guards-removal.md`, reviewed with Hakan as a document.\n\n## The guards (CR-359 c9)\n1. The app's navigation guard (`app/src-tauri/src/navigation.rs`): frames load only the app's page, `compmd:`, `atm:`, `about:`.\n2. The app window's `connect-src` and its other own directives (`tauri.conf.json`).\n3. The app's external links through `open_url` (`http`, `https`, `mailto` only).\n4. `may_invoke` / `guarded`: only the app's page calls the app's commands.\n5. atm serve's own page policy (`OWN_POLICY`, `crates/atm-common/src/dashboard.rs`).\n6. Task text, notes and comments get no project files and no registry packs.\n7. `withDocumentFiles`: 20 files at most, `@` and `{{ }}` sources skipped, nothing outside the project.\n8. `documentFolder`: relative images, fonts and files outside the project load nothing.\n9. Rendered external links get `target=_blank` and `rel=noopener noreferrer`.\n10. Help and What's new: relative links stay text.\nAlso: atm serve serves CompMD's frames on the dashboard's own origin (ATM-1017's Finding 2).\n\n## For each\n- What it does, where it is, and what CompMD already does in its place (its sandbox, its policy, `cspFor`, `runCheck`).\n- What removing it risks: the threat it answers (`docs/security-architecture.md`), who could exploit it and how, with what CompMD covers and what nothing would.\n- What it takes: detailed implementation steps (the code, tests, checks and invariants I13, I26 and the security doc to change), and the order to do them in.\n- A recommendation: remove, keep, or replace with CompMD's own mechanism.\n\nThe decisions are Hakan's; implementation follows as its own tasks once he has decided.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "docs/compmd-guards-removal.md"
+      ],
+      "created_at": "2026-12-16T09:16:11Z",
+      "updated_at": "2026-12-16T09:16:20Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-16T09:16:11Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "related": [
+        "01a26e5c-9e1c-71ba-8ff6-ecd90ab1b8c3"
+      ],
+      "number": 1098,
+      "started_at": "2026-12-16T09:16:20Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
