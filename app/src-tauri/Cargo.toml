@@ -44,6 +44,10 @@ specta.workspace = true
 tauri-specta.workspace = true
 specta-typescript.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The main frame's guard (ATM-1099): WebKitGTK's response decision
+webkit2gtk.workspace = true
+
 [dev-dependencies]
 tauri = { workspace = true, features = ["test"] }
 # The commands' unit tests: an atm of memory parts, and folders of the test's own
