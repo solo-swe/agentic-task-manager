@@ -15904,7 +15904,7 @@
       "description": "A test with Hakan: a code review of `docs/tests/compmd-components.comp.md`, a document using four CompMD packs that atm doesn't bundle, loaded from the registry (ATM-897):\n- `@comp-markdown/chart` (a bar chart of the 0.49.0 release's CI runs),\n- `@comp-markdown/data-table` (the same rows, sortable and searchable),\n- `@comp-markdown/embed-spotify` (Today's Top Hits),\n- `@comp-markdown/embed-youtube`.\n\nCheck in the review page and the document viewer that each draws, and that the embeds ask before opening the player (the packs are strict by default). Whatever doesn't work becomes a task.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27d75-7e89-7689-94f3-84c20dcb2db8"
       ],
@@ -15912,7 +15912,7 @@
         "docs/tests/compmd-components.comp.md"
       ],
       "created_at": "2026-12-13T07:44:53Z",
-      "updated_at": "2026-12-16T06:07:17Z",
+      "updated_at": "2026-12-16T08:49:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15931,7 +15931,6 @@
           "from": "2026-12-16T06:07:11Z"
         }
       ],
-      "with": "user",
       "number": 1017,
       "commit": "7f58ff8fdd50599d5fcab29bdc87eb975f762bd2",
       "code_reviews": [
@@ -16026,7 +16025,13 @@
           "by": "claude:04883633"
         }
       ],
-      "sprint": "Fast Releases"
+      "sprint": "Fast Releases",
+      "started_at": "2026-12-16T08:49:17Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e7a-269b-76bd-845d-1d125d09cc6f",

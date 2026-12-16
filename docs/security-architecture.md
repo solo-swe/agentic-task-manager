@@ -1662,9 +1662,14 @@ surface. At atm's boundary:
 syntax unchanged). No dependency added or removed, no route, command or field. One default changed, kept as 1.2.0
 has it (the user's decision, CR-430): the player and post embeds (YouTube, Vimeo, Spotify, SoundCloud, Bluesky, X,
 Instagram) open as the page draws rather than on the reader's click, so the policy gives those packs trust of their
-own (`compmd.config.json` has no `embeds`). The provider's page still never loads: atm's `frame-src` is unchanged and
-`runCheck` still requires it to refuse another origin, so an embed shows the use's fallback (ATM-1017 tests embeds
-with the user). The serving contract, the registry proxy, I13 and I26 are as before; the guide for agents is its
+own (`compmd.config.json` has no `embeds`). atm's `frame-src` is unchanged, but it governs only the page's own
+frames: CompMD's `player.html` frame, on the frames' origin, sets its own `frame-src https: http:` and frames the
+provider's page in it. So under atm serve the player opens. In the app it doesn't: the app's navigation guard
+(ATM-677) refuses the provider's page in any frame (ATM-1017, its report in `docs/test-reports/ATM-1017/`). Under atm
+serve, the frames are on the dashboard's own origin, and `player.html` is sandboxed with `allow-scripts
+allow-same-origin`. So CompMD's `player.js` runs as the dashboard's origin, while the packs' code runs in the strict and
+permissive frames, sandboxed without `allow-same-origin` (ATM-1017's report has the detail; the user decides what
+follows). The serving contract, the registry proxy, I13 and I26 are as before; the guide for agents is its
 `spec/llms.txt` at `v1.2.0`, the same as at `v1.0.0`.
 
 **CompMD's part of the page policies comes from its `cspFor` (ATM-1029).** atm no longer writes what a host page must
