@@ -22726,7 +22726,7 @@
       "description": "`atm-api`'s `integration_tests::a_machines_connection_reads_gets_304s_and_is_refused_as_over_http` (ATM-1035) failed once on Linux in CI run 49471356669 (commit 6b7de8cf, docs only): its first request, right after the socket opened, failed with `box: the link to the remote was lost` (`crates/atm-api/src/integration_tests.rs:187`). With the single required check `CI passed` (ATM-1005), a flaky test blocks the release PR until a rerun.\n\n## Do\nFind the race (the socket opened against the first connection, or the link's first connect against its state) and fix its cause, in the code if users could meet it (a machine link's first request failing), else in the test. Never turn the test off or retry it blindly.\n\n## Check\nThe test passes many times in a row locally (under load too), and CI is green.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "blocked",
       "dependencies": [
         "01a2785f-d4f2-7491-b92f-6ea05b829d84"
       ],
@@ -22734,7 +22734,7 @@
         "crates/atm-api/src/integration_tests.rs"
       ],
       "created_at": "2026-12-15T06:02:09Z",
-      "updated_at": "2026-12-16T02:25:35Z",
+      "updated_at": "2026-12-16T03:02:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22768,7 +22768,12 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "waiting_on": "user",
+      "questions": [
+        "The flaky tests had no code fix of their own: corridor 1.0 (ATM-1069, CR-425 approved) fixed the cause, the probe in CR-425 showed it (0.4 lost calls on 3 of 1100 first connections, 1.0 on none of 3000), and CI run 49701389587 is green. Can ATM-1068 be marked done?"
+      ],
+      "blocked_at": "2026-12-16T03:02:20Z"
     },
     {
       "id": "01a2785f-d4f2-7491-b92f-6ea05b829d84",
