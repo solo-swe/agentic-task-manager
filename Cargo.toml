@@ -106,6 +106,13 @@ tauri-plugin-dialog = "=2.8.4"
 # which says whether a load is the main frame's page (`v2_40`, WebKitGTK 2.40 or later). The version wry uses,
 # already in the tree through Tauri
 webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
+# The app's main-frame guard on macOS (ATM-1100, approved by Hakan 2026-12-16, with its `unsafe`): WebKit's navigation response,
+# which says whether it is the main frame's (`isForMainFrame`), read in wry's navigation delegate. The versions wry
+# uses, already in the tree through Tauri
+objc2 = "=0.6.5"
+block2 = "=0.6.2"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString", "NSURL", "NSURLResponse"] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKWebView", "WKNavigationDelegate", "WKNavigationResponse"] }
 specta ={ version = "=2.0.0-rc.26", features = ["derive"] }
 tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
 specta-typescript = "=0.0.13"

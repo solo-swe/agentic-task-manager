@@ -48,6 +48,13 @@ specta-typescript.workspace = true
 # The main frame's guard (ATM-1099): WebKitGTK's response decision
 webkit2gtk.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The main frame's guard (ATM-1100): WebKit's navigation response, in wry's navigation delegate
+objc2.workspace = true
+block2.workspace = true
+objc2-foundation.workspace = true
+objc2-web-kit.workspace = true
+
 [dev-dependencies]
 tauri = { workspace = true, features = ["test"] }
 # The commands' unit tests: an atm of memory parts, and folders of the test's own
@@ -59,5 +66,12 @@ axum.workspace = true
 # The replies a remote project's fake connection gives (ATM-1035)
 atm-protocol.workspace = true
 
-[lints]
-workspace = true
+# The workspace's lints, but `unsafe_code` denied rather than forbidden: one macOS-only file
+# (`navigation/main_frame_macos.rs`, ATM-1100) calls objc2's runtime, with its own `#[allow]`. A `forbid` can't be
+# allowed anywhere, and Cargo doesn't let a crate change one entry of the workspace's lints, so they are all here
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

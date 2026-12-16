@@ -6,8 +6,8 @@
 //! - **Navigation (ATM-1099):** the main frame loads only the app's page (and `about:`); a link elsewhere opens in
 //!   the user's browser through `open_url` (`external`), never in the window. Frames go where the page's `frame-src`
 //!   lets them, which `CompMD` gives and checks, with no rule of atm's on top. Tauri's navigation handler gets only the
-//!   URL, so where the platform tells it a frame's navigation too, the main frame is guarded by the platform's own
-//!   means instead ([`may_load`]).
+//!   URL, so where the platform tells it a frame's navigation too (Linux, macOS), the main frame is guarded by the
+//!   platform's own means instead ([`may_load`]; ATM-1100 on macOS).
 //! - **Invokes:** a command is answered only for a call from the app's page. A call says where it comes from in its
 //!   `Origin` header; one from a frame (the `CompMD` sandbox) or from atm's files is refused.
 
@@ -66,7 +66,7 @@ pub fn main_frame_may_load(url: &Url) -> bool {
 }
 
 /// Whether the main frame may load the page at `uri`, as a platform gives it; one refused is said on stderr.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn main_frame_loads(uri: Option<&str>) -> bool {
     let allowed = uri
         .and_then(|uri| Url::parse(uri).ok())
@@ -85,17 +85,17 @@ fn main_frame_loads(uri: Option<&str>) -> bool {
 enum HandlerReach {
     /// The main frame's alone (`WebView2`'s `NavigationStarting`): the handler is the main frame's guard.
     MainFrame,
-    /// Every frame's, with no word of which (`WebKitGTK`), while the platform guards the main frame itself
-    /// (`main_frame`): the handler lets frames go to the web.
+    /// Every frame's, with no word of which (`WebKitGTK`, and `WebKit` on macOS through wry), while the platform guards
+    /// the main frame itself (`main_frame`, `main_frame_macos`): the handler lets frames go to the web.
     EveryFrameMainGuarded,
-    /// Every frame's, with no word of which, and no guard of the main frame's own yet (macOS, until ATM-1100): the
+    /// Every frame's, with no word of which, and no guard of the main frame's own (a platform with none yet): the
     /// handler keeps every frame to the app's own origins.
     EveryFrame,
 }
 
 const REACH: HandlerReach = if cfg!(windows) {
     HandlerReach::MainFrame
-} else if cfg!(target_os = "linux") {
+} else if cfg!(any(target_os = "linux", target_os = "macos")) {
     HandlerReach::EveryFrameMainGuarded
 } else {
     HandlerReach::EveryFrame
@@ -157,18 +157,22 @@ fn navigates(url: &Url) -> bool {
 }
 
 /// The guard on every webview's navigation, as a plugin, so the windows made from the configuration have it too; on
-/// Linux with the main frame's own ([`main_frame`]).
+/// Linux and macOS with the main frame's own ([`main_frame`], [`main_frame_macos`]).
 #[must_use]
 pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     let builder =
         tauri::plugin::Builder::new("atm-navigation").on_navigation(|_webview, url| navigates(url));
     #[cfg(target_os = "linux")]
     let builder = main_frame::guarded(builder);
+    #[cfg(target_os = "macos")]
+    let builder = main_frame_macos::guarded(builder);
     builder.build()
 }
 
 #[cfg(target_os = "linux")]
 mod main_frame;
+#[cfg(target_os = "macos")]
+mod main_frame_macos;
 
 #[cfg(test)]
 mod tests {
@@ -275,21 +279,13 @@ mod tests {
         assert!(!may_load(&url("https://example.com/")));
     }
 
-    /// Linux's handler sees every frame and lets frames go to the web; `WebKitGTK`'s response decision guards the main
-    /// frame
-    #[cfg(target_os = "linux")]
+    /// Linux's and macOS's handler sees every frame and lets frames go to the web; the platform's response decision
+    /// guards the main frame (`WebKitGTK`'s, ATM-1099; `WebKit`'s, ATM-1100)
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn on_linux_the_handler_lets_frames_go_to_the_web() {
+    fn on_linux_and_macos_the_handler_lets_frames_go_to_the_web() {
         assert_eq!(REACH, HandlerReach::EveryFrameMainGuarded);
         assert!(may_load(&url("https://example.com/")));
-    }
-
-    /// macOS's handler keeps every frame to the app's origins until ATM-1100
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn on_macos_the_handler_keeps_every_frame_to_the_apps_origins() {
-        assert_eq!(REACH, HandlerReach::EveryFrame);
-        assert!(!may_load(&url("https://example.com/")));
     }
 
     #[test]
