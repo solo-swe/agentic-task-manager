@@ -21990,7 +21990,7 @@
       "description": "Guard 6 of [the guards analysis](docs/compmd-guards-removal.md): task text, notes and comments get the project's files and registry packs, as documents do. A text's own frontmatter is merged with the one the dashboard adds (`md.data.task` stays); texts with no frontmatter of their own skip the extra work.\n\n## Change\n`dashboard/src/lib/compmd.ts`, `CompMd.svelte`, their tests; `docs/agent/tasks.md` and `skills/atm-create-tasks/SKILL.md` no longer say a text must not have a frontmatter or that imports and data files don't render.\n\n## Tests\nUnit and component tests; the test report with a task using a registry pack and a data file. The agent sandbox runs before the release, since a skill and an agent doc change.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/compmd.ts",
@@ -21999,7 +21999,7 @@
         "skills/atm-create-tasks/SKILL.md"
       ],
       "created_at": "2026-12-16T21:11:36Z",
-      "updated_at": "2026-12-16T22:54:49Z",
+      "updated_at": "2026-12-16T22:55:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22049,6 +22049,18 @@
           "kind": "review",
           "text": "CR-437: The image-address leak recorded as an accepted risk",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T22:55:23Z",
+          "kind": "note",
+          "text": "Approved: in CR-437 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-16T22:55:28Z",
+          "kind": "outcome",
+          "text": "CR-436 and CR-437 approved. Task text, notes and review texts take their own frontmatter. The image-address leak is an accepted risk per Hakan.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -22056,10 +22068,20 @@
           "from": "2026-12-16T22:23:32Z",
           "to": "2026-12-16T22:54:14Z",
           "outcome": "approved"
+        },
+        {
+          "from": "2026-12-16T22:54:49Z",
+          "to": "2026-12-16T22:55:23Z",
+          "outcome": "approved"
         }
       ],
       "review_requested_at": "2026-12-16T22:54:49Z",
-      "review_state": "waiting"
+      "completed_at": "2026-12-16T22:55:28Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
