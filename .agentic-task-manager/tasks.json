@@ -21880,7 +21880,7 @@
       "description": "Guard 1 of [the guards analysis](docs/compmd-guards-removal.md), on macOS: wrap the `WKWebView`'s navigation delegate (through `with_webview`) in one of atm's that refuses a main-frame navigation response off the app's page (`isForMainFrame`) and forwards every other message to wry's delegate, so downloads and page-load events keep working. Until then macOS keeps today's strict rule.\n\nAlso draft a wry issue or pull request for a main-frame flag on the navigation handler, which would replace the per-platform code; it is filed only with Hakan's go-ahead.\n\nDone together with the user: it needs a Mac to test.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a280b2-453f-7669-9dd5-b0c842342a9c"
       ],
@@ -21888,7 +21888,7 @@
         "app/src-tauri/src/navigation.rs"
       ],
       "created_at": "2026-12-16T21:11:36Z",
-      "updated_at": "2026-12-16T22:57:38Z",
+      "updated_at": "2026-12-16T23:46:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21909,7 +21909,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "24614dc0f57e8e2ade91dbae8681495ee100965d",
+      "code_reviews": [
+        {
+          "id": "01a28140-30a4-75bf-b78b-372ea50b0630",
+          "ref": "CR-438"
+        }
+      ],
+      "review_requested_at": "2026-12-16T23:46:37Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-16T23:46:37Z",
+          "kind": "review",
+          "text": "CR-438: Main-frame navigation guard on macOS",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a280b2-453f-7669-9dd5-b0ca309cda1d",
