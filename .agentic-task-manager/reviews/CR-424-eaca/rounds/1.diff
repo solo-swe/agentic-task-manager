@@ -1,0 +1,1382 @@
+diff --git a/app/src-tauri/build.rs b/app/src-tauri/build.rs
+index 7acdf296..9283759f 100644
+--- a/app/src-tauri/build.rs
++++ b/app/src-tauri/build.rs
+@@ -94,6 +94,7 @@ const COMMANDS: &[&str] = &[
+     "add_workspace_project",
+     "set_up_workspace_project",
+     "move_workspace_project",
++    "move_remote_project",
+     "remove_workspace_project",
+     "prune_workspace",
+     "choose_folder",
+diff --git a/app/src-tauri/capabilities/main.json b/app/src-tauri/capabilities/main.json
+index f6804cfc..5ce1d56d 100644
+--- a/app/src-tauri/capabilities/main.json
++++ b/app/src-tauri/capabilities/main.json
+@@ -64,6 +64,7 @@
+     "allow-add-workspace-project",
+     "allow-set-up-workspace-project",
+     "allow-move-workspace-project",
++    "allow-move-remote-project",
+     "allow-remove-workspace-project",
+     "allow-prune-workspace",
+     "allow-choose-folder",
+diff --git a/app/src-tauri/src/commands/machines/tests.rs b/app/src-tauri/src/commands/machines/tests.rs
+index 97e7bd8f..65f06907 100644
+--- a/app/src-tauri/src/commands/machines/tests.rs
++++ b/app/src-tauri/src/commands/machines/tests.rs
+@@ -296,3 +296,63 @@ fn a_machines_projects_are_read_and_chosen_ones_added_here() {
+     .unwrap_err();
+     assert!(matches!(unknown, AppError::NotFound(_)), "{unknown:?}");
+ }
++
++/// ATM-1092: a remote project moves within its machine's group, as the sidebar's header per machine shows it; one it
++/// doesn't list is refused and nothing moves
++#[test]
++fn a_remote_project_moves_within_its_machines_group() {
++    use crate::commands::workspaces::move_remote_project;
++    let link = atm_there();
++    let atm = reaching(&link);
++    let app = app_on(&atm);
++    add(&app, form("box"), None).unwrap();
++    let here = WorkspaceId::default_workspace();
++    let picked = |id: &str| PickedProject {
++        id: ProjectId::parse(id).unwrap(),
++        name: id.into(),
++        path: format!("/src/{id}"),
++    };
++    block_on(add_remote_projects(
++        app.state(),
++        here.clone(),
++        box_id(),
++        here.clone(),
++        Some(vec![picked("a"), picked("b")]),
++    ))
++    .unwrap();
++    let order = || {
++        let machines = block_on(list_machines(app.state())).unwrap();
++        machines.0["uses"][0]["entries"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .map(|e| e["id"].clone())
++            .collect::<Vec<_>>()
++    };
++    let pid = |id: &str| ProjectId::parse(id).unwrap();
++    let moved = block_on(move_remote_project(
++        app.handle().clone(),
++        app.state(),
++        here.clone(),
++        box_id(),
++        here.clone(),
++        pid("b"),
++        Some(pid("a")),
++    ))
++    .unwrap();
++    assert_eq!(moved.0, json!({"moved": true}));
++    assert_eq!(order(), [json!("b"), json!("a")]);
++
++    let unknown = block_on(move_remote_project(
++        app.handle().clone(),
++        app.state(),
++        here.clone(),
++        box_id(),
++        here,
++        pid("z"),
++        None,
++    ))
++    .unwrap_err();
++    assert!(matches!(unknown, AppError::NotFound(_)), "{unknown:?}");
++    assert_eq!(order(), [json!("b"), json!("a")], "nothing moved");
++}
+diff --git a/app/src-tauri/src/commands/workspaces.rs b/app/src-tauri/src/commands/workspaces.rs
+index 19f713fa..594d479f 100644
+--- a/app/src-tauri/src/commands/workspaces.rs
++++ b/app/src-tauri/src/commands/workspaces.rs
+@@ -7,7 +7,7 @@
+ 
+ use std::path::Path;
+ 
+-use atm_common::{ProjectId, WorkspaceId};
++use atm_common::{MachineId, ProjectId, WorkspaceId};
+ use atm_lib::Workspaces;
+ use atm_lib::workspaces::{NewWorkspace, ProjectPlace, WorkspaceChange};
+ use serde::Deserialize;
+@@ -309,6 +309,40 @@ pub async fn move_workspace_project<R: Runtime>(
+     changed(&app, moved)
+ }
+ 
++/// A remote project moved within its machine's group of a workspace (ATM-1092: the sidebar's header per machine): the
++/// project `project` of the machine's workspace `server_workspace` on `machine`, just before its project `before`
++/// there, or after that workspace's last without one. `{moved}`; nothing on the machine changes.
++///
++/// # Errors
++/// No such workspace, either project not listed as one of that machine workspace's, `before` the project itself, the
++/// state folder's lock or the file.
++#[tauri::command]
++#[specta::specta]
++pub async fn move_remote_project<R: Runtime>(
++    app: AppHandle<R>,
++    state: State<'_, AppState>,
++    workspace: WorkspaceId,
++    machine: MachineId,
++    server_workspace: WorkspaceId,
++    project: ProjectId,
++    before: Option<ProjectId>,
++) -> Result<Json, AppError> {
++    let moved = state
++        .workspaces
++        .runtime()
++        .machines()
++        .move_in_workspace(
++            &workspace,
++            &machine,
++            &server_workspace,
++            &project,
++            before.as_ref(),
++        )
++        .map(|moved| json!({ "moved": moved }))
++        .map_err(AppError::from);
++    changed(&app, moved)
++}
++
+ /// The projects whose folder is gone removed from a workspace (`atm workspace prune`).
+ ///
+ /// # Errors
+diff --git a/app/src-tauri/src/lib.rs b/app/src-tauri/src/lib.rs
+index 1ec31a7c..4cef3aac 100644
+--- a/app/src-tauri/src/lib.rs
++++ b/app/src-tauri/src/lib.rs
+@@ -43,7 +43,7 @@ use commands::{
+     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
+ };
+ use commands::{
+-    add_workspace_project, create_workspace, delete_workspace, edit_workspace,
++    add_workspace_project, create_workspace, delete_workspace, edit_workspace, move_remote_project,
+     move_workspace_project, prune_workspace, remove_workspace_project, set_up_workspace_project,
+ };
+ use commands::{customization, customize};
+@@ -149,6 +149,7 @@ macro_rules! app_commands {
+             add_workspace_project::<$runtime>,
+             set_up_workspace_project::<$runtime>,
+             move_workspace_project::<$runtime>,
++            move_remote_project::<$runtime>,
+             remove_workspace_project::<$runtime>,
+             prune_workspace::<$runtime>,
+             choose_folder::<$runtime>,
+diff --git a/crates/atm-common/src/remote_entry.rs b/crates/atm-common/src/remote_entry.rs
+index 145aae8b..4fcedcf0 100644
+--- a/crates/atm-common/src/remote_entry.rs
++++ b/crates/atm-common/src/remote_entry.rs
+@@ -66,6 +66,58 @@ impl MachineGroup {
+         self.projects = kept;
+         gone
+     }
++
++    /// Project `project` of the machine's workspace `workspace` just before its project `before`, or after that
++    /// workspace's last entry without one (ATM-1092): the sidebar moves a remote project only among its machine
++    /// workspace's, the group the page shows it in. Whether it moved.
++    ///
++    /// # Errors
++    /// `Invalid` for `before` the project itself; `NotFound` for either not listed as one project of that workspace
++    /// (all of a workspace's has no place of its own to move).
++    pub fn move_project(
++        &mut self,
++        workspace: &WorkspaceId,
++        project: &ProjectId,
++        before: Option<&ProjectId>,
++    ) -> crate::Result<bool> {
++        if before == Some(project) {
++            return Err(crate::Error::Invalid(format!(
++                "{project} can't move before itself"
++            )));
++        }
++        let place = |id: &ProjectId| {
++            self.projects
++                .iter()
++                .position(|e| e.is_project_of(workspace, id))
++        };
++        let unknown = |id: &ProjectId| {
++            crate::Error::NotFound(format!(
++                "no project {id} of {workspace} on {} here",
++                self.machine
++            ))
++        };
++        let from = place(project).ok_or_else(|| unknown(project))?;
++        if let Some(before) = before
++            && place(before).is_none()
++        {
++            return Err(unknown(before));
++        }
++        let entry = self.projects.remove(from);
++        let to = match before {
++            Some(before) => self
++                .projects
++                .iter()
++                .position(|e| e.is_project_of(workspace, before)),
++            None => self
++                .projects
++                .iter()
++                .rposition(|e| e.workspace() == *workspace)
++                .map(|last| last + 1),
++        }
++        .unwrap_or(self.projects.len());
++        self.projects.insert(to, entry);
++        Ok(to != from)
++    }
+ }
+ 
+ /// What a remote entry lists, when this atm can use it.
+@@ -202,6 +254,13 @@ impl RemoteEntry {
+         self.name = Some(name.to_string());
+     }
+ 
++    /// Whether it lists the one project `id` of the machine's workspace `workspace`.
++    fn is_project_of(&self, workspace: &WorkspaceId, id: &ProjectId) -> bool {
++        self.workspace() == *workspace
++            && self.id.as_ref() == Some(id)
++            && matches!(self.kind(), Some(RemoteEntryKind::Project { .. }))
++    }
++
+     /// Whether `other` lists the same: all of the same workspace, or the project in the same folder of it. Two entries
+     /// this atm can't use are never the same.
+     #[must_use]
+diff --git a/crates/atm-common/src/remote_entry/tests.rs b/crates/atm-common/src/remote_entry/tests.rs
+index bd3597d4..5bbde37d 100644
+--- a/crates/atm-common/src/remote_entry/tests.rs
++++ b/crates/atm-common/src/remote_entry/tests.rs
+@@ -193,3 +193,124 @@ fn a_group_needs_its_machine_and_keeps_what_it_cant_read() {
+     let bare: MachineGroup = serde_json::from_value(json!({"machine": "build-box"})).unwrap();
+     assert_eq!(bare.entries(), []);
+ }
++
++fn named(server_workspace: &str, id: &str) -> RemoteEntry {
++    RemoteEntry::project(
++        workspace(server_workspace),
++        ProjectId::parse(id).unwrap(),
++        id,
++        &format!("/{id}"),
++        at(),
++    )
++}
++
++fn pid(id: &str) -> ProjectId {
++    ProjectId::parse(id).unwrap()
++}
++
++/// A group of `default`'s a, b and c, all of `work`'s, then `work`'s d
++fn mixed_group() -> MachineGroup {
++    let mut group = MachineGroup::new(box_id(), named("default", "a"));
++    for entry in [
++        named("default", "b"),
++        named("default", "c"),
++        RemoteEntry::all(workspace("work"), at()),
++        named("work", "d"),
++    ] {
++        group.add(entry);
++    }
++    group
++}
++
++/// Its entries as `workspace:id`, `workspace:*` for all of one
++fn order(group: &MachineGroup) -> Vec<String> {
++    group
++        .entries()
++        .iter()
++        .map(|e| {
++            let id = e.id().map_or("*".to_string(), ToString::to_string);
++            format!("{}:{id}", e.workspace())
++        })
++        .collect()
++}
++
++/// ATM-1092: a project moves among its machine workspace's projects, before one of them or after their last
++#[test]
++fn a_project_moves_among_its_machine_workspaces_projects() {
++    let cases: [(&str, Option<&str>, bool, [&str; 5]); 4] = [
++        (
++            "c",
++            Some("a"),
++            true,
++            ["default:c", "default:a", "default:b", "work:*", "work:d"],
++        ),
++        (
++            "a",
++            None,
++            true,
++            ["default:b", "default:c", "default:a", "work:*", "work:d"],
++        ),
++        (
++            "c",
++            None,
++            false,
++            ["default:a", "default:b", "default:c", "work:*", "work:d"],
++        ),
++        (
++            "a",
++            Some("b"),
++            false,
++            ["default:a", "default:b", "default:c", "work:*", "work:d"],
++        ),
++    ];
++    for (project, before, moves, expected) in cases {
++        let mut group = mixed_group();
++        let moved = group
++            .move_project(
++                &workspace("default"),
++                &pid(project),
++                before.map(pid).as_ref(),
++            )
++            .unwrap();
++        assert_eq!(moved, moves, "{project} before {before:?}");
++        assert_eq!(order(&group), expected, "{project} before {before:?}");
++    }
++    // The last of another workspace's, after all of it
++    let mut group = mixed_group();
++    group
++        .move_project(&workspace("work"), &pid("d"), None)
++        .unwrap();
++    assert_eq!(
++        order(&group),
++        ["default:a", "default:b", "default:c", "work:*", "work:d"]
++    );
++}
++
++/// What isn't one project of that workspace is refused, and nothing moves
++#[test]
++fn a_move_outside_its_machine_workspace_is_refused() {
++    let cases: [(&str, &str, Option<&str>, &str); 5] = [
++        ("before itself", "a", Some("a"), "invalid"),
++        ("an unknown project", "z", None, "not_found"),
++        ("before an unknown project", "a", Some("z"), "not_found"),
++        ("before another workspace's", "a", Some("d"), "not_found"),
++        ("another workspace's project", "d", Some("a"), "not_found"),
++    ];
++    for (what, project, before, kind) in cases {
++        let mut group = mixed_group();
++        let refused = group
++            .move_project(
++                &workspace("default"),
++                &pid(project),
++                before.map(pid).as_ref(),
++            )
++            .unwrap_err();
++        let found = match refused {
++            crate::Error::Invalid(_) => "invalid",
++            crate::Error::NotFound(_) => "not_found",
++            _ => "other",
++        };
++        assert_eq!(found, kind, "{what}: {refused}");
++        assert_eq!(order(&group), order(&mixed_group()), "{what}");
++    }
++}
+diff --git a/crates/atm-common/src/workspace_record.rs b/crates/atm-common/src/workspace_record.rs
+index 6f220476..233d201c 100644
+--- a/crates/atm-common/src/workspace_record.rs
++++ b/crates/atm-common/src/workspace_record.rs
+@@ -8,7 +8,7 @@ use crate::json_record::{Layout, json_record, lenient, lenient_elements};
+ use crate::machine::MachineId;
+ use crate::remote_entry::{MachineGroup, RemoteEntry};
+ use crate::workspace_icons::is_workspace_icon;
+-use crate::{ProjectEntry, ProjectId};
++use crate::{ProjectEntry, ProjectId, WorkspaceId};
+ 
+ mod changes;
+ 
+@@ -279,6 +279,25 @@ impl WorkspaceRecord {
+         true
+     }
+ 
++    /// Project `project` of `machine`'s workspace `workspace` just before its project `before`, within the machine's
++    /// group ([`MachineGroup::move_project`], ATM-1092). Whether it moved.
++    ///
++    /// # Errors
++    /// `NotFound` when no group is `machine`'s; as [`MachineGroup::move_project`].
++    pub fn move_remote(
++        &mut self,
++        machine: &MachineId,
++        workspace: &WorkspaceId,
++        project: &ProjectId,
++        before: Option<&ProjectId>,
++    ) -> crate::Result<bool> {
++        self.machines
++            .iter_mut()
++            .find(|g| g.machine() == machine)
++            .ok_or_else(|| crate::Error::NotFound(format!("no project on {machine} here")))?
++            .move_project(workspace, project, before)
++    }
++
+     /// The entries `leaving` picks leave `machine`'s group, in their order; a group left empty goes. Nothing leaves
+     /// when no group is `machine`'s.
+     pub fn take_remote(
+diff --git a/crates/atm-common/src/workspace_record/tests.rs b/crates/atm-common/src/workspace_record/tests.rs
+index a8d63ef6..f806ba97 100644
+--- a/crates/atm-common/src/workspace_record/tests.rs
++++ b/crates/atm-common/src/workspace_record/tests.rs
+@@ -338,6 +338,62 @@ fn remote_projects_are_grouped_by_machine_in_the_order_added() {
+     );
+ }
+ 
++/// ATM-1092: a remote project moves within its machine's group, the other machines' and the local projects untouched
++#[test]
++fn a_remote_project_moves_within_its_machines_group() {
++    let named = |id: &str| {
++        RemoteEntry::project(
++            WorkspaceId::default_workspace(),
++            project_id(id),
++            id,
++            &format!("/{id}"),
++            at(),
++        )
++    };
++    let mut workspace = WorkspaceRecord::empty();
++    workspace.add(entry("local"));
++    workspace.add_remote(&machine("build-box"), named("a"));
++    workspace.add_remote(&machine("home"), named("a"));
++    workspace.add_remote(&machine("build-box"), named("b"));
++    let default = WorkspaceId::default_workspace();
++
++    let moved = workspace
++        .move_remote(
++            &machine("build-box"),
++            &default,
++            &project_id("b"),
++            Some(&project_id("a")),
++        )
++        .unwrap();
++    assert!(moved);
++    let box_ids: Vec<_> = workspace.machine_groups()[0]
++        .entries()
++        .iter()
++        .map(|e| e.id().unwrap().as_str())
++        .collect();
++    assert_eq!(box_ids, ["b", "a"]);
++    assert_eq!(
++        groups(workspace.machine_groups()),
++        [("build-box", 2), ("home", 1)]
++    );
++    assert_eq!(ids(&workspace), ["local"]);
++
++    let before = workspace.clone();
++    for (what, on, project) in [
++        ("no group of the machine", "nowhere", "a"),
++        ("a project not in the machine's group", "home", "b"),
++    ] {
++        let refused = workspace
++            .move_remote(&machine(on), &default, &project_id(project), None)
++            .unwrap_err();
++        assert!(
++            matches!(refused, crate::Error::NotFound(_)),
++            "{what}: {refused}"
++        );
++        assert_eq!(workspace, before, "{what}");
++    }
++}
++
+ /// Older atm (0.49 and before) keeps a key it doesn't know as the file had it (Layout): the machines are such a key,
+ /// never entries of `projects`, so the file stays one it can use, and nothing of them is pruned as a missing folder.
+ #[test]
+diff --git a/crates/atm-lib/src/machines.rs b/crates/atm-lib/src/machines.rs
+index 1cc022ff..88806c09 100644
+--- a/crates/atm-lib/src/machines.rs
++++ b/crates/atm-lib/src/machines.rs
+@@ -578,6 +578,31 @@ impl<'a> Machines<'a> {
+             })?;
+         Ok(removed)
+     }
++
++    /// In `workspace`, the project `project` of the machine's workspace `server_workspace` on `machine` just before
++    /// its project `before` there, or after that workspace's last without one (ATM-1092: a remote project moves only
++    /// within its machine's group). Whether it moved; nothing on the machine changes.
++    ///
++    /// # Errors
++    /// `NotFound` for a workspace that isn't there, or either project not listed as one of that machine workspace's;
++    /// `Invalid` for `before` the project itself; the store. A refusal writes nothing.
++    pub fn move_in_workspace(
++        &self,
++        workspace: &WorkspaceId,
++        machine: &MachineId,
++        server_workspace: &WorkspaceId,
++        project: &ProjectId,
++        before: Option<&ProjectId>,
++    ) -> Result<bool> {
++        let mut moved = false;
++        self.runtime
++            .workspace_store()
++            .update(workspace, &mut |record| {
++                moved = record.move_remote(machine, server_workspace, project, before)?;
++                Ok(moved)
++            })?;
++        Ok(moved)
++    }
+ }
+ 
+ /// The one of `items` the user named `given` (ATM-1056: a machine, or a machine's project): the one whose ID it is,
+diff --git a/crates/atm-lib/src/machines/tests.rs b/crates/atm-lib/src/machines/tests.rs
+index 08f266de..c2d58f58 100644
+--- a/crates/atm-lib/src/machines/tests.rs
++++ b/crates/atm-lib/src/machines/tests.rs
+@@ -292,6 +292,70 @@ fn a_remote_entry_leaves_a_workspace_by_its_server_workspace_and_kind() {
+     assert!(matches!(nowhere, Error::NotFound(_)), "{nowhere}");
+ }
+ 
++/// ATM-1092: a remote project moves within its machine's group, and a move the record refuses writes nothing
++#[test]
++fn a_remote_project_moves_within_its_machine_and_a_refusal_writes_nothing() {
++    let memory = MemoryRuntime::default();
++    let runtime = runtime(&memory);
++    runtime.machines().keep(&address("box"), None).unwrap();
++    let default = WorkspaceId::default_workspace();
++    let named = |id: &str| {
++        RemoteEntry::project(
++            WorkspaceId::default_workspace(),
++            ProjectId::parse(id).unwrap(),
++            id,
++            &format!("/{id}"),
++            MemoryRuntime::NOW,
++        )
++    };
++    for entry in [named("a"), named("b")] {
++        runtime
++            .machines()
++            .add_to_workspace(&default, &id("box"), &entry)
++            .unwrap();
++    }
++    let order = || {
++        let mut found = Vec::new();
++        runtime
++            .workspace_store()
++            .update(&default, &mut |record| {
++                found = record.machine_groups()[0]
++                    .entries()
++                    .iter()
++                    .map(|e| e.id().unwrap().to_string())
++                    .collect();
++                Ok(false)
++            })
++            .unwrap();
++        found
++    };
++    let pid = |id: &str| ProjectId::parse(id).unwrap();
++    let machines = runtime.machines();
++    assert!(
++        machines
++            .move_in_workspace(&default, &id("box"), &default, &pid("b"), Some(&pid("a")))
++            .unwrap()
++    );
++    assert_eq!(order(), ["b", "a"]);
++    assert!(
++        !machines
++            .move_in_workspace(&default, &id("box"), &default, &pid("a"), None)
++            .unwrap(),
++        "last already"
++    );
++
++    for (what, on, project) in [
++        ("an unknown project", "default", "z"),
++        ("no such workspace", "nowhere", "a"),
++    ] {
++        let refused = machines
++            .move_in_workspace(&workspace(on), &id("box"), &default, &pid(project), None)
++            .unwrap_err();
++        assert!(matches!(refused, Error::NotFound(_)), "{what}: {refused}");
++        assert_eq!(order(), ["b", "a"], "{what}");
++    }
++}
++
+ #[test]
+ fn a_machine_removed_leaves_every_workspace_first() {
+     let memory = MemoryRuntime::default()
+diff --git a/dashboard/src/lib/api/workspace-changes.ts b/dashboard/src/lib/api/workspace-changes.ts
+index 8574ac8c..2772c7c2 100644
+--- a/dashboard/src/lib/api/workspace-changes.ts
++++ b/dashboard/src/lib/api/workspace-changes.ts
+@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
+ import { browserFetch, inApp } from './http';
+ import { remoteFrom, type RemoteProject } from '../load';
+ import { token, type ChangeResult } from './review-changes';
++import type { RemoteHome } from './remote';
+ 
+ /** How a workspace looks: each given is set, an empty one cleared */
+ export interface WorkspaceLook {
+@@ -185,6 +186,27 @@ export function moveProject(id: string, project: string, before: string | null):
+   });
+ }
+ 
++/** Remote project `home` moved within its machine's group of workspace `id` (ATM-1092): before the project `before` of
++ * the same machine workspace (its ID there), or after that workspace's last with null. The app's only: only it lists
++ * remote projects */
++export function moveRemoteProject(id: string, home: RemoteHome, before: string | null): Promise<ChangeResult> {
++  if (!inApp) return Promise.resolve({ ok: false, message: 'Moving a remote project is the app’s.' });
++  if (dotted(id, home.project) || (before !== null && dotted(before))) return Promise.resolve(refused());
++  return send({
++    command: 'move_remote_project',
++    args: {
++      workspace: id,
++      machine: home.machine,
++      serverWorkspace: home.workspace,
++      project: home.project,
++      before,
++    },
++    method: 'PATCH',
++    resource: '',
++    body: {},
++  });
++}
++
+ /** The projects whose folder is gone, removed from workspace `id`: the app's only (the server has no route for it) */
+ export function pruneWorkspace(id: string): Promise<ChangeResult> {
+   if (!inApp)
+diff --git a/dashboard/src/lib/row-groups.ts b/dashboard/src/lib/row-groups.ts
+new file mode 100644
+index 00000000..99620ad6
+--- /dev/null
++++ b/dashboard/src/lib/row-groups.ts
+@@ -0,0 +1,98 @@
++// The sidebar's Projects rows grouped by machine (ATM-1092, as herdr groups them): this machine's projects first, then
++// a header per machine with its projects under it. A row moves only within its group: a local project among the local
++// ones, a remote one among the projects of its machine's workspace, the entries the workspace file keeps in order
++// (docs/remote-projects-design.md §2.2). The rows of all of a machine workspace's projects follow the machine's own
++// order, so they don't move.
++import { ALL_PROJECTS_ROW } from './app-tabs.svelte';
++import type { RemoteHome } from './api/remote';
++import type { RemoteProject } from './load';
++
++/** Where page project `id` is when it is a remote one (`remoteHome`) */
++export type HomeOf = (id: string) => RemoteHome | undefined;
++
++/** The machine whose header goes above row `index` of `homes` (as shown, local projects first and each machine's
++ * together, as the workspace keeps them): the machine of a remote row whose row above is of another machine or local;
++ * none for any other row */
++export function machineHeader(
++  homes: readonly string[],
++  index: number,
++  homeOf: HomeOf,
++): { id: string; name: string } | null {
++  const id = homes[index];
++  const home = id === undefined || id === ALL_PROJECTS_ROW ? undefined : homeOf(id);
++  if (!home) return null;
++  const above = index > 0 ? homeOf(homes[index - 1]) : undefined;
++  return above?.machine === home.machine ? null : { id: home.machine, name: home.machineName };
++}
++
++/** The key of the rows row `id` moves among: `local`, or its machine and workspace there; null for a row that doesn't
++ * move (All Projects, or one of all of a machine workspace's projects, `whole`: their keys) */
++export type MoveGroupOf = (id: string) => string | null;
++
++/** The keys of the machine workspaces the workspace lists whole (`all`), whose rows don't move */
++export function wholeSources(remote: readonly RemoteProject[]): Set<string> {
++  return new Set(remote.filter((r) => r.all).map((r) => `${r.machine} ${r.workspace}`));
++}
++
++/** How rows are told apart for moving, by `homeOf` and the machine workspaces listed `whole` */
++export function moveGroupOf(homeOf: HomeOf, whole: ReadonlySet<string>): MoveGroupOf {
++  return (id) => {
++    if (id === ALL_PROJECTS_ROW) return null;
++    const home = homeOf(id);
++    if (!home) return 'local';
++    const key = `${home.machine} ${home.workspace}`;
++    return whole.has(key) ? null : key;
++  };
++}
++
++/** Where row `id` dropped at `at` among the rows `homes` (as shown, All Projects left out; `at` the place it lands
++ * before, `homes.length` for the end) goes: before the row it then precedes in its group, or last of its group
++ * (`null`); none when it doesn't move, or `at` is outside its group */
++export function rowDrop(
++  homes: readonly string[],
++  id: string,
++  at: number,
++  groupOf: MoveGroupOf,
++): { before: string | null } | null {
++  const group = groupOf(id);
++  const from = homes.indexOf(id);
++  if (group === null || from < 0) return null;
++  const members = homes.flatMap((h, i) => (groupOf(h) === group ? [i] : []));
++  const [first, last] = [members[0], members[members.length - 1]];
++  if (at < first || at > last + 1) return null;
++  const landing = from < at ? at - 1 : at;
++  if (landing === from) return null;
++  const next = homes.filter((h) => h !== id)[landing];
++  return { before: next !== undefined && groupOf(next) === group ? next : null };
++}
++
++/** Whether row `id` may be dropped at `at`: inside its own group */
++export function dropsInGroup(homes: readonly string[], id: string, at: number, groupOf: MoveGroupOf): boolean {
++  const group = groupOf(id);
++  if (group === null || !homes.includes(id)) return false;
++  const members = homes.flatMap((h, i) => (groupOf(h) === group ? [i] : []));
++  return members.length > 0 && at >= members[0] && at <= members[members.length - 1] + 1;
++}
++
++/** Where row `id` moved one place up (−1) or down (1) goes within its group: before the row it then precedes, or last
++ * (`null`); none at its group's edge, or for a row that doesn't move */
++export function groupStep(
++  homes: readonly string[],
++  id: string,
++  step: -1 | 1,
++  groupOf: MoveGroupOf,
++): { before: string | null } | null {
++  const group = groupOf(id);
++  if (group === null) return null;
++  const members = homes.filter((h) => groupOf(h) === group);
++  const at = members.indexOf(id);
++  const to = at + step;
++  if (at < 0 || to < 0 || to >= members.length) return null;
++  return { before: members.filter((h) => h !== id)[to] ?? null };
++}
++
++/** A remote project's name under its machine's header: without the ` @ <machine>` the page adds to it */
++export function withoutMachine(name: string, machineName: string): string {
++  const suffix = ` @ ${machineName}`;
++  return name.endsWith(suffix) ? name.slice(0, -suffix.length) : name;
++}
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index e234d13b..3e1e968f 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -12,7 +12,16 @@
+   import { onMount } from 'svelte';
+   import { appShell, onBarMouseDown, type AppShell } from '../api/shell';
+   import { ALL_PROJECTS_ROW, appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
+-  import { moveProject } from '../api/workspace-changes';
++  import { moveProject, moveRemoteProject } from '../api/workspace-changes';
++  import {
++    dropsInGroup,
++    groupStep,
++    machineHeader,
++    moveGroupOf,
++    rowDrop,
++    wholeSources,
++    withoutMachine,
++  } from '../row-groups';
+   import type { ProjectEntry } from '../load';
+   import ProjectLogo from '../ui/ProjectLogo.svelte';
+   import { tabTitle, type ProjectNaming } from '../places';
+@@ -22,7 +31,7 @@
+   import { monogram } from '../projects';
+   import { dashboard } from '../state.svelte';
+   import { tabActions } from '../tab-actions';
+-  import { rowBadge, rowStep, tabBadge, tabSections } from '../tab-rows';
++  import { rowBadge, tabBadge, tabSections } from '../tab-rows';
+   import { featureOn } from '../customization';
+   import { customization } from '../customization.svelte';
+   import { TAB_ID_PREFIX } from '../context-menus';
+@@ -164,20 +173,36 @@
+     if (tab.home === ALL_PROJECTS_ROW) return 'All Projects';
+     const project = rowProject(tab);
+     if (!project) return tab.home ?? '';
+-    const name = dashboard.nameOf(project.id) ?? project.name;
++    const listed = dashboard.nameOf(project.id) ?? project.name;
++    // Under its machine's header (ATM-1092), a remote project's name doesn't repeat the machine
++    const machine = remoteHome(project.id)?.machineName;
++    const name = machine ? withoutMachine(listed, machine) : listed;
+     const key = project.summary?.key;
+     return key && key !== name ? `${key} · ${name}` : name;
+   }
+   /** The projects' rows, All Projects left out: those that move */
+   const projectRows = $derived(sections.rows.filter((t) => t.home !== ALL_PROJECTS_ROW));
++  /** Their projects, in the rows' order */
++  const rowIds = $derived(projectRows.map((t) => t.home ?? ''));
++  /** Which rows a row moves among (ATM-1092): the local ones, or its machine workspace's; none for All Projects and
++   * the rows of all of a machine workspace's. Asked when needed, as the remote projects' homes are set with the list */
++  const groupOf = () => moveGroupOf(remoteHome, wholeSources(dashboard.remote));
+   /** What a move said, for a screen reader (the section's live region) */
+   let announced = $state('');
+ 
+-  /** Row `tab`'s project before row `before`'s project (last for none), in the workspace's own order: atm keeps it,
+-   * and the rows follow the list it gives (the layout's sync) */
++  /** Row `tab`'s project before row `before`'s project (last of its group for none), in the workspace's own order:
++   * atm keeps it, a remote project's within its machine's group, and the rows follow the list it gives (the layout's
++   * sync) */
+   async function moveRow(tab: AppTab, before: string | null) {
+     if (tab.home === undefined || tab.home === ALL_PROJECTS_ROW) return;
+-    const result = await moveProject(dashboard.workspace, tab.home, before);
++    const home = remoteHome(tab.home);
++    const result = home
++      ? await moveRemoteProject(
++          dashboard.workspace,
++          home,
++          before === null ? null : (remoteHome(before)?.project ?? before),
++        )
++      : await moveProject(dashboard.workspace, tab.home, before);
+     if (!result.ok) {
+       dashboard.workspaceNotice = result.message;
+       return;
+@@ -190,11 +215,7 @@
+   function onrowkeydown(e: KeyboardEvent, tab: AppTab) {
+     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || tab.home === undefined) return;
+     e.preventDefault();
+-    const to = rowStep(
+-      projectRows.map((t) => t.home ?? ''),
+-      tab.home,
+-      e.key === 'ArrowUp' ? -1 : 1,
+-    );
++    const to = groupStep(rowIds, tab.home, e.key === 'ArrowUp' ? -1 : 1, groupOf());
+     if (to) void moveRow(tab, to.before);
+   }
+ 
+@@ -249,9 +270,12 @@
+     const list = section === 'rows' ? projectRows : section === 'pinned' ? sections.pinned : sections.open;
+     const rowEl = hit?.closest<HTMLElement>('.app-sidebar-tab');
+     const index = rowEl ? list.findIndex((t) => t.id === rowEl.dataset.tab) : -1;
+-    if (!rowEl || index < 0) return { section, at: list.length };
+-    const box = rowEl.getBoundingClientRect();
+-    return { section, at: index + (y > box.top + box.height / 2 ? 1 : 0) };
++    const box = rowEl?.getBoundingClientRect();
++    const at = !box || index < 0 ? list.length : index + (y > box.top + box.height / 2 ? 1 : 0);
++    if (section !== 'rows') return { section, at };
++    // A project's row lands only within its group (ATM-1092)
++    const home = projectRows.find((t) => t.id === id)?.home ?? '';
++    return dropsInGroup(rowIds, home, at, groupOf()) ? { section, at } : null;
+   }
+ 
+   // A press follows the pointer on the window until it is let go: wherever the pointer goes, over a row, a section's
+@@ -288,11 +312,10 @@
+     justDragged = true;
+     if (!target) return;
+     if (target.section === 'rows') {
+-      // Before the row it lands above, itself aside; nowhere new, no move
+-      const from = projectRows.findIndex((t) => t.id === id);
+-      const rest = projectRows.filter((t) => t.id !== id);
+-      const at = from < target.at ? target.at - 1 : target.at;
+-      if (at !== from) void moveRow(projectRows[from], rest[at]?.home ?? null);
++      // Before the row it lands above in its group, itself aside, or last of its group; nowhere new, no move
++      const tab = projectRows.find((t) => t.id === id);
++      const to = tab?.home === undefined ? null : rowDrop(rowIds, tab.home, target.at, groupOf());
++      if (tab && to) void moveRow(tab, to.before);
+       return;
+     }
+     const pinned = target.section === 'pinned';
+@@ -446,6 +469,13 @@
+       {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn)}
+       {@const active = tab.id === appTabs.active}
+       {@const all = tab.home === ALL_PROJECTS_ROW}
++      {@const header = all ? null : machineHeader(rowIds, rowIds.indexOf(tab.home ?? ''), remoteHome)}
++      {@const machine = all ? undefined : remoteHome(tab.home ?? '')?.machineName}
++      {@const moves = !all && groupOf()(tab.home ?? '') !== null}
++      {#if header}
++        <!-- A machine's projects under its name (ATM-1092); a screen reader hears the machine in each row's name -->
++        <div class="app-sidebar-machine" data-machine={header.id} aria-hidden="true">{header.name}</div>
++      {/if}
+       <div
+         class="app-sidebar-tab app-sidebar-row"
+         class:all
+@@ -464,14 +494,16 @@
+           role="tab"
+           aria-selected={active}
+           aria-labelledby="{TAB_ID_PREFIX}{tab.id}-label"
+-          aria-keyshortcuts={all ? undefined : 'Alt+ArrowUp Alt+ArrowDown'}
++          aria-keyshortcuts={moves ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+           tabindex={active ? 0 : -1}
+           onclick={() => onrowclick(tab)}
+           onkeydown={(e) => onrowkeydown(e, tab)}
+-          onpointerdown={(e) => !all && onrowpointerdown(e, tab)}
++          onpointerdown={(e) => moves && onrowpointerdown(e, tab)}
+         ></button>
+         {@render rowMark(tab)}
+-        <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{name}</span>
++        <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label"
++          >{name}{#if machine}<span class="visually-hidden">, on {machine}</span>{/if}</span
++        >
+         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
+       </div>
+     {/each}
+@@ -483,8 +515,15 @@
+ {#snippet railProjects()}
+   <div class="app-sidebar-section projects" data-rail-section="projects">
+     {#each sections.rows as tab (tab.id)}
+-      {@const name = rowName(tab)}
+-      {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn)}
++      {@const home = tab.home ?? ''}
++      {@const machine = home === ALL_PROJECTS_ROW ? undefined : remoteHome(home)?.machineName}
++      {@const name = machine ? `${rowName(tab)}, on ${machine}` : rowName(tab)}
++      {@const badge = rowBadge(home, dashboard.projects, inboxOn)}
++      {@const header = home === ALL_PROJECTS_ROW ? null : machineHeader(rowIds, rowIds.indexOf(home), remoteHome)}
++      {#if header}
++        <!-- The machine's header's line, so each row stays on its line (ATM-1092) -->
++        <div class="app-sidebar-machine rail" data-machine={header.id} title={header.name} aria-hidden="true"></div>
++      {/if}
+       <button
+         class="app-sidebar-tab app-sidebar-row app-sidebar-rail-item"
+         class:all={tab.home === ALL_PROJECTS_ROW}
+@@ -784,6 +823,33 @@
+     /* Its mark, its name, its badge */
+     grid-template-columns: auto 1fr auto;
+   }
++  /* A machine's header over its projects (ATM-1092), as herdr's; on the rail, the same height with a short line, so
++     the rows stay on their lines */
++  .app-sidebar-machine {
++    box-sizing: border-box;
++    height: var(--space-9);
++    padding: var(--space-5) var(--space-4) 0;
++    overflow: hidden;
++    color: var(--text-muted);
++    font-size: var(--text-2xs);
++    font-weight: 600;
++    letter-spacing: 0.04em;
++    text-overflow: ellipsis;
++    text-transform: uppercase;
++    white-space: nowrap;
++  }
++  .app-sidebar-machine.rail {
++    position: relative;
++    padding: 0;
++  }
++  .app-sidebar-machine.rail::after {
++    position: absolute;
++    right: 30%;
++    bottom: var(--space-3);
++    left: 30%;
++    border-top: 1px solid var(--border);
++    content: '';
++  }
+   /* What a move said, for a screen reader only */
+   .visually-hidden {
+     clip-path: inset(50%);
+diff --git a/dashboard/src/lib/tab-rows.ts b/dashboard/src/lib/tab-rows.ts
+index fdb8ffae..533c199b 100644
+--- a/dashboard/src/lib/tab-rows.ts
++++ b/dashboard/src/lib/tab-rows.ts
+@@ -68,14 +68,3 @@ export function markRowsUpgraded(workspace: string): void {
+   const done = upgradedWorkspaces();
+   if (!done.includes(workspace)) setPref('rowsUpgraded', [...done, workspace]);
+ }
+-
+-/** Where a row moved one place up (−1) or down (1) goes among the projects' rows: before the row it then precedes, or
+- * last (`null`); none when it can't go further, or for All Projects, which keeps its place */
+-export function rowStep(homes: readonly string[], home: string, step: -1 | 1): { before: string | null } | null {
+-  const projects = homes.filter((h) => h !== ALL_PROJECTS_ROW);
+-  const at = projects.indexOf(home);
+-  const to = at + step;
+-  if (at < 0 || to < 0 || to >= projects.length) return null;
+-  const rest = projects.filter((h) => h !== home);
+-  return { before: rest[to] ?? null };
+-}
+diff --git a/dashboard/tests/unit/Sidebar.component.test.ts b/dashboard/tests/unit/Sidebar.component.test.ts
+index 5b95d38a..02d10a65 100644
+--- a/dashboard/tests/unit/Sidebar.component.test.ts
++++ b/dashboard/tests/unit/Sidebar.component.test.ts
+@@ -1,6 +1,7 @@
+ import { fireEvent, render } from '@testing-library/svelte';
+ import { flushSync } from 'svelte';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { setRemoteHomes } from '../../src/lib/api/remote';
+ import { appTabs } from '../../src/lib/app-tabs.svelte';
+ import { defaultCustomization, withFeature } from '../../src/lib/customization';
+ import { customization } from '../../src/lib/customization.svelte';
+@@ -19,6 +20,7 @@ dashboard.layout = 'tab';
+ // A move of a project in the workspace's order is atm's (api/workspace-changes.ts): a stand-in answers it
+ const changes = vi.hoisted(() => ({
+   moves: [] as [string, string, string | null][],
++  remoteMoves: [] as [string, string, string | null][],
+   answer: { ok: true, body: {} } as { ok: true; body: Record<string, unknown> } | { ok: false; message: string },
+ }));
+ vi.mock('../../src/lib/api/workspace-changes', async (original) => ({
+@@ -27,6 +29,14 @@ vi.mock('../../src/lib/api/workspace-changes', async (original) => ({
+     changes.moves.push([id, project, before]);
+     return changes.answer;
+   },
++  moveRemoteProject: async (
++    id: string,
++    home: { machine: string; workspace: string; project: string },
++    before: string | null,
++  ) => {
++    changes.remoteMoves.push([id, `${home.machine} ${home.workspace} ${home.project}`, before]);
++    return changes.answer;
++  },
+ }));
+ 
+ const summary = (codeReviews = 0, inbox = 0): ProjectSummary => ({
+@@ -530,3 +540,131 @@ describe('the Projects section (ATM-904)', () => {
+     expect(appTabs.current?.home).toBe('c');
+   });
+ });
++
++// ATM-1092: remote projects under a header per machine, as herdr's, each moving only within its group
++describe('the Projects section’s machines (ATM-1092)', () => {
++  const rowOf = (container: HTMLElement, home: string) =>
++    container.querySelector<HTMLElement>(`#app-sidebar-projects [data-row="${home}"]`)!;
++  const select = (container: HTMLElement, home: string) =>
++    rowOf(container, home).querySelector<HTMLElement>('.app-sidebar-tab-select')!;
++  const remoteHome = (project: string, machine: string, workspace = 'default') => ({
++    machine,
++    machineName: machine === 'box' ? 'Build box' : 'Home',
++    workspace,
++    project,
++  });
++  let reload: ReturnType<typeof vi.spyOn>;
++
++  beforeEach(() => {
++    changes.moves = [];
++    changes.remoteMoves = [];
++    changes.answer = { ok: true, body: {} };
++    dashboard.workspaceNotice = null;
++    dashboard.projects = [
++      project('a', 'Alpha', null),
++      project('b', 'Beta', null),
++      project('x@box', 'Xray @ Build box', null),
++      project('y@box', 'Yank @ Build box', null),
++      project('w@home', 'Whole @ Home', null),
++    ];
++    setRemoteHomes([
++      ['x@box', remoteHome('x', 'box')],
++      ['y@box', remoteHome('y', 'box')],
++      ['w@home', remoteHome('w', 'home', 'all')],
++    ]);
++    dashboard.remote = [
++      { machine: 'box', machineName: 'Build box', workspace: 'default', all: false, id: 'x', name: 'Xray' },
++      { machine: 'box', machineName: 'Build box', workspace: 'default', all: false, id: 'y', name: 'Yank' },
++      { machine: 'home', machineName: 'Home', workspace: 'all', all: true, id: null, name: null },
++    ];
++    dashboard.projectsLoaded = true;
++    dashboard.sidebarOpen = true;
++    appTabs.start('/projects/a/kanban');
++    appTabs.syncRows('default', ['a', 'b', 'x@box', 'y@box', 'w@home', '*']);
++    reload = vi.spyOn(dashboard, 'reload').mockResolvedValue(undefined);
++  });
++  afterEach(() => {
++    reload.mockRestore();
++    setRemoteHomes([]);
++    dashboard.remote = [];
++    history.replaceState(null, '', '/');
++  });
++
++  it('the local projects first, then each machine’s under its name; a row says its machine only to a screen reader', () => {
++    const { container } = render(Sidebar);
++    const lines = [...container.querySelectorAll<HTMLElement>('#app-sidebar-projects > *')].map((el) =>
++      el.classList.contains('app-sidebar-machine')
++        ? `[${el.textContent}]`
++        : el.querySelector('.app-sidebar-name')!.textContent,
++    );
++    expect(lines).toEqual([
++      'Alpha',
++      'Beta',
++      '[Build box]',
++      'Xray, on Build box',
++      'Yank, on Build box',
++      '[Home]',
++      'Whole, on Home',
++      'All Projects',
++    ]);
++    expect(rowOf(container, 'x@box').querySelector('.app-sidebar-name .visually-hidden')).toHaveTextContent(
++      ', on Build box',
++    );
++    expect(rowOf(container, 'x@box')).toHaveAttribute('title', 'Xray');
++    expect(container.querySelector('.app-sidebar-machine')).toHaveAttribute('aria-hidden', 'true');
++  });
++
++  it('⌥↑ ⌥↓ move a remote project within its machine’s, by its ID there; never out of its group', async () => {
++    const { container } = render(Sidebar);
++    await fireEvent.keyDown(select(container, 'y@box'), { key: 'ArrowUp', altKey: true });
++    expect(changes.remoteMoves).toEqual([['default', 'box default y', 'x']]);
++    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
++    await fireEvent.keyDown(select(container, 'x@box'), { key: 'ArrowDown', altKey: true });
++    expect(changes.remoteMoves.at(-1)).toEqual(['default', 'box default x', null]);
++    const made = changes.remoteMoves.length;
++    // Its machine's first up, its last down, the last local one down: no move
++    await fireEvent.keyDown(select(container, 'x@box'), { key: 'ArrowUp', altKey: true });
++    await fireEvent.keyDown(select(container, 'y@box'), { key: 'ArrowDown', altKey: true });
++    await fireEvent.keyDown(select(container, 'b'), { key: 'ArrowDown', altKey: true });
++    expect(changes.remoteMoves).toHaveLength(made);
++    expect(changes.moves).toEqual([]);
++    // All of a machine workspace's follows the machine's order: no keys, no move
++    expect(select(container, 'w@home')).not.toHaveAttribute('aria-keyshortcuts');
++    await fireEvent.keyDown(select(container, 'w@home'), { key: 'ArrowUp', altKey: true });
++    expect(changes.remoteMoves).toHaveLength(made);
++  });
++
++  it('dragged, a row lands only within its group: a remote one among its machine’s, a local one among the local', async () => {
++    const { container } = render(Sidebar);
++    const drag = async (from: HTMLElement, to: HTMLElement) => {
++      const button = from.querySelector<HTMLElement>('.app-sidebar-tab-select')!;
++      const pointAt = document.elementFromPoint;
++      document.elementFromPoint = () => to.querySelector('.app-sidebar-tab-select');
++      await fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientY: 0 });
++      await fireEvent.pointerMove(button, { pointerId: 1, clientY: -10 });
++      await fireEvent.pointerUp(button, { pointerId: 1, clientY: -10 });
++      document.elementFromPoint = pointAt;
++    };
++    await drag(rowOf(container, 'y@box'), rowOf(container, 'x@box'));
++    expect(changes.remoteMoves).toEqual([['default', 'box default y', 'x']]);
++    await drag(rowOf(container, 'b'), rowOf(container, 'a'));
++    expect(changes.moves).toEqual([['default', 'b', 'a']]);
++    // Across groups, or a row of all of a workspace's: nowhere
++    await drag(rowOf(container, 'x@box'), rowOf(container, 'a'));
++    await drag(rowOf(container, 'a'), rowOf(container, 'y@box'));
++    await drag(rowOf(container, 'w@home'), rowOf(container, 'x@box'));
++    expect(changes.remoteMoves).toHaveLength(1);
++    expect(changes.moves).toHaveLength(1);
++  });
++
++  it('hidden, the rail keeps each header’s line and names each row with its machine', () => {
++    dashboard.sidebarOpen = false;
++    const { container } = render(Sidebar);
++    const rail = container.querySelector<HTMLElement>('#app-sidebar-rail [data-rail-section="projects"]')!;
++    expect([...rail.querySelectorAll('.app-sidebar-machine.rail')].map((el) => el.getAttribute('title'))).toEqual([
++      'Build box',
++      'Home',
++    ]);
++    expect(rail.querySelector('[data-row="x@box"]')).toHaveAttribute('aria-label', 'Xray, on Build box');
++  });
++});
+diff --git a/dashboard/tests/unit/row-groups.test.ts b/dashboard/tests/unit/row-groups.test.ts
+new file mode 100644
+index 00000000..92b123f5
+--- /dev/null
++++ b/dashboard/tests/unit/row-groups.test.ts
+@@ -0,0 +1,128 @@
++import { describe, expect, it } from 'vitest';
++import type { RemoteHome } from '../../src/lib/api/remote';
++import type { RemoteProject } from '../../src/lib/load';
++import {
++  dropsInGroup,
++  groupStep,
++  machineHeader,
++  moveGroupOf,
++  rowDrop,
++  wholeSources,
++  withoutMachine,
++} from '../../src/lib/row-groups';
++
++// The page's remote projects: `<id>@<machine>`, in the machine's workspace `default` unless named `w:<id>@<machine>`
++const homeOf = (id: string): RemoteHome | undefined => {
++  const match = /^(?:(\w+):)?(\w+)@(\w+)$/.exec(id);
++  if (!match) return undefined;
++  const [, workspace, project, machine] = match;
++  return { machine, machineName: machine.toUpperCase(), workspace: workspace ?? 'default', project };
++};
++const remote = (machine: string, workspace: string, all: boolean): RemoteProject => ({
++  machine,
++  machineName: machine,
++  workspace,
++  all,
++  id: null,
++  name: null,
++});
++const local = moveGroupOf(homeOf, new Set());
++
++describe('a header per machine (ATM-1092)', () => {
++  const homes = ['a', 'b', 'x@box', 'y@box', 'w:z@box', 'p@home', '*'];
++
++  it.each([
++    [0, null, 'a local project: no header'],
++    [1, null, 'a local project: no header'],
++    [2, { id: 'box', name: 'BOX' }, 'the first of a machine’s, under its name'],
++    [3, null, 'the next of the same machine'],
++    [4, null, 'another workspace of the same machine: the same header'],
++    [5, { id: 'home', name: 'HOME' }, 'the first of another machine'],
++    [6, null, 'All Projects'],
++    [9, null, 'past the end'],
++  ] as const)('row %i → %j (%s)', (index, header, why) => {
++    expect(machineHeader(homes, index, homeOf), why).toEqual(header);
++  });
++
++  it('a remote project first: its header at the top', () => {
++    expect(machineHeader(['x@box', 'a'], 0, homeOf)).toEqual({ id: 'box', name: 'BOX' });
++  });
++
++  it('a remote project’s name drops its machine, and only its own', () => {
++    expect(withoutMachine('ATM @ build-box', 'build-box')).toBe('ATM');
++    expect(withoutMachine('ATM @ home', 'build-box')).toBe('ATM @ home');
++    expect(withoutMachine('ATM', 'build-box')).toBe('ATM');
++  });
++});
++
++describe('the rows a row moves among (ATM-1092)', () => {
++  it('local, its machine workspace’s, or none for All Projects and all of a workspace’s', () => {
++    const whole = wholeSources([remote('box', 'work', true), remote('box', 'default', false)]);
++    expect([...whole]).toEqual(['box work']);
++    const groupOf = moveGroupOf(homeOf, whole);
++    expect(groupOf('a')).toBe('local');
++    expect(groupOf('x@box')).toBe('box default');
++    expect(groupOf('w:z@box')).toBe('box w');
++    expect(groupOf('work:z@box')).toBeNull();
++    expect(groupOf('*')).toBeNull();
++  });
++});
++
++describe('a row dropped (ATM-1092)', () => {
++  // Local a, b; box's x, y; home's p
++  const homes = ['a', 'b', 'x@box', 'y@box', 'p@home'];
++
++  it.each([
++    ['b', 0, { before: 'a' }, 'a local one up, before the first'],
++    ['a', 2, { before: null }, 'a local one at its group’s end: last of the local ones'],
++    ['y@box', 2, { before: 'x@box' }, 'a remote one before its machine’s first'],
++    ['x@box', 4, { before: null }, 'a remote one at its machine’s end: last there'],
++    ['a', 1, null, 'where it is: no move'],
++    ['a', 0, null, 'before itself: no move'],
++    ['a', 3, null, 'among another machine’s: refused'],
++    ['x@box', 1, null, 'among the local ones: refused'],
++    ['x@box', 5, null, 'past its machine’s, among another’s: refused'],
++    ['gone', 0, null, 'a row not there'],
++  ] as const)('%s at %i → %j (%s)', (id, at, to, why) => {
++    expect(rowDrop(homes, id, at, local), why).toEqual(to);
++    expect(dropsInGroup(homes, id, at, local), why).toBe(to !== null || (id === 'a' && (at === 0 || at === 1)));
++  });
++
++  it('a row that doesn’t move drops nowhere', () => {
++    const groupOf = moveGroupOf(homeOf, new Set(['box default']));
++    expect(rowDrop(homes, 'x@box', 3, groupOf)).toBeNull();
++    expect(dropsInGroup(homes, 'x@box', 3, groupOf)).toBe(false);
++  });
++});
++
++describe('a row moved a place with ⌥↑ or ⌥↓ (ATM-904, within its group: ATM-1092)', () => {
++  const homes = ['a', 'b', 'c', '*'];
++
++  it.each([
++    ['b', -1, { before: 'a' }, 'up: before the one above'],
++    ['c', -1, { before: 'b' }, 'the last one up'],
++    ['a', 1, { before: 'c' }, 'down: before the one after the next'],
++    ['b', 1, { before: null }, 'down to the last place: last'],
++    ['a', -1, null, 'the first one up: nowhere'],
++    ['c', 1, null, 'the last one down: nowhere (never past All Projects)'],
++    ['*', -1, null, 'All Projects: keeps its place'],
++    ['gone', 1, null, 'a row not there'],
++  ] as const)('%s %i → %j (%s)', (home, step, to, why) => {
++    expect(groupStep(homes, home, step, local), why).toEqual(to);
++  });
++
++  it('one project: nowhere to go', () => {
++    expect(groupStep(['a'], 'a', 1, local)).toBeNull();
++    expect(groupStep(['a'], 'a', -1, local)).toBeNull();
++  });
++
++  it.each([
++    ['b', 1, null, 'the last local one down: not into a machine’s'],
++    ['x@box', -1, null, 'a machine’s first up: not into the local ones'],
++    ['x@box', 1, { before: null }, 'down within its machine: last there'],
++    ['y@box', -1, { before: 'x@box' }, 'up within its machine'],
++    ['y@box', 1, null, 'its machine’s last down: not into another’s'],
++  ] as const)('%s %i → %j (%s)', (home, step, to, why) => {
++    expect(groupStep(['a', 'b', 'x@box', 'y@box', 'p@home'], home, step, local), why).toEqual(to);
++  });
++});
+diff --git a/dashboard/tests/unit/tab-rows.test.ts b/dashboard/tests/unit/tab-rows.test.ts
+index 572dba7f..9ca41401 100644
+--- a/dashboard/tests/unit/tab-rows.test.ts
++++ b/dashboard/tests/unit/tab-rows.test.ts
+@@ -6,7 +6,6 @@ import {
+   newTabRow,
+   rowBadge,
+   rowHomes,
+-  rowStep,
+   rowsUpgraded,
+   tabBadge,
+   tabSections,
+@@ -142,28 +141,6 @@ describe('the Projects rows of a workspace (ATM-904)', () => {
+   });
+ });
+ 
+-describe('a row moved a place with ⌥↑ or ⌥↓ (ATM-904)', () => {
+-  const homes = ['a', 'b', 'c', '*'];
+-
+-  it.each([
+-    ['b', -1, { before: 'a' }, 'up: before the one above'],
+-    ['c', -1, { before: 'b' }, 'the last one up'],
+-    ['a', 1, { before: 'c' }, 'down: before the one after the next'],
+-    ['b', 1, { before: null }, 'down to the last place: last'],
+-    ['a', -1, null, 'the first one up: nowhere'],
+-    ['c', 1, null, 'the last one down: nowhere (never past All Projects)'],
+-    ['*', -1, null, 'All Projects: keeps its place'],
+-    ['gone', 1, null, 'a row not there'],
+-  ] as const)('%s %i → %j (%s)', (home, step, to, why) => {
+-    expect(rowStep(homes, home, step), why).toEqual(to);
+-  });
+-
+-  it('one project: nowhere to go', () => {
+-    expect(rowStep(['a'], 'a', 1)).toBeNull();
+-    expect(rowStep(['a'], 'a', -1)).toBeNull();
+-  });
+-});
+-
+ // ATM-961 (docs/ui-simplification-design.md §3.3, §7)
+ describe('New Tab gone', () => {
+   it('an old link to it opens the first project’s row; with none, All Projects', () => {
+diff --git a/dashboard/tests/unit/workspace-changes.test.ts b/dashboard/tests/unit/workspace-changes.test.ts
+index 7e93c097..b32b2b6b 100644
+--- a/dashboard/tests/unit/workspace-changes.test.ts
++++ b/dashboard/tests/unit/workspace-changes.test.ts
+@@ -30,6 +30,7 @@ const {
+   loadMembers,
+   loadRemoteMembers,
+   moveProject,
++  moveRemoteProject,
+   pruneWorkspace,
+   removeProject,
+   setUpFolder,
+@@ -150,6 +151,56 @@ describe('the workspaces’ changes', () => {
+   });
+ });
+ 
++// ATM-1092: a remote project moves within its machine's group, by the app's own command
++describe('a remote project moved', () => {
++  const home = { machine: 'box', machineName: 'Build box', workspace: 'work', project: 'p 1' };
++  beforeEach(() => {
++    app.inApp = true;
++    app.invoke.mockReset();
++    vi.unstubAllGlobals();
++  });
++
++  it('in the app, its command with the machine, its workspace there and its ID there', async () => {
++    app.invoke.mockResolvedValue({ moved: true });
++    expect(await moveRemoteProject('my w', home, 'p 2')).toEqual({ ok: true, body: { moved: true } });
++    expect(await moveRemoteProject('my w', home, null)).toEqual({ ok: true, body: { moved: true } });
++    const args = { workspace: 'my w', machine: 'box', serverWorkspace: 'work', project: 'p 1' };
++    expect(app.invoke.mock.calls).toEqual([
++      ['move_remote_project', { ...args, before: 'p 2' }],
++      ['move_remote_project', { ...args, before: null }],
++    ]);
++  });
++
++  it('in the app, a refusal is its message', async () => {
++    app.invoke.mockRejectedValueOnce({ message: 'no project p 1 of work on box here' });
++    expect(await moveRemoteProject('w', home, null)).toEqual({
++      ok: false,
++      message: 'no project p 1 of work on box here',
++    });
++  });
++
++  it('in the browser: the app’s, nothing sent', async () => {
++    app.inApp = false;
++    const fetch = vi.fn();
++    vi.stubGlobal('fetch', fetch);
++    expect(await moveRemoteProject('w', home, null)).toEqual({
++      ok: false,
++      message: 'Moving a remote project is the app’s.',
++    });
++    expect(fetch).not.toHaveBeenCalled();
++  });
++
++  it.each(['', '.', '..'])('an ID that is %j is refused, nothing sent', async (id) => {
++    for (const result of [
++      await moveRemoteProject(id, home, null),
++      await moveRemoteProject('w', { ...home, project: id }, null),
++      await moveRemoteProject('w', home, id),
++    ])
++      expect(result).toEqual({ ok: false, message: 'A workspace or project ID can’t be empty, . or ..' });
++    expect(app.invoke).not.toHaveBeenCalled();
++  });
++});
++
+ describe('a workspace’s members', () => {
+   it('as its file lists them, by the fetch given; what isn’t one left out, a name falling back to the ID', async () => {
+     const fetch = vi.fn(
+diff --git a/docs/remote-projects-design.md b/docs/remote-projects-design.md
+index cec831e0..717ec9ae 100644
+--- a/docs/remote-projects-design.md
++++ b/docs/remote-projects-design.md
+@@ -68,7 +68,9 @@ show them grouped, §3.1). An entry is one of two kinds:
+   has an entry without a `path` (its next change sets the file aside and empties the workspace), and prune a `path`
+   that isn't a folder on this machine. A key they don't know they keep as it is, so the file stays one they can use.
+ - **The order:** local projects first, in theirs, then each machine's group, in the groups' order; no order across
+-  local and remote projects is kept.
++  local and remote projects is kept. The sidebar shows each machine's projects under a header with its name, and a
++  project moves only within its group: a remote one among the projects of its machine's workspace, the entries kept
++  in order here; the projects of an *all* entry follow the machine's own order and don't move (ATM-1092).
+ - **The server's workspace** (`workspace`, `default` when not given; [remote access](remote-access-design.md) Appendix A.3): the machine's own
+   workspace the project is listed in, so its requests go to that workspace's routes
+   (`api/v2/workspaces/<workspace>/projects/<id>/…`). *All* follows that one workspace of the machine.
