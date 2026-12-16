@@ -1,0 +1,107 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "d6f43cd4e607923af2a6c7b8b5b42413a1f724b1",
+    "head": "f5cb154d414abdb151fe37a176232a9706d4682f"
+  },
+  "files": [
+    {
+      "path": "app/src-tauri/src/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/tauri.conf.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-common/src/dashboard.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/build/security-headers.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/compmd/entry.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/api/http.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/compmd.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/documents/CompMd.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/csp.mjs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/security.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/compmd-processor.integration.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/compmd.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/test-reports/ATM-1101/01-linux-web-local.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1101/02-linux-app-local.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1101/03-linux-app-remote.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1101/04-windows-app.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1101/report.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/tests/compmd-remote-data.comp.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-16T22:09:02Z"
+}
