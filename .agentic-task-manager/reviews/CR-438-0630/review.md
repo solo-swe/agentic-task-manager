@@ -2,12 +2,12 @@
 id = "01a28140-30a4-75bf-b78b-372ea50b0630"
 number = 438
 title = "Main-frame navigation guard on macOS"
-status = "open"
+status = "approved"
 tasks = ["ATM-1100"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T23:46:37Z
-updated = 2026-12-16T23:46:37Z
+updated = 2026-12-16T23:51:19Z
 +++
 
 The main window's guard on macOS, as on Linux (ATM-1099): only the main frame is held to the app's page; frames go where CompMD's policy lets them.
