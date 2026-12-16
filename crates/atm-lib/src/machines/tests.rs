@@ -5,8 +5,8 @@ use std::num::NonZeroU16;
 use std::sync::Arc;
 
 use atm_common::{
-    Error, Instant, MachineHost, MachineId, MachineUser, ProjectId, RemoteEntry, RemoteEntryKind,
-    WorkspaceId,
+    Error, Instant, MachineHost, MachineId, MachineOs, MachineUser, ProjectId, RemoteEntry,
+    RemoteEntryKind, WorkspaceId,
 };
 
 use super::{
@@ -678,6 +678,52 @@ async fn a_machines_connection_state_is_told_and_an_unknown_machine_has_none() {
         .watch_link(&id("gone"), |_| {})
         .unwrap_err();
     assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
+}
+
+/// ATM-1092: once connected, the system a machine says it runs is kept on it, and listed with its workspace's remote
+/// entries; one that hasn't said keeps what was kept
+#[tokio::test]
+async fn a_connected_machines_system_is_kept_and_listed() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
+    link.set_state(LinkState::Connecting);
+    let memory = MemoryRuntime::default()
+        .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+    let runtime = runtime(&memory);
+    runtime.machines().keep(&address("box"), None).unwrap();
+    let default = WorkspaceId::default_workspace();
+    runtime
+        .machines()
+        .add_to_workspace(&default, &id("box"), &all_of("default"))
+        .unwrap();
+    let (sender, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let _subscription = runtime
+        .machines()
+        .watch_link(&id("box"), move |state| sender.send(state).unwrap())
+        .unwrap();
+    assert_eq!(told.recv().await, Some(LinkState::Connecting));
+    assert_eq!(
+        runtime.machines().get(&id("box")).unwrap().os(),
+        None,
+        "not said yet"
+    );
+
+    link.set_os(MachineOs::Macos);
+    link.set_state(LinkState::Connected);
+    assert_eq!(told.recv().await, Some(LinkState::Connected));
+    assert_eq!(
+        runtime.machines().get(&id("box")).unwrap().os(),
+        Some(MachineOs::Macos)
+    );
+    let uses = runtime.machines().uses();
+    assert_eq!(uses[0].entries[0].machine_os, Some(MachineOs::Macos));
+
+    // Away, and back without saying: what was kept stays
+    link.set_state(LinkState::Offline);
+    assert_eq!(told.recv().await, Some(LinkState::Offline));
+    assert_eq!(
+        runtime.machines().get(&id("box")).unwrap().os(),
+        Some(MachineOs::Macos)
+    );
 }
 
 /// ATM-1048: a subscription to a machine's project goes through its connection, as the protocol's, and each update

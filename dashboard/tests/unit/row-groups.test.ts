@@ -5,18 +5,21 @@ import {
   dropsInGroup,
   groupStep,
   machineHeader,
+  machineIcon,
   moveGroupOf,
   rowDrop,
   wholeSources,
   withoutMachine,
 } from '../../src/lib/row-groups';
 
-// The page's remote projects: `<id>@<machine>`, in the machine's workspace `default` unless named `w:<id>@<machine>`
+// The page's remote projects: `<id>@<machine>`, in the machine's workspace `default` unless named `w:<id>@<machine>`;
+// the machine `home` said it runs macOS, `box` hasn't said
 const homeOf = (id: string): RemoteHome | undefined => {
   const match = /^(?:(\w+):)?(\w+)@(\w+)$/.exec(id);
   if (!match) return undefined;
   const [, workspace, project, machine] = match;
-  return { machine, machineName: machine.toUpperCase(), workspace: workspace ?? 'default', project };
+  const home: RemoteHome = { machine, machineName: machine.toUpperCase(), workspace: workspace ?? 'default', project };
+  return machine === 'home' ? { ...home, machineOs: 'macos' } : home;
 };
 const remote = (machine: string, workspace: string, all: boolean): RemoteProject => ({
   machine,
@@ -34,10 +37,10 @@ describe('a header per machine (ATM-1092)', () => {
   it.each([
     [0, null, 'a local project: no header'],
     [1, null, 'a local project: no header'],
-    [2, { id: 'box', name: 'BOX' }, 'the first of a machine’s, under its name'],
+    [2, { id: 'box', name: 'BOX', icon: 'server' }, 'the first of a machine’s, under its name'],
     [3, null, 'the next of the same machine'],
     [4, null, 'another workspace of the same machine: the same header'],
-    [5, { id: 'home', name: 'HOME' }, 'the first of another machine'],
+    [5, { id: 'home', name: 'HOME', icon: 'apple' }, 'the first of another machine, with its system’s icon'],
     [6, null, 'All Projects'],
     [9, null, 'past the end'],
   ] as const)('row %i → %j (%s)', (index, header, why) => {
@@ -45,7 +48,16 @@ describe('a header per machine (ATM-1092)', () => {
   });
 
   it('a remote project first: its header at the top', () => {
-    expect(machineHeader(['x@box', 'a'], 0, homeOf)).toEqual({ id: 'box', name: 'BOX' });
+    expect(machineHeader(['x@box', 'a'], 0, homeOf)).toEqual({ id: 'box', name: 'BOX', icon: 'server' });
+  });
+
+  it.each([
+    ['macos', 'apple'],
+    ['windows', 'grid-2x2'],
+    ['linux', 'square-terminal'],
+    [undefined, 'server'],
+  ] as const)('a machine running %s has the %s icon', (os, icon) => {
+    expect(machineIcon(os)).toBe(icon);
   });
 
   it('a remote project’s name drops its machine, and only its own', () => {

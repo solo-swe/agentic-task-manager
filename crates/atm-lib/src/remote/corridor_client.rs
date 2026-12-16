@@ -5,8 +5,9 @@
 
 use std::{future::Future, io, pin::Pin};
 
+use atm_common::MachineOs;
 use atm_protocol::{AtmProtocol, Call, Reply, Subscription};
-use corridor::Client;
+use corridor::{Client, State};
 use tokio::sync::watch;
 
 use super::{LinkState, MachineLink, RemoteEvents};
@@ -34,6 +35,13 @@ impl MachineLink for CorridorMachineLink {
 
     fn states(&self) -> watch::Receiver<LinkState> {
         self.states.clone()
+    }
+
+    fn os(&self) -> Option<MachineOs> {
+        match &*self.client.state().borrow() {
+            State::Connected(host) => MachineOs::of_rust(&host.os),
+            _ => None,
+        }
     }
 
     fn subscribe(&self, to: Subscription) -> Result<Box<dyn RemoteEvents>, corridor::Error> {

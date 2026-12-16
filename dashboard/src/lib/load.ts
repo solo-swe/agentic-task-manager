@@ -11,6 +11,7 @@ import {
   type Fetch,
   type Validators,
 } from './api/http';
+import { machineOsOf, type MachineOs } from './api/remote';
 import { DEFAULT_WORKSPACE } from './api/workspace';
 import type { ArchiveHint, ProjectBoard, ProjectSummary, ProjectVocabulary, ServedSprints } from '$generated/types';
 import type { Release } from './releases';
@@ -115,6 +116,8 @@ export interface RemoteProject {
   machine: string;
   /** The machine as the user calls it */
   machineName: string;
+  /** The system it runs, as its connection last said (ATM-1092); none until it said */
+  machineOs?: MachineOs;
   /** The machine's own workspace it is in */
   workspace: string;
   /** Every project of that workspace, rather than one */
@@ -134,10 +137,12 @@ export function remoteFrom(list: unknown): RemoteProject[] {
     const e = r as Record<string, unknown>;
     const machine = text(e.machine);
     if (!machine) return [];
+    const machineOs = machineOsOf(e.machine_os);
     return [
       {
         machine,
         machineName: text(e.machine_name) ?? machine,
+        ...(machineOs ? { machineOs } : {}),
         workspace: text(e.workspace) ?? DEFAULT_WORKSPACE,
         all: e.all === true,
         id: text(e.id),

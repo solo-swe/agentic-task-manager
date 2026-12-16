@@ -34,9 +34,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_list_has_a_hundred_lucide_names_each_once() {
+    fn the_list_has_about_a_hundred_lucide_names_each_once() {
         let icons = workspace_icons();
-        assert_eq!(icons.len(), 100);
+        // A hundred (ATM-885), and the machines' six (ATM-1092)
+        assert_eq!(icons.len(), 106);
         let mut sorted: Vec<&String> = icons.iter().collect();
         sorted.sort();
         sorted.dedup();
@@ -57,6 +58,19 @@ mod tests {
     fn a_name_on_the_list_is_one_anything_else_isnt() {
         assert!(is_workspace_icon("briefcase"));
         assert!(is_workspace_icon("building-2"));
+        // A machine's, as its header in the sidebar has it (ATM-1092)
+        for machine in [
+            "apple",
+            "grid-2x2",
+            "square-terminal",
+            "server",
+            "laptop",
+            "laptop-minimal",
+            "monitor",
+            "computer",
+        ] {
+            assert!(is_workspace_icon(machine), "{machine}");
+        }
         for not in [
             "",
             "Briefcase",

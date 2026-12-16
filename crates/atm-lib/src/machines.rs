@@ -10,7 +10,7 @@ use std::sync::Arc;
 use atm_common::dashboard::WHOAMI;
 use atm_common::machine::{check_machine_name, unknown_machine};
 use atm_common::{
-    Error, Machine, MachineHost, MachineId, MachineUser, Order, ProjectId, RemoteEntry,
+    Error, Machine, MachineHost, MachineId, MachineOs, MachineUser, Order, ProjectId, RemoteEntry,
     RemoteEntryKind, Result, WorkspaceId,
 };
 
@@ -20,6 +20,7 @@ use crate::remote::{
 };
 use crate::workspaces::{RemoteListEntry, remote_entries};
 use crate::{AtmRuntime, OnChange, Subscription};
+use atm_db::MachineStore;
 
 pub mod catalog;
 pub mod suggestions;
@@ -217,7 +218,8 @@ impl<'a> Machines<'a> {
     }
 
     /// Tell `tell` the state of the connection to the machine `id` now and at each change, until the subscription is
-    /// dropped ([`crate::remote::tell_states`]); its connection is opened if it isn't yet.
+    /// dropped ([`crate::remote::tell_states`]); its connection is opened if it isn't yet. Each time it is connected,
+    /// the system the machine says it runs is kept on it (ATM-1092: its header's icon, also while it is away).
     ///
     /// # Errors
     /// As [`Self::link`].
@@ -226,7 +228,18 @@ impl<'a> Machines<'a> {
         id: &MachineId,
         tell: impl Fn(LinkState) + Send + 'static,
     ) -> Result<Subscription> {
-        Ok(tell_states(self.link(id)?.states(), tell))
+        let link = self.link(id)?;
+        let states = link.states();
+        let store = self.runtime.shared_machine_store();
+        let machine = id.clone();
+        Ok(tell_states(states, move |state| {
+            if state == LinkState::Connected
+                && let Some(os) = link.os()
+            {
+                keep_os(&*store, &machine, os);
+            }
+            tell(state);
+        }))
     }
 
     /// Be told by `on_change` of each change to what `watch` names on the machine `id` (ATM-1048), and once more after
@@ -603,6 +616,18 @@ impl<'a> Machines<'a> {
             })?;
         Ok(moved)
     }
+}
+
+/// The machine `id` runs `os`, kept on it when that is new. A hint for its icon: one that can't be written now (the
+/// machine removed meanwhile, the store) is kept at its next connection.
+fn keep_os(store: &dyn MachineStore, id: &MachineId, os: MachineOs) {
+    if store.machines().machine(id).and_then(Machine::os) == Some(os) {
+        return;
+    }
+    let _ = store.update(&mut |record| {
+        record.machine_mut(id)?.set_os(os);
+        Ok(())
+    });
 }
 
 /// The one of `items` the user named `given` (ATM-1056: a machine, or a machine's project): the one whose ID it is,

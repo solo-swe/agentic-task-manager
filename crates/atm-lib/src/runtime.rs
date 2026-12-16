@@ -173,6 +173,11 @@ impl AtmRuntime {
         &*self.machines
     }
 
+    /// The same, for a task that outlives a call (a connection's watcher recording what it learns).
+    pub(crate) fn shared_machine_store(&self) -> Arc<dyn MachineStore> {
+        Arc::clone(&self.machines)
+    }
+
     /// The user's machines, to list, add, rename and remove.
     #[must_use]
     pub fn machines(&self) -> crate::machines::Machines<'_> {

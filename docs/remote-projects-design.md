@@ -68,9 +68,11 @@ show them grouped, §3.1). An entry is one of two kinds:
   has an entry without a `path` (its next change sets the file aside and empties the workspace), and prune a `path`
   that isn't a folder on this machine. A key they don't know they keep as it is, so the file stays one they can use.
 - **The order:** local projects first, in theirs, then each machine's group, in the groups' order; no order across
-  local and remote projects is kept. The sidebar shows each machine's projects under a header with its name, and a
-  project moves only within its group: a remote one among the projects of its machine's workspace, the entries kept
-  in order here; the projects of an *all* entry follow the machine's own order and don't move (ATM-1092).
+  local and remote projects is kept. The sidebar shows each machine's projects under a header with its name and its
+  system's icon (small and muted, as herdr's: macOS an apple, Windows four panes, Linux a terminal, a server until it
+  said; the system is the one corridor's host information gave when it last connected, kept on the machine as `os`),
+  and a project moves only within its group: a remote one among the projects of its machine's workspace, the entries
+  kept in order here; the projects of an *all* entry follow the machine's own order and don't move (ATM-1092).
 - **The server's workspace** (`workspace`, `default` when not given; [remote access](remote-access-design.md) Appendix A.3): the machine's own
   workspace the project is listed in, so its requests go to that workspace's routes
   (`api/v2/workspaces/<workspace>/projects/<id>/…`). *All* follows that one workspace of the machine.

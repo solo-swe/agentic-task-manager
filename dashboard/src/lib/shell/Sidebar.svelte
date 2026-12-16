@@ -474,7 +474,9 @@
       {@const moves = !all && groupOf()(tab.home ?? '') !== null}
       {#if header}
         <!-- A machine's projects under its name (ATM-1092); a screen reader hears the machine in each row's name -->
-        <div class="app-sidebar-machine" data-machine={header.id} aria-hidden="true">{header.name}</div>
+        <div class="app-sidebar-machine" data-machine={header.id} data-machine-icon={header.icon} aria-hidden="true">
+          <Icon name={header.icon} size={12} /><span class="app-sidebar-machine-name">{header.name}</span>
+        </div>
       {/if}
       <div
         class="app-sidebar-tab app-sidebar-row"
@@ -521,8 +523,16 @@
       {@const badge = rowBadge(home, dashboard.projects, inboxOn)}
       {@const header = home === ALL_PROJECTS_ROW ? null : machineHeader(rowIds, rowIds.indexOf(home), remoteHome)}
       {#if header}
-        <!-- The machine's header's line, so each row stays on its line (ATM-1092) -->
-        <div class="app-sidebar-machine rail" data-machine={header.id} title={header.name} aria-hidden="true"></div>
+        <!-- The machine's header's line, its icon alone, so each row stays on its line (ATM-1092) -->
+        <div
+          class="app-sidebar-machine rail"
+          data-machine={header.id}
+          data-machine-icon={header.icon}
+          title={header.name}
+          aria-hidden="true"
+        >
+          <Icon name={header.icon} size={12} />
+        </div>
       {/if}
       <button
         class="app-sidebar-tab app-sidebar-row app-sidebar-rail-item"
@@ -823,32 +833,31 @@
     /* Its mark, its name, its badge */
     grid-template-columns: auto 1fr auto;
   }
-  /* A machine's header over its projects (ATM-1092), as herdr's; on the rail, the same height with a short line, so
-     the rows stay on their lines */
+  /* A machine's header over its projects (ATM-1092), as herdr's: there, not in the way. Its system's icon and its
+     name, small and muted, a little space above, no rule. On the rail, the icon alone at the same height, so the
+     rows stay on their lines */
   .app-sidebar-machine {
     box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     height: var(--space-9);
-    padding: var(--space-5) var(--space-4) 0;
+    padding: var(--space-3) var(--space-4) 0;
     overflow: hidden;
     color: var(--text-muted);
-    font-size: var(--text-2xs);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-overflow: ellipsis;
-    text-transform: uppercase;
+    font-size: var(--text-xs);
     white-space: nowrap;
   }
-  .app-sidebar-machine.rail {
-    position: relative;
-    padding: 0;
+  .app-sidebar-machine :global(.icon) {
+    flex: none;
   }
-  .app-sidebar-machine.rail::after {
-    position: absolute;
-    right: 30%;
-    bottom: var(--space-3);
-    left: 30%;
-    border-top: 1px solid var(--border);
-    content: '';
+  .app-sidebar-machine-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app-sidebar-machine.rail {
+    justify-content: center;
+    padding: var(--space-3) 0 0;
   }
   /* What a move said, for a screen reader only */
   .visually-hidden {

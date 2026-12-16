@@ -6,6 +6,7 @@
   // `lucide` rather than its Svelte package: the same icons, but a component per icon made the page 14 kB larger
   // (5 kB gzipped); this way about 3 kB more than the embedded copies (2 kB gzipped).
   import {
+    Apple,
     ArrowLeft,
     Bell,
     Bot,
@@ -31,6 +32,7 @@
     GitBranch,
     GitCommitHorizontal,
     Globe,
+    Grid2x2,
     GripVertical,
     Inbox,
     Info,
@@ -68,6 +70,7 @@
     SlidersHorizontal,
     Snowflake,
     SquareKanban,
+    SquareTerminal,
     Sun,
     Trash2,
     TrendingUp,
@@ -79,6 +82,7 @@
 
   /** The dashboard's icons by the names it uses (Lucide's, but `history`, which Lucide now calls rotate-ccw-clock) */
   export const ICONS = {
+    apple: Apple,
     'arrow-left': ArrowLeft,
     bell: Bell,
     bot: Bot,
@@ -104,6 +108,7 @@
     'git-branch': GitBranch,
     'git-commit': GitCommitHorizontal,
     globe: Globe,
+    'grid-2x2': Grid2x2,
     'grip-vertical': GripVertical,
     history: RotateCcwClock,
     inbox: Inbox,
@@ -141,6 +146,7 @@
     'sliders-horizontal': SlidersHorizontal,
     snowflake: Snowflake,
     'square-kanban': SquareKanban,
+    'square-terminal': SquareTerminal,
     sun: Sun,
     'trash-2': Trash2,
     'trending-up': TrendingUp,

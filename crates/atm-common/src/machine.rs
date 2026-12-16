@@ -171,6 +171,29 @@ pub enum MachineRoute {
     Ssh,
 }
 
+/// The operating system a machine runs, as its connection last said (corridor's host information, ATM-1092): its
+/// header's icon in the sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MachineOs {
+    Linux,
+    Macos,
+    Windows,
+}
+
+impl MachineOs {
+    /// The system Rust names `os` (`linux`, `macos`, `windows`, as `std::env::consts::OS`); none for any other.
+    #[must_use]
+    pub fn of_rust(os: &str) -> Option<Self> {
+        match os {
+            "linux" => Some(Self::Linux),
+            "macos" => Some(Self::Macos),
+            "windows" => Some(Self::Windows),
+            _ => None,
+        }
+    }
+}
+
 /// What a machine's name may be: 1 to 64 characters, not only spaces, no control characters.
 ///
 /// # Errors
@@ -224,6 +247,13 @@ pub struct Machine {
         skip_serializing_if = "Option::is_none"
     )]
     added_at: Option<Instant>,
+    /// None until its connection said, or when it runs a system this atm doesn't name.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    os: Option<MachineOs>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -249,6 +279,7 @@ impl Machine {
             port,
             route: Some(MachineRoute::Ssh),
             added_at: Some(at),
+            os: None,
             layout: Layout::default(),
         }
     }
@@ -292,6 +323,18 @@ impl Machine {
     /// It is called `name` now.
     pub fn rename(&mut self, name: &str) {
         self.name = Some(name.to_string());
+    }
+
+    #[must_use]
+    pub fn os(&self) -> Option<MachineOs> {
+        self.os
+    }
+
+    /// Its connection said it runs `os`: whether that is new.
+    pub fn set_os(&mut self, os: MachineOs) -> bool {
+        let new = self.os != Some(os);
+        self.os = Some(os);
+        new
     }
 }
 

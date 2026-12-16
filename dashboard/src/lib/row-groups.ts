@@ -4,25 +4,48 @@
 // (docs/remote-projects-design.md §2.2). The rows of all of a machine workspace's projects follow the machine's own
 // order, so they don't move.
 import { ALL_PROJECTS_ROW } from './app-tabs.svelte';
-import type { RemoteHome } from './api/remote';
+import type { MachineOs, RemoteHome } from './api/remote';
 import type { RemoteProject } from './load';
 
 /** Where page project `id` is when it is a remote one (`remoteHome`) */
 export type HomeOf = (id: string) => RemoteHome | undefined;
 
+/** A machine's header: its ID, its name and its system's icon */
+export interface MachineHeader {
+  id: string;
+  name: string;
+  icon: MachineIcon;
+}
+
+/** The icons a machine's header has, by its system */
+export type MachineIcon = 'apple' | 'grid-2x2' | 'square-terminal' | 'server';
+
+/** The icon of a machine running `os`: macOS's apple, Windows's four panes, Linux's terminal, and a server while it
+ * hasn't said (the user's choice, ATM-1092) */
+export function machineIcon(os: MachineOs | undefined): MachineIcon {
+  switch (os) {
+    case 'macos':
+      return 'apple';
+    case 'windows':
+      return 'grid-2x2';
+    case 'linux':
+      return 'square-terminal';
+    default:
+      return 'server';
+  }
+}
+
 /** The machine whose header goes above row `index` of `homes` (as shown, local projects first and each machine's
  * together, as the workspace keeps them): the machine of a remote row whose row above is of another machine or local;
  * none for any other row */
-export function machineHeader(
-  homes: readonly string[],
-  index: number,
-  homeOf: HomeOf,
-): { id: string; name: string } | null {
+export function machineHeader(homes: readonly string[], index: number, homeOf: HomeOf): MachineHeader | null {
   const id = homes[index];
   const home = id === undefined || id === ALL_PROJECTS_ROW ? undefined : homeOf(id);
   if (!home) return null;
   const above = index > 0 ? homeOf(homes[index - 1]) : undefined;
-  return above?.machine === home.machine ? null : { id: home.machine, name: home.machineName };
+  return above?.machine === home.machine
+    ? null
+    : { id: home.machine, name: home.machineName, icon: machineIcon(home.machineOs) };
 }
 
 /** The key of the rows row `id` moves among: `local`, or its machine and workspace there; null for a row that doesn't

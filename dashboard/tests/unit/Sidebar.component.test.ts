@@ -1,7 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setRemoteHomes } from '../../src/lib/api/remote';
+import { setRemoteHomes, type RemoteHome } from '../../src/lib/api/remote';
 import { appTabs } from '../../src/lib/app-tabs.svelte';
 import { defaultCustomization, withFeature } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
@@ -547,9 +547,11 @@ describe('the Projects section’s machines (ATM-1092)', () => {
     container.querySelector<HTMLElement>(`#app-sidebar-projects [data-row="${home}"]`)!;
   const select = (container: HTMLElement, home: string) =>
     rowOf(container, home).querySelector<HTMLElement>('.app-sidebar-tab-select')!;
-  const remoteHome = (project: string, machine: string, workspace = 'default') => ({
+  // Build box said it runs Linux; Home hasn't said
+  const remoteHome = (project: string, machine: string, workspace = 'default'): RemoteHome => ({
     machine,
     machineName: machine === 'box' ? 'Build box' : 'Home',
+    ...(machine === 'box' ? { machineOs: 'linux' as const } : {}),
     workspace,
     project,
   });
@@ -614,6 +616,16 @@ describe('the Projects section’s machines (ATM-1092)', () => {
     expect(container.querySelector('.app-sidebar-machine')).toHaveAttribute('aria-hidden', 'true');
   });
 
+  it('a machine’s header has its system’s icon, a server while it hasn’t said', () => {
+    const { container } = render(Sidebar);
+    const headers = [...container.querySelectorAll('#app-sidebar-projects .app-sidebar-machine')];
+    expect(headers.map((el) => el.getAttribute('data-machine-icon'))).toEqual(['square-terminal', 'server']);
+    expect(headers.map((el) => el.querySelector('svg')?.getAttribute('class'))).toEqual([
+      'icon icon-square-terminal',
+      'icon icon-server',
+    ]);
+  });
+
   it('⌥↑ ⌥↓ move a remote project within its machine’s, by its ID there; never out of its group', async () => {
     const { container } = render(Sidebar);
     await fireEvent.keyDown(select(container, 'y@box'), { key: 'ArrowUp', altKey: true });
@@ -665,6 +677,9 @@ describe('the Projects section’s machines (ATM-1092)', () => {
       'Build box',
       'Home',
     ]);
+    expect([...rail.querySelectorAll('.app-sidebar-machine.rail .icon')].map((el) => el.getAttribute('class'))).toEqual(
+      ['icon icon-square-terminal', 'icon icon-server'],
+    );
     expect(rail.querySelector('[data-row="x@box"]')).toHaveAttribute('aria-label', 'Xray, on Build box');
   });
 });

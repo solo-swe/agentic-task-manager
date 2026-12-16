@@ -9,7 +9,9 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-use atm_common::{Error, Machine, MachineId, MachineRoute, ProjectId, Result, WorkspaceId};
+use atm_common::{
+    Error, Machine, MachineId, MachineOs, MachineRoute, ProjectId, Result, WorkspaceId,
+};
 use atm_db::subscription::{OnChange, Subscription};
 use atm_protocol::{
     Call, Event, HttpBody, HttpHeader, HttpHeaders, HttpMethod, ProtocolError, RemoteId, Reply,
@@ -53,6 +55,10 @@ pub trait MachineLink: Send + Sync {
 
     /// The connection's state now, telling each change.
     fn states(&self) -> watch::Receiver<LinkState>;
+
+    /// The system the machine runs, as it said once connected (corridor's host information, ATM-1092); none while
+    /// not connected, or for a system atm doesn't name.
+    fn os(&self) -> Option<MachineOs>;
 
     /// Subscribe to what `subscription` names there (ATM-1048): its updates, until it ends or is dropped. corridor
     /// opens it again after a reconnect, telling [`Update::Resubscribed`] first.
