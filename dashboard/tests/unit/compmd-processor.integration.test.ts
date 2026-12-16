@@ -217,6 +217,14 @@ describe('task text through the real processor', () => {
     expect([...(request.ambient ?? [])].sort()).toEqual([...BUNDLED, BASICS].sort());
   });
 
+  // CompMD 1.2.0's embeds open as the page draws unless a host says `confirm`, which gives the player and post packs
+  // no trust of their own: they stay strict, and ask the reader before opening (ATM-1017's decision, ATM-1095)
+  it('the player and post embeds ask the reader before opening', () => {
+    expect(compmdConfig.embeds).toBe('confirm');
+    const packs = Object.keys((requestFor('').policy as { packs: object }).packs);
+    expect(packs.filter((pack) => pack.startsWith('@comp-markdown/embed-'))).toEqual([]);
+  });
+
   // ATM-1062: images and remote data from every origin, nothing asked (the user's decision; docs/security-architecture.md)
   it('every origin is allowed, for task text and documents alike, and given to the sandbox', () => {
     expect(compmdConfig.origins).toBe('any');

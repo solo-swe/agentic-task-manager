@@ -2,8 +2,8 @@
 
 atm bundles four CompMD packs (ATM-791), each ambient (no import: write it and it renders) and strict. Task text,
 notes, questions, comments and the documents the viewer opens can use them. This is how to write each, from the packs'
-own documentation at the versions atm ships: `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
-`@comp-markdown/columns` 0.1.0 (`@comp-markdown/mermaid` 0.1.2 draws ` ```mermaid ` blocks). Write the plain version
+own documentation at the versions atm ships: `@comp-markdown/wireframe`, `@comp-markdown/card` and
+`@comp-markdown/columns` 1.0.0 (`@comp-markdown/mermaid` 1.0.0 draws ` ```mermaid ` blocks). Write the plain version
 first: use one of these only where it helps the reader more than a list or a table would.
 
 ## Wireframes
