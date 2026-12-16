@@ -139,16 +139,16 @@ pub static COMPMD_POLICY: &str = include_str!("../../../dashboard/dist/compmd-cs
 const ORIGIN: &str = "{origin}";
 
 /// atm's own part of the page's policy: only its own inline scripts run (by hash, added to `script-src`), with the
-/// `CompMD` runtime (`compmd.js`, which may compile `WebAssembly`), it talks only to this server, and no page may frame
-/// it (docs/security-architecture.md I12–I13). A document's images load from wherever they are, the web's and the
-/// `blob:` URLs `CompMD` shows the images it fetches as (ATM-896): `CompMD`'s image gate, not this policy, decides which
-/// show. Its frames are `CompMD`'s alone, as [`CompmdPolicy`] has them.
+/// `CompMD` runtime (`compmd.js`, which may compile `WebAssembly`), and no page may frame it (docs/security-architecture.md
+/// I12–I13). A document's images and data load from wherever they are, the web's and the `blob:` URLs `CompMD` shows
+/// the images it fetches as (ATM-896, ATM-1101): `CompMD`'s gate, which asks the reader once for each origin, not this
+/// policy, decides which load. Its frames are `CompMD`'s alone, as [`CompmdPolicy`] has them.
 const OWN_POLICY: [(&str, &str); 8] = [
     ("default-src", "'none'"),
     ("script-src", "'wasm-unsafe-eval'"),
     ("style-src", "'unsafe-inline'"),
     ("img-src", "'self' data: blob: https: http:"),
-    ("connect-src", "'self'"),
+    ("connect-src", "'self' https: http:"),
     ("base-uri", "'none'"),
     ("form-action", "'none'"),
     ("frame-ancestors", "'none'"),
@@ -286,7 +286,8 @@ mod tests {
                 format!(
                     "default-src 'none'; script-src 'sha256-a=' 'wasm-unsafe-eval' \
                      {origin}/assets/compmd/1.0.0/compmd.js {bundle}frames/; style-src 'unsafe-inline'; \
-                     img-src 'self' data: blob: https: http:; connect-src 'self' {bundle}frames/ {bundle}registry/; \
+                     img-src 'self' data: blob: https: http:; connect-src 'self' https: http: {bundle}frames/ \
+                     {bundle}registry/; \
                      base-uri 'none'; form-action 'none'; frame-ancestors 'none'; frame-src {bundle}"
                 )
             );
@@ -307,7 +308,7 @@ mod tests {
         let less = compmd_policy(&[("connect-src", &[&format!("{BUNDLE}frames/")])]);
         let policy = page_csp_with(&[], "http://localhost:1", &less);
         assert!(
-            policy.contains(&format!("connect-src 'self' {bundle}frames/;")),
+            policy.contains(&format!("connect-src 'self' https: http: {bundle}frames/;")),
             "{policy}"
         );
         assert!(

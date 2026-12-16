@@ -26,6 +26,10 @@ export const browserFetch: Fetch = (input, init) => {
   return route ? remoteFetch(route, init) : ipcFetch(input, init);
 };
 
+/** The web's transport, in the app too: a document's remote data (ATM-1101), from wherever CompMD's gate let it come,
+ * never atm's own API, which goes through browserFetch */
+export const webFetch: Fetch = (input, init) => fetch(input, init);
+
 /** A request's URL, whatever `fetch` was given */
 function urlOf(input: RequestInfo | URL): string {
   return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;

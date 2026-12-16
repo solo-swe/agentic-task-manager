@@ -11,7 +11,7 @@ import type { Task } from './types';
 import { addressOf, isPagePath } from './address';
 import { resolvePath } from './documents';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { inApp } from './api/http';
+import { inApp, webFetch, type Fetch } from './api/http';
 
 /** "Filters and saved views" → "filters-and-saved-views": what a `#` link names a heading by (CompMD gives headings no
  * IDs, so a link finds its heading by this) */
@@ -342,9 +342,92 @@ export async function withDocumentFiles<R extends { path: string; files: Record<
   return { ...request, files };
 }
 
+/** A remote source's copy, as the page fetched it (@compmd/processor's `RemoteResponse`): its `Content-Type` decides the
+ * format, else the URL's extension */
+export interface RemoteCopy {
+  text: string;
+  contentType?: string | null;
+}
+
+/** The most remote sources a document is given, and the largest copy of one: a document from a project is anyone's
+ * who can commit to it, so it can't make the page fetch without end. Past either, the source is left out and CompMD
+ * shows its fallback. */
+export const REMOTE_SOURCES_MAX = 20;
+export const REMOTE_COPY_MAX_BYTES = 10 * 1024 * 1024;
+
+/** How long a copy is used again before it is fetched anew: the page renders a document again on each change, and a
+ * copy is kept for the page's life no longer than this */
+export const REMOTE_COPY_KEPT_MS = 5 * 60 * 1000;
+
+const remoteCopies = new Map<string, { copy: RemoteCopy; at: number }>();
+
+/**
+ * The page's fetch of a remote source (ATM-1101): no cookies or credentials (spec §8.6, documents carry none), no
+ * referrer, redirects followed (the copy is the final URL's, as CompMD keys it), at most REMOTE_COPY_MAX_BYTES. The
+ * page's `connect-src` lets it reach the web; CompMD's gate decided the origin before it was listed. null when it
+ * fails, isn't a success or is too large.
+ */
+export async function fetchRemote(url: string, fetcher: Fetch = webFetch): Promise<RemoteCopy | null> {
+  try {
+    const response = await fetcher(url, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'follow' });
+    if (!response.ok) return null;
+    const length = Number(response.headers.get('content-length') ?? 0);
+    if (length > REMOTE_COPY_MAX_BYTES) return null;
+    const text = await response.text();
+    if (new TextEncoder().encode(text).length > REMOTE_COPY_MAX_BYTES) return null;
+    return { text, contentType: response.headers.get('content-type') };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `request` with the remote data its document reads (`md.data`'s `from: https://…`, ATM-1101): CompMD's processor
+ * fetches nothing, so the page asks it what the render needs (`sources`), fetches each URL with `fetchRemote` and
+ * gives the copies back as the request's `remote`, as @compmd/processor's README has a host do. Which origins are
+ * listed is CompMD's gate (`allowedOrigins`, from compmd.config.json's `origins`); a disallowed one is never fetched.
+ * A source that fails is left out: its data is its `fallback`, or null. A copy fetched less than
+ * REMOTE_COPY_KEPT_MS ago is used again. A request CompMD can't read gives nothing more.
+ */
+export async function withRemoteData<R>(
+  compmd: Pick<CompmdModule, 'sources'>,
+  request: R,
+  fetcher: (url: string) => Promise<RemoteCopy | null> = fetchRemote,
+  now: () => number = Date.now,
+): Promise<R> {
+  let urls: readonly string[];
+  try {
+    urls = compmd.sources(request).remote;
+  } catch {
+    return request;
+  }
+  if (!urls.length) return request;
+  const remote: Record<string, RemoteCopy> = {};
+  for (const url of urls.slice(0, REMOTE_SOURCES_MAX)) {
+    const kept = remoteCopies.get(url);
+    if (kept && now() - kept.at < REMOTE_COPY_KEPT_MS) {
+      remote[url] = kept.copy;
+      continue;
+    }
+    const copy = await fetcher(url);
+    if (!copy) continue;
+    remoteCopies.set(url, { copy, at: now() });
+    remote[url] = copy;
+  }
+  return { ...request, remote };
+}
+
+/** Forget every remote copy (tests) */
+export function forgetRemoteCopies() {
+  remoteCopies.clear();
+}
+
 /** What the served module gives (dashboard/compmd/entry.ts) */
 export interface CompmdModule {
   init(): Promise<unknown>;
+  /** What a render needs that the page fetches (@compmd/processor's `sources`): `remote`, its remote data's URLs, each
+   * once, those of origins CompMD's gate allows */
+  sources(request: unknown): { remote: readonly string[] };
   /** What a document's frontmatter names (@compmd/processor's `frontmatterOf`, given a request) */
   frontmatterOf(request: unknown): FrontmatterSources;
   OpenDocument: new (request: ReturnType<typeof compmdRequest> | ReturnType<typeof documentRequest>) => {

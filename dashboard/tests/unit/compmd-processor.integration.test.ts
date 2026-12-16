@@ -2,13 +2,13 @@
 // The request lib/compmd.ts builds, run through the real CompMD processor (the WebAssembly the dashboard ships):
 // what task text may and may not do (docs/compmd-rendering-design.md §3, §3b).
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 // The page's address, which the runtime always has in a browser: virtual:compmd's registry proxy (ATM-897) is a path
 // under the bundle, read against it, and Node has no page
 vi.hoisted(() => {
   (globalThis as { location?: { href: string } }).location ??= { href: 'http://localhost:8765/' };
 });
-import { frontmatterOf, initSync, OpenDocument, process } from '@compmd/processor';
+import { frontmatterOf, initSync, OpenDocument, process, sources } from '@compmd/processor';
 import { request as base, sandbox } from 'virtual:compmd';
 import {
   blocksIn,
@@ -19,6 +19,8 @@ import {
   taskOfHref,
   topBlocks,
   withDocumentFiles,
+  withRemoteData,
+  forgetRemoteCopies,
 } from '../../src/lib/compmd';
 import type { Task } from '../../src/lib/types';
 import compmdConfig from '../../compmd.config.json';
@@ -153,6 +155,51 @@ describe('a document’s data files through the real processor', () => {
     } finally {
       document.free();
     }
+  });
+});
+
+// ATM-1101: a document's remote data, which the viewer fetches for the processor (it fetches nothing)
+describe('a document’s remote data through the real processor', () => {
+  const URL_A = 'https://data.example/sales.csv';
+  const text =
+    `---\nmd:\n  data:\n    - from: ${URL_A}\n      as: sales\n---\n` +
+    '::: each {in=(md.data.sales) as=row}\n{{row.month}}: {{row.total}}\n::: /each\n';
+  const asked = () => documentRequest(base, 'docs/report.md', text, NOW, 'UTC');
+  afterEach(() => forgetRemoteCopies());
+
+  it('the processor lists its URL, every origin being allowed, and with its copy given it renders the rows', async () => {
+    expect(compmdConfig.origins).toBe('any');
+    const fetched: string[] = [];
+    const fetcher = async (url: string) => {
+      fetched.push(url);
+      return { text: 'month,total\nJan,12\nFeb,30\n', contentType: 'text/csv' };
+    };
+    const request = await withRemoteData({ sources }, asked(), fetcher);
+    expect(fetched).toEqual([URL_A]);
+    const document = new OpenDocument(request);
+    try {
+      expect(textOf(document.expanded)).toContain('Jan: 12');
+      expect(textOf(document.expanded)).toContain('Feb: 30');
+      expect(document.diagnostics.map((d: { code: string }) => d.code)).not.toContain('F026');
+    } finally {
+      document.free();
+    }
+  });
+
+  it('a fetch that fails leaves the source out: its data is null, the document still renders', async () => {
+    const request = await withRemoteData({ sources }, asked(), async () => null);
+    expect('remote' in request && Object.keys(request.remote as object)).toEqual([]);
+    const document = new OpenDocument(request);
+    try {
+      expect(textOf(document.expanded)).not.toContain('Jan');
+    } finally {
+      document.free();
+    }
+  });
+
+  it('task text lists none: it gets the dashboard’s frontmatter, never a remote source', async () => {
+    const request = requestFor(`[x](${URL_A})`);
+    expect(sources(request).remote).toEqual([]);
   });
 });
 

@@ -20,7 +20,8 @@ test('the dashboard is served with a strict Content-Security-Policy, nosniff and
   // Its only frames: CompMD's sandbox frames, from its bundle (T-285); never the packs
   expect(csp).toMatch(new RegExp(`frame-src ${bundle}(;|$)`));
   expect(csp).not.toContain('packs');
-  expect(csp).toContain("connect-src 'self'");
+  // A document's data from the web, which CompMD's gate decides on (ATM-1101), and this server
+  expect(csp).toContain("connect-src 'self' https: http:");
   expect(csp).toContain("frame-ancestors 'none'");
   expect(csp).not.toContain("'unsafe-eval'");
   expect(csp).not.toMatch(/script-src[^;]*('unsafe-inline'|'self')/);

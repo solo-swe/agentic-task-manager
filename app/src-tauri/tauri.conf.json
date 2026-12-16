@@ -29,7 +29,7 @@
         "script-src": "'wasm-unsafe-eval'",
         "style-src": "'unsafe-inline'",
         "img-src": "'self' data: blob: https: http:",
-        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ https://registry.npmjs.org/",
+        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ https://registry.npmjs.org/ https: http:",
         "base-uri": "'none'",
         "form-action": "'none'",
         "frame-ancestors": "'none'"
@@ -39,7 +39,7 @@
         "script-src": "'wasm-unsafe-eval'",
         "style-src": "'unsafe-inline'",
         "img-src": "'self' data: blob: https: http:",
-        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ https://registry.npmjs.org/ ws://127.0.0.1:1430/__tauri_cli",
+        "connect-src": "ipc: http://ipc.localhost atm://localhost/assets/compmd/ http://atm.localhost/assets/compmd/ https://registry.npmjs.org/ https: http: ws://127.0.0.1:1430/__tauri_cli",
         "base-uri": "'none'",
         "form-action": "'none'",
         "frame-ancestors": "'none'"

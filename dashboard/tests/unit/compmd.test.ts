@@ -28,7 +28,13 @@ import {
   taskOfHref,
   withDocumentFiles,
   withRegistryPacks,
+  withRemoteData,
+  fetchRemote,
+  forgetRemoteCopies,
   DOCUMENT_FILES_MAX,
+  REMOTE_COPY_KEPT_MS,
+  REMOTE_COPY_MAX_BYTES,
+  REMOTE_SOURCES_MAX,
   type GutterRow,
 } from '../../src/lib/compmd';
 import type { Task } from '../../src/lib/types';
@@ -280,6 +286,113 @@ describe('a document’s own files (ATM-1070)', () => {
     const { read, reads } = project({});
     await withDocumentFiles(compmd, request(), read);
     expect(reads).toEqual([]);
+  });
+});
+
+describe('a document’s remote data (ATM-1101)', () => {
+  afterEach(() => forgetRemoteCopies());
+
+  const doc: { path: string; files: Record<string, string>; remote?: Record<string, unknown> } = {
+    path: 'docs/report.md',
+    files: { 'docs/report.md': '---\n---\n' },
+  };
+  /** The processor's `sources`, listing `remote` (or throwing) */
+  const listing = (remote: string[] | Error) => ({
+    sources: () => {
+      if (remote instanceof Error) throw remote;
+      return { remote };
+    },
+  });
+  /** A web of `copies` by URL; any other URL fails. Every fetch is recorded */
+  const web = (copies: Record<string, string>) => {
+    const fetched: string[] = [];
+    const fetcher = async (url: string) => {
+      fetched.push(url);
+      return url in copies ? { text: copies[url], contentType: 'text/csv' } : null;
+    };
+    return { fetcher, fetched };
+  };
+  const A = 'https://data.example/a.csv';
+  const B = 'https://other.example/b.json';
+
+  it('each source CompMD lists is fetched and given back by its URL', async () => {
+    const { fetcher, fetched } = web({ [A]: 'x,y\n1,2', [B]: '[]' });
+    const out = await withRemoteData(listing([A, B]), doc, fetcher);
+    expect(fetched).toEqual([A, B]);
+    expect(out).toEqual({
+      ...doc,
+      remote: { [A]: { text: 'x,y\n1,2', contentType: 'text/csv' }, [B]: { text: '[]', contentType: 'text/csv' } },
+    });
+  });
+
+  it('nothing listed, or a request CompMD can’t read, is the request as it was, with nothing fetched', async () => {
+    const { fetcher, fetched } = web({});
+    expect(await withRemoteData(listing([]), doc, fetcher)).toBe(doc);
+    expect(await withRemoteData(listing(new Error('bad')), doc, fetcher)).toBe(doc);
+    expect(fetched).toEqual([]);
+  });
+
+  it('a source that fails is left out, so CompMD shows its fallback', async () => {
+    const { fetcher } = web({ [B]: '[]' });
+    const out = await withRemoteData(listing([A, B]), doc, fetcher);
+    expect(Object.keys(out.remote ?? {})).toEqual([B]);
+  });
+
+  it('at most REMOTE_SOURCES_MAX sources are fetched', async () => {
+    const urls = Array.from({ length: REMOTE_SOURCES_MAX + 3 }, (_, i) => `https://data.example/${i}.csv`);
+    const { fetcher, fetched } = web(Object.fromEntries(urls.map((u) => [u, 'x'])));
+    await withRemoteData(listing(urls), doc, fetcher);
+    expect(fetched).toEqual(urls.slice(0, REMOTE_SOURCES_MAX));
+  });
+
+  it('a copy is used again until it is REMOTE_COPY_KEPT_MS old, then fetched anew; a failure is not kept', async () => {
+    const { fetcher, fetched } = web({ [A]: 'x' });
+    let now = 1000;
+    await withRemoteData(listing([A, B]), doc, fetcher, () => now);
+    now += REMOTE_COPY_KEPT_MS - 1;
+    await withRemoteData(listing([A, B]), doc, fetcher, () => now);
+    now += 1;
+    await withRemoteData(listing([A]), doc, fetcher, () => now);
+    expect(fetched).toEqual([A, B, B, A]);
+  });
+});
+
+describe('fetching a remote source (ATM-1101)', () => {
+  const response = (body: string, init: ResponseInit = {}) => new Response(body, init);
+
+  it('without credentials or a referrer, following redirects, with its Content-Type', async () => {
+    const fetcher = vi.fn(async () => response('a,b', { headers: { 'content-type': 'text/csv' } }));
+    expect(await fetchRemote('https://data.example/a.csv', fetcher)).toEqual({ text: 'a,b', contentType: 'text/csv' });
+    expect(fetcher).toHaveBeenCalledWith('https://data.example/a.csv', {
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      redirect: 'follow',
+    });
+  });
+
+  it('no Content-Type is none: the URL’s extension decides', async () => {
+    const out = await fetchRemote('https://data.example/a.csv', async () => response('a'));
+    expect(out?.text).toBe('a');
+  });
+
+  it('a failure, an error status, or a copy too large, by its header or its body, is none', async () => {
+    const big = 'x'.repeat(REMOTE_COPY_MAX_BYTES + 1);
+    const cases: (typeof fetch)[] = [
+      async () => {
+        throw new TypeError('refused');
+      },
+      async () => response('gone', { status: 404 }),
+      async () => response('a', { headers: { 'content-length': String(REMOTE_COPY_MAX_BYTES + 1) } }),
+      async () => response(big),
+    ];
+    for (const fetcher of cases) expect(await fetchRemote('https://data.example/a.csv', fetcher)).toBeNull();
+  });
+
+  it('a copy at the limit is kept', async () => {
+    const out = await fetchRemote('https://data.example/a.csv', async () =>
+      response('x'.repeat(REMOTE_COPY_MAX_BYTES)),
+    );
+    expect(out?.text).toHaveLength(REMOTE_COPY_MAX_BYTES);
   });
 });
 

@@ -12,6 +12,7 @@
     safeDecode,
     textRequest,
     withDocumentFiles,
+    withRemoteData,
     withRegistryPacks,
     slug,
     taskData,
@@ -201,10 +202,14 @@
         // A project's document's packs that atm doesn't bundle, from the registries (ATM-897): fetched before its turn.
         // Only a document imports: task text and comments get the dashboard's own frontmatter, so they skip the
         // second pass resolving takes (a review renders hundreds of them)
-        // A document's own files too: its data and the documents it imports, from the project (ATM-1070)
+        // A document's own files too: its data and the documents it imports, from the project (ATM-1070), and its
+        // remote data, from the web (ATM-1101)
         const asked = textRequest(compmd, text, task, path, !!onlines);
         const request = path
-          ? await withRegistryPacks(compmd, readText ? await withDocumentFiles(compmd, asked, readText) : asked)
+          ? await withRemoteData(
+              compmd,
+              await withRegistryPacks(compmd, readText ? await withDocumentFiles(compmd, asked, readText) : asked),
+            )
           : asked;
         if (key !== rendered) return;
         if (!paced) return draw(compmd, target, request);
