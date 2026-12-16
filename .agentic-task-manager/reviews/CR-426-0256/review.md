@@ -2,12 +2,12 @@
 id = "01a27ccc-4b7b-75b0-af27-cb71a4620256"
 number = 426
 title = "Settings ▸ Sidebar: stripe, project names, tabs grouped by project"
-status = "open"
+status = "approved"
 tasks = ["ATM-1091"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T03:01:33Z
-updated = 2026-12-16T03:01:33Z
+updated = 2026-12-16T04:57:27Z
 +++
 
 Settings ▸ **Sidebar**, a seventh section after Header and tabs (`/settings/sidebar`), with a sample sidebar of two projects beside the choices that follows each at once, as the sidebar itself does:
