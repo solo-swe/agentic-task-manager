@@ -21221,14 +21221,14 @@
       "description": "## The bugs\n1. A problem with remote projects (as the refused project reorder showed) is shown at the bottom of the app's sidebar. It belongs in the footer (the status bar), where the page's other notices are.\n2. A long footer message pushes the footer's other parts (the copyright, the version, the links) onto a second line. The footer is never two lines.\n\n## Change\n- The workspace notice (`dashboard.workspaceNotice`) shows in the footer, not at the sidebar's foot.\n- The footer is always one line: when there isn't room, its parts are cut short with `…`, and hovering a part that is cut shows its whole text.\n\n## Tests\nUnit or component tests for where the notice shows and for the footer's cut parts' titles; an e2e spec that a long notice leaves the footer one line high, in the app's layout and the web's.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/shell/Footer.svelte",
         "dashboard/src/lib/shell/Sidebar.svelte"
       ],
       "created_at": "2026-12-16T03:24:28Z",
-      "updated_at": "2026-12-16T03:24:33Z",
+      "updated_at": "2026-12-16T03:36:26Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21244,7 +21244,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "f379e1c705ba6be839414cef116cb41d2bb84b24",
+      "code_reviews": [
+        {
+          "id": "01a27cec-3d09-7049-b067-bd82d35785c2",
+          "ref": "CR-428"
+        }
+      ],
+      "review_requested_at": "2026-12-16T03:36:26Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-16T03:36:26Z",
+          "kind": "review",
+          "text": "CR-428: A remote project's notice in the footer, a footer of one line",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
