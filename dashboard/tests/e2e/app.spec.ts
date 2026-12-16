@@ -1864,6 +1864,56 @@ test.describe('the dashboard in the atm app', () => {
     });
   }
 
+  test('a refused reorder says why in the status bar, not the sidebar; the bar stays one line, a cut part titled whole (ATM-1093) @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.setViewportSize({ width: 900, height: 700 });
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const why =
+      'build-box: the link to the remote was lost while moving the project, so the order is as it was before; try again once the machine is back';
+    tasksServer.workspaceRefusal = why;
+    await page.goto('/');
+    const bar = page.locator('#status-bar');
+    await expect(bar).toBeVisible();
+    const oneLine = (await bar.boundingBox())!.height;
+    await page.locator(`#app-sidebar-projects [data-row="${tasksServer.projectId}"] [role="tab"]`).focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    const notice = page.locator('#status-bar #workspace-notice');
+    await expect(notice).toHaveText(why);
+    await expect(page.locator('#app-sidebar [role="alert"]')).toHaveCount(0);
+    // Still one line, the links whole; the notice and the copyright cut short, each titled with its whole text
+    expect((await bar.boundingBox())!.height).toBe(oneLine);
+    await expect(notice).toHaveAttribute('title', why);
+    await expect(page.locator('#status-bar .footer-copyright')).toHaveAttribute('title', /© \d{4} Hakan Serce/);
+    const links = page.locator('#status-bar .footer-links');
+    expect(await links.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+
+  test('the web’s footer stays one line when narrow: the brand and the copyright cut short, titled whole (ATM-1093)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.setViewportSize({ width: 560, height: 700 });
+    tasksServer.use('standard');
+    await page.goto('/');
+    const footer = page.locator('#site-footer');
+    await expect(footer).toBeVisible();
+    const lineHeight = await footer.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 20);
+    const box = (await footer.boundingBox())!;
+    const padding = await footer.evaluate(
+      (el) => parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).paddingBottom),
+    );
+    // One line: no taller than a line and its padding (and the logo's few pixels)
+    expect(box.height).toBeLessThan(padding + lineHeight * 1.6);
+    await expect(page.locator('#site-footer .footer-copyright')).toHaveAttribute('title', /© \d{4} Hakan Serce/);
+    expect(await page.locator('#site-footer .footer-links').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  });
+
   test('the status bar (T-516): up to date, the agents at work, the copyright, the version and the links', async ({
     page,
     tasksServer,

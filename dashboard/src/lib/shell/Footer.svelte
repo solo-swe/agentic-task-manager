@@ -4,6 +4,7 @@
   import { problemCount } from '../load';
   import { copyright, pluginInfo } from '../plugin-info';
   import { dashboard } from '../state.svelte';
+  import { fullTextWhenCut } from '../ui/cut-title';
   import Logo from '../ui/Logo.svelte';
 
   // tasks.json has grown past the archive threshold (D-5.4): atm's own hint, the one agents act on (T-372)
@@ -24,14 +25,20 @@
   }
 </script>
 
+<!-- The footer is one line, always (ATM-1093): a part without room is cut short with …, its whole text its title -->
 {#snippet notices()}
-  {#if notice}<span class="archive-notice" id="archive-notice">{notice}</span>{/if}
-  <!-- A workspace change from a project's right-click refused (ATM-845): why, until the next change -->
-  {#if dashboard.workspaceNotice}<span class="archive-notice" id="workspace-notice" role="alert"
-      >{dashboard.workspaceNotice}</span
+  {#if notice}<span class="archive-notice footer-cut" id="archive-notice" {@attach fullTextWhenCut}>{notice}</span>{/if}
+  <!-- A workspace change refused (from a project's right-click, ATM-845, or a reorder of the sidebar's projects,
+       ATM-1093): why, until the next change -->
+  {#if dashboard.workspaceNotice}<span
+      class="archive-notice footer-cut"
+      id="workspace-notice"
+      role="alert"
+      {@attach fullTextWhenCut}>{dashboard.workspaceNotice}</span
     >{/if}
+  <!-- Its own title lists the file's problems -->
   {#if problems}<span
-      class="archive-notice"
+      class="archive-notice footer-cut"
       id="problems-notice"
       title={[...dashboard.fileProblems, 'Run `atm check` for the list.'].join('\n')}
       >atm check finds {problems} problem{problems === 1 ? '' : 's'} in tasks.json</span
@@ -70,7 +77,7 @@
     {/if}
     <span class="status-end">
       {@render notices()}
-      <span class="footer-copyright">{copyright(pluginInfo)}</span>
+      <span class="footer-copyright footer-cut" {@attach fullTextWhenCut}>{copyright(pluginInfo)}</span>
       {@render links()}
     </span>
   </footer>
@@ -78,9 +85,11 @@
   <footer class="site-footer" id="site-footer">
     <span class="footer-start">
       <span class="footer-brand" id="footer-brand"
-        ><Logo size={16} id="footer-logo" />{pluginInfo.fullName} ({pluginInfo.name})</span
+        ><Logo size={16} id="footer-logo" /><span class="footer-cut" {@attach fullTextWhenCut}
+          >{pluginInfo.fullName} ({pluginInfo.name})</span
+        ></span
       >
-      <span class="footer-copyright">{copyright(pluginInfo)}</span>
+      <span class="footer-copyright footer-cut" {@attach fullTextWhenCut}>{copyright(pluginInfo)}</span>
     </span>
     {@render notices()}
     {@render links()}
@@ -132,11 +141,27 @@
     background: var(--surface);
     color: var(--text);
   }
+  /* One line, always (ATM-1093): the left's items keep their width; at the right, without room, the copyright is cut
+     short first, then the notices, never the links */
+  .status-bar > * {
+    flex: none;
+    white-space: nowrap;
+  }
   .status-end {
     align-items: center;
     display: flex;
     gap: var(--space-4);
     margin-left: auto;
+  }
+  .status-bar > .status-end {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .status-end :global(.archive-notice) {
+    flex: 0 1 auto;
+  }
+  .status-end :global(.footer-copyright) {
+    flex: 0 100 auto;
   }
   /* The footer's notices, copyright and links, at the status bar's size */
   .status-end :global(:is(.archive-notice, .footer-copyright, .footer-links, .footer-link)) {
@@ -145,6 +170,7 @@
   }
   .status-end :global(.footer-links) {
     display: flex;
+    flex: none;
     gap: var(--space-1);
   }
   .status-end :global(.footer-link) {

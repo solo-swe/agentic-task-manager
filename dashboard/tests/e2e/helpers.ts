@@ -831,6 +831,8 @@ export class TasksServer {
   workspaceLooks = new Map<string, { name?: string; icon?: string; color?: string }>();
   workspaceMembers = new Map<string, { id: string; name: string; path: string; missing: boolean }[]>();
   workspaceChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
+  /** When set, every workspace change is refused with this message, as atm refuses one (ATM-1093) */
+  workspaceRefusal: string | null = null;
 
   /** A workspace's members as the fake has them */
   private membersOf(id: string) {
@@ -855,6 +857,7 @@ export class TasksServer {
     p: string | undefined,
     body: Record<string, unknown>,
   ) {
+    if (this.workspaceRefusal !== null) return [400, { error: this.workspaceRefusal }] as const;
     const known = (id: string) => id === 'default' || this.workspaceList.includes(id);
     const look = (b: Record<string, unknown>) =>
       Object.fromEntries(
