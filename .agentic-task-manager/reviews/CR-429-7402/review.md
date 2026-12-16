@@ -2,12 +2,12 @@
 id = "01a27d58-79c3-72f4-80e5-8e6092bb7402"
 number = 429
 title = "Settings: what to notify of, in which scope, and where the count shows"
-status = "open"
+status = "approved"
 tasks = ["ATM-1094"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T05:34:40Z
-updated = 2026-12-16T05:34:40Z
+updated = 2026-12-16T05:41:26Z
 +++
 
 Settings ▸ General ▸ Notifications: what counts as needing you, in which scope, and where the count shows.
