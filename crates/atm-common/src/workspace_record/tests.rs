@@ -338,6 +338,62 @@ fn remote_projects_are_grouped_by_machine_in_the_order_added() {
     );
 }
 
+/// ATM-1092: a remote project moves within its machine's group, the other machines' and the local projects untouched
+#[test]
+fn a_remote_project_moves_within_its_machines_group() {
+    let named = |id: &str| {
+        RemoteEntry::project(
+            WorkspaceId::default_workspace(),
+            project_id(id),
+            id,
+            &format!("/{id}"),
+            at(),
+        )
+    };
+    let mut workspace = WorkspaceRecord::empty();
+    workspace.add(entry("local"));
+    workspace.add_remote(&machine("build-box"), named("a"));
+    workspace.add_remote(&machine("home"), named("a"));
+    workspace.add_remote(&machine("build-box"), named("b"));
+    let default = WorkspaceId::default_workspace();
+
+    let moved = workspace
+        .move_remote(
+            &machine("build-box"),
+            &default,
+            &project_id("b"),
+            Some(&project_id("a")),
+        )
+        .unwrap();
+    assert!(moved);
+    let box_ids: Vec<_> = workspace.machine_groups()[0]
+        .entries()
+        .iter()
+        .map(|e| e.id().unwrap().as_str())
+        .collect();
+    assert_eq!(box_ids, ["b", "a"]);
+    assert_eq!(
+        groups(workspace.machine_groups()),
+        [("build-box", 2), ("home", 1)]
+    );
+    assert_eq!(ids(&workspace), ["local"]);
+
+    let before = workspace.clone();
+    for (what, on, project) in [
+        ("no group of the machine", "nowhere", "a"),
+        ("a project not in the machine's group", "home", "b"),
+    ] {
+        let refused = workspace
+            .move_remote(&machine(on), &default, &project_id(project), None)
+            .unwrap_err();
+        assert!(
+            matches!(refused, crate::Error::NotFound(_)),
+            "{what}: {refused}"
+        );
+        assert_eq!(workspace, before, "{what}");
+    }
+}
+
 /// Older atm (0.49 and before) keeps a key it doesn't know as the file had it (Layout): the machines are such a key,
 /// never entries of `projects`, so the file stays one it can use, and nothing of them is pruned as a missing folder.
 #[test]

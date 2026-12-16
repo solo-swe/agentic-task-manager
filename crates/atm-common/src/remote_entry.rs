@@ -66,6 +66,58 @@ impl MachineGroup {
         self.projects = kept;
         gone
     }
+
+    /// Project `project` of the machine's workspace `workspace` just before its project `before`, or after that
+    /// workspace's last entry without one (ATM-1092): the sidebar moves a remote project only among its machine
+    /// workspace's, the group the page shows it in. Whether it moved.
+    ///
+    /// # Errors
+    /// `Invalid` for `before` the project itself; `NotFound` for either not listed as one project of that workspace
+    /// (all of a workspace's has no place of its own to move).
+    pub fn move_project(
+        &mut self,
+        workspace: &WorkspaceId,
+        project: &ProjectId,
+        before: Option<&ProjectId>,
+    ) -> crate::Result<bool> {
+        if before == Some(project) {
+            return Err(crate::Error::Invalid(format!(
+                "{project} can't move before itself"
+            )));
+        }
+        let place = |id: &ProjectId| {
+            self.projects
+                .iter()
+                .position(|e| e.is_project_of(workspace, id))
+        };
+        let unknown = |id: &ProjectId| {
+            crate::Error::NotFound(format!(
+                "no project {id} of {workspace} on {} here",
+                self.machine
+            ))
+        };
+        let from = place(project).ok_or_else(|| unknown(project))?;
+        if let Some(before) = before
+            && place(before).is_none()
+        {
+            return Err(unknown(before));
+        }
+        let entry = self.projects.remove(from);
+        let to = match before {
+            Some(before) => self
+                .projects
+                .iter()
+                .position(|e| e.is_project_of(workspace, before)),
+            None => self
+                .projects
+                .iter()
+                .rposition(|e| e.workspace() == *workspace)
+                .map(|last| last + 1),
+        }
+        .unwrap_or(self.projects.len());
+        self.projects.insert(to, entry);
+        Ok(to != from)
+    }
 }
 
 /// What a remote entry lists, when this atm can use it.
@@ -200,6 +252,13 @@ impl RemoteEntry {
     pub fn refresh(&mut self, id: &ProjectId, name: &str) {
         self.id = Some(id.clone());
         self.name = Some(name.to_string());
+    }
+
+    /// Whether it lists the one project `id` of the machine's workspace `workspace`.
+    fn is_project_of(&self, workspace: &WorkspaceId, id: &ProjectId) -> bool {
+        self.workspace() == *workspace
+            && self.id.as_ref() == Some(id)
+            && matches!(self.kind(), Some(RemoteEntryKind::Project { .. }))
     }
 
     /// Whether `other` lists the same: all of the same workspace, or the project in the same folder of it. Two entries

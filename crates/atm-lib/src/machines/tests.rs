@@ -292,6 +292,70 @@ fn a_remote_entry_leaves_a_workspace_by_its_server_workspace_and_kind() {
     assert!(matches!(nowhere, Error::NotFound(_)), "{nowhere}");
 }
 
+/// ATM-1092: a remote project moves within its machine's group, and a move the record refuses writes nothing
+#[test]
+fn a_remote_project_moves_within_its_machine_and_a_refusal_writes_nothing() {
+    let memory = MemoryRuntime::default();
+    let runtime = runtime(&memory);
+    runtime.machines().keep(&address("box"), None).unwrap();
+    let default = WorkspaceId::default_workspace();
+    let named = |id: &str| {
+        RemoteEntry::project(
+            WorkspaceId::default_workspace(),
+            ProjectId::parse(id).unwrap(),
+            id,
+            &format!("/{id}"),
+            MemoryRuntime::NOW,
+        )
+    };
+    for entry in [named("a"), named("b")] {
+        runtime
+            .machines()
+            .add_to_workspace(&default, &id("box"), &entry)
+            .unwrap();
+    }
+    let order = || {
+        let mut found = Vec::new();
+        runtime
+            .workspace_store()
+            .update(&default, &mut |record| {
+                found = record.machine_groups()[0]
+                    .entries()
+                    .iter()
+                    .map(|e| e.id().unwrap().to_string())
+                    .collect();
+                Ok(false)
+            })
+            .unwrap();
+        found
+    };
+    let pid = |id: &str| ProjectId::parse(id).unwrap();
+    let machines = runtime.machines();
+    assert!(
+        machines
+            .move_in_workspace(&default, &id("box"), &default, &pid("b"), Some(&pid("a")))
+            .unwrap()
+    );
+    assert_eq!(order(), ["b", "a"]);
+    assert!(
+        !machines
+            .move_in_workspace(&default, &id("box"), &default, &pid("a"), None)
+            .unwrap(),
+        "last already"
+    );
+
+    for (what, on, project) in [
+        ("an unknown project", "default", "z"),
+        ("no such workspace", "nowhere", "a"),
+    ] {
+        let refused = machines
+            .move_in_workspace(&workspace(on), &id("box"), &default, &pid(project), None)
+            .unwrap_err();
+        assert!(matches!(refused, Error::NotFound(_)), "{what}: {refused}");
+        assert_eq!(order(), ["b", "a"], "{what}");
+    }
+}
+
 #[test]
 fn a_machine_removed_leaves_every_workspace_first() {
     let memory = MemoryRuntime::default()

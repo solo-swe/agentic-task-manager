@@ -64,6 +64,7 @@
     "allow-add-workspace-project",
     "allow-set-up-workspace-project",
     "allow-move-workspace-project",
+    "allow-move-remote-project",
     "allow-remove-workspace-project",
     "allow-prune-workspace",
     "allow-choose-folder",

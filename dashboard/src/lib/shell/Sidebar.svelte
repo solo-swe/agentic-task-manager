@@ -12,7 +12,16 @@
   import { onMount } from 'svelte';
   import { appShell, onBarMouseDown, type AppShell } from '../api/shell';
   import { ALL_PROJECTS_ROW, appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
-  import { moveProject } from '../api/workspace-changes';
+  import { moveProject, moveRemoteProject } from '../api/workspace-changes';
+  import {
+    dropsInGroup,
+    groupStep,
+    machineHeader,
+    moveGroupOf,
+    rowDrop,
+    wholeSources,
+    withoutMachine,
+  } from '../row-groups';
   import type { ProjectEntry } from '../load';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import { tabTitle, type ProjectNaming } from '../places';
@@ -22,7 +31,7 @@
   import { monogram } from '../projects';
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
-  import { rowBadge, rowStep, tabBadge, tabSections } from '../tab-rows';
+  import { rowBadge, tabBadge, tabSections } from '../tab-rows';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
   import { TAB_ID_PREFIX } from '../context-menus';
@@ -164,20 +173,36 @@
     if (tab.home === ALL_PROJECTS_ROW) return 'All Projects';
     const project = rowProject(tab);
     if (!project) return tab.home ?? '';
-    const name = dashboard.nameOf(project.id) ?? project.name;
+    const listed = dashboard.nameOf(project.id) ?? project.name;
+    // Under its machine's header (ATM-1092), a remote project's name doesn't repeat the machine
+    const machine = remoteHome(project.id)?.machineName;
+    const name = machine ? withoutMachine(listed, machine) : listed;
     const key = project.summary?.key;
     return key && key !== name ? `${key} · ${name}` : name;
   }
   /** The projects' rows, All Projects left out: those that move */
   const projectRows = $derived(sections.rows.filter((t) => t.home !== ALL_PROJECTS_ROW));
+  /** Their projects, in the rows' order */
+  const rowIds = $derived(projectRows.map((t) => t.home ?? ''));
+  /** Which rows a row moves among (ATM-1092): the local ones, or its machine workspace's; none for All Projects and
+   * the rows of all of a machine workspace's. Asked when needed, as the remote projects' homes are set with the list */
+  const groupOf = () => moveGroupOf(remoteHome, wholeSources(dashboard.remote));
   /** What a move said, for a screen reader (the section's live region) */
   let announced = $state('');
 
-  /** Row `tab`'s project before row `before`'s project (last for none), in the workspace's own order: atm keeps it,
-   * and the rows follow the list it gives (the layout's sync) */
+  /** Row `tab`'s project before row `before`'s project (last of its group for none), in the workspace's own order:
+   * atm keeps it, a remote project's within its machine's group, and the rows follow the list it gives (the layout's
+   * sync) */
   async function moveRow(tab: AppTab, before: string | null) {
     if (tab.home === undefined || tab.home === ALL_PROJECTS_ROW) return;
-    const result = await moveProject(dashboard.workspace, tab.home, before);
+    const home = remoteHome(tab.home);
+    const result = home
+      ? await moveRemoteProject(
+          dashboard.workspace,
+          home,
+          before === null ? null : (remoteHome(before)?.project ?? before),
+        )
+      : await moveProject(dashboard.workspace, tab.home, before);
     if (!result.ok) {
       dashboard.workspaceNotice = result.message;
       return;
@@ -190,11 +215,7 @@
   function onrowkeydown(e: KeyboardEvent, tab: AppTab) {
     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || tab.home === undefined) return;
     e.preventDefault();
-    const to = rowStep(
-      projectRows.map((t) => t.home ?? ''),
-      tab.home,
-      e.key === 'ArrowUp' ? -1 : 1,
-    );
+    const to = groupStep(rowIds, tab.home, e.key === 'ArrowUp' ? -1 : 1, groupOf());
     if (to) void moveRow(tab, to.before);
   }
 
@@ -249,9 +270,12 @@
     const list = section === 'rows' ? projectRows : section === 'pinned' ? sections.pinned : sections.open;
     const rowEl = hit?.closest<HTMLElement>('.app-sidebar-tab');
     const index = rowEl ? list.findIndex((t) => t.id === rowEl.dataset.tab) : -1;
-    if (!rowEl || index < 0) return { section, at: list.length };
-    const box = rowEl.getBoundingClientRect();
-    return { section, at: index + (y > box.top + box.height / 2 ? 1 : 0) };
+    const box = rowEl?.getBoundingClientRect();
+    const at = !box || index < 0 ? list.length : index + (y > box.top + box.height / 2 ? 1 : 0);
+    if (section !== 'rows') return { section, at };
+    // A project's row lands only within its group (ATM-1092)
+    const home = projectRows.find((t) => t.id === id)?.home ?? '';
+    return dropsInGroup(rowIds, home, at, groupOf()) ? { section, at } : null;
   }
 
   // A press follows the pointer on the window until it is let go: wherever the pointer goes, over a row, a section's
@@ -288,11 +312,10 @@
     justDragged = true;
     if (!target) return;
     if (target.section === 'rows') {
-      // Before the row it lands above, itself aside; nowhere new, no move
-      const from = projectRows.findIndex((t) => t.id === id);
-      const rest = projectRows.filter((t) => t.id !== id);
-      const at = from < target.at ? target.at - 1 : target.at;
-      if (at !== from) void moveRow(projectRows[from], rest[at]?.home ?? null);
+      // Before the row it lands above in its group, itself aside, or last of its group; nowhere new, no move
+      const tab = projectRows.find((t) => t.id === id);
+      const to = tab?.home === undefined ? null : rowDrop(rowIds, tab.home, target.at, groupOf());
+      if (tab && to) void moveRow(tab, to.before);
       return;
     }
     const pinned = target.section === 'pinned';
@@ -446,6 +469,13 @@
       {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn)}
       {@const active = tab.id === appTabs.active}
       {@const all = tab.home === ALL_PROJECTS_ROW}
+      {@const header = all ? null : machineHeader(rowIds, rowIds.indexOf(tab.home ?? ''), remoteHome)}
+      {@const machine = all ? undefined : remoteHome(tab.home ?? '')?.machineName}
+      {@const moves = !all && groupOf()(tab.home ?? '') !== null}
+      {#if header}
+        <!-- A machine's projects under its name (ATM-1092); a screen reader hears the machine in each row's name -->
+        <div class="app-sidebar-machine" data-machine={header.id} aria-hidden="true">{header.name}</div>
+      {/if}
       <div
         class="app-sidebar-tab app-sidebar-row"
         class:all
@@ -464,14 +494,16 @@
           role="tab"
           aria-selected={active}
           aria-labelledby="{TAB_ID_PREFIX}{tab.id}-label"
-          aria-keyshortcuts={all ? undefined : 'Alt+ArrowUp Alt+ArrowDown'}
+          aria-keyshortcuts={moves ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           tabindex={active ? 0 : -1}
           onclick={() => onrowclick(tab)}
           onkeydown={(e) => onrowkeydown(e, tab)}
-          onpointerdown={(e) => !all && onrowpointerdown(e, tab)}
+          onpointerdown={(e) => moves && onrowpointerdown(e, tab)}
         ></button>
         {@render rowMark(tab)}
-        <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{name}</span>
+        <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label"
+          >{name}{#if machine}<span class="visually-hidden">, on {machine}</span>{/if}</span
+        >
         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
       </div>
     {/each}
@@ -483,8 +515,15 @@
 {#snippet railProjects()}
   <div class="app-sidebar-section projects" data-rail-section="projects">
     {#each sections.rows as tab (tab.id)}
-      {@const name = rowName(tab)}
-      {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn)}
+      {@const home = tab.home ?? ''}
+      {@const machine = home === ALL_PROJECTS_ROW ? undefined : remoteHome(home)?.machineName}
+      {@const name = machine ? `${rowName(tab)}, on ${machine}` : rowName(tab)}
+      {@const badge = rowBadge(home, dashboard.projects, inboxOn)}
+      {@const header = home === ALL_PROJECTS_ROW ? null : machineHeader(rowIds, rowIds.indexOf(home), remoteHome)}
+      {#if header}
+        <!-- The machine's header's line, so each row stays on its line (ATM-1092) -->
+        <div class="app-sidebar-machine rail" data-machine={header.id} title={header.name} aria-hidden="true"></div>
+      {/if}
       <button
         class="app-sidebar-tab app-sidebar-row app-sidebar-rail-item"
         class:all={tab.home === ALL_PROJECTS_ROW}
@@ -783,6 +822,33 @@
   .app-sidebar:not(.collapsed) .app-sidebar-row {
     /* Its mark, its name, its badge */
     grid-template-columns: auto 1fr auto;
+  }
+  /* A machine's header over its projects (ATM-1092), as herdr's; on the rail, the same height with a short line, so
+     the rows stay on their lines */
+  .app-sidebar-machine {
+    box-sizing: border-box;
+    height: var(--space-9);
+    padding: var(--space-5) var(--space-4) 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .app-sidebar-machine.rail {
+    position: relative;
+    padding: 0;
+  }
+  .app-sidebar-machine.rail::after {
+    position: absolute;
+    right: 30%;
+    bottom: var(--space-3);
+    left: 30%;
+    border-top: 1px solid var(--border);
+    content: '';
   }
   /* What a move said, for a screen reader only */
   .visually-hidden {

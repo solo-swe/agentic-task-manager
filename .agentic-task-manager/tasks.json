@@ -2577,7 +2577,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1092,
+    "next_number": 1093,
     "review": "async"
   },
   "tasks": [
@@ -23567,18 +23567,20 @@
       "labels": [
         "ux"
       ],
-      "description": "Hakan's request. A section in the Settings screen that says what the sidebar's rows and tabs show, with a live preview of the sidebar on its right, as the View, Look and Documents sections have (`dashboard/src/lib/settings/`).\n\n## Options\n- **Color:** whether a row or tab shows its project's color at its left edge.\n- **The project's name:** its key, its name, or both (`ATM · Agentic Task Manager`).\n- **A remote project's machine:** either `@machine` in the title, or a header in the Projects section naming each machine, its projects grouped under it (as herdr groups them). This machine's projects come first, under no header or under its own name.\n- **Regular tabs (pinned and open alike):** either the project's name in each tab's title, or the tabs grouped by project under a project header.\n\n## Notes\n- The settings are the user's, kept as the other Settings sections keep theirs, and the sidebar follows them at once.\n- Grouping must keep dragging and ⌥↑ ⌥↓ working: within a group, and, for the machine grouping, never across machines if the order is per machine.\n- Rows' accessible names follow what the title shows, so a screen reader hears the same.\n\n## Done when\n- Each option changes the sidebar and its preview, with unit and component tests for each.\n- An e2e spec covers the grouped layouts.\n- The app is checked by hand on Linux, with screenshots in `docs/test-reports/`.",
+      "description": "Hakan's request. A section in the Settings screen that says what the sidebar's rows and tabs show, with a live preview of the sidebar on its right, as the View, Look and Documents sections have (`dashboard/src/lib/settings/`).\n\n## Options\n- **Color:** whether a row or tab shows its project's color at its left edge.\n- **The project's name:** its key, its name, or both (`ATM · Agentic Task Manager`).\n- **Regular tabs (pinned and open alike):** either the project's name in each tab's title, or the tabs grouped by project under a project header.\n\nRemote projects are always grouped under a header per machine (ATM-1092, Hakan's decision): no setting for it. The preview shows that grouping.\n\n## Notes\n- The settings are the user's, kept as the other Settings sections keep theirs, and the sidebar follows them at once.\n- Grouping tabs by project must keep dragging and ⌥↑ ⌥↓ working, within a group.\n- Rows' accessible names follow what the title shows, so a screen reader hears the same.\n\n## Done when\n- Each option changes the sidebar and its preview, with unit and component tests for each.\n- An e2e spec covers the grouped layouts.\n- The app is checked by hand on Linux, with screenshots in `docs/test-reports/`.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [],
+      "dependencies": [
+        "01a27c20-29bb-71cc-a9c8-1a78bb09543f"
+      ],
       "files": [
         "dashboard/src/lib/settings/",
         "dashboard/src/lib/shell/Sidebar.svelte",
         "dashboard/src/lib/app-tabs.svelte.ts"
       ],
       "created_at": "2026-12-15T23:48:45Z",
-      "updated_at": "2026-12-15T23:48:45Z",
+      "updated_at": "2026-12-15T23:53:39Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23589,10 +23591,52 @@
       ],
       "sprint": "Fast Releases",
       "components": [
+        "dashboard"
+      ],
+      "number": 1091
+    },
+    {
+      "id": "01a27c20-29bb-71cc-a9c8-1a78bb09543f",
+      "name": "Remote projects reorder within their machine, under a header per machine",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "ux"
+      ],
+      "description": "Hakan's report: in the app, dragging a remote project in the sidebar to reorder it shows an error at the bottom.\n\n## Why\nA remote project's row is `<id>@<machine>` in the page, and the drag sends it to `move_workspace_project`, which only looks in the workspace's local `projects`. Remote projects are kept in their machine's group (`machines`, [remote projects §2.2](docs/remote-projects-design.md#22-remote-projects-in-a-workspace)), so the move is refused: \"no project … here\". The same happens when a local project is dropped before a remote row. Nothing reorders a machine's projects today.\n\n## Change\nHakan decided (with ATM-1091): **the sidebar always groups remote projects by machine**, as herdr does, and **a project moves only within its group**.\n- **Sidebar:** this machine's projects first, then a header per machine (the machine's name, as the user calls it) with its projects under it, in the workspace's order. No `@machine` in a row's title.\n- **Moving:** a local row moves among local rows; a remote row among its machine's rows. Drop targets, and ⌥↑ ⌥↓, stay inside the row's group; a drop elsewhere does nothing.\n- **atm:** a move for a remote entry within its machine's group, beside `move_project` (the workspace record, atm-lib, the app's command; the server's route if the browser lists remote rows as movable).\n\n## Tests\n- The record's move: within a group, at its end, an unknown entry, an entry of another machine as `before`.\n- The app's command, and the sidebar's drop targets and keys at each group's edges.\n- The app checked by hand with a remote machine, with screenshots in `docs/test-reports/`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "crates/atm-common/src/workspace_record.rs",
+        "crates/atm-lib/src/workspaces/",
+        "app/src-tauri/src/commands/workspaces.rs",
+        "dashboard/src/lib/shell/Sidebar.svelte",
+        "dashboard/src/lib/api/workspace-changes.ts"
+      ],
+      "created_at": "2026-12-15T23:53:32Z",
+      "updated_at": "2026-12-15T23:53:39Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-15T23:53:32Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "components": [
         "dashboard",
         "docs"
       ],
-      "number": 1091
+      "number": 1092,
+      "started_at": "2026-12-15T23:53:39Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

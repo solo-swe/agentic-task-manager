@@ -193,3 +193,124 @@ fn a_group_needs_its_machine_and_keeps_what_it_cant_read() {
     let bare: MachineGroup = serde_json::from_value(json!({"machine": "build-box"})).unwrap();
     assert_eq!(bare.entries(), []);
 }
+
+fn named(server_workspace: &str, id: &str) -> RemoteEntry {
+    RemoteEntry::project(
+        workspace(server_workspace),
+        ProjectId::parse(id).unwrap(),
+        id,
+        &format!("/{id}"),
+        at(),
+    )
+}
+
+fn pid(id: &str) -> ProjectId {
+    ProjectId::parse(id).unwrap()
+}
+
+/// A group of `default`'s a, b and c, all of `work`'s, then `work`'s d
+fn mixed_group() -> MachineGroup {
+    let mut group = MachineGroup::new(box_id(), named("default", "a"));
+    for entry in [
+        named("default", "b"),
+        named("default", "c"),
+        RemoteEntry::all(workspace("work"), at()),
+        named("work", "d"),
+    ] {
+        group.add(entry);
+    }
+    group
+}
+
+/// Its entries as `workspace:id`, `workspace:*` for all of one
+fn order(group: &MachineGroup) -> Vec<String> {
+    group
+        .entries()
+        .iter()
+        .map(|e| {
+            let id = e.id().map_or("*".to_string(), ToString::to_string);
+            format!("{}:{id}", e.workspace())
+        })
+        .collect()
+}
+
+/// ATM-1092: a project moves among its machine workspace's projects, before one of them or after their last
+#[test]
+fn a_project_moves_among_its_machine_workspaces_projects() {
+    let cases: [(&str, Option<&str>, bool, [&str; 5]); 4] = [
+        (
+            "c",
+            Some("a"),
+            true,
+            ["default:c", "default:a", "default:b", "work:*", "work:d"],
+        ),
+        (
+            "a",
+            None,
+            true,
+            ["default:b", "default:c", "default:a", "work:*", "work:d"],
+        ),
+        (
+            "c",
+            None,
+            false,
+            ["default:a", "default:b", "default:c", "work:*", "work:d"],
+        ),
+        (
+            "a",
+            Some("b"),
+            false,
+            ["default:a", "default:b", "default:c", "work:*", "work:d"],
+        ),
+    ];
+    for (project, before, moves, expected) in cases {
+        let mut group = mixed_group();
+        let moved = group
+            .move_project(
+                &workspace("default"),
+                &pid(project),
+                before.map(pid).as_ref(),
+            )
+            .unwrap();
+        assert_eq!(moved, moves, "{project} before {before:?}");
+        assert_eq!(order(&group), expected, "{project} before {before:?}");
+    }
+    // The last of another workspace's, after all of it
+    let mut group = mixed_group();
+    group
+        .move_project(&workspace("work"), &pid("d"), None)
+        .unwrap();
+    assert_eq!(
+        order(&group),
+        ["default:a", "default:b", "default:c", "work:*", "work:d"]
+    );
+}
+
+/// What isn't one project of that workspace is refused, and nothing moves
+#[test]
+fn a_move_outside_its_machine_workspace_is_refused() {
+    let cases: [(&str, &str, Option<&str>, &str); 5] = [
+        ("before itself", "a", Some("a"), "invalid"),
+        ("an unknown project", "z", None, "not_found"),
+        ("before an unknown project", "a", Some("z"), "not_found"),
+        ("before another workspace's", "a", Some("d"), "not_found"),
+        ("another workspace's project", "d", Some("a"), "not_found"),
+    ];
+    for (what, project, before, kind) in cases {
+        let mut group = mixed_group();
+        let refused = group
+            .move_project(
+                &workspace("default"),
+                &pid(project),
+                before.map(pid).as_ref(),
+            )
+            .unwrap_err();
+        let found = match refused {
+            crate::Error::Invalid(_) => "invalid",
+            crate::Error::NotFound(_) => "not_found",
+            _ => "other",
+        };
+        assert_eq!(found, kind, "{what}: {refused}");
+        assert_eq!(order(&group), order(&mixed_group()), "{what}");
+    }
+}

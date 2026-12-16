@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setRemoteHomes } from '../../src/lib/api/remote';
 import { appTabs } from '../../src/lib/app-tabs.svelte';
 import { defaultCustomization, withFeature } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
@@ -19,12 +20,21 @@ dashboard.layout = 'tab';
 // A move of a project in the workspace's order is atm's (api/workspace-changes.ts): a stand-in answers it
 const changes = vi.hoisted(() => ({
   moves: [] as [string, string, string | null][],
+  remoteMoves: [] as [string, string, string | null][],
   answer: { ok: true, body: {} } as { ok: true; body: Record<string, unknown> } | { ok: false; message: string },
 }));
 vi.mock('../../src/lib/api/workspace-changes', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/workspace-changes')>()),
   moveProject: async (id: string, project: string, before: string | null) => {
     changes.moves.push([id, project, before]);
+    return changes.answer;
+  },
+  moveRemoteProject: async (
+    id: string,
+    home: { machine: string; workspace: string; project: string },
+    before: string | null,
+  ) => {
+    changes.remoteMoves.push([id, `${home.machine} ${home.workspace} ${home.project}`, before]);
     return changes.answer;
   },
 }));
@@ -528,5 +538,133 @@ describe('the Projects section (ATM-904)', () => {
     );
     await fireEvent.click(items[2]);
     expect(appTabs.current?.home).toBe('c');
+  });
+});
+
+// ATM-1092: remote projects under a header per machine, as herdr's, each moving only within its group
+describe('the Projects section’s machines (ATM-1092)', () => {
+  const rowOf = (container: HTMLElement, home: string) =>
+    container.querySelector<HTMLElement>(`#app-sidebar-projects [data-row="${home}"]`)!;
+  const select = (container: HTMLElement, home: string) =>
+    rowOf(container, home).querySelector<HTMLElement>('.app-sidebar-tab-select')!;
+  const remoteHome = (project: string, machine: string, workspace = 'default') => ({
+    machine,
+    machineName: machine === 'box' ? 'Build box' : 'Home',
+    workspace,
+    project,
+  });
+  let reload: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    changes.moves = [];
+    changes.remoteMoves = [];
+    changes.answer = { ok: true, body: {} };
+    dashboard.workspaceNotice = null;
+    dashboard.projects = [
+      project('a', 'Alpha', null),
+      project('b', 'Beta', null),
+      project('x@box', 'Xray @ Build box', null),
+      project('y@box', 'Yank @ Build box', null),
+      project('w@home', 'Whole @ Home', null),
+    ];
+    setRemoteHomes([
+      ['x@box', remoteHome('x', 'box')],
+      ['y@box', remoteHome('y', 'box')],
+      ['w@home', remoteHome('w', 'home', 'all')],
+    ]);
+    dashboard.remote = [
+      { machine: 'box', machineName: 'Build box', workspace: 'default', all: false, id: 'x', name: 'Xray' },
+      { machine: 'box', machineName: 'Build box', workspace: 'default', all: false, id: 'y', name: 'Yank' },
+      { machine: 'home', machineName: 'Home', workspace: 'all', all: true, id: null, name: null },
+    ];
+    dashboard.projectsLoaded = true;
+    dashboard.sidebarOpen = true;
+    appTabs.start('/projects/a/kanban');
+    appTabs.syncRows('default', ['a', 'b', 'x@box', 'y@box', 'w@home', '*']);
+    reload = vi.spyOn(dashboard, 'reload').mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    reload.mockRestore();
+    setRemoteHomes([]);
+    dashboard.remote = [];
+    history.replaceState(null, '', '/');
+  });
+
+  it('the local projects first, then each machine’s under its name; a row says its machine only to a screen reader', () => {
+    const { container } = render(Sidebar);
+    const lines = [...container.querySelectorAll<HTMLElement>('#app-sidebar-projects > *')].map((el) =>
+      el.classList.contains('app-sidebar-machine')
+        ? `[${el.textContent}]`
+        : el.querySelector('.app-sidebar-name')!.textContent,
+    );
+    expect(lines).toEqual([
+      'Alpha',
+      'Beta',
+      '[Build box]',
+      'Xray, on Build box',
+      'Yank, on Build box',
+      '[Home]',
+      'Whole, on Home',
+      'All Projects',
+    ]);
+    expect(rowOf(container, 'x@box').querySelector('.app-sidebar-name .visually-hidden')).toHaveTextContent(
+      ', on Build box',
+    );
+    expect(rowOf(container, 'x@box')).toHaveAttribute('title', 'Xray');
+    expect(container.querySelector('.app-sidebar-machine')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('⌥↑ ⌥↓ move a remote project within its machine’s, by its ID there; never out of its group', async () => {
+    const { container } = render(Sidebar);
+    await fireEvent.keyDown(select(container, 'y@box'), { key: 'ArrowUp', altKey: true });
+    expect(changes.remoteMoves).toEqual([['default', 'box default y', 'x']]);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    await fireEvent.keyDown(select(container, 'x@box'), { key: 'ArrowDown', altKey: true });
+    expect(changes.remoteMoves.at(-1)).toEqual(['default', 'box default x', null]);
+    const made = changes.remoteMoves.length;
+    // Its machine's first up, its last down, the last local one down: no move
+    await fireEvent.keyDown(select(container, 'x@box'), { key: 'ArrowUp', altKey: true });
+    await fireEvent.keyDown(select(container, 'y@box'), { key: 'ArrowDown', altKey: true });
+    await fireEvent.keyDown(select(container, 'b'), { key: 'ArrowDown', altKey: true });
+    expect(changes.remoteMoves).toHaveLength(made);
+    expect(changes.moves).toEqual([]);
+    // All of a machine workspace's follows the machine's order: no keys, no move
+    expect(select(container, 'w@home')).not.toHaveAttribute('aria-keyshortcuts');
+    await fireEvent.keyDown(select(container, 'w@home'), { key: 'ArrowUp', altKey: true });
+    expect(changes.remoteMoves).toHaveLength(made);
+  });
+
+  it('dragged, a row lands only within its group: a remote one among its machine’s, a local one among the local', async () => {
+    const { container } = render(Sidebar);
+    const drag = async (from: HTMLElement, to: HTMLElement) => {
+      const button = from.querySelector<HTMLElement>('.app-sidebar-tab-select')!;
+      const pointAt = document.elementFromPoint;
+      document.elementFromPoint = () => to.querySelector('.app-sidebar-tab-select');
+      await fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientY: 0 });
+      await fireEvent.pointerMove(button, { pointerId: 1, clientY: -10 });
+      await fireEvent.pointerUp(button, { pointerId: 1, clientY: -10 });
+      document.elementFromPoint = pointAt;
+    };
+    await drag(rowOf(container, 'y@box'), rowOf(container, 'x@box'));
+    expect(changes.remoteMoves).toEqual([['default', 'box default y', 'x']]);
+    await drag(rowOf(container, 'b'), rowOf(container, 'a'));
+    expect(changes.moves).toEqual([['default', 'b', 'a']]);
+    // Across groups, or a row of all of a workspace's: nowhere
+    await drag(rowOf(container, 'x@box'), rowOf(container, 'a'));
+    await drag(rowOf(container, 'a'), rowOf(container, 'y@box'));
+    await drag(rowOf(container, 'w@home'), rowOf(container, 'x@box'));
+    expect(changes.remoteMoves).toHaveLength(1);
+    expect(changes.moves).toHaveLength(1);
+  });
+
+  it('hidden, the rail keeps each header’s line and names each row with its machine', () => {
+    dashboard.sidebarOpen = false;
+    const { container } = render(Sidebar);
+    const rail = container.querySelector<HTMLElement>('#app-sidebar-rail [data-rail-section="projects"]')!;
+    expect([...rail.querySelectorAll('.app-sidebar-machine.rail')].map((el) => el.getAttribute('title'))).toEqual([
+      'Build box',
+      'Home',
+    ]);
+    expect(rail.querySelector('[data-row="x@box"]')).toHaveAttribute('aria-label', 'Xray, on Build box');
   });
 });

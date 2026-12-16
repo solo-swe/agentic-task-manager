@@ -68,14 +68,3 @@ export function markRowsUpgraded(workspace: string): void {
   const done = upgradedWorkspaces();
   if (!done.includes(workspace)) setPref('rowsUpgraded', [...done, workspace]);
 }
-
-/** Where a row moved one place up (−1) or down (1) goes among the projects' rows: before the row it then precedes, or
- * last (`null`); none when it can't go further, or for All Projects, which keeps its place */
-export function rowStep(homes: readonly string[], home: string, step: -1 | 1): { before: string | null } | null {
-  const projects = homes.filter((h) => h !== ALL_PROJECTS_ROW);
-  const at = projects.indexOf(home);
-  const to = at + step;
-  if (at < 0 || to < 0 || to >= projects.length) return null;
-  const rest = projects.filter((h) => h !== home);
-  return { before: rest[to] ?? null };
-}

@@ -578,6 +578,31 @@ impl<'a> Machines<'a> {
             })?;
         Ok(removed)
     }
+
+    /// In `workspace`, the project `project` of the machine's workspace `server_workspace` on `machine` just before
+    /// its project `before` there, or after that workspace's last without one (ATM-1092: a remote project moves only
+    /// within its machine's group). Whether it moved; nothing on the machine changes.
+    ///
+    /// # Errors
+    /// `NotFound` for a workspace that isn't there, or either project not listed as one of that machine workspace's;
+    /// `Invalid` for `before` the project itself; the store. A refusal writes nothing.
+    pub fn move_in_workspace(
+        &self,
+        workspace: &WorkspaceId,
+        machine: &MachineId,
+        server_workspace: &WorkspaceId,
+        project: &ProjectId,
+        before: Option<&ProjectId>,
+    ) -> Result<bool> {
+        let mut moved = false;
+        self.runtime
+            .workspace_store()
+            .update(workspace, &mut |record| {
+                moved = record.move_remote(machine, server_workspace, project, before)?;
+                Ok(moved)
+            })?;
+        Ok(moved)
+    }
 }
 
 /// The one of `items` the user named `given` (ATM-1056: a machine, or a machine's project): the one whose ID it is,

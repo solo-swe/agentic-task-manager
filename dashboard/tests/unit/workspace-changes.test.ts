@@ -30,6 +30,7 @@ const {
   loadMembers,
   loadRemoteMembers,
   moveProject,
+  moveRemoteProject,
   pruneWorkspace,
   removeProject,
   setUpFolder,
@@ -145,6 +146,56 @@ describe('the workspaces’ changes', () => {
       await pruneWorkspace(id),
     ];
     for (const result of results)
+      expect(result).toEqual({ ok: false, message: 'A workspace or project ID can’t be empty, . or ..' });
+    expect(app.invoke).not.toHaveBeenCalled();
+  });
+});
+
+// ATM-1092: a remote project moves within its machine's group, by the app's own command
+describe('a remote project moved', () => {
+  const home = { machine: 'box', machineName: 'Build box', workspace: 'work', project: 'p 1' };
+  beforeEach(() => {
+    app.inApp = true;
+    app.invoke.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it('in the app, its command with the machine, its workspace there and its ID there', async () => {
+    app.invoke.mockResolvedValue({ moved: true });
+    expect(await moveRemoteProject('my w', home, 'p 2')).toEqual({ ok: true, body: { moved: true } });
+    expect(await moveRemoteProject('my w', home, null)).toEqual({ ok: true, body: { moved: true } });
+    const args = { workspace: 'my w', machine: 'box', serverWorkspace: 'work', project: 'p 1' };
+    expect(app.invoke.mock.calls).toEqual([
+      ['move_remote_project', { ...args, before: 'p 2' }],
+      ['move_remote_project', { ...args, before: null }],
+    ]);
+  });
+
+  it('in the app, a refusal is its message', async () => {
+    app.invoke.mockRejectedValueOnce({ message: 'no project p 1 of work on box here' });
+    expect(await moveRemoteProject('w', home, null)).toEqual({
+      ok: false,
+      message: 'no project p 1 of work on box here',
+    });
+  });
+
+  it('in the browser: the app’s, nothing sent', async () => {
+    app.inApp = false;
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    expect(await moveRemoteProject('w', home, null)).toEqual({
+      ok: false,
+      message: 'Moving a remote project is the app’s.',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(['', '.', '..'])('an ID that is %j is refused, nothing sent', async (id) => {
+    for (const result of [
+      await moveRemoteProject(id, home, null),
+      await moveRemoteProject('w', { ...home, project: id }, null),
+      await moveRemoteProject('w', home, id),
+    ])
       expect(result).toEqual({ ok: false, message: 'A workspace or project ID can’t be empty, . or ..' });
     expect(app.invoke).not.toHaveBeenCalled();
   });
