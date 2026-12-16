@@ -15904,7 +15904,7 @@
       "description": "A test with Hakan: a code review of `docs/tests/compmd-components.comp.md`, a document using four CompMD packs that atm doesn't bundle, loaded from the registry (ATM-897):\n- `@comp-markdown/chart` (a bar chart of the 0.49.0 release's CI runs),\n- `@comp-markdown/data-table` (the same rows, sortable and searchable),\n- `@comp-markdown/embed-spotify` (Today's Top Hits),\n- `@comp-markdown/embed-youtube`.\n\nCheck in the review page and the document viewer that each draws, and that the embeds ask before opening the player (the packs are strict by default). Whatever doesn't work becomes a task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "in_progress",
       "dependencies": [
         "01a27d75-7e89-7689-94f3-84c20dcb2db8",
         "01a27e23-4a8c-736b-aac6-477f0186ccb4",
@@ -15916,7 +15916,7 @@
         "docs/tests/compmd-components.comp.md"
       ],
       "created_at": "2026-12-13T07:44:53Z",
-      "updated_at": "2026-12-16T21:11:38Z",
+      "updated_at": "2026-12-16T22:55:41Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16009,6 +16009,11 @@
           "from": "2026-12-13T07:45:05Z",
           "to": "2026-12-13T08:37:42Z",
           "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-16T09:01:00Z",
+          "to": "2026-12-16T09:17:12Z",
+          "outcome": "changes_requested"
         }
       ],
       "blocks": [
@@ -16042,15 +16047,12 @@
         }
       ],
       "sprint": "Fast Releases",
-      "started_at": "2026-12-16T08:49:17Z",
+      "started_at": "2026-12-16T22:55:41Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      },
-      "review_requested_at": "2026-12-16T09:01:00Z",
-      "review_state": "changes_requested",
-      "reviewed_at": "2026-12-16T09:17:12Z"
+      }
     },
     {
       "id": "01a26e7a-269b-76bd-845d-1d125d09cc6f",
@@ -21870,7 +21872,7 @@
       "description": "Guard 1 of [the guards analysis](docs/compmd-guards-removal.md), on macOS: wrap the `WKWebView`'s navigation delegate (through `with_webview`) in one of atm's that refuses a main-frame navigation response off the app's page (`isForMainFrame`) and forwards every other message to wry's delegate, so downloads and page-load events keep working. Until then macOS keeps today's strict rule.\n\nAlso draft a wry issue or pull request for a main-frame flag on the navigation handler, which would replace the per-platform code; it is filed only with Hakan's go-ahead.\n\nDone together with the user: it needs a Mac to test.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a280b2-453f-7669-9dd5-b0c842342a9c"
       ],
@@ -21878,7 +21880,7 @@
         "app/src-tauri/src/navigation.rs"
       ],
       "created_at": "2026-12-16T21:11:36Z",
-      "updated_at": "2026-12-16T21:11:36Z",
+      "updated_at": "2026-12-16T22:57:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21893,7 +21895,13 @@
       "related": [
         "01a27e23-4a8c-736b-aac6-477f0186ccb4"
       ],
-      "number": 1100
+      "number": 1100,
+      "started_at": "2026-12-16T22:57:38Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a280b2-453f-7669-9dd5-b0ca309cda1d",

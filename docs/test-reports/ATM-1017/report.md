@@ -96,6 +96,35 @@ This change corrects that paragraph.
    origin rather than the dashboard's. Alternatively, take this to CompMD, whose `player.html` asks for
    `allow-same-origin`.
 
+## Round 3 (2026-12-16): after the guards analysis and its implementation
+
+Run again after ATM-1098 (the guards analysis) and its implementation: ATM-1099 (the main window stays on the app's
+page, frames are left to CompMD), ATM-1101 (remote data) and ATM-1102 (task text like documents). The same harness and
+document, plus the Windows VM.
+
+| | Chart | Data table | Spotify | YouTube |
+|---|---|---|---|---|
+| Web page: document viewer and review | draws | draws | plays | plays |
+| App on Linux, local and remote: document viewer and review | draws | draws | **plays** (was blank) | loads, then **Error 153** |
+| App on Windows: document viewer | draws | draws | **plays** | **plays** |
+| App on macOS | not tested: ATM-1100 (the main-window guard on macOS) is in progress; until then the players stay blank there | | | |
+
+No warning from the app on Linux; the page's log is empty. On Windows the main window, sent to `https://example.com/`
+by the page's script and over CDP, stayed on the app's page.
+
+**Finding 1 is fixed** by ATM-1099: the app no longer refuses a provider's page in a frame.
+
+**Error 153 on Linux** is not atm's guard: YouTube's page loads, then refuses to play because the request has no
+`Referer`. On Linux the frames are on `compmd://localhost`, a custom scheme WebKit sends no `Referer` from; on Windows
+they are on `http://compmd.localhost` and the video plays. It is CompMD's to fix: CompMD's inbox has it (CMD-IN-25).
+
+**Finding 2** (under atm serve, the player frame is on the dashboard's origin) stands. ATM-1098 recommended leaving it
+to CompMD.
+
+| Web page | App on Linux: Spotify | App on Linux: YouTube | App on Windows |
+|---|---|---|---|
+| ![web](08-r3-web-document.png) | ![spotify](09-r3-app-local-spotify.png) | ![youtube](10-r3-app-remote-youtube-153.png) | ![windows](11-r3-windows-players.png) |
+
 ## Other
 
 The harness's step "A machine on port 2222, given as --port" fails: `atm machine add alt --port 2222` is now accepted
