@@ -9,6 +9,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   look: 'Look',
   documents: 'Documents',
   tabs: 'Header and tabs',
+  sidebar: 'Sidebar',
   features: 'Features',
   general: 'General',
   about: 'About',
@@ -44,6 +45,7 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
     'Pills',
     'Activity',
   ],
+  sidebar: ['Color stripe', 'Project names', 'Key', 'Name', 'Tabs', 'Grouped by project', 'Project in each title'],
   features: [
     'Sprints',
     'Releases',

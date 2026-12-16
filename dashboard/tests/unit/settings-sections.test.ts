@@ -25,6 +25,10 @@ describe('sectionsMatching', () => {
     ['header', ['tabs']],
     ['pills', ['tabs']],
     ['live reviews', ['features']],
+    // What the sidebar shows (ATM-1091)
+    ['stripe', ['sidebar']],
+    ['grouped', ['sidebar']],
+    ['sidebar', ['sidebar']],
     // A row's name in two sections finds both, in their order
     ['documents', ['documents', 'tabs']],
     ['auto-refresh', ['general']],

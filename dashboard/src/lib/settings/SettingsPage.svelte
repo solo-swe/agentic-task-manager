@@ -14,6 +14,7 @@
   import DocumentsSection from './DocumentsSection.svelte';
   import FeaturesSection from './FeaturesSection.svelte';
   import LookSection from './LookSection.svelte';
+  import SidebarSection from './SidebarSection.svelte';
   import ViewSection from './ViewSection.svelte';
 
   /** The page's address (the layout's, from the router) */
@@ -25,6 +26,7 @@
     look: 'palette',
     documents: 'file-text',
     tabs: 'columns-2',
+    sidebar: 'panel-left',
     features: 'sliders-horizontal',
     general: 'settings',
     about: 'info',
@@ -87,6 +89,8 @@
     <DocumentsSection />
   {:else if section === 'tabs'}
     <ViewSection onfeature={toFeature} />
+  {:else if section === 'sidebar'}
+    <SidebarSection />
   {:else if section === 'features'}
     <FeaturesSection />
   {:else if section === 'general'}

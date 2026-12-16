@@ -44,7 +44,15 @@ beforeEach(() => {
 describe('SettingsPage', () => {
   it('lists the sections, and shows Look at /settings', () => {
     const { container } = render(SettingsPage, { address: '/settings' });
-    expect(items(container)).toEqual(['Look', 'Documents', 'Header and tabs', 'Features', 'General', 'About']);
+    expect(items(container)).toEqual([
+      'Look',
+      'Documents',
+      'Header and tabs',
+      'Sidebar',
+      'Features',
+      'General',
+      'About',
+    ]);
     expect(shownSection(container)).toBe('settings-look');
     expect(container.querySelector('#settings-item-look')).toHaveAttribute('aria-current', 'page');
   });

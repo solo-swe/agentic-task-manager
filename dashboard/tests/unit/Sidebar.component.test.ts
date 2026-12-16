@@ -683,3 +683,153 @@ describe('the Projects section’s machines (ATM-1092)', () => {
     expect(rail.querySelector('[data-row="x@box"]')).toHaveAttribute('aria-label', 'Xray, on Build box');
   });
 });
+
+describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
+  /** A section's project headers, by name, and its tabs, by the title shown */
+  const layout = (container: HTMLElement, section: 'pinned' | 'open') =>
+    [
+      ...container.querySelectorAll<HTMLElement>(
+        `#app-sidebar-${section} > .app-sidebar-group, #app-sidebar-${section} > .app-sidebar-tab`,
+      ),
+    ].map((el) =>
+      el.classList.contains('app-sidebar-group')
+        ? `[${el.textContent?.trim()}]`
+        : el.querySelector('.app-sidebar-name')!.firstChild!.textContent,
+    );
+  /** An Open tab's accessible name (All Projects' row shows `/projects` too) */
+  const labelOf = (container: HTMLElement, address: string) =>
+    document.getElementById(
+      container
+        .querySelector(`#app-sidebar-open [data-address="${address}"] .app-sidebar-tab-select`)!
+        .getAttribute('aria-labelledby')!,
+    )!.textContent;
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    dashboard.projects = [project('a', 'Alpha', summary()), project('b', 'Beta', null)];
+    dashboard.projectsLoaded = true;
+    dashboard.sidebarOpen = true;
+    appTabs.start('/projects/a/kanban');
+    appTabs.syncRows('default', ['a', 'b', '*']);
+    appTabs.open('/projects/b/kanban');
+    appTabs.open('/projects');
+    appTabs.open('/projects/a/inbox');
+    appTabs.select(appTabs.tabs.find((t) => t.address === '/projects/a/kanban')!.id);
+  });
+  afterEach(() => {
+    dashboard.setSidebarStripe(true);
+    dashboard.setSidebarProjectName('both');
+    dashboard.setSidebarTabLayout('titled');
+    dashboard.sidebarOpen = true;
+    history.replaceState(null, '', '/');
+  });
+
+  it('kept, and read back as before for anything it doesn’t know', () => {
+    dashboard.setSidebarStripe(false);
+    dashboard.setSidebarProjectName('name');
+    dashboard.setSidebarTabLayout('grouped');
+    expect(JSON.parse(localStorage.getItem('atm-dashboard')!)).toMatchObject({
+      sidebarStripe: false,
+      sidebarProjectName: 'name',
+      sidebarTabLayout: 'grouped',
+    });
+    dashboard.setSidebarProjectName('initials');
+    dashboard.setSidebarTabLayout('stacked');
+    expect([dashboard.sidebarProjectName, dashboard.sidebarTabLayout]).toEqual(['both', 'titled']);
+  });
+
+  it('the color stripe off: no tab has its project’s color at its edge', () => {
+    dashboard.setSidebarStripe(false);
+    const { container } = render(Sidebar);
+    expect(row(container, '/projects/a/inbox').querySelector('.app-sidebar-tab-mark')).toBeNull();
+    expect(row(container, '/projects/a/inbox').style.getPropertyValue('--project-color')).toBe('');
+  });
+
+  it.each([
+    ['both', 'ALP · Alpha', 'ALP - Inbox'],
+    ['key', 'ALP', 'ALP - Inbox'],
+    ['name', 'Alpha', 'Alpha - Inbox'],
+  ] as const)('project names %s: its row %j, its tab %j; a project without a key, its name', (shown, rowName, tab) => {
+    dashboard.setSidebarProjectName(shown);
+    const { container } = render(Sidebar);
+    const name = (home: string) =>
+      container.querySelector(`#app-sidebar-projects [data-row="${home}"] .app-sidebar-name`)?.textContent;
+    expect(name('a')).toBe(rowName);
+    expect(name('b')).toBe('Beta');
+    expect(rows(container, 'open')).toContain(tab);
+  });
+
+  it('grouped: each project’s tabs under its name, in the order of its first tab, titled without it; the rest under Other', () => {
+    dashboard.setSidebarTabLayout('grouped');
+    const { container } = render(Sidebar);
+    expect(layout(container, 'open')).toEqual([
+      '[ALP · Alpha]',
+      'Tasks',
+      'Inbox',
+      '[Beta]',
+      'Tasks',
+      '[Other]',
+      'All - Overview',
+    ]);
+    // A screen reader hears the project with each tab; the headers are for the eye only
+    expect(labelOf(container, '/projects/a/inbox')).toBe('Inbox, ALP · Alpha');
+    expect(labelOf(container, '/projects')).toBe('All - Overview');
+    expect(container.querySelector('#app-sidebar-open .app-sidebar-group')).toHaveAttribute('aria-hidden', 'true');
+    // The header is its project's logo and name; its tabs carry the color, the header none
+    expect(container.querySelector('[data-group="a"] .project-logo')).not.toBeNull();
+    expect(container.querySelector('[data-group="a"] .app-sidebar-tab-mark')).toBeNull();
+    expect(row(container, '/projects/a/inbox').querySelector('.app-sidebar-tab-mark')).not.toBeNull();
+    // The names follow Project names
+    dashboard.setSidebarProjectName('name');
+    flushSync();
+    expect(layout(container, 'open').slice(0, 2)).toEqual(['[Alpha]', 'Tasks']);
+  });
+
+  it('grouped, Pinned too; a tab dragged lands within its project’s group, never inside another’s', async () => {
+    dashboard.setSidebarTabLayout('grouped');
+    const { container } = render(Sidebar);
+    const drag = async (from: string, to: HTMLElement) => {
+      const button = tabOf(container, from);
+      const pointAt = document.elementFromPoint;
+      document.elementFromPoint = () =>
+        to.classList.contains('app-sidebar-tab') ? to.querySelector('.app-sidebar-tab-select') : to;
+      await fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientY: 0 });
+      await fireEvent.pointerMove(button, { pointerId: 1, clientY: -10 });
+      await fireEvent.pointerUp(button, { pointerId: 1, clientY: -10 });
+      document.elementFromPoint = pointAt;
+    };
+    const addresses = () => appTabs.tabs.filter((t) => !t.home).map((t) => t.address);
+    const before = addresses();
+    // Beta's tab onto Alpha's Inbox (its upper half: inside Alpha's group): nowhere
+    await drag('/projects/b/kanban', row(container, '/projects/a/inbox'));
+    expect(addresses()).toEqual(before);
+    // Alpha's Inbox onto its Tasks: before it
+    await drag('/projects/a/inbox', row(container, '/projects/a/kanban'));
+    expect(layout(container, 'open').slice(0, 3)).toEqual(['[ALP · Alpha]', 'Inbox', 'Tasks']);
+    // Into Pinned, on its free space: pinned, under its own header there
+    await drag('/projects/b/kanban', container.querySelector('#app-sidebar-pinned')!);
+    expect(layout(container, 'pinned')).toEqual(['[Beta]', 'Tasks']);
+    expect(layout(container, 'open')).not.toContain('[Beta]');
+  });
+
+  it('grouped and hidden, the rail keeps each header’s line, its logo alone, named by its title', () => {
+    dashboard.setSidebarTabLayout('grouped');
+    dashboard.sidebarOpen = false;
+    const { container } = render(Sidebar);
+    const rail = container.querySelector<HTMLElement>('#app-sidebar-rail [data-rail-section="open"]')!;
+    expect([...rail.querySelectorAll('.app-sidebar-group.rail')].map((el) => el.getAttribute('title'))).toEqual([
+      'ALP · Alpha',
+      'Beta',
+      'Other',
+    ]);
+    expect(rail.querySelector('.app-sidebar-group.rail .app-sidebar-machine-name')).toBeNull();
+    // The tabs in the sidebar's order: Alpha's two first
+    expect([...rail.querySelectorAll<HTMLElement>('.app-sidebar-rail-item')].map((el) => el.title)).toEqual([
+      'ALP - Tasks',
+      'ALP - Inbox',
+      'Beta - Tasks',
+      'All - Overview',
+    ]);
+  });
+});

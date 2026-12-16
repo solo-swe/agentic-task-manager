@@ -42,6 +42,7 @@ import {
 import { compareVersions } from './changelog';
 import { getPref, setPref, storageAvailable } from './prefs';
 import { dashboardBuild, dashboardVersion } from './release-notes';
+import { knownProjectName, knownTabLayout, type ProjectNameShown, type TabLayout } from './sidebar-look';
 import {
   DEFAULT_DOC_STYLE,
   isModePref,
@@ -304,6 +305,27 @@ export class DashboardState {
   toggleSidebar() {
     this.sidebarOpen = !this.sidebarOpen;
     setPref('sidebarOpen', this.sidebarOpen);
+  }
+
+  /** What the sidebar shows (Settings ▸ Sidebar, ATM-1091; lib/sidebar-look.ts), remembered: its rows' and tabs'
+   * project color at their left edge, how they name a project, and its tabs titled with their project or grouped */
+  sidebarStripe = $state(getPref('sidebarStripe', true));
+  sidebarProjectName = $state<ProjectNameShown>(knownProjectName(getPref('sidebarProjectName', 'both')));
+  sidebarTabLayout = $state<TabLayout>(knownTabLayout(getPref('sidebarTabLayout', 'titled')));
+
+  setSidebarStripe(on: boolean) {
+    this.sidebarStripe = on;
+    setPref('sidebarStripe', on);
+  }
+
+  setSidebarProjectName(value: string) {
+    this.sidebarProjectName = knownProjectName(value);
+    setPref('sidebarProjectName', this.sidebarProjectName);
+  }
+
+  setSidebarTabLayout(value: string) {
+    this.sidebarTabLayout = knownTabLayout(value);
+    setPref('sidebarTabLayout', this.sidebarTabLayout);
   }
 
   /** The app's icon shows the needs-you count (Settings, T-517; the badge itself is T-518's); remembered */

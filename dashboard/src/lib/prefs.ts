@@ -50,6 +50,12 @@ export interface Prefs {
   sidebarWidth: number;
   /** The scope the app's sidebar was set to by hand (ATM-753): a project's id, or '' for All projects */
   sidebarScope: string;
+  /** The sidebar's tabs have their project's color at their left edge (ATM-1091) */
+  sidebarStripe: boolean;
+  /** How the sidebar names a project: 'key', 'name' or 'both' (lib/sidebar-look.ts, ATM-1091) */
+  sidebarProjectName: string;
+  /** The sidebar's tabs: 'titled' (each with its project) or 'grouped' (under a header per project; ATM-1091) */
+  sidebarTabLayout: string;
   /** The app's icon shows the workspace's needs-you count (T-517's switch, T-518's badge) */
   needsYouBadge: boolean;
   /** The app notifies when a project's needs-you count goes up (T-520) */

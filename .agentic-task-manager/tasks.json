@@ -22726,7 +22726,7 @@
       "description": "`atm-api`'s `integration_tests::a_machines_connection_reads_gets_304s_and_is_refused_as_over_http` (ATM-1035) failed once on Linux in CI run 49471356669 (commit 6b7de8cf, docs only): its first request, right after the socket opened, failed with `box: the link to the remote was lost` (`crates/atm-api/src/integration_tests.rs:187`). With the single required check `CI passed` (ATM-1005), a flaky test blocks the release PR until a rerun.\n\n## Do\nFind the race (the socket opened against the first connection, or the link's first connect against its state) and fix its cause, in the code if users could meet it (a machine link's first request failing), else in the test. Never turn the test off or retry it blindly.\n\n## Check\nThe test passes many times in a row locally (under load too), and CI is green.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2785f-d4f2-7491-b92f-6ea05b829d84"
       ],
@@ -22734,7 +22734,7 @@
         "crates/atm-api/src/integration_tests.rs"
       ],
       "created_at": "2026-12-15T06:02:09Z",
-      "updated_at": "2026-12-15T06:24:45Z",
+      "updated_at": "2026-12-16T02:25:35Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22762,7 +22762,13 @@
           "text": "Cause found: a race in corridor 0.4.0 (a failed write to a start command that exited 65 can win over reading its exit code, so a missing bridge is called a lost link). Fixed in corridor, taken in ATM-1069. Nothing changed in atm.",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-16T02:25:35Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2785f-d4f2-7491-b92f-6ea05b829d84",
@@ -23625,7 +23631,7 @@
       "description": "Hakan's request. A section in the Settings screen that says what the sidebar's rows and tabs show, with a live preview of the sidebar on its right, as the View, Look and Documents sections have (`dashboard/src/lib/settings/`).\n\n## Options\n- **Color:** whether a row or tab shows its project's color at its left edge.\n- **The project's name:** its key, its name, or both (`ATM · Agentic Task Manager`).\n- **Regular tabs (pinned and open alike):** either the project's name in each tab's title, or the tabs grouped by project under a project header.\n\nRemote projects are always grouped under a header per machine (ATM-1092, Hakan's decision): no setting for it. The preview shows that grouping.\n\n## Notes\n- The settings are the user's, kept as the other Settings sections keep theirs, and the sidebar follows them at once.\n- Grouping tabs by project must keep dragging and ⌥↑ ⌥↓ working, within a group.\n- Rows' accessible names follow what the title shows, so a screen reader hears the same.\n\n## Done when\n- Each option changes the sidebar and its preview, with unit and component tests for each.\n- An e2e spec covers the grouped layouts.\n- The app is checked by hand on Linux, with screenshots in `docs/test-reports/`.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27c20-29bb-71cc-a9c8-1a78bb09543f"
       ],
@@ -23635,7 +23641,7 @@
         "dashboard/src/lib/app-tabs.svelte.ts"
       ],
       "created_at": "2026-12-15T23:48:45Z",
-      "updated_at": "2026-12-15T23:53:39Z",
+      "updated_at": "2026-12-16T02:25:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23648,7 +23654,13 @@
       "components": [
         "dashboard"
       ],
-      "number": 1091
+      "number": 1091,
+      "started_at": "2026-12-16T02:25:51Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c20-29bb-71cc-a9c8-1a78bb09543f",
@@ -23671,7 +23683,7 @@
         "dashboard/src/lib/api/workspace-changes.ts"
       ],
       "created_at": "2026-12-15T23:53:32Z",
-      "updated_at": "2026-12-16T01:01:38Z",
+      "updated_at": "2026-12-16T02:25:22Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23692,7 +23704,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "4acb368faea3369c57621a4c324536925c6fe54d",
+      "commit": "e542983a76320ac90ba4f9205260e1c9b7d932a5",
       "code_reviews": [
         {
           "id": "01a27c29-c90f-7797-b3cb-ab4fe1b1eaca",

@@ -1335,6 +1335,55 @@ test.describe('the dashboard in the atm app', () => {
     ]);
   });
 
+  // ATM-1091: Settings ▸ Sidebar, followed by the sidebar at once
+  test('Settings ▸ Sidebar: grouped, each project’s tabs under its name, dragged within it only; the stripe off @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    tasksServer.link(`/projects/${id}/list`);
+    await page.goto('/');
+    await expect(page.locator('#app-sidebar')).toBeVisible();
+    await tasksServer.pushLink('/projects/second/list');
+    await tasksServer.pushLink(`/projects/${id}/progress`);
+    await tasksServer.pushLink('/settings/sidebar');
+    await page.locator('#sidebar-tabs-grouped').click();
+    /** Open's project headers as `[project]` (`[]` for the tabs of none) and its tabs by the title shown */
+    const shown = () =>
+      page
+        .locator('#app-sidebar-open > .app-sidebar-group, #app-sidebar-open > .app-sidebar-tab')
+        .evaluateAll((all) =>
+          all.map((el) =>
+            el.classList.contains('app-sidebar-group')
+              ? `[${(el as HTMLElement).dataset.group}]`
+              : el.querySelector('.app-sidebar-name')!.firstChild!.textContent,
+          ),
+        );
+    const first = [`[${id}]`, 'Tasks', 'Analysis', '[second]', 'Tasks', '[]', 'Settings'];
+    await expect.poll(shown).toEqual(first);
+    // Each header names its project as its row does; the tabs of none, Other
+    const header = (project: string) => page.locator(`#app-sidebar-open .app-sidebar-group[data-group="${project}"]`);
+    await expect(header(id)).toHaveText('Standard Project');
+    await expect(header('')).toHaveText('Other');
+    const tab = (address: string) => page.locator(`#app-sidebar-open .app-sidebar-tab[data-address^="${address}"]`);
+    // The second project's tab onto Standard Project's Analysis, inside its group: nowhere
+    await tab('/projects/second').dragTo(tab(`/projects/${id}/progress`));
+    await expect.poll(shown).toEqual(first);
+    // Analysis onto its project's Tasks: before it
+    await tab(`/projects/${id}/progress`).dragTo(tab(`/projects/${id}/list`));
+    await expect.poll(shown).toEqual([`[${id}]`, 'Analysis', 'Tasks', '[second]', 'Tasks', '[]', 'Settings']);
+    // Back to each tab titled with its project, then the stripe off: no tab has its project's color
+    await page.locator('#sidebar-tabs-titled').click();
+    await expect(page.locator('#app-sidebar-open .app-sidebar-group')).toHaveCount(0);
+    await expect(page.locator('#app-sidebar-open .app-sidebar-name').first()).toHaveText('Standard Project - Analysis');
+    await expect(page.locator('#app-sidebar-open .app-sidebar-tab-mark')).toHaveCount(3);
+    await page.getByText('The project’s color at each tab’s edge').click();
+    await expect(page.locator('#app-sidebar-open .app-sidebar-tab-mark')).toHaveCount(0);
+  });
+
   // ATM-904 (docs/ui-simplification-design.md §3.1, §3.2): the workspace's projects, each a tab that is always there
   test('the sidebar’s Projects rows: each project then All Projects; a row keeps its project’s tabs, a page out of them opens a tab; ⌥↓ moves it @webkit', async ({
     page,
