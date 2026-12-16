@@ -15904,7 +15904,7 @@
       "description": "A test with Hakan: a code review of `docs/tests/compmd-components.comp.md`, a document using four CompMD packs that atm doesn't bundle, loaded from the registry (ATM-897):\n- `@comp-markdown/chart` (a bar chart of the 0.49.0 release's CI runs),\n- `@comp-markdown/data-table` (the same rows, sortable and searchable),\n- `@comp-markdown/embed-spotify` (Today's Top Hits),\n- `@comp-markdown/embed-youtube`.\n\nCheck in the review page and the document viewer that each draws, and that the embeds ask before opening the player (the packs are strict by default). Whatever doesn't work becomes a task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27d75-7e89-7689-94f3-84c20dcb2db8",
         "01a27e23-4a8c-736b-aac6-477f0186ccb4",
@@ -15916,7 +15916,7 @@
         "docs/tests/compmd-components.comp.md"
       ],
       "created_at": "2026-12-13T07:44:53Z",
-      "updated_at": "2026-12-16T22:55:41Z",
+      "updated_at": "2026-12-16T23:01:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15936,7 +15936,7 @@
         }
       ],
       "number": 1017,
-      "commit": "f06385e24cadf5eb8c396069456cc9108fdffb2e",
+      "commit": "3003d1b703516b4d84e8b8bbd119bea9d1bcf1ae",
       "code_reviews": [
         {
           "id": "01a26e5c-cbd1-7702-b751-02ac5ee2caf3",
@@ -16002,6 +16002,12 @@
           "kind": "rejection",
           "text": "CR-359 round 2: 3 open comments",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-16T23:01:54Z",
+          "kind": "review",
+          "text": "CR-359: round 3",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -16052,7 +16058,9 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "review_requested_at": "2026-12-16T23:01:54Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a26e7a-269b-76bd-845d-1d125d09cc6f",

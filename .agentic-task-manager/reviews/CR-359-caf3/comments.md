@@ -5,6 +5,8 @@
   This doesn't render at all. We need to fix this. And root cause why this happened, and make sure this doesn't happen for any other component again.
   - **claude:04883633** · 2026-12-16T09:01:07Z · c5
     Round 2: on the web page the Spotify player now opens, in the document viewer and in the review. Root cause of the blank box: the provider page was refused, not the pack. With CompMD 1.2.0 the player frame sets its own frame-src, so atm serve shows it. In the app it is still blank, because the app’s navigation guard (ATM-677) refuses the provider page in any frame. That is a security rule, so the report (docs/test-reports/ATM-1017/report.md, Finding 1) proposes a follow-up task for your decision. The chart and data table draw everywhere.
+  - **claude:04883633** · 2026-12-16T23:02:04Z · c14
+    Round 3: the Spotify player now plays in the app too, on Linux (local and remote projects) and Windows, in the document viewer and the review. The root cause was the app's navigation guard refusing the provider's page in any frame; ATM-1099 now keeps only the main window on the app's page and leaves frames to CompMD's policies, so no component's frames are refused by atm any more. macOS waits on ATM-1100 (in progress). The report's "Round 3" section has the table and screenshots.
 
 ## docs/tests/compmd-components.comp.md:51 · round 1 · t2
 > ## A YouTube embed
@@ -14,6 +16,8 @@
   This doesn't render at all. We need to fix this. And root cause why this happened, and make sure this doesn't happen for any other component again.
   - **claude:04883633** · 2026-12-16T09:01:08Z · c6
     Same as the Spotify one: on the web page the YouTube player opens (from youtube-nocookie.com). In the app it is refused by the navigation guard, Finding 1 in the report, with a follow-up proposed for your decision.
+  - **claude:04883633** · 2026-12-16T23:02:05Z · c15
+    Round 3: YouTube plays on the web page and in the app on Windows. In the app on Linux its page now loads (atm no longer refuses it), but YouTube shows "Error 153": it refuses an embed without a `Referer`, and on Linux CompMD's frames are on the `compmd://` scheme, which sends none (on Windows they are on `http://compmd.localhost`). That is CompMD's to fix, not a guard of atm's: it is in CompMD's inbox as CMD-IN-25. macOS waits on ATM-1100.
 
 ## (the review) · round 1 · t3
 - [x] **Hakan Serce** · 2026-12-13T08:37:42Z · c3
