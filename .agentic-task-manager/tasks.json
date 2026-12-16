@@ -21436,14 +21436,14 @@
       "description": "The dashboard is on CompMD 1.0.0, and 1.2.0 is out. Its packs (card, columns, mermaid, wireframe) are on 0.3 and 0.4, and 1.0.0 is out.\n\n## Change\n- In `dashboard/package.json`, bump `@compmd/processor`, `@compmd/registry`, `@compmd/render`, `@compmd/sandbox` and `@compmd/vite` to 1.2.0.\n- Bump `@comp-markdown/card`, `@comp-markdown/columns`, `@comp-markdown/mermaid` and `@comp-markdown/wireframe` to 1.0.0.\n- Update the lockfile with a deliberate `pnpm install`.\n- Read CompMD's release notes for 1.1 and 1.2 and the packs' 1.0 notes, from their public docs and GitHub only. Adapt to any breaking change: the processor and render calls, the sandbox, the runtime the details panel loads (`vite.compmd.config.ts`, `dist/assets/compmd/<version>/`), and the Content-Security-Policy if the runtime needs something new.\n- Update what agents read about CompMD (`atm docs compmd`, `atm docs packs`) where the new versions change what renders. Say in the changelog what users notice.\n\n## Tests\n- The unit, integration and CompMD processor tests (`*.integration.test.ts`).\n- The e2e specs that render documents and task text: the details panel, the document viewer, reviews of documents, mermaid and wireframes.\n- A test report with screenshots in `docs/test-reports/<task>/` of a document using each pack.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/package.json",
         "pnpm-lock.yaml"
       ],
       "created_at": "2026-12-16T06:06:21Z",
-      "updated_at": "2026-12-16T07:36:07Z",
+      "updated_at": "2026-12-16T07:37:12Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21471,15 +21471,39 @@
         }
       ],
       "review_requested_at": "2026-12-16T06:21:25Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-16T06:21:25Z",
           "kind": "review",
           "text": "CR-430: CompMD 1.2.0 and its packs 1.0.0, embeds still asking first",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T07:36:50Z",
+          "kind": "note",
+          "text": "Approved: in CR-430 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-16T07:37:12Z",
+          "kind": "outcome",
+          "text": "CR-430 approved (round 2): CompMD 1.2.0, packs 1.0.0, embeds open as 1.2.0 has it, npm packs checked through the proxy. The 0.51.0 changelog line goes in the release task.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-16T06:21:25Z",
+          "to": "2026-12-16T07:36:50Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-16T07:37:12Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27d7b-3e2f-71bf-9dbb-1455d955c7e6",

@@ -2,12 +2,12 @@
 id = "01a27d83-491a-7591-8b6c-48ede828bdc3"
 number = 430
 title = "CompMD 1.2.0 and its packs 1.0.0, embeds still asking first"
-status = "open"
+status = "approved"
 tasks = ["ATM-1095"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T06:21:25Z
-updated = 2026-12-16T07:36:38Z
+updated = 2026-12-16T07:36:50Z
 +++
 
 CompMD 1.0.0 → 1.2.0 (the npm packages and the Rust crates `compmd-host` and `tauri-plugin-compmd`), and the four bundled packs (Mermaid, wireframe, card, columns) 0.3 and 0.4 → 1.0.0.
