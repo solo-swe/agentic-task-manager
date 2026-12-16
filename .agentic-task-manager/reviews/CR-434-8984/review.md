@@ -2,12 +2,12 @@
 id = "01a280c0-0efc-7458-b693-b8f576fb8984"
 number = 434
 title = "The main frame stays on the app page, frames are left to CompMD"
-status = "open"
+status = "approved"
 tasks = ["ATM-1099"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-16T21:26:40Z
-updated = 2026-12-16T21:26:40Z
+updated = 2026-12-16T22:51:14Z
 +++
 
 Guard 1 of the guards analysis (CR-433): the app's main frame loads only the app's page; frames go where CompMD's `frame-src` lets them, with no rule of atm's on top.

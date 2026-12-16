@@ -21786,7 +21786,7 @@
       "description": "Guard 1 of [the guards analysis](docs/compmd-guards-removal.md): the app's main frame loads only the app's own page; frames are left to CompMD's `frame-src`.\n\n## Change\n- `app/src-tauri/src/navigation.rs`: `may_load` per platform. Windows keeps today's rule (wry's handler sees the main frame only, `NavigationStarting`). Linux allows the web in `on_navigation`, odd schemes still refused.\n- Linux: a `decide-policy` handler connected through `with_webview` refuses a **response** decision that is the main frame's main resource (`is_main_frame_main_resource`, webkit2gtk `v2_40`) unless it is the app's own page. The decision is a unit-tested function; the adapter goes on the coverage allowlist with an integration test.\n- WebKitGTK 2.40 floor: `Cargo.toml` feature, install notes, a startup check.\n- `docs/security-architecture.md` (audit A6).\n\n## Tests\nUnit tests per platform; the test report in `docs/test-reports/<task>/`: in the Docker harness's app the YouTube and Spotify players draw, and a navigation of the window to a web page is refused. The same in the Windows VM.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "app/src-tauri/src/navigation.rs",
@@ -21795,7 +21795,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-16T21:11:36Z",
-      "updated_at": "2026-12-16T21:26:40Z",
+      "updated_at": "2026-12-16T22:51:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21824,15 +21824,39 @@
         }
       ],
       "review_requested_at": "2026-12-16T21:26:40Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-16T21:26:40Z",
           "kind": "review",
           "text": "CR-434: The main frame stays on the app page, frames are left to CompMD",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T22:51:14Z",
+          "kind": "note",
+          "text": "Approved: in CR-434 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-16T22:51:21Z",
+          "kind": "outcome",
+          "text": "CR-434 approved: the main frame stays on the app page on Linux and Windows, frames are left to CompMD.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-16T21:26:40Z",
+          "to": "2026-12-16T22:51:14Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-16T22:51:21Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a280b2-453f-7669-9dd5-b0c92aaaefe5",
