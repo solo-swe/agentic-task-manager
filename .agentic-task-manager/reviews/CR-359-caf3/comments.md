@@ -16,9 +16,35 @@
     Same as the Spotify one: on the web page the YouTube player opens (from youtube-nocookie.com). In the app it is refused by the navigation guard, Finding 1 in the report, with a follow-up proposed for your decision.
 
 ## (the review) · round 1 · t3
-- [ ] **Hakan Serce** · 2026-12-13T08:37:42Z · c3
+- [x] **Hakan Serce** · 2026-12-13T08:37:42Z · c3
   Block this task until the next compmd release.
   - **claude:04883633** · 2026-12-13T08:38:47Z · c4
     Blocked: ATM-1017 waits on the next CompMD release, as a question for you. Once it is out, a new round re-runs the test.
   - **claude:04883633** · 2026-12-16T09:01:08Z · c7
     CompMD 1.2.0 is in (ATM-1095), so the test ran again, in Docker without you, as you asked. Round 2 has the report and screenshots.
+
+## (the review) · round 2 · t4
+- [ ] **Hakan Serce** · 2026-12-16T09:09:59Z · c8
+  How many times do we need to go through this. I do not want any other guards on top of what CompMD provides. Scan the codebase and give me all the guards that atm implements on top of CompMD, we are going to get rid of all of them.
+  - **claude:04883633** · 2026-12-16T09:12:03Z · c9
+    The guards atm adds on top of CompMD, from a scan of the dashboard, atm serve and the app. Nothing changed yet.
+
+    **The app**
+    1. **The navigation guard** (`app/src-tauri/src/navigation.rs`, `may_load`). Every frame may load only the app's page, `compmd:`, `atm:` and `about:`. This is what blanks the YouTube and Spotify players.
+    2. **The window's `connect-src`** (`app/src-tauri/tauri.conf.json`). It allows only IPC, atm's CompMD assets and `registry.npmjs.org`, so CompMD's remote data from any other site is blocked, despite `origins: "any"`. The window's policy also has atm's own `default-src 'none'`, `base-uri`, `form-action` and `frame-ancestors`.
+    3. **External links** go through the `open_url` command, which accepts only `http`, `https` and `mailto` (`external.rs`, `dashboard/src/lib/external-links.ts`).
+    4. **`may_invoke` and `guarded`.** Only the app's page may call the app's commands; CompMD's frames may not.
+
+    **atm serve**
+    5. **The page policy's own part** (`OWN_POLICY` in `crates/atm-common/src/dashboard.rs`): `connect-src 'self'` blocks CompMD's remote data, plus `default-src 'none'`, `base-uri`, `form-action` and `frame-ancestors`. The rest of the policy is CompMD's own `cspFor`.
+
+    **What the dashboard gives CompMD**
+    6. **Task text, notes and review comments** get only the text itself. No project files are given, so their imports and data files don't load, and registry packs are fetched only for documents (`compmdRequest`, and `CompMd.svelte` where it builds the request).
+    7. **Documents** (`withDocumentFiles`): at most 20 extra files. A source starting with `@` or written with `{{ }}` is skipped, and a path that leaves the project isn't read.
+    8. **Relative images, fonts and files** (`documentFolder`): one that leaves the project loads nothing (`data:,`).
+    9. **Rendered external links** get `target="_blank"` and `rel="noopener noreferrer"` (`externalLinks`, and `follow` in `CompMd.svelte`).
+    10. **Help and What's new:** their relative links stay text (no `docLink`).
+
+    **Checks that pin these:** `dashboard/tests/checks/security-headers.test.ts`, invariants I13 and I26 in `docs/security-architecture.md`, the app's `tests.rs`, which asserts the window has no `frame-src`, and `navigation.rs`'s own tests.
+
+    One I would keep, for you to decide: number 4 doesn't limit what renders. It stops any frame, including a pack's code, from calling the app's commands (writing files, opening URLs). Also not a guard but related: atm serve serves CompMD's frames on the dashboard's own origin, which is why `player.html` runs as the dashboard (Finding 2).
