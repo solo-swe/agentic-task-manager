@@ -21703,13 +21703,13 @@
       "description": "Hakan's decision (CR-359 c8, c10): atm adds no guards of its own on top of CompMD. This task writes the analysis that comes before removing them, in `docs/compmd-guards-removal.md`, reviewed with Hakan as a document.\n\n## The guards (CR-359 c9)\n1. The app's navigation guard (`app/src-tauri/src/navigation.rs`): frames load only the app's page, `compmd:`, `atm:`, `about:`.\n2. The app window's `connect-src` and its other own directives (`tauri.conf.json`).\n3. The app's external links through `open_url` (`http`, `https`, `mailto` only).\n4. `may_invoke` / `guarded`: only the app's page calls the app's commands.\n5. atm serve's own page policy (`OWN_POLICY`, `crates/atm-common/src/dashboard.rs`).\n6. Task text, notes and comments get no project files and no registry packs.\n7. `withDocumentFiles`: 20 files at most, `@` and `{{ }}` sources skipped, nothing outside the project.\n8. `documentFolder`: relative images, fonts and files outside the project load nothing.\n9. Rendered external links get `target=_blank` and `rel=noopener noreferrer`.\n10. Help and What's new: relative links stay text.\nAlso: atm serve serves CompMD's frames on the dashboard's own origin (ATM-1017's Finding 2).\n\n## For each\n- What it does, where it is, and what CompMD already does in its place (its sandbox, its policy, `cspFor`, `runCheck`).\n- What removing it risks: the threat it answers (`docs/security-architecture.md`), who could exploit it and how, with what CompMD covers and what nothing would.\n- What it takes: detailed implementation steps (the code, tests, checks and invariants I13, I26 and the security doc to change), and the order to do them in.\n- A recommendation: remove, keep, or replace with CompMD's own mechanism.\n\nThe decisions are Hakan's; implementation follows as its own tasks once he has decided.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/compmd-guards-removal.md"
       ],
       "created_at": "2026-12-16T09:16:11Z",
-      "updated_at": "2026-12-16T19:58:28Z",
+      "updated_at": "2026-12-16T21:10:14Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21737,15 +21737,39 @@
         }
       ],
       "review_requested_at": "2026-12-16T09:20:34Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-16T09:20:34Z",
           "kind": "review",
           "text": "CR-433: Analysis: removing the guards atm adds on top of CompMD",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T21:10:04Z",
+          "kind": "note",
+          "text": "Approved: in CR-433 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-16T21:10:14Z",
+          "kind": "outcome",
+          "text": "Analysis approved in CR-433. Main-frame guard per platform, connect-src opened, task text like documents. Implementation tasks to follow.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-16T09:20:34Z",
+          "to": "2026-12-16T21:10:04Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-16T21:10:14Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
