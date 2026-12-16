@@ -2577,7 +2577,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1093,
+    "next_number": 1094,
     "review": "async"
   },
   "tasks": [
@@ -20120,7 +20120,7 @@
       "description": "`atm-api`'s `integration_tests::a_machines_connection_reads_gets_304s_and_is_refused_as_over_http` (ATM-1035) failed once on Linux in CI run 49471356669 (commit 6b7de8cf, docs only): its first request, right after the socket opened, failed with `box: the link to the remote was lost` (`crates/atm-api/src/integration_tests.rs:187`). With the single required check `CI passed` (ATM-1005), a flaky test blocks the release PR until a rerun.\n\n## Do\nFind the race (the socket opened against the first connection, or the link's first connect against its state) and fix its cause, in the code if users could meet it (a machine link's first request failing), else in the test. Never turn the test off or retry it blindly.\n\n## Check\nThe test passes many times in a row locally (under load too), and CI is green.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_review",
       "dependencies": [
         "01a2785f-d4f2-7491-b92f-6ea05b829d84"
       ],
@@ -20128,7 +20128,7 @@
         "crates/atm-api/src/integration_tests.rs"
       ],
       "created_at": "2026-12-15T06:02:09Z",
-      "updated_at": "2026-12-16T03:02:20Z",
+      "updated_at": "2026-12-16T03:26:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20147,6 +20147,11 @@
           "from": "2026-12-15T06:02:13Z",
           "to": "2026-12-15T06:24:45Z",
           "by": "claude:04883633"
+        },
+        {
+          "from": "2026-12-16T02:25:35Z",
+          "to": "2026-12-16T03:02:20Z",
+          "by": "claude:04883633"
         }
       ],
       "notes": [
@@ -20155,19 +20160,41 @@
           "kind": "handoff",
           "text": "Cause found: a race in corridor 0.4.0 (a failed write to a start command that exited 65 can win over reading its exit code, so a missing bridge is called a lost link). Fixed in corridor, taken in ATM-1069. Nothing changed in atm.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T03:26:19Z",
+          "kind": "answer",
+          "text": "The flaky tests had no code fix of their own: corridor 1.0 (ATM-1069, CR-425 approved) fixed the cause, the probe in CR-425 showed it (0.4 lost calls on 3 of 1100 first connections, 1.0 on none of 3000), and CI run 49701389587 is green. Can ATM-1068 be marked done? → Hakan: mark it done (send a CR if the states need one, he approves it).",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-16T03:26:29Z",
+          "kind": "review",
+          "text": "CR-427: The flaky first-connection test, fixed by corridor 1.0",
+          "by": "claude:04883633"
         }
       ],
-      "started_at": "2026-12-16T02:25:35Z",
+      "blocks": [
+        {
+          "from": "2026-12-16T03:02:20Z",
+          "to": "2026-12-16T03:26:19Z",
+          "on": "user"
+        }
+      ],
+      "started_at": "2026-12-16T03:26:23Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "waiting_on": "user",
-      "questions": [
-        "The flaky tests had no code fix of their own: corridor 1.0 (ATM-1069, CR-425 approved) fixed the cause, the probe in CR-425 showed it (0.4 lost calls on 3 of 1100 first connections, 1.0 on none of 3000), and CI run 49701389587 is green. Can ATM-1068 be marked done?"
+      "code_reviews": [
+        {
+          "id": "01a27ce3-1f1b-763b-97fc-269cdfa74909",
+          "ref": "CR-427"
+        }
       ],
-      "blocked_at": "2026-12-16T03:02:20Z"
+      "review_requested_at": "2026-12-16T03:26:29Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a2785f-d4f2-7491-b92f-6ea05b829d84",
@@ -21158,6 +21185,39 @@
       "completed_at": "2026-12-16T01:01:38Z",
       "completed_by": "claude:04883633",
       "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a27ce1-497d-7742-9ccc-b1ba5def7c03",
+      "name": "A remote project's notice shows in the footer, and the footer stays one line",
+      "type": "bugfix",
+      "priority": "P1",
+      "description": "## The bugs\n1. A problem with remote projects (as the refused project reorder showed) is shown at the bottom of the app's sidebar. It belongs in the footer (the status bar), where the page's other notices are.\n2. A long footer message pushes the footer's other parts (the copyright, the version, the links) onto a second line. The footer is never two lines.\n\n## Change\n- The workspace notice (`dashboard.workspaceNotice`) shows in the footer, not at the sidebar's foot.\n- The footer is always one line: when there isn't room, its parts are cut short with `…`, and hovering a part that is cut shows its whole text.\n\n## Tests\nUnit or component tests for where the notice shows and for the footer's cut parts' titles; an e2e spec that a long notice leaves the footer one line high, in the app's layout and the web's.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/shell/Footer.svelte",
+        "dashboard/src/lib/shell/Sidebar.svelte"
+      ],
+      "created_at": "2026-12-16T03:24:28Z",
+      "updated_at": "2026-12-16T03:24:33Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-16T03:24:28Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "number": 1093,
+      "started_at": "2026-12-16T03:24:33Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
