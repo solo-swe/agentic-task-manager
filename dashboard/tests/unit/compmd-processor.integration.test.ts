@@ -213,16 +213,22 @@ describe('task text through the real processor', () => {
       imports: 'any',
       packs: Object.fromEntries(BUNDLED.map((pack) => [pack, { level: 'strict' }])),
     });
-    expect(Object.keys((request.policy as { packs: object }).packs).sort()).toEqual([...BUNDLED].sort());
+    // Beside them only the player and post embeds' own trust (the next test)
+    const packs = Object.keys((request.policy as { packs: object }).packs);
+    expect(packs.filter((pack) => !pack.startsWith('@comp-markdown/embed-')).sort()).toEqual([...BUNDLED].sort());
     expect([...(request.ambient ?? [])].sort()).toEqual([...BUNDLED, BASICS].sort());
   });
 
-  // CompMD 1.2.0's embeds open as the page draws unless a host says `confirm`, which gives the player and post packs
-  // no trust of their own: they stay strict, and ask the reader before opening (ATM-1017's decision, ATM-1095)
-  it('the player and post embeds ask the reader before opening', () => {
-    expect(compmdConfig.embeds).toBe('confirm');
+  // CompMD 1.2.0's embeds open as the page draws unless a host says `confirm`; atm keeps that default (the user's
+  // decision, CR-430), which gives the player and post packs trust of their own in the policy (ATM-1095)
+  it('the player and post embeds open as the page draws', () => {
+    expect(compmdConfig).not.toHaveProperty('embeds');
     const packs = Object.keys((requestFor('').policy as { packs: object }).packs);
-    expect(packs.filter((pack) => pack.startsWith('@comp-markdown/embed-'))).toEqual([]);
+    expect(packs.filter((pack) => pack.startsWith('@comp-markdown/embed-')).sort()).toEqual(
+      ['bluesky', 'instagram', 'soundcloud', 'spotify', 'vimeo', 'x', 'youtube'].map(
+        (name) => `@comp-markdown/embed-${name}`,
+      ),
+    );
   });
 
   // ATM-1062: images and remote data from every origin, nothing asked (the user's decision; docs/security-architecture.md)

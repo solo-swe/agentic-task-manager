@@ -1658,6 +1658,15 @@ surface. At atm's boundary:
 - **CompMD's guide for agents** is its `spec/llms.txt` at `v1.0.0`, the same as at `v0.20.0`: only the copy's
   header names the new version.
 
+**CompMD 1.2.0 (ATM-1095).** The `@compmd/*` packages and the crates at 1.2.0, the four bundled packs at 1.0.0 (their
+syntax unchanged). No dependency added or removed, no route, command or field. One default changed, kept as 1.2.0
+has it (the user's decision, CR-430): the player and post embeds (YouTube, Vimeo, Spotify, SoundCloud, Bluesky, X,
+Instagram) open as the page draws rather than on the reader's click, so the policy gives those packs trust of their
+own (`compmd.config.json` has no `embeds`). The provider's page still never loads: atm's `frame-src` is unchanged and
+`runCheck` still requires it to refuse another origin, so an embed shows the use's fallback (ATM-1017 tests embeds
+with the user). The serving contract, the registry proxy, I13 and I26 are as before; the guide for agents is its
+`spec/llms.txt` at `v1.2.0`, the same as at `v1.0.0`.
+
 **CompMD's part of the page policies comes from its `cspFor` (ATM-1029).** atm no longer writes what a host page must
 allow for CompMD: the dashboard's CompMD build asks `@compmd/vite`'s `cspFor` for each origin atm serves the bundle
 at (atm serve's `<page origin>/assets/compmd/<version>/compmd/`, written `{origin}`, and the app's `compmd://localhost`

@@ -7,6 +7,5 @@
     "@comp-markdown/columns": { "version": "1.0.0", "ambient": true }
   },
   "registries": { "*": "https://registry.npmjs.org/" },
-  "origins": "any",
-  "embeds": "confirm"
+  "origins": "any"
 }
