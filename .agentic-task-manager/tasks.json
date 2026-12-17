@@ -8964,20 +8964,29 @@
       "description": "The first iteration of the simplified shell (`docs/ui-simplification-design.md`) ships some choices still open in its §10, to revisit once it has been used (Ebru, CR-279: treat this as a first iteration and revise based on how it turns out):\n\n- **§10.3, the pills:** the default (basic), and whether basic stays as a setting at all, since a pill that can't be clicked may feel broken.\n- **§10.4, a card's click in the app:** the task's page in a new open tab, or its details over the board.\n- **§10.5, the Projects order:** per workspace, or one order for all of a person's projects.\n- **§10.6, the state chips** (sprint, stage, review state, branch, *with you*): always shown, or in Customization too.\n\n## To do\nGather what the team and Hakan found using it, decide each with them, update the design, and make the changes (or add tasks for the larger ones).\n\n## Tests\nEach change carries its own tests.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0c3899dccc",
         "01a24d02-b6c2-7629-9492-cf0e70c94259"
       ],
       "files": [],
       "created_at": "2026-12-06T22:42:47Z",
-      "updated_at": "2026-12-06T22:42:47Z",
+      "updated_at": "2026-12-17T07:38:44Z",
       "created_by": "claude:04f0ee31",
-      "updated_by": "claude:04f0ee31",
+      "updated_by": "claude:04883633",
       "related": [
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
-      "number": 916
+      "number": 916,
+      "skipped_at": "2026-12-17T07:38:44Z",
+      "notes": [
+        {
+          "at": "2026-12-17T07:38:44Z",
+          "kind": "note",
+          "text": "Skipped: Covered elsewhere (Hakan, 2026-12-17)",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a24e5b-5d50-7420-9d03-1c0b06a3bd02",
@@ -20911,16 +20920,21 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:14Z",
+      "updated_at": "2026-12-17T07:32:25Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
-          "from": "2026-12-15T23:34:33Z"
+          "from": "2026-12-15T23:34:33Z",
+          "to": "2026-12-17T07:32:25Z"
+        },
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-17T07:32:25Z"
         }
       ],
-      "sprint": "atm on sidedb",
+      "sprint": "Code Reviews That Work",
       "number": 1077
     },
     {
@@ -20943,16 +20957,21 @@
         "crates/atm-db/src/jsongit/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:15Z",
+      "updated_at": "2026-12-17T07:32:25Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
-          "from": "2026-12-15T23:34:33Z"
+          "from": "2026-12-15T23:34:33Z",
+          "to": "2026-12-17T07:32:25Z"
+        },
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-17T07:32:25Z"
         }
       ],
-      "sprint": "atm on sidedb",
+      "sprint": "Code Reviews That Work",
       "number": 1078
     },
     {
