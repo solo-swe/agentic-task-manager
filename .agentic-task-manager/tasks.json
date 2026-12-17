@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1106,
+    "next_number": 1107,
     "review": "async"
   },
   "tasks": [
@@ -22665,6 +22665,40 @@
       "number": 1105,
       "components": [
         "dashboard"
+      ]
+    },
+    {
+      "id": "01a282fa-0955-71c8-9b72-e8fefd41c025",
+      "name": "Analysis: what Code Reviews That Work fixes, and how, after a look at other review tools",
+      "type": "docs",
+      "priority": "P0",
+      "labels": [
+        "reviews",
+        "analysis"
+      ],
+      "description": "The sprint's first task (Hakan, 2026-12-17): before any of its tasks is built, one document that understands every problem the sprint is about and proposes how to solve them together.\n\n## 1. Analyze the sprint's tasks\nRead each task in the sprint in detail (`atm task list --sprint 'Code Reviews That Work'`, `atm task details <key>`), with what they point to: `docs/code-review-design.md`, `docs/git-ref-store-design.md`, the review code (`crates/atm-review/`, the REST routes, `dashboard/src/lib/reviews/`, `review-data.ts`), and the reviews where the problems were met (CR-279, CR-359, ...). For each, find the cause in the code where it is a bug (reproduce it where you can), and how it relates to the others: several tasks may share one cause or one fix.\n\n## 2. Research other review tools\nFrom their public docs only: how each handles rounds or iterations, what a comment is anchored to and how it follows a changed file, drafts and pending comments, approvals and who may give them, rendered documents and images, live or work-in-progress reviews, and agents or bots as reviewers.\n- **CRUX** and **Crit** (code review tools)\n- **GitHub pull requests** (reviews, pending comments, suggested changes, required reviews)\n- **Jira workflows** (states, transitions, conditions and validators, how a review gates a status)\n\nSay what atm should take from each, and what it should not.\n\n## 3. Write `docs/code-reviews-analysis.md`\n- **Executive summary first**, early in the document: the proposed solution in a few sentences, and a **table of the fixes and changes**, one row each: the problem, the change, the task or tasks it covers, and its size.\n- Then one section per issue: what happens, its cause, what the other tools do, the proposed solution, and its risks.\n- Use **Mermaid** diagrams (a round's lifecycle, the review and task state machines, what happens when a draft meets an update), **wireframes** (the review page as proposed) and **charts** where a comparison or a measurement reads better as one (atm docs packs, atm docs compmd).\n- End with the order to build in, and what it changes in the sprint's tasks: tasks to merge, split, add or drop, as proposals.\n\nNothing is built here, and no task is changed: the changes the document proposes are made after its review, with the user.\n\n## Done when\nThe document is approved in its review.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/code-reviews-analysis.md"
+      ],
+      "created_at": "2026-12-17T07:49:14Z",
+      "updated_at": "2026-12-17T07:49:17Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-17T07:49:14Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "review": "blocker",
+      "number": 1106,
+      "components": [
+        "docs"
       ]
     }
   ]
