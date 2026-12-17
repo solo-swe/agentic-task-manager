@@ -8843,18 +8843,27 @@
       "description": "What should a task card show by default? CR-279 (Ebru) questioned priority-only: it was taken from ATM-IN-36 without asking what a user looks at a board for. The first iteration ships priority only (`docs/ui-simplification-design.md` §5.2, ATM-905); this task finds the right default.\n\n## To do\n- Ask a few users (the team, early users) what they look at a card for: what needs them, what's moving, what's next. Which chips (priority, kind, labels, components) they use, and which they'd miss.\n- Weigh the options in the design's §10.7: priority only, no descriptive chip (key, name and state only), or another chip such as labels.\n- Write the findings and the recommended default into the design, for review; then change the default (a small change in ATM-905's preference).\n\n## Tests\nThe review of the findings; the default's change carries its unit test.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T22:42:46Z",
-      "updated_at": "2026-12-06T22:42:46Z",
+      "updated_at": "2026-12-17T07:42:53Z",
       "created_by": "claude:04f0ee31",
-      "updated_by": "claude:04f0ee31",
+      "updated_by": "claude:04883633",
       "related": [
         "01a24d02-b6c2-7629-9492-cf0d70851cec",
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
-      "number": 912
+      "number": 912,
+      "skipped_at": "2026-12-17T07:42:53Z",
+      "notes": [
+        {
+          "at": "2026-12-17T07:42:53Z",
+          "kind": "note",
+          "text": "Skipped: Skipped by Hakan, 2026-12-17",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a24d86-2614-7764-b52d-b5e35df38885",
