@@ -7,7 +7,7 @@ tasks = ["ATM-1017"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T07:45:04Z
-updated = 2026-12-16T23:02:05Z
+updated = 2026-12-17T01:49:00Z
 +++
 
 ATM-1017 run again, without the user, in the Docker harness (`tests/remote-e2e/`). Chromium ran in the pinned Playwright container, and the app's WebKitGTK over WebKitWebDriver, against CompMD 1.2.0 and the packs at 1.0.0. The report is `docs/test-reports/ATM-1017/report.md`, with screenshots.

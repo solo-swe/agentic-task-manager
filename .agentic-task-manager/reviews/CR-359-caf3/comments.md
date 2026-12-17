@@ -1,7 +1,7 @@
 ## docs/tests/compmd-components.comp.md:47 · round 1 · t1
 > ## A Spotify embed: Today's Top Hits
 
-- [ ] **Hakan Serce** · 2026-12-13T07:53:01Z · c1
+- [x] **Hakan Serce** · 2026-12-13T07:53:01Z · c1
   This doesn't render at all. We need to fix this. And root cause why this happened, and make sure this doesn't happen for any other component again.
   - **claude:04883633** · 2026-12-16T09:01:07Z · c5
     Round 2: on the web page the Spotify player now opens, in the document viewer and in the review. Root cause of the blank box: the provider page was refused, not the pack. With CompMD 1.2.0 the player frame sets its own frame-src, so atm serve shows it. In the app it is still blank, because the app’s navigation guard (ATM-677) refuses the provider page in any frame. That is a security rule, so the report (docs/test-reports/ATM-1017/report.md, Finding 1) proposes a follow-up task for your decision. The chart and data table draw everywhere.
@@ -11,7 +11,7 @@
 ## docs/tests/compmd-components.comp.md:51 · round 1 · t2
 > ## A YouTube embed
 
-- [ ] **Hakan Serce** · 2026-12-13T07:53:09Z · c2
+- [x] **Hakan Serce** · 2026-12-13T07:53:09Z · c2
   Same here:
   This doesn't render at all. We need to fix this. And root cause why this happened, and make sure this doesn't happen for any other component again.
   - **claude:04883633** · 2026-12-16T09:01:08Z · c6
@@ -28,7 +28,7 @@
     CompMD 1.2.0 is in (ATM-1095), so the test ran again, in Docker without you, as you asked. Round 2 has the report and screenshots.
 
 ## (the review) · round 2 · t4
-- [ ] **Hakan Serce** · 2026-12-16T09:09:59Z · c8
+- [x] **Hakan Serce** · 2026-12-16T09:09:59Z · c8
   How many times do we need to go through this. I do not want any other guards on top of what CompMD provides. Scan the codebase and give me all the guards that atm implements on top of CompMD, we are going to get rid of all of them.
   - **claude:04883633** · 2026-12-16T09:12:03Z · c9
     The guards atm adds on top of CompMD, from a scan of the dashboard, atm serve and the app. Nothing changed yet.
@@ -60,3 +60,22 @@
           now add a dependency from 1017 to 1098, we will repeat the test after 1098 and related implementations tasks are completed.
           - **claude:04883633** · 2026-12-16T09:18:02Z · c13
             Done: ATM-1017 now depends on ATM-1098. It stays with your changes requested until ATM-1098 and its implementation tasks are done, then the test runs again (atm refuses to start it before).
+
+## (the review) · round 3 · t5
+- [ ] **Hakan Serce** · 2026-12-17T01:48:49Z · c16
+  Summary of new observations, findings?
+  - **claude:04883633** · 2026-12-17T01:49:00Z · c17
+    Round 3 (2026-12-16), after ATM-1099, ATM-1101 and ATM-1102. The full table and screenshots are in the report's "Round 3" section.
+
+    **What changed since round 2**
+    - **Spotify now plays in the app**: on Linux (local and remote projects, document viewer and review) and on Windows. Before, the app's navigation guard refused the provider's page in any frame, so the player was blank. ATM-1099 holds only the main window to the app's page and leaves frames to CompMD's policy. That was Finding 1: fixed.
+    - **YouTube plays on Windows** in the app, and on the web page as before.
+    - **Chart and data table**: draw everywhere, as before.
+    - **The main window stays put**: sent to `https://example.com/` (by the page's script and over CDP), it stayed on the app's page, on Linux and Windows.
+
+    **New finding: YouTube's Error 153 in the app on Linux.** Its page loads now (atm no longer refuses it), then YouTube refuses to play: it requires a `Referer`, and on Linux CompMD's frames are on the custom `compmd://` scheme, which sends none. On Windows they are on `http://compmd.localhost`, which does, and the video plays. It isn't a guard of atm's: it's CompMD's (CMD-IN-25 in its inbox). macOS very likely shows the same.
+
+    **Still open**
+    - **Finding 2** (under atm serve, the player frame shares the dashboard's origin): unchanged, left to CompMD as ATM-1098 recommended.
+    - **macOS**: not tested here. ATM-1100 (the same guard on macOS) is done and approved, but not built yet: once it builds on your Mac, Spotify should play there too, and YouTube most likely shows Error 153 as on Linux.
+    - No warnings in the app's log on Linux. Windows logs only Edge's "Tracking Prevention" notes from YouTube's player, which are harmless.
