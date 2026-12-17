@@ -2577,7 +2577,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1103,
+    "next_number": 1104,
     "review": "async"
   },
   "tasks": [
@@ -21910,7 +21910,7 @@
         "app/src-tauri/src/navigation.rs"
       ],
       "created_at": "2026-12-16T21:11:36Z",
-      "updated_at": "2026-12-16T23:51:27Z",
+      "updated_at": "2026-12-17T02:08:59Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21932,7 +21932,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "24614dc0f57e8e2ade91dbae8681495ee100965d",
+      "commit": "a2acc5a9da0fb97c73c5ff0c3977cf6231db2bfe",
       "code_reviews": [
         {
           "id": "01a28140-30a4-75bf-b78b-372ea50b0630",
@@ -22158,6 +22158,49 @@
       "completed_at": "2026-12-16T22:55:28Z",
       "completed_by": "claude:04883633",
       "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a281c2-eb8c-700a-b77e-fdbee627ac40",
+      "name": "Release 0.51.0",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "release"
+      ],
+      "description": "Ship the sprint *Fast Releases* as 0.51.0, as AGENTS.md's *Versions* and *CI* sections describe. It contains:\n- CI and releases under 10 minutes: the workspace compiled once per platform, branch build caches, the tests split across machines, no second run for the release PR, the release building every platform in parallel from tested work, `cargo make cross`, the 10-minute budget warning (ADR-016);\n- CompMD 1.2.0 and its packs 1.0.0; the guards atm added on top of CompMD's removed: the main window held to the app's page on Linux, Windows and macOS (frames left to CompMD, so Spotify and YouTube embeds load in the app), a document's data from the web, images from any address, task text with its own frontmatter, files and packs;\n- remote projects: the Add machine dialog's failed step, images in a remote project's documents, the flaky connection test, corridor's first-connection fix, CompMD components in a remote project;\n- the sidebar and Settings: remote projects grouped by machine, the footer's notice, the tab titles, notifications by scope, About's Remoting line, async review by default;\n- the item store's spike (Loro) and its public repository;\n- Vite 8.3.7 (GHSA-p4f5-76q4-ffq7, Dependabot alert 12).\n\n## Change\n- **The version:** 0.51.0 in `Cargo.toml` (`[workspace.package]`), and `Cargo.lock` agreeing.\n- **`CHANGELOG.md` and `WHATS-NEW.md`:** the `[0.51.0]` entries, dated the release day. The changelog has every done sprint task, with a Security section: the main-frame guard (ATM-1099, ATM-1100, with the app's second `unsafe` exception), remote data in `connect-src` (ATM-1101), images from any address and the image-address risk accepted (ATM-1062, ATM-1102), Vite 8.3.7. WHATS-NEW keeps 3-6 plain-language bullets.\n- **Help:** `docs/help.md` gets what a user needs about what changed for them (embeds in the app, a task's own frontmatter), if it has no topic for it yet.\n- **The size guardrail:** the shipped page is 1,622,951 bytes, over the 1.5 MiB limit (`guardrails.spec.ts`), mostly from the `yaml` parser ATM-1102 added. Raising the limit, or trimming the page, is Hakan's decision; then record it in the test's comment.\n- **Screenshots:** regenerate the Linux baselines the sprint changed with `pnpm run test:e2e:visual:update` (Docker), look at them, commit them, and delete baselines whose test is gone.\n- **The security checklist** (`docs/security-architecture.md` §3): the 0.51.0 entry. This release changes `skills/` and `docs/agent/` (ATM-1102), so the agent sandbox is due before the release PR merges; it needs a model API key, so Hakan runs it or decides to release without it.\n- **Verify:** in `dashboard/`, `pnpm run verify` (the screenshots included); `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all --check` and `cargo deny check`; CI green on the branch, macOS's clippy included (ATM-1100 is checked there only).\n\n## Push\nPushing this task's commits to the sprint branch is fine. The release PR to `main`, merging, tagging and publishing are Hakan's, unless he says to go on.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "CHANGELOG.md",
+        "WHATS-NEW.md",
+        "docs/help.md",
+        "docs/security-architecture.md",
+        "dashboard/tests/e2e/guardrails.spec.ts",
+        "dashboard/tests/e2e/__screenshots__/",
+        "dashboard/"
+      ],
+      "created_at": "2026-12-17T02:09:24Z",
+      "updated_at": "2026-12-17T02:09:26Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-17T02:09:24Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "number": 1103,
+      "started_at": "2026-12-17T02:09:26Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
