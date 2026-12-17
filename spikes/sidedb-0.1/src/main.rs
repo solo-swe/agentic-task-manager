@@ -54,6 +54,9 @@ fn main() -> Res<()> {
         match mode.as_str() {
             "stats" => return stats_section(&work),
             "agents" => return many_agents_section(&work),
+            "incremental" => return incremental_section(&work),
+            "links" => return links_section(&work),
+            "events" => return derived_events_section(&work),
             "feeds" => {
                 let n: usize = args.get(3).map_or(Ok(20), |s| s.parse())?;
                 return feeds_section(&work, n);
@@ -80,6 +83,9 @@ fn main() -> Res<()> {
     stats_section(&work)?;
     feeds_section(&work, 20)?;
     many_agents_section(&work)?;
+    incremental_section(&work)?;
+    links_section(&work)?;
+    derived_events_section(&work)?;
     Ok(())
 }
 
@@ -509,6 +515,597 @@ fn concurrent_section(a: &Path, b: &Path, sa: &mut Store, sb: &mut Store, ids: &
         "- after renumbering on a and syncing: b has ATM-3 x{}, ATM-4 x{}",
         sb.query(&Query::kind("task").eq("key", "ATM-3"))?.len(),
         sb.query(&Query::kind("task").eq("key", "ATM-4"))?.len()
+    );
+    Ok(())
+}
+
+const COUNTED: [&str; 4] = ["todo", "in_progress", "done", "skipped"];
+
+fn scalar_str(s: &Store, id: ItemId, field: &str) -> Res<String> {
+    let item = s.get(id)?.ok_or("no item")?;
+    Ok(match item.field(field) {
+        Some(Value::Scalar(Scalar::String(v))) => v.clone(),
+        _ => String::new(),
+    })
+}
+
+fn counter(s: &Store, id: ItemId, field: &str) -> Res<f64> {
+    let item = s.get(id)?.ok_or("no item")?;
+    Ok(match item.field(field) {
+        Some(Value::Counter(n)) => *n,
+        _ => 0.0,
+    })
+}
+
+/// The truth: each sprint's counts by status, by queries
+fn truth(s: &Store, names: &[String]) -> Res<Vec<[usize; 4]>> {
+    names
+        .iter()
+        .map(|name| {
+            let mut row = [0; 4];
+            for (i, st) in COUNTED.iter().enumerate() {
+                row[i] = s
+                    .query(
+                        &Query::kind("task")
+                            .eq("sprint", name.as_str())
+                            .eq("status", *st),
+                    )?
+                    .len();
+            }
+            Ok(row)
+        })
+        .collect()
+}
+
+/// The sprints' counters against the truth: how many of the 20 numbers are off, and by how much in all
+fn check(s: &Store, sprints: &[ItemId], names: &[String]) -> Res<String> {
+    let truth = truth(s, names)?;
+    let (mut off, mut by) = (0, 0.0);
+    for (sp, row) in sprints.iter().zip(&truth) {
+        for (i, st) in COUNTED.iter().enumerate() {
+            let d = counter(s, *sp, &format!("n_{st}"))? - row[i] as f64;
+            if d != 0.0 {
+                off += 1;
+                by += d.abs();
+            }
+        }
+    }
+    Ok(if off == 0 {
+        "right".into()
+    } else {
+        format!("WRONG: {off} of 20 counters off, by {by} in all")
+    })
+}
+
+/// The counters set to what queries count, by incrementing each by its difference
+fn repair(s: &mut Store, sprints: &[ItemId], names: &[String]) -> Res<()> {
+    let truth = truth(s, names)?;
+    let mut changes = Vec::new();
+    for (sp, row) in sprints.iter().zip(&truth) {
+        let mut c = Change::update(*sp);
+        for (i, st) in COUNTED.iter().enumerate() {
+            let field = format!("n_{st}");
+            let d = row[i] as f64 - counter(s, *sp, &field)?;
+            if d != 0.0 {
+                c = c.increment(field, d);
+            }
+        }
+        changes.push(c);
+    }
+    s.put_all(changes)?;
+    Ok(())
+}
+
+/// Way 1, eager: the task's status and its sprint's counters in one transaction
+fn eager_set(s: &mut Store, task: ItemId, sprint: ItemId, new: &str) -> Res<()> {
+    let old = scalar_str(s, task, "counted")?;
+    s.put_all(vec![
+        Change::update(task).set("status", new).set("counted", new),
+        Change::update(sprint)
+            .increment(format!("n_{old}"), -1.0)
+            .increment(format!("n_{new}"), 1.0),
+    ])?;
+    Ok(())
+}
+
+/// Way 2, the write: only the status, and the marker that a sweep owes the task a count
+fn lazy_set(s: &mut Store, task: ItemId, new: &str) -> Res<()> {
+    s.put(Change::update(task).set("status", new).set("dirty", true))?;
+    Ok(())
+}
+
+/// Way 2, the sweep: the marked tasks counted again, their sprints' counters moved, the marks taken off, in one
+/// transaction
+fn sweep(s: &mut Store, sprint_of: &std::collections::HashMap<String, ItemId>) -> Res<usize> {
+    let dirty = s.query(&Query::kind("task").eq("dirty", true))?;
+    let mut changes = Vec::new();
+    for t in &dirty {
+        let (old, new) = (scalar_str(s, *t, "counted")?, scalar_str(s, *t, "status")?);
+        let sp = sprint_of[&scalar_str(s, *t, "sprint")?];
+        changes.push(
+            Change::update(*t)
+                .set("counted", new.as_str())
+                .set("dirty", false),
+        );
+        if old != new {
+            changes.push(
+                Change::update(sp)
+                    .increment(format!("n_{old}"), -1.0)
+                    .increment(format!("n_{new}"), 1.0),
+            );
+        }
+    }
+    s.put_all(changes)?;
+    Ok(dirty.len())
+}
+
+/// Way 3: counts kept by this process alone, never synced: built once, then moved by the change feed
+struct LocalView {
+    of_task: std::collections::HashMap<ItemId, (String, String)>,
+    counts: std::collections::HashMap<(String, String), i64>,
+    cursor: sidedb::Cursor,
+}
+
+impl LocalView {
+    fn build(s: &mut Store) -> Res<Self> {
+        let cursor = s.changes(Since::Now, Duration::ZERO)?.cursor;
+        let mut view = LocalView {
+            of_task: Default::default(),
+            counts: Default::default(),
+            cursor,
+        };
+        for t in s.query(&Query::kind("task"))? {
+            let key = (scalar_str(s, t, "sprint")?, scalar_str(s, t, "status")?);
+            *view.counts.entry(key.clone()).or_default() += 1;
+            view.of_task.insert(t, key);
+        }
+        Ok(view)
+    }
+
+    fn catch_up(&mut self, s: &mut Store) -> Res<usize> {
+        let ch = s.changes(Since::After(self.cursor.clone()), Duration::ZERO)?;
+        self.cursor = ch.cursor.clone();
+        let mut moved = 0;
+        for change in ch.items {
+            let t = change.id;
+            if s.get(t)?.is_none() {
+                continue;
+            }
+            let key = (scalar_str(s, t, "sprint")?, scalar_str(s, t, "status")?);
+            // a sprint has neither: only tasks are counted
+            if key.1.is_empty() {
+                continue;
+            }
+            if let Some(old) = self.of_task.insert(t, key.clone()) {
+                *self.counts.entry(old).or_default() -= 1;
+            }
+            *self.counts.entry(key).or_default() += 1;
+            moved += 1;
+        }
+        Ok(moved)
+    }
+
+    fn check(&self, s: &Store, names: &[String]) -> Res<String> {
+        let truth = truth(s, names)?;
+        let mut off = 0;
+        for (name, row) in names.iter().zip(&truth) {
+            for (i, st) in COUNTED.iter().enumerate() {
+                let have = self
+                    .counts
+                    .get(&(name.clone(), st.to_string()))
+                    .copied()
+                    .unwrap_or(0);
+                if have != row[i] as i64 {
+                    off += 1;
+                }
+            }
+        }
+        Ok(if off == 0 {
+            "right".into()
+        } else {
+            format!("WRONG: {off} of 20 off")
+        })
+    }
+}
+
+/// 15. Counts derived incrementally, on the task's side: each task derives an event while it is done (its `what` the
+/// sprint), only when it changes, and sidedb counts the events; no task links to its sprint
+fn derived_events_section(work: &Path) -> Res<()> {
+    use sidedb::{EventQuery, EventRule, KindSchema, Schema};
+    use std::num::NonZeroU64;
+    println!("\n## 15. Counts derived as events, on the task's side");
+    // What a derived expression can read: a few probes, each a schema of its own
+    for (name, expr) in [
+        ("its own earlier derived value", "has(item.derived) ? 1 : 0"),
+        ("a previous value", "has(previous) ? 1 : 0"),
+        ("an unknown name", "zzz"),
+    ] {
+        let r = repo(
+            work,
+            &format!("probe-{}", name.replace(' ', "-").replace('\'', "")),
+        )?;
+        let schema = Schema::new().kind(
+            "task",
+            KindSchema::new()
+                .field("status", FieldType::Scalar)
+                .derived_as("x", expr),
+        );
+        let opened = Store::open_in_repository(&r, "probe", schema);
+        let said = match opened {
+            Err(e) => format!("refused: {e}"),
+            Ok(mut s) => match s.put(Change::create("task").set("status", "todo")) {
+                Ok(id) => format!("taken; derived {:?}", s.derived(id)?),
+                Err(e) => format!("a write refused: {e}"),
+            },
+        };
+        println!("- probe, {name} ({expr}): {said}");
+    }
+    let mut statuses = KindSchema::new()
+        .field("status", FieldType::Scalar)
+        .index("status")
+        .field("sprint", FieldType::Scalar)
+        .index("sprint")
+        .field("at", FieldType::Scalar);
+    for st in COUNTED {
+        statuses = statuses.event(
+            st,
+            EventRule::new(
+                format!("has(item.fields.status) && item.fields.status == '{st}'"),
+                "has(item.fields.at) ? item.fields.at : 0",
+            )
+            .what("has(item.fields.sprint) ? item.fields.sprint : ''"),
+        );
+    }
+    let schema = || Schema::new().kind("task", statuses.clone());
+    let w = work.join("events");
+    std::fs::create_dir_all(&w)?;
+    let (a, b) = clones(&w)?;
+    let mut sa = Store::open_in_repository(&a, "ev", schema())?;
+    let names: Vec<String> = (0..5).map(|i| format!("Sprint {i}")).collect();
+    let changes: Vec<Change> = (0..10_000)
+        .map(|i| {
+            Change::create("task")
+                .set("status", COUNTED[(i / 5) % 4])
+                .set("sprint", names[i % 5].as_str())
+                .set("at", i as i64)
+        })
+        .collect();
+    let t = Instant::now();
+    let ids = sa.put_all(changes)?;
+    println!("- 10,000 tasks, each deriving its event: {:?}", t.elapsed());
+    let all = NonZeroU64::new(u64::MAX / 4).unwrap();
+    let project = |s: &Store| -> Res<Vec<u64>> {
+        COUNTED
+            .iter()
+            .map(|st| {
+                Ok(s.event_counts(&EventQuery::new().kind(*st), all)?
+                    .iter()
+                    .map(|(_, n)| *n)
+                    .sum())
+            })
+            .collect()
+    };
+    let by_sprint = |s: &Store| -> Res<std::collections::BTreeMap<(String, String), usize>> {
+        let mut m = std::collections::BTreeMap::new();
+        for st in COUNTED {
+            for (_, e) in s.events(&EventQuery::new().kind(st))? {
+                *m.entry((e.what.clone(), st.to_string())).or_insert(0) += 1;
+            }
+        }
+        Ok(m)
+    };
+    let agree = |s: &Store| -> Res<String> {
+        let ev = by_sprint(s)?;
+        let truth = truth(s, &names)?;
+        let mut off = 0;
+        for (name, row) in names.iter().zip(&truth) {
+            for (i, st) in COUNTED.iter().enumerate() {
+                if ev
+                    .get(&(name.clone(), st.to_string()))
+                    .copied()
+                    .unwrap_or(0)
+                    != row[i]
+                {
+                    off += 1;
+                }
+            }
+        }
+        Ok(if off == 0 {
+            "right".into()
+        } else {
+            format!("WRONG: {off} of 20 off")
+        })
+    };
+    let t = Instant::now();
+    let p = project(&sa)?;
+    println!(
+        "- the project's counts from event_counts: {p:?} in {:?}",
+        t.elapsed()
+    );
+    let t = Instant::now();
+    let m = by_sprint(&sa)?;
+    println!(
+        "- the sprints' counts, the events read and grouped by sprint: {} groups in {:?}; {}",
+        m.len(),
+        t.elapsed(),
+        agree(&sa)?
+    );
+    let t = Instant::now();
+    for id in &ids[..100] {
+        sa.put(Change::update(*id).set("status", "done"))?;
+    }
+    println!(
+        "- 100 status changes: {:?} each; counts after: {:?}; {}",
+        t.elapsed() / 100,
+        project(&sa)?,
+        agree(&sa)?
+    );
+    sa.sync(&mut transport(&a)?)?;
+    let mut sb = Store::open_in_repository(&b, "ev", schema())?;
+    sb.sync(&mut transport(&b)?)?;
+    let t1 = ids[1000];
+    sa.put(Change::update(t1).set("status", "done"))?;
+    sb.put(Change::update(t1).set("status", "in_progress"))?;
+    sa.sync(&mut transport(&a)?)?;
+    sb.sync(&mut transport(&b)?)?;
+    sa.sync(&mut transport(&a)?)?;
+    println!(
+        "- the same task changed on two clones apart, then synced: a {}; b {}",
+        agree(&sa)?,
+        agree(&sb)?
+    );
+    Ok(())
+}
+
+/// 14. What a link to a big item costs a write: 10,000 tasks in 5 sprints, linked to their sprint or not
+fn links_section(work: &Path) -> Res<()> {
+    println!("\n## 14. A link to a big item");
+    for (name, linked, per_sprint) in [
+        ("linked to a sprint of 2,000", true, 2_000),
+        ("linked to a sprint of 200", true, 200),
+        ("not linked, sprint as a field", false, 2_000),
+    ] {
+        let r = repo(work, &format!("links-{linked}-{per_sprint}"))?;
+        let mut s = Store::open_in_repository(&r, model::NAME, model::schema_lean())?;
+        let n_sprints = 10_000 / per_sprint;
+        let sprints: Vec<ItemId> = (0..n_sprints)
+            .map(|i| s.put(Change::create("sprint").set("name", format!("S{i}"))))
+            .collect::<Result<_, _>>()?;
+        let changes: Vec<Change> = (0..10_000)
+            .map(|i| {
+                let c = Change::create("task")
+                    .set("key", format!("ATM-{i}"))
+                    .set("status", "todo")
+                    .set("sprint", format!("S{}", i % n_sprints));
+                if linked {
+                    c.link("in", sprints[i % n_sprints])
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let t = Instant::now();
+        let ids = s.put_all(changes)?;
+        let load = t.elapsed();
+        let t = Instant::now();
+        for id in &ids[..50] {
+            s.put(Change::update(*id).set("status", "done"))?;
+        }
+        println!(
+            "- {name}: 10,000 written in {load:?}; a status change {:?}",
+            t.elapsed() / 50
+        );
+    }
+    Ok(())
+}
+
+/// 13. Counts kept as writes go, three ways, on 10,000 tasks in 5 sprints of 2,000, and two clones writing apart
+fn incremental_section(work: &Path) -> Res<()> {
+    use std::collections::HashMap;
+    println!("\n## 13. Counts kept as writes go");
+    let w = work.join("incr");
+    std::fs::create_dir_all(&w)?;
+    let (a, b) = clones(&w)?;
+    let mut sa = Store::open_in_repository(&a, model::NAME, model::schema_lean())?;
+    let names: Vec<String> = (0..5).map(|i| format!("Sprint {i}")).collect();
+    let sprints: Vec<ItemId> = names
+        .iter()
+        .map(|n| {
+            sa.put(
+                Change::create("sprint")
+                    .set("name", n.as_str())
+                    .set("state", "active"),
+            )
+        })
+        .collect::<Result<_, _>>()?;
+    let sprint_of: HashMap<String, ItemId> =
+        names.iter().cloned().zip(sprints.iter().copied()).collect();
+    let mut changes = Vec::new();
+    let mut totals = vec![[0.0; 4]; 5];
+    for i in 0..10_000 {
+        let st = (i / 5) % 4;
+        totals[i % 5][st] += 1.0;
+        changes.push(
+            Change::create("task")
+                .set("key", format!("ATM-{i}"))
+                .set("status", COUNTED[st])
+                .set("counted", COUNTED[st])
+                .set("dirty", false)
+                .set("sprint", names[i % 5].as_str())
+                .link("in", sprints[i % 5]),
+        );
+    }
+    for (sp, row) in sprints.iter().zip(&totals) {
+        let mut c = Change::update(*sp);
+        for (i, st) in COUNTED.iter().enumerate() {
+            c = c.increment(format!("n_{st}"), row[i]);
+        }
+        changes.push(c);
+    }
+    let t = Instant::now();
+    let ids = sa.put_all(changes)?;
+    println!(
+        "- 10,000 tasks and their sprints' counters, one put_all: {:?}; {}",
+        t.elapsed(),
+        check(&sa, &sprints, &names)?
+    );
+    let tasks = &ids[..10_000];
+    let next = |i: usize| COUNTED[(i / 5 + 1) % 4];
+
+    // Reading: one sprint's four counters against four queries
+    let t = Instant::now();
+    for st in COUNTED {
+        counter(&sa, sprints[0], &format!("n_{st}"))?;
+    }
+    let read_counters = t.elapsed();
+    let t = Instant::now();
+    truth(&sa, &names[..1])?;
+    println!(
+        "- reading a sprint's counts: counters {read_counters:?}, queries {:?}",
+        t.elapsed()
+    );
+
+    // A plain status change, for comparison
+    let t = Instant::now();
+    for i in 0..100 {
+        sa.put(Change::update(tasks[i]).set("status", next(i)))?;
+    }
+    println!("- 100 plain status changes: {:?} each", t.elapsed() / 100);
+    for i in 0..100 {
+        sa.put(Change::update(tasks[i]).set("status", COUNTED[(i / 5) % 4]))?;
+    }
+
+    // Way 1: eager (every way moves its 100 tasks to one status, so a count that missed them shows)
+    let t = Instant::now();
+    for i in 100..200 {
+        eager_set(&mut sa, tasks[i], sprints[i % 5], "done")?;
+    }
+    println!(
+        "- way 1, eager: 100 changes, {:?} each; {}",
+        t.elapsed() / 100,
+        check(&sa, &sprints, &names)?
+    );
+
+    // Way 2: marker and sweep
+    let t = Instant::now();
+    for i in 200..300 {
+        lazy_set(&mut sa, tasks[i], "skipped")?;
+    }
+    let writes = t.elapsed() / 100;
+    let before = check(&sa, &sprints, &names)?;
+    let t = Instant::now();
+    let n = sweep(&mut sa, &sprint_of)?;
+    println!(
+        "- way 2, marker and sweep: 100 changes, {writes:?} each ({before} before the sweep); a sweep of {n} in {:?}; {}",
+        t.elapsed(),
+        check(&sa, &sprints, &names)?
+    );
+    let t = Instant::now();
+    let n = sweep(&mut sa, &sprint_of)?;
+    println!("- a sweep with nothing marked ({n}): {:?}", t.elapsed());
+
+    // Way 3: a local view from the change feed
+    let t = Instant::now();
+    let mut view = LocalView::build(&mut sa)?;
+    println!(
+        "- way 3, a local view: built from 10,000 tasks in {:?}; {}",
+        t.elapsed(),
+        view.check(&sa, &names)?
+    );
+    for i in 300..400 {
+        sa.put(Change::update(tasks[i]).set("status", "in_progress"))?;
+    }
+    let t = Instant::now();
+    let moved = view.catch_up(&mut sa)?;
+    println!(
+        "- 100 plain changes later, the view caught up on {moved} in {:?}; {}",
+        t.elapsed(),
+        view.check(&sa, &names)?
+    );
+    // the counters didn't see those 100: put them back for the clone tests
+    for i in 300..400 {
+        sa.put(Change::update(tasks[i]).set("status", COUNTED[(i / 5) % 4]))?;
+    }
+    view.catch_up(&mut sa)?;
+
+    // Two clones writing apart
+    sa.sync(&mut transport(&a)?)?;
+    let mut sb = Store::open_in_repository(&b, model::NAME, model::schema_lean())?;
+    sb.sync(&mut transport(&b)?)?;
+    let mut vb = LocalView::build(&mut sb)?;
+    println!(
+        "\n- two clones, each with all of it; b {}",
+        check(&sb, &sprints, &names)?
+    );
+    let sync_both = |sa: &mut Store, sb: &mut Store| -> Res<()> {
+        sa.sync(&mut transport(&a)?)?;
+        sb.sync(&mut transport(&b)?)?;
+        sa.sync(&mut transport(&a)?)?;
+        Ok(())
+    };
+    // Way 1: the same task, a sets it done, b in progress (both from to do: tasks[1000] is todo)
+    let (t1, sp1) = (tasks[1000], sprints[0]);
+    eager_set(&mut sa, t1, sp1, "done")?;
+    eager_set(&mut sb, t1, sp1, "in_progress")?;
+    sync_both(&mut sa, &mut sb)?;
+    println!(
+        "- way 1, the same task changed on both: status {:?}, counted as {:?}; a {}; b {}",
+        scalar_str(&sa, t1, "status")?,
+        scalar_str(&sa, t1, "counted")?,
+        check(&sa, &sprints, &names)?,
+        check(&sb, &sprints, &names)?
+    );
+    let t = Instant::now();
+    repair(&mut sa, &sprints, &names)?;
+    let took = t.elapsed();
+    sync_both(&mut sa, &mut sb)?;
+    println!(
+        "- a repair from queries on a alone ({took:?}), then a sync: a {}; b {}",
+        check(&sa, &sprints, &names)?,
+        check(&sb, &sprints, &names)?
+    );
+    // Way 2, case 1: the same task marked on both, each clone sweeps, then sync
+    let t2 = tasks[1005];
+    lazy_set(&mut sa, t2, "done")?;
+    lazy_set(&mut sb, t2, "skipped")?;
+    sweep(&mut sa, &sprint_of)?;
+    sweep(&mut sb, &sprint_of)?;
+    sync_both(&mut sa, &mut sb)?;
+    println!(
+        "- way 2, the same task marked on both, each clone sweeping it: a {}; b {}",
+        check(&sa, &sprints, &names)?,
+        check(&sb, &sprints, &names)?
+    );
+    repair(&mut sa, &sprints, &names)?;
+    sync_both(&mut sa, &mut sb)?;
+    // Way 2, case 2: one change on a, synced before a sweeps; both sweep it
+    let t3 = tasks[1010];
+    lazy_set(&mut sa, t3, "done")?;
+    sync_both(&mut sa, &mut sb)?;
+    sweep(&mut sb, &sprint_of)?;
+    sweep(&mut sa, &sprint_of)?;
+    sync_both(&mut sa, &mut sb)?;
+    println!(
+        "- way 2, one change on a, pulled by b before a swept, both sweeping it: a {}; b {}",
+        check(&sa, &sprints, &names)?,
+        check(&sb, &sprints, &names)?
+    );
+    // A repair on each clone at once: each sets the counters to its queries, and both corrections add up
+    repair(&mut sa, &sprints, &names)?;
+    repair(&mut sb, &sprints, &names)?;
+    sync_both(&mut sa, &mut sb)?;
+    println!(
+        "- a repair from queries run on both clones before they sync: a {}; b {}",
+        check(&sa, &sprints, &names)?,
+        check(&sb, &sprints, &names)?
+    );
+    // Way 3: each clone's view, caught up on all of the above
+    view.catch_up(&mut sa)?;
+    vb.catch_up(&mut sb)?;
+    println!(
+        "- way 3, each clone's view after all of it: a {}; b {}",
+        view.check(&sa, &names)?,
+        vb.check(&sb, &names)?
     );
     Ok(())
 }

@@ -33,6 +33,15 @@ const STATUS_ORDER: [&str; 6] = [
 ];
 
 pub fn schema() -> Schema {
+    schema_of(true)
+}
+
+/// Section 13's: the same without the sprint's derived counts, so a task's write doesn't derive its sprint again
+pub fn schema_lean() -> Schema {
+    schema_of(false)
+}
+
+fn schema_of(sprint_derived: bool) -> Schema {
     let task = KindSchema::new()
         .field("key", FieldType::Scalar)
         .index("key")
@@ -52,6 +61,10 @@ pub fn schema() -> Schema {
         .field("heartbeat", FieldType::Scalar)
         .field("sprint", FieldType::Scalar)
         .index("sprint")
+        // Section 13: the status the task is counted as in its sprint's counters, and whether a sweep owes it one
+        .field("counted", FieldType::Scalar)
+        .field("dirty", FieldType::Scalar)
+        .index("dirty")
         .link("depends_on", ["task"])
         .link("in", ["sprint"])
         .link("from", ["inbox_item"])
@@ -62,9 +75,19 @@ pub fn schema() -> Schema {
         .field("goal", FieldType::Text)
         .field("state", FieldType::Scalar)
         .index("state")
-        .derived_as("tasks", sprint_count("true"))
-        .derived_as("done", sprint_count(DONE))
-        .derived_as("open", sprint_count(&format!("!({DONE})")));
+        // Section 13: counts kept as writes go, one counter per status
+        .field("n_todo", FieldType::Counter)
+        .field("n_in_progress", FieldType::Counter)
+        .field("n_done", FieldType::Counter)
+        .field("n_skipped", FieldType::Counter);
+    let sprint = if sprint_derived {
+        sprint
+            .derived_as("tasks", sprint_count("true"))
+            .derived_as("done", sprint_count(DONE))
+            .derived_as("open", sprint_count(&format!("!({DONE})")))
+    } else {
+        sprint
+    };
     let inbox = KindSchema::new()
         .field("key", FieldType::Scalar)
         .index("key")

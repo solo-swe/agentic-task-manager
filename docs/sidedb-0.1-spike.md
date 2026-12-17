@@ -31,12 +31,13 @@ SDB-IN-2).
     `windows-2025`.
 - **The code:** about 1,100 lines in [`spikes/sidedb-0.1/`](../spikes/sidedb-0.1/), a workspace of its own that CI
   never builds. `cargo run --release --manifest-path spikes/sidedb-0.1/Cargo.toml -- <an empty folder>` runs it
-  again; `-- push <folder> <items>`, `stats <folder>`, `feeds <folder> <watchers>` and `agents <folder>` run one
-  measurement alone.
+  again; `-- push <folder> <items>`, `stats <folder>`, `feeds <folder> <watchers>`, `agents <folder>`,
+  `incremental <folder>`, `links <folder>` and `events <folder>` run one measurement alone. Round 3's sections ran on
+  Linux only.
 
 ## What it tried
 
-One program, twelve sections (10 to 12 added in the review's round 2). Each makes what it needs:
+One program, fifteen sections (10 to 12 added in the review's round 2, 13 to 15 in round 3). Each makes what it needs:
 - a bare remote and two clones of it;
 - for the server section, a store shared by threads.
 
@@ -87,6 +88,9 @@ done).
 | 7 | **In an async server** | One store behind a mutex, 200 requests (50 writes, 150 queries) through tokio's `spawn_blocking`, and a watch on a thread of its own with its own store: the watch saw all 50 new tasks. | yes |
 | 10 | **Sprint and project stats** | 10,000 tasks in five sprints of 2,000. A sprint's `tasks`, `done` and `open` derived in CEL from the tasks linking to it: right (2000, 1200, 800), moved by a task's change, and a query finds the sprints with `open = 0`. But every write to a task of that sprint then takes 175 ms (340 ms on Windows), not 0.4 ms: the sprint is derived again over its 2,000 neighbors. The same counts by queries on the task's indexed `sprint` and `status`: 1.6 ms for a sprint, 3.8 ms for the project, nothing added to a write. | counts by queries, yes; derived on the sprint, too slow |
 | 11 | **20 watchers** | 20 processes, each with its own store and a `changes` wait on one database (an agent's review watch each), idle for 8 s, then one write. | yes, below |
+| 13 | **Counts kept as writes go** *(round 3)* | Sprints with a `Counter` per status, on 10,000 tasks. **Eager:** a status change moves the sprint's counters in the same transaction. **Marker and sweep:** a write marks the task, and a sweep counts the marked tasks again. **A local view:** counts built once and moved by the change feed, never synced. Reading a sprint's counters: 0.08 ms (queries: 1.5 ms). On one clone all three stay right (the sweep: 100 in 0.93 s). On two clones changing one task apart, the eager counters and the sweep drift by 2: both machines count the same change, and their increments add up. A repair from queries fixes it, from one clone at a time. The local view stays right, as it reads the merged tasks. One case came out right where a double count was expected (a change pulled before its sweep, swept on both): not explained yet. | counters drift; the local view, yes |
+| 14 | **A link to a big item** *(round 3)* | 10,000 tasks in 5 sprints, the sprints deriving nothing. A status change: 132 ms when the task links to a sprint of 2,000, 13 ms for a sprint of 200, 0.14 ms with the sprint as an indexed field and no link. | no: a sidedb cost |
+| 15 | **Counts derived as events** *(round 3)* | Each task derives an event for its status (`KindSchema::event`, its `what` the sprint), again only when it changes. The project's counts from `event_counts`: 0.84 ms. A sprint's: 4 ms, reading the events and grouping them, as an event query can't filter on `what`. A status change: 0.14 ms. The same task changed on two clones apart: right on both. Probes: an expression reads only the item and its neighbors, not its earlier derived value. | yes |
 | 12 | **Several agents on one task** | Apart, on two clones: each adds a note, renames, edits the description and sets a status. Both notes and both edits kept, the same on both clones; `name` and `status` reported as concurrent writes, the status settled by atm's rule, the name the same on both (Loro's pick, which atm could report as a conflict instead). At once, in one clone: four processes write the task 50 times each (a note, a letter in the description, a status): all 200 notes and 200 letters there, no write refused, 0.32 s (0.68 s on Windows). | yes |
 
 ## Measured
@@ -173,12 +177,13 @@ done).
 5. **The author is atm's actor.** sidedb records the clone's git user, so an agent's writes would show as the
    person's. atm opens its stores `with_author` the actor it already resolves (an agent's session, or the person).
    sidedb calls the author a claim, not proof, the same as `tasks.json`'s `created_by` today.
-6. **Counts by queries, flags derived** *(round 2)*. What is about one task (ready, blocked, its open comments) is
-   derived on the task, and queried. What counts many tasks (a sprint's done and open, the project's by status) is
-   counted by queries on indexed fields at read time, never derived on the sprint: a derived count makes every write
-   to a task of a big sprint 400 times slower. The task gets an indexed `sprint` field beside its `in` link, so a
-   sprint's counts are queries. Stats over time (a burndown) would come from the events sidedb keeps
-   (`Store::event_counts`, by day), not tried here.
+6. **No link from a task to its sprint; counts from the task's side** *(rounds 2 and 3)*. A link to an item many
+   others link to makes every write to them slow (section 14: 132 ms in a sprint of 2,000, 0.14 ms with no link), as
+   sidedb derives the linked item again with all its neighbors, whatever it derives. So a task names its sprint in an
+   indexed field, and no link. What is about one task (ready, blocked, its open comments) is derived on the task and
+   queried. Counts of many tasks come from the task's side too: by queries on indexed fields (1.6 ms a sprint), or,
+   incrementally, from an event each task derives (section 15: the project's counts in 0.84 ms, a sprint's in 4 ms,
+   writes unchanged, right across clones). Never from a count derived or kept on the sprint (sections 10 and 13).
 
 What it confirms, beyond those six:
 - **"Ready" and "blocked" are sidedb's,** as CEL in the schema. They are computed again for a task's neighbors when
@@ -212,6 +217,17 @@ Filed in its inbox (round 2, on the user's word in CR-441):
 3. **SDB-IN-3, undo of one commit, keeping later changes** (*What it changes* 3), which A13 needs: `Store::undo(item,
    commit)`, with `get_at` or before-and-after values in history as a nice-to-have.
 
-Proposed, not filed (round 2):
-4. **Counts kept as a write goes** (a sprint's tasks by status, kept up to date by each write rather than derived again
-   over every neighbor), if counting by queries ever proves too slow. Not needed today: 1.6 ms a sprint.
+**Drafted for the user, not filed** (round 3, CR-441 c19: shared with the user first):
+4. **Derive a neighbor again only when it needs it.** A write derives each linked item again with all of its own
+   neighbors, even when its kind derives nothing (section 14: 132 ms a write under a sprint of 2,000). Skip a neighbor
+   whose kind has no derived field and no event, and load a neighbor's neighbors only for an expression that reads
+   them. With no hook's `derive` either, nothing need be loaded at all.
+5. **Aggregates kept incrementally.** A count, or a sum, over the items linking to one (a sprint's tasks by status),
+   kept by each change of a linking item, as the delta of its old and new contribution, rather than derived again over
+   every neighbor (sections 10 and 13). The delta is computed on the merged item, so two replicas changing it apart
+   can't count it twice, as counters kept by the application do (section 13).
+6. **Events queried by their `what`, or grouped by it.** `EventQuery::what(...)`, or `event_counts` by `what`, so a
+   sprint's counts come from the index rather than reading every event (section 15: 4 ms a sprint, against 0.84 ms for
+   the project).
+7. **Say in the docs that a `Counter` adds every replica's increments,** so counts an application keeps with them
+   from its own reading of an item drift when two replicas count the same change (section 13).

@@ -75,7 +75,7 @@ What it costs:
 | `project` | key, name, vocabularies, workflow, components, review modes, repository | none |
 | `sprint` | name, goal, release, due, state, order | none |
 | `release` | name, state, PRs | none |
-| `task` | key, name, *description*, status, type, priority, labels, files, sprint, review mode, `with`, owner, worker and its heartbeat (§2.2), timestamps, notes (a list) | `depends_on` → task (another project's too, ADR-007), `in` → sprint, `from` → inbox item |
+| `task` | key, name, *description*, status, type, priority, labels, files, sprint, review mode, `with`, owner, worker and its heartbeat (§2.2), timestamps, notes (a list) | `depends_on` → task (another project's too, ADR-007), `from` → inbox item; its sprint a field, not a link (*Stats*, below) |
 | `inbox_item` | key, *text*, state, replies (a list) | `became` → task |
 | `review` | key, title, state, decision | `about` → task |
 | `round` | its number, its recipe (below) | `of` → review |
@@ -115,7 +115,11 @@ sidedb as SDB-IN-3; A13 waits for it (§6 question 9).
 CEL and queried. What counts many tasks (a sprint's tasks by status, the project's) is counted by queries on indexed
 fields when read: 1.6 ms for a sprint of 2,000 and 3.8 ms for 10,000 tasks in the spike. A count derived on the sprint
 works, but makes every write to its tasks 400 times slower (175 ms in a sprint of 2,000), as the sprint is derived
-again over all of them. So a task keeps its sprint as an indexed field beside its `in` link.
+again over all of them. And the link alone costs that: sidedb derives a linked item again with all its neighbors,
+whatever it derives (132 ms a write under a sprint of 2,000, 0.14 ms with no link). So **a task names its sprint in an
+indexed field, with no `in` link**, and counts come from the task's side: queries, or an event each task derives,
+which sidedb counts (`event_counts`: the project's in 0.84 ms; a sprint's in 4 ms, grouped by atm), right across
+clones. Counters kept on the sprint drift when two clones count the same change (the spike's sections 13 to 15).
 
 **Where the work is** (§6 question 5): a task has one status, the same from every branch and worktree, as in a task
 tracker like JIRA. Beside it, atm derives where the task's work is, from version control and never stored: its
