@@ -95,7 +95,8 @@ without the sidebar: its chevron menu lists the projects, and the browser's own 
 - **Projects** comes first: a row per project in the workspace, in your order, then **All Projects**, set apart,
   when the workspace has more than one. Clicking a row shows that project with your tabs (below), on the tab it was last
   on; ⌘1 to ⌘9 select the first nine rows. A row is always there: drag it, or press ⌥↑ and ⌥↓ on it, to change the
-  order, and its badge counts what waits for you in that project.
+  order, and its badge counts what waits for you in that project. Projects from another machine come after yours,
+  under a header per machine, and move only among that machine's rows.
 - **A row keeps its project:** a link in its pages to a task, a review, a document or another project opens in a new
   tab under **Open**, shown at once, and the row stays where it was. Moving between its tabs, its filters and search,
   a popup, all stay in the row. A card's click opens the task's page as a new tab, or goes to it when it is open.
@@ -145,9 +146,14 @@ the top finds a setting by its name. Changes apply at once.
 - **Documents** — how the document viewer shows a document: its style and text size, with a preview.
 - **Header and tabs** — which tabs a project and All Projects show, in your order, and the header's Progress and
   Activity pills: hidden, as information, or as buttons that open their details.
+- **Sidebar** — in the app, what the sidebar's rows and tabs show, with a preview: each project's color at its left
+  edge, its key, its name or both, and its tabs either named after their project or grouped under a header per
+  project.
 - **Features** — turn off the parts of atm you don't use (the inbox, the timeline, the charts, workspaces…): their
   tabs, pills and menu items go. Nothing in your tasks changes, and agents work as before.
-- **General** — the browser's auto-refresh, and the app's count and notification when a task starts needing you.
+- **General** — the browser's auto-refresh, and **Notifications**: what counts as needing you (tasks in review, code
+  reviews waiting on you, tasks blocked on you, tasks to do with you), whether all tasks count or the active sprint's
+  only, and where the count shows (the app's icon, the title bar, a project's tab in the sidebar, a notification).
 - **About** — atm's version, license and source.
 
 Your choices are kept by atm, so they follow you to the app and every browser.
@@ -216,7 +222,8 @@ An agent that can't go on without a decision asks instead of guessing: the task 
 Answer them to your agent, or with `atm task state <key> todo --answer '…'` (one answer per question); the task goes
 back to To Do with your answers attached for the next agent.
 
-A task **In Review** waits for you to look at it: approve it with `atm task review approve <key>`, ask for changes with
+A task **In Review** waits for you to look at it (an agent opens a code review of its work unless the task, its
+component or the project says `review: none`, and goes on with other tasks meanwhile): approve it with `atm task review approve <key>`, ask for changes with
 `atm task review request-changes <key> --reason '…'`, or reject it with `atm task review reject <key> --reason '…'`.
 
 ## Priorities and labels
