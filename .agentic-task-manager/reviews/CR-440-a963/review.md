@@ -7,21 +7,18 @@ tasks = ["ATM-1106"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-17T07:59:53Z
-updated = 2026-12-17T07:59:53Z
+updated = 2026-12-17T08:43:17Z
 +++
 
-The sprint's analysis, `docs/code-reviews-analysis.md`: every task in the sprint read in detail, the causes found in the code, CRUX, Crit, GitHub pull requests, Google's Critique and Jira workflows compared, and one plan. Nothing is built and no task is changed.
+Round 2: every issue reported in the sprint is now fixed by the proposal, and §8 shows where.
 
-**The executive summary (§1)** has the proposal and a table of 13 changes. Most of the problems come from four causes:
-1. **A round isn't a commit.** A files round is rebuilt from an empty tree and its diff, so its images, data files and binary files are missing (ATM-1105, ATM-IN-44). Own commits are told from other work by the words in commit messages. Proposal: rounds as recipes (ATM-1071) plus a snapshot commit on top of `HEAD` for files and working rounds.
-2. **The page anchors to the wrong thing.** A comment is anchored to one round while the page shows a view across rounds, so atm refuses it. A draft is placed by an index into the diff's blocks, so an update moves or drops it.
-3. **Every action reads all 439 review folders, then reloads the whole review and recomputes its diff.** Measured here: 138 ms for a one-round review, 597 ms for CR-422 (the chart in §3.4).
-4. **Ownership and approvals are tied to sessions and states, not facts.** Proposal: a review belongs to its task, and an approval counts until a new commit (GitHub's stale-approval rule).
-
-**What to check**
-- That the causes in §3 match what you've seen.
-- The comparison in §4: what to take, what to leave. Public material on CRUX is thin, and the document says so.
-- The build order and the proposed task changes in §6: three new tasks, changes to ATM-1071, ATM-1105 and ATM-745, and new dependencies.
-- The five questions in §7.
-
-It renders in the document viewer: five Mermaid diagrams, a wireframe of the proposed review page, and a chart. The repository checks pass (955).
+- **§8, new: a traceability table.** Each reported issue word for word, with where it was reported (inbox item, task, review comment, or this session), and the section and rule that fix it. Each quote was checked against its source.
+- **§1:** cause 4 now covers the claim lock, skip and block from review, and a person's override. The table of changes has rows 14 to 20.
+- **§3.1:** binary files, images side by side, submodules, and ATM-979's full scenario list.
+- **§3.2:** an ended review still takes posting, replying, editing, resolving and poking, and a new round reopens it.
+- **§3.3 and §3.4:** every kind of update keeps a draft, and each action is measured first.
+- **§3.5:** done straight from approved, Skip task in one step, approve with open comments, a decision that moves its task at once, no lock, "no one listening", a person's override behind `--dangerous-confirm`, several people, and room for workflows.
+- **§3.7:** the validators on facts, harness rules, an MCP server weighed, the skill marker left out, and agents finding the skills (pull in ATM-976).
+- **§3.8:** collapsing threads, the fixed page, and zoom in detail.
+- **§3.9, new:** solutions for ATM-745's other pieces, ATM-1076 to ATM-1078, ATM-1074 and ATM-1075.
+- **§6 and §7:** the build task list is updated, with a sixth question on the override commands.
