@@ -11204,13 +11204,20 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T02:53:30Z",
-      "updated_at": "2026-12-11T02:53:30Z",
+      "updated_at": "2026-12-17T07:44:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
         "01a2627e-f1ab-7032-822c-b0bc3ae9f282"
       ],
-      "number": 945
+      "number": 945,
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-17T07:44:05Z"
+        }
+      ],
+      "sprint": "atm on sidedb"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d0ca0df3e4",
