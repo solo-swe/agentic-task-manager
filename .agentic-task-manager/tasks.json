@@ -8945,7 +8945,7 @@
       "description": "`docs/ui-simplification-design.md` §5.1 gives each project its own view of tabs (ATM-903). Question §10.9: should a project's own view also set its task cards' chips (ATM-905) and its pills (ATM-906), or do those stay one setting for every project?\n\n## To do\nDecide with the user after the first iteration has been used; if per project, add chips and pills to a project's own view (its *Use the default* covering them too), stored with the rest of Customization.\n\n## Tests\nUnit tests for the preference (a project's own chips and pills, falling back to the default), component tests for the view's section.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a",
         "01a24d02-b6c2-7629-9492-cf0d70851cec",
@@ -8953,7 +8953,7 @@
       ],
       "files": [],
       "created_at": "2026-12-06T22:42:47Z",
-      "updated_at": "2026-12-11T10:59:10Z",
+      "updated_at": "2026-12-17T07:43:16Z",
       "created_by": "claude:04f0ee31",
       "updated_by": "claude:04883633",
       "number": 915,
@@ -8963,8 +8963,15 @@
           "kind": "note",
           "text": "CR-324 (Hakan): per-project views are for later. ATM-903 ships one Project view for every project, so this task now covers a project’s own view as a whole: its tabs first, then its chips and pills. A record written by an earlier build with project_views keeps that field untouched.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-17T07:43:16Z",
+          "kind": "note",
+          "text": "Skipped: Skipped by Hakan, 2026-12-17",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "skipped_at": "2026-12-17T07:43:16Z"
     },
     {
       "id": "01a24d86-26e8-7331-ae18-fd975c0baaef",
