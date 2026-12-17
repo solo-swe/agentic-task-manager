@@ -2582,7 +2582,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1105,
+    "next_number": 1106,
     "review": "async"
   },
   "tasks": [
@@ -22442,6 +22442,42 @@
         "01a26e0b-26ca-73fe-9313-08c90781f799"
       ],
       "number": 1104
+    },
+    {
+      "id": "01a282c1-94e2-70a3-8854-b9c70ab98829",
+      "name": "A file round's rendered documents load the images and files they refer to",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews",
+        "documents",
+        "compmd"
+      ],
+      "description": "Found checking CR-359 after installing 0.51.0: its round 3 shows no screenshots in `docs/test-reports/ATM-1017/report.md`'s rendered view, on the web page and in the app, local and remote projects alike.\n\n## Cause\nA round opened with `--file` (kind `files`, \"files as they are\") stores a tree of only the files it names (`0670854c` for CR-359 round 3: `report.md` and `compmd-components.comp.md`). The rendered side asks for every relative image at that tree (`revisionDocuments` in `dashboard/src/lib/review-data.ts`, `imageUrl: v1FileUrl(project, path, revision)`), so each image not in it gets a 404 from `get_file` (`crates/atm-api/src/routes/documents.rs`). A range round has no such problem: its commit holds the images. A document's other files (data files and imports, `withDocumentFiles`) are read the same way through `load` and fail the same way.\n\n## Change\nFor a `files` round, a path that isn't one of the round's files loads from the working copy (the files and documents routes without `at`); the round's own files still load from its tree. The round's file list is already in the review's data, so this needs no new request. Range rounds stay as they are.\n\n## Tests\n- Unit: `review-data` for a files round: a listed file at the revision, an unlisted image and an unlisted data file from the working copy; a range round unchanged.\n- e2e: a files-round review of a document with a relative image shows the image in the rendered view (`reviews.spec.ts`).\n- Check CR-359 round 3 shows its 11 screenshots, on the web page and in the app (remote project too), with a test report and screenshots in `docs/test-reports/<task>/`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/review-data.ts",
+        "dashboard/tests/unit/review-data.test.ts",
+        "dashboard/tests/e2e/reviews.spec.ts"
+      ],
+      "created_at": "2026-12-17T06:47:34Z",
+      "updated_at": "2026-12-17T06:47:35Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Mobile Apps",
+          "from": "2026-12-17T06:47:34Z"
+        }
+      ],
+      "sprint": "Mobile Apps",
+      "number": 1105,
+      "components": [
+        "dashboard"
+      ]
     }
   ]
 }
