@@ -38,9 +38,15 @@ symptom:
    600 ms on this machine before anything else happens (§3.4). **Proposal:** look a review up by its folder, have an
    action answer with the changed review, and apply that answer on the page in place.
 4. **Who may do what is tied to sessions and states, not to facts.** A review belongs to the agent session that opened
-   it, an approval is lost on the way to done, and a review that has ended can't take a note. **Proposal:** a review
-   belongs to its task. An approval counts until a new commit lands on the task, as GitHub's stale-approval rule does.
-   Rules check facts: who decides, and what was committed since.
+   it, an approval is lost on the way to done, a claim locks people out, skipping or blocking a task in review takes a
+   decision first, and a review that has ended can't take a note. **Proposal:** a review belongs to its task. An
+   approval counts until a new commit lands on the task, as GitHub's stale-approval rule does. Who works on a task
+   informs and never locks. A person's decision on a task (skip, block, done) is one step from any status. Rules check
+   facts: who decides, and what was committed since. A person keeps an override, behind a confirmation, for what the
+   rules don't foresee.
+
+§8 traces every issue reported in the sprint's tasks, inbox items and reviews, word for word, to the part of this
+proposal that fixes it.
 
 Then the page itself gets simpler (ATM-913): the diff first, the threads beside it, collapsible, and a rendered page of
 a fixed size that zooms.
@@ -62,6 +68,13 @@ a fixed size that zooms.
 | 11 | Rules are advice an agent can skip | Rules as conditions (who) and validators (facts), checked by atm | ATM-977, ATM-748 | M |
 | 12 | The page is clunky, its rendered page squishes, threads take the room | One page: diff first, threads beside it, collapsible; a fixed page that zooms | ATM-913, then ATM-984, ATM-983, ATM-978 | M |
 | 13 | Agents as reviewers have no rules | An agent comments and may advise; its verdict never counts as a decision | ATM-577 | S |
+| 14 | Skipping a task in review takes a rejection first, and an agent asks you to run a command | Skip is a decision on the task, in one step, from the review page or by a person's command | ATM-1020 | S |
+| 15 | Approving needs every comment resolved, even when the task is decided | Approve with open comments, which stay open as notes | ATM-1020 | S |
+| 16 | An ended review can't be reopened | A new round on an ended review reopens it | ATM-1020 | S |
+| 17 | No one is told when nothing listens to a review | Status, the agent's nudge and the dashboard name reviews with no listening worker | ATM-974 | S |
+| 18 | A person is stuck behind business rules when something odd happens | Person-only override commands that warn, need `--dangerous-confirm` and are recorded; never for agents | ATM-974, ATM-1020 | S |
+| 19 | Agents don't find the skills, and skip them | A resume skill, docs that lead with skills, triggers on situations, and hooks `atm agents install` writes | ATM-976 (pull in), ATM-977 | M |
+| 20 | A submodule's files aren't listed, and a changed picture shows as deleted | Rounds as commits list a submodule's changes and binary files; an image shows old and new side by side | ATM-1071 | M |
 
 Four of the sprint's tasks are outside its theme: ATM-1076 to ATM-1078 prepare sidedb, which takes the reviews' storage
 too, and ATM-1074 and ATM-1075 are small fixes elsewhere in the dashboard. §5.7 says how they fit.
@@ -167,6 +180,21 @@ None of them rebuilds a version from stored diffs.
 - **The commits stay reachable** under `refs/atm/rounds/<CR>/<N>`, pushed with the review.
 - **The diff of a round, and between two rounds,** is `git diff` of two commits, cached in `.git/atm/` by recipe. No
   tree is rebuilt.
+- **Binary files are files like the others.** A round lists every file its commits change, binary ones included
+  (ATM-IN-44's rounds 2 and 3 each list their PNG), and a files round's snapshot holds them as they are. The viewer
+  shows a changed binary file as changed, and an image old and new side by side, as GitHub's image diff does. A file
+  is shown as deleted only when the later commit doesn't have it.
+- **A submodule's changes are listed.** A commit that moves a submodule records the submodule's old and new commits.
+  The round lists the files changed between the two, from the submodule's own repository, under the submodule's path
+  (ATM-1020's submodule case). A clone without the submodule checked out says so for those files, and lists the rest.
+- **The checks:** ATM-979's scenario tables, written first:
+  - several rounds by range, by `--file` and mixed: added, changed, deleted, renamed, changed back, nothing new;
+  - other tasks' commits between and inside rounds, a merge from the base, a rebase, and a range that starts before the
+    last round's end;
+  - binary files added, changed, deleted and changed again, alone and beside text;
+  - a submodule moved between rounds.
+
+  Each case must pass on recipe rounds.
 
 ```mermaid
 flowchart TB
@@ -210,9 +238,13 @@ flowchart TB
 - **The anchor names its view:** the round, the start (base or round M), the side and the lines. atm accepts any file in
   that view's diff, and places the comment where the page showed it. `in_view` and `place` already know how to
   follow a comment from one round to another.
-- **After a review ends, comments and replies stay open.** Decisions don't: an ended review can't be approved again,
+- **After a review ends, comments and replies stay open:** posting, replying, editing one's own, resolving and poking,
+  everything `not_ended()` refuses today. Decisions don't: an ended review can't be approved again,
   and a new decision needs a new round. A comment after approval doesn't reopen anything. If it asks for a change, the
   author answers with a new round, which makes the approval stale (§3.5).
+- **A new round reopens an ended review.** Whoever works on its task now (§3.5) adds the round, and the review is
+  waiting again, with its history and comments. There is no separate "reopen": the round is the reason to look again.
+  A closed review whose task was skipped stays closed.
 
 **Risk.** A comment on an old side, or on an earlier round, must still be placed on later rounds. ATM-979's tests
 should include that case.
@@ -248,6 +280,11 @@ should include that case.
   drawn wherever those lines are, after any update.
 - **Merge an update in place:** chains by ID, rounds by number, the review's header by field. Only what changed is
   drawn again, with stable keys (a chain's ID; a row's file, side and line).
+- **Every kind of update keeps a draft:** a new round, another comment or reply, a resolve, a decision, the task
+  changing, the review's files reloading, the drafts store's own writes, and the 10-second poll. The draft keeps its
+  text, its caret and its lines. A new round moves it with its lines, as a comment moves.
+- **Nothing else moves either:** the file list, the open diff, the open threads and the scroll position stay as they
+  were. An update that changes nothing changes nothing on the page.
 
 ```mermaid
 sequenceDiagram
@@ -297,6 +334,9 @@ review's comments into one submission.
 - **An action answers with the changed review**, and the page applies it without reloading. Comment, reply, resolve
   and approve show at once, and are confirmed when atm answers.
 - **Cache a view by its two rounds' recipes** (§3.1). A view whose rounds haven't changed is never recomputed.
+- **Measured first, per action** (comment with ⌘ Enter, reply, resolve, approve): the request, atm's own work (the
+  lookup, the lock, the files written, any git), the page's drawing, and any wait for the next poll. The fixes above
+  are checked against that breakdown.
 - A timed e2e per action, against the interaction budget, as ATM-982 asks.
 
 **Risk.** An optimistic page must put a change back, saying why, when atm refuses it, as resolve already does.
@@ -334,6 +374,49 @@ in the task's review state, and every state change that isn't the review's decis
 - **A review follows its task's decision.** A task rejected or done elsewhere ends its review the same way, with a
   note, and the page offers Close on a waiting review (ATM-747).
 - **Blocking a task in review** doesn't touch its review: the review stays as it is, and the block is the task's.
+  A person blocks it from in review in one step, as from any other status.
+- **A decision moves its task at once.** Request changes puts the task in progress, as Approve lets it be done, in the
+  same write. A task never stays in review after its review asked for changes (the CR-359 case in ATM-1017).
+- **Done straight from approved.** An approved task with nothing left is marked done from where it is, never taken
+  back to in progress first. When what is left belongs to another task, the agent moves it there and marks this one
+  done (ATM-IN-45's second way out). The skills say so.
+- **Skipping a task in review is one step.** Skip is a decision on the task, so it is a person's:
+  - the review page offers **Skip task**, with a reason, beside Request changes and Approve;
+  - `atm task state X skipped --reason '…'` by a person works from in review too;
+  - either one skips the task and closes its review with the reason. There is no rejection first.
+
+  When a person writes "skip it" in a comment instead, the agent doesn't hand them a command. It replies that the page
+  has Skip task, and leaves the task as it is.
+- **Approve with open comments.** Approving no longer needs every comment resolved. Open comments stay open as notes
+  for the author, as Crit's "approved with comments" and Critique's soft requirements do. So a review whose task is
+  already decided can be ended in one step (CR-205).
+- **No lock on a task** (ATM-974 case 5, CR-422 c37). Who works on a task is information, never a refusal:
+  - a person is never blocked by an agent's claim;
+  - a new session or another agent takes the task over in one step, recorded in its history, and the old worker is told;
+  - an agent can let go of its own task without moving it to to do.
+
+  This removes ATM-IN-46's steps 3 to 6.
+- **Someone is always listening, or everyone knows no one is.** The task's current worker listens to its review, and
+  the reminder fires for the reviews of tasks one works on, not only those one authored. When no worker's watch is
+  running for an open review, `atm project status`, the agent's stderr nudge and the dashboard say so:
+  "CR-415 has no one listening". So you know before you approve that nothing will act on it. Taking a task adopts its
+  open review, and the watch catches up on what went unread.
+- **A person's override, as the last resort** (ATM-IN-46, Hakan's second point). The rules above remove the cases met so
+  far. For what they don't foresee, a person has surgical commands that set a task's or review's state directly
+  (`atm task force` and `atm review force`):
+  - they warn, say what they skip, and run only with `--dangerous-confirm`;
+  - they are refused to agents;
+  - each use is recorded in the history with its reason.
+
+  Each use is also a sign that a rule is missing.
+- **Several people** (ATM-974 case 2):
+  - A decision is a write to the review, which travels like the task data: the shared branch's pull today, and
+    sidedb's sync later.
+  - The first machine's watch tells its agent when the decision arrives.
+  - Whose decision counts is the person's who made it, whatever machine they made it on.
+  - Owner and worker replace the claim across clones, so no lease has to cross machines.
+- **User-defined workflows later** (ATM-974 case 4). Every rule here is a condition or a validator on a transition
+  (§3.7). That is the shape a project-defined workflow takes, as in Jira, so nothing here stands in its way.
 
 ```mermaid
 stateDiagram-v2
@@ -385,8 +468,28 @@ The open questions in ATM-628 (the address, which task, what discard keeps) are 
 **Proposal.**
 - ATM-977 writes atm's rules in Jira's two kinds:
   - conditions on who: a person decides, an agent proposes;
-  - validators on facts atm can check: a commit since the start, the review watch running, no commit since approval.
-  - Harness hooks (`atm agents install`) stop the direct file reads and edits a skill only advises against.
+  - validators on facts atm can check:
+    - claiming a task as an agent needs its review watch running (atm knows it from the watch's lease);
+    - `done` needs a commit since the task started, or a note saying why there is none;
+    - no commit since the approval.
+  - A refusal names the skill and the step to take, not only the command.
+  - Harness rules that `atm agents install` writes stop the direct reads and edits of `.agentic-task-manager/*.json`
+    that a skill only advises against: deny rules or PreToolUse hooks, for each harness that has them. The same install
+    adds the hook that starts the review watch with a session (ATM-IN-49).
+  - **An MCP server** is weighed in ATM-977 as an option: typed arguments and one process per session, against its
+    context cost and a fourth front end.
+  - A skill marker set by the agent is left out: the agent asserts it itself, so it enforces nothing.
+- **Agents find the skills** (ATM-IN-48 items 2 to 4, ATM-976). This sprint should pull ATM-976 in, since ATM-977's
+  rules point agents at skills that must be found:
+  - an `atm-resume` skill for "where are we", "take over" and "continue": the status, adopting the previous session's
+    work, and starting the watch;
+  - `atm docs` and the AGENTS.md text atm suggests lead each workflow with its skill;
+  - skill descriptions trigger on situations too: "before running `atm task state` yourself", "when a review of your
+    task is decided".
+- **A person's consent as proof** (ATM-1020). An agent may do what only a person may only where atm can see the
+  person's consent, and atm can't see a harness's permission prompt. So consent stays a person's own act: a button on
+  the dashboard, or a command in their terminal. The review page's one-step decisions (Skip task, Close, Approve with
+  open comments) remove the cases that made this come up.
 - **Agents as reviewers** (ATM-577) comment, and may give an advisory verdict. The verdict is shown, the way a
   Critique analyzer chip is, and never counts. A person's decision is always needed (I23).
 - **ATM-748** needs Hakan's decision first: strict, detect by process, or leave it. §3.5's rule (an approval tied to
@@ -455,10 +558,50 @@ annotation "A thread collapses to its first line by a click; resolved ones start
 
 - ATM-984 (collapsing threads), ATM-983 (a fixed page) and ATM-978 (zoom) are parts of that page. Build them after
   the design, so they aren't done twice.
-- The Overview and Comments tabs become the threads panel and the decision bar. Every control says what it does.
+- The Overview and Comments tabs become the threads panel and the decision bar. Every control says what it does, in
+  its label and its tooltip. Which controls stay, move behind a menu or go is ATM-913's to settle. The agent's side, the
+  review's files and commands, doesn't change.
+- **Threads collapse:**
+  - a click on a thread's header collapses it to one line, and again expands it; clicks on links, buttons and the reply
+    box don't;
+  - resolved threads start collapsed and open ones expanded, with **Collapse all** and **Expand all** at the top;
+  - a collapsed thread shows its reply count and whether it waits on you;
+  - the choice is kept for the review while the page is open;
+  - Enter or Space on the header toggles it, with `aria-expanded`.
+- **The rendered page has a fixed size,** like a sheet of paper. It never reflows when the window narrows: the viewer
+  scrolls sideways instead. This holds in the document viewer, in the diff's rendered view (side by side and alone),
+  and in split view.
+- **Zoom**, in the diff viewer and the document viewer only:
+  - The rendered view scales the fixed page as a whole, like a PDF; its text keeps its size relative to the page. The
+    raw view changes the text size.
+  - ⌘+, ⌘= and ⌘− zoom and ⌘0 resets (Ctrl elsewhere), only while a viewer is open.
+  - The header has zoom out, the level (a click resets it) and zoom in.
+  - The level is remembered per viewer and view.
+  - A two-finger pinch zooms the page shown, and two fingers pan it, where it doesn't fight the browser's own zoom
+    (Chromium, WebKit, and the app on each system). It is left out, and the outcome says so, where it does.
+  - Zoom elsewhere in the app (ATM-IN-37's "other parts") stays the browser's own.
 
 **Risk.** Pinch to zoom may conflict with the browser's own zoom. ATM-978 already says to leave pinching out where it
 conflicts.
+
+### 3.9 The sprint's other tasks (ATM-745, ATM-1076 to ATM-1078, ATM-1074, ATM-1075)
+
+- **ATM-745, the rest of the split:**
+  - `state.svelte.ts` loses its saved view, app update, project cache and loader to modules of their own.
+  - A `request<T>` in `api/http.ts` serves the six fetch wrappers, mapping `{error}` the same way.
+  - Component styles move out of `app.css`, and the hand-made popovers and the listbox become Bits UI pieces.
+
+  Done after the review page's split, one piece per commit, no behavior change. What `ipcFetch` should do with `init`
+  (D14) is asked first, as the task says.
+- **ATM-1076, ATM-1077 and ATM-1078** prepare sidedb:
+  - The ADR records rounds as recipes **with the snapshot commits** proposed here (§3.1), and owner, worker and
+    heartbeat without a lock (§3.5).
+  - The Store trait loses its file methods, and atm-lib stops reaching into `atm_db::jsongit`, with no behavior change.
+  - Projects then choose a store for tasks and one for reviews, the review folder staying an option (CR-422 c15).
+- **ATM-1074:** each project remembers the tab it was last on, and an address naming a tab still wins. It is kept in the
+  dashboard's preferences.
+- **ATM-1075:** the palette is measured per theme in OKLab, and made of 8 to 12 colors told apart in every theme, with a
+  check that fails on two colors too close.
 
 ## 4. What atm should take from each tool, and what not
 
@@ -502,9 +645,10 @@ known (per-package rules that gate a merge, revisions per review) is close to Gi
 | ATM-1071 | Rounds as recipes, **plus snapshot commits** for files and working rounds | Own commits from `atm vcs commit`'s record, not from commit messages |
 | ATM-980, ATM-981 | Drafts placed by file, side and lines; updates merged in place | After ATM-745's review-page split |
 | ATM-982 | Find a review by its folder; actions answer with the review; views cached | The first part is small and could go first |
-| ATM-745 | Only the review page's split, in this sprint | `state.svelte.ts`, `http.ts` and the styles stay for later |
-| ATM-974 | The design, with case 3 built first | Cases 2 and 5 designed, built with sidedb |
-| ATM-1020 | The audit, plus two build cases now: comments on what the page shows, and after a review ends | |
+| ATM-745 | The review page's split first, then the rest (§3.9) | The review page's part comes before ATM-980 and ATM-981 |
+| ATM-974 | The design, with case 3 built first (§3.5) | Cases 2 and 5 designed now, built with sidedb |
+| ATM-1020 | The audit, plus a build task now for its cases (§3.2, §3.5): comments on what the page shows and after a review ends, reopening by a round, skipping from review, approving with open comments, a review following its task | |
+| ATM-976 | Pulled in: a resume skill, docs that lead with skills, situation triggers (§3.7) | Not in the sprint today |
 | ATM-747 | Close from the page, and a review follows its task's decision | |
 | ATM-628 | With Hakan, after §3.1's snapshot commits | |
 | ATM-913 | The page design (§3.8) | Before ATM-984, ATM-983 and ATM-978 |
@@ -517,9 +661,9 @@ known (per-package rules that gate a merge, revisions per review) is close to Gi
 
 ### 5.7 The tasks outside the theme
 
-- **ATM-1076, ATM-1077 and ATM-1078** prepare sidedb. ATM-1076's ADR records "rounds as recipes" (ATM-1071), so the
-  two should agree on the snapshot commits proposed here before either is built.
-- **ATM-1074 and ATM-1075** don't touch reviews. They are small, and fit between the larger tasks.
+§3.9 has their solutions. ATM-1076's ADR records "rounds as recipes" (ATM-1071), so the two should agree on the
+snapshot commits proposed here before either is built. ATM-1074 and ATM-1075 don't touch reviews: they are small, and
+fit between the larger tasks.
 
 ## 6. The order to build in, and the changes to the sprint's tasks
 
@@ -563,19 +707,26 @@ flowchart TB
 ```
 
 **Proposed changes to the sprint's tasks**, for the review (none is made before it):
-1. **New:** "A comment lands on any file the page shows, and on an ended review", split out of ATM-1020 as its build
-   case. P0, before ATM-979.
+1. **New:** "Review rules that just work", split out of ATM-1020 as its build task, P0, before ATM-979:
+   - a comment lands on any file the page shows, and on an ended review;
+   - a round reopens an ended review;
+   - Skip task from review in one step;
+   - approve with open comments;
+   - a review follows its task's decision.
 2. **New:** "An approval counts until a new commit on the task", ATM-974's case 3, built ahead of its design. P0.
 3. **New, or a first part of ATM-982:** "Find a review by its folder, not by reading every review". P1, small.
 4. **ATM-1071:** add the snapshot commits for files and working rounds, and own commits from `atm vcs commit`'s record.
 5. **ATM-1105:** keep as a stopgap, done first. Its e2e test stays when ATM-1071 replaces its fix.
-6. **ATM-745:** narrow to the review page's split in this sprint. The rest goes to the backlog.
-7. **Dependencies:**
+6. **ATM-745:** the review page's split first, the rest after it (§3.9).
+7. **Pull in ATM-976**, so the skills ATM-977's refusals point to can be found (§3.7).
+8. **ATM-974's build** adds the person-only override commands, the "no one listening" signal, and the lock-free
+   worker (§3.5).
+9. **Dependencies:**
    - ATM-980 and ATM-981 on ATM-745.
    - ATM-984, ATM-983 and ATM-978 on ATM-913.
    - ATM-628 on ATM-1071.
    - ATM-977 on ATM-974 (already there).
-8. **ATM-748:** decided by Hakan at the start, so it is built or skipped early.
+10. **ATM-748:** decided by Hakan at the start, so it is built or skipped early.
 
 ## 7. Questions for the review
 
@@ -587,4 +738,72 @@ flowchart TB
 3. **An approval made stale by any commit on the task,** or only by one that touches the reviewed files? GitHub's rule
    is any change to the diff.
 4. **ATM-748:** strict, detection by process, or leave it?
-5. **The new tasks in §6:** create them as proposed?
+5. **The new tasks in §6:** create them as proposed, and pull in ATM-976?
+6. **The person-only override commands** (§3.5): `atm task force` and `atm review force`, behind `--dangerous-confirm`.
+   Built now, or only once a case the rules don't foresee comes up?
+
+## 8. Traceability: every reported issue, and what fixes it
+
+Each issue as it was reported, word for word (long reports shortened with "…"), where it was reported, and the part of
+the proposal that fixes it.
+
+| Reported issue (verbatim) | Fixed by |
+|---|---|
+| "It doesn't show the correct diff (mixes other ones if there is paralell work in place)" (Hakan, inbox ATM-IN-43) | §3.1: a range round names the task's own commits, as `atm vcs commit` recorded them, never commits picked by their messages. ATM-979's interleaved-work scenarios check it |
+| "flickers" (Hakan, inbox ATM-IN-43) | §3.3: an update is merged in place with stable keys, and only what changed is drawn again. The scroll position, open diff and threads stay |
+| "looses draft comments being entered every now and then when there is an update" (Hakan, inbox ATM-IN-43) | §3.3: a draft is placed by file, side and lines, not by an index into the diff. Every kind of update keeps its text, caret and lines |
+| "Also it doesn't feel fat, Resolve still takes a second or two, Approve is the same." (Hakan, inbox ATM-IN-43) | §3.4: one review read instead of all 439; actions answer with the changed review and show at once; views cached by recipe; a timed e2e per action |
+| "latency when using cmd enter to comment on a code review" (Ebru, inbox ATM-IN-40) | §3.4, as above, with ⌘ Enter measured and timed on its own |
+| "Rounds are the review feature's biggest problem, and not only for binary files: in general, a round often doesn't record what changed, and the diff between rounds is wrong." (ATM-979) | §3.1: every round is a commit and every diff is `git diff` of two commits, so there is no tree to rebuild wrongly; ATM-979's scenarios must all pass on it |
+| "Bug: a review round doesn't record changed binary files, and the viewer then shows them as deleted" (CMD's agent, inbox ATM-IN-44) | §3.1: rounds are commits, so a round lists every file its commits change, binary ones included, and a file is deleted only when the later commit lacks it |
+| "`--file` records a binary file as it is: round 4 would have held the four PNGs." (inbox ATM-IN-44) | §3.1: a files round is a snapshot commit on top of `HEAD`, holding its files as they are, binary ones included |
+| "The viewer shows a changed binary file as changed (old and new side by side for an image, or at least "binary file changed"), never as deleted." (inbox ATM-IN-44) | §3.1: a changed image shows old and new side by side, other binary files as changed |
+| "Bug: taking an approved task back to in progress loses its approval, and finishing it then takes a new review or a hand-off of the claim" (CMD's agent, inbox ATM-IN-45) | §3.5: an approval counts until a new commit lands on the task; `done` is accepted from any status meanwhile, naming the review |
+| "or let the agent mark done from "approved" without passing through in progress, so that taking it back is never needed when what is left belongs to another task." (inbox ATM-IN-45) | §3.5: done straight from approved; leftover work moves to its own task |
+| "with the claim released by putting the task back to to do, the maintainer's `atm task state CMD-639 done` is refused too … So the maintainer has to start the task (`in_progress`) and then mark it done." (CMD's agent, inbox ATM-IN-46) | §3.5: no lock on a task. A person is never blocked by an agent's worker, and an approved task is done from where it is |
+| "1- we shouldn't run into this problem (a task already approval shouldn't have to be taken back to progress in the first place if there is no additional work)." (Hakan, inbox ATM-IN-46) | §3.5: done straight from approved, and the skills stop sending an approved task back to in progress |
+| "2- I want surgical commands that will let me bypass the business rules, when I as a user actually need to do something. These shouldn't be available to agents, and even for a users run it should warn and ask for a --dangerous-confirm flag." (Hakan, inbox ATM-IN-46) | §3.5: `atm task force` and `atm review force`, person-only, warning, behind `--dangerous-confirm`, recorded in the history (question 6 in §7) |
+| "Authorship dies with the session." … "starting a task should adopt its open review automatically." (Hakan, inbox ATM-IN-49) | §3.5: a review belongs to its task; whoever works on the task may add rounds, and taking the task adopts its review with its unread position |
+| "Nobody is told a review is orphaned." (Hakan, inbox ATM-IN-49) | §3.5: status, the agent's stderr nudge and the dashboard name each open review no watch listens to |
+| "Starting the watch depends on the agent remembering." … "I saw no sign that hook is installed here." (Hakan, inbox ATM-IN-49) | §3.5: the reminder covers reviews of tasks one works on. §3.7: `atm agents install` installs the hook that starts the watch, and claiming a task as an agent needs the watch running |
+| "An agent today moved on to using atm cli (and incorrectly sometimes, missing watch command, and not actually doing a task but just changing state to in-progress, ...) without even noticing the skills." (Hakan, inbox ATM-IN-48) | §3.7: validators on facts (the watch running to claim, a commit or a reason to finish), refusals that name the skill and its step, and ATM-976's skills that are found |
+| "A session skill for the missing case. Add an atm-resume skill triggered by "where are we", "take over", "continue" and "status"." (inbox ATM-IN-48, item 2) | §3.7: the `atm-resume` skill, by pulling in ATM-976 |
+| "Docs that point at skills." (inbox ATM-IN-48, item 3) | §3.7: `atm docs` and the suggested AGENTS.md lead each workflow with its skill (ATM-976) |
+| "Triggers on situations." (inbox ATM-IN-48, item 4) | §3.7: skill descriptions trigger on situations (ATM-976) |
+| "The CLI refuses an agent's workflow commands outside a skill (the definite fix)." with a skill marker (inbox ATM-IN-48, item 1) | §3.7: enforced on facts instead; a marker the agent sets itself enforces nothing, as decided when the item became ATM-977 |
+| "allow zoom in and out with cmd + cmd -. in cr diff view but could apply to other parts as well" (Ebru, inbox ATM-IN-37) | §3.8: zoom with the keys and header controls in the diff and document viewers; the rest of the app keeps the browser's own zoom |
+| "for rendered view it should not chnage font size relative to the page, but it should zoom into the page and out., for raw/text view it should make fonts larger/smaller. It should work with Cmd+/-/= , have zoom controls on the header and also support two-finger zoom/pan gestures." (Hakan, inbox ATM-IN-47) | §3.8: the rendered page scales whole, raw text resizes, the keys and header controls, and pinch and pan wherever they don't fight the browser's zoom |
+| "Page size needs to stay constant as if it is a physical page, so if screen is narrower than the page can fit into, we should show scrollbars instead of squishing the page rectangle in weird ways." (Hakan, inbox ATM-IN-42) | §3.8: a fixed page that scrolls sideways, in the document viewer, the diff's rendered view and split view |
+| "in code review, should be able to expand/condense a comment by clicking on it. otherwise long comment threads take up too much space on the side" (Ebru, inbox ATM-IN-39) | §3.8: a click on a thread's header collapses it; resolved ones start collapsed; collapse and expand all |
+| "currently i find the CR page pretty clunky. we could take inspiration from amazon's CRUX to fix this. its not intuitive for me what the buttons do and i feel like most people wouldnt need all that." ([Ebru, CR-279 c13](../.agentic-task-manager/reviews/CR-279-f8c9/comments.md)) | §3.8: one page, diff first, a decision bar, every control labeled, the rest behind a menu (ATM-913's design). §4: what CRUX's public material shows |
+| "We should be able to define the diff in terms of the commits it is involved with, so instead of storing the actual diff, we can simply store how to deterministically calculate the diff" ([Hakan, CR-422 c15](../.agentic-task-manager/reviews/CR-422-3f6e/comments.md)) | §3.1: rounds as recipes, the diff computed and cached, never stored |
+| "Projects can define which store they want to use for each of tasks and reviews separately, so if folks prefer keeping folder/files in the repo they can keep using the current db implementation for reviews" ([Hakan, CR-422 c15](../.agentic-task-manager/reviews/CR-422-3f6e/comments.md)) | §3.9: ATM-1076's ADR and ATM-1077/ATM-1078 make the store a project's choice, for tasks and reviews apart |
+| "I am starting to question the whole claim and coordinationservice abstraction. … Maybe in this case we need a human task owner and an agent task worker?" ([Hakan, CR-422 c35](../.agentic-task-manager/reviews/CR-422-3f6e/comments.md)) | §3.5: owner, worker and heartbeat as the task's own fields (ATM-974 case 5, recorded by ATM-1076) |
+| "This aspect of claims has been hurting us a lot, as we had to go through multiple repeated steps on the workflow to be able to get a task back to a working state when there is a handover or a claude restart." ([Hakan, CR-422 c37](../.agentic-task-manager/reviews/CR-422-3f6e/comments.md)) | §3.5: no lock; a takeover is one step, recorded, and the old worker is told |
+| "only a review's first author can add a round: a task handed to another agent, or a new session after a crash, can't go on" (Hakan, ATM-1020) | §3.5: a review belongs to its task, and whoever works on it may add a round |
+| "a task in review has to be rejected before it can be skipped, which is only extra work for the user" (Hakan, ATM-1020) | §3.5: Skip task from review in one step, on the page or by a person's command |
+| "a task is in review and I decide to skip it, so I Send a comment or Request Changes with a comment and say we should skip it. Then agent runs into issues, and tells me "use ... command to reject the task or else I cannot skip"" (Hakan, 2026-12-17, during ATM-1106) | §3.5: Skip task on the review page skips the task and closes its review; an agent answers a "skip it" comment by pointing to that button, never with a command to run |
+| "what only a user may do could be allowed with the user's consent as proof, where a harness shows it (which harnesses do)" (Hakan, ATM-1020) | §3.7: atm can't see a harness's permission prompt, so consent stays a person's own act; the page's one-step decisions remove the cases that needed it |
+| "a diff can't list a submodule's files" (Hakan, ATM-1020) | §3.1: a round lists the files changed between a submodule's old and new commits, under its path |
+| "a review of a task in review can't take new comments or be reopened" (Hakan, ATM-1020) | §3.2: comments and replies stay open after a review ends, and a new round reopens it |
+| "the CMD-697 case: an approved task handed back by `atm loop next` lost its approval, and `done` was refused" (Hakan, ATM-1020) | §3.5: an approval counts until a new commit; `done` is accepted meanwhile |
+| "Blocking a task on something outside it took a review decision first, though nothing about the review had changed." (Hakan, ATM-1020, the ATM-1017 case) | §3.5: a person blocks a task in review in one step, and its review stays as it is |
+| "Then, after Hakan requested changes on CR-359, the task still stayed in review: it had to be moved to in progress by hand before atm would block it, so one block took a review decision and two state changes" (Hakan, ATM-1020, the ATM-1017 case) | §3.5: a decision moves its task in the same write; Request changes puts it in progress |
+| "a review can't be deleted or discarded, only closed with a reason or approved; the dashboard closes only a **live** review … and approving CR-205 needs every comment in it resolved first, though its task is already approved." (Hakan, ATM-1020, the stale reviews case) | §3.5: a review follows its task's decision, and Approve works with open comments. ATM-747: Close on a waiting review's page |
+| "a comment on a file the review page shows is sometimes refused, "Not saved.: <file> isn't one of the round <N>'s files in <CR>"" (Hakan, ATM-1020) | §3.2: a comment carries the view it was made in, and any file in that view takes one |
+| "a comment can't be posted on an approved (or closed) review. `not_ended` in `crates/atm-review/src/rules.rs` refuses every comment, reply, edit, resolve and poke once a review has ended" (Hakan, ATM-1020) | §3.2: posting, replying, editing, resolving and poking stay open after a review ends; only decisions close |
+| "The review page shows **Close** only on a live review, though atm lets the author or a reviewer close any open review" (ATM-747) | §3.8: the decision bar has Close for whoever `can` says may close, with its reason box (ATM-747, built on ATM-913's page) |
+| "Rules without a real reason make edge cases hard: a session ends, a computer restarts, a task changes hands, and atm refuses what should just work." (Hakan, ATM-1020) | §3.5 and §3.7: rules on facts, as conditions and validators, and ATM-1020's audit of each one |
+| "Getting a reviewed task to done keeps getting stuck. The user has had to work around it 3 to 5 times in a few days" (Hakan, ATM-974) | §3.5 as a whole: approvals tied to commits, done from approved, no lock, reviews owned by tasks |
+| "Several people. A task goes into review on one machine and is pushed. Another person pulls, reviews it and pushes. Whose decision is it, how does it reach the first machine's agent" (Hakan, ATM-974 case 2) | §3.5: the decision travels with the review's data and is the deciding person's; the first machine's watch tells its agent |
+| "User-defined workflows (later, food for thought)." (Hakan, ATM-974 case 4) | §3.5 and §3.7: every rule is a condition or validator on a transition, the shape a project-defined workflow takes |
+| "images don't show neither on webapp or tauri app on macos(remote project on linux)" (Hakan, 2026-12-17, checking CR-359) | §3.1: a files round's snapshot commit holds the whole project, images included; ATM-1105's stopgap until then |
+| "A document's other files (data files and imports, `withDocumentFiles`) are read the same way through `load` and fail the same way." (ATM-1105) | §3.1: the same snapshot holds them; ATM-1105 loads them from the working copy until then |
+| "A rebase, a squash or `git gc` can drop the commits a recipe names." (ATM-1071) | §3.1: the commits stay reachable under `refs/atm/rounds/<CR>/<N>`, pushed with the review; a clone without them says so and offers the fetch |
+| "a live review … offers **Approve** right away, which means nothing: there is nothing yet to approve, and no task the approval would reach." (Hakan, ATM-628) | §3.6: saved on its first comment, tied to a task or discarded, approved only once tied |
+| "agents that review, approve sometimes and only comment other times; rules at the project, sprint or task level on what an agent reviewer may do; whether a person's approval is needed besides an agent's" ([code-review-design.md §5, open issue 1](code-review-design.md#:~:text=Agents%20as%20reviewers), ATM-577) | §3.7: an agent reviewer comments and gives an advisory verdict, which never counts; a person always decides |
+| "Cursor's and Copilot's agents set none, as far as is known, so they still run as the person whose git name they use, and can finish a `blocker` task with no review." ([the audit's L2](codebase-audit-2026-11.md#l2-high-security-the-review-gate-rests-on-the-actors-name-starting-with-claude-checked-in-part), ATM-748) | §3.7: Hakan's decision between strict and detection (question 4) |
+| "`ReviewPage.svelte` (about 1,850 lines)" … "`state.svelte.ts` (about 1,150 lines)" ([the audit's §7](codebase-audit-2026-11.md#repetition-and-abstractions-reported-4), ATM-745) | §3.3: the review page split first, so drafts, threads and files own their state. §3.9: the rest of the split |
+| "CR-422's rounds added 700 lines each. About 600 diffs take 41 MB in this repository." (ATM-1071) | §3.1: no diff stored; the review folder holds only the recipe |
+| "Every project on the sidebar should keep it's own tab selection. One could be on Inbox, while another on Kanban and yet another on Dependencies. Currently it applies the selection to all." (Hakan, inbox ATM-IN-60) | §3.9: each project remembers its own tab |
+| "in omniboard the colors we can choose for projects needs to be more diverse, currently there are 3 of one and 2 of the other same colors in the list." (Hakan, inbox ATM-IN-59) | §3.9: 8 to 12 colors told apart in every theme, with a check |
