@@ -10,10 +10,15 @@ through what atm needs from it, on Linux and on Windows, before the design's nex
 - two clones' writes merge, with atm's rule deciding a conflicting status;
 - another process's write reaches a watcher in under 100 ms;
 - a clone on an older schema keeps working beside a newer one;
-- 10,000 tasks are queried in about a millisecond.
+- 10,000 tasks are queried in about a millisecond;
+- *(round 2)* a sprint's and the project's counts come from queries in a few milliseconds;
+- *(round 2)* 20 watching processes on one database cost almost nothing;
+- *(round 2)* four agents writing one task at once, and two clones writing it apart, lose nothing.
 
-It also changes five things in the design (*What it changes*, below), and finds one cost to raise with sidedb: on
-Windows, a first push of 10,000 items takes a minute.
+It also changes six things in the design (*What it changes*, below), and finds one cost to fix in sidedb: on Windows,
+a first push of 10,000 items takes a minute, because each item becomes a loose git object. Written as one pack, the
+same objects take 0.17 s instead of 29 s. It is filed in sidedb's inbox, with the cost of small pushes (SDB-IN-1,
+SDB-IN-2).
 
 - **sidedb:** `sidedb` 0.1.0 from crates.io (`=0.1.0`), which pins `loro` 1.21.1 and bundles SQLite through
   `rusqlite` 0.44. Rust 1.99.0, the same toolchain atm pins.
@@ -24,12 +29,14 @@ Windows, a first push of 10,000 items takes a minute.
     SHA-256.
   - **macOS:** not run here, as no Mac is at hand. sidedb's own CI runs its tests on `macos-15`, `ubuntu-24.04` and
     `windows-2025`.
-- **The code:** about 530 lines in [`spikes/sidedb-0.1/`](../spikes/sidedb-0.1/), a workspace of its own that CI never
-  builds. `cargo run --release --manifest-path spikes/sidedb-0.1/Cargo.toml -- <an empty folder>` runs it again.
+- **The code:** about 1,100 lines in [`spikes/sidedb-0.1/`](../spikes/sidedb-0.1/), a workspace of its own that CI
+  never builds. `cargo run --release --manifest-path spikes/sidedb-0.1/Cargo.toml -- <an empty folder>` runs it
+  again; `-- push <folder> <items>`, `stats <folder>`, `feeds <folder> <watchers>` and `agents <folder>` run one
+  measurement alone.
 
 ## What it tried
 
-One program, nine sections. Each makes what it needs:
+One program, twelve sections (10 to 12 added in the review's round 2). Each makes what it needs:
 - a bare remote and two clones of it;
 - for the server section, a store shared by threads.
 
@@ -78,6 +85,9 @@ done).
 | 9 | **Sync on a schedule** | `sync_through` with a 5-second interval on both clones, then only `sync_if_due` calls: a's write is pushed by the call right after it, and b has it 3.9 to 5.5 s later. | yes |
 | 6 | **10,000 tasks** | Below. | yes |
 | 7 | **In an async server** | One store behind a mutex, 200 requests (50 writes, 150 queries) through tokio's `spawn_blocking`, and a watch on a thread of its own with its own store: the watch saw all 50 new tasks. | yes |
+| 10 | **Sprint and project stats** | 10,000 tasks in five sprints of 2,000. A sprint's `tasks`, `done` and `open` derived in CEL from the tasks linking to it: right (2000, 1200, 800), moved by a task's change, and a query finds the sprints with `open = 0`. But every write to a task of that sprint then takes 175 ms (340 ms on Windows), not 0.4 ms: the sprint is derived again over its 2,000 neighbors. The same counts by queries on the task's indexed `sprint` and `status`: 1.6 ms for a sprint, 3.8 ms for the project, nothing added to a write. | counts by queries, yes; derived on the sprint, too slow |
+| 11 | **20 watchers** | 20 processes, each with its own store and a `changes` wait on one database (an agent's review watch each), idle for 8 s, then one write. | yes, below |
+| 12 | **Several agents on one task** | Apart, on two clones: each adds a note, renames, edits the description and sets a status. Both notes and both edits kept, the same on both clones; `name` and `status` reported as concurrent writes, the status settled by atm's rule, the name the same on both (Loro's pick, which atm could report as a conflict instead). At once, in one clone: four processes write the task 50 times each (a note, a letter in the description, a status): all 200 notes and 200 letters there, no write refused, 0.32 s (0.68 s on Windows). | yes |
 
 ## Measured
 
@@ -92,8 +102,17 @@ done).
 | Load those 2,000 tasks | 42 to 46 ms | 86 ms |
 | Full-text search | 0.4 ms | 0.8 ms |
 | One status change | 0.4 ms | 1.2 ms |
-| First push of the 10,000 | 1.2 s | **60 s** |
-| Push of one change, among 10,000 | 0.24 s | **2.7 s** |
+| First push of the 10,000 | 1.1 to 1.2 s | **57 s** (27.5 s with the folder excluded from Defender) |
+| The sync right after it, one change | 0.23 s | 2.7 s |
+| A push of one change after that, among 10,000 | 0.07 s | 0.8 s |
+| A push of 100 changes | 0.12 s | 1.9 s |
+| A sync with nothing new | 0.04 s | 0.34 s |
+| *(round 2)* A new clone's first pull of the 10,000, opening included | 1.7 s | 7.5 s |
+| *(round 2)* The same, of 1,000 | 0.19 s | 1.5 s |
+| *(round 2)* A pull of one change | 0.05 s | 0.45 s |
+| *(round 2)* 20 watchers: ready, and seeing one write | 0.14 s; 14 to 100 ms (median 47) | 2.1 s; 2 to 96 ms (median 23) |
+| *(round 2)* 20 idle watchers' CPU, all together | under 0.1 s in 8 s | 0.016 s in 3 s |
+| *(round 2)* 20 watchers' memory, all together | | 222 MB (11 MB each) |
 | The remote, after `git gc` | 3.1 MB | 2.9 MB |
 | The local store | 26 MB | 26 MB |
 | 200 requests in the server (§7) | 20 ms | 89 ms |
@@ -102,15 +121,32 @@ done).
   Windows.
 - **Git is what Windows makes slow.** The spike counted git's processes: 318 for all nine sections, none per item. A
   sync starts about 10 to 15, whatever the number of items.
-- **The first push** writes each changed document to a temporary file (`.git/sidedb/work-*`) before one
-  `git hash-object --stdin-paths` hashes them all: 10,000 files, each scanned by Defender. That is the likely cause of
-  the 60 s, and a cost sidedb could avoid by streaming the blobs to git (`git fast-import`), with no files.
-- **A push of one change** reads and writes the whole tree's index (`ls-tree -r`, `read-tree`, `write-tree`), so it
-  grows with the database: 0.24 s on Linux and 2.7 s on Windows at 10,000 items.
-- **For atm, both are bearable today.** This project has about 1,100 tasks, so its conversion's first push would take
-  about 6 s on Windows. Pushes run in the background, as no command waits for the network
-  ([§2.2](git-ref-store-design.md#22-the-parts-adr-013)). Both are worth raising with sidedb before a project of
-  10,000 tasks meets them.
+- **Where the first push's minute goes** *(round 2, traced with git's own timing, `GIT_TRACE_PERFORMANCE`)*: sidedb
+  stores each changed document as a **loose object** (`git hash-object -w --stdin-paths`), and then
+  `pack-objects` reads them all back for the push.
+
+  | 10,000 items, Windows | Defender on | folder excluded | Linux |
+  |---|---|---|---|
+  | `hash-object -w --stdin-paths` | 19.8 s | 19.7 s | 0.44 s |
+  | `pack-objects` during the push | 30.3 s | 3.0 s | 0.44 s |
+
+  Writing a loose object costs Windows about 2 ms, whatever Defender does (writing 10,000 plain files takes 2 s), and
+  it isn't syncing to disk (26 s with `core.fsync=none`). The same 10,000 blobs written through `git fast-import`, as
+  one pack with no loose object, took **0.17 s** against 29 s. So the fix is sidedb's, and small: write a push's
+  objects as one pack. Filed as **SDB-IN-1**.
+- **Small pushes** *(round 2)*: the "2.7 s for one change" of the first round was the sync right after the first push,
+  which reads every document back (`cat-file --batch`, 1.8 s). After that, a push of one change takes 0.8 s on
+  Windows: no git command takes over 0.12 s, but each push starts about 30 git processes, at about 20 ms each there.
+  Filed as **SDB-IN-2**, with ways to start fewer.
+- **The first pull** *(round 2)*, the common case (a new machine, a new clone): 7.5 s for 10,000 items on Windows,
+  1.5 s for 1,000, and 1.7 s and 0.19 s on Linux. Not traced; SDB-IN-1 says it may share the cause.
+- **Blocking or not:** every sidedb call blocks its caller, a sync included: sidedb has no async API and no thread
+  of its own. Whether atm waits for one is where atm calls it. A sync run by the service's watch, or through
+  `spawn_blocking`, holds up no command and no request. A command that syncs on its own (`sync_if_due`, when no
+  service runs) waits for it: about 0.8 s on Windows when a push is due. So commands leave the sync to the service
+  when it runs, and `atm sync` is the one command that waits for one on purpose.
+- **For atm, bearable today.** This project has about 1,100 tasks, so its conversion's first push would take about 6 s
+  on Windows, and a new machine's first pull about 1.5 s.
 
 ## What it changes in the design
 
@@ -126,23 +162,36 @@ done).
      it the background sync of [§2.2](git-ref-store-design.md#22-the-parts-adr-013).
    - **When the service isn't running:** a command's own call pushes its write, and pulls when a sync is due.
    - **`atm sync`:** `store.sync()`.
-3. **Undo is per field, not `revert_item`.** `revert_item` restores the whole item, so undoing a rename would also
-   undo the status change made after it. atm's undo of one change reads the commit's changed fields from the history,
-   and writes their earlier values. `revert_to` stays for restoring a whole project from a past push.
+3. **Undo of one change needs sidedb.** `revert_item` restores the whole item, so undoing a rename would also undo
+   the status change made after it, a concurrent one from another machine included. *(Round 2)* atm can't do better
+   on its own: a history commit names the fields it changed but not their values, and nothing reads an item as it was
+   at a past commit. An undo that keeps later changes (other fields', and other edits in the same text, as Loro's own
+   undo keeps them) is a sidedb feature: `Store::undo(item, commit)`, or the values before and after in a commit.
+   Proposed below; A13 waits for it. `revert_to` stays for restoring a whole project from a past push.
 4. **A clashing key isn't a concurrent write.** Two tasks keyed ATM-3 are two items. atm finds a clash with a query on
    `key` after a pull, and ADR-009's renumbering applies a rule every clone applies alike: the higher item ID takes
    the next free number.
 5. **The author is atm's actor.** sidedb records the clone's git user, so an agent's writes would show as the
    person's. atm opens its stores `with_author` the actor it already resolves (an agent's session, or the person).
    sidedb calls the author a claim, not proof, the same as `tasks.json`'s `created_by` today.
+6. **Counts by queries, flags derived** *(round 2)*. What is about one task (ready, blocked, its open comments) is
+   derived on the task, and queried. What counts many tasks (a sprint's done and open, the project's by status) is
+   counted by queries on indexed fields at read time, never derived on the sprint: a derived count makes every write
+   to a task of a big sprint 400 times slower. The task gets an indexed `sprint` field beside its `in` link, so a
+   sprint's counts are queries. Stats over time (a burndown) would come from the events sidedb keeps
+   (`Store::event_counts`, by day), not tried here.
 
-What it confirms, beyond those five:
+What it confirms, beyond those six:
 - **"Ready" and "blocked" are sidedb's,** as CEL in the schema. They are computed again for a task's neighbors when
   one changes, and can be queried, so lists of ready tasks come straight from the index.
 - **Upgrades don't need every machine at once.** A clone on an older atm reads, keeps and passes on the fields it
   doesn't know, and is refused only when it tries to write one. That refusal should tell its user to upgrade.
 - **The change feed** can replace the file watchers, `ETag`s and the dashboard's polling: under 100 ms from a write in
-  another process.
+  another process. *(Round 2)* With one watcher per agent too: each store checks the database every 100 ms, and 20
+  idle watchers together used about 0.5% of one core on Windows, saw a write within 100 ms, and took 11 MB each.
+- **Several agents on one task** *(round 2)*: in one clone, sidedb's transactions put their writes one after another
+  (a write waits up to 5 s for another process's); across clones, Loro merges a note list, a text and the fields, and
+  atm's rule settles a status. Nothing is lost either way, and a field both set apart is reported for atm's rules.
 - **In atm-api,** a store per project behind a mutex, called through `spawn_blocking`, and a watch thread per
   project, are enough.
 
@@ -154,9 +203,14 @@ What it confirms, beyond those five:
   runner are likely to be near, but were not compared with one.
 - **Many replicas and long histories:** two clones, and items with a few changes each.
 
-## For sidedb (proposed, to file with the user's go-ahead)
+## For sidedb
 
-1. **A first push without temporary files:** stream the documents to git (`git fast-import`, or
-   `hash-object --stdin` for each, through one process), so Windows doesn't scan 10,000 new files.
-2. **A push of one change in constant time:** build the commit's tree from the listed tree and the changed folders
-   only (`mktree` for each changed folder), rather than an index of every item.
+Filed in its inbox (round 2, on the user's word in CR-441):
+1. **SDB-IN-1, a push writes one pack, not loose objects:** 0.17 s against 29 s for 10,000 objects on Windows.
+2. **SDB-IN-2, small pushes start fewer git processes:** remember what a push wrote, so the next sync doesn't read it
+   back; read git config once per store; build the tree from the changed folders only.
+
+Proposed, not filed (round 2):
+3. **Undo of one commit, keeping later changes** (*What it changes* 3), which A13 needs.
+4. **Counts kept as a write goes** (a sprint's tasks by status, kept up to date by each write rather than derived again
+   over every neighbor), if counting by queries ever proves too slow. Not needed today: 1.6 ms a sprint.

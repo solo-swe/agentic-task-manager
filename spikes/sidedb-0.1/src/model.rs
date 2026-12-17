@@ -12,6 +12,16 @@ pub const READY: &str = "has(item.fields.status) && item.fields.status == 'todo'
     !neighbors.exists(n, n.edge.rel == 'depends_on' && n.edge.from == item.id && !n.item.deleted && \
     !(has(n.item.fields.status) && n.item.fields.status == 'done'))";
 
+/// A task finished, either way
+const DONE: &str = "has(n.item.fields.status) && n.item.fields.status in ['done', 'skipped']";
+
+/// A sprint's count of the tasks in it (linking to it by `in`) that match `cond`, over `n`, the linking neighbor
+fn sprint_count(cond: &str) -> String {
+    format!(
+        "neighbors.filter(n, n.edge.rel == 'in' && n.edge.to == item.id && !n.item.deleted && ({cond})).size()"
+    )
+}
+
 /// The order a status wins in when two replicas set different ones (ADR-012 §6's "a later state wins")
 const STATUS_ORDER: [&str; 6] = [
     "todo",
@@ -40,6 +50,8 @@ pub fn schema() -> Schema {
         .field("worker", FieldType::Scalar)
         .index("worker")
         .field("heartbeat", FieldType::Scalar)
+        .field("sprint", FieldType::Scalar)
+        .index("sprint")
         .link("depends_on", ["task"])
         .link("in", ["sprint"])
         .link("from", ["inbox_item"])
@@ -49,7 +61,10 @@ pub fn schema() -> Schema {
         .index("name")
         .field("goal", FieldType::Text)
         .field("state", FieldType::Scalar)
-        .index("state");
+        .index("state")
+        .derived_as("tasks", sprint_count("true"))
+        .derived_as("done", sprint_count(DONE))
+        .derived_as("open", sprint_count(&format!("!({DONE})")));
     let inbox = KindSchema::new()
         .field("key", FieldType::Scalar)
         .index("key")

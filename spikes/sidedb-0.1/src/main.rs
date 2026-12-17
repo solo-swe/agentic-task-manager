@@ -30,6 +30,37 @@ fn main() -> Res<()> {
         println!("{} {id}", now_ms());
         return Ok(());
     }
+    // `push <folder> <tasks>`: only the push's cost, for a store of that many tasks
+    if args.get(1).map(String::as_str) == Some("push") {
+        let work = PathBuf::from(args.get(2).ok_or("give an empty work folder")?);
+        std::fs::create_dir_all(&work)?;
+        let n: usize = args.get(3).map_or(Ok(10_000), |s| s.parse())?;
+        files_section(&work, n)?;
+        push_section(&work, n)?;
+        return Ok(());
+    }
+    // A watcher of the feeds section: ready, then the time it saw the next write, and its CPU time
+    if args.get(1).map(String::as_str) == Some("watcher") {
+        return watcher(Path::new(&args[2]));
+    }
+    // An agent of the many-agents section: `hammer <repo> <agent> <writes>`
+    if args.get(1).map(String::as_str) == Some("hammer") {
+        return hammer(Path::new(&args[2]), &args[3], args[4].parse()?);
+    }
+    // `stats <folder>` and `feeds <folder> <watchers>`: those sections alone
+    if let (Some(mode), Some(folder)) = (args.get(1), args.get(2)) {
+        let work = PathBuf::from(folder);
+        std::fs::create_dir_all(&work)?;
+        match mode.as_str() {
+            "stats" => return stats_section(&work),
+            "agents" => return many_agents_section(&work),
+            "feeds" => {
+                let n: usize = args.get(3).map_or(Ok(20), |s| s.parse())?;
+                return feeds_section(&work, n);
+            }
+            _ => {}
+        }
+    }
     let work = PathBuf::from(args.get(1).ok_or("give an empty work folder")?);
     std::fs::create_dir_all(&work)?;
     let (a, b) = clones(&work)?;
@@ -46,6 +77,226 @@ fn main() -> Res<()> {
     schedule_section(&a, &b, &ids)?;
     bulk_section(&work)?;
     server_section(&a)?;
+    stats_section(&work)?;
+    feeds_section(&work, 20)?;
+    many_agents_section(&work)?;
+    Ok(())
+}
+
+/// A repository of its own, with one commit, for a section that needs no remote
+fn repo(work: &Path, name: &str) -> Res<PathBuf> {
+    let r = work.join(name);
+    git(work, &["init", "-q", "-b", "main", r.to_str().unwrap()])?;
+    git(&r, &["config", "user.name", "Cy"])?;
+    git(&r, &["config", "user.email", "cy@example.invalid"])?;
+    std::fs::write(r.join("README.md"), "spike\n")?;
+    git(&r, &["add", "README.md"])?;
+    git(&r, &["commit", "-q", "-m", "start"])?;
+    Ok(r)
+}
+
+fn derived_count(s: &Store, id: ItemId, field: &str) -> Res<String> {
+    Ok(match s.derived(id)?.get(field) {
+        Some(Scalar::Int(n)) => n.to_string(),
+        Some(v) => format!("{v:?}"),
+        None => "(none)".into(),
+    })
+}
+
+/// 10. A sprint's counts derived in CEL from the tasks linking to it, and the project's counted by queries
+fn stats_section(work: &Path) -> Res<()> {
+    println!("\n## 10. Sprint and project stats");
+    let r = repo(work, "stats")?;
+    let mut s = Store::open_in_repository(&r, model::NAME, model::schema())?;
+    let sprints: Vec<ItemId> = (0..5)
+        .map(|i| {
+            s.put(
+                Change::create("sprint")
+                    .set("name", format!("Sprint {i}"))
+                    .set("state", "planned"),
+            )
+        })
+        .collect::<Result<_, _>>()?;
+    let statuses = ["todo", "in_progress", "done", "done", "skipped"];
+    let changes: Vec<Change> = (0..10_000)
+        .map(|i| {
+            Change::create("task")
+                .set("key", format!("ATM-{i}"))
+                .set("name", format!("task number {i}"))
+                .set("status", statuses[(i / 5) % statuses.len()])
+                .set("sprint", format!("Sprint {}", i % sprints.len()))
+                .link("in", sprints[i % sprints.len()])
+        })
+        .collect();
+    let t = Instant::now();
+    let ids = s.put_all(changes)?;
+    println!(
+        "- 10,000 tasks in 5 sprints of 2,000, one put_all: {:?}",
+        t.elapsed()
+    );
+    let t = Instant::now();
+    let counts = (
+        derived_count(&s, sprints[0], "tasks")?,
+        derived_count(&s, sprints[0], "done")?,
+        derived_count(&s, sprints[0], "open")?,
+    );
+    println!(
+        "- sprint 0's derived tasks, done, open: {counts:?}, read in {:?}",
+        t.elapsed()
+    );
+    // ids[0] is in sprint 0, status todo
+    let t = Instant::now();
+    s.put(Change::update(ids[0]).set("status", "done"))?;
+    println!(
+        "- one task in it done: {:?}; done, open now {}, {}",
+        t.elapsed(),
+        derived_count(&s, sprints[0], "done")?,
+        derived_count(&s, sprints[0], "open")?
+    );
+    let t = Instant::now();
+    s.put(Change::update(ids[0]).set("name", "renamed"))?;
+    println!("- one task in it renamed: {:?}", t.elapsed());
+    // A sprint of three tasks, all finished: found by a query on its derived `open`
+    let small = s.put(
+        Change::create("sprint")
+            .set("name", "Small")
+            .set("state", "active"),
+    )?;
+    for st in ["done", "done", "skipped"] {
+        s.put(Change::create("task").set("status", st).link("in", small))?;
+    }
+    let t = Instant::now();
+    let finished = s.query(&Query::kind("sprint").eq("open", 0))?;
+    println!(
+        "- query sprints with open = 0: {} found ({}), in {:?}",
+        finished.len(),
+        finished.contains(&small),
+        t.elapsed()
+    );
+    let t = Instant::now();
+    let mut line = Vec::new();
+    for st in ["todo", "in_progress", "done", "skipped"] {
+        line.push(format!(
+            "{st} {}",
+            s.query(&Query::kind("task").eq("status", st))?.len()
+        ));
+    }
+    println!(
+        "- the project's counts by status, four queries: {} in {:?}",
+        line.join(", "),
+        t.elapsed()
+    );
+    // The other way: the sprint as an indexed field of the task, and its counts by queries, with no derived field
+    let t = Instant::now();
+    let mut line = Vec::new();
+    for st in ["todo", "in_progress", "done", "skipped"] {
+        line.push(format!(
+            "{st} {}",
+            s.query(
+                &Query::kind("task")
+                    .eq("sprint", "Sprint 0")
+                    .eq("status", st)
+            )?
+            .len()
+        ));
+    }
+    println!(
+        "- sprint 0's counts by status, by the task's indexed sprint, four queries: {} in {:?}",
+        line.join(", "),
+        t.elapsed()
+    );
+    Ok(())
+}
+
+/// The child of the feeds section: a store of its own, a cursor, "ready", then the next write it sees
+fn watcher(r: &Path) -> Res<()> {
+    let mut s = Store::open_in_repository(r, model::NAME, model::schema())?;
+    let cursor = s.changes(Since::Now, Duration::ZERO)?.cursor;
+    println!("ready");
+    let ch = s.changes(Since::After(cursor), Duration::from_secs(30))?;
+    println!("{} {} {}", now_ms(), ch.items.len(), cpu_ticks());
+    Ok(())
+}
+
+/// The process's CPU time so far, in ticks of 10 ms, where /proc has it (Linux)
+fn cpu_ticks() -> String {
+    std::fs::read_to_string("/proc/self/stat")
+        .ok()
+        .and_then(|st| {
+            let rest = st
+                .rsplit(')')
+                .next()?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            Some(
+                (rest.get(11)?.parse::<u64>().ok()? + rest.get(12)?.parse::<u64>().ok()?)
+                    .to_string(),
+            )
+        })
+        .unwrap_or_else(|| "-".into())
+}
+
+/// 11. Many watchers on one database: each agent's review watch is a process of its own
+fn feeds_section(work: &Path, n: usize) -> Res<()> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    println!("\n## 11. {n} watchers, one write");
+    let r = repo(work, &format!("feeds-{n}"))?;
+    let mut s = Store::open_in_repository(&r, model::NAME, model::schema())?;
+    s.put(
+        Change::create("task")
+            .set("key", "ATM-1")
+            .set("name", "first"),
+    )?;
+    let exe = std::env::current_exe()?;
+    let t = Instant::now();
+    let mut children = Vec::new();
+    for _ in 0..n {
+        let mut c = Command::new(&exe)
+            .arg("watcher")
+            .arg(&r)
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let mut out = BufReader::new(c.stdout.take().ok_or("no stdout")?);
+        let mut line = String::new();
+        out.read_line(&mut line)?;
+        if line.trim() != "ready" {
+            return Err(format!("a watcher said {line:?}").into());
+        }
+        children.push((c, out));
+    }
+    println!("- {n} watchers started and ready in {:?}", t.elapsed());
+    let idle = Duration::from_secs(8);
+    std::thread::sleep(idle);
+    s.put(
+        Change::create("task")
+            .set("key", "ATM-2")
+            .set("name", "seen by all"),
+    )?;
+    let written = now_ms();
+    let mut lags = Vec::new();
+    let mut ticks = Vec::new();
+    for (mut c, mut out) in children {
+        let mut line = String::new();
+        out.read_line(&mut line)?;
+        c.wait()?;
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        let seen: u128 = parts.first().ok_or("a watcher printed nothing")?.parse()?;
+        lags.push(seen.saturating_sub(written));
+        ticks.push(parts.get(2).copied().unwrap_or("-").to_string());
+    }
+    lags.sort();
+    println!(
+        "- after {:?} idle, each saw the write: fastest {} ms, median {} ms, slowest {} ms",
+        idle,
+        lags[0],
+        lags[lags.len() / 2],
+        lags[lags.len() - 1]
+    );
+    println!(
+        "- each watcher's CPU time, start to end, in 10 ms ticks: {}",
+        ticks.join(" ")
+    );
     Ok(())
 }
 
@@ -262,6 +513,136 @@ fn concurrent_section(a: &Path, b: &Path, sa: &mut Store, sb: &mut Store, ids: &
     Ok(())
 }
 
+/// A child of the many-agents section: `count` writes to ATM-77 in the same clone as the others
+fn hammer(r: &Path, agent: &str, count: usize) -> Res<()> {
+    let mut s = Store::open_in_repository(r, model::NAME, model::schema())?;
+    let id = *s
+        .query(&Query::kind("task").eq("key", "ATM-77"))?
+        .first()
+        .ok_or("no ATM-77")?;
+    for i in 0..count {
+        s.put(
+            Change::update(id)
+                .push("notes", format!("agent {agent} note {i}"))
+                .insert_text("description", 0, agent)
+                .set(
+                    "status",
+                    if i % 2 == 0 {
+                        "in_progress"
+                    } else {
+                        "in_review"
+                    },
+                ),
+        )?;
+    }
+    println!("ok");
+    Ok(())
+}
+
+fn count_in(s: &Store, id: ItemId, field: &str, needle: &str) -> Res<usize> {
+    Ok(text(s, id, field)?.matches(needle).count())
+}
+
+/// 12. Several agents on one task: two clones writing apart, then four processes at once in one clone
+fn many_agents_section(work: &Path) -> Res<()> {
+    println!("\n## 12. Several agents on one task");
+    let w = work.join("many");
+    std::fs::create_dir_all(&w)?;
+    let (a, b) = clones(&w)?;
+    let mut sa = Store::open_in_repository(&a, model::NAME, model::schema())?;
+    let mut sb = Store::open_in_repository(&b, model::NAME, model::schema())?;
+    let id = sa.put(
+        Change::create("task")
+            .set("key", "ATM-77")
+            .set("name", "shared")
+            .set("status", "todo")
+            .set_text("description", "Base.")
+            .push("notes", "first note"),
+    )?;
+    sa.sync(&mut transport(&a)?)?;
+    sb.sync(&mut transport(&b)?)?;
+    // Apart: each clone adds a note, renames, edits the description and sets a status
+    sa.put(
+        Change::update(id)
+            .push("notes", "a's note")
+            .set("name", "a's name")
+            .insert_text("description", 0, "A: ")
+            .set("status", "in_review"),
+    )?;
+    sb.put(
+        Change::update(id)
+            .push("notes", "b's note")
+            .set("name", "b's name")
+            .insert_text("description", 5, " :B")
+            .set("status", "in_progress"),
+    )?;
+    sa.sync(&mut transport(&a)?)?;
+    let report = sb.sync(&mut transport(&b)?)?;
+    sa.sync(&mut transport(&a)?)?;
+    let fields: Vec<&str> = report
+        .concurrent_writes
+        .iter()
+        .map(|w| w.field.as_str())
+        .collect();
+    println!("- b's merge reports concurrent writes on: {fields:?}");
+    for (who, s) in [("a", &sa), ("b", &sb)] {
+        println!(
+            "- on {who}: name {:?}, status {:?}, description {:?}, notes {}",
+            text(s, id, "name")?,
+            text(s, id, "status")?,
+            text(s, id, "description")?,
+            text(s, id, "notes")?
+        );
+    }
+    drop(sa);
+    // At once, in one clone: four agents' processes, 50 writes each to the same task
+    let exe = std::env::current_exe()?;
+    let t = Instant::now();
+    let mut children = Vec::new();
+    for agent in ["W", "X", "Y", "Z"] {
+        children.push(
+            Command::new(&exe)
+                .arg("hammer")
+                .arg(&a)
+                .arg(agent)
+                .arg("50")
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()?,
+        );
+    }
+    let mut ok = 0;
+    for c in children {
+        let out = c.wait_with_output()?;
+        if out.status.success() {
+            ok += 1;
+        } else {
+            println!(
+                "- an agent failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+    }
+    let elapsed = t.elapsed();
+    let mut sa = Store::open_in_repository(&a, model::NAME, model::schema())?;
+    println!(
+        "- four processes at once, 50 writes each: {ok} of 4 finished in {elapsed:?}; the task has {} of their 200 notes, and {} of their 200 letters in its description, status {:?}",
+        count_in(&sa, id, "notes", "agent ")?,
+        ["W", "X", "Y", "Z"]
+            .iter()
+            .map(|l| count_in(&sa, id, "description", l))
+            .sum::<Res<usize>>()?,
+        text(&sa, id, "status")?
+    );
+    sa.sync(&mut transport(&a)?)?;
+    sb.sync(&mut transport(&b)?)?;
+    println!(
+        "- after a sync, b has {} of the 200 notes",
+        count_in(&sb, id, "notes", "agent ")?
+    );
+    Ok(())
+}
+
 fn feed_section(a: &Path, sa: &mut Store) -> Res<()> {
     println!("\n## 4. The change feed, across processes");
     let cursor = sa.changes(Since::Now, Duration::ZERO)?.cursor;
@@ -410,6 +791,110 @@ fn size_of(path: &Path) -> u64 {
             })
             .sum()
     })
+}
+
+/// What creating `n` small files costs on its own, as a push of `n` items writes one each before git hashes them
+fn files_section(work: &Path, n: usize) -> Res<()> {
+    println!("## Files alone: {n}");
+    let dir = work.join("files");
+    std::fs::create_dir_all(&dir)?;
+    let body = vec![b'x'; 1300];
+    let t = Instant::now();
+    for i in 0..n {
+        std::fs::write(dir.join(format!("{i}.tmp")), &body)?;
+    }
+    println!("- {n} files of 1.3 KB written: {:?}", t.elapsed());
+    let t = Instant::now();
+    std::fs::remove_dir_all(&dir)?;
+    println!("- and removed: {:?}", t.elapsed());
+    Ok(())
+}
+
+/// A push's phases for a store of `n` tasks: the first push, then one change, then 100
+fn push_section(work: &Path, n: usize) -> Res<()> {
+    println!("\n## Pushes: {n} tasks");
+    let remote = work.join("push.git");
+    git(
+        work,
+        &["init", "--bare", "-b", "main", remote.to_str().unwrap()],
+    )?;
+    let c = work.join("p");
+    git(work, &["clone", remote.to_str().unwrap(), "p"])?;
+    git(&c, &["config", "user.name", "Cy"])?;
+    git(&c, &["config", "user.email", "cy@example.invalid"])?;
+    std::fs::write(c.join("README.md"), "push\n")?;
+    git(&c, &["add", "README.md"])?;
+    git(&c, &["commit", "-m", "start"])?;
+    git(&c, &["push", "origin", "main"])?;
+    let mut s = Store::open_in_repository(&c, model::NAME, model::schema())?;
+    let changes: Vec<Change> = (0..n)
+        .map(|i| {
+            Change::create("task")
+                .set("key", format!("ATM-{i}"))
+                .set("name", format!("task number {i}"))
+                .set("status", "todo")
+                .set_text(
+                    "description",
+                    format!("Describes task {i}: a few words about the work, and why."),
+                )
+        })
+        .collect();
+    let ids = s.put_all(changes)?;
+    let t = Instant::now();
+    let report = s.sync(&mut transport(&c)?)?;
+    println!(
+        "- first push: {} item(s) in {:?}",
+        report.pushed.len(),
+        t.elapsed()
+    );
+    for count in [1, 1, 100] {
+        let batch: Vec<Change> = ids
+            .iter()
+            .take(count)
+            .map(|id| Change::update(*id).set("status", "done"))
+            .collect();
+        s.put_all(batch)?;
+        let t = Instant::now();
+        let report = s.sync(&mut transport(&c)?)?;
+        println!(
+            "- push of {count} change(s): {} item(s) in {:?}",
+            report.pushed.len(),
+            t.elapsed()
+        );
+    }
+    let t = Instant::now();
+    let report = s.sync(&mut transport(&c)?)?;
+    println!(
+        "- sync with nothing new: {} pushed in {:?}",
+        report.pushed.len(),
+        t.elapsed()
+    );
+    // A new machine: a fresh clone's first pull of the whole database, then a pull of one change
+    let d = work.join("q");
+    git(work, &["clone", "-q", remote.to_str().unwrap(), "q"])?;
+    git(&d, &["config", "user.name", "Di"])?;
+    git(&d, &["config", "user.email", "di@example.invalid"])?;
+    let t = Instant::now();
+    let mut sd = Store::open_in_repository(&d, model::NAME, model::schema())?;
+    let report = sd.sync(&mut transport(&d)?)?;
+    println!(
+        "- a new clone's first pull: {} item(s) in {:?}, open included",
+        report.pulled.len(),
+        t.elapsed()
+    );
+    let t = Instant::now();
+    let todo = sd.query(&Query::kind("task").eq("status", "todo"))?.len();
+    println!("- then a query there: {todo} to do, in {:?}", t.elapsed());
+    s.put(Change::update(ids[n - 1]).set("status", "done"))?;
+    s.sync(&mut transport(&c)?)?;
+    let t = Instant::now();
+    let report = sd.sync(&mut transport(&d)?)?;
+    println!(
+        "- a pull of one change: {} item(s) in {:?}",
+        report.pulled.len(),
+        t.elapsed()
+    );
+    Ok(())
 }
 
 fn bulk_section(work: &Path) -> Res<()> {

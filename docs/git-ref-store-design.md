@@ -6,7 +6,7 @@
   - **This round** (ATM-1108): sidedb 0.1.0 is released, and does more than round 3 assumed. Its docs were read and a
     second spike put the released crate through atm's needs on Linux and Windows ([its report](sidedb-0.1-spike.md)).
     What changed is marked *(round 4)*: sidedb's layout and schedule (§2.2), derived data and lenses from the schema
-    (§2.1), the change feed (§2.2, §4), per-field undo (§2.1), the plan (§5) and two new questions (§6).
+    (§2.1), the change feed (§2.2, §4), undo and stats (§2.1), the plan (§5) and two new questions (§6).
   - **Round 3:** §5 is the task plan the spike leads to (ATM-1065, [its report](item-store-spike.md)).
   - **Earlier:** round 1 put tasks on a git ref as JSON files. In round 2, Hakan's comment in CR-414 widened it to a
     data store for arbitrary items, a public crate of its own, serving atm's task store, review store and claims, and
@@ -59,9 +59,11 @@ What it costs:
   stated compatibility promise across 1.x ([sidedb §4.3](sidedb-design.md#43-encoding)).
 - **The data isn't readable with plain git tools any more** (round 1's JSON files were): atm reads it, and exports it
   as JSON. sidedb's own command reads it too (`sidedb log`, `history`, `export --at <commit>`) *(round 4)*.
-- **Git is slow on Windows for large pushes** *(round 4)*: in the spike, a first push of 10,000 tasks took 60 s there
-  (1.2 s on Linux), and a push of one change among them 2.7 s. Pushes run in the background, and this project's 1,100
-  tasks would take about 6 s once. Two improvements are proposed to sidedb (§6 question 10).
+- **Git is slow on Windows for large pushes** *(round 4)*: in the spike, a first push of 10,000 tasks took 57 s there
+  (1.1 s on Linux), a new clone's first pull 7.5 s (1.7 s), and a push of one change 0.8 s (0.07 s). The first push's
+  cost is sidedb writing each item as a loose git object; one pack writes the same in 0.17 s. Filed in sidedb's inbox
+  (SDB-IN-1 and SDB-IN-2, §6 question 10). Pushes run in the background, and this project's 1,100 tasks would take
+  about 6 s once.
 - **A larger build than round 1:** an adapter, three stores moved, conversion.
 
 ## 2. atm on sidedb
@@ -102,10 +104,18 @@ texts, bodies). A change to the data model is a **lens** from the version before
 field; convert a scalar), not a rewrite: items are translated as they are read, and a clone on an older atm keeps
 working (the spike's §8). This replaces `atm db migrate`'s rewrites for projects on sidedb.
 
-**Undo** *(round 4)*: every write is a commit in the item's history, with its author, time and changed fields. atm's
-undo of a change writes the earlier values of the fields that change changed, read from the history. sidedb's
-`revert_item` restores a whole item, which would undo later changes to other fields too, so it is kept for restoring
-an item deliberately, and `revert_to` for a whole project from a past push.
+**Undo** *(round 4)*: every write is a commit in the item's history, with its author, time and the names of the
+fields it changed. sidedb's `revert_item` restores a whole item, which would undo later changes to other fields too,
+a concurrent one from another machine included, so it is kept for restoring an item deliberately, and `revert_to` for
+a whole project from a past push. An undo of one change that keeps the later ones needs sidedb: a commit doesn't hold
+the values it replaced, and nothing reads an item as it was at a commit (the spike's *What it changes* 3). A13 waits
+for it (§6 question 9).
+
+**Stats** *(round 4, CR-441)*: what is about one task (ready, blocked, its open comments) is derived on the task in
+CEL and queried. What counts many tasks (a sprint's tasks by status, the project's) is counted by queries on indexed
+fields when read: 1.6 ms for a sprint of 2,000 and 3.8 ms for 10,000 tasks in the spike. A count derived on the sprint
+works, but makes every write to its tasks 400 times slower (175 ms in a sprint of 2,000), as the sprint is derived
+again over all of them. So a task keeps its sprint as an indexed field beside its `in` link.
 
 **Where the work is** (§6 question 5): a task has one status, the same from every branch and worktree, as in a task
 tracker like JIRA. Beside it, atm derives where the task's work is, from version control and never stored: its
@@ -180,14 +190,17 @@ dependencies' own derived fields, two hops away).
 - **The change feed** *(round 4)*: `Store::changes(after a cursor)` and `watch` say which items changed, from this
   process, another or a pull, in under 100 ms. They replace the file watchers (`Store::subscribe`), the `ETag`s built
   from file stamps (`Store::stamp`; the cursor is the version) and the dashboard's 5-second polling: the service
-  pushes the changes to the page (§5's A9).
+  pushes the changes to the page (§5's A9). Each agent's review watch is a store of its own on the feed: 20 idle
+  watchers together used about 0.5% of a core on Windows and 11 MB each, and saw a write within 100 ms (CR-441).
 - **Who wrote it** *(round 4)*: sidedb records the clone's git user unless told otherwise, so atm opens its stores
   `with_author` the actor it resolves (an agent's session or the person). Like `created_by` today, it is a claim, not
   proof.
 - **In atm's processes** *(round 4)*: sidedb is synchronous, and a store can be moved to a thread but not shared by
   two. atm-api holds one store per project behind a mutex, called through `spawn_blocking`, with the watch on a store
   of its own; another process's writes wait up to 5 s for a transaction. The spike's server did 200 requests in 20 ms
-  this way.
+  this way. Every call blocks, a sync too, so a sync runs where no one waits for it: in the service's watch, or a
+  command's `sync_if_due` only when no service runs (0.8 s on Windows when a push is due); `atm sync` waits on purpose.
+  Four agents' processes writing one task 50 times each lost none of their 200 writes (CR-441).
 - **What stays outside:** the project's folder (`config`, README, logo), workspaces (the user's state folder), and
   version control.
 
@@ -300,7 +313,7 @@ round changes are marked, and A13 is new.
 | A10 | **The skills and the agents' docs** | `docs/agent/` and the skills for `atm sync` and sidedb; the agent sandbox run | the sandbox passes | A8 |
 | A11 | **Security, the dependencies and the platforms** (ATM-1089) *(round 4: grows)* | `docs/security-architecture.md` (§3.4); `sidedb`, `loro`, `rusqlite` and `cel` through `cargo deny`; atm's own encoding fixtures; the store run on macOS and Windows (the spike ran on Linux and the Windows VM only), and git's cost there measured on a project of this size | the security checks pass, with the new invariants and their checks; the CLI suite on items passes on the three systems | A3 |
 | A12 | **The benchmark, and the default** (ATM-1090) | 1,000, 10,000 and 50,000 tasks against the JSON store's, through git (`tests/scripts/bench.mjs`), on Linux and Windows; its numbers feed ATM-1073's analysis of the default (§6 question 8) | the numbers in `docs/` | A8 |
-| A13 | **A task's history and undo** *(round 4: new)* | a task's history in its details (who changed what, when) from `Store::history`; `atm task undo <id>` and an Undo on the dashboard for the last change, writing back the fields it changed (§2.1) | undo of a rename keeps a later status change; the history shows an agent's and a person's changes by their names | A3 |
+| A13 | **A task's history and undo** *(round 4: new)* | a task's history in its details (who changed what, when) from `Store::history`; `atm task undo <id>` and an Undo on the dashboard for the last change, through sidedb's undo of one commit (§2.1, §6 question 9) | undo of a rename keeps a later status change; the history shows an agent's and a person's changes by their names | A3, sidedb's undo |
 
 ### 5.2 The order
 
@@ -330,7 +343,7 @@ its task list. §6's questions are settled in A1's ADR, so ATM-1067 is skipped o
   the user's to approve.
 - **§6's questions** 4 to 8 are settled; A1's ADR records them. *(Round 4)* Questions 9 and 10 are new, for this
   round's review.
-- **Filing sidedb's issues** (question 10): the user's go-ahead first.
+- **Filing sidedb's issues** (question 10): done on the user's word (CR-441), as SDB-IN-1 and SDB-IN-2.
 - **The default for new projects** (question 8): ATM-1073's analysis, reviewed with the user, after A12.
 
 ## 6. Open questions for review
@@ -358,11 +371,13 @@ sidedb's own (its name, one document per item, the index) are settled, in
    A12's benchmark, real concurrent merges, a sprint of dogfooding, the three platforms, hosts that refuse custom
    refs). If it finds no issues, new projects get sidedb by default.
 
-9. **Undo** *(round 4)*: a task's history and an undo of its last change (A13), now that sidedb records both. In this
-   plan, or later?
-10. **Two issues for sidedb** *(round 4)*, from the spike's Windows figures ([its report](sidedb-0.1-spike.md#for-sidedb-proposed-to-file-with-the-users-go-ahead)):
-    a first push that writes no temporary file per item (60 s for 10,000 items on Windows), and a push of one change
-    whose cost doesn't grow with the database (2.7 s there at 10,000). File them in its repository?
+9. **Undo** *(round 4)*: a task's history and an undo of its last change (A13). The history is sidedb's already; an
+   undo that keeps later changes needs a sidedb feature (§2.1). Propose it to sidedb (a third inbox item), and A13 in
+   this plan after it, or later?
+10. **sidedb's Windows costs** *(round 4)*: settled (Hakan, CR-441): filed in its inbox
+    ([the spike's report](sidedb-0.1-spike.md#for-sidedb)): SDB-IN-1, a push writing one pack rather than a loose
+    object per item (57 s for a first push of 10,000 on Windows, the objects in 0.17 s as a pack), and SDB-IN-2,
+    small pushes starting fewer git processes (0.8 s for one change there).
 
 The numbers are kept from the questions' first list (1 to 3 were sidedb's), so replies in CR-414 and CR-422 still
 point at the right one.
