@@ -5,7 +5,7 @@
     Dug in with git's own timing (`GIT_TRACE_PERFORMANCE`) on Windows. The minute is sidedb writing each item as a **loose git object**, then `pack-objects` reading them all back: `hash-object -w` 19.8 s, `pack-objects` 30.3 s (3.0 s with the folder excluded from Defender), against 0.44 s each on Linux. Not fsync (26 s with it off), and not file creation as such (10,000 plain files: 2 s). The same 10,000 blobs written as **one pack** (`git fast-import`) took **0.17 s instead of 29 s**. So the fix is small and sidedb's: filed as SDB-IN-1 (your c8). The report's *Measured* section has the breakdown.
 
 ## (the review) · round 1 · t2
-- [ ] **Hakan Serce** · 2026-12-17T18:29:22Z · c2
+- [x] **Hakan Serce** · 2026-12-17T18:29:22Z · c2
   Do we need to do anything on the sidedb side for undo? I think what it already has (logs, restores) provides all neded functionality, but let me know if it can/should be improved.
   - **claude:04883633** · 2026-12-17T18:46:44Z · c10
     Yes, it needs sidedb. I checked its docs: a history commit names the fields it changed but holds **no values**, and nothing reads an item **as it was at a commit**. The two restores are `revert_item` (the whole item back to a commit: it undoes every later change, another machine's concurrent one too) and `revert_to` (whole items to a past state). So atm can't undo just one change (a rename, keeping the status change after it) with what's there.
@@ -20,6 +20,10 @@
         - **The API asked for:** `Store::undo(id, commit) -> UndoReport { commit, kept_later }`. It writes the inverse of that one commit as a new commit: texts and lists the way Loro's own undo does it, scalars back unless set again later (those are reported, not overwritten), and links and deletes reversed. As a nice-to-have, `get_at(id, commit)` or before-and-after values in history.
 
         The design now has §6 question 9 settled this way, and A13 after SDB-IN-3.
+        - **Hakan Serce** · 2026-12-17T19:16:28Z · c20
+          with undo, do you also need redo, or is that an undo of undo?
+          - **claude:04883633** · 2026-12-17T19:18:51Z · c21
+            An undo of the undo, with no separate API. SDB-IN-3 asks that an undo be a new commit, listed in history like any other, with `UndoReport.commit` naming it. So redo is `undo(id, that_commit)`, with the same rule: it reverses only what the undo did and keeps anything written since. atm keeps the redo stack itself, the commits its own undos made, the way an editor does, and drops it once a new change is made. One thing worth adding to SDB-IN-3 when we share the findings: undoing an undo must give back the text exactly as it was (Loro's undo does), not just the field's earlier value.
 
 ## docs/sidedb-0.1-spike.md:9 · round 1 · t3
 > - "ready" is computed by sidedb and can be queried;
@@ -32,11 +36,40 @@
     - **By queries, on indexed fields:** a sprint's counts by status in **1.6 ms**, the project's in **3.8 ms**, with nothing added to a write.
 
     So the design (§2.1, *Stats*) keeps per-task flags derived and searchable (ready, blocked, open comments), and counts many tasks by queries when read, with the task's sprint as an indexed field. A burndown would come from sidedb's event counts by day (not tried). If counting ever gets too slow, counts kept up to date as each write goes would be a sidedb feature; proposed, not filed.
+    - **Hakan Serce** · 2026-12-17T19:11:20Z · c19
+      this is good analysis that could help sidedb design and performance improvement. one more question before we decide how to share this with sidedb: did we try derived with incremental/streaming computations. We can fake it ourselves by adding a marker on each item and just querying not-yet-marked items while making an update, and so on. Can you try that as well? Then we can share findings and potential inmprovement ideas with sidedb. Share with me first.
+      - **claude:04883633** · 2026-12-17T19:28:10Z · c22
+        Tried, in three new sections (Linux only so far):
+
+        **Section 13, counts kept as writes go**, with a `Counter` per status on the sprint, on 10,000 tasks:
+        - **Eager:** the counters move in the same transaction as the status.
+        - **Marker and sweep:** a write marks the task, and a later pass recounts the marked tasks.
+        - **A local view:** counts moved by the change feed, never synced.
+
+        All three stay right on one clone, and the counters read in 0.08 ms. On two clones changing the same task apart, the counters drift: both clones count the change, and counters add every replica's increments. The local view stays right, because it reads the merged task.
+
+        **Section 15, your idea as derived data:**
+        - An expression can't read its own earlier derived value (it reads only the item and its neighbors), so a derived field on the sprint can't update itself incrementally.
+        - **Events can.** Each task derives an event for its status, with its sprint as the event's `what`, again only when that task changes.
+        - Counts from `event_counts`: the project's in **0.84 ms**, a sprint's in 4 ms (atm groups by `what`, since a query can't filter on it).
+        - Writes stay at **0.14 ms**, and the counts are right on two clones changing a task apart.
+
+        **Section 14, the real cost**, as you said: a link alone makes a write slow. A status change takes 132 ms under a sprint of 2,000 and 13 ms under one of 200, even though the sprint derives nothing. With the sprint as an indexed field and no link, it takes 0.14 ms. sidedb derives the linked item again with all its neighbors.
+
+        **For atm's design:** tasks name their sprint in a field, with no `in` link, and counts come from the task's side: queries, or derived events.
+
+        **Drafted for sidedb, for you to look at first** (the report's *For sidedb*, items 4 to 7):
+        - derive a neighbor again only when its kind derives something, and load its neighbors only for an expression that reads them;
+        - aggregates over linking items, kept as deltas on the merged item;
+        - event queries by `what`, or grouped by it;
+        - a note in the docs that counters add every replica's increments.
+
+        Not filed: tell me which to send, and whether the Windows VM should run sections 13 to 15 too.
 
 ## docs/sidedb-0.1-spike.md:75 · round 1 · t4
 > | 4 | **The change feed** | A cursor taken, then another process writes a task to the same clone: `changes(after cursor)` returns it 92 to 94 ms after that process's write returned, on Linux and Windows alike (sidedb checks for other processes' writes every 100 ms). | yes |
 
-- [ ] **Hakan Serce** · 2026-12-17T18:34:50Z · c4
+- [x] **Hakan Serce** · 2026-12-17T18:34:50Z · c4
   we would need one for each of the agents watching reviews for instance, does this hold with that ?
   - **claude:04883633** · 2026-12-17T18:46:46Z · c12
     It holds. New section 11: 20 processes, each with its own store and a feed wait on the same database, idle 8 s, then one write. Each checks the database every 100 ms. On Windows the 20 used **0.016 s of CPU together in 3 s** (about 0.5% of one core) and **11 MB each**, and all saw the write within **96 ms** (median 23 ms). Starting all 20 took 2.1 s there. On Linux: under 10 ms of CPU each, seen in 14 to 100 ms.
@@ -44,7 +77,7 @@
 ## docs/sidedb-0.1-spike.md:95 · round 1 · t5
 > | First push of the 10,000 | 1.2 s | **60 s** |
 
-- [ ] **Hakan Serce** · 2026-12-17T18:37:16Z · c5
+- [x] **Hakan Serce** · 2026-12-17T18:37:16Z · c5
   what about first pull? This is probably the more common usecase.
   - **claude:04883633** · 2026-12-17T18:46:46Z · c13
     Measured now. A new clone's first pull, opening the store included: **7.5 s for 10,000 items** on Windows (1.7 s on Linux), **1.5 s for 1,000** (0.19 s), and a later pull of one change 0.45 s (0.05 s). So this project's ~1,100 tasks on a new Windows machine: about 1.5 s. I didn't trace the pull; SDB-IN-1 says it may share the cause.
@@ -52,7 +85,7 @@
 ## docs/sidedb-0.1-spike.md:96 · round 1 · t6
 > | Push of one change, among 10,000 | 0.24 s | **2.7 s** |
 
-- [ ] **Hakan Serce** · 2026-12-17T18:37:38Z · c6
+- [x] **Hakan Serce** · 2026-12-17T18:37:38Z · c6
   is it blocking or async?
   - **claude:04883633** · 2026-12-17T18:46:47Z · c14
     Blocking: sidedb has no async API and no thread of its own, so a sync holds up whoever calls it. Whether atm waits depends on where it's called: the service's watch, or `spawn_blocking` in the server, so no command or request waits. A command syncs itself (`sync_if_due`) only when no service runs, and then waits for it: about 0.8 s on Windows when a push is due. `atm sync` waits on purpose.
@@ -62,7 +95,7 @@
 ## docs/sidedb-0.1-spike.md:68 · round 1 · t7
 > ## What held
 
-- [ ] **Hakan Serce** · 2026-12-17T18:38:55Z · c7
+- [x] **Hakan Serce** · 2026-12-17T18:38:55Z · c7
   Do we have any checks on multiple agents working on the same task, changing description, adding notes,  setting status, and merging these. How does it work?
   - **claude:04883633** · 2026-12-17T18:46:47Z · c15
     Section 3 covered two clones on a status and a description; I added section 12 for the rest:
@@ -72,7 +105,7 @@
 ## docs/sidedb-0.1-spike.md:157 · round 1 · t8
 > ## For sidedb (proposed, to file with the user's go-ahead)
 
-- [ ] **Hakan Serce** · 2026-12-17T18:43:19Z · c8
+- [x] **Hakan Serce** · 2026-12-17T18:43:19Z · c8
   file these to sidedb inbox
   - **claude:04883633** · 2026-12-17T18:46:48Z · c16
     Filed in sidedb's inbox, rewritten with this round's traces: **SDB-IN-1** (a push writes one pack, not a loose object per item: 57 s against 0.17 s) and **SDB-IN-2** (small pushes: don't read back what was just pushed, start fewer git processes, build the tree from the changed folders). Undo (c2) and kept counts (c3) are proposed in the report, not filed.

@@ -7,7 +7,7 @@ tasks = ["ATM-1108"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-17T17:39:57Z
-updated = 2026-12-17T19:06:38Z
+updated = 2026-12-17T19:28:11Z
 +++
 
 sidedb 0.1.0 checked against atm's plan: its public docs read, a spike run on Linux and the Windows VM, and the design's round 4 written. The plan's tasks (ATM-1076 to ATM-1090) are edited once this is approved.

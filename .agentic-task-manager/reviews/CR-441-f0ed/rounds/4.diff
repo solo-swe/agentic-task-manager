@@ -1,0 +1,774 @@
+diff --git a/docs/git-ref-store-design.md b/docs/git-ref-store-design.md
+index a79641dd..681688e2 100644
+--- a/docs/git-ref-store-design.md
++++ b/docs/git-ref-store-design.md
+@@ -75,7 +75,7 @@ What it costs:
+ | `project` | key, name, vocabularies, workflow, components, review modes, repository | none |
+ | `sprint` | name, goal, release, due, state, order | none |
+ | `release` | name, state, PRs | none |
+-| `task` | key, name, *description*, status, type, priority, labels, files, sprint, review mode, `with`, owner, worker and its heartbeat (§2.2), timestamps, notes (a list) | `depends_on` → task (another project's too, ADR-007), `in` → sprint, `from` → inbox item |
++| `task` | key, name, *description*, status, type, priority, labels, files, sprint, review mode, `with`, owner, worker and its heartbeat (§2.2), timestamps, notes (a list) | `depends_on` → task (another project's too, ADR-007), `from` → inbox item; its sprint a field, not a link (*Stats*, below) |
+ | `inbox_item` | key, *text*, state, replies (a list) | `became` → task |
+ | `review` | key, title, state, decision | `about` → task |
+ | `round` | its number, its recipe (below) | `of` → review |
+@@ -115,7 +115,11 @@ sidedb as SDB-IN-3; A13 waits for it (§6 question 9).
+ CEL and queried. What counts many tasks (a sprint's tasks by status, the project's) is counted by queries on indexed
+ fields when read: 1.6 ms for a sprint of 2,000 and 3.8 ms for 10,000 tasks in the spike. A count derived on the sprint
+ works, but makes every write to its tasks 400 times slower (175 ms in a sprint of 2,000), as the sprint is derived
+-again over all of them. So a task keeps its sprint as an indexed field beside its `in` link.
++again over all of them. And the link alone costs that: sidedb derives a linked item again with all its neighbors,
++whatever it derives (132 ms a write under a sprint of 2,000, 0.14 ms with no link). So **a task names its sprint in an
++indexed field, with no `in` link**, and counts come from the task's side: queries, or an event each task derives,
++which sidedb counts (`event_counts`: the project's in 0.84 ms; a sprint's in 4 ms, grouped by atm), right across
++clones. Counters kept on the sprint drift when two clones count the same change (the spike's sections 13 to 15).
+ 
+ **Where the work is** (§6 question 5): a task has one status, the same from every branch and worktree, as in a task
+ tracker like JIRA. Beside it, atm derives where the task's work is, from version control and never stored: its
+diff --git a/docs/sidedb-0.1-spike.md b/docs/sidedb-0.1-spike.md
+index 99661131..7246ca8d 100644
+--- a/docs/sidedb-0.1-spike.md
++++ b/docs/sidedb-0.1-spike.md
+@@ -31,12 +31,13 @@ SDB-IN-2).
+     `windows-2025`.
+ - **The code:** about 1,100 lines in [`spikes/sidedb-0.1/`](../spikes/sidedb-0.1/), a workspace of its own that CI
+   never builds. `cargo run --release --manifest-path spikes/sidedb-0.1/Cargo.toml -- <an empty folder>` runs it
+-  again; `-- push <folder> <items>`, `stats <folder>`, `feeds <folder> <watchers>` and `agents <folder>` run one
+-  measurement alone.
++  again; `-- push <folder> <items>`, `stats <folder>`, `feeds <folder> <watchers>`, `agents <folder>`,
++  `incremental <folder>`, `links <folder>` and `events <folder>` run one measurement alone. Round 3's sections ran on
++  Linux only.
+ 
+ ## What it tried
+ 
+-One program, twelve sections (10 to 12 added in the review's round 2). Each makes what it needs:
++One program, fifteen sections (10 to 12 added in the review's round 2, 13 to 15 in round 3). Each makes what it needs:
+ - a bare remote and two clones of it;
+ - for the server section, a store shared by threads.
+ 
+@@ -87,6 +88,9 @@ done).
+ | 7 | **In an async server** | One store behind a mutex, 200 requests (50 writes, 150 queries) through tokio's `spawn_blocking`, and a watch on a thread of its own with its own store: the watch saw all 50 new tasks. | yes |
+ | 10 | **Sprint and project stats** | 10,000 tasks in five sprints of 2,000. A sprint's `tasks`, `done` and `open` derived in CEL from the tasks linking to it: right (2000, 1200, 800), moved by a task's change, and a query finds the sprints with `open = 0`. But every write to a task of that sprint then takes 175 ms (340 ms on Windows), not 0.4 ms: the sprint is derived again over its 2,000 neighbors. The same counts by queries on the task's indexed `sprint` and `status`: 1.6 ms for a sprint, 3.8 ms for the project, nothing added to a write. | counts by queries, yes; derived on the sprint, too slow |
+ | 11 | **20 watchers** | 20 processes, each with its own store and a `changes` wait on one database (an agent's review watch each), idle for 8 s, then one write. | yes, below |
++| 13 | **Counts kept as writes go** *(round 3)* | Sprints with a `Counter` per status, on 10,000 tasks. **Eager:** a status change moves the sprint's counters in the same transaction. **Marker and sweep:** a write marks the task, and a sweep counts the marked tasks again. **A local view:** counts built once and moved by the change feed, never synced. Reading a sprint's counters: 0.08 ms (queries: 1.5 ms). On one clone all three stay right (the sweep: 100 in 0.93 s). On two clones changing one task apart, the eager counters and the sweep drift by 2: both machines count the same change, and their increments add up. A repair from queries fixes it, from one clone at a time. The local view stays right, as it reads the merged tasks. One case came out right where a double count was expected (a change pulled before its sweep, swept on both): not explained yet. | counters drift; the local view, yes |
++| 14 | **A link to a big item** *(round 3)* | 10,000 tasks in 5 sprints, the sprints deriving nothing. A status change: 132 ms when the task links to a sprint of 2,000, 13 ms for a sprint of 200, 0.14 ms with the sprint as an indexed field and no link. | no: a sidedb cost |
++| 15 | **Counts derived as events** *(round 3)* | Each task derives an event for its status (`KindSchema::event`, its `what` the sprint), again only when it changes. The project's counts from `event_counts`: 0.84 ms. A sprint's: 4 ms, reading the events and grouping them, as an event query can't filter on `what`. A status change: 0.14 ms. The same task changed on two clones apart: right on both. Probes: an expression reads only the item and its neighbors, not its earlier derived value. | yes |
+ | 12 | **Several agents on one task** | Apart, on two clones: each adds a note, renames, edits the description and sets a status. Both notes and both edits kept, the same on both clones; `name` and `status` reported as concurrent writes, the status settled by atm's rule, the name the same on both (Loro's pick, which atm could report as a conflict instead). At once, in one clone: four processes write the task 50 times each (a note, a letter in the description, a status): all 200 notes and 200 letters there, no write refused, 0.32 s (0.68 s on Windows). | yes |
+ 
+ ## Measured
+@@ -173,12 +177,13 @@ done).
+ 5. **The author is atm's actor.** sidedb records the clone's git user, so an agent's writes would show as the
+    person's. atm opens its stores `with_author` the actor it already resolves (an agent's session, or the person).
+    sidedb calls the author a claim, not proof, the same as `tasks.json`'s `created_by` today.
+-6. **Counts by queries, flags derived** *(round 2)*. What is about one task (ready, blocked, its open comments) is
+-   derived on the task, and queried. What counts many tasks (a sprint's done and open, the project's by status) is
+-   counted by queries on indexed fields at read time, never derived on the sprint: a derived count makes every write
+-   to a task of a big sprint 400 times slower. The task gets an indexed `sprint` field beside its `in` link, so a
+-   sprint's counts are queries. Stats over time (a burndown) would come from the events sidedb keeps
+-   (`Store::event_counts`, by day), not tried here.
++6. **No link from a task to its sprint; counts from the task's side** *(rounds 2 and 3)*. A link to an item many
++   others link to makes every write to them slow (section 14: 132 ms in a sprint of 2,000, 0.14 ms with no link), as
++   sidedb derives the linked item again with all its neighbors, whatever it derives. So a task names its sprint in an
++   indexed field, and no link. What is about one task (ready, blocked, its open comments) is derived on the task and
++   queried. Counts of many tasks come from the task's side too: by queries on indexed fields (1.6 ms a sprint), or,
++   incrementally, from an event each task derives (section 15: the project's counts in 0.84 ms, a sprint's in 4 ms,
++   writes unchanged, right across clones). Never from a count derived or kept on the sprint (sections 10 and 13).
+ 
+ What it confirms, beyond those six:
+ - **"Ready" and "blocked" are sidedb's,** as CEL in the schema. They are computed again for a task's neighbors when
+@@ -212,6 +217,17 @@ Filed in its inbox (round 2, on the user's word in CR-441):
+ 3. **SDB-IN-3, undo of one commit, keeping later changes** (*What it changes* 3), which A13 needs: `Store::undo(item,
+    commit)`, with `get_at` or before-and-after values in history as a nice-to-have.
+ 
+-Proposed, not filed (round 2):
+-4. **Counts kept as a write goes** (a sprint's tasks by status, kept up to date by each write rather than derived again
+-   over every neighbor), if counting by queries ever proves too slow. Not needed today: 1.6 ms a sprint.
++**Drafted for the user, not filed** (round 3, CR-441 c19: shared with the user first):
++4. **Derive a neighbor again only when it needs it.** A write derives each linked item again with all of its own
++   neighbors, even when its kind derives nothing (section 14: 132 ms a write under a sprint of 2,000). Skip a neighbor
++   whose kind has no derived field and no event, and load a neighbor's neighbors only for an expression that reads
++   them. With no hook's `derive` either, nothing need be loaded at all.
++5. **Aggregates kept incrementally.** A count, or a sum, over the items linking to one (a sprint's tasks by status),
++   kept by each change of a linking item, as the delta of its old and new contribution, rather than derived again over
++   every neighbor (sections 10 and 13). The delta is computed on the merged item, so two replicas changing it apart
++   can't count it twice, as counters kept by the application do (section 13).
++6. **Events queried by their `what`, or grouped by it.** `EventQuery::what(...)`, or `event_counts` by `what`, so a
++   sprint's counts come from the index rather than reading every event (section 15: 4 ms a sprint, against 0.84 ms for
++   the project).
++7. **Say in the docs that a `Counter` adds every replica's increments,** so counts an application keeps with them
++   from its own reading of an item drift when two replicas count the same change (section 13).
+diff --git a/spikes/sidedb-0.1/src/main.rs b/spikes/sidedb-0.1/src/main.rs
+index a58f001e..7a496aac 100644
+--- a/spikes/sidedb-0.1/src/main.rs
++++ b/spikes/sidedb-0.1/src/main.rs
+@@ -54,6 +54,9 @@ fn main() -> Res<()> {
+         match mode.as_str() {
+             "stats" => return stats_section(&work),
+             "agents" => return many_agents_section(&work),
++            "incremental" => return incremental_section(&work),
++            "links" => return links_section(&work),
++            "events" => return derived_events_section(&work),
+             "feeds" => {
+                 let n: usize = args.get(3).map_or(Ok(20), |s| s.parse())?;
+                 return feeds_section(&work, n);
+@@ -80,6 +83,9 @@ fn main() -> Res<()> {
+     stats_section(&work)?;
+     feeds_section(&work, 20)?;
+     many_agents_section(&work)?;
++    incremental_section(&work)?;
++    links_section(&work)?;
++    derived_events_section(&work)?;
+     Ok(())
+ }
+ 
+@@ -513,6 +519,597 @@ fn concurrent_section(a: &Path, b: &Path, sa: &mut Store, sb: &mut Store, ids: &
+     Ok(())
+ }
+ 
++const COUNTED: [&str; 4] = ["todo", "in_progress", "done", "skipped"];
++
++fn scalar_str(s: &Store, id: ItemId, field: &str) -> Res<String> {
++    let item = s.get(id)?.ok_or("no item")?;
++    Ok(match item.field(field) {
++        Some(Value::Scalar(Scalar::String(v))) => v.clone(),
++        _ => String::new(),
++    })
++}
++
++fn counter(s: &Store, id: ItemId, field: &str) -> Res<f64> {
++    let item = s.get(id)?.ok_or("no item")?;
++    Ok(match item.field(field) {
++        Some(Value::Counter(n)) => *n,
++        _ => 0.0,
++    })
++}
++
++/// The truth: each sprint's counts by status, by queries
++fn truth(s: &Store, names: &[String]) -> Res<Vec<[usize; 4]>> {
++    names
++        .iter()
++        .map(|name| {
++            let mut row = [0; 4];
++            for (i, st) in COUNTED.iter().enumerate() {
++                row[i] = s
++                    .query(
++                        &Query::kind("task")
++                            .eq("sprint", name.as_str())
++                            .eq("status", *st),
++                    )?
++                    .len();
++            }
++            Ok(row)
++        })
++        .collect()
++}
++
++/// The sprints' counters against the truth: how many of the 20 numbers are off, and by how much in all
++fn check(s: &Store, sprints: &[ItemId], names: &[String]) -> Res<String> {
++    let truth = truth(s, names)?;
++    let (mut off, mut by) = (0, 0.0);
++    for (sp, row) in sprints.iter().zip(&truth) {
++        for (i, st) in COUNTED.iter().enumerate() {
++            let d = counter(s, *sp, &format!("n_{st}"))? - row[i] as f64;
++            if d != 0.0 {
++                off += 1;
++                by += d.abs();
++            }
++        }
++    }
++    Ok(if off == 0 {
++        "right".into()
++    } else {
++        format!("WRONG: {off} of 20 counters off, by {by} in all")
++    })
++}
++
++/// The counters set to what queries count, by incrementing each by its difference
++fn repair(s: &mut Store, sprints: &[ItemId], names: &[String]) -> Res<()> {
++    let truth = truth(s, names)?;
++    let mut changes = Vec::new();
++    for (sp, row) in sprints.iter().zip(&truth) {
++        let mut c = Change::update(*sp);
++        for (i, st) in COUNTED.iter().enumerate() {
++            let field = format!("n_{st}");
++            let d = row[i] as f64 - counter(s, *sp, &field)?;
++            if d != 0.0 {
++                c = c.increment(field, d);
++            }
++        }
++        changes.push(c);
++    }
++    s.put_all(changes)?;
++    Ok(())
++}
++
++/// Way 1, eager: the task's status and its sprint's counters in one transaction
++fn eager_set(s: &mut Store, task: ItemId, sprint: ItemId, new: &str) -> Res<()> {
++    let old = scalar_str(s, task, "counted")?;
++    s.put_all(vec![
++        Change::update(task).set("status", new).set("counted", new),
++        Change::update(sprint)
++            .increment(format!("n_{old}"), -1.0)
++            .increment(format!("n_{new}"), 1.0),
++    ])?;
++    Ok(())
++}
++
++/// Way 2, the write: only the status, and the marker that a sweep owes the task a count
++fn lazy_set(s: &mut Store, task: ItemId, new: &str) -> Res<()> {
++    s.put(Change::update(task).set("status", new).set("dirty", true))?;
++    Ok(())
++}
++
++/// Way 2, the sweep: the marked tasks counted again, their sprints' counters moved, the marks taken off, in one
++/// transaction
++fn sweep(s: &mut Store, sprint_of: &std::collections::HashMap<String, ItemId>) -> Res<usize> {
++    let dirty = s.query(&Query::kind("task").eq("dirty", true))?;
++    let mut changes = Vec::new();
++    for t in &dirty {
++        let (old, new) = (scalar_str(s, *t, "counted")?, scalar_str(s, *t, "status")?);
++        let sp = sprint_of[&scalar_str(s, *t, "sprint")?];
++        changes.push(
++            Change::update(*t)
++                .set("counted", new.as_str())
++                .set("dirty", false),
++        );
++        if old != new {
++            changes.push(
++                Change::update(sp)
++                    .increment(format!("n_{old}"), -1.0)
++                    .increment(format!("n_{new}"), 1.0),
++            );
++        }
++    }
++    s.put_all(changes)?;
++    Ok(dirty.len())
++}
++
++/// Way 3: counts kept by this process alone, never synced: built once, then moved by the change feed
++struct LocalView {
++    of_task: std::collections::HashMap<ItemId, (String, String)>,
++    counts: std::collections::HashMap<(String, String), i64>,
++    cursor: sidedb::Cursor,
++}
++
++impl LocalView {
++    fn build(s: &mut Store) -> Res<Self> {
++        let cursor = s.changes(Since::Now, Duration::ZERO)?.cursor;
++        let mut view = LocalView {
++            of_task: Default::default(),
++            counts: Default::default(),
++            cursor,
++        };
++        for t in s.query(&Query::kind("task"))? {
++            let key = (scalar_str(s, t, "sprint")?, scalar_str(s, t, "status")?);
++            *view.counts.entry(key.clone()).or_default() += 1;
++            view.of_task.insert(t, key);
++        }
++        Ok(view)
++    }
++
++    fn catch_up(&mut self, s: &mut Store) -> Res<usize> {
++        let ch = s.changes(Since::After(self.cursor.clone()), Duration::ZERO)?;
++        self.cursor = ch.cursor.clone();
++        let mut moved = 0;
++        for change in ch.items {
++            let t = change.id;
++            if s.get(t)?.is_none() {
++                continue;
++            }
++            let key = (scalar_str(s, t, "sprint")?, scalar_str(s, t, "status")?);
++            // a sprint has neither: only tasks are counted
++            if key.1.is_empty() {
++                continue;
++            }
++            if let Some(old) = self.of_task.insert(t, key.clone()) {
++                *self.counts.entry(old).or_default() -= 1;
++            }
++            *self.counts.entry(key).or_default() += 1;
++            moved += 1;
++        }
++        Ok(moved)
++    }
++
++    fn check(&self, s: &Store, names: &[String]) -> Res<String> {
++        let truth = truth(s, names)?;
++        let mut off = 0;
++        for (name, row) in names.iter().zip(&truth) {
++            for (i, st) in COUNTED.iter().enumerate() {
++                let have = self
++                    .counts
++                    .get(&(name.clone(), st.to_string()))
++                    .copied()
++                    .unwrap_or(0);
++                if have != row[i] as i64 {
++                    off += 1;
++                }
++            }
++        }
++        Ok(if off == 0 {
++            "right".into()
++        } else {
++            format!("WRONG: {off} of 20 off")
++        })
++    }
++}
++
++/// 15. Counts derived incrementally, on the task's side: each task derives an event while it is done (its `what` the
++/// sprint), only when it changes, and sidedb counts the events; no task links to its sprint
++fn derived_events_section(work: &Path) -> Res<()> {
++    use sidedb::{EventQuery, EventRule, KindSchema, Schema};
++    use std::num::NonZeroU64;
++    println!("\n## 15. Counts derived as events, on the task's side");
++    // What a derived expression can read: a few probes, each a schema of its own
++    for (name, expr) in [
++        ("its own earlier derived value", "has(item.derived) ? 1 : 0"),
++        ("a previous value", "has(previous) ? 1 : 0"),
++        ("an unknown name", "zzz"),
++    ] {
++        let r = repo(
++            work,
++            &format!("probe-{}", name.replace(' ', "-").replace('\'', "")),
++        )?;
++        let schema = Schema::new().kind(
++            "task",
++            KindSchema::new()
++                .field("status", FieldType::Scalar)
++                .derived_as("x", expr),
++        );
++        let opened = Store::open_in_repository(&r, "probe", schema);
++        let said = match opened {
++            Err(e) => format!("refused: {e}"),
++            Ok(mut s) => match s.put(Change::create("task").set("status", "todo")) {
++                Ok(id) => format!("taken; derived {:?}", s.derived(id)?),
++                Err(e) => format!("a write refused: {e}"),
++            },
++        };
++        println!("- probe, {name} ({expr}): {said}");
++    }
++    let mut statuses = KindSchema::new()
++        .field("status", FieldType::Scalar)
++        .index("status")
++        .field("sprint", FieldType::Scalar)
++        .index("sprint")
++        .field("at", FieldType::Scalar);
++    for st in COUNTED {
++        statuses = statuses.event(
++            st,
++            EventRule::new(
++                format!("has(item.fields.status) && item.fields.status == '{st}'"),
++                "has(item.fields.at) ? item.fields.at : 0",
++            )
++            .what("has(item.fields.sprint) ? item.fields.sprint : ''"),
++        );
++    }
++    let schema = || Schema::new().kind("task", statuses.clone());
++    let w = work.join("events");
++    std::fs::create_dir_all(&w)?;
++    let (a, b) = clones(&w)?;
++    let mut sa = Store::open_in_repository(&a, "ev", schema())?;
++    let names: Vec<String> = (0..5).map(|i| format!("Sprint {i}")).collect();
++    let changes: Vec<Change> = (0..10_000)
++        .map(|i| {
++            Change::create("task")
++                .set("status", COUNTED[(i / 5) % 4])
++                .set("sprint", names[i % 5].as_str())
++                .set("at", i as i64)
++        })
++        .collect();
++    let t = Instant::now();
++    let ids = sa.put_all(changes)?;
++    println!("- 10,000 tasks, each deriving its event: {:?}", t.elapsed());
++    let all = NonZeroU64::new(u64::MAX / 4).unwrap();
++    let project = |s: &Store| -> Res<Vec<u64>> {
++        COUNTED
++            .iter()
++            .map(|st| {
++                Ok(s.event_counts(&EventQuery::new().kind(*st), all)?
++                    .iter()
++                    .map(|(_, n)| *n)
++                    .sum())
++            })
++            .collect()
++    };
++    let by_sprint = |s: &Store| -> Res<std::collections::BTreeMap<(String, String), usize>> {
++        let mut m = std::collections::BTreeMap::new();
++        for st in COUNTED {
++            for (_, e) in s.events(&EventQuery::new().kind(st))? {
++                *m.entry((e.what.clone(), st.to_string())).or_insert(0) += 1;
++            }
++        }
++        Ok(m)
++    };
++    let agree = |s: &Store| -> Res<String> {
++        let ev = by_sprint(s)?;
++        let truth = truth(s, &names)?;
++        let mut off = 0;
++        for (name, row) in names.iter().zip(&truth) {
++            for (i, st) in COUNTED.iter().enumerate() {
++                if ev
++                    .get(&(name.clone(), st.to_string()))
++                    .copied()
++                    .unwrap_or(0)
++                    != row[i]
++                {
++                    off += 1;
++                }
++            }
++        }
++        Ok(if off == 0 {
++            "right".into()
++        } else {
++            format!("WRONG: {off} of 20 off")
++        })
++    };
++    let t = Instant::now();
++    let p = project(&sa)?;
++    println!(
++        "- the project's counts from event_counts: {p:?} in {:?}",
++        t.elapsed()
++    );
++    let t = Instant::now();
++    let m = by_sprint(&sa)?;
++    println!(
++        "- the sprints' counts, the events read and grouped by sprint: {} groups in {:?}; {}",
++        m.len(),
++        t.elapsed(),
++        agree(&sa)?
++    );
++    let t = Instant::now();
++    for id in &ids[..100] {
++        sa.put(Change::update(*id).set("status", "done"))?;
++    }
++    println!(
++        "- 100 status changes: {:?} each; counts after: {:?}; {}",
++        t.elapsed() / 100,
++        project(&sa)?,
++        agree(&sa)?
++    );
++    sa.sync(&mut transport(&a)?)?;
++    let mut sb = Store::open_in_repository(&b, "ev", schema())?;
++    sb.sync(&mut transport(&b)?)?;
++    let t1 = ids[1000];
++    sa.put(Change::update(t1).set("status", "done"))?;
++    sb.put(Change::update(t1).set("status", "in_progress"))?;
++    sa.sync(&mut transport(&a)?)?;
++    sb.sync(&mut transport(&b)?)?;
++    sa.sync(&mut transport(&a)?)?;
++    println!(
++        "- the same task changed on two clones apart, then synced: a {}; b {}",
++        agree(&sa)?,
++        agree(&sb)?
++    );
++    Ok(())
++}
++
++/// 14. What a link to a big item costs a write: 10,000 tasks in 5 sprints, linked to their sprint or not
++fn links_section(work: &Path) -> Res<()> {
++    println!("\n## 14. A link to a big item");
++    for (name, linked, per_sprint) in [
++        ("linked to a sprint of 2,000", true, 2_000),
++        ("linked to a sprint of 200", true, 200),
++        ("not linked, sprint as a field", false, 2_000),
++    ] {
++        let r = repo(work, &format!("links-{linked}-{per_sprint}"))?;
++        let mut s = Store::open_in_repository(&r, model::NAME, model::schema_lean())?;
++        let n_sprints = 10_000 / per_sprint;
++        let sprints: Vec<ItemId> = (0..n_sprints)
++            .map(|i| s.put(Change::create("sprint").set("name", format!("S{i}"))))
++            .collect::<Result<_, _>>()?;
++        let changes: Vec<Change> = (0..10_000)
++            .map(|i| {
++                let c = Change::create("task")
++                    .set("key", format!("ATM-{i}"))
++                    .set("status", "todo")
++                    .set("sprint", format!("S{}", i % n_sprints));
++                if linked {
++                    c.link("in", sprints[i % n_sprints])
++                } else {
++                    c
++                }
++            })
++            .collect();
++        let t = Instant::now();
++        let ids = s.put_all(changes)?;
++        let load = t.elapsed();
++        let t = Instant::now();
++        for id in &ids[..50] {
++            s.put(Change::update(*id).set("status", "done"))?;
++        }
++        println!(
++            "- {name}: 10,000 written in {load:?}; a status change {:?}",
++            t.elapsed() / 50
++        );
++    }
++    Ok(())
++}
++
++/// 13. Counts kept as writes go, three ways, on 10,000 tasks in 5 sprints of 2,000, and two clones writing apart
++fn incremental_section(work: &Path) -> Res<()> {
++    use std::collections::HashMap;
++    println!("\n## 13. Counts kept as writes go");
++    let w = work.join("incr");
++    std::fs::create_dir_all(&w)?;
++    let (a, b) = clones(&w)?;
++    let mut sa = Store::open_in_repository(&a, model::NAME, model::schema_lean())?;
++    let names: Vec<String> = (0..5).map(|i| format!("Sprint {i}")).collect();
++    let sprints: Vec<ItemId> = names
++        .iter()
++        .map(|n| {
++            sa.put(
++                Change::create("sprint")
++                    .set("name", n.as_str())
++                    .set("state", "active"),
++            )
++        })
++        .collect::<Result<_, _>>()?;
++    let sprint_of: HashMap<String, ItemId> =
++        names.iter().cloned().zip(sprints.iter().copied()).collect();
++    let mut changes = Vec::new();
++    let mut totals = vec![[0.0; 4]; 5];
++    for i in 0..10_000 {
++        let st = (i / 5) % 4;
++        totals[i % 5][st] += 1.0;
++        changes.push(
++            Change::create("task")
++                .set("key", format!("ATM-{i}"))
++                .set("status", COUNTED[st])
++                .set("counted", COUNTED[st])
++                .set("dirty", false)
++                .set("sprint", names[i % 5].as_str())
++                .link("in", sprints[i % 5]),
++        );
++    }
++    for (sp, row) in sprints.iter().zip(&totals) {
++        let mut c = Change::update(*sp);
++        for (i, st) in COUNTED.iter().enumerate() {
++            c = c.increment(format!("n_{st}"), row[i]);
++        }
++        changes.push(c);
++    }
++    let t = Instant::now();
++    let ids = sa.put_all(changes)?;
++    println!(
++        "- 10,000 tasks and their sprints' counters, one put_all: {:?}; {}",
++        t.elapsed(),
++        check(&sa, &sprints, &names)?
++    );
++    let tasks = &ids[..10_000];
++    let next = |i: usize| COUNTED[(i / 5 + 1) % 4];
++
++    // Reading: one sprint's four counters against four queries
++    let t = Instant::now();
++    for st in COUNTED {
++        counter(&sa, sprints[0], &format!("n_{st}"))?;
++    }
++    let read_counters = t.elapsed();
++    let t = Instant::now();
++    truth(&sa, &names[..1])?;
++    println!(
++        "- reading a sprint's counts: counters {read_counters:?}, queries {:?}",
++        t.elapsed()
++    );
++
++    // A plain status change, for comparison
++    let t = Instant::now();
++    for i in 0..100 {
++        sa.put(Change::update(tasks[i]).set("status", next(i)))?;
++    }
++    println!("- 100 plain status changes: {:?} each", t.elapsed() / 100);
++    for i in 0..100 {
++        sa.put(Change::update(tasks[i]).set("status", COUNTED[(i / 5) % 4]))?;
++    }
++
++    // Way 1: eager (every way moves its 100 tasks to one status, so a count that missed them shows)
++    let t = Instant::now();
++    for i in 100..200 {
++        eager_set(&mut sa, tasks[i], sprints[i % 5], "done")?;
++    }
++    println!(
++        "- way 1, eager: 100 changes, {:?} each; {}",
++        t.elapsed() / 100,
++        check(&sa, &sprints, &names)?
++    );
++
++    // Way 2: marker and sweep
++    let t = Instant::now();
++    for i in 200..300 {
++        lazy_set(&mut sa, tasks[i], "skipped")?;
++    }
++    let writes = t.elapsed() / 100;
++    let before = check(&sa, &sprints, &names)?;
++    let t = Instant::now();
++    let n = sweep(&mut sa, &sprint_of)?;
++    println!(
++        "- way 2, marker and sweep: 100 changes, {writes:?} each ({before} before the sweep); a sweep of {n} in {:?}; {}",
++        t.elapsed(),
++        check(&sa, &sprints, &names)?
++    );
++    let t = Instant::now();
++    let n = sweep(&mut sa, &sprint_of)?;
++    println!("- a sweep with nothing marked ({n}): {:?}", t.elapsed());
++
++    // Way 3: a local view from the change feed
++    let t = Instant::now();
++    let mut view = LocalView::build(&mut sa)?;
++    println!(
++        "- way 3, a local view: built from 10,000 tasks in {:?}; {}",
++        t.elapsed(),
++        view.check(&sa, &names)?
++    );
++    for i in 300..400 {
++        sa.put(Change::update(tasks[i]).set("status", "in_progress"))?;
++    }
++    let t = Instant::now();
++    let moved = view.catch_up(&mut sa)?;
++    println!(
++        "- 100 plain changes later, the view caught up on {moved} in {:?}; {}",
++        t.elapsed(),
++        view.check(&sa, &names)?
++    );
++    // the counters didn't see those 100: put them back for the clone tests
++    for i in 300..400 {
++        sa.put(Change::update(tasks[i]).set("status", COUNTED[(i / 5) % 4]))?;
++    }
++    view.catch_up(&mut sa)?;
++
++    // Two clones writing apart
++    sa.sync(&mut transport(&a)?)?;
++    let mut sb = Store::open_in_repository(&b, model::NAME, model::schema_lean())?;
++    sb.sync(&mut transport(&b)?)?;
++    let mut vb = LocalView::build(&mut sb)?;
++    println!(
++        "\n- two clones, each with all of it; b {}",
++        check(&sb, &sprints, &names)?
++    );
++    let sync_both = |sa: &mut Store, sb: &mut Store| -> Res<()> {
++        sa.sync(&mut transport(&a)?)?;
++        sb.sync(&mut transport(&b)?)?;
++        sa.sync(&mut transport(&a)?)?;
++        Ok(())
++    };
++    // Way 1: the same task, a sets it done, b in progress (both from to do: tasks[1000] is todo)
++    let (t1, sp1) = (tasks[1000], sprints[0]);
++    eager_set(&mut sa, t1, sp1, "done")?;
++    eager_set(&mut sb, t1, sp1, "in_progress")?;
++    sync_both(&mut sa, &mut sb)?;
++    println!(
++        "- way 1, the same task changed on both: status {:?}, counted as {:?}; a {}; b {}",
++        scalar_str(&sa, t1, "status")?,
++        scalar_str(&sa, t1, "counted")?,
++        check(&sa, &sprints, &names)?,
++        check(&sb, &sprints, &names)?
++    );
++    let t = Instant::now();
++    repair(&mut sa, &sprints, &names)?;
++    let took = t.elapsed();
++    sync_both(&mut sa, &mut sb)?;
++    println!(
++        "- a repair from queries on a alone ({took:?}), then a sync: a {}; b {}",
++        check(&sa, &sprints, &names)?,
++        check(&sb, &sprints, &names)?
++    );
++    // Way 2, case 1: the same task marked on both, each clone sweeps, then sync
++    let t2 = tasks[1005];
++    lazy_set(&mut sa, t2, "done")?;
++    lazy_set(&mut sb, t2, "skipped")?;
++    sweep(&mut sa, &sprint_of)?;
++    sweep(&mut sb, &sprint_of)?;
++    sync_both(&mut sa, &mut sb)?;
++    println!(
++        "- way 2, the same task marked on both, each clone sweeping it: a {}; b {}",
++        check(&sa, &sprints, &names)?,
++        check(&sb, &sprints, &names)?
++    );
++    repair(&mut sa, &sprints, &names)?;
++    sync_both(&mut sa, &mut sb)?;
++    // Way 2, case 2: one change on a, synced before a sweeps; both sweep it
++    let t3 = tasks[1010];
++    lazy_set(&mut sa, t3, "done")?;
++    sync_both(&mut sa, &mut sb)?;
++    sweep(&mut sb, &sprint_of)?;
++    sweep(&mut sa, &sprint_of)?;
++    sync_both(&mut sa, &mut sb)?;
++    println!(
++        "- way 2, one change on a, pulled by b before a swept, both sweeping it: a {}; b {}",
++        check(&sa, &sprints, &names)?,
++        check(&sb, &sprints, &names)?
++    );
++    // A repair on each clone at once: each sets the counters to its queries, and both corrections add up
++    repair(&mut sa, &sprints, &names)?;
++    repair(&mut sb, &sprints, &names)?;
++    sync_both(&mut sa, &mut sb)?;
++    println!(
++        "- a repair from queries run on both clones before they sync: a {}; b {}",
++        check(&sa, &sprints, &names)?,
++        check(&sb, &sprints, &names)?
++    );
++    // Way 3: each clone's view, caught up on all of the above
++    view.catch_up(&mut sa)?;
++    vb.catch_up(&mut sb)?;
++    println!(
++        "- way 3, each clone's view after all of it: a {}; b {}",
++        view.check(&sa, &names)?,
++        vb.check(&sb, &names)?
++    );
++    Ok(())
++}
++
+ /// A child of the many-agents section: `count` writes to ATM-77 in the same clone as the others
+ fn hammer(r: &Path, agent: &str, count: usize) -> Res<()> {
+     let mut s = Store::open_in_repository(r, model::NAME, model::schema())?;
+diff --git a/spikes/sidedb-0.1/src/model.rs b/spikes/sidedb-0.1/src/model.rs
+index 6a506647..290f5c7d 100644
+--- a/spikes/sidedb-0.1/src/model.rs
++++ b/spikes/sidedb-0.1/src/model.rs
+@@ -33,6 +33,15 @@ const STATUS_ORDER: [&str; 6] = [
+ ];
+ 
+ pub fn schema() -> Schema {
++    schema_of(true)
++}
++
++/// Section 13's: the same without the sprint's derived counts, so a task's write doesn't derive its sprint again
++pub fn schema_lean() -> Schema {
++    schema_of(false)
++}
++
++fn schema_of(sprint_derived: bool) -> Schema {
+     let task = KindSchema::new()
+         .field("key", FieldType::Scalar)
+         .index("key")
+@@ -52,6 +61,10 @@ pub fn schema() -> Schema {
+         .field("heartbeat", FieldType::Scalar)
+         .field("sprint", FieldType::Scalar)
+         .index("sprint")
++        // Section 13: the status the task is counted as in its sprint's counters, and whether a sweep owes it one
++        .field("counted", FieldType::Scalar)
++        .field("dirty", FieldType::Scalar)
++        .index("dirty")
+         .link("depends_on", ["task"])
+         .link("in", ["sprint"])
+         .link("from", ["inbox_item"])
+@@ -62,9 +75,19 @@ pub fn schema() -> Schema {
+         .field("goal", FieldType::Text)
+         .field("state", FieldType::Scalar)
+         .index("state")
+-        .derived_as("tasks", sprint_count("true"))
+-        .derived_as("done", sprint_count(DONE))
+-        .derived_as("open", sprint_count(&format!("!({DONE})")));
++        // Section 13: counts kept as writes go, one counter per status
++        .field("n_todo", FieldType::Counter)
++        .field("n_in_progress", FieldType::Counter)
++        .field("n_done", FieldType::Counter)
++        .field("n_skipped", FieldType::Counter);
++    let sprint = if sprint_derived {
++        sprint
++            .derived_as("tasks", sprint_count("true"))
++            .derived_as("done", sprint_count(DONE))
++            .derived_as("open", sprint_count(&format!("!({DONE})")))
++    } else {
++        sprint
++    };
+     let inbox = KindSchema::new()
+         .field("key", FieldType::Scalar)
+         .index("key")
