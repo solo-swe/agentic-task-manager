@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1107,
+    "next_number": 1108,
     "review": "async"
   },
   "tasks": [
@@ -22723,6 +22723,43 @@
           "by": "claude:04883633"
         }
       ]
+    },
+    {
+      "id": "01a284fd-b876-72fd-96f3-5eee737c1130",
+      "name": "Remove a remote project from a workspace, in the app and with atm",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "remote",
+        "workspaces"
+      ],
+      "description": "A project of another machine, once added to a workspace, can't be removed from it. The only way out is to remove the whole machine (`atm machine remove`), which drops all its projects from every workspace.\n\n## What is missing\n- **The sidebar:** a remote project's right-click menu offers only *Copy path on <machine>* (`dashboard/src/lib/workspaces/project-menu.ts`), not *Remove from <workspace>…* as a local project does.\n- **The Workspaces screen:** remote projects are listed under their machine (`WorkspaceEditor.svelte`) with no remove button.\n- **The CLI:** `atm workspace remove-project` looks only at the workspace's local projects (`crates/atm-db/src/registry.rs`).\n- atm-lib already has `Machines::remove_from_workspace` (`crates/atm-lib/src/machines.rs`), tested, but no front end calls it.\n\n## Change\n- **CLI:** `atm workspace remove-project --machine <machine> (<project> | --all) [--server-workspace <W>] [<workspace>]`, the reverse of `add-project --machine`.\n- **App:** a command that calls `remove_from_workspace`, with its TypeScript binding.\n- **Dashboard:** *Remove from <workspace>…* in a remote project's right-click menu, and a remove button on its row in the Workspaces screen, with the same confirmation as a local project's. The projects' open tabs close, as for a local one. A remote entry for a machine workspace's projects (*all*) is removed the same way.\n- Nothing on the machine changes, and the machine stays listed.\n\n## Tests\n- Unit: the CLI command (one project, `--all`, not listed, unknown machine), the app command, the menu items for a remote project, and the editor's remove on a remote row.\n- e2e: add a remote project, remove it from the sidebar and from the Workspaces screen.\n- A test report with screenshots in `docs/test-reports/<task>/`, on the app with a remote project.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-cli/src/commands/workspace.rs",
+        "app/src-tauri/src/",
+        "dashboard/src/lib/workspaces/project-menu.ts",
+        "dashboard/src/lib/workspaces/WorkspaceEditor.svelte",
+        "dashboard/src/lib/api/workspace-changes.ts"
+      ],
+      "created_at": "2026-12-17T17:12:30Z",
+      "updated_at": "2026-12-17T17:12:30Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-17T17:12:30Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "components": [
+        "dashboard"
+      ],
+      "number": 1107
     }
   ]
 }
