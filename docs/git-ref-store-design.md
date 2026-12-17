@@ -1,9 +1,13 @@
 # Design: atm on sidedb, for its tasks and reviews (ATM-1061)
 
-- **Status:** draft for review with Hakan, 2026-12-15, round 3.
+- **Status:** draft for review with Hakan, 2026-12-17, round 4.
   - **Split in CR-422:** sidedb itself (its model, sync, storage and plan) is [its own design](sidedb-design.md),
     which seeds its repository. This document is how atm uses it, and stays here.
-  - **This round:** §5 is the task plan the spike leads to (ATM-1065, [its report](item-store-spike.md)).
+  - **This round** (ATM-1108): sidedb 0.1.0 is released, and does more than round 3 assumed. Its docs were read and a
+    second spike put the released crate through atm's needs on Linux and Windows ([its report](sidedb-0.1-spike.md)).
+    What changed is marked *(round 4)*: sidedb's layout and schedule (§2.2), derived data and lenses from the schema
+    (§2.1), the change feed (§2.2, §4), per-field undo (§2.1), the plan (§5) and two new questions (§6).
+  - **Round 3:** §5 is the task plan the spike leads to (ATM-1065, [its report](item-store-spike.md)).
   - **Earlier:** round 1 put tasks on a git ref as JSON files. In round 2, Hakan's comment in CR-414 widened it to a
     data store for arbitrary items, a public crate of its own, serving atm's task store, review store and claims, and
     making archiving unnecessary.
@@ -28,8 +32,8 @@ flowchart TB
     L[atm-lib rules] --> A[adapter: Store, ReviewStore]
     A --> K[atm's kinds, rules and derived-data hooks]
   end
-  A --> S["sidedb (a crate atm depends on by version)"]
-  S -- "git push / fetch refs/atm/data" --> O[(remote)]
+  A --> S["sidedb 0.1 (a crate atm depends on by version)"]
+  S -- "git push / fetch refs/sidedb/db/atm" --> O[(remote)]
 ```
 
 What it changes for users, beyond round 1's (no task files in commits, one status in every worktree, sharing without
@@ -43,13 +47,21 @@ a PR):
   handover or a new session takes a task over in one step (§2.2).
 - **Nothing of a review in the working tree:** its comments, decisions and rounds are items, and a round stores how to
   compute its diff, not the diff (§2.1, ATM-1071).
-- **Every item's history,** by whom and when.
+- **Every item's history,** by whom and when, and **undo** of a change *(round 4)*.
+- **Live everywhere** *(round 4)*: sidedb's change feed tells the dashboard and the watches what changed, in under
+  100 ms from another process's write, instead of file watchers and polling.
+- **Search,** over task names, descriptions, inbox items and comments, from sidedb's full-text index *(round 4)*.
+- **Machines needn't upgrade atm together** *(round 4)*: an older atm reads and keeps the fields a newer one added,
+  and is refused only when it writes one.
 
 What it costs:
 - **A new dependency at the core of atm's data:** sidedb, and through it `loro` (MIT), whose binary encoding has no
   stated compatibility promise across 1.x ([sidedb §4.3](sidedb-design.md#43-encoding)).
 - **The data isn't readable with plain git tools any more** (round 1's JSON files were): atm reads it, and exports it
-  as JSON.
+  as JSON. sidedb's own command reads it too (`sidedb log`, `history`, `export --at <commit>`) *(round 4)*.
+- **Git is slow on Windows for large pushes** *(round 4)*: in the spike, a first push of 10,000 tasks took 60 s there
+  (1.2 s on Linux), and a push of one change among them 2.7 s. Pushes run in the background, and this project's 1,100
+  tasks would take about 6 s once. Two improvements are proposed to sidedb (§6 question 10).
 - **A larger build than round 1:** an adapter, three stores moved, conversion.
 
 ## 2. atm on sidedb
@@ -78,8 +90,22 @@ stored or committed. The commits a round names stay reachable under `refs/atm/ro
 they ride on the data ref instead). So nothing of a review is left in the working tree, and sidedb needs no
 attachments for diffs.
 
-**Keys:** a task's key (`ATM-12`) is atm's field. ADR-009 keeps it: numbers are given locally, and a clash a merge
-brings is renumbered by atm's derived-data hook, on the side that isn't the remote's.
+**Keys:** a task's key (`ATM-12`) is atm's field. ADR-009 keeps it: numbers are given locally. *(Round 4)* A clash
+isn't a concurrent write (two tasks keyed alike are two items), so a hook can't see it: after each pull, atm queries
+the pulled tasks' keys, and the one with the higher item ID takes the next free number, a rule every clone applies
+alike (the spike did this).
+
+**The schema** *(round 4)*: sidedb keeps it in the database, versioned and synced. atm's schema is built from its JSON
+Schemas (`crates/atm-common/schema/`), which stay the one source: the kinds and fields above, which fields are indexed
+(the ones atm filters on: status, sprint, key, type, priority, worker) and which are searched (names, descriptions,
+texts, bodies). A change to the data model is a **lens** from the version before (add, drop or rename a kind or a
+field; convert a scalar), not a rewrite: items are translated as they are read, and a clone on an older atm keeps
+working (the spike's §8). This replaces `atm db migrate`'s rewrites for projects on sidedb.
+
+**Undo** *(round 4)*: every write is a commit in the item's history, with its author, time and changed fields. atm's
+undo of a change writes the earlier values of the fields that change changed, read from the history. sidedb's
+`revert_item` restores a whole item, which would undo later changes to other fields too, so it is kept for restoring
+an item deliberately, and `revert_to` for a whole project from a past push.
 
 **Where the work is** (§6 question 5): a task has one status, the same from every branch and worktree, as in a task
 tracker like JIRA. Beside it, atm derives where the task's work is, from version control and never stored: its
@@ -87,17 +113,28 @@ commits (already recorded on the task), the branch they are on, its PR and wheth
 (`/atm-push` records PRs), and the release that contains it. The card and the details show it, like JIRA's
 development panel: "Done · on `fast-releases`, not in `main` yet". It replaces round 1's *done on `<branch>`*.
 
-**Derived data and events** are atm's hooks on sidedb's ([sidedb §2.5](sidedb-design.md#25-derived-data)): a task's
-ready or blocked, waiting-for and overdue; a review's open comments; the events today's stats, timeline and agents
-views are built from.
+**Derived data and events** ([sidedb §2.5](sidedb-design.md#25-derived-data)). *(Round 4)* Most are CEL expressions
+in the schema, so sidedb computes them after every write and merge, for the item and every item one link away, and
+they can be queried:
+- a task's **ready** and **blocked** (the spike's expression is in [its report](sidedb-0.1-spike.md#what-it-tried));
+  a query of ready tasks takes under a millisecond at 10,000;
+- a review's **open comments**, counted over its `on` links;
+- the **events** today's stats, timeline and agents views are built from (`KindSchema::event`: a status change, a
+  task done, a review decided), read with `Store::events` and counted per time bucket with `event_counts`.
+
+What CEL can't do stays in atm, at read time: **overdue** (CEL has no clock) and **waiting-for** (it looks at a task's
+dependencies' own derived fields, two hops away).
 
 ### 2.2 The parts (ADR-013)
 
-- **The store:** a new `StoreKind`, `items`, in the config (`store = items`, `store.ref`, `store.remote`). The `Store`
-  trait's methods map onto queries and writes. Round 1's §7 inventory of where atm assumes `tasks.json` still holds,
+- **The store:** a new `StoreKind`, `items`, in the config (`store = items`). *(Round 4)* sidedb names its databases,
+  so the config names one (`store.database`, `atm` by default) rather than a ref; its ref is
+  `refs/sidedb/db/<database>`, and its remote is sidedb's own setting (`git config sidedb.atm.remote`, `origin` by
+  default). The `Store` trait's methods map onto queries and writes. Round 1's §7 inventory of where atm assumes `tasks.json` still holds,
   and is the first work (§5).
 - **The review store:** a new kind, `reviews = items`. Its comments, decisions and rounds' recipes merge like tasks,
-  and there is no review folder.
+  and there is no review folder. *(Round 4)* In the same database as the tasks when both are on sidedb: a review's
+  `about` link and a task's derived open reviews need the two in one database, as links don't cross databases.
 - **Chosen per project, and per store:** `store` and `reviews` are set separately in the project's config (ADR-013),
   so a project can keep its tasks on sidedb and its reviews as folders of files in the repository, or the other way
   round. Today's implementations (`json-git`, and the review folders) stay supported; they aren't retired by this
@@ -125,13 +162,32 @@ views are built from.
 
   So the cross-machine `CoordinationService` of ADR-013 §4 (backends, tiers, domains) and the `claim` kind go. The
   model is ATM-974's to design with its review ownership; this design builds on it.
-- **Sync, often and in the background** (Hakan, CR-422): no command waits for the network. Each write commits to the
-  local ref and returns; `atm service` (the one server per user) syncs every project on sidedb in the background:
-  soon after a local write, and otherwise every `store.sync_interval` (configurable per project, a minute by
-  default). Offline, it retries quietly and says on the dashboard's sync line how long it has been. `atm sync` syncs
-  at once, for a person who wants it now.
-- **Where sidedb's file lives:** `.git/atm/items.sqlite`, in the clone's common git folder, shared by every worktree,
-  never in the working tree or committed ([sidedb §4.1](sidedb-design.md#41-local)).
+- **Sync, often and in the background** (Hakan, CR-422): no command waits for the network. *(Round 4)* The schedule
+  is sidedb's: atm attaches its git transport with a `SyncPolicy` (`sync_through`), and sidedb keeps the schedule in
+  the store, so two processes never sync at once. Every minute by default (`store.sync_interval`, the policy's
+  interval), 5 s after a write, backing off to 15 minutes while the remote fails. sidedb starts no threads: a sync
+  runs inside a call to the store. So:
+  - **`atm service`** keeps a watch on each project on sidedb, on a thread of its own, which syncs when due and feeds
+    the dashboard (below). That is the background sync.
+  - **A command,** when no service runs, pushes its own write and pulls if a sync is due (`sync_if_due`), within the
+    command's time.
+  - **Offline,** writes stay local, and `SyncStatus` says when the last sync worked and what the remote said: the
+    dashboard's sync line.
+  - **`atm sync`** syncs at once (`Store::sync`), for a person who wants it now.
+- **Where sidedb's file lives** *(round 4)*: where sidedb puts it, `.git/sidedb/<hash of the name>/`, in the clone's
+  common git folder, shared by every worktree, never in the working tree or committed. Its name and format are
+  sidedb's and not an API, so atm never opens it but through sidedb.
+- **The change feed** *(round 4)*: `Store::changes(after a cursor)` and `watch` say which items changed, from this
+  process, another or a pull, in under 100 ms. They replace the file watchers (`Store::subscribe`), the `ETag`s built
+  from file stamps (`Store::stamp`; the cursor is the version) and the dashboard's 5-second polling: the service
+  pushes the changes to the page (§5's A9).
+- **Who wrote it** *(round 4)*: sidedb records the clone's git user unless told otherwise, so atm opens its stores
+  `with_author` the actor it resolves (an agent's session or the person). Like `created_by` today, it is a claim, not
+  proof.
+- **In atm's processes** *(round 4)*: sidedb is synchronous, and a store can be moved to a thread but not shared by
+  two. atm-api holds one store per project behind a mutex, called through `spawn_blocking`, with the watch on a store
+  of its own; another process's writes wait up to 5 s for a transaction. The spike's server did 200 requests in 20 ms
+  this way.
 - **What stays outside:** the project's folder (`config`, README, logo), workspaces (the user's state folder), and
   version control.
 
@@ -144,13 +200,21 @@ rules ask for only what they need (one task, not the whole record) is later work
 **Concurrent writes** ([sidedb §3.3](sidedb-design.md#33-concurrent-writes-found)) go through ADR-012 §6's rules: a
 status changed to two different statuses, or a field the rules can't resolve, becomes a `conflicts` entry on the task
 for a person. Anything a rule resolves (a later `done` over `in_progress`, say) is written as the rule's value. The
-value Loro kept is never taken as the answer: it is arbitrary.
+value Loro kept is never taken as the answer: it is arbitrary (in the spike it kept `in_progress` in one run and
+`done` in the next).
+
+*(Round 4)* The rules are atm's `Hook::resolve`: sidedb calls it during a sync, on the clone that merges, with that
+sync's concurrent writes, and writes the changes it returns in one transaction before it pushes. So a rule must give
+the same answer on every clone, from the values alone (the spike's: the later status in atm's order). A write the rules
+can't settle returns a change adding the `conflicts` entry instead.
 
 ## 3. Carried over from round 1
 
 ### 3.1 The ref
 
-| | A custom ref (`refs/atm/data`), recommended | A branch (`refs/heads/atm-data`) |
+*(Round 4)* sidedb settles it: its ref is `refs/sidedb/db/<name>`, a custom ref, as recommended here.
+
+| | A custom ref (`refs/sidedb/db/atm`), recommended | A branch (`refs/heads/atm-data`) |
 |---|---|---|
 | CI | not run: workflows trigger on branches and tags | runs on every push here (ADR-015) |
 | Pull requests and branch rules | none apply | rules with wildcards apply |
@@ -180,8 +244,16 @@ For `docs/security-architecture.md`, beside what sidedb's own design keeps
   anyone reviews. Item text stays data, not commands, as task text is today, for agents and the dashboard alike.
 - **The rounds' refs** (ATM-1071) are another: what a round shows is computed from commits they keep.
 - **No item text in commit messages** atm writes to the ref.
-- **The new dependencies:** `sidedb`, `loro` and `rusqlite` (bundled SQLite), through `cargo deny`.
+- **The new dependencies:** `sidedb`, `loro` and `rusqlite` (bundled SQLite), through `cargo deny`. *(Round 4)* With
+  them come `cel` (pinned exactly, its optional features off) and its parser, `antlr4rust`.
 - **CI:** neither ref triggers anything.
+- *(Round 4)* **What sidedb checks for us:** each document a pull brings is checked (size, header, checksum, the item
+  it claims to be) before it is imported, and a bad one is refused and reported, never merged. It runs git with fixed
+  arguments, no prompt, and `--no-verify` on its pushes, so the user's git hooks don't run on the data ref.
+- *(Round 4)* **The author is a claim** (§2.2), as `created_by` is today: anyone with push rights can write any name.
+- *(Round 4)* **Expressions in the schema** are CEL, which sidedb bounds (size, nesting, steps) and checks when a
+  schema is set. The schema travels with the data, so a schema a pull brings is data too: sidedb refuses an
+  expression over its limits, and atm builds its own schema rather than taking the remote's.
 
 ## 4. Where atm is wired to today's stores
 
@@ -194,7 +266,11 @@ branch's tasks, the watchers, membership). The review store and the claims store
 - **Claims:** `atm_db::claims` is reached through the JSON store (`read_coordination`). It splits into the task's
   worker and heartbeat, read through the `Store`, and a local record of working copies and sessions (§2.2, A2c).
 - **Archiving:** `atm db archive`, `unarchive`, the archive hint (`suggest.archive`), `Store::sizes`, the dashboard's
-  archived view and its footer notice. On sidedb, these become a list filter on done tasks and `atm db compact`.
+  archived view and its footer notice. On sidedb, these become a list filter on done tasks. *(Round 4)* No
+  `atm db compact` either: sidedb trims an item's history itself at a push, once its document passes 1 MiB
+  (`SyncLimits::history_bytes`), and never before every clone seen within 90 days has it.
+- **Watching and versions** *(round 4)*: `Store::subscribe` and `Store::stamp`, the file watchers and the `ETag`s
+  built from file stamps become the change feed and its cursor (§2.2).
 
 ## 5. Implementation, in order
 
@@ -204,23 +280,27 @@ atm's: the tasks created here once this plan is approved, through `/atm-create-t
 
 ### 5.1 atm's tasks (A0 to A12)
 
-A0 comes first (Hakan, CR-422); A1 and A2 can start beside it; A3 onwards need sidedb's 0.1 (S11).
+A0 comes first (Hakan, CR-422); A1 and A2 can start beside it; A3 onwards need sidedb's 0.1 (S11). *(Round 4)*
+sidedb 0.1.0 is out (S11 done), and ATM-1108 checked it, so A3 onwards wait only for atm's own tasks before them. The
+tasks exist now: A1 is ATM-1076, A2a to A2d ATM-1077 to ATM-1080, and A3 to A12 ATM-1081 to ATM-1090. The rows this
+round changes are marked, and A13 is new.
 
 | | Task | What it is | Done when | After |
 |---|---|---|---|---|
 | A0 | **sidedb's repository, bootstrapped** (ATM-1066) | create `solo-swe/sidedb` (public, Apache-2.0) and bootstrap it with [sidedb's design](sidedb-design.md): the design as its first document, its README pointing to it, and S1 to S11 as its own task list; publish a placeholder `sidedb` 0.0.0 on crates.io to hold the name (an empty library, its README saying what it will be) | the repository exists with the design and its tasks, and `sidedb` 0.0.0 is on crates.io; creating the repository and publishing are the user's to approve | ATM-1065 |
-| A1 | **The ADR** | ADR-017, recording §7 with the spike's findings | approved by the user | ATM-1065 |
+| A1 | **The ADR** (ATM-1076) | ADR-017, recording §7 with both spikes' findings | approved by the user | ATM-1065, ATM-1108 |
 | A2 | **The JSON store's leaks closed** (§4), no behavior change, in four tasks | **A2a** the `Store` trait without its file methods (`sizes`, `stamp`, `subscribe`, `working_copies`, `read_coordination`, `raw`); **A2b** atm-lib off `atm_db::jsongit` (the eleven files: the project folder, the model rules kept there, the merge driver); **A2c** today's claims split as ATM-974 designs them: the worker and its heartbeat read through the `Store`, the working copy and the session's current task a local record of their own; **A2d** `ReviewStore` without its folder in its API | each: every suite green, nothing a user sees changed | A1 |
-| A3 | **The task store on items** | `store = items` (`store.ref`, `store.remote`); the kinds of §2.1 registered; the `Store` trait mapped onto queries and writes; `ProjectRecord` assembled from the index and the documents a rule touches (§2.3); *where the work is* derived for each task (§2.1) | the CLI suite passes on a project with `store = items`; a task's branch, PR, merge and release come out right before and after its PR merges | A2a, A2b, S11 |
-| A4 | **Sync in the background, `atm sync`, and the merge's rules** | `atm service` syncing each project on sidedb in the background, soon after a write and every `store.sync_interval` (§2.2); `atm sync` at once, one command for both stores; the hook's concurrent writes turned into ADR-012 §6's classes (resolved by a rule, or a `conflicts` entry for a person, §2.3); ADR-009's renumbering of clashing keys | two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness; a change made on one machine is seen on the other within the interval, with no command run there; offline, commands go on and the change goes out once back | A3 |
-| A5 | **The archive's commands mapped** (§4) | `atm db archive` and `unarchive` on items, `suggest.archive` gone, `atm db compact` | no archive file for a project on items; compact trims as sidedb does | A3 |
+| A3 | **The task store on items** (ATM-1081) *(round 4: grows)* | `store = items` (`store.database`, §2.2); the schema built from atm's JSON Schemas, with its indexed and searched fields, and ready, blocked, open comments and the events as CEL (§2.1); the `Store` trait mapped onto queries and writes; stores opened `with_author` atm's actor; `ProjectRecord` assembled from the index and the documents a rule touches (§2.3); *where the work is* derived for each task (§2.1); unit tests on `Store::in_memory` | the CLI suite passes on a project with `store = items`; a task's branch, PR, merge and release come out right before and after its PR merges; ready tasks come from a query | A2a, A2b |
+| A4 | **Sync, `atm sync`, and the merge's rules** (ATM-1082) *(round 4: shrinks)* | sidedb's schedule attached (`sync_through`, `store.sync_interval` as its interval), run by the service's watch and by commands' `sync_if_due` (§2.2), not a scheduler of atm's; `atm sync` at once; the rules as `Hook::resolve` (§2.3); ADR-009's renumbering after a pull (§2.1) | two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness; a change made on one machine is seen on the other within the interval, with no command run there; offline, commands go on and the change goes out once back | A3 |
+| A5 | **The archive's commands mapped** (ATM-1083) *(round 4: shrinks)* | `atm db archive` and `unarchive` say a project on sidedb needs none; `suggest.archive` gone; no `atm db compact`, as sidedb trims itself (§4) | no archive file for a project on items | A3 |
 | A6 | **The review store on items** | `reviews = items`: comments, decisions and rounds' recipes as items, no review folder (§2.1); the folders kept as the other choice (§2.2) | the review suites pass on items and on folders; two machines' comments on one review both kept | A2d, A3, ATM-1071 |
 | A7 | **Owner, worker and heartbeat on items** | the task's fields, synced (§6 question 4); taking over in one step; two takes made apart kept by time (§2.2) | a loop on a second machine skips a task worked on the first, after a sync; a new session or a person takes a task over with one command; takes made on two machines while offline are resolved at the next sync | A2c, A4, ATM-974 |
 | A8 | **`atm db convert`, both ways** | §3.3: JSON store, review folders and live claims (as workers) to items and back, under the locks; a stale clone meeting a converted project | this repository converted there and back with nothing lost (a test on a copy of it) | A5, A6, A7 |
-| A9 | **The dashboard** | the worktree view without per-copy tasks, the sync line, conflicts shown, no archive view (§4), where each task's work is on its card and in its details (§2.1) | e2e specs for each, and the app's view checked by hand, with screenshots | A4 |
+| A9 | **The dashboard** (ATM-1087) *(round 4: grows)* | the worktree view without per-copy tasks, the sync line from `SyncStatus`, conflicts shown, no archive view (§4), where each task's work is on its card and in its details (§2.1); **the change feed** in place of polling and file `ETag`s: the service pushes what changed, and the page applies it in place (§2.2, and the review page's live updates, CR-440 §3.3); search from sidedb's index | e2e specs for each, an update from another process shown without a reload, and the app's view checked by hand, with screenshots | A4 |
 | A10 | **The skills and the agents' docs** | `docs/agent/` and the skills for `atm sync` and sidedb; the agent sandbox run | the sandbox passes | A8 |
-| A11 | **Security and the dependencies** | `docs/security-architecture.md` (§3.4); `sidedb`, `loro` and `rusqlite` through `cargo deny`; atm's own encoding fixtures | the security checks pass, with the new invariants and their checks | A3 |
-| A12 | **The benchmark, and the default** | 1,000, 10,000 and 50,000 tasks against the JSON store's, through git (`tests/scripts/bench.mjs`); its numbers feed ATM-1073's analysis of the default (§6 question 8) | the numbers in `docs/` | A8 |
+| A11 | **Security, the dependencies and the platforms** (ATM-1089) *(round 4: grows)* | `docs/security-architecture.md` (§3.4); `sidedb`, `loro`, `rusqlite` and `cel` through `cargo deny`; atm's own encoding fixtures; the store run on macOS and Windows (the spike ran on Linux and the Windows VM only), and git's cost there measured on a project of this size | the security checks pass, with the new invariants and their checks; the CLI suite on items passes on the three systems | A3 |
+| A12 | **The benchmark, and the default** (ATM-1090) | 1,000, 10,000 and 50,000 tasks against the JSON store's, through git (`tests/scripts/bench.mjs`), on Linux and Windows; its numbers feed ATM-1073's analysis of the default (§6 question 8) | the numbers in `docs/` | A8 |
+| A13 | **A task's history and undo** *(round 4: new)* | a task's history in its details (who changed what, when) from `Store::history`; `atm task undo <id>` and an Undo on the dashboard for the last change, writing back the fields it changed (§2.1) | undo of a rename keeps a later status change; the history shows an agent's and a person's changes by their names | A3 |
 
 ### 5.2 The order
 
@@ -228,7 +308,8 @@ A0 comes first (Hakan, CR-422); A1 and A2 can start beside it; A3 onwards need s
 flowchart LR
   SP["ATM-1065<br/>the spike, done"] --> R["A0, ATM-1066<br/>solo-swe/sidedb, sidedb 0.0.0"]
   SP --> A1[A1 ADR]
-  R --> SD["sidedb's S1 to S11<br/>(its own repository)"] --> V["sidedb 0.1"]
+  R --> SD["sidedb's S1 to S11<br/>(its own repository)"] --> V["sidedb 0.1, released"]
+  V --> EV["ATM-1108<br/>0.1 checked, second spike"] --> A1
   A1 --> A2[A2a to A2d<br/>leaks closed]
   A2 & V --> A3[A3 task store]
   A3 --> A4[A4 sync, rules] --> A7[A7 owner, worker]
@@ -237,6 +318,7 @@ flowchart LR
   RR["ATM-1071<br/>rounds as recipes"] --> A6
   A4 --> A9[A9 dashboard]
   A5 & A6 & A7 --> A8[A8 convert] --> A10[A10 skills] & A12[A12 benchmark, default]
+  A3 --> A13[A13 history, undo]
 ```
 
 **ATM-1067** (atm on sidedb from crates.io) planned what §5.1 now plans, with §6's atm questions. This plan replaces
@@ -246,7 +328,9 @@ its task list. §6's questions are settled in A1's ADR, so ATM-1067 is skipped o
 
 - **Creating `solo-swe/sidedb` and publishing its placeholder** (A0, ATM-1066), and **publishing 0.1** (sidedb's S11):
   the user's to approve.
-- **§6's questions** are all settled; A1's ADR records them.
+- **§6's questions** 4 to 8 are settled; A1's ADR records them. *(Round 4)* Questions 9 and 10 are new, for this
+  round's review.
+- **Filing sidedb's issues** (question 10): the user's go-ahead first.
 - **The default for new projects** (question 8): ATM-1073's analysis, reviewed with the user, after A12.
 
 ## 6. Open questions for review
@@ -274,6 +358,12 @@ sidedb's own (its name, one document per item, the index) are settled, in
    A12's benchmark, real concurrent merges, a sprint of dogfooding, the three platforms, hosts that refuse custom
    refs). If it finds no issues, new projects get sidedb by default.
 
+9. **Undo** *(round 4)*: a task's history and an undo of its last change (A13), now that sidedb records both. In this
+   plan, or later?
+10. **Two issues for sidedb** *(round 4)*, from the spike's Windows figures ([its report](sidedb-0.1-spike.md#for-sidedb-proposed-to-file-with-the-users-go-ahead)):
+    a first push that writes no temporary file per item (60 s for 10,000 items on Windows), and a push of one change
+    whose cost doesn't grow with the database (2.7 s there at 10,000). File them in its repository?
+
 The numbers are kept from the questions' first list (1 to 3 were sidedb's), so replies in CR-414 and CR-422 still
 point at the right one.
 
@@ -287,3 +377,9 @@ point at the right one.
 - No archive for projects on sidedb: history trimmed instead.
 - Review rounds as recipes, never stored diffs (ATM-1071).
 - sidedb's encoding policy, as atm's dependency on it ([sidedb §4.3](sidedb-design.md#43-encoding)).
+- *(Round 4)* sidedb's layout: the database `atm`, its ref `refs/sidedb/db/atm`, its local store where sidedb keeps it.
+- *(Round 4)* Sync by sidedb's schedule, run by the service's watch and by commands, with no scheduler of atm's.
+- *(Round 4)* atm's schema built from its JSON Schemas, derived data in CEL where it can be, and data-model changes as
+  lenses, so machines on different atm versions work together.
+- *(Round 4)* The change feed in place of file watchers, file `ETag`s and polling.
+- *(Round 4)* Writes carry atm's actor as their author, a claim as today.
