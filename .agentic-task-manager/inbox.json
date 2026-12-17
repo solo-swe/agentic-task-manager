@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 61,
+  "next": 62,
   "items": [
     {
       "id": "IN-20",
@@ -898,6 +898,14 @@
           "body": "Became ATM-1074 (backlog, P2): each project remembers its own tab across sidebar switches and reloads, and an address naming a tab still wins."
         }
       ]
+    },
+    {
+      "id": "IN-61",
+      "text": "We currently have Review lane and capability as an always available feature. We can actually, make this selectable as well, and together with this feature we can let the user choose the default review mode for projects: none (auto selected when review lane is disabled), async, and so on with quick explanation on each.\n\nSo, the default statup config would include no review capability.",
+      "state": "created",
+      "created_at": "2026-12-17T18:51:17Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-17T18:51:17Z"
     }
   ]
 }

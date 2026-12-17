@@ -108,8 +108,8 @@ working (the spike's §8). This replaces `atm db migrate`'s rewrites for project
 fields it changed. sidedb's `revert_item` restores a whole item, which would undo later changes to other fields too,
 a concurrent one from another machine included, so it is kept for restoring an item deliberately, and `revert_to` for
 a whole project from a past push. An undo of one change that keeps the later ones needs sidedb: a commit doesn't hold
-the values it replaced, and nothing reads an item as it was at a commit (the spike's *What it changes* 3). A13 waits
-for it (§6 question 9).
+the values it replaced, and nothing reads an item as it was at a commit (the spike's *What it changes* 3). Asked of
+sidedb as SDB-IN-3; A13 waits for it (§6 question 9).
 
 **Stats** *(round 4, CR-441)*: what is about one task (ready, blocked, its open comments) is derived on the task in
 CEL and queried. What counts many tasks (a sprint's tasks by status, the project's) is counted by queries on indexed
@@ -341,8 +341,7 @@ its task list. §6's questions are settled in A1's ADR, so ATM-1067 is skipped o
 
 - **Creating `solo-swe/sidedb` and publishing its placeholder** (A0, ATM-1066), and **publishing 0.1** (sidedb's S11):
   the user's to approve.
-- **§6's questions** 4 to 8 are settled; A1's ADR records them. *(Round 4)* Questions 9 and 10 are new, for this
-  round's review.
+- **§6's questions** are all settled; A1's ADR records them.
 - **Filing sidedb's issues** (question 10): done on the user's word (CR-441), as SDB-IN-1 and SDB-IN-2.
 - **The default for new projects** (question 8): ATM-1073's analysis, reviewed with the user, after A12.
 
@@ -371,9 +370,8 @@ sidedb's own (its name, one document per item, the index) are settled, in
    A12's benchmark, real concurrent merges, a sprint of dogfooding, the three platforms, hosts that refuse custom
    refs). If it finds no issues, new projects get sidedb by default.
 
-9. **Undo** *(round 4)*: a task's history and an undo of its last change (A13). The history is sidedb's already; an
-   undo that keeps later changes needs a sidedb feature (§2.1). Propose it to sidedb (a third inbox item), and A13 in
-   this plan after it, or later?
+9. **Undo** *(round 4)*: settled (Hakan, CR-441): an undo that keeps later changes is asked of sidedb
+   (SDB-IN-3, `Store::undo(item, commit)`), and A13 follows it in this plan.
 10. **sidedb's Windows costs** *(round 4)*: settled (Hakan, CR-441): filed in its inbox
     ([the spike's report](sidedb-0.1-spike.md#for-sidedb)): SDB-IN-1, a push writing one pack rather than a loose
     object per item (57 s for a first push of 10,000 on Windows, the objects in 0.17 s as a pack), and SDB-IN-2,

@@ -166,8 +166,7 @@ done).
    the status change made after it, a concurrent one from another machine included. *(Round 2)* atm can't do better
    on its own: a history commit names the fields it changed but not their values, and nothing reads an item as it was
    at a past commit. An undo that keeps later changes (other fields', and other edits in the same text, as Loro's own
-   undo keeps them) is a sidedb feature: `Store::undo(item, commit)`, or the values before and after in a commit.
-   Proposed below; A13 waits for it. `revert_to` stays for restoring a whole project from a past push.
+   undo keeps them) is a sidedb feature: `Store::undo(item, commit)`. Filed as SDB-IN-3; A13 waits for it. `revert_to` stays for restoring a whole project from a past push.
 4. **A clashing key isn't a concurrent write.** Two tasks keyed ATM-3 are two items. atm finds a clash with a query on
    `key` after a pull, and ADR-009's renumbering applies a rule every clone applies alike: the higher item ID takes
    the next free number.
@@ -210,7 +209,9 @@ Filed in its inbox (round 2, on the user's word in CR-441):
 2. **SDB-IN-2, small pushes start fewer git processes:** remember what a push wrote, so the next sync doesn't read it
    back; read git config once per store; build the tree from the changed folders only.
 
+3. **SDB-IN-3, undo of one commit, keeping later changes** (*What it changes* 3), which A13 needs: `Store::undo(item,
+   commit)`, with `get_at` or before-and-after values in history as a nice-to-have.
+
 Proposed, not filed (round 2):
-3. **Undo of one commit, keeping later changes** (*What it changes* 3), which A13 needs.
 4. **Counts kept as a write goes** (a sprint's tasks by status, kept up to date by each write rather than derived again
    over every neighbor), if counting by queries ever proves too slow. Not needed today: 1.6 ms a sprint.
