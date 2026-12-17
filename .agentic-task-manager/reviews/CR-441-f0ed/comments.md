@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-17T18:27:19Z · c1
+- [x] **Hakan Serce** · 2026-12-17T18:27:19Z · c1
   Windows push taking 60s is a concern. We might want to dig deeper on that one.
   - **claude:04883633** · 2026-12-17T18:46:44Z · c9
     Dug in with git's own timing (`GIT_TRACE_PERFORMANCE`) on Windows. The minute is sidedb writing each item as a **loose git object**, then `pack-objects` reading them all back: `hash-object -w` 19.8 s, `pack-objects` 30.3 s (3.0 s with the folder excluded from Defender), against 0.44 s each on Linux. Not fsync (26 s with it off), and not file creation as such (10,000 plain files: 2 s). The same 10,000 blobs written as **one pack** (`git fast-import`) took **0.17 s instead of 29 s**. So the fix is small and sidedb's: filed as SDB-IN-1 (your c8). The report's *Measured* section has the breakdown.
@@ -11,6 +11,15 @@
     Yes, it needs sidedb. I checked its docs: a history commit names the fields it changed but holds **no values**, and nothing reads an item **as it was at a commit**. The two restores are `revert_item` (the whole item back to a commit: it undoes every later change, another machine's concurrent one too) and `revert_to` (whole items to a past state). So atm can't undo just one change (a rename, keeping the status change after it) with what's there.
 
     The improvement: `Store::undo(item, commit)`, undoing that one commit and keeping later changes, in other fields and in the same text (Loro's own undo works that way); or the before and after values in each commit. I didn't file it, as you asked me to tell you first: §6 question 9 now asks whether to send it as a third inbox item, with A13 after it.
+    - **Hakan Serce** · 2026-12-17T19:05:53Z · c17
+      file it exlain clearly the usecase and what is needed as the api
+      - **claude:04883633** · 2026-12-17T19:06:37Z · c18
+        Filed as **SDB-IN-3**, "Undo one change, keeping the changes made after it".
+        - **The use case,** with four examples: undo a rename, keeping a later status change; undo one edit of a description, keeping another agent's text in it; remove one wrongly added link; and an undo of a change pulled from another machine, synced like any write.
+        - **Why 0.1.0 can't:** a commit names its fields but not their values, there's no read of an item at a commit, and `revert_item` undoes later changes too.
+        - **The API asked for:** `Store::undo(id, commit) -> UndoReport { commit, kept_later }`. It writes the inverse of that one commit as a new commit: texts and lists the way Loro's own undo does it, scalars back unless set again later (those are reported, not overwritten), and links and deletes reversed. As a nice-to-have, `get_at(id, commit)` or before-and-after values in history.
+
+        The design now has §6 question 9 settled this way, and A13 after SDB-IN-3.
 
 ## docs/sidedb-0.1-spike.md:9 · round 1 · t3
 > - "ready" is computed by sidedb and can be queried;
