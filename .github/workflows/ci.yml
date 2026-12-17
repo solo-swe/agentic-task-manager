@@ -3,12 +3,17 @@ name: CI
 on:
   # Pushes to every branch (ATM-487: runs are free for open source), so a sprint branch is tested on every platform as
   # it goes (ATM-993: Windows didn't run on one for five days), except a push that changes only the task folder: a
-  # shared branch's task starts and review files (ADR-015). A pull request runs too, so with one open a push to its
-  # branch runs twice (the push's, the pull request's)
+  # shared branch's task starts and review files (ADR-015).
+  # No pull request runs it (ADR-016 §2, ATM-1005): a pull request from this repository's branches gets its required
+  # check, `CI passed`, from its branch's push run of the same commit, so the release PR doesn't run everything
+  # again. A fork's pull request runs it through ci-fork.yml (workflow_call), under that workflow's job name, so its
+  # checks never stand in for `CI passed`; it merges once its commits are pushed to a branch here.
   push:
     branches: ["**"]
     paths-ignore: [".agentic-task-manager/**"]
-  pull_request:
+  workflow_call:
+  # A dispatched run's checks don't satisfy a required check (GitHub's rule): it's for update-snapshots, never for
+  # a release PR's commit, which a push run (or its rerun) tests
   workflow_dispatch:
     inputs:
       update-snapshots:
@@ -40,6 +45,14 @@ jobs:
     name: Lint, unit tests, build freshness
     runs-on: ubuntu-24.04
     steps:
+      # Every job's first step (a YAML anchor, the others' `*clock`): the time its 10-minute budget counts from
+      # (ATM-999, ATM-1008), its last step (`*budget`) warning when it ran over. Before the checkout, so in the
+      # workspace's root: a job's default folder may not be there yet
+      - &clock
+        name: The job's clock starts
+        shell: bash
+        working-directory: .
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -53,6 +66,14 @@ jobs:
       - name: No AI attribution in the commits
         working-directory: .
         run: node .githooks/check-commits.mjs origin/main..HEAD
+      # The naming rules (AGENTS.md, Naming and types): ast-grep's scan with the rules from hstack (sgconfig.yml,
+      # rules/), on the Rust, the TypeScript and the Svelte scripts. ast-grep at a pinned version, from the npm
+      # registry (its prebuilt binary, in seconds, where `cargo install` takes minutes)
+      - name: Type names
+        working-directory: .
+        run: |
+          npm install --global @ast-grep/cli@0.51.4
+          ast-grep scan
       # pnpm at the version the lockfile was written with, from the npm registry (no third-party action)
       - run: npm install --global pnpm@12.14.0
       - run: pnpm install --frozen-lockfile
@@ -65,12 +86,28 @@ jobs:
       # The integration tests: the components rendered in jsdom, CompMD's real processor
       - run: pnpm run test:integration
       - run: pnpm run build
+      # Every job's last step: a warning on the run when the job went over 10 minutes, by how much
+      # (docs/ci-timings.md), whatever its steps did. Its setup and its post steps (a cache's save) aren't counted
+      - &budget
+        name: Within the 10-minute budget
+        if: ${{ always() }}
+        shell: bash
+        working-directory: .
+        run: |
+          [ -n "${JOB_STARTED:-}" ] || exit 0
+          took=$(( $(date +%s) - JOB_STARTED ))
+          over=$(( took - 600 ))
+          if [ "$over" -gt 0 ]; then
+            echo "::warning title=Over the 10-minute budget::This job ran $(( took / 60 ))m $(( took % 60 ))s, $(( over / 60 ))m $(( over % 60 ))s over its budget (docs/ci-timings.md)"
+          fi
 
   # atm (docs/porting-to-rust.md §5): the workspace on the three platforms its CLI ships for, and the suite
   # (tests/scripts/) against the binary. The runners' rustup installs the toolchain rust-toolchain.toml pins (no
-  # third-party action)
-  rust:
-    name: Rust (${{ matrix.platform }})
+  # third-party action). The workspace compiles once per platform (ATM-1001): rust-build compiles the tests into a
+  # nextest archive and the atm the suite runs, and the tests and the suite run from them, beside each other, with no
+  # compile; clippy (a check build, of its own) runs beside rust-build from the start
+  rust-build:
+    name: Rust build (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -83,15 +120,19 @@ jobs:
       run:
         working-directory: .
     steps:
+      - *clock
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup show active-toolchain
-      # The build's cache, per platform (ATM-487): saved from main only, so a pull request or a branch reads main's and
-      # never writes one another run would read (docs/security-architecture.md I19). Never in the release workflow
+      # The build's cache, per platform (ATM-487), saved from a push to any of this repository's branches, main's
+      # included (ADR-016 §1, ATM-1003): GitHub restores a branch's cache only for that branch (and pull requests into
+      # it), never for main or another branch, so a branch can only poison its own; its first run starts from main's.
+      # Never saved from a pull request's run, a fork's or ours, nor a dispatch (docs/security-architecture.md I19).
+      # Never in the release workflow
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.event_name == 'push' }}
       # The atm app (T-455) is in the workspace and builds on the system's webview: WebKitGTK on Linux (macOS and
       # Windows have theirs), from Ubuntu's own packages
       - name: The webview's libraries
@@ -108,25 +149,158 @@ jobs:
         working-directory: dashboard
       - run: pnpm run build
         working-directory: dashboard
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      # The tests under cargo-nextest (pinned), the runner `cargo make` uses, with --no-fail-fast: one run reports every
-      # failing test on every platform, where `cargo test` stopped at the first test binary that failed (ATM-993). The
-      # workspace has no doctests, which nextest doesn't run. Its published binary, checked against the action's
+      # cargo-nextest (pinned), the runner `cargo make` uses: its published binary, checked against the action's
       # checksum manifest, never compiled (fallback: none): `cargo install` took 6.7 min on Windows (ATM-1000)
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
-      - run: cargo nextest run --workspace --locked --no-fail-fast
-      - run: cargo build --locked
-      # On the three platforms (ATM-482, approved by Hakan 2026-11-17)
+      # The test binaries, with what they need beside them (the binaries the integration tests run, their build
+      # scripts' output), in one file the tests job runs from
+      - run: cargo nextest archive --workspace --locked --archive-file target/nextest-archive.tar.zst
+      # The atm the suite runs, from the dependencies the archive compiled
+      - run: cargo build --locked -p atm-cli
+      # With the built dashboard the binaries embed, which an app test reads from disk too (its CompMD folder). Mostly
+      # compressed already (the archive is zstd): no second compression. Paths kept from the repository's root
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-build-${{ matrix.platform }}
+          path: |
+            target/nextest-archive.tar.zst
+            target/debug/atm${{ runner.os == 'Windows' && '.exe' || '' }}
+            dashboard/dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - *budget
+
+  clippy:
+    name: Clippy (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: Linux, os: ubuntu-24.04 }
+          - { platform: macOS, os: macos-15 }
+          - { platform: Windows, os: windows-2025 }
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - *clock
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      # Clippy's cache is saved from main only (I19): a branch reads main's. Only the build saves a branch's (ADR-016
+      # §1), to keep the caches inside the repository's 10 GB, past which GitHub evicts the least recently used
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: The webview's libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev
+      # atm's build script embeds the built dashboard, so clippy needs it too
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@12.14.0
+      - run: pnpm install --frozen-lockfile
+        working-directory: dashboard
+      - run: pnpm run build
+        working-directory: dashboard
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - *budget
+
+  # The tests under cargo-nextest, from rust-build's archive (no compile), with --no-fail-fast: one run reports every
+  # failing test on every platform, where `cargo test` stopped at the first test binary that failed (ATM-993). The
+  # workspace has no doctests, which nextest doesn't run. The checkout is at the path rust-build's was (the same on a
+  # platform's runners), where the tests' sources and fixtures are, so no remapping
+  rust-test:
+    name: Rust tests (${{ matrix.platform }})
+    needs: rust-build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: Linux, os: ubuntu-24.04 }
+          - { platform: macOS, os: macos-15 }
+          - { platform: Windows, os: windows-2025 }
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - *clock
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The app's tests link the webview's libraries
+      - name: The webview's libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-build-${{ matrix.platform }}
+          path: .
+      # cargo-nextest itself, not through cargo: the archive needs no Rust toolchain
+      - run: cargo-nextest nextest run --archive-file target/nextest-archive.tar.zst --no-fail-fast
+      - *budget
+
+  # The suite (tests/scripts/) against rust-build's atm, on the three platforms (ATM-482, approved by Hakan 2026-11-17).
+  # On Windows, where each process starts several times slower, it runs in two shards on two machines, each half of
+  # the files (run.mjs --shard, ATM-1004): a sharded platform lists every one of its shards (ci-workflow.test.ts)
+  cli-suite:
+    name: CLI suite (${{ matrix.platform }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
+    needs: rust-build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: Linux, os: ubuntu-24.04 }
+          - { platform: macOS, os: macos-15 }
+          - { platform: Windows, os: windows-2025, shard: 1/2 }
+          - { platform: Windows, os: windows-2025, shard: 2/2 }
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - *clock
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The suite starts the dashboard's dev server too (dev-api.test.mjs)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@12.14.0
+      - run: pnpm install --frozen-lockfile
+        working-directory: dashboard
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-build-${{ matrix.platform }}
+          path: .
+      # An artifact keeps no file mode
+      - run: chmod +x target/debug/atm
+        if: runner.os != 'Windows'
       - name: The suite
-        run: node tests/scripts/run.mjs
+        run: node tests/scripts/run.mjs ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
       # Large task files (1k and 10k tasks): fails only far over generous limits (tests/scripts/bench.mjs)
       - name: Benchmark atm
         if: runner.os == 'Linux'
         run: node tests/scripts/bench.mjs --cli --check
+      - *budget
 
   # Licenses, advisories, bans and sources of every dependency (cargo-deny at a pinned version, from crates.io), beside
   # the Rust jobs rather than after one of them (ATM-487); it reads Cargo.lock and builds nothing of atm's
@@ -137,6 +311,7 @@ jobs:
       run:
         working-directory: .
     steps:
+      - *clock
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -146,6 +321,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo install cargo-deny --locked --version 0.20.2
       - run: cargo deny check
+      - *budget
 
   # The binary the e2e job's fixture runs (its task views and summaries are atm's own): built as the release's Linux
   # builds are, in Debian 11 (glibc 2.31, ATM-578), so it runs in the Playwright image too, and as build:atm-linux
@@ -158,6 +334,7 @@ jobs:
       run:
         working-directory: .
     steps:
+      - *clock
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -176,6 +353,7 @@ jobs:
           name: atm-linux
           path: target/debug/atm
           if-no-files-found: error
+      - *budget
 
   e2e:
     name: Playwright regression suite
@@ -184,6 +362,7 @@ jobs:
     # Pinned image = pinned fonts/rendering, so Linux screenshot baselines are reproducible
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
     steps:
+      - *clock
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -243,3 +422,22 @@ jobs:
           path: |
             dashboard/playwright-report/
             dashboard/test-results/
+      - *budget
+
+  # The one check the ruleset requires (.github/rulesets/main.json, ATM-1005), so a job can be split, renamed or added
+  # without touching the ruleset: add it to `needs` (ci-workflow.test.ts fails on a job left out). It always runs, a
+  # failed or canceled run's too, and passes only when every job it needs succeeded: a skipped job reports Success to
+  # a required check, so here a skip fails it like a failure or a cancellation (tried in a probe repository)
+  ci-passed:
+    name: CI passed
+    if: ${{ always() }}
+    needs: [check, rust-build, clippy, rust-test, cli-suite, cargo-deny, atm-linux, e2e]
+    runs-on: ubuntu-24.04
+    # Nothing is checked out: the workspace's root, not dashboard/
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Every job it needs passed
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }} # american-english: keep (GitHub's result)
+        run: exit 1

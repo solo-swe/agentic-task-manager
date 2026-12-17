@@ -12,11 +12,11 @@ use super::{CommitFiles, CursorChange, WatchKey, WatchStore, project_text};
 /// What the watches keep, by key.
 #[derive(Debug, Default)]
 pub struct MemoryWatchStore {
-    kept: Mutex<Kept>,
+    kept: Mutex<WatchRecords>,
 }
 
 #[derive(Debug, Default)]
-struct Kept {
+struct WatchRecords {
     cursors: HashMap<(String, WatchReader), WatchCursor>,
     /// Each lease's end, by key and holder
     leases: HashMap<(String, u32), Instant>,
@@ -25,7 +25,7 @@ struct Kept {
 }
 
 impl MemoryWatchStore {
-    fn kept(&self) -> MutexGuard<'_, Kept> {
+    fn kept(&self) -> MutexGuard<'_, WatchRecords> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

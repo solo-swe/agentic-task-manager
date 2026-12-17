@@ -54,7 +54,7 @@ pub(super) fn body(value: impl serde::Serialize) -> RequestBody {
 fn a_body_is_json_read_as_its_request_and_an_object_request_only_from_an_object() {
     #[derive(Debug, PartialEq, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Named {
+    struct NameRequest {
         name: String,
     }
     for not_json in ["", "{", "{\"a\": 1} x", "nope"] {
@@ -65,18 +65,21 @@ fn a_body_is_json_read_as_its_request_and_an_object_request_only_from_an_object(
     }
     let named = body(json!({"name": "x"}));
     assert_eq!(
-        named.object_request::<Named>().unwrap(),
-        Named { name: "x".into() }
+        named.object_request::<NameRequest>().unwrap(),
+        NameRequest { name: "x".into() }
     );
     // A list would fill the fields in order: read as a request, refused as an object request
     let listed = body(json!(["x"]));
-    assert_eq!(listed.request::<Named>().unwrap().name, "x");
+    assert_eq!(listed.request::<NameRequest>().unwrap().name, "x");
     assert_eq!(
-        listed.object_request::<Named>().unwrap_err().to_string(),
+        listed
+            .object_request::<NameRequest>()
+            .unwrap_err()
+            .to_string(),
         "not this request: the body is an object"
     );
     let unknown = body(json!({"name": "x", "other": 1}))
-        .object_request::<Named>()
+        .object_request::<NameRequest>()
         .unwrap_err();
     assert!(
         unknown

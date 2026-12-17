@@ -1,0 +1,18 @@
+# From hstack (https://github.com/hakanserce/hstack/tree/main/ast-grep/rules). Change it there first.
+id: no-adjective-or-participle-types-rust
+language: Rust
+severity: error
+message: "Avoid standalone past-participle or adjective type names. Name the concrete domain thing instead."
+rule:
+  any:
+    - kind: struct_item
+    - kind: enum_item
+    - kind: type_item
+  all:
+    - has:
+        field: name
+        regex: "^((Been|Done|Gone|Become|Begun|Left|Kept|Held|Met|Set|Put|Cut|Hit|Let|Shut|Split|Spread|Read|Written|Sent|Got|Gotten|Given|Taken|Made|Built|Drawn|Driven|Fed|Led|Paid|Sold|Told|Found|Seen|Known|Shown|Chosen|Sworn|Worn|Born|Borne|Hidden|Forgot|Forgotten|Ran|Run|Won|Lost|Caught|Thought|Brought|Bought|Fought|Sought|Taught|Broken|Spoken|Stolen|Frozen|Fallen|Risen|Shaken|Awoken|Bitten|Blown|Flown|Grown|Thrown|Withdrawn|Undone|Overridden|Rewritten|Current|Previous|Prev|Next|Last|First|Initial|Final|Old|New|Latest|Recent|Pending|Active|Inactive|Idle|Busy|Ready|Live|Dead|Stale|Fresh|Valid|Invalid|Empty|Full|Partial|Complete|Incomplete|Raw|Clean|Dirty|Safe|Unsafe|Internal|External|Local|Remote|Inner|Outer|Other|Extra|Missing|Present|Absent|Available|Unavailable|Enabled|Disabled|Visible)|([A-Z][a-z]+ed))$"
+    - not:
+        has:
+          field: name
+          regex: "^(Seed|Feed|Speed|Bed|Shed|Need|Deed|Breed|Reed|Weed|Creed|Steed|Bleed|Cred|Sled|Shred|Tread|Thread|Bread|Head|Lead|Spread)$"

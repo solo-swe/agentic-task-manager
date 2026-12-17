@@ -147,10 +147,10 @@ describe('WorkspaceSwitcher', () => {
     expect(document.querySelector('#sidebar-workspace-menu')).toBeNull();
   });
 
-  it('a workspace change refused (a move from the menu) says why under the row', async () => {
+  it('a workspace change refused says why in the footer, not under the row (ATM-1093)', async () => {
     dashboard.workspaceNotice = 'locked';
     show();
-    expect(screen.getByRole('alert')).toHaveTextContent('locked');
+    expect(screen.queryByRole('alert')).toBeNull();
     dashboard.workspaceNotice = null;
   });
 });

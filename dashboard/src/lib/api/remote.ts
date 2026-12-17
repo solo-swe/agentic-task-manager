@@ -8,10 +8,21 @@
 import { invoke } from '@tauri-apps/api/core';
 import { idSegment } from './id-segment';
 
-/** Where a remote project is: its machine (by ID, and as the user calls it), and its workspace and ID there */
+/** The systems atm names a machine's by (atm-common's `MachineOs`), as its connection last said */
+export const MACHINE_SYSTEMS = ['linux', 'macos', 'windows'] as const;
+export type MachineOs = (typeof MACHINE_SYSTEMS)[number];
+
+/** `value` as a machine's system; none for anything else */
+export function machineOsOf(value: unknown): MachineOs | undefined {
+  return MACHINE_SYSTEMS.find((os) => os === value);
+}
+
+/** Where a remote project is: its machine (by ID, and as the user calls it, and the system it runs when it said), and
+ * its workspace and ID there */
 export interface RemoteHome {
   machine: string;
   machineName: string;
+  machineOs?: MachineOs;
   workspace: string;
   project: string;
 }

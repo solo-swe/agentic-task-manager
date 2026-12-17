@@ -7,7 +7,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use atm_common::{Error, Machine, MachineId, Result};
+use atm_common::{Error, Machine, MachineId, MachineOs, Result};
 use atm_protocol::{Call, Event, Reply, Subscription};
 use corridor::Update;
 use tokio::sync::{mpsc, watch};
@@ -29,6 +29,8 @@ pub struct FakeMachineLink {
     // reason: a subscription and its sender, spelled out rather than an alias
     subscriptions: Mutex<Vec<(Subscription, mpsc::UnboundedSender<Update<Event>>)>>,
     closed: AtomicBool,
+    /// The system it says the machine runs once connected
+    os: Mutex<Option<MachineOs>>,
 }
 
 /// A fake subscription's updates: those its connection is told to send, until it ends them.
@@ -60,7 +62,16 @@ impl FakeMachineLink {
             states: watch::Sender::new(LinkState::Connected),
             subscriptions: Mutex::new(Vec::new()),
             closed: AtomicBool::new(false),
+            os: Mutex::new(None),
         }
+    }
+
+    /// The machine runs `os`, as it says once connected.
+    pub fn set_os(&self, os: MachineOs) {
+        *self
+            .os
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(os);
     }
 
     /// The subscriptions still open on it (none dropped or ended), in the order they were opened.
@@ -178,6 +189,16 @@ impl MachineLink for FakeMachineLink {
 
     fn states(&self) -> watch::Receiver<LinkState> {
         self.states.subscribe()
+    }
+
+    fn os(&self) -> Option<MachineOs> {
+        if *self.states.borrow() != LinkState::Connected {
+            return None;
+        }
+        *self
+            .os
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn subscribe(

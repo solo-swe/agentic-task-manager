@@ -589,6 +589,15 @@
         }
       }
     },
+    "NeedsYouByScope": {
+      "type": "object",
+      "description": "What needs the user counted in each of Settings' scopes (ATM-1094): every task's (work together counted once ready, in any sprint or the backlog) and the active sprint's only (every task's without an active sprint; a code review by its tasks, or always when it reviews none)",
+      "required": ["all", "active_sprint"],
+      "properties": {
+        "all": { "$ref": "#/$defs/NeedsYou" },
+        "active_sprint": { "$ref": "#/$defs/NeedsYou" }
+      }
+    },
     "NeedsYouReview": {
       "type": "object",
       "description": "A code review waiting on the user, and why (ATM-606)",
@@ -751,6 +760,10 @@
         },
         "last_done": { "anyOf": [{ "$ref": "#/$defs/LastDone" }, { "type": "null" }] },
         "needs_you": { "$ref": "#/$defs/NeedsYou" },
+        "needs_you_by_scope": {
+          "$ref": "#/$defs/NeedsYouByScope",
+          "description": "The same counts by Settings' scope, for the counts the app shows (ATM-1094); absent from an older server"
+        },
         "needs_you_tasks": { "type": "array", "items": { "$ref": "#/$defs/NeedsYouItem" } },
         "needs_you_reviews": {
           "type": "array",

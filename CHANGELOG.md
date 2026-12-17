@@ -4,6 +4,96 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
+## [0.51.0] - 2026-12-17
+
+The sprint _Fast Releases_: CI compiles once per platform and the release builds in parallel (ADR-016,
+`docs/ci-timings.md`); atm's own guards on top of CompMD removed where CompMD's cover them
+(`docs/compmd-guards-removal.md`): the app's main frame guarded on every platform, frames, remote data and task text
+left to CompMD; CompMD 1.2.0; corridor 1.0.0; the sidebar's and the notifications' settings; and an async code review
+by default.
+
+### Added
+
+- **Settings ▸ Sidebar** (ATM-1091): what the app's sidebar rows and tabs show, with a live preview: the project's
+  color at a row's left edge, its key, its name or both, and regular tabs either named after their project or grouped
+  under a header per project (dragging and ⌥↑ ⌥↓ stay within a group). Rows' accessible names follow their titles.
+- **Settings ▸ General ▸ Notifications** (ATM-1094): what counts as needing you (tasks in review, code reviews needing
+  your input, tasks blocked on you, tasks to do with you), in which scope (all tasks, or the active sprint's; a code
+  review counts by its task, one with no task always), and where the count shows (the app's icon, the title bar, which
+  counts the workspace's total, a project's tab in the sidebar, the system notification). atm's `NeedsYouCounts` are
+  split by category and scope.
+- **About ▸ Remoting** (ATM-1096): corridor, linked to its repository, with the version and license atm is built with,
+  taken from the build.
+- **A machine on another SSH port** (ATM-1069): the Add machine dialog and `atm machine add --port` reach a port other
+  than 22, through corridor 1.0's `ssh://` addresses.
+
+### Changed
+
+- **The default review mode is `async`** (ATM-1097): with no review mode on a task, its first component or the project,
+  an agent opens a code review of its work and goes on with other tasks, where it used to mark the task done. A
+  project that wants the old behavior sets `meta.review` to `none` (`atm db init --meta-file` with
+  `{"review": "none"}`), or `review: none` on a task or component. The schema, `atm docs reviews` and the skills say so; the task details' review chip shows only a
+  mode other than the default.
+- **Task text renders like documents** (ATM-1102): a task's description, its notes and review texts take their own
+  frontmatter (merged with the one the dashboard adds, `md.data.task` kept), the project's files (data files,
+  imports) and the registry's packs. The dashboard carries the `yaml` parser for it, so its page's size limit is 1.75
+  MiB (CMD-IN-26 asks CompMD for a lossless parse that would let it go).
+- **CompMD 1.2.0 and its packs 1.0.0** (ATM-1095): `@compmd/*` 1.2.0 and `@comp-markdown/card`, `columns`, `mermaid`
+  and `wireframe` 1.0.0; embeds open as 1.2.0 has them; registry packs fetched from npm are checked through the
+  proxy.
+- **corridor 1.0.0** (ATM-1069): its fix for a first connection to a machine without the bridge, whose start command
+  closed its input before its exit code came: a first `atm machine add` no longer fails now and then as a lost link
+  (ATM-1068).
+- **Remote projects in the sidebar** (ATM-1092): after this machine's projects, under a header per machine with its
+  system's icon, no `@machine` in their titles; a project moves only within its group (a move for a remote entry
+  within its machine, in the workspace record, atm-lib and the app's command).
+- **The footer** (ATM-1093) is always one line: its parts are cut short with `…`, their whole text on hover, and a
+  workspace's notice (a refused move, say) shows there, not at the sidebar's foot.
+- **The Add machine dialog says which step failed** (ATM-1060): the host not found, not reachable, SSH refused, no atm
+  or its service not running there (with a link to the help), the versions not matching; `atm machine add` uses the
+  same words (atm-lib's mapping).
+- **The app on Linux needs WebKitGTK 2.40** or newer (ATM-1099), checked at startup.
+
+### Fixed
+
+- A remote project's images (a document's relative images, task text's, its logo) load in the app (ATM-1064).
+- CompMD components render with their styling (the timeline's border tokens), registry packs load in the app, and a
+  document's data files and imports are read through the viewer, in remote projects too (ATM-1070).
+- A Spotify or YouTube embed plays in the app on Linux and Windows (ATM-1017, ATM-1099); YouTube's Error 153 on
+  Linux, from the `compmd://` scheme sending no `Referer`, is CompMD's to fix (CMD-IN-25).
+
+### Security
+
+- **The app's main frame stays on the app's page; frames are left to CompMD** (ATM-1098, ATM-1099, ATM-1100,
+  `docs/compmd-guards-removal.md`, I25): on Windows by wry's navigation handler, which sees only the main frame; on
+  Linux by a `decide-policy` handler refusing a main-frame response off the app's page (WebKitGTK's
+  `is_main_frame_main_resource`); on macOS by replacing the response method of wry's `WKNavigationDelegate`
+  (`isForMainFrame`) through objc2. The macOS guard is the app's one use of `unsafe` (approved by Hakan, 2026-12-16;
+  `docs/guides/rust.md`): the app crate denies `unsafe_code` and its one module allows it.
+- **Remote data** (ATM-1101): `connect-src` is opened to `https:` and `http:` in the app and atm serve's page, so
+  CompMD's per-origin gate decides remote data, as for images (I13, I26); the viewer fetches a document's remote
+  sources.
+- **Accepted risks** (ATM-1062, ATM-1102, `docs/security-architecture.md`): images from any address show without
+  CompMD asking first, and CompMD's origins are open for task text as for documents, so whoever wrote a task, a
+  document or a review can learn that someone opened it, when and from which address (a tracking image). Hakan's
+  decision.
+- Vite 8.3.7, for Dependabot's alert GHSA-p4f5-76q4-ffq7 (the dev server only).
+
+### Developer
+
+- **CI compiles the workspace once per platform** (ATM-1001): a build job makes a nextest archive, the tests and the
+  CLI suite run from it, Clippy beside the build. The CLI suite on Windows runs in two shards (ATM-1004). Branch runs
+  reuse their own build cache (ATM-1003). A pull request runs no CI of its own: one required check, `CI passed`, from
+  the branch's push run; forks' pull requests through `ci-fork.yml` (ATM-1005). ADR-016 records the decisions
+  (ATM-1002).
+- **The release** (ATM-1006): thin LTO over 4 codegen units, every platform in parallel, and a _Release dry run_
+  workflow to time it. `docs/ci-timings.md` has the timings before and after, and every CI job warns when it ran over
+  10 minutes (ATM-1008).
+- **`cargo make dev` and `cargo make cross`** (ATM-1007) run Clippy for Windows through cargo-xwin, so a
+  Windows-only failure shows locally.
+- **A task store on its own git ref** (ATM-1061, `docs/git-ref-store-design.md`), a Loro spike that proves its merge
+  (ATM-1065, `docs/item-store-spike.md`), and the item store's own repository, solo-swe/sidedb (ATM-1066).
+
 ## [0.50.0] - 2026-12-14
 
 The sprint _Remote Projects_: the app shows projects from another machine, a build box or a server reached over SSH,

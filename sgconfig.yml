@@ -1,0 +1,6 @@
+# ast-grep's configuration (`ast-grep scan`): the naming rules in rules/, from hstack (AGENTS.md, Naming and types)
+ruleDirs:
+  - rules
+# Svelte: check <script lang="ts"> with the TypeScript rule
+languageGlobs:
+  html: ["*.svelte"]

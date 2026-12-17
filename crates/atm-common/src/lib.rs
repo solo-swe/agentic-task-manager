@@ -89,7 +89,9 @@ pub use ids::{
 pub use instant::{Instant, InvalidInstant};
 pub use json_record::{MalformedField, lenient};
 pub use kind_counts::KindCounts;
-pub use machine::{Machine, MachineHost, MachineId, MachineRoute, MachineUser, MachinesRecord};
+pub use machine::{
+    Machine, MachineHost, MachineId, MachineOs, MachineRoute, MachineUser, MachinesRecord,
+};
 pub use pathtext::PathText;
 pub use person::Person;
 pub use processes::{CommandLine, FakeProcesses, ProcessIdentity, Processes};

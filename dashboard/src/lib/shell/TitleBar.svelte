@@ -5,6 +5,7 @@
   import type { Snippet } from 'svelte';
   import { inApp } from '../api/http';
   import { setWindowTitle } from '../api/shell';
+  import { chosenTotal, countedTitle } from '../needs-you-choice';
   import { compactAt } from '../scroll';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -59,11 +60,16 @@
     return route.page === 'project' ? dashboard.projects.find((p) => p.id === route.id) : undefined;
   });
 
+  // What needs you in the workspace, of what Settings counts, in front of the page's title while Settings shows the
+  // count on the title bar (ATM-1094): the browser's tab shows it
+  const waiting = $derived(dashboard.needsYouTitle ? chosenTotal(dashboard.projects, dashboard.needsYouChoice) : 0);
+
   $effect(() => {
     if (inTab) return; // the app's title bar sets them
-    document.title = title;
+    const counted = countedTitle(title, waiting);
+    document.title = counted;
     // In the app, the window's own title too: the window switcher's and the taskbar's (T-511)
-    if (inApp) void setWindowTitle(title);
+    if (inApp) void setWindowTitle(counted);
   });
 
   // The title bar stays pinned at the top; once the page scrolls it compacts and casts a shadow

@@ -2,13 +2,13 @@
 md:
   version: 1
   import:
-    - from: "@comp-markdown/chart@0"
+    - from: "@comp-markdown/chart@1"
       names: [chart]
-    - from: "@comp-markdown/data-table@0"
+    - from: "@comp-markdown/data-table@1"
       names: [data-table]
-    - from: "@comp-markdown/embed-spotify@0"
+    - from: "@comp-markdown/embed-spotify@1"
       names: [embed-spotify]
-    - from: "@comp-markdown/embed-youtube@0"
+    - from: "@comp-markdown/embed-youtube@1"
       names: [embed-youtube]
 title: CompMD components in a review
 runs:

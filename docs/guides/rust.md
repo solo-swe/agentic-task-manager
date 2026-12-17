@@ -14,7 +14,10 @@ Written in American English, atm's output, names and comments alike: `labeled`, 
   - `unsafe_code` is forbidden. The one exception, approved (T-480): `atm-cli`'s `commands/detach.rs` calls the
     Windows API (`windows-sys`) so a background process doesn't inherit the caller's pipes; atm-cli therefore states
     the workspace's lints itself, with `unsafe_code` denied, and that module alone allows it, each call with a
-    `// SAFETY:` comment. Anything else unsafe is proposed first;
+    `// SAFETY:` comment. The second, approved by Hakan (ATM-1100, 2026-12-16): the app's
+    `navigation/main_frame_macos.rs` replaces wry's navigation delegate's response method through objc2's runtime, so
+    the app's main frame is guarded on macOS; the app states the lints the same way. Anything else unsafe is proposed
+    first;
   - `clippy::all` and `clippy::pedantic` are on, with the few noisy pedantic lints allowed there, never in code;
   - warnings fail CI.
 - `#[allow(...)]` in code needs a short reason next to it.

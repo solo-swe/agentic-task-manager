@@ -5,8 +5,8 @@ use std::num::NonZeroU16;
 use std::sync::Arc;
 
 use atm_common::{
-    Error, Instant, MachineHost, MachineId, MachineUser, ProjectId, RemoteEntry, RemoteEntryKind,
-    WorkspaceId,
+    Error, Instant, MachineHost, MachineId, MachineOs, MachineUser, ProjectId, RemoteEntry,
+    RemoteEntryKind, WorkspaceId,
 };
 
 use super::{
@@ -290,6 +290,70 @@ fn a_remote_entry_leaves_a_workspace_by_its_server_workspace_and_kind() {
         .remove_from_workspace(&workspace("nowhere"), &id("box"), &default, path_a)
         .unwrap_err();
     assert!(matches!(nowhere, Error::NotFound(_)), "{nowhere}");
+}
+
+/// ATM-1092: a remote project moves within its machine's group, and a move the record refuses writes nothing
+#[test]
+fn a_remote_project_moves_within_its_machine_and_a_refusal_writes_nothing() {
+    let memory = MemoryRuntime::default();
+    let runtime = runtime(&memory);
+    runtime.machines().keep(&address("box"), None).unwrap();
+    let default = WorkspaceId::default_workspace();
+    let named = |id: &str| {
+        RemoteEntry::project(
+            WorkspaceId::default_workspace(),
+            ProjectId::parse(id).unwrap(),
+            id,
+            &format!("/{id}"),
+            MemoryRuntime::NOW,
+        )
+    };
+    for entry in [named("a"), named("b")] {
+        runtime
+            .machines()
+            .add_to_workspace(&default, &id("box"), &entry)
+            .unwrap();
+    }
+    let order = || {
+        let mut found = Vec::new();
+        runtime
+            .workspace_store()
+            .update(&default, &mut |record| {
+                found = record.machine_groups()[0]
+                    .entries()
+                    .iter()
+                    .map(|e| e.id().unwrap().to_string())
+                    .collect();
+                Ok(false)
+            })
+            .unwrap();
+        found
+    };
+    let pid = |id: &str| ProjectId::parse(id).unwrap();
+    let machines = runtime.machines();
+    assert!(
+        machines
+            .move_in_workspace(&default, &id("box"), &default, &pid("b"), Some(&pid("a")))
+            .unwrap()
+    );
+    assert_eq!(order(), ["b", "a"]);
+    assert!(
+        !machines
+            .move_in_workspace(&default, &id("box"), &default, &pid("a"), None)
+            .unwrap(),
+        "last already"
+    );
+
+    for (what, on, project) in [
+        ("an unknown project", "default", "z"),
+        ("no such workspace", "nowhere", "a"),
+    ] {
+        let refused = machines
+            .move_in_workspace(&workspace(on), &id("box"), &default, &pid(project), None)
+            .unwrap_err();
+        assert!(matches!(refused, Error::NotFound(_)), "{what}: {refused}");
+        assert_eq!(order(), ["b", "a"], "{what}");
+    }
 }
 
 #[test]
@@ -616,6 +680,52 @@ async fn a_machines_connection_state_is_told_and_an_unknown_machine_has_none() {
     assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
 }
 
+/// ATM-1092: once connected, the system a machine says it runs is kept on it, and listed with its workspace's remote
+/// entries; one that hasn't said keeps what was kept
+#[tokio::test]
+async fn a_connected_machines_system_is_kept_and_listed() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::Canceled)));
+    link.set_state(LinkState::Connecting);
+    let memory = MemoryRuntime::default()
+        .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(&link)));
+    let runtime = runtime(&memory);
+    runtime.machines().keep(&address("box"), None).unwrap();
+    let default = WorkspaceId::default_workspace();
+    runtime
+        .machines()
+        .add_to_workspace(&default, &id("box"), &all_of("default"))
+        .unwrap();
+    let (sender, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let _subscription = runtime
+        .machines()
+        .watch_link(&id("box"), move |state| sender.send(state).unwrap())
+        .unwrap();
+    assert_eq!(told.recv().await, Some(LinkState::Connecting));
+    assert_eq!(
+        runtime.machines().get(&id("box")).unwrap().os(),
+        None,
+        "not said yet"
+    );
+
+    link.set_os(MachineOs::Macos);
+    link.set_state(LinkState::Connected);
+    assert_eq!(told.recv().await, Some(LinkState::Connected));
+    assert_eq!(
+        runtime.machines().get(&id("box")).unwrap().os(),
+        Some(MachineOs::Macos)
+    );
+    let uses = runtime.machines().uses();
+    assert_eq!(uses[0].entries[0].machine_os, Some(MachineOs::Macos));
+
+    // Away, and back without saying: what was kept stays
+    link.set_state(LinkState::Offline);
+    assert_eq!(told.recv().await, Some(LinkState::Offline));
+    assert_eq!(
+        runtime.machines().get(&id("box")).unwrap().os(),
+        Some(MachineOs::Macos)
+    );
+}
+
 /// ATM-1048: a subscription to a machine's project goes through its connection, as the protocol's, and each update
 /// (a change, a resubscription after a reconnect) is told; dropped, it ends there; one the machine ends tells nothing
 /// more
@@ -849,6 +959,42 @@ async fn a_machine_that_doesnt_answer_as_atm_is_refused_and_nothing_kept() {
         "{unreachable}"
     );
     assert_eq!(unreached.machines().list().len(), 0);
+}
+
+/// ATM-1060: a first connection lost as it opens says the step ssh failed at, from the state it went on to, never
+/// *the link to the remote was lost*; nothing is kept and its connection is closed
+#[tokio::test]
+async fn a_machine_whose_connection_cant_be_opened_says_which_step_failed() {
+    let link = Arc::new(FakeMachineLink::answering(|_| Err(CorridorError::LinkLost)));
+    link.set_state(LinkState::Reconnecting {
+        retry_in: 0,
+        why: "ssh: Could not resolve hostname box: Name or service not known".into(),
+    });
+    let memory = reaching(&link);
+    let runtime = runtime(&memory);
+    let failed = runtime
+        .machines()
+        .add(&address("box"), Some("Build box"), None, |_| {})
+        .await
+        .unwrap_err();
+    assert_eq!(
+        failed,
+        Error::failed(
+            "Build box wasn't found (ssh: Could not resolve hostname box: Name or service not known): check its \
+             name, or the Host entry for it in ~/.ssh/config"
+        )
+    );
+    assert_eq!(runtime.machines().list().len(), 0);
+    runtime
+        .machines()
+        .add(&address("box"), None, None, |_| {})
+        .await
+        .unwrap_err();
+    assert_eq!(
+        memory.link_opener().opened(),
+        [id("box"), id("box")],
+        "its connection closed, a new one for the next try"
+    );
 }
 
 /// ATM-1036: a machine kept under the ID an adding one would have, while that one waits for atm to answer, keeps it:

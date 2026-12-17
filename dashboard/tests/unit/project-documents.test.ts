@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectDocument } from '../../src/lib/documents';
-import { projectDocuments } from '../../src/lib/project-documents';
+import { projectDocuments, projectText } from '../../src/lib/project-documents';
 
 // The task manager's document source (ATM-571): a project's working copy, as the viewer reads it. Loading a document,
 // where a file is in its repository, the repository's links and the API's addresses are other modules' (documents,
@@ -9,6 +9,7 @@ const fakes = vi.hoisted(() => ({
   inApp: false,
   asked: [] as unknown[][],
   where: null as unknown,
+  loaded: 'loaded' as unknown,
   fetch: () => Promise.resolve(new Response()),
 }));
 vi.mock('../../src/lib/api/http', () => ({
@@ -23,7 +24,7 @@ vi.mock('../../src/lib/api/http', () => ({
 vi.mock('../../src/lib/documents', () => ({
   loadDocument: (...args: unknown[]) => {
     fakes.asked.push(['load', ...args]);
-    return Promise.resolve('loaded');
+    return fakes.loaded instanceof Error ? Promise.reject(fakes.loaded) : Promise.resolve(fakes.loaded);
   },
   repositoryFile: (...args: unknown[]) => {
     fakes.asked.push(['where', ...args]);
@@ -40,6 +41,22 @@ beforeEach(() => {
   fakes.inApp = false;
   fakes.asked = [];
   fakes.where = null;
+  fakes.loaded = 'loaded';
+});
+
+describe('projectText (ATM-1102)', () => {
+  it('a file of the working copy as text, loaded as the viewer loads it', async () => {
+    fakes.loaded = { unchanged: false, document: { text: 'month,total\nJan,12\n' } };
+    expect(await projectText('p1', 'data/sales.csv')).toBe('month,total\nJan,12\n');
+    expect(fakes.asked).toEqual([['load', 'p1', 'data/sales.csv', fakes.fetch, undefined]]);
+  });
+
+  it('a file with no text, or one that can’t be read, is none', async () => {
+    fakes.loaded = { unchanged: false, image: {} };
+    expect(await projectText('p1', 'logo.png')).toBeNull();
+    fakes.loaded = new Error('404');
+    expect(await projectText('p1', 'gone.csv')).toBeNull();
+  });
 });
 
 describe('projectDocuments', () => {

@@ -87,10 +87,11 @@ describe('the app’s window (T-511)', () => {
     answer = null;
     expect(await restoredTabs()).toBeNull();
     await saveTabs({ addresses: ['/board'], active: 0 });
-    await reportNeedsYou('work', true, false);
+    const choice = { review: true, code_reviews: false, blocked: true, together: false, active_sprint_only: true };
+    await reportNeedsYou('work', choice, true, false);
     expect(calls.slice(5)).toEqual([
       ['save_tabs', { tabs: { addresses: ['/board'], active: 0 } }],
-      ['needs_you', { workspace: 'work', badge: true, notify: false }],
+      ['needs_you', { workspace: 'work', choice, badge: true, notify: false }],
     ]);
     // A failure is only logged
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -99,7 +100,7 @@ describe('the app’s window (T-511)', () => {
     });
     expect(await restoredTabs()).toBeNull();
     await saveTabs({ addresses: ['/'], active: 0 });
-    await reportNeedsYou('default', true, true);
+    await reportNeedsYou('default', choice, true, true);
     expect(logged).toHaveBeenCalledTimes(3);
   });
 

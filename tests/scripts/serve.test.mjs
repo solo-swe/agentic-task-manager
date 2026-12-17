@@ -294,6 +294,11 @@ describe('serve', () => {
         together: 0,
         code_reviews: 0,
       },
+      // By Settings' scope (ATM-1094): no active sprint, so both are every task's
+      needs_you_by_scope: {
+        all: { review: 1, blocked_on_user: 1, together: 0, code_reviews: 0 },
+        active_sprint: { review: 1, blocked_on_user: 1, together: 0, code_reviews: 0 },
+      },
       needs_you_tasks: [
         { id: 'T-5', name: 'T-5', reason: 'review' },
         { id: 'T-6', name: 'T-6', reason: 'blocked' },

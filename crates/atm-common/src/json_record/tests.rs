@@ -322,7 +322,7 @@ fn a_record_writes_a_field_its_file_had_or_it_was_given() {
 }
 
 #[derive(Debug, Deserialize)]
-struct Keyed {
+struct FieldList {
     #[serde(default, deserialize_with = "lenient_fields")]
     by: Option<Vec<(String, Option<u64>)>>,
 }
@@ -330,7 +330,7 @@ struct Keyed {
 #[test]
 fn an_objects_fields_are_read_in_its_order_each_or_none() {
     let by = |value: Value| {
-        serde_json::from_value::<Keyed>(json!({"by": value}))
+        serde_json::from_value::<FieldList>(json!({"by": value}))
             .unwrap()
             .by
     };

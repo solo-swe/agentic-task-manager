@@ -5,10 +5,11 @@ import { svelteTesting } from '@testing-library/svelte/vite';
 import { changelogModule } from './build/changelog.ts';
 import { compmd } from '@compmd/vite';
 import { compmdModule } from './build/compmd.ts';
+import { corridorModule } from './build/corridor.ts';
 import { GENERATED } from './build/generated.ts';
 import { helpModule } from './build/help.ts';
 import { pluginInfoModule } from './build/plugin-info.ts';
-import { CARGO_TOML, CHANGELOG, WHATS_NEW } from './build/workspace.ts';
+import { CARGO_LOCK, CARGO_TOML, CHANGELOG, WHATS_NEW } from './build/workspace.ts';
 
 const help = fileURLToPath(new URL('../docs/help.md', import.meta.url));
 
@@ -21,6 +22,7 @@ export default defineConfig({
     compmdModule(),
     // `virtual:compmd`, as the served runtime has it (compmd.config.json): tests process texts with the same packs
     compmd(),
+    corridorModule(CARGO_LOCK),
     helpModule(help),
     pluginInfoModule(CARGO_TOML, CHANGELOG),
   ],

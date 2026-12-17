@@ -38,7 +38,8 @@ fn mine(id: &str) -> Value {
 fn working(status: &str) -> WorkingFolder<'static> {
     folder_with_records(
         json!([
-            {"id": "T-1", "name": "One", "status": status, "type": "feature", "started_by": AGENT},
+            // Reviewed by no one (ATM-1097: the default is async), so the agent's done is done
+            {"id": "T-1", "name": "One", "status": status, "type": "feature", "started_by": AGENT, "review": "none"},
             {"id": "T-2", "name": "Two", "status": "todo", "type": "feature", "dependencies": ["T-1"]}
         ]),
         mine("T-1"),
@@ -165,7 +166,7 @@ fn finishing_a_task_says_when_to_archive() {
             {"id": "T-1", "status": "in_progress", "type": "feature"}
         ]),
         json!([]),
-        json!({"archive": {"threshold_tasks": 0, "keep_days": 0}}),
+        json!({"archive": {"threshold_tasks": 0, "keep_days": 0}, "review": "none"}),
     );
     let out = task(&mut f, &["state", "T-1", "done"], TEXT).unwrap();
     assert!(out.starts_with("T-1: in_progress -> done\n"), "{out}");

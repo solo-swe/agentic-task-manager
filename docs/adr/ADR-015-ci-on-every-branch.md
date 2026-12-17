@@ -2,7 +2,8 @@
 
 - **Status:** accepted, 2026-12-13 (ATM-993, decided with Hakan in CR-348); replaces
   [ADR-014](ADR-014-simple-multi-user.md) §1.1's "named outside CI's `dev/**`, so a push runs no CI". The rest of
-  ADR-014 stands
+  ADR-014 stands. Its consequence that a push to a branch with an open pull request runs twice is replaced by
+  [ADR-016](ADR-016-fast-ci-and-releases.md) §2, which also changes the build cache (§1)
 - **Context:** CI ran on pushes to `main` and `dev/**` only, and ADR-014 named the shared sprint branch outside
   `dev/**` so the many pushes of a shared sprint (each task's start, `tasks.json` alone) wouldn't each start a run. As
   a result nothing ran on Windows or macOS on this sprint's branch for five days while its test fakes went in, and the

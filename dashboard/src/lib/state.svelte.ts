@@ -42,6 +42,8 @@ import {
 import { compareVersions } from './changelog';
 import { getPref, setPref, storageAvailable } from './prefs';
 import { dashboardBuild, dashboardVersion } from './release-notes';
+import { knownProjectName, knownTabLayout, type ProjectNameShown, type TabLayout } from './sidebar-look';
+import { knownChoice, type NeedsYouChoice } from './needs-you-choice';
 import {
   DEFAULT_DOC_STYLE,
   isModePref,
@@ -306,6 +308,27 @@ export class DashboardState {
     setPref('sidebarOpen', this.sidebarOpen);
   }
 
+  /** What the sidebar shows (Settings ▸ Sidebar, ATM-1091; lib/sidebar-look.ts), remembered: its rows' and tabs'
+   * project color at their left edge, how they name a project, and its tabs titled with their project or grouped */
+  sidebarStripe = $state(getPref('sidebarStripe', true));
+  sidebarProjectName = $state<ProjectNameShown>(knownProjectName(getPref('sidebarProjectName', 'both')));
+  sidebarTabLayout = $state<TabLayout>(knownTabLayout(getPref('sidebarTabLayout', 'titled')));
+
+  setSidebarStripe(on: boolean) {
+    this.sidebarStripe = on;
+    setPref('sidebarStripe', on);
+  }
+
+  setSidebarProjectName(value: string) {
+    this.sidebarProjectName = knownProjectName(value);
+    setPref('sidebarProjectName', this.sidebarProjectName);
+  }
+
+  setSidebarTabLayout(value: string) {
+    this.sidebarTabLayout = knownTabLayout(value);
+    setPref('sidebarTabLayout', this.sidebarTabLayout);
+  }
+
   /** The app's icon shows the needs-you count (Settings, T-517; the badge itself is T-518's); remembered */
   needsYouBadge = $state(getPref('needsYouBadge', true));
 
@@ -320,6 +343,30 @@ export class DashboardState {
   setNeedsYouNotify(on: boolean) {
     this.needsYouNotify = on;
     setPref('needsYouNotify', on);
+  }
+
+  /** What counts as needing the user, its kinds and scope (Settings, ATM-1094; lib/needs-you-choice.ts); remembered */
+  needsYouChoice = $state<NeedsYouChoice>(knownChoice(getPref('needsYouChoice', {})));
+
+  setNeedsYouChoice(change: Partial<NeedsYouChoice>) {
+    this.needsYouChoice = knownChoice({ ...this.needsYouChoice, ...change });
+    setPref('needsYouChoice', { ...this.needsYouChoice });
+  }
+
+  /** The title bar shows the workspace's count (Settings, ATM-1094); remembered */
+  needsYouTitle = $state(getPref('needsYouTitle', true));
+
+  setNeedsYouTitle(on: boolean) {
+    this.needsYouTitle = on;
+    setPref('needsYouTitle', on);
+  }
+
+  /** The sidebar's project rows show their count (Settings, ATM-1094); remembered */
+  needsYouTab = $state(getPref('needsYouTab', true));
+
+  setNeedsYouTab(on: boolean) {
+    this.needsYouTab = on;
+    setPref('needsYouTab', on);
   }
 
   /** A project's page is shown */

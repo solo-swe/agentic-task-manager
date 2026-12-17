@@ -21,8 +21,12 @@ describe('effectiveReview (SR-2.6): atm’s to say, for every task (T-371, T-387
     expect(effectiveReview(task)).toBe('batch');
   });
 
-  it('none without atm’s values, or with one that isn’t a mode', () => {
-    expect(effectiveReview(t('a', 'todo', { review: 'blocker' }))).toBe('none');
-    expect(effectiveReview(t('a', 'todo', { derived: { ...derived, effective_review: 'whatever' } }))).toBe('none');
+  it('atm’s default, async, without atm’s values, or with one that isn’t a mode (ATM-1097)', () => {
+    expect(effectiveReview(t('a', 'todo', { review: 'blocker' }))).toBe('async');
+    expect(effectiveReview(t('a', 'todo', { derived: { ...derived, effective_review: 'whatever' } }))).toBe('async');
+  });
+
+  it('none when atm says so: a project, component or task that wants no review', () => {
+    expect(effectiveReview(t('a', 'todo', { derived: { ...derived, effective_review: 'none' } }))).toBe('none');
   });
 });

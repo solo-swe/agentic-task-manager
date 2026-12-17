@@ -1,0 +1,384 @@
+diff --git a/crates/atm-cli/src/commands/task/state/tests.rs b/crates/atm-cli/src/commands/task/state/tests.rs
+index 8152e72f..8c2395d7 100644
+--- a/crates/atm-cli/src/commands/task/state/tests.rs
++++ b/crates/atm-cli/src/commands/task/state/tests.rs
+@@ -38,7 +38,8 @@ fn mine(id: &str) -> Value {
+ fn working(status: &str) -> WorkingFolder<'static> {
+     folder_with_records(
+         json!([
+-            {"id": "T-1", "name": "One", "status": status, "type": "feature", "started_by": AGENT},
++            // Reviewed by no one (ATM-1097: the default is async), so the agent's done is done
++            {"id": "T-1", "name": "One", "status": status, "type": "feature", "started_by": AGENT, "review": "none"},
+             {"id": "T-2", "name": "Two", "status": "todo", "type": "feature", "dependencies": ["T-1"]}
+         ]),
+         mine("T-1"),
+@@ -165,7 +166,7 @@ fn finishing_a_task_says_when_to_archive() {
+             {"id": "T-1", "status": "in_progress", "type": "feature"}
+         ]),
+         json!([]),
+-        json!({"archive": {"threshold_tasks": 0, "keep_days": 0}}),
++        json!({"archive": {"threshold_tasks": 0, "keep_days": 0}, "review": "none"}),
+     );
+     let out = task(&mut f, &["state", "T-1", "done"], TEXT).unwrap();
+     assert!(out.starts_with("T-1: in_progress -> done\n"), "{out}");
+diff --git a/crates/atm-common/schema/meta.schema.json b/crates/atm-common/schema/meta.schema.json
+index 15833517..56a3ea85 100644
+--- a/crates/atm-common/schema/meta.schema.json
++++ b/crates/atm-common/schema/meta.schema.json
+@@ -58,7 +58,7 @@
+     "releases": { "type": "array", "items": { "$ref": "#/$defs/Release" }, "description": "In order" },
+     "components": { "type": "array", "items": { "$ref": "#/$defs/Component" } },
+     "sprint_names": { "type": "string", "description": "How a sprint created without a name is named: people or time" },
+-    "review": { "type": "string", "description": "The project's default review mode: blocker, async, batch or none" }
++    "review": { "type": "string", "description": "The project's default review mode: blocker, async, batch or none; async when missing" }
+   },
+   "$defs": {
+     "DeletedTask": {
+diff --git a/crates/atm-common/src/rules.rs b/crates/atm-common/src/rules.rs
+index c182ecb3..514e75a2 100644
+--- a/crates/atm-common/src/rules.rs
++++ b/crates/atm-common/src/rules.rs
+@@ -387,6 +387,28 @@ mod tests {
+         assert_eq!(v.effective_review(&task(json!({"review": "x"}))), "batch");
+     }
+ 
++    /// ATM-1097: with nothing set anywhere an agent's work is reviewed async; a `none` at any level is kept
++    #[test]
++    fn with_no_mode_set_the_review_is_async_and_a_none_anywhere_is_kept() {
++        let unset = vocab(json!({"components": [{"id": "a"}]}));
++        assert_eq!(unset.effective_review(&task(json!({}))), "async");
++        assert_eq!(
++            unset.effective_review(&task(json!({"components": ["a"]}))),
++            "async"
++        );
++        assert_eq!(
++            unset.effective_review(&task(json!({"review": "none"}))),
++            "none"
++        );
++        let component = vocab(json!({"components": [{"id": "a", "review": "none"}]}));
++        assert_eq!(
++            component.effective_review(&task(json!({"components": ["a"]}))),
++            "none"
++        );
++        let project = vocab(json!({"review": "none"}));
++        assert_eq!(project.effective_review(&task(json!({}))), "none");
++    }
++
+     /// ADR-007 §7: another project's task, looked up there: met as it says, waited for with its status there, missing
+     /// when it can't be found; a duplicate of it met when it is
+     #[test]
+diff --git a/crates/atm-common/src/vocabulary.rs b/crates/atm-common/src/vocabulary.rs
+index 560f4114..4ffd195b 100644
+--- a/crates/atm-common/src/vocabulary.rs
++++ b/crates/atm-common/src/vocabulary.rs
+@@ -1024,7 +1024,8 @@ impl Vocabulary {
+                 info,
+                 ("review", info.review.as_ref()),
+                 (ReviewMode::parse, ReviewMode::names()),
+-                ReviewMode::None,
++                // ATM-1097: an agent's work gets a code review unless the project says otherwise
++                ReviewMode::Async,
+                 reading,
+             )?,
+             components: check_components(info, reading)?,
+diff --git a/crates/atm-common/src/vocabulary/tests.rs b/crates/atm-common/src/vocabulary/tests.rs
+index df1c2365..65645683 100644
+--- a/crates/atm-common/src/vocabulary/tests.rs
++++ b/crates/atm-common/src/vocabulary/tests.rs
+@@ -49,7 +49,8 @@ fn an_empty_meta_has_the_defaults() {
+     );
+     assert_eq!(vocab.default_priority, "P2");
+     assert_eq!(vocab.types.len(), 7);
+-    assert_eq!(vocab.review, "none");
++    // ATM-1097: an agent's work is reviewed unless the project says otherwise
++    assert_eq!(vocab.review, "async");
+     assert_eq!(vocab.sprint_names, "people");
+     assert_eq!(vocab.sprints.len(), 0);
+     assert_eq!(Vocabulary::of_info(&info(json!({}))).unwrap(), vocab);
+@@ -587,7 +588,7 @@ fn a_lenient_read_lists_what_the_strict_one_refuses_and_reads_on() {
+             .collect::<Vec<_>>(),
+         ["feature"]
+     );
+-    assert_eq!(vocab.review, "none");
++    assert_eq!(vocab.review, "async");
+     assert_eq!(vocab.sprints.len(), 1);
+     // What the settings mean is refused as the strict read refuses it, with what was listed before
+     let (vocab, found) = Vocabulary::of_info_lenient(&info(json!({
+diff --git a/crates/atm-lib/src/changes/tests.rs b/crates/atm-lib/src/changes/tests.rs
+index 4209407a..ab04abc4 100644
+--- a/crates/atm-lib/src/changes/tests.rs
++++ b/crates/atm-lib/src/changes/tests.rs
+@@ -13,9 +13,10 @@ mod claims;
+ 
+ #[test]
+ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
++    // Reviewed by no one (ATM-1097: the default is async), so an agent's done is done
+     let mut p = project(
+         &json!([
+-            {"id": "T-1", "status": "todo"},
++            {"id": "T-1", "status": "todo", "review": "none"},
+             {"id": "T-2", "status": "todo", "dependencies": ["T-1"]},
+             {"id": "T-3", "status": "todo", "dependencies": ["T-1", "T-4"]},
+             {"id": "T-4", "status": "todo"},
+@@ -56,7 +57,8 @@ fn start_and_done_record_the_working_copys_user_as_the_person() {
+     use super::test_support::project_of_user;
+     use atm_common::Person;
+     let ana = Person::of("Ana Lima", Some("ana@example.com"));
+-    let tasks = json!([{"id": "T-1", "status": "todo"}, {"id": "T-2", "status": "todo"}]);
++    let tasks =
++        json!([{"id": "T-1", "status": "todo", "review": "none"}, {"id": "T-2", "status": "todo"}]);
+     let ok = StatusCommand::Done {
+         note: None,
+         commit: None,
+diff --git a/crates/atm-lib/src/changes/tests/claims.rs b/crates/atm-lib/src/changes/tests/claims.rs
+index 91f875a3..91fa9fb4 100644
+--- a/crates/atm-lib/src/changes/tests/claims.rs
++++ b/crates/atm-lib/src/changes/tests/claims.rs
+@@ -115,7 +115,8 @@ fn a_claim_whose_task_its_own_agent_or_no_one_started_is_kept() {
+         change_task_status(&mut a, &plain(Command::Start), &tid("T-2"), None).unwrap();
+         assert!(records(&a, "claims").contains_key("T-1"), "{task}");
+     }
+-    let tasks = json!([{"id": "T-1", "status": "in_progress", "started_by": "claude:a"}]);
++    let tasks =
++        json!([{"id": "T-1", "status": "in_progress", "started_by": "claude:a", "review": "none"}]);
+     let mut a = project_in(&tasks, "claude:a", "main", &claims);
+     change_task_status(&mut a, &plain(Command::Done), &tid("T-1"), None).unwrap();
+     assert_eq!(field(&a, "T-1", "status"), json!("done"));
+diff --git a/crates/atm-lib/src/query/tests.rs b/crates/atm-lib/src/query/tests.rs
+index b4555868..8a4e0082 100644
+--- a/crates/atm-lib/src/query/tests.rs
++++ b/crates/atm-lib/src/query/tests.rs
+@@ -622,7 +622,7 @@ fn views_derive_what_applies_and_leave_out_the_rest() {
+     assert_eq!(
+         views[0]["derived"],
+         json!({
+-            "kind": "todo", "ready": true, "waiting_for": [], "priority": "P2", "effective_review": "none", "archived": false,
++            "kind": "todo", "ready": true, "waiting_for": [], "priority": "P2", "effective_review": "async", "archived": false,
+             "agent_work": true, "required_by": ["T-3"]
+         })
+     );
+diff --git a/dashboard/src/lib/details/TaskDetails.svelte b/dashboard/src/lib/details/TaskDetails.svelte
+index 37d263f2..1b25aae5 100644
+--- a/dashboard/src/lib/details/TaskDetails.svelte
++++ b/dashboard/src/lib/details/TaskDetails.svelte
+@@ -6,7 +6,7 @@
+   import { tick } from 'svelte';
+   import { dashboard } from '../state.svelte';
+   import { kindStyle, phaseColor, typeStyle } from '../theme';
+-  import { effectiveReview, REVIEW_STATE_LABELS } from '../review';
++  import { DEFAULT_REVIEW, effectiveReview, REVIEW_STATE_LABELS } from '../review';
+   import { effectiveRelease } from '../sprints';
+   import { RESOLUTION_LABELS, relationsOf, resolutionOf } from '../relations';
+   import { kindOf, statusLabel, taskKind } from '../vocab';
+@@ -253,8 +253,10 @@
+   >
+   {#if release}<span class="badge detail-release" id="detail-release" title="Release {release}">release {release}</span
+     >{/if}
+-  {#if reviewMode !== 'none'}<span class="badge component-chip" id="detail-review-mode" title="How it is reviewed"
+-      >review: {reviewMode}</span
++  {#if reviewMode !== DEFAULT_REVIEW}<span
++      class="badge component-chip"
++      id="detail-review-mode"
++      title="How it is reviewed">review: {reviewMode}</span
+     >{/if}
+   {#if task.review_state}<span class="badge review-state-chip" data-review-state={task.review_state}
+       >{REVIEW_STATE_LABELS[task.review_state] ?? task.review_state}</span
+diff --git a/dashboard/src/lib/review.ts b/dashboard/src/lib/review.ts
+index e46e19c5..22112bf9 100644
+--- a/dashboard/src/lib/review.ts
++++ b/dashboard/src/lib/review.ts
+@@ -10,12 +10,15 @@ const isMode = (v: unknown): v is ReviewMode => REVIEW_MODES.includes(v as Revie
+ /**
+  * A task's review mode, as atm says it (`derived.effective_review`, T-371: its own, else its first component's that
+  * has one, else the project's), for every task: the working ones, the archived ones and a linked worktree's copies
+- * (T-387) all come with atm's values. None when atm gives none.
++ * (T-387) all come with atm's values. atm's default, async (ATM-1097), when atm gives none.
+  */
+ export function effectiveReview(task: Task): ReviewMode {
+-  return isMode(task.derived?.effective_review) ? task.derived.effective_review : 'none';
++  return isMode(task.derived?.effective_review) ? task.derived.effective_review : DEFAULT_REVIEW;
+ }
+ 
++/** The mode a task has when nothing sets one (ATM-1097): its chip is left out, as every other mode says something */
++export const DEFAULT_REVIEW: ReviewMode = 'async';
++
+ /** The review state as a short label: "Changes requested", "Approved", "Rejected", "Waiting for review" */
+ export const REVIEW_STATE_LABELS: Record<string, string> = {
+   waiting: 'Waiting for review',
+diff --git a/dashboard/tests/unit/DetailPanel.component.test.ts b/dashboard/tests/unit/DetailPanel.component.test.ts
+index 9982737b..08790ba9 100644
+--- a/dashboard/tests/unit/DetailPanel.component.test.ts
++++ b/dashboard/tests/unit/DetailPanel.component.test.ts
+@@ -110,8 +110,20 @@ describe('DetailPanel', () => {
+       'ui',
+     ]);
+     const plain = open({});
++    // The default mode, async (ATM-1097), has no chip
+     expect(plain.querySelector('#detail-review-mode')).toBeNull();
+     expect(plain.querySelector('#detail-with-user')).toBeNull();
++    const unreviewed = open({
++      derived: {
++        kind: 'todo',
++        ready: true,
++        waiting_for: [],
++        priority: 'P2',
++        archived: false,
++        effective_review: 'none',
++      },
++    });
++    expect(unreviewed.querySelector('#detail-review-mode')).toHaveTextContent('review: none');
+   });
+ 
+   // ATM-719: the links pointing at a task, its resolution and its release are atm's, never worked out from the fields
+diff --git a/dashboard/tests/unit/review.test.ts b/dashboard/tests/unit/review.test.ts
+index c1cb36f9..9a1855e1 100644
+--- a/dashboard/tests/unit/review.test.ts
++++ b/dashboard/tests/unit/review.test.ts
+@@ -21,8 +21,12 @@ describe('effectiveReview (SR-2.6): atm’s to say, for every task (T-371, T-387
+     expect(effectiveReview(task)).toBe('batch');
+   });
+ 
+-  it('none without atm’s values, or with one that isn’t a mode', () => {
+-    expect(effectiveReview(t('a', 'todo', { review: 'blocker' }))).toBe('none');
+-    expect(effectiveReview(t('a', 'todo', { derived: { ...derived, effective_review: 'whatever' } }))).toBe('none');
++  it('atm’s default, async, without atm’s values, or with one that isn’t a mode (ATM-1097)', () => {
++    expect(effectiveReview(t('a', 'todo', { review: 'blocker' }))).toBe('async');
++    expect(effectiveReview(t('a', 'todo', { derived: { ...derived, effective_review: 'whatever' } }))).toBe('async');
++  });
++
++  it('none when atm says so: a project, component or task that wants no review', () => {
++    expect(effectiveReview(t('a', 'todo', { derived: { ...derived, effective_review: 'none' } }))).toBe('none');
+   });
+ });
+diff --git a/docs/agent/states.md b/docs/agent/states.md
+index f7834cf3..84d2c819 100644
+--- a/docs/agent/states.md
++++ b/docs/agent/states.md
+@@ -12,7 +12,8 @@ several statuses, `--status <id>` picks one; otherwise atm uses the first listed
+ - `done --note '<one-line outcome>'`: finished, once its work is committed.
+ - `in_review --note '<what the reviewer should check>'`: in review, when the task's review mode needs one
+   (`blocker`: reviewed before anything goes on; `async`: reviewed while agents go on; `batch`: in the end-of-sprint
+-  review, so it can be done; `none`). **An agent's review is a code review**: its review puts the task in review
++  review, so it can be done; `none`). The mode is the task's own, else its first component's, else the project's
++  (`meta.review`), else `async` (ATM-1097; a project that wants no reviews sets `none`). **An agent's review is a code review**: its review puts the task in review
+   (`atm review create --task <key> …`, `atm review round CR-N`; `atm docs reviews`), and atm refuses an agent's
+   `in_review` with no review the task waits on (waiting, live or sent back), as the dashboard decides a task only
+   through its review. Work with no change to review is blocked on the user instead. A person may still ask for a
+diff --git a/docs/test-reports/ATM-1097/01-review-none-dark-chromium.png b/docs/test-reports/ATM-1097/01-review-none-dark-chromium.png
+new file mode 100644
+index 00000000..7a0acc07
+Binary files /dev/null and b/docs/test-reports/ATM-1097/01-review-none-dark-chromium.png differ
+diff --git a/docs/test-reports/ATM-1097/01-review-none-dark-webkit.png b/docs/test-reports/ATM-1097/01-review-none-dark-webkit.png
+new file mode 100644
+index 00000000..ce77d815
+Binary files /dev/null and b/docs/test-reports/ATM-1097/01-review-none-dark-webkit.png differ
+diff --git a/docs/test-reports/ATM-1097/01-review-none-light-chromium.png b/docs/test-reports/ATM-1097/01-review-none-light-chromium.png
+new file mode 100644
+index 00000000..b200aee4
+Binary files /dev/null and b/docs/test-reports/ATM-1097/01-review-none-light-chromium.png differ
+diff --git a/docs/test-reports/ATM-1097/01-review-none-light-webkit.png b/docs/test-reports/ATM-1097/01-review-none-light-webkit.png
+new file mode 100644
+index 00000000..b17ea818
+Binary files /dev/null and b/docs/test-reports/ATM-1097/01-review-none-light-webkit.png differ
+diff --git a/docs/test-reports/ATM-1097/02-review-async-dark-chromium.png b/docs/test-reports/ATM-1097/02-review-async-dark-chromium.png
+new file mode 100644
+index 00000000..b57dd3a9
+Binary files /dev/null and b/docs/test-reports/ATM-1097/02-review-async-dark-chromium.png differ
+diff --git a/docs/test-reports/ATM-1097/02-review-async-dark-webkit.png b/docs/test-reports/ATM-1097/02-review-async-dark-webkit.png
+new file mode 100644
+index 00000000..f36b3185
+Binary files /dev/null and b/docs/test-reports/ATM-1097/02-review-async-dark-webkit.png differ
+diff --git a/docs/test-reports/ATM-1097/02-review-async-light-chromium.png b/docs/test-reports/ATM-1097/02-review-async-light-chromium.png
+new file mode 100644
+index 00000000..b1a91b11
+Binary files /dev/null and b/docs/test-reports/ATM-1097/02-review-async-light-chromium.png differ
+diff --git a/docs/test-reports/ATM-1097/02-review-async-light-webkit.png b/docs/test-reports/ATM-1097/02-review-async-light-webkit.png
+new file mode 100644
+index 00000000..13f98ca0
+Binary files /dev/null and b/docs/test-reports/ATM-1097/02-review-async-light-webkit.png differ
+diff --git a/docs/test-reports/ATM-1097/report.md b/docs/test-reports/ATM-1097/report.md
+new file mode 100644
+index 00000000..5a9566e7
+--- /dev/null
++++ b/docs/test-reports/ATM-1097/report.md
+@@ -0,0 +1,17 @@
++# ATM-1097: the default review mode is async
++
++With nothing set (task, component, project), atm now gives a task the `async` review mode. The detail panel's review
++chip shows a mode other than the default, as before: it was hidden for `none`, the old default, and is now hidden for
++`async`, so a `none` task (here T-004, its own `review: none`) says it isn't reviewed. Taken in Playwright against the
++built dashboard and this checkout's atm, in Chromium and WebKit, dark and light.
++
++| | Chromium | WebKit |
++|---|---|---|
++| `none`, dark | ![](01-review-none-dark-chromium.png) | ![](01-review-none-dark-webkit.png) |
++| `none`, light | ![](01-review-none-light-chromium.png) | ![](01-review-none-light-webkit.png) |
++| `async` (default), dark | ![](02-review-async-dark-chromium.png) | ![](02-review-async-dark-webkit.png) |
++| `async` (default), light | ![](02-review-async-light-chromium.png) | ![](02-review-async-light-webkit.png) |
++
++What to see:
++- T-004 shows `review: none` beside its sprint.
++- T-005, with no mode set anywhere, has no chip: it is `async`, as atm derives it.
+diff --git a/skills/atm-create-tasks/SKILL.md b/skills/atm-create-tasks/SKILL.md
+index cdd8a73d..aa80a0f4 100644
+--- a/skills/atm-create-tasks/SKILL.md
++++ b/skills/atm-create-tasks/SKILL.md
+@@ -79,7 +79,8 @@ For each requirement or feature:
+   every task. Don't start a sprint here: `/atm-plan-sprint` plans and starts sprints with the user
+ - In a project with **components** (`meta.components`, the parts of the project with the globs of their files),
+   give each task the components its `files` are in (`"components": "auto"` sets them from the files; or name them)
+-- Propose a **review mode** where a task needs one other than its component's or the project's (`meta.review`):
++- Propose a **review mode** where a task needs one other than its component's or the project's (`meta.review`,
++  `async` when the project sets none):
+   `blocker` (reviewed before anything goes on), `async` (reviewed while agents go on), `batch` (in the end-of-sprint
+   review) or `none`; set it with `"review"`
+ - Mark work the user wants to **do together** (a live session, a review in the browser, a decision made as it goes)
+diff --git a/skills/atm-do-task/SKILL.md b/skills/atm-do-task/SKILL.md
+index 25962a33..94428992 100644
+--- a/skills/atm-do-task/SKILL.md
++++ b/skills/atm-do-task/SKILL.md
+@@ -225,7 +225,7 @@ shared branch, push as Step 2 says.
+ (A task you blocked in Step 5 is already finished here.)
+ 
+ Once the commit is in, the task ends by its **review mode**: its own `review`, else its first component's, else the
+-project's (`meta.review`), else `none`. Run `atm task state $TASK_ID done --note '<one-line outcome>'`; atm applies the mode:
++project's (`meta.review`), else `async`. Run `atm task state $TASK_ID done --note '<one-line outcome>'`; atm applies the mode:
+ 
+ - `none`: it is done.
+ - `batch`: it is done, and waits for the end-of-sprint review (`sprint_review: pending`): write the note as what
+diff --git a/tests/scripts/scenarios/query.json b/tests/scripts/scenarios/query.json
+index 3afdddc3..ccc40984 100644
+--- a/tests/scripts/scenarios/query.json
++++ b/tests/scripts/scenarios/query.json
+@@ -44,7 +44,7 @@
+             "ready": true,
+             "waiting_for": [],
+             "priority": "P2",
+-            "effective_review": "none",
++            "effective_review": "async",
+             "archived": false,
+             "agent_work": true
+           }
+@@ -63,7 +63,7 @@
+             "ready": false,
+             "waiting_for": ["T-2"],
+             "priority": "P0",
+-            "effective_review": "none",
++            "effective_review": "async",
+             "archived": false,
+             "waiting": { "on": "dependencies" },
+             "agent_work": true
+diff --git a/tests/scripts/shared-branch.test.mjs b/tests/scripts/shared-branch.test.mjs
+index 4c374c4a..af9b4888 100644
+--- a/tests/scripts/shared-branch.test.mjs
++++ b/tests/scripts/shared-branch.test.mjs
+@@ -21,7 +21,8 @@ const task = (id, dependencies = []) => ({
+   updated_at: '2026-04-01T00:00:00Z',
+ });
+ const BASE = {
+-  meta: { project: 'Shared', workflow: { type: 'direct', shared: true } },
++  // Reviewed by no one (ATM-1097: the default is async), so an agent's done is done
++  meta: { project: 'Shared', workflow: { type: 'direct', shared: true }, review: 'none' },
+   tasks: [task('T-1'), task('T-2'), task('T-3', ['T-1'])],
+ };
+ 

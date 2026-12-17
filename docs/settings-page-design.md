@@ -525,3 +525,20 @@ What changed from the proposal while it was built, with Hakan in CR-340:
 - **Help's topic** is in its query (`/help?topic=the-task-details`), not a `#` anchor, which the app's links don't
   carry.
 - **Back buttons** name a page as its tab does: *Code Reviews*, *Omniboard*, *Overview*.
+
+## 7. Sidebar (ATM-1091)
+
+A seventh section, after Header and tabs (`/settings/sidebar`): what the atm app's sidebar shows, beside a sample
+sidebar of two projects that follows each choice, as the sidebar does at once. Kept in the browser's preferences, as
+Documents' choices are.
+
+- **Color stripe:** each tab's project color at its left edge, on or off.
+- **Project names:** the key, the name, or both (`ATM · Agentic Task Manager`), in the Projects rows and the project
+  headers. A tab has little room: with both it gives the key, as before.
+- **Tabs:** each titled with its project (`ATM - Tasks`, as before), or **grouped by project**: in Pinned and in Open,
+  each project's tabs under a subtle header with its logo and name (as a machine's, ATM-1092), the groups in the order
+  of their first tab, each tab titled without its project (`Tasks`); the tabs of no project (All Projects', Settings) under
+  *Other*, keeping their whole title. A screen reader hears the project with each tab. A dragged tab lands within its
+  project's group, or between groups when its section has none; the hidden sidebar's rail keeps each header's line,
+  its logo alone.
+- **Remote projects** are always grouped under their machine (ATM-1092): nothing to set.

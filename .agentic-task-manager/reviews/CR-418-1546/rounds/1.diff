@@ -1,0 +1,299 @@
+diff --git a/.github/rulesets/main.json b/.github/rulesets/main.json
+index 8891cd0c..fc2e6f8e 100644
+--- a/.github/rulesets/main.json
++++ b/.github/rulesets/main.json
+@@ -21,24 +21,7 @@
+       "type": "required_status_checks",
+       "parameters": {
+         "strict_required_status_checks_policy": true,
+-        "required_status_checks": [
+-          { "context": "Lint, unit tests, build freshness" },
+-          { "context": "Rust build (Linux)" },
+-          { "context": "Rust build (macOS)" },
+-          { "context": "Rust build (Windows)" },
+-          { "context": "Clippy (Linux)" },
+-          { "context": "Clippy (macOS)" },
+-          { "context": "Clippy (Windows)" },
+-          { "context": "Rust tests (Linux)" },
+-          { "context": "Rust tests (macOS)" },
+-          { "context": "Rust tests (Windows)" },
+-          { "context": "CLI suite (Linux)" },
+-          { "context": "CLI suite (macOS)" },
+-          { "context": "CLI suite (Windows 1/2)" },
+-          { "context": "CLI suite (Windows 2/2)" },
+-          { "context": "cargo-deny" },
+-          { "context": "Playwright regression suite" }
+-        ]
++        "required_status_checks": [{ "context": "CI passed" }]
+       }
+     }
+   ]
+diff --git a/.github/workflows/ci-fork.yml b/.github/workflows/ci-fork.yml
+new file mode 100644
+index 00000000..d30e59c8
+--- /dev/null
++++ b/.github/workflows/ci-fork.yml
+@@ -0,0 +1,18 @@
++name: Fork CI
++
++# A fork's pull request (ADR-016 §2, ATM-1005): CI's jobs, reused from ci.yml, so a contributor sees their results.
++# They run under this workflow's job name (`Fork CI / CI passed`, …), so they never stand in for the `CI passed` the
++# ruleset requires. A fork's pull request merges once its commits are pushed to a branch here, whose push run is the
++# one that counts. A pull request from this repository's own branches skips the one job here, under its own name,
++# and gets its checks from its branch's push run. Read-only like CI, with no secrets (I18)
++on:
++  pull_request:
++
++permissions:
++  contents: read
++
++jobs:
++  fork:
++    name: Fork CI
++    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
++    uses: ./.github/workflows/ci.yml
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 8ae0486b..e508bf5d 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -3,12 +3,17 @@ name: CI
+ on:
+   # Pushes to every branch (ATM-487: runs are free for open source), so a sprint branch is tested on every platform as
+   # it goes (ATM-993: Windows didn't run on one for five days), except a push that changes only the task folder: a
+-  # shared branch's task starts and review files (ADR-015). A pull request runs too, so with one open a push to its
+-  # branch runs twice (the push's, the pull request's)
++  # shared branch's task starts and review files (ADR-015).
++  # No pull request runs it (ADR-016 §2, ATM-1005): a pull request from this repository's branches gets its required
++  # check, `CI passed`, from its branch's push run of the same commit, so the release PR doesn't run everything
++  # again. A fork's pull request runs it through ci-fork.yml (workflow_call), under that workflow's job name, so its
++  # checks never stand in for `CI passed`; it merges once its commits are pushed to a branch here.
+   push:
+     branches: ["**"]
+     paths-ignore: [".agentic-task-manager/**"]
+-  pull_request:
++  workflow_call:
++  # A dispatched run's checks don't satisfy a required check (GitHub's rule): it's for update-snapshots, never for
++  # a release PR's commit, which a push run (or its rerun) tests
+   workflow_dispatch:
+     inputs:
+       update-snapshots:
+@@ -374,3 +379,21 @@ jobs:
+           path: |
+             dashboard/playwright-report/
+             dashboard/test-results/
++
++  # The one check the ruleset requires (.github/rulesets/main.json, ATM-1005), so a job can be split, renamed or added
++  # without touching the ruleset: add it to `needs` (ci-workflow.test.ts fails on a job left out). It always runs, a
++  # failed or canceled run's too, and passes only when every job it needs succeeded: a skipped job reports Success to
++  # a required check, so here a skip fails it like a failure or a cancellation (tried in a probe repository)
++  ci-passed:
++    name: CI passed
++    if: ${{ always() }}
++    needs: [check, rust-build, clippy, rust-test, cli-suite, cargo-deny, atm-linux, e2e]
++    runs-on: ubuntu-24.04
++    # Nothing is checked out: the workspace's root, not dashboard/
++    defaults:
++      run:
++        working-directory: .
++    steps:
++      - name: Every job it needs passed
++        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }} # american-english: keep (GitHub's result)
++        run: exit 1
+diff --git a/AGENTS.md b/AGENTS.md
+index cb912ff6..1ded75ec 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -256,15 +256,21 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain
+ - **Workflow:** `pull-request` (also in `tasks.json` `meta.workflow`, so `/atm-push` knows): work happens on a
+   release branch (e.g. `dev/v4`) and reaches `main` through **one combined PR per release branch**.
+ - **When CI runs** (ATM-487, [docs/ci-review.md](docs/ci-review.md), [ADR-015](docs/adr/ADR-015-ci-on-every-branch.md)):
+-  on every push to any branch, except one that changes only `.agentic-task-manager/` (task starts, review files), on
+-  pull requests, and dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the
+-  branch's run still going (not on `main`); with the release PR open, a push runs twice, the push's and the PR's.
++  on every push to any branch, except one that changes only `.agentic-task-manager/` (task starts, review files), and
++  dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the branch's run still
++  going (not on `main`). **No pull request runs it** (ADR-016 §2, ATM-1005): the release PR gets its required check
++  from its branch's push run of the same commit, so it merges with no second run. If that run was canceled (a newer
++  push came and went), rerun it (`gh run rerun <id>`) or push again: a dispatched run's checks don't count for a
++  pull request. A fork's pull request runs CI through `.github/workflows/ci-fork.yml`, under `Fork CI / …` names that
++  never count; to merge one, push its commits to a branch here, after reading them.
+   The Rust tests run under cargo-nextest with `--no-fail-fast`, so a run lists every failing test on every platform.
+   The workspace compiles once per platform (ATM-1001): `Rust build` makes a nextest archive of the tests and the atm
+   the suite runs, `Rust tests` and `CLI suite` run from them with no compile, and `Clippy` runs beside the build.
+   On Windows the CLI suite runs in two shards on two machines (`node tests/scripts/run.mjs --shard=N/M`, ATM-1004).
+-  The jobs are named by platform (`Rust build (Linux)`, …, `CLI suite (Windows 1/2)`), and `.github/rulesets/main.json` requires them by those
+-  names: rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
++  The jobs are named by platform (`Rust build (Linux)`, …, `CLI suite (Windows 1/2)`). `.github/rulesets/main.json`
++  requires one check, `CI passed`: the last job, which needs every other job and fails unless all of them succeeded
++  (a skipped or canceled one too). A new job goes into its `needs` (`ci-workflow.test.ts` fails otherwise); jobs are
++  split, renamed or added without touching the ruleset.
+ - **The Rust build cache** (`Swatinem/rust-cache`, ADR-016 §1): per platform. The build job's is saved from every
+   push, and a branch's cache is read by that branch alone. So a branch's first run starts from `main`'s, and later
+   ones from its own, building only what changed. Clippy's and cargo-deny's are saved from `main` only. No pull
+diff --git a/dashboard/tests/checks/ci-workflow.test.ts b/dashboard/tests/checks/ci-workflow.test.ts
+index 77ccd4e3..701f6e0e 100644
+--- a/dashboard/tests/checks/ci-workflow.test.ts
++++ b/dashboard/tests/checks/ci-workflow.test.ts
+@@ -128,14 +128,55 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
+   });
+ });
+ 
+-// The ruleset requires checks by their names (I21): a job renamed in ci.yml would block every merge to main
+-describe('the ruleset names CI’s jobs (ATM-487)', () => {
++// The ruleset requires one check, the gate job's (I21, ATM-1005): jobs are split, renamed or added without touching it
++describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-1005)', () => {
+   const ruleset = JSON.parse(readFileSync(new URL('../../../.github/rulesets/main.json', import.meta.url), 'utf8')) as {
+     rules: { type: string; parameters?: { required_status_checks?: { context: string }[] } }[];
+   };
+   const required = ruleset.rules
+     .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
+     .map((check) => check.context);
++  /** ci.yml's jobs, each from its key to the next (only under `jobs:`, where the triggers' keys aren't) */
++  const jobs = workflow
++    .slice(workflow.indexOf('\njobs:\n'))
++    .split(/^ {2}(?=[\w-]+:\n)/m)
++    .slice(1);
++  const gate = jobs.find((job) => job.startsWith('ci-passed:')) ?? '';
++
++  it('the ruleset requires CI passed, and only it', () => {
++    expect(required).toEqual(['CI passed']);
++    expect(gate).toMatch(/^ {4}name: CI passed$/m);
++  });
++
++  // A job left out of the gate's needs could fail and the pull request still merge
++  it('the gate needs every other job in ci.yml', () => {
++    const ids = jobs.map((job) => job.split(':')[0]).filter((id) => id !== 'ci-passed');
++    const needs = /^ {4}needs: \[(.+)\]$/m.exec(gate)?.[1].split(', ') ?? [];
++    expect(needs.sort()).toEqual(ids.sort());
++  });
++
++  // A skipped job reports Success to a required check: the gate fails on one, as on a failure or a cancellation, and
++  // runs whatever happened to the jobs it needs (a probe repository showed all three, ATM-1005)
++  it('the gate always runs, and fails unless every job it needs succeeded', () => {
++    expect(gate).toMatch(/^ {4}if: \$\{\{ always\(\) \}\}$/m);
++    expect(gate).toContain(
++      "if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }} # american-english: keep (GitHub's result)\n        run: exit 1", // american-english: keep
++    );
++  });
++
++  // ADR-016 §2: the release PR gets CI passed from its branch's push run; a pull request run would post another check
++  // of that name on the same commit, and a skipped one would report Success under it
++  it('no pull request runs ci.yml directly: a fork’s runs it through ci-fork.yml, under that workflow’s job name', () => {
++    expect(workflow).not.toMatch(/^ {2}pull_request(_target)?:/m);
++    expect(workflow).toMatch(/^ {2}workflow_call:$/m);
++    const fork = readFileSync(new URL('../../../.github/workflows/ci-fork.yml', import.meta.url), 'utf8');
++    expect(fork).toMatch(/^on:\n {2}pull_request:\n/m);
++    expect(fork).toMatch(/^permissions:\n {2}contents: read$/m);
++    expect(fork).toContain(
++      '    name: Fork CI\n    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}\n    uses: ./.github/workflows/ci.yml\n',
++    );
++  });
++
+   const SHARD_IN_NAME = "${{ matrix.shard && format(' {0}', matrix.shard) || '' }}";
+   /** A matrix's entries (`- { platform: Windows, os: windows-2025, shard: 1/2 }`), each its keys and values */
+   const matrixEntries = (job: string) =>
+@@ -162,11 +203,6 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
+     return shards.length ? shards : [`${job} (${platform})`];
+   };
+ 
+-  it('every required check is one of ci.yml’s jobs', () => {
+-    expect(required.length).toBeGreaterThan(0);
+-    for (const check of required) expect(jobNames).toContain(check);
+-  });
+-
+   it('the jobs are named by platform, not by runner image', () => {
+     const platforms = ['Linux', 'macOS', 'Windows'];
+     const rust = ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'].flatMap((job) =>
+@@ -175,14 +211,6 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
+     expect(jobNames).toEqual(expect.arrayContaining([...rust, 'cargo-deny']));
+   });
+ 
+-  // A job skipped because one it needs failed counts as passing a required check: the build is required too, or a
+-  // failed build would let its tests' skipped jobs through (ATM-1001)
+-  it('every Rust job is required, the build the others need included, each shard of one that is split', () => {
+-    for (const job of ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'])
+-      for (const platform of ['Linux', 'macOS', 'Windows'])
+-        for (const name of onPlatform(job, platform)) expect(required).toContain(name);
+-  });
+-
+   // A shard left out of the matrix is a share of the suite's files that never runs, and nothing would fail (ATM-1004)
+   it('a split job lists every one of its shards, N/M from 1 to M, and passes its shard to the suite', () => {
+     const cli = workflow.split(/^ {2}(?=[\w-]+:\n)/m).find((job) => job.startsWith('cli-suite:'))!;
+diff --git a/docs/adr/ADR-016-fast-ci-and-releases.md b/docs/adr/ADR-016-fast-ci-and-releases.md
+index d7ae7694..29d4f72b 100644
+--- a/docs/adr/ADR-016-fast-ci-and-releases.md
++++ b/docs/adr/ADR-016-fast-ci-and-releases.md
+@@ -30,9 +30,15 @@
+        bucket and a new write secret in CI.
+      - **Keeping I19 as it was:** a branch stays cold, 23 minutes on Windows, until `main`'s cache matches.
+ 2. **A pull request from this repository's own branches doesn't run CI again.** Its required checks are matched on its
+-   head commit, and the branch's push run of that commit has the same check names. A fork's pull request still runs CI,
+-   since its branch's pushes ran nothing here. `main`'s merge commit still runs on its push, which is the run that saves
+-   `main`'s cache.
++   head commit, and the branch's push run of that commit has the same check names. `main`'s merge commit still runs on
++   its push, which is the run that saves `main`'s cache.
++   - **A fork's pull request** (decided with Hakan in ATM-1005): it runs CI through a workflow of its own, under
++     prefixed check names that never satisfy the required check, so contributors see results. It merges once its
++     commits are pushed to a branch here, after a maintainer has read them, and that branch's push run counts. Within
++     `ci.yml` the only way to skip our own pull requests would be job conditions, whose skipped jobs post Success under
++     the required names.
++   - **One required check** (ATM-1005): the ruleset requires a gate job that needs every other job and fails unless
++     all succeeded, so CI's jobs can change without the ruleset changing.
+    - **No skipped stand-ins.** A job skipped by an `if:` reports *Success* to a required check. A pull request's run
+      must never have a same-named job that skips, or a required check would pass with nothing tested.
+    - **Tried on a test repository first.** GitHub's docs don't say how two same-named checks on one commit are
+diff --git a/docs/ci-review.md b/docs/ci-review.md
+index a63d9d4c..396058e0 100644
+--- a/docs/ci-review.md
++++ b/docs/ci-review.md
+@@ -6,7 +6,9 @@ to `dev/**` too, automatically ("runs are free for open source"), with cancel-in
+ the PR is open; 2.7 the screenshots as their own step, regenerated in the release task as before; 2.6 a backlog task.
+ Made in ATM-487's commit. **Later (2026-12-13, ATM-993):** CI runs on every branch's push except one that changes
+ only the task folder, and the Rust tests under cargo-nextest with `--no-fail-fast`
+-([ADR-015](adr/ADR-015-ci-on-every-branch.md)).
++([ADR-015](adr/ADR-015-ci-on-every-branch.md)). **Later (2026-12-15, ADR-016):** a branch's build cache is its own
++(ATM-1003); no pull request runs CI, the release PR taking its check from its branch's push run, and the ruleset
++requires one gate job, `CI passed`, in place of every job by name (ATM-1005).
+ 
+ What CI taught us from the Rust port to 0.38.0, and the changes proposed for `.github/workflows/`. Each change is
+ Hakan's decision (editing CI is the user's call); the decisions to make are at the end, §4.
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 235a0698..e2fceda9 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -112,7 +112,7 @@ with the task that adds it.
+ | I18 | **CI tokens are read-only by default; checkouts don't keep credentials.** The one exception is the release workflow's last job, which drafts the release and builds nothing (T-452)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `dashboard/tests/checks/ci-workflow.test.ts`                                                                                                 |
+ | I19 | **Actions are pinned by commit SHA and images by digest, pnpm by version, CI's runner images by version (never a `-latest` label, ATM-487); installs take exactly the lockfile** (`pnpm install --frozen-lockfile`) and `cargo build --locked` exactly `Cargo.lock`, its crates checked by `cargo deny`; Dependabot proposes action and package updates, grouped (one PR a week per ecosystem; a major apart). **The Rust build cache** (`Swatinem/rust-cache`, ATM-487) **is never written where another branch reads it** (cache poisoning): the build job's is saved from a push to any of this repository's branches, which GitHub restores only for that branch and pull requests into it, never for `main` or another branch (ADR-016 §1, ATM-1003); every other cache (clippy's, cargo-deny's) is saved from `main` only; a pull request's run, a fork's or ours, and a dispatch save none; the release workflow uses no cache and builds from nothing | `ci-workflow.test.ts` (the pins, the runner images, `save-if` on every cache by its job, no cache in the release workflows); `.github/dependabot.yml` |
+ | I20 | **What users run is what was reviewed**: the dashboard and CompMD's runtime are never committed; CI and the release workflow build them from the reviewed sources (the lockfile, exactly) before the binary that embeds them (T-477); a release is built from a `v*` tag on `main`, the macOS builds signed and notarized, every archive in `SHA256SUMS`, and the formula's checksums are the release's (T-452). Nothing generated is committed since the Python atm went (T-454)                                                                                                                                                                                                                       | the `rust` jobs and `release.yml` build the dashboard first; `ci-workflow.test.ts`                                                         |
+-| I21 | **`main` takes only reviewed changes with green checks**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | the ruleset `.github/rulesets/main.json`, applied by the owner (T-231)                                                                     |
++| I21 | **`main` takes only reviewed changes with green checks**: the ruleset requires `CI passed`, a gate job that needs every CI job and fails unless all succeeded (a skipped or canceled one too), posted by the push run of the pull request's commit on this repository's branch (ADR-016 §2, ATM-1005). No pull request runs `ci.yml` directly; a fork's runs it through `ci-fork.yml` under `Fork CI / …` names that never satisfy the check, and merges only once its commits are pushed to a branch here | the ruleset `.github/rulesets/main.json`, applied by the owner (T-231); `ci-workflow.test.ts` (the gate's needs and condition, no pull request trigger in `ci.yml`, the fork workflow) |
+ | I36 | **No commit message carries AI attribution** (ATM-1018): no `Co-Authored-By` naming an AI assistant, no session trailer, no link to an AI session, no "generated with" line. One check (`.githooks/attribution.mjs`) runs in the repository's `commit-msg` hook and in CI on every commit a push or pull request adds (`origin/main..HEAD`), the backstop for a clone without the hook or `--no-verify` | `tests/scripts/attribution.test.mjs` (the check's cases, the hook, the CI script); the `check` job's commit step; `ci-workflow.test.ts` |
+ 
+ ### The atm app (B7)
+@@ -2035,6 +2035,26 @@ run this repository's workflows, so only people who can push here write one.
+ - **Tests:** `ci-workflow.test.ts` checks each cache's `save-if` by its job: the build's saves on a push, every other
+   cache on `main` only.
+ 
++**One required check, and no pull request run (ATM-1005, ADR-016 §2, Hakan's decisions).** I21 is enforced through a
++gate: the ruleset requires `CI passed` alone, the last job of `ci.yml`, which needs every other job, always runs, and
++fails unless each succeeded.
++- **Why it must fail on a skip:** GitHub reports a job skipped by a condition as Success to a required check. A gate
++  that passed on a skipped job would let a change through with nothing tested. A probe repository showed the gate
++  failing on a failed, a skipped and a canceled job.
++- **No pull request runs `ci.yml`:** a pull request from this repository's branches takes `CI passed` from its
++  branch's push run of the same commit. The probe showed a PR blocked by a failed push run and mergeable after a green
++  one, with no pull request run. A second, pull-request run on the same commit would post another check of that name,
++  and a skipped one would post Success under it.
++- **A fork's pull request:** `ci-fork.yml` runs `ci.yml`'s jobs through `workflow_call`, read-only and without
++  secrets, as before (I18). Its checks are named `Fork CI / …`, so they can never satisfy `CI passed`. A fork's change
++  merges only once a maintainer has read it and pushed its commits to a branch here. A dispatched run's checks don't
++  count for a pull request either (GitHub's rule).
++- **Unchanged:** the token stays read-only, no secret or permission is added, and the ruleset still needs a pull
++  request into `main`. It is applied on GitHub by the owner. Until it is, the live ruleset requires `CLI suite
++  (Windows)`, which no job reports since ATM-1004, and blocks the release PR.
++- **Tests:** `ci-workflow.test.ts` (the ruleset requires only `CI passed`, the gate needs every other job, its
++  condition, no pull request trigger in `ci.yml`, `ci-fork.yml`'s trigger, permission, condition and reuse).
++
+ **Release 0.50.0 (the sprint Remote Projects, released by ATM-1058).** The sprint's changes record their invariants
+ in the tables and entries above as they landed. Together:
+ 

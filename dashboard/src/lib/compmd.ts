@@ -11,7 +11,8 @@ import type { Task } from './types';
 import { addressOf, isPagePath } from './address';
 import { resolvePath } from './documents';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { inApp } from './api/http';
+import { inApp, webFetch, type Fetch } from './api/http';
+import { parse as parseYaml } from 'yaml';
 
 /** "Filters and saved views" → "filters-and-saved-views": what a `#` link names a heading by (CompMD gives headings no
  * IDs, so a link finds its heading by this) */
@@ -29,14 +30,58 @@ export function taskData(task: Task): Record<string, unknown> {
   return { ...stored, ...(derived ?? {}) };
 }
 
-/** The frontmatter in front of every text: the same for each, never stored in tasks.json (§3b). Written as JSON,
- * which YAML reads as it is, so no value needs quoting rules. A task's text gets its task as `md.data.task`; a text
- * that isn't a task's (Help) gets none. `host:task` has no `schema`: in CompMD 0.3.0 a schema makes data a list of
- * records, and the task is one record; its values are typed when evaluated instead. Packs aren't here:
- * compmd.config.json makes the Mermaid pack ambient (§3c). */
-export function frontmatter(withTask = true): string {
-  const md = withTask ? { version: 1, data: [{ from: 'host:task', as: 'task' }] } : { version: 1 };
-  return `---\n${JSON.stringify({ md })}\n---\n`;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The frontmatter in front of every text, never stored in tasks.json (§3b). Written as JSON, which YAML reads as it
+ * is, so no value needs quoting rules. A task's text gets its task as `md.data.task`; a text that isn't a task's (Help)
+ * gets none. `host:task` has no `schema`: in CompMD 0.3.0 a schema makes data a list of records, and the task is one
+ * record; its values are typed when evaluated instead. Packs aren't here: compmd.config.json makes the Mermaid pack
+ * ambient (§3c).
+ *
+ * `own`: the text's own frontmatter, read (ownFrontmatter, ATM-1102), merged in: CompMD reads one frontmatter, never
+ * two (spec §2.1), so its fields, imports and data join the dashboard's. The dashboard's `md.version` stands, and so
+ * does its `task`: an entry of the text's own named `task` is left out, so a text can't replace `md.data.task`. */
+export function frontmatter(withTask = true, own: Record<string, unknown> = {}): string {
+  const ownMd = isRecord(own.md) ? own.md : {};
+  const ownData = Array.isArray(ownMd.data)
+    ? ownMd.data.filter((entry) => !(isRecord(entry) && entry.as === 'task'))
+    : [];
+  const data = withTask ? [{ from: 'host:task', as: 'task' }, ...ownData] : ownData;
+  const md: Record<string, unknown> = { ...ownMd, version: 1, data };
+  if (!data.length) delete md.data;
+  return `---\n${JSON.stringify({ ...own, md })}\n---\n`;
+}
+
+/** A YAML frontmatter at the start of a text (spec §2.1: `---` lines, a byte order mark ignored), its block and the
+ * text after it */
+const FRONTMATTER_BLOCK = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
+const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
+
+/**
+ * A text's own frontmatter (ATM-1102): its fields, read as YAML, and the text after it. null when the text starts with
+ * none, or with one that isn't a map of fields (a list, a scalar, YAML that doesn't parse): the text is then rendered
+ * as it was before, behind the dashboard's frontmatter, its `---` lines shown as written. YAML's core schema: no
+ * dates or custom tags, so every value is JSON's.
+ */
+export function ownFrontmatter(written: string): { fields: Record<string, unknown>; body: string } | null {
+  const text = written.startsWith(BYTE_ORDER_MARK) ? written.slice(1) : written;
+  const found = FRONTMATTER_BLOCK.exec(text);
+  if (!found) return null;
+  let fields: unknown;
+  try {
+    fields = parseYaml(found[1] ?? '', { schema: 'core' }) ?? {};
+  } catch {
+    return null;
+  }
+  return isRecord(fields) ? { fields, body: text.slice(found[0].length) } : null;
+}
+
+/** The document CompMD is given for a text: the dashboard's frontmatter, merged with the text's own if it has one, then
+ * the text. A text with its own frontmatter starts after the merged one, which is FRONTMATTER_LINES long too */
+export function textDocument(text: string, withTask = true): string {
+  const own = ownFrontmatter(text);
+  return own ? frontmatter(withTask, own.fields) + own.body : frontmatter(withTask) + text;
 }
 
 /** How many lines the frontmatter takes: a diagnostic's line in the text is its line in the document less these */
@@ -44,14 +89,17 @@ export const FRONTMATTER_LINES = frontmatter().split('\n').length - 1;
 
 export const DOCUMENT = 'task.comp.md';
 
-/** @compmd/vite's request (`virtual:compmd`, from compmd.config.json): the packs, which are ambient, and their policy.
- * The module served from the asset folder gives it; tests give it from the same configuration. */
-export type BaseRequest = Pick<Request, 'packs' | 'ambient' | 'policy'>;
+/** @compmd/vite's request (`virtual:compmd`, from compmd.config.json): the packs, which are ambient, and their policy,
+ * and the origins images and remote data load from without asking: every one (`"any"`, ATM-1062, the user's decision;
+ * docs/security-architecture.md). The module served from the asset folder gives it; tests give it from the same
+ * configuration. */
+export type BaseRequest = Pick<Request, 'packs' | 'ambient' | 'policy' | 'allowedOrigins'>;
 
 /** What CompMD's processor is given for one task text (§3): @compmd/vite's request (the plugin's packs, each strict:
- * its components run in a strict frame with no network), and the dashboard's own parts: the text alone, behind the
- * frontmatter, with no files to import and no remote data, and the task's own data, if it is a task's, as the one
- * `host:` source */
+ * its components run in a strict frame with no network), and the dashboard's own parts: the text behind the
+ * dashboard's frontmatter, merged with its own (textDocument), and the task's own data, if it is a task's, as the
+ * `host:task` source. The files, packs and remote data a text's own frontmatter names are added by CompMd.svelte
+ * (withDocumentFiles, withRegistryPacks, withRemoteData; ATM-1102) */
 export function compmdRequest(
   base: BaseRequest,
   text: string,
@@ -63,7 +111,7 @@ export function compmdRequest(
   return {
     ...base,
     path: DOCUMENT,
-    files: { [DOCUMENT]: frontmatter(!!task) + text },
+    files: { [DOCUMENT]: textDocument(text, !!task) },
     now: now.toISOString(),
     tz: timeZone,
     host: task ? { task: taskData(task) } : {},
@@ -75,8 +123,8 @@ export function compmdRequest(
 
 /** What CompMD's processor is given for a file of the project in the document viewer (docs/compmd-viewer-design.md
  * §5): the document as atm wrapped it, under its own path, with its own frontmatter (none of the dashboard's), and the
- * rest as for task text: the plugin's packs, only this file (its imports of other files fail and show their
- * fallbacks), no remote data, no `host:` data */
+ * rest as for task text: the plugin's packs, no `host:` data. Only this file: the viewer adds the project's files it
+ * reads (withDocumentFiles, ATM-1070) */
 export function documentRequest(
   base: BaseRequest,
   path: string,
@@ -259,16 +307,26 @@ function fetchedModule(place: ModulePlace) {
 let cache: unknown = null;
 
 /**
+ * How the page fetches registry packs (@compmd/registry's `fetch`): under atm serve through the host's proxy, on the
+ * page's own origin (`host`); in the app from the registries themselves (`direct`, ATM-1070, the user's decision):
+ * `host` lets a page fetch only from its own origin, and the app's proxy is CompMD's plugin's, on `compmd:`, another
+ * origin than the app's page, so every registry pack was refused there. The app's `connect-src` names the registries.
+ */
+export function registryOptions(registry: Record<string, unknown>, cache: unknown, app = inApp) {
+  return app ? { ...registry, fetch: 'direct', cache } : { ...registry, cache };
+}
+
+/**
  * `request` with the packs its document imports that atm doesn't bundle, fetched from the registries the
- * configuration names, through the host's proxy (@compmd/registry's `resolvePacks`, as @compmd/vite's README has a
- * page do it). Without registries, or when resolving fails, the request as it was: the processor then reports the
- * missing pack and its uses show their fallbacks.
+ * configuration names (@compmd/registry's `resolvePacks`, as @compmd/vite's README has a page do it; who fetches:
+ * registryOptions). Without registries, or when resolving fails, the request as it was: the processor then reports
+ * the missing pack and its uses show their fallbacks.
  */
 export async function withRegistryPacks<R>(compmd: CompmdModule, request: R): Promise<R> {
   if (!compmd.registry) return request;
   try {
     cache ??= compmd.defaultCache();
-    const resolved = await compmd.resolvePacks(request, { ...compmd.registry, cache });
+    const resolved = await compmd.resolvePacks(request, registryOptions(compmd.registry, cache));
     resolves.unshift(resolved);
     resolves.length = Math.min(resolves.length, RESOLVES_KEPT);
     return resolved.request as R;
@@ -278,9 +336,146 @@ export async function withRegistryPacks<R>(compmd: CompmdModule, request: R): Pr
   }
 }
 
+/** What a document's frontmatter names (@compmd/processor's `frontmatterOf`, as far as withDocumentFiles reads it):
+ * its data sources and its component imports, each `from` as written */
+export interface FrontmatterSources {
+  data: readonly { from: string }[];
+  settings: { import?: readonly { from: string }[] };
+}
+
+/** The most files a document is given beside itself: its data and the documents it imports, theirs too */
+export const DOCUMENT_FILES_MAX = 20;
+
+/** Whether a `from` names a file of the project: not a URL, a `host:` source or a pack's file (`@acme/kit/x.json`), and
+ * not one written with an expression (`{{md.input.x}}`), which only the processor can resolve */
+const projectSource = (from: string) => !from.startsWith('@') && !from.includes('{{');
+
+/**
+ * `request` with the project's files its document reads (ATM-1070: `md.data`'s `from: ./sales.csv`, an `md.import`
+ * of another document of the project), read with `read` (the viewer's source, as it reads the document; null when it
+ * can't be), so CompMD processes them as it does on its own: `files` is the document's root folder
+ * (spec §8.6). An imported document's own files too, to DOCUMENT_FILES_MAX in all. Each `from` resolves from the file
+ * it is written in and never leaves the project (resolvePath); a file that can't be read is left out, and the
+ * processor reports it and shows its fallback, as before. A frontmatter CompMD can't read gives nothing more.
+ */
+export async function withDocumentFiles<R extends { path: string; files: Record<string, string> }>(
+  compmd: Pick<CompmdModule, 'frontmatterOf'>,
+  request: R,
+  read: (path: string) => Promise<string | null>,
+): Promise<R> {
+  const files = { ...request.files };
+  const tried = new Set(Object.keys(files));
+  const documents = [request.path];
+  for (let next = documents.shift(); next !== undefined; next = documents.shift()) {
+    let named: FrontmatterSources;
+    try {
+      named = compmd.frontmatterOf({ ...request, files, path: next });
+    } catch {
+      continue;
+    }
+    const sources = [...named.data, ...(named.settings.import ?? [])].map((s) => s.from).filter(projectSource);
+    for (const from of sources) {
+      const file = resolvePath(from, next);
+      if (!file || tried.has(file)) continue;
+      if (tried.size - 1 >= DOCUMENT_FILES_MAX) return { ...request, files };
+      tried.add(file);
+      const text = await read(file);
+      if (text === null) continue;
+      files[file] = text;
+      if (/\.md$/i.test(file)) documents.push(file);
+    }
+  }
+  return { ...request, files };
+}
+
+/** A remote source's copy, as the page fetched it (@compmd/processor's `RemoteResponse`): its `Content-Type` decides the
+ * format, else the URL's extension */
+export interface RemoteCopy {
+  text: string;
+  contentType?: string | null;
+}
+
+/** The most remote sources a document is given, and the largest copy of one: a document from a project is anyone's
+ * who can commit to it, so it can't make the page fetch without end. Past either, the source is left out and CompMD
+ * shows its fallback. */
+export const REMOTE_SOURCES_MAX = 20;
+export const REMOTE_COPY_MAX_BYTES = 10 * 1024 * 1024;
+
+/** How long a copy is used again before it is fetched anew: the page renders a document again on each change, and a
+ * copy is kept for the page's life no longer than this */
+export const REMOTE_COPY_KEPT_MS = 5 * 60 * 1000;
+
+const remoteCopies = new Map<string, { copy: RemoteCopy; at: number }>();
+
+/**
+ * The page's fetch of a remote source (ATM-1101): no cookies or credentials (spec §8.6, documents carry none), no
+ * referrer, redirects followed (the copy is the final URL's, as CompMD keys it), at most REMOTE_COPY_MAX_BYTES. The
+ * page's `connect-src` lets it reach the web; CompMD's gate decided the origin before it was listed. null when it
+ * fails, isn't a success or is too large.
+ */
+export async function fetchRemote(url: string, fetcher: Fetch = webFetch): Promise<RemoteCopy | null> {
+  try {
+    const response = await fetcher(url, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'follow' });
+    if (!response.ok) return null;
+    const length = Number(response.headers.get('content-length') ?? 0);
+    if (length > REMOTE_COPY_MAX_BYTES) return null;
+    const text = await response.text();
+    if (new TextEncoder().encode(text).length > REMOTE_COPY_MAX_BYTES) return null;
+    return { text, contentType: response.headers.get('content-type') };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `request` with the remote data its document reads (`md.data`'s `from: https://…`, ATM-1101): CompMD's processor
+ * fetches nothing, so the page asks it what the render needs (`sources`), fetches each URL with `fetchRemote` and
+ * gives the copies back as the request's `remote`, as @compmd/processor's README has a host do. Which origins are
+ * listed is CompMD's gate (`allowedOrigins`, from compmd.config.json's `origins`); a disallowed one is never fetched.
+ * A source that fails is left out: its data is its `fallback`, or null. A copy fetched less than
+ * REMOTE_COPY_KEPT_MS ago is used again. A request CompMD can't read gives nothing more.
+ */
+export async function withRemoteData<R>(
+  compmd: Pick<CompmdModule, 'sources'>,
+  request: R,
+  fetcher: (url: string) => Promise<RemoteCopy | null> = fetchRemote,
+  now: () => number = Date.now,
+): Promise<R> {
+  let urls: readonly string[];
+  try {
+    urls = compmd.sources(request).remote;
+  } catch {
+    return request;
+  }
+  if (!urls.length) return request;
+  const remote: Record<string, RemoteCopy> = {};
+  for (const url of urls.slice(0, REMOTE_SOURCES_MAX)) {
+    const kept = remoteCopies.get(url);
+    if (kept && now() - kept.at < REMOTE_COPY_KEPT_MS) {
+      remote[url] = kept.copy;
+      continue;
+    }
+    const copy = await fetcher(url);
+    if (!copy) continue;
+    remoteCopies.set(url, { copy, at: now() });
+    remote[url] = copy;
+  }
+  return { ...request, remote };
+}
+
+/** Forget every remote copy (tests) */
+export function forgetRemoteCopies() {
+  remoteCopies.clear();
+}
+
 /** What the served module gives (dashboard/compmd/entry.ts) */
 export interface CompmdModule {
   init(): Promise<unknown>;
+  /** What a render needs that the page fetches (@compmd/processor's `sources`): `remote`, its remote data's URLs, each
+   * once, those of origins CompMD's gate allows */
+  sources(request: unknown): { remote: readonly string[] };
+  /** What a document's frontmatter names (@compmd/processor's `frontmatterOf`, given a request) */
+  frontmatterOf(request: unknown): FrontmatterSources;
   OpenDocument: new (request: ReturnType<typeof compmdRequest> | ReturnType<typeof documentRequest>) => {
     readonly expanded: unknown;
     readonly components: readonly unknown[];

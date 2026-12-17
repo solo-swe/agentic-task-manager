@@ -8,9 +8,12 @@
     hrefOf,
     linkAt,
     loadCompmd,
+    ownFrontmatter,
     processText,
     safeDecode,
     textRequest,
+    withDocumentFiles,
+    withRemoteData,
     withRegistryPacks,
     slug,
     taskData,
@@ -50,6 +53,7 @@
     task,
     path,
     imageUrl,
+    readText,
     inline = false,
     plain,
     only,
@@ -62,6 +66,11 @@
     task?: TextData;
     path?: string;
     imageUrl?: (path: string) => string | null;
+    /** A file of the project as text, by its path from the root, or null when it can't be read: in the document
+     * viewer its source, at its revision; for a task's text the project's working copy (ATM-1102). The files a text's
+     * frontmatter names are read with it and given to CompMD (its data, the documents it imports; ATM-1070), task
+     * text's resolved from the project's root; without it, a text has its own only */
+    readText?: (path: string) => Promise<string | null>;
     inline?: boolean;
     /** Code shown as written until CompMD has drawn the text, which then waits its turn among the page's other such
      * renders, the one nearest the view first (ATM-587: a review's runs of code, `render-turns.ts`) */
@@ -193,10 +202,18 @@
       .then(async (compmd) => {
         if (key !== rendered) return; // a newer text came in while CompMD loaded
         // A project's document's packs that atm doesn't bundle, from the registries (ATM-897): fetched before its turn.
-        // Only a document imports: task text and comments get the dashboard's own frontmatter, so they skip the
-        // second pass resolving takes (a review renders hundreds of them)
+        // Its own files too: its data and the documents it imports, from the project (ATM-1070), and its remote data,
+        // from the web (ATM-1101). Task text, notes and comments the same, once they have a frontmatter of their own
+        // to name them (ATM-1102); those without one, nearly all, skip the second pass resolving takes (a review
+        // renders hundreds of them)
         const asked = textRequest(compmd, text, task, path, !!onlines);
-        const request = path ? await withRegistryPacks(compmd, asked) : asked;
+        const request =
+          path !== undefined || ownFrontmatter(text)
+            ? await withRemoteData(
+                compmd,
+                await withRegistryPacks(compmd, readText ? await withDocumentFiles(compmd, asked, readText) : asked),
+              )
+            : asked;
         if (key !== rendered) return;
         if (!paced) return draw(compmd, target, request);
         cancelTurn = takeTurn(

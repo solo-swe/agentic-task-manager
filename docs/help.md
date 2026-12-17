@@ -69,9 +69,14 @@ Projects and search cover the workspace shown.
 In the app, a workspace can list projects from another machine you reach over SSH, such as a build box or a server:
 added with **From another machine…** (above).
 
-- **atm runs there as a service:** `atm service start` on the machine, or `atm service install` once, so it starts at
-  login. The app connects through it, over SSH, as your user there; nothing of the machine's is saved on your computer
-  but its name and address.
+- **What the machine needs:** `ssh <machine>` logging in without a password (an SSH key; the app uses your ssh setup,
+  `~/.ssh/config` too), and atm installed there, at a version close to the app's, running as a service:
+  `atm service start` on the machine, or `atm service install` once, so it starts at login. The app connects through
+  it, over SSH, as your user there; nothing of the machine's is saved on your computer but its name and address.
+- **When adding one fails,** the app says which step did: the machine not found (check its name, or its `Host` entry),
+  the connection refused or not answered (is it on, on your network, with ssh on that port?), the login refused (set
+  up a key), atm not running there (install it and start its service), or atm's versions too far apart (update the
+  side it names).
 - **They show with their machine:** _ATM @ build-box_ wherever the project's name shows, and grouped by machine on the
   Workspaces screen. A link to one carries the machine (`/projects/ATM@build-box/…`).
 - **They work as your own do:** their pages, changes from agents there as they happen, and what you write (comments,
@@ -90,7 +95,8 @@ without the sidebar: its chevron menu lists the projects, and the browser's own 
 - **Projects** comes first: a row per project in the workspace, in your order, then **All Projects**, set apart,
   when the workspace has more than one. Clicking a row shows that project with your tabs (below), on the tab it was last
   on; ⌘1 to ⌘9 select the first nine rows. A row is always there: drag it, or press ⌥↑ and ⌥↓ on it, to change the
-  order, and its badge counts what waits for you in that project.
+  order, and its badge counts what waits for you in that project. Projects from another machine come after yours,
+  under a header per machine, and move only among that machine's rows.
 - **A row keeps its project:** a link in its pages to a task, a review, a document or another project opens in a new
   tab under **Open**, shown at once, and the row stays where it was. Moving between its tabs, its filters and search,
   a popup, all stay in the row. A card's click opens the task's page as a new tab, or goes to it when it is open.
@@ -140,9 +146,14 @@ the top finds a setting by its name. Changes apply at once.
 - **Documents** — how the document viewer shows a document: its style and text size, with a preview.
 - **Header and tabs** — which tabs a project and All Projects show, in your order, and the header's Progress and
   Activity pills: hidden, as information, or as buttons that open their details.
+- **Sidebar** — in the app, what the sidebar's rows and tabs show, with a preview: each project's color at its left
+  edge, its key, its name or both, and its tabs either named after their project or grouped under a header per
+  project.
 - **Features** — turn off the parts of atm you don't use (the inbox, the timeline, the charts, workspaces…): their
   tabs, pills and menu items go. Nothing in your tasks changes, and agents work as before.
-- **General** — the browser's auto-refresh, and the app's count and notification when a task starts needing you.
+- **General** — the browser's auto-refresh, and **Notifications**: what counts as needing you (tasks in review, code
+  reviews waiting on you, tasks blocked on you, tasks to do with you), whether all tasks count or the active sprint's
+  only, and where the count shows (the app's icon, the title bar, a project's tab in the sidebar, a notification).
 - **About** — atm's version, license and source.
 
 Your choices are kept by atm, so they follow you to the app and every browser.
@@ -211,7 +222,8 @@ An agent that can't go on without a decision asks instead of guessing: the task 
 Answer them to your agent, or with `atm task state <key> todo --answer '…'` (one answer per question); the task goes
 back to To Do with your answers attached for the next agent.
 
-A task **In Review** waits for you to look at it: approve it with `atm task review approve <key>`, ask for changes with
+A task **In Review** waits for you to look at it (an agent opens a code review of its work unless the task, its
+component or the project says `review: none`, and goes on with other tasks meanwhile): approve it with `atm task review approve <key>`, ask for changes with
 `atm task review request-changes <key> --reason '…'`, or reject it with `atm task review reject <key> --reason '…'`.
 
 ## Priorities and labels
@@ -254,7 +266,8 @@ and render as (this Help and What's new render with CompMD too):
 - **The task's own values** — `{{md.data.task.status}}` shows the task's status as it is now;
 - **References** — a link to a file of the project opens it in the document viewer; a requirement, a use case or a
   sentence linked by its text (a link ending in `#:~:text=…`) opens the document there, marked;
-- **As written** — anything the dashboard won't run: scripts, raw HTML, images from elsewhere.
+- **Images** — an image from the web shows as it is written, from its full address, with nothing to allow first;
+- **As written** — anything the dashboard won't run: scripts and raw HTML.
 
 A diagram is a fenced code block whose language is `mermaid`, holding the diagram's source, such as:
 

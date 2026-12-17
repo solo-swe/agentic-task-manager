@@ -13,7 +13,7 @@ use std::time::Duration;
 use atm_common::dashboard::whoami_request;
 use atm_common::home::state_dir_in;
 use atm_common::test_dir::TestDir;
-use atm_common::{FakeEnvironment, PathText};
+use atm_common::{FakeEnvironment, MachineOs, PathText};
 use atm_lib::remote::{
     CorridorMachineLink, CorridorOpener, LinkOpener, LinkState, MachineLink, RemoteWatch,
     call_failure,
@@ -203,6 +203,9 @@ async fn a_machines_connection_reads_gets_304s_and_is_refused_as_over_http() {
     assert_eq!(status, 415, "not said to be JSON: {body}");
     assert!(body.contains("the body is JSON"), "{body}");
     assert_eq!(*machine.states().borrow(), LinkState::Connected);
+    // ATM-1092: connected, it says the system the machine runs (this one, through the Local transport)
+    assert_eq!(machine.os(), MachineOs::of_rust(std::env::consts::OS));
+    assert!(machine.os().is_some());
     OpenSocket::close(Some(socket));
 }
 
@@ -231,6 +234,8 @@ async fn a_machine_without_atm_service_says_so() {
         ),
         "{state:?}"
     );
+    // Not connected, it says no system (ATM-1092)
+    assert_eq!(machine.os(), None);
 }
 
 /// ATM-1036: a host key is trusted only when the connection stopped on that key; one connected over `Local` waits on
@@ -314,7 +319,15 @@ async fn the_opener_starts_a_connection_over_ssh_or_refuses_the_machine() {
     let opened = CorridorOpener.open(&machine(None)).expect("started");
     assert_ne!(*opened.states().borrow(), LinkState::Connected);
     drop(opened);
-    let refused = CorridorOpener.open(&machine(Some(2222))).err().unwrap();
+    // On another port too, as an ssh URI (corridor 1.0)
+    let other_port = CorridorOpener.open(&machine(Some(2222))).expect("started");
+    assert_ne!(*other_port.states().borrow(), LinkState::Connected);
+    drop(other_port);
+    let newer: atm_common::Machine = serde_json::from_str(
+        r#"{"id": "nowhere", "host": "atm-test.invalid", "route": "carrier-pigeon"}"#,
+    )
+    .unwrap();
+    let refused = CorridorOpener.open(&newer).err().unwrap();
     assert!(
         matches!(refused, atm_common::Error::Refused(_)),
         "{refused}"

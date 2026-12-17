@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ::corridor::Error as CorridorError;
-use ::corridor::{BuildSource, Fix, RemoteError, State, Versions};
+use ::corridor::{BuildSource, Fix, LinkLoss, RemoteError, State, Versions};
 use atm_common::{
     Error, Instant, Machine, MachineHost, MachineId, MachineUser, ProjectId, WorkspaceId,
 };
@@ -257,27 +257,29 @@ fn corridors_states_are_atms() {
             },
         ),
         (
+            // corridor's reason, in its words (corridor 1.0's LinkLoss)
             State::Reconnecting {
                 attempt: 3,
                 at: now + Duration::from_secs(30),
-                why: "the link was lost".into(),
+                why: LinkLoss::BridgeSilent,
             },
             LinkState::Reconnecting {
                 retry_in: 30,
-                why: "the link was lost".into(),
+                why: LinkLoss::BridgeSilent.to_string(),
             },
         ),
         (
             State::Reconnecting {
                 attempt: 1,
                 at: now.checked_sub(Duration::from_secs(5)).unwrap_or(now),
-                why: "now".into(),
+                why: LinkLoss::Network("connection refused".into()),
             },
             LinkState::Reconnecting {
                 retry_in: 0,
-                why: "now".into(),
+                why: LinkLoss::Network("connection refused".into()).to_string(),
             },
         ),
+        (State::WaitingForRemoteSide, LinkState::Connecting),
         (State::Offline, LinkState::Offline),
         (
             State::Failed(CorridorError::HostKeyChanged),
@@ -354,12 +356,31 @@ fn a_failure_is_the_state_the_user_acts_on() {
             mismatch(Fix::UpdateClient),
             LinkState::VersionMismatch {
                 update: UpdateSide::ThisApp,
+                here: 2,
+                there: 1,
             },
         ),
         (
             mismatch(Fix::UpdateRemote),
             LinkState::VersionMismatch {
                 update: UpdateSide::Machine,
+                here: 2,
+                there: 1,
+            },
+        ),
+        // corridor's own versions differing are shown the same way (ATM-1060)
+        (
+            CorridorError::VersionMismatch {
+                versions: Versions::Corridor {
+                    client: 4,
+                    remote: 3,
+                },
+                fix: Fix::UpdateRemote,
+            },
+            LinkState::VersionMismatch {
+                update: UpdateSide::Machine,
+                here: 4,
+                there: 3,
             },
         ),
         (
@@ -442,19 +463,24 @@ fn each_state_but_connected_has_words_for_the_user() {
         (LinkState::Offline, "box offline · waiting for the network"),
         (
             LinkState::EndpointUnavailable,
-            "atm isn't running on box: run atm service start there (atm service install starts it at every login)",
+            "atm isn't running on box: install atm there if it isn't, then run atm service start there (atm service \
+             install starts it at every login)",
         ),
         (
             LinkState::VersionMismatch {
                 update: UpdateSide::ThisApp,
+                here: 2,
+                there: 3,
             },
-            "atm on box is newer than this app's: update this app",
+            "atm on box is newer than this app's (its protocol version 3, this app's 2): update this app",
         ),
         (
             LinkState::VersionMismatch {
                 update: UpdateSide::Machine,
+                here: 3,
+                there: 2,
             },
-            "atm on box is older than this app's: update atm on box",
+            "atm on box is older than this app's (its protocol version 2, this app's 3): update atm on box",
         ),
         (
             LinkState::HostKeyUnknown {
@@ -515,8 +541,10 @@ fn a_page_reads_a_state_by_its_kind_with_its_fields() {
         (
             LinkState::VersionMismatch {
                 update: UpdateSide::ThisApp,
+                here: 2,
+                there: 3,
             },
-            r#"{"kind":"version_mismatch","update":"this_app"}"#,
+            r#"{"kind":"version_mismatch","update":"this_app","here":2,"there":3}"#,
         ),
         (
             LinkState::EndpointUnavailable,
@@ -594,6 +622,110 @@ fn a_call_lost_under_a_stopped_connection_is_told_in_the_words_of_why() {
     }
 }
 
+// ATM-1060: what ssh said, read as the step that failed, from OpenSSH's and the systems' resolvers' own words
+#[test]
+fn what_ssh_said_is_read_as_the_step_that_failed() {
+    use UnreachedHost::{NoAnswer, NotFound, Refused};
+    let cases = [
+        // glibc (Linux), as seen against the Docker machines
+        (
+            "ssh: Could not resolve hostname nosuchhost: Temporary failure in name resolution",
+            Some(NotFound),
+        ),
+        (
+            "ssh: Could not resolve hostname x: Name or service not known",
+            Some(NotFound),
+        ),
+        // macOS
+        (
+            "ssh: Could not resolve hostname x: nodename nor servname provided, or not known",
+            Some(NotFound),
+        ),
+        // Windows' OpenSSH
+        (
+            "ssh: Could not resolve hostname x: No such host is known. ",
+            Some(NotFound),
+        ),
+        (
+            "ssh: connect to host box port 2299: Connection refused",
+            Some(Refused),
+        ),
+        (
+            "ssh: connect to host 192.0.2.1 port 22: Connection timed out",
+            Some(NoAnswer),
+        ),
+        (
+            "ssh: connect to host 10.0.0.9 port 22: No route to host",
+            Some(NoAnswer),
+        ),
+        (
+            "ssh: connect to host 10.0.0.9 port 22: Network is unreachable",
+            Some(NoAnswer),
+        ),
+        // corridor gives up first on an address nothing answers at
+        ("the bridge stopped answering", Some(NoAnswer)),
+        ("CONNECTION REFUSED", Some(Refused)),
+        (
+            "kex_exchange_identification: read: Connection reset by peer",
+            None,
+        ),
+        ("", None),
+    ];
+    for (why, step) in cases {
+        assert_eq!(UnreachedHost::of(why), step, "{why}");
+    }
+}
+
+// ATM-1060: adding a machine whose first connection can't be opened says which step failed and what to check
+#[test]
+fn a_first_connection_that_cant_be_opened_says_which_step_failed() {
+    let retrying = |why: &str| LinkState::Reconnecting {
+        retry_in: 0,
+        why: why.into(),
+    };
+    let cases = [
+        (
+            "ssh: Could not resolve hostname box: Name or service not known",
+            "box wasn't found (ssh: Could not resolve hostname box: Name or service not known): check its name, or \
+             the Host entry for it in ~/.ssh/config",
+        ),
+        (
+            "ssh: connect to host box port 22: Connection refused",
+            "box refused the connection (ssh: connect to host box port 22: Connection refused): check that ssh runs \
+             there, on the port you gave",
+        ),
+        (
+            "the bridge stopped answering",
+            "box didn't answer (the bridge stopped answering): check that it is on and on your network (a VPN or \
+             tailnet you use for it)",
+        ),
+        ("something else", "box couldn't be reached (something else)"),
+    ];
+    for (why, words) in cases {
+        for lost in [CorridorError::LinkLost, CorridorError::Canceled] {
+            assert_eq!(
+                first_connection_failure("box", &lost, &retrying(why)),
+                Error::failed(words),
+                "{why} {lost:?}"
+            );
+        }
+    }
+    // A connection that stopped, or that goes on, as a call lost under it says
+    for state in [
+        LinkState::EndpointUnavailable,
+        LinkState::AuthFailed {
+            reason: "no key".into(),
+        },
+        LinkState::Connecting,
+    ] {
+        assert_eq!(
+            first_connection_failure("box", &CorridorError::LinkLost, &state),
+            call_failure_in("box", &CorridorError::LinkLost, &state),
+            "{state:?}"
+        );
+    }
+}
+
 // ATM-1057: a call lost while the connection goes on says what it is doing, never "the link to the remote was lost"
 #[test]
 fn a_call_lost_while_the_connection_goes_on_is_told_in_the_words_of_what_it_is_doing() {
@@ -659,6 +791,8 @@ fn which_states_stopped_and_which_go_on() {
         LinkState::EndpointUnavailable,
         LinkState::VersionMismatch {
             update: UpdateSide::Machine,
+            here: 2,
+            there: 1,
         },
         LinkState::HostKeyUnknown {
             fingerprint: "SHA256:x".into(),
@@ -716,18 +850,42 @@ async fn after_a_loss_the_state_it_is_in_or_the_first_past_underway() {
     );
 }
 
+/// ssh is given the host with its user; another port than 22 as an ssh URI (corridor 1.0), an IPv6 address bracketed
 #[test]
-fn ssh_is_given_the_host_with_its_user_and_never_a_port() {
-    assert_eq!(ssh_destination(&machine(None, None)).unwrap(), "box.lan");
-    assert_eq!(
-        ssh_destination(&machine(Some("ana"), Some(22))).unwrap(),
-        "ana@box.lan"
-    );
-    let other_port = ssh_destination(&machine(Some("ana"), Some(2222))).unwrap_err();
-    assert!(
-        matches!(&other_port, Error::Refused(m) if m.contains("port 2222") && m.contains("~/.ssh/config")),
-        "{other_port}"
-    );
+fn ssh_is_given_the_host_with_its_user_and_another_port_as_a_uri() {
+    let at = |host: &str, user: Option<&str>, port: Option<u16>| {
+        let m = Machine::new(
+            id("box"),
+            "Build box",
+            MachineHost::parse(host).unwrap(),
+            user.map(|u| MachineUser::parse(u).unwrap()),
+            port.map(|p| NonZeroU16::new(p).unwrap()),
+            Instant::from_unix_seconds(1_777_622_400),
+        );
+        ssh_destination(&m).unwrap()
+    };
+    for (host, user, port, destination) in [
+        ("box.lan", None, None, "box.lan"),
+        ("box.lan", Some("ana"), None, "ana@box.lan"),
+        ("box.lan", Some("ana"), Some(22), "ana@box.lan"),
+        ("box.lan", None, Some(22), "box.lan"),
+        ("box.lan", Some("ana"), Some(2222), "ssh://ana@box.lan:2222"),
+        ("box.lan", None, Some(2222), "ssh://box.lan:2222"),
+        ("10.0.0.5", None, Some(2222), "ssh://10.0.0.5:2222"),
+        (
+            "fe80::1",
+            Some("ana"),
+            Some(2222),
+            "ssh://ana@[fe80::1]:2222",
+        ),
+        ("fe80::1", None, None, "fe80::1"),
+    ] {
+        assert_eq!(
+            at(host, user, port),
+            destination,
+            "{host} {user:?} {port:?}"
+        );
+    }
     let newer: Machine =
         serde_json::from_str(r#"{"id": "box", "host": "box.lan", "route": "carrier-pigeon"}"#)
             .unwrap();

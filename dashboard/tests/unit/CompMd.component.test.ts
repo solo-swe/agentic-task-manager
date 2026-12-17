@@ -127,6 +127,26 @@ describe('CompMd', () => {
     expect(opened()).not.toHaveProperty('files');
   });
 
+  // ATM-1102: task text with a frontmatter of its own reads the project's files it names, from the project's root, and
+  // renders them; a text without one, nearly every text, reads nothing
+  it('task text with its own frontmatter reads the files it names and renders them; one without reads nothing', async () => {
+    loadCompmd.mockImplementation(realCompmd);
+    const readText = vi.fn(async (path: string) => (path === 'data/sales.csv' ? 'month,total\nJan,12\n' : null));
+    const task = { id: 'T-7', name: 'Sales', type: 'feature', status: 'todo', description: '', phase: 0 };
+    const text =
+      '---\nmd:\n  data:\n    - from: data/sales.csv\n      as: sales\n---\n' +
+      '::: each {in=(md.data.sales) as=row}\n{{row.month}}: {{row.total}} for {{md.data.task.id}}\n::: /each\n';
+    const own = render(CompMd, { text, task, readText });
+    await vi.waitFor(() => expect(own.container.textContent).toContain('Jan: 12 for T-7'));
+    expect(readText.mock.calls).toEqual([['data/sales.csv']]);
+    expect(own.container.textContent).not.toContain('md:');
+    own.unmount();
+    readText.mockClear();
+    const plain = render(CompMd, { text: 'Just {{md.data.task.id}}.', task, readText });
+    await vi.waitFor(() => expect(plain.container.textContent).toContain('Just T-7.'));
+    expect(readText).not.toHaveBeenCalled();
+  });
+
   it('when CompMD can’t load, the text shows as written, with a note saying why', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     loadCompmd.mockRejectedValue(new Error('compmd.js: 404'));

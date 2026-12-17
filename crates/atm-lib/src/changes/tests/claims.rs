@@ -115,7 +115,8 @@ fn a_claim_whose_task_its_own_agent_or_no_one_started_is_kept() {
         change_task_status(&mut a, &plain(Command::Start), &tid("T-2"), None).unwrap();
         assert!(records(&a, "claims").contains_key("T-1"), "{task}");
     }
-    let tasks = json!([{"id": "T-1", "status": "in_progress", "started_by": "claude:a"}]);
+    let tasks =
+        json!([{"id": "T-1", "status": "in_progress", "started_by": "claude:a", "review": "none"}]);
     let mut a = project_in(&tasks, "claude:a", "main", &claims);
     change_task_status(&mut a, &plain(Command::Done), &tid("T-1"), None).unwrap();
     assert_eq!(field(&a, "T-1", "status"), json!("done"));

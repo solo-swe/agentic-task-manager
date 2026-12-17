@@ -1024,7 +1024,8 @@ impl Vocabulary {
                 info,
                 ("review", info.review.as_ref()),
                 (ReviewMode::parse, ReviewMode::names()),
-                ReviewMode::None,
+                // ATM-1097: an agent's work gets a code review unless the project says otherwise
+                ReviewMode::Async,
                 reading,
             )?,
             components: check_components(info, reading)?,

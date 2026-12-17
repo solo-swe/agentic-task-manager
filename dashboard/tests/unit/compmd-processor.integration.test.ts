@@ -2,14 +2,14 @@
 // The request lib/compmd.ts builds, run through the real CompMD processor (the WebAssembly the dashboard ships):
 // what task text may and may not do (docs/compmd-rendering-design.md §3, §3b).
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 // The page's address, which the runtime always has in a browser: virtual:compmd's registry proxy (ATM-897) is a path
 // under the bundle, read against it, and Node has no page
 vi.hoisted(() => {
   (globalThis as { location?: { href: string } }).location ??= { href: 'http://localhost:8765/' };
 });
-import { initSync, OpenDocument, process } from '@compmd/processor';
-import { request as base } from 'virtual:compmd';
+import { frontmatterOf, initSync, OpenDocument, process, sources } from '@compmd/processor';
+import { request as base, sandbox } from 'virtual:compmd';
 import {
   blocksIn,
   compmdRequest,
@@ -18,6 +18,9 @@ import {
   projectTree,
   taskOfHref,
   topBlocks,
+  withDocumentFiles,
+  withRemoteData,
+  forgetRemoteCopies,
 } from '../../src/lib/compmd';
 import type { Task } from '../../src/lib/types';
 import compmdConfig from '../../compmd.config.json';
@@ -122,6 +125,120 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
   });
 });
 
+// ATM-1070: a document's data files, which the viewer reads from the project and gives the processor
+describe('a document’s data files through the real processor', () => {
+  const text =
+    '---\nmd:\n  data:\n    - from: ./sales.csv\n      as: sales\n---\n' +
+    '::: each {in=(md.data.sales) as=row}\n{{row.month}}: {{row.total}}\n::: /each\n';
+  const project: Record<string, string> = { 'docs/sales.csv': 'month,total\nJan,12\nFeb,30\n' };
+  const read = async (path: string) => project[path] ?? null;
+
+  it('its frontmatter names them, and with them given it renders their rows, with no diagnostic', async () => {
+    const asked = documentRequest(base, 'docs/report.md', text, NOW, 'UTC');
+    const request = await withDocumentFiles({ frontmatterOf }, asked, read);
+    expect(Object.keys(request.files)).toEqual(['docs/report.md', 'docs/sales.csv']);
+    const document = new OpenDocument(request);
+    try {
+      expect(textOf(document.expanded)).toContain('Jan: 12');
+      expect(textOf(document.expanded)).toContain('Feb: 30');
+      expect(document.diagnostics.map((d: { code: string }) => d.code)).not.toContain('F026');
+    } finally {
+      document.free();
+    }
+  });
+
+  it('without them, the source is missing (F026), as before', () => {
+    const document = new OpenDocument(documentRequest(base, 'docs/report.md', text, NOW, 'UTC'));
+    try {
+      expect(document.diagnostics.map((d: { code: string }) => d.code)).toContain('F026');
+      expect(textOf(document.expanded)).not.toContain('Jan');
+    } finally {
+      document.free();
+    }
+  });
+});
+
+// ATM-1102: task text with a frontmatter of its own, merged with the dashboard's, reads the project's files as a
+// document does, and still has its task
+describe('task text with its own frontmatter through the real processor', () => {
+  const own =
+    '---\ntitle: Sales\nmd:\n  data:\n    - from: data/sales.csv\n      as: sales\n---\n' +
+    '# {{md.doc.title}} for {{md.data.task.id}}\n\n' +
+    '::: each {in=(md.data.sales) as=row}\n{{row.month}}: {{row.total}}\n::: /each\n';
+  const read = async (path: string) => (path === 'data/sales.csv' ? 'month,total\nJan,12\nFeb,30\n' : null);
+
+  it('its data file is read from the project’s root and its rows render, beside its task and its own fields', async () => {
+    const request = await withDocumentFiles({ frontmatterOf }, requestFor(own), read);
+    expect(Object.keys(request.files)).toEqual(['task.comp.md', 'data/sales.csv']);
+    const document = new OpenDocument(request);
+    try {
+      const shown = textOf(document.expanded);
+      expect(shown).toContain('Sales for T-7');
+      expect(shown).toContain('Jan: 12');
+      expect(shown).toContain('Feb: 30');
+      expect(document.diagnostics.map((d: { code: string }) => d.code)).not.toContain('F026');
+    } finally {
+      document.free();
+    }
+  });
+
+  it('its own `task` entry is left out: `md.data.task` is still the task', () => {
+    const r = run('---\nmd:\n  data:\n    - from: host:other\n      as: task\n---\nIt is {{md.data.task.id}}.\n');
+    expect(textOf(r.expanded)).toContain('It is T-7.');
+  });
+
+  it('without its files given, the source is missing (F026) and the rest still renders', () => {
+    const r = run(own);
+    expect(r.diagnostics.map((d: { code: string }) => d.code)).toContain('F026');
+    expect(textOf(r.expanded)).toContain('Sales for T-7');
+  });
+});
+
+// ATM-1101: a document's remote data, which the viewer fetches for the processor (it fetches nothing)
+describe('a document’s remote data through the real processor', () => {
+  const URL_A = 'https://data.example/sales.csv';
+  const text =
+    `---\nmd:\n  data:\n    - from: ${URL_A}\n      as: sales\n---\n` +
+    '::: each {in=(md.data.sales) as=row}\n{{row.month}}: {{row.total}}\n::: /each\n';
+  const asked = () => documentRequest(base, 'docs/report.md', text, NOW, 'UTC');
+  afterEach(() => forgetRemoteCopies());
+
+  it('the processor lists its URL, every origin being allowed, and with its copy given it renders the rows', async () => {
+    expect(compmdConfig.origins).toBe('any');
+    const fetched: string[] = [];
+    const fetcher = async (url: string) => {
+      fetched.push(url);
+      return { text: 'month,total\nJan,12\nFeb,30\n', contentType: 'text/csv' };
+    };
+    const request = await withRemoteData({ sources }, asked(), fetcher);
+    expect(fetched).toEqual([URL_A]);
+    const document = new OpenDocument(request);
+    try {
+      expect(textOf(document.expanded)).toContain('Jan: 12');
+      expect(textOf(document.expanded)).toContain('Feb: 30');
+      expect(document.diagnostics.map((d: { code: string }) => d.code)).not.toContain('F026');
+    } finally {
+      document.free();
+    }
+  });
+
+  it('a fetch that fails leaves the source out: its data is null, the document still renders', async () => {
+    const request = await withRemoteData({ sources }, asked(), async () => null);
+    expect('remote' in request && Object.keys(request.remote as object)).toEqual([]);
+    const document = new OpenDocument(request);
+    try {
+      expect(textOf(document.expanded)).not.toContain('Jan');
+    } finally {
+      document.free();
+    }
+  });
+
+  it('task text lists none: it gets the dashboard’s frontmatter, never a remote source', async () => {
+    const request = requestFor(`[x](${URL_A})`);
+    expect(sources(request).remote).toEqual([]);
+  });
+});
+
 describe('task text through the real processor', () => {
   it('plain Markdown and GFM render with no diagnostics', () => {
     const r = run('# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- [x] done\n- [ ] not yet\n\n~~old~~\n');
@@ -151,12 +268,18 @@ describe('task text through the real processor', () => {
     expect(r.diagnostics.every((d) => d.stage === 'evaluate')).toBe(true);
   });
 
-  it('a frontmatter written in the task text is only text: it can’t import data, packs or files', () => {
-    const r = run(
-      '---\nmd:\n  data:\n    - from: https://example.com/x.json\n      as: x\n  import:\n    - from: "@kit/ui@1"\n      names: [card]\n---\n',
-    );
+  it('a frontmatter written in the task text is the text’s own (ATM-1102): read, not shown; what it names is asked for', () => {
+    const text =
+      '---\nmd:\n  data:\n    - from: https://example.com/x.json\n      as: x\n  import:\n    - from: "@kit/ui@1"\n      names: [card]\n---\n';
+    const r = run(text);
+    // Every origin is allowed (ATM-1062): the remote source is listed for the page to fetch, never refused
     expect(codes(r)).not.toContain('F028');
-    expect(textOf(r.expanded)).toContain('https://example.com/x.json');
+    expect(sources(requestFor(text)).remote).toEqual(['https://example.com/x.json']);
+    // The pack it imports is one to resolve from the registry
+    const { packs } = sources(requestFor(text));
+    expect(packs).toHaveLength(1);
+    expect(JSON.stringify(packs)).toContain('@kit/ui');
+    expect(textOf(r.expanded)).not.toContain('https://example.com/x.json');
   });
 
   // The packs atm bundles (ATM-791): Mermaid, and the wireframe, card and columns packs
@@ -179,8 +302,33 @@ describe('task text through the real processor', () => {
       imports: 'any',
       packs: Object.fromEntries(BUNDLED.map((pack) => [pack, { level: 'strict' }])),
     });
-    expect(Object.keys((request.policy as { packs: object }).packs).sort()).toEqual([...BUNDLED].sort());
+    // Beside them only the player and post embeds' own trust (the next test)
+    const packs = Object.keys((request.policy as { packs: object }).packs);
+    expect(packs.filter((pack) => !pack.startsWith('@comp-markdown/embed-')).sort()).toEqual([...BUNDLED].sort());
     expect([...(request.ambient ?? [])].sort()).toEqual([...BUNDLED, BASICS].sort());
+  });
+
+  // CompMD 1.2.0's embeds open as the page draws unless a host says `confirm`; atm keeps that default (the user's
+  // decision, CR-430), which gives the player and post packs trust of their own in the policy (ATM-1095)
+  it('the player and post embeds open as the page draws', () => {
+    expect(compmdConfig).not.toHaveProperty('embeds');
+    const packs = Object.keys((requestFor('').policy as { packs: object }).packs);
+    expect(packs.filter((pack) => pack.startsWith('@comp-markdown/embed-')).sort()).toEqual(
+      ['bluesky', 'instagram', 'soundcloud', 'spotify', 'vimeo', 'x', 'youtube'].map(
+        (name) => `@comp-markdown/embed-${name}`,
+      ),
+    );
+  });
+
+  // ATM-1062: images and remote data from every origin, nothing asked (the user's decision; docs/security-architecture.md)
+  it('every origin is allowed, for task text and documents alike, and given to the sandbox', () => {
+    expect(compmdConfig.origins).toBe('any');
+    expect(requestFor('').allowedOrigins).toBe('any');
+    expect(documentRequest(base, 'docs/x.md', '', NOW, 'UTC').allowedOrigins).toBe('any');
+    expect((sandbox as { origins?: { configured?: unknown } }).origins?.configured).toBe('any');
+    // The rest of the policy is as it was: no data source but the task, the bundled packs strict
+    expect(requestFor('').policy).toMatchObject({ imports: 'any' });
+    expect(run('![a](https://images.example/a.png)').diagnostics).toEqual([]);
   });
 
   it('tabs render from the basics without importing them (ATM-896)', () => {

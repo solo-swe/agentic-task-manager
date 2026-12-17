@@ -8,7 +8,7 @@ use crate::json_record::{Layout, json_record, lenient, lenient_elements};
 use crate::machine::MachineId;
 use crate::remote_entry::{MachineGroup, RemoteEntry};
 use crate::workspace_icons::is_workspace_icon;
-use crate::{ProjectEntry, ProjectId};
+use crate::{ProjectEntry, ProjectId, WorkspaceId};
 
 mod changes;
 
@@ -277,6 +277,25 @@ impl WorkspaceRecord {
         self.machines
             .push(MachineGroup::new(machine.clone(), entry));
         true
+    }
+
+    /// Project `project` of `machine`'s workspace `workspace` just before its project `before`, within the machine's
+    /// group ([`MachineGroup::move_project`], ATM-1092). Whether it moved.
+    ///
+    /// # Errors
+    /// `NotFound` when no group is `machine`'s; as [`MachineGroup::move_project`].
+    pub fn move_remote(
+        &mut self,
+        machine: &MachineId,
+        workspace: &WorkspaceId,
+        project: &ProjectId,
+        before: Option<&ProjectId>,
+    ) -> crate::Result<bool> {
+        self.machines
+            .iter_mut()
+            .find(|g| g.machine() == machine)
+            .ok_or_else(|| crate::Error::NotFound(format!("no project on {machine} here")))?
+            .move_project(workspace, project, before)
     }
 
     /// The entries `leaving` picks leave `machine`'s group, in their order; a group left empty goes. Nothing leaves

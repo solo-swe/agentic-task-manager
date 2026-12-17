@@ -54,13 +54,23 @@ fn a_hosts_id_is_its_first_label_made_unique() {
         MachineId::from_host(&host("Build_Box"), none_taken).as_str(),
         "build-box"
     );
+    // An IP address whole: its first label alone names nothing (ATM-1060: "192 couldn't be reached")
     assert_eq!(
         MachineId::from_host(&host("10.0.0.7"), none_taken).as_str(),
-        "10"
+        "10-0-0-7"
     );
     assert_eq!(
         MachineId::from_host(&host("fe80::1"), none_taken).as_str(),
-        "fe80"
+        "fe80-1"
+    );
+    assert_eq!(
+        MachineId::from_host(&host("2001:db8:85a3::8a2e:370:7334"), none_taken).as_str(),
+        "2001-db8-85a3-8a2e-370-7334"
+    );
+    // A host name is still its first label
+    assert_eq!(
+        MachineId::from_host(&host("10.lan"), none_taken).as_str(),
+        "10"
     );
     assert_eq!(
         MachineId::from_host(&host("_"), none_taken).as_str(),
@@ -223,6 +233,38 @@ fn a_machine_needs_an_id_and_a_host_and_reads_the_rest_leniently() {
     let mut renamed = read;
     renamed.rename("The box");
     assert_eq!(serde_json::to_value(&renamed).unwrap()["name"], "The box");
+}
+
+/// ATM-1092: a machine's system, as its connection said, kept for its header's icon; one this atm doesn't name reads
+/// as missing and is kept as the file had it
+#[test]
+fn a_machines_system_is_kept_as_its_connection_said() {
+    for (rust, os) in [
+        ("linux", Some(MachineOs::Linux)),
+        ("macos", Some(MachineOs::Macos)),
+        ("windows", Some(MachineOs::Windows)),
+        ("freebsd", None),
+        ("", None),
+    ] {
+        assert_eq!(MachineOs::of_rust(rust), os, "{rust:?}");
+    }
+    let mut box_ = machine("box", "box.lan");
+    assert_eq!(box_.os(), None);
+    assert!(box_.set_os(MachineOs::Linux), "new");
+    assert!(!box_.set_os(MachineOs::Linux), "the same again");
+    assert_eq!(box_.os(), Some(MachineOs::Linux));
+    let written = serde_json::to_value(&box_).unwrap();
+    assert_eq!(written["os"], "linux");
+    assert_eq!(serde_json::from_value::<Machine>(written).unwrap(), box_);
+
+    let odd = json!({"id": "box", "host": "box.lan", "os": "plan9"});
+    let read: Machine = serde_json::from_value(odd.clone()).unwrap();
+    assert_eq!(read.os(), None);
+    assert_eq!(
+        held_by_name(&read.malformed_fields()),
+        [("os", "'plan9'".into())]
+    );
+    assert_eq!(serde_json::to_value(&read).unwrap(), odd);
 }
 
 #[test]

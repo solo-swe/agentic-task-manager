@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { vi } from 'vitest';
-import { initSync, OpenDocument } from '@compmd/processor';
+import { frontmatterOf, initSync, OpenDocument, sources } from '@compmd/processor';
 import { createSandbox } from '@compmd/sandbox';
 import { request, sandbox } from 'virtual:compmd';
 import type { CompmdModule } from '../../src/lib/compmd';
@@ -37,6 +37,8 @@ export function realCompmd(): Promise<CompmdModule> {
   })) as unknown as typeof window.matchMedia;
   return Promise.resolve({
     init: async () => undefined,
+    frontmatterOf,
+    sources,
     OpenDocument,
     createSandbox,
     request,

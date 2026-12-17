@@ -21,7 +21,8 @@ const task = (id, dependencies = []) => ({
   updated_at: '2026-04-01T00:00:00Z',
 });
 const BASE = {
-  meta: { project: 'Shared', workflow: { type: 'direct', shared: true } },
+  // Reviewed by no one (ATM-1097: the default is async), so an agent's done is done
+  meta: { project: 'Shared', workflow: { type: 'direct', shared: true }, review: 'none' },
   tasks: [task('T-1'), task('T-2'), task('T-3', ['T-1'])],
 };
 

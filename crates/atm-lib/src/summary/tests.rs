@@ -103,6 +103,7 @@ fn the_summary_is_served_in_its_order() {
             "next",
             "last_done",
             "needs_you",
+            "needs_you_by_scope",
             "needs_you_tasks",
             "needs_you_reviews",
             "git",
@@ -570,6 +571,87 @@ fn what_needs_the_user_is_a_review_waiting_a_block_on_them_or_ready_work_togethe
         s["needs_you"],
         // No code reviews in a project whose review store holds none (ATM-606: reviews.rs's tests count them)
         json!({"review": 2, "blocked_on_user": 1, "together": 1, "code_reviews": 0})
+    );
+    // By Settings' scope (ATM-1094): every task's counts T-7, work together out of the active sprint, ready; the
+    // active sprint's only what is in it (T-8 waits for T-9 in both)
+    assert_eq!(
+        s["needs_you_by_scope"],
+        json!({
+            "all": {"review": 2, "blocked_on_user": 1, "together": 2, "code_reviews": 0},
+            "active_sprint": {"review": 0, "blocked_on_user": 0, "together": 1, "code_reviews": 0}
+        })
+    );
+}
+
+/// ATM-1094: without an active sprint its scope is every task's
+#[test]
+fn without_an_active_sprint_both_scopes_count_every_task() {
+    let p = project(
+        &json!([
+            {"id": "T-1", "status": "in_review"},
+            {"id": "T-2", "status": "blocked", "waiting_on": "user", "sprint": "Later"},
+            {"id": "T-3", "status": "todo", "with": "user"}
+        ]),
+        &json!({"sprints": [{"id": "Later"}]}),
+    );
+    let s = served(&p).unwrap();
+    let every = json!({"review": 1, "blocked_on_user": 1, "together": 1, "code_reviews": 0});
+    assert_eq!(
+        s["needs_you_by_scope"],
+        json!({"all": every, "active_sprint": every})
+    );
+}
+
+/// ATM-1094: in the active sprint's scope a code review counts by its task, or always when it reviews none
+#[test]
+fn a_code_review_counts_in_the_active_sprint_by_its_task() {
+    use crate::reviews::test_support::{AGENT, in_progress, new_review};
+    let dir = atm_common::test_dir::TestDir::new();
+    let mut now = in_progress("T-1");
+    now["sprint"] = json!("Now");
+    let mut later = in_progress("T-2");
+    later["sprint"] = json!("Later");
+    let tasks = json!({
+        "meta": {"sprints": [{"id": "Now", "state": "active"}, {"id": "Later"}]},
+        "tasks": [now, later]
+    });
+    dir.with_file(
+        &format!("{}/tasks.json", atm_common::TASK_DIR),
+        tasks.to_string(),
+    );
+    let mut p = MemoryRuntime::default()
+        .listing_folder("default", "p1", dir.path())
+        .open("p1")
+        .with_actor(Some(AGENT.into()));
+    for of in [&["T-1"][..], &["T-2"], &[]] {
+        let mut review = new_review(of, crate::reviews::Status::Waiting, Some(AGENT));
+        review.reviewers.clear();
+        crate::reviews::create(&mut p, review).unwrap();
+    }
+    let s = served(&p).unwrap();
+    let scope = &s["needs_you_by_scope"];
+    assert_eq!(scope["all"]["code_reviews"], 3);
+    assert_eq!(
+        scope["active_sprint"]["code_reviews"], 2,
+        "T-1's and the one of no task"
+    );
+}
+
+#[test]
+fn a_need_adds_one_to_its_reasons_count() {
+    let mut counts = NeedsYouCounts::default();
+    counts.add(UserNeedReason::Review);
+    counts.add(UserNeedReason::Blocked);
+    counts.add(UserNeedReason::Blocked);
+    counts.add(UserNeedReason::Together);
+    assert_eq!(
+        counts,
+        NeedsYouCounts {
+            review: 1,
+            blocked_on_user: 2,
+            together: 1,
+            code_reviews: 0
+        }
     );
 }
 

@@ -21,14 +21,7 @@
       "type": "required_status_checks",
       "parameters": {
         "strict_required_status_checks_policy": true,
-        "required_status_checks": [
-          { "context": "Lint, unit tests, build freshness" },
-          { "context": "Rust (Linux)" },
-          { "context": "Rust (macOS)" },
-          { "context": "Rust (Windows)" },
-          { "context": "cargo-deny" },
-          { "context": "Playwright regression suite" }
-        ]
+        "required_status_checks": [{ "context": "CI passed" }]
       }
     }
   ]

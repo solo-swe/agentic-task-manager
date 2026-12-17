@@ -13,7 +13,7 @@ const OWN = [
   ['script-src', ["'wasm-unsafe-eval'"]],
   ['style-src', ["'unsafe-inline'"]],
   ['img-src', ["'self'", 'data:', 'blob:', 'https:', 'http:']],
-  ['connect-src', ["'self'"]],
+  ['connect-src', ["'self'", 'https:', 'http:']],
   ['base-uri', ["'none'"]],
   ['form-action', ["'none'"]],
   ['frame-ancestors', ["'none'"]],
@@ -21,8 +21,8 @@ const OWN = [
 
 /**
  * The policy for a page (its bytes) served at `origin` (`http://<host>`): its own inline scripts by hash and the
- * CompMD runtime from the server's asset folder, which may compile WebAssembly; a document's images from the web,
- * which CompMD's image gate decides on; and what CompMD's cspFor asks for its bundle there, its frames the only ones
+ * CompMD runtime from the server's asset folder, which may compile WebAssembly; a document's images and data from the
+ * web, which CompMD's gate decides on (ATM-1101); and what CompMD's cspFor asks for its bundle there, its frames the only ones
  * (docs/compmd-rendering-design.md §2, §3c)
  */
 export function pageCsp(page, origin) {

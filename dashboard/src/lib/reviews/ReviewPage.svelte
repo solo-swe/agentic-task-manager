@@ -16,7 +16,7 @@
   import { Autosaver, type AutosaveStore } from './autosave';
   import { setDraftActions, unfinishedBoxes, withDrafts, type DraftActions } from './drafts';
   import { focusOnShow } from './focus';
-  import { setCommentEdits, setDocumentLinks, setTaskLinks } from './links';
+  import { setCommentEdits, setDocumentLinks, setFileTexts, setTaskLinks } from './links';
   import type { TaskLinks } from '../compmd';
   import ReviewFile, { holdNearCards, whenIdle } from './ReviewFile.svelte';
   import { autosaveUnsent, forgetUnsent, keepsUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
@@ -60,6 +60,7 @@
     comment = null,
     onsection,
     side,
+    readText,
     imageAt,
     isViewed,
     taskHref,
@@ -99,6 +100,9 @@
     onsection?: (section: ReviewSection) => void;
     /** A side's files: the commit or tree a round's side is read from */
     side: (revision: string) => DocumentSource;
+    /** A file of the project's working copy as text: what the summary or a comment names in its own frontmatter (its
+     * data, the documents it imports; ATM-1102). Without it, a text has its own only */
+    readText?: (path: string) => Promise<string | null>;
     /** An image's address at a revision (ATM-689): a review's image file shows its sides; without it, listed only */
     imageAt?: (revision: string, path: string) => string;
     isViewed: (file: ViewFile) => boolean;
@@ -454,6 +458,8 @@
     else ondocument?.(ref);
   }
   setDocumentLinks(openLink);
+  // What its texts' own frontmatter names, from the project's working copy (ATM-1102). Read when a text is drawn
+  setFileTexts((path) => readText?.(path) ?? Promise.resolve(null));
   // The keys in its texts: links to their tasks (ATM-593). Read when a text is drawn, so the latest handlers apply
   setTaskLinks({
     known: (key) => tasks?.known(key) ?? false,
@@ -1323,7 +1329,7 @@
         <div class="review-main">
           <section class="review-card review-summary" aria-label="Description">
             <h2 class="review-card-title">Description</h2>
-            {#if page.summary.trim()}<CompMd text={page.summary} onopen={openLink} {tasks} />{:else}<p
+            {#if page.summary.trim()}<CompMd text={page.summary} onopen={openLink} {tasks} {readText} />{:else}<p
                 class="review-empty"
               >
                 No description.

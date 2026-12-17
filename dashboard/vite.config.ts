@@ -5,6 +5,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { changelogModule } from './build/changelog.ts';
 import { compmdModule } from './build/compmd.ts';
+import { corridorModule } from './build/corridor.ts';
 import { devApi } from './build/dev-api.ts';
 import { PAGES } from './build/finish-page.ts';
 import { GENERATED } from './build/generated.ts';
@@ -13,7 +14,7 @@ import { pluginInfoModule } from './build/plugin-info.ts';
 import { securityHeaders } from './build/security-headers.ts';
 import { sizeReport } from './build/size-report.ts';
 // What's new shows the short, end-user notes; the changelog (for developers) only dates the copyright
-import { CARGO_TOML, CHANGELOG, readVersion, WHATS_NEW } from './build/workspace.ts';
+import { CARGO_LOCK, CARGO_TOML, CHANGELOG, readVersion, WHATS_NEW } from './build/workspace.ts';
 
 const help = fileURLToPath(new URL('../docs/help.md', import.meta.url));
 const ownTasks = fileURLToPath(new URL('../.agentic-task-manager', import.meta.url));
@@ -38,6 +39,7 @@ export default defineConfig({
     }),
     changelogModule(WHATS_NEW),
     compmdModule(),
+    corridorModule(CARGO_LOCK),
     helpModule(help),
     pluginInfoModule(CARGO_TOML, CHANGELOG),
     devApi(ownTasks),

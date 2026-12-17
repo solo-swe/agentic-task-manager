@@ -158,6 +158,18 @@
       "run_by": "program"
     },
     {
+      "file": "app/src-tauri/src/navigation/main_frame.rs",
+      "why": "WebKitGTK's response decision on the real app's webviews, which Tauri's mock runtime hasn't; whether the main frame may load a page is navigation.rs's main_frame_loads, unit-tested (ATM-1099)",
+      "tested_by": "the app in the remote-e2e harness (ATM-1099's test report): CompMD's players draw, and the window sent to a web page stays on the app's page",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/navigation/main_frame_macos.rs",
+      "why": "WebKit's navigation response in wry's delegate on the real app's webviews, which Tauri's mock runtime hasn't; whether the main frame may load a page is navigation.rs's main_frame_loads, unit-tested (ATM-1100)",
+      "tested_by": "the app on a Mac (ATM-1100's test report): CompMD's players draw, and the window sent to a web page stays on the app's page",
+      "run_by": "program"
+    },
+    {
       "file": "app/src-tauri/src/main.rs",
       "why": "the app's program: calls atm_app::run (ATM-955)",
       "tested_by": "the app started by hand (cargo tauri dev)",

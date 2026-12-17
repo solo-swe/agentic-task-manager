@@ -22,9 +22,9 @@ const DEV_OWN: Sources = {
   'default-src': ["'none'"],
   'script-src': ["'self'", "'wasm-unsafe-eval'"],
   'style-src': ["'self'", "'unsafe-inline'"],
-  // A document's images from anywhere; CompMD's image gate decides which show
+  // A document's images and data from anywhere; CompMD's gate decides which load (ATM-1101)
   'img-src': ["'self'", 'data:', 'blob:', 'https:', 'http:'],
-  'connect-src': ["'self'", 'ws://localhost:*', 'ws://127.0.0.1:*'],
+  'connect-src': ["'self'", 'https:', 'http:', 'ws://localhost:*', 'ws://127.0.0.1:*'],
   'base-uri': ["'none'"],
   'form-action': ["'none'"],
   'frame-ancestors': ["'none'"],

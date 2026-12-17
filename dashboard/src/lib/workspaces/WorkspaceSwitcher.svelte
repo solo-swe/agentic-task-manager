@@ -125,10 +125,7 @@
   <p class="sidebar-workspace-caption" id="sidebar-workspace-caption">
     <span class="sidebar-workspace-name">{workspaceName(current)}</span> · {plural(current.projects)}
   </p>
-  <!-- A workspace change refused (a move from the right-click menu, say): why, under the row -->
-  {#if dashboard.workspaceNotice}<p class="sidebar-workspace-problem" role="alert">
-      {dashboard.workspaceNotice}
-    </p>{/if}
+  <!-- A workspace change refused says why in the footer, not here (ATM-1093) -->
 </div>
 
 <style>
@@ -192,10 +189,5 @@
   .sidebar-workspace-name {
     color: var(--text);
     font-weight: 600;
-  }
-  .sidebar-workspace-problem {
-    color: var(--red);
-    font-size: var(--text-xs);
-    margin: var(--space-2) 0 0;
   }
 </style>

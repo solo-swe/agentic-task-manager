@@ -13,9 +13,10 @@ mod claims;
 
 #[test]
 fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
+    // Reviewed by no one (ATM-1097: the default is async), so an agent's done is done
     let mut p = project(
         &json!([
-            {"id": "T-1", "status": "todo"},
+            {"id": "T-1", "status": "todo", "review": "none"},
             {"id": "T-2", "status": "todo", "dependencies": ["T-1"]},
             {"id": "T-3", "status": "todo", "dependencies": ["T-1", "T-4"]},
             {"id": "T-4", "status": "todo"},
@@ -56,7 +57,8 @@ fn start_and_done_record_the_working_copys_user_as_the_person() {
     use super::test_support::project_of_user;
     use atm_common::Person;
     let ana = Person::of("Ana Lima", Some("ana@example.com"));
-    let tasks = json!([{"id": "T-1", "status": "todo"}, {"id": "T-2", "status": "todo"}]);
+    let tasks =
+        json!([{"id": "T-1", "status": "todo", "review": "none"}, {"id": "T-2", "status": "todo"}]);
     let ok = StatusCommand::Done {
         note: None,
         commit: None,

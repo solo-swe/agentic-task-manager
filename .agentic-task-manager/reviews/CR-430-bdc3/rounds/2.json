@@ -1,0 +1,51 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commits",
+    "base": "248b832b1c338094d8e27f45b120124c3e4db5c0",
+    "head": "e5dbaeae0854994fb038f1f78022cf86c44e7266",
+    "commits": [
+      "b5f471c316184c771f0074c2b67d7f055ddb2a03",
+      "e5dbaeae0854994fb038f1f78022cf86c44e7266"
+    ]
+  },
+  "files": [
+    {
+      "path": "dashboard/compmd.config.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/compmd-processor.integration.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/test-reports/ATM-1095/03-npm-packs-dark-chromium.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1095/03-npm-packs-dark-webkit.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1095/registry-pack.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/test-reports/ATM-1095/report.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-16T07:36:37Z"
+}

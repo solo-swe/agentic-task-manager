@@ -1,0 +1,264 @@
+diff --git a/.github/rulesets/main.json b/.github/rulesets/main.json
+index f1f47788..8891cd0c 100644
+--- a/.github/rulesets/main.json
++++ b/.github/rulesets/main.json
+@@ -34,7 +34,8 @@
+           { "context": "Rust tests (Windows)" },
+           { "context": "CLI suite (Linux)" },
+           { "context": "CLI suite (macOS)" },
+-          { "context": "CLI suite (Windows)" },
++          { "context": "CLI suite (Windows 1/2)" },
++          { "context": "CLI suite (Windows 2/2)" },
+           { "context": "cargo-deny" },
+           { "context": "Playwright regression suite" }
+         ]
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 711b970c..800ba212 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -212,9 +212,11 @@ jobs:
+       # cargo-nextest itself, not through cargo: the archive needs no Rust toolchain
+       - run: cargo-nextest nextest run --archive-file target/nextest-archive.tar.zst --no-fail-fast
+ 
+-  # The suite (tests/scripts/) against rust-build's atm, on the three platforms (ATM-482, approved by Hakan 2026-11-17)
++  # The suite (tests/scripts/) against rust-build's atm, on the three platforms (ATM-482, approved by Hakan 2026-11-17).
++  # On Windows, where each process starts several times slower, it runs in two shards on two machines, each half of
++  # the files (run.mjs --shard, ATM-1004): a sharded platform lists every one of its shards (ci-workflow.test.ts)
+   cli-suite:
+-    name: CLI suite (${{ matrix.platform }})
++    name: CLI suite (${{ matrix.platform }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
+     needs: rust-build
+     runs-on: ${{ matrix.os }}
+     strategy:
+@@ -223,7 +225,8 @@ jobs:
+         include:
+           - { platform: Linux, os: ubuntu-24.04 }
+           - { platform: macOS, os: macos-15 }
+-          - { platform: Windows, os: windows-2025 }
++          - { platform: Windows, os: windows-2025, shard: 1/2 }
++          - { platform: Windows, os: windows-2025, shard: 2/2 }
+     defaults:
+       run:
+         working-directory: .
+@@ -246,7 +249,7 @@ jobs:
+       - run: chmod +x target/debug/atm
+         if: runner.os != 'Windows'
+       - name: The suite
+-        run: node tests/scripts/run.mjs
++        run: node tests/scripts/run.mjs ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
+       # Large task files (1k and 10k tasks): fails only far over generous limits (tests/scripts/bench.mjs)
+       - name: Benchmark atm
+         if: runner.os == 'Linux'
+diff --git a/AGENTS.md b/AGENTS.md
+index 4097b20d..e2c7184d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -259,7 +259,8 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain
+   The Rust tests run under cargo-nextest with `--no-fail-fast`, so a run lists every failing test on every platform.
+   The workspace compiles once per platform (ATM-1001): `Rust build` makes a nextest archive of the tests and the atm
+   the suite runs, `Rust tests` and `CLI suite` run from them with no compile, and `Clippy` runs beside the build.
+-  The jobs are named by platform (`Rust build (Linux)`, …), and `.github/rulesets/main.json` requires them by those
++  On Windows the CLI suite runs in two shards on two machines (`node tests/scripts/run.mjs --shard=N/M`, ATM-1004).
++  The jobs are named by platform (`Rust build (Linux)`, …, `CLI suite (Windows 1/2)`), and `.github/rulesets/main.json` requires them by those
+   names: rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
+ - **The Rust build cache** (`Swatinem/rust-cache`): per platform, saved from `main` only, so a branch's first run
+   after `Cargo.lock` changes builds more; the release workflow has none.
+diff --git a/dashboard/tests/checks/ci-workflow.test.ts b/dashboard/tests/checks/ci-workflow.test.ts
+index bcd137b1..d8b9f3e2 100644
+--- a/dashboard/tests/checks/ci-workflow.test.ts
++++ b/dashboard/tests/checks/ci-workflow.test.ts
+@@ -118,7 +118,13 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
+   const required = ruleset.rules
+     .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
+     .map((check) => check.context);
+-  /** Each job's name, a matrix's expanded by its `platform`s */
++  const SHARD_IN_NAME = "${{ matrix.shard && format(' {0}', matrix.shard) || '' }}";
++  /** A matrix's entries (`- { platform: Windows, os: windows-2025, shard: 1/2 }`), each its keys and values */
++  const matrixEntries = (job: string) =>
++    [...job.matchAll(/^ +- \{ (.+) \}$/gm)].map(
++      (m) => Object.fromEntries(m[1].split(', ').map((pair) => pair.split(': '))) as Record<string, string>,
++    );
++  /** Each job's name, a matrix's expanded by its entries' `platform` and `shard` */
+   const jobNames = workflow
+     .split(/^ {2}(?=[\w-]+:\n)/m)
+     .slice(1)
+@@ -126,8 +132,17 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
+       const name = /^ {4}name: (.+)$/m.exec(job)?.[1];
+       if (!name) return [];
+       if (!name.includes('${{ matrix.platform }}')) return [name];
+-      return [...job.matchAll(/platform: ([\w-]+)/g)].map((m) => name.replace('${{ matrix.platform }}', m[1]));
++      return matrixEntries(job).map((entry) =>
++        name
++          .replace('${{ matrix.platform }}', entry.platform)
++          .replace(SHARD_IN_NAME, entry.shard ? ` ${entry.shard}` : ''),
++      );
+     });
++  /** A Rust job's names on a platform: the job's, or one per shard where it is split (ATM-1004) */
++  const onPlatform = (job: string, platform: string) => {
++    const shards = jobNames.filter((n) => n.startsWith(`${job} (${platform} `));
++    return shards.length ? shards : [`${job} (${platform})`];
++  };
+ 
+   it('every required check is one of ci.yml’s jobs', () => {
+     expect(required.length).toBeGreaterThan(0);
+@@ -137,16 +152,34 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
+   it('the jobs are named by platform, not by runner image', () => {
+     const platforms = ['Linux', 'macOS', 'Windows'];
+     const rust = ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'].flatMap((job) =>
+-      platforms.map((platform) => `${job} (${platform})`),
++      platforms.flatMap((platform) => onPlatform(job, platform)),
+     );
+     expect(jobNames).toEqual(expect.arrayContaining([...rust, 'cargo-deny']));
+   });
+ 
+   // A job skipped because one it needs failed counts as passing a required check: the build is required too, or a
+   // failed build would let its tests' skipped jobs through (ATM-1001)
+-  it('every Rust job is required, the build the others need included', () => {
++  it('every Rust job is required, the build the others need included, each shard of one that is split', () => {
+     for (const job of ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'])
+-      for (const platform of ['Linux', 'macOS', 'Windows']) expect(required).toContain(`${job} (${platform})`);
++      for (const platform of ['Linux', 'macOS', 'Windows'])
++        for (const name of onPlatform(job, platform)) expect(required).toContain(name);
++  });
++
++  // A shard left out of the matrix is a share of the suite's files that never runs, and nothing would fail (ATM-1004)
++  it('a split job lists every one of its shards, N/M from 1 to M, and passes its shard to the suite', () => {
++    const cli = workflow.split(/^ {2}(?=[\w-]+:\n)/m).find((job) => job.startsWith('cli-suite:'))!;
++    expect(cli).toContain(`name: CLI suite (\${{ matrix.platform }}${SHARD_IN_NAME})`);
++    expect(cli).toContain(
++      "run: node tests/scripts/run.mjs ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}",
++    );
++    const byPlatform = new Map<string, string[]>();
++    for (const { platform, shard } of matrixEntries(cli))
++      if (shard) byPlatform.set(platform, [...(byPlatform.get(platform) ?? []), shard]);
++    expect(byPlatform.size).toBeGreaterThan(0);
++    for (const [platform, shards] of byPlatform) {
++      const count = Number(shards[0].split('/')[1]);
++      expect(shards.sort(), platform).toEqual(Array.from({ length: count }, (_, i) => `${i + 1}/${count}`));
++    }
+   });
+ });
+ 
+diff --git a/tests/scripts/run.mjs b/tests/scripts/run.mjs
+index 332c985a..954762ff 100644
+--- a/tests/scripts/run.mjs
++++ b/tests/scripts/run.mjs
+@@ -1,6 +1,7 @@
+ // Runs every tests/scripts/*.test.mjs file with node:test, against this checkout's atm (`cargo build` first; T-478).
+ // The tests drive atm as a user would. `pnpm run test:scripts` in dashboard/ builds the binary and runs it.
+-// Usage: node tests/scripts/run.mjs [--file-limit=<seconds>] [--quiet] [<file>.test.mjs …]
++// Usage: node tests/scripts/run.mjs [--file-limit=<seconds>] [--quiet] [--shard=N/M] [<file>.test.mjs …]
++// `--shard=N/M` runs the N-th of M shards (shard.mjs): CI splits the suite across machines where it is slow.
+ //
+ // Each file runs in its own `node --test` process, four at a time, its TAP read: a test's identity is its file and the
+ // names of the suites it is in, "claims.test.mjs > claims > start claims the task …". A test waiting on something
+@@ -12,13 +13,15 @@ import fs from 'node:fs';
+ import path from 'node:path';
+ import { createInterface } from 'node:readline';
+ import { fileURLToPath } from 'node:url';
++import { shardFiles, shardOption } from './shard.mjs';
+ 
+ const dir = path.dirname(fileURLToPath(import.meta.url));
+ // `run.mjs merge.test.mjs serve.test.mjs`: only those files (one in a folder by its path, `reviews/watch.test.mjs`,
+ // or its name)
+ const only = process.argv.slice(2).filter((a) => a.endsWith('.test.mjs'));
++const shard = shardOption(process.argv.slice(2));
+ // The tests here, and in the folders here, one level down (an area's tests together, `reviews/`, ATM-642)
+-const files = fs
++const all = fs
+   .readdirSync(dir, { withFileTypes: true })
+   .flatMap((e) =>
+     e.isDirectory()
+@@ -32,6 +35,8 @@ const files = fs
+   )
+   .filter((f) => !only.length || only.includes(f) || only.includes(path.basename(f)))
+   .sort();
++const files = shard ? shardFiles(all, shard) : all;
++if (shard) console.log(`# shard ${shard.index} of ${shard.count}: ${files.length} of ${all.length} files`);
+ 
+ const limitArg = process.argv.find((a) => a.startsWith('--file-limit='));
+ // A watchdog for hangs, not a time budget: Windows starts processes several times slower (scenarios.test.mjs takes
+diff --git a/tests/scripts/shard.mjs b/tests/scripts/shard.mjs
+new file mode 100644
+index 00000000..81be1b1a
+--- /dev/null
++++ b/tests/scripts/shard.mjs
+@@ -0,0 +1,22 @@
++// Which of the CLI suite's files a shard runs (ATM-1004): CI splits the suite across machines where it is slow
++// (Windows, where each process starts several times slower), `node tests/scripts/run.mjs --shard=N/M`.
++
++/** `--shard=N/M` among the arguments: the shard (1 to M) and how many there are, or null for the whole suite. Refuses
++ * one that can't be one, so a typo never quietly runs nothing. */
++export function shardOption(args) {
++  const arg = args.find((a) => a.startsWith('--shard='));
++  if (!arg) return null;
++  const match = /^--shard=(\d+)\/(\d+)$/.exec(arg);
++  const index = match ? Number(match[1]) : NaN;
++  const count = match ? Number(match[2]) : NaN;
++  if (!(count >= 1 && index >= 1 && index <= count)) {
++    throw new Error(`${arg} isn't a shard: --shard=N/M, N from 1 to M`);
++  }
++  return { index, count };
++}
++
++/** The files shard `index` of `count` runs: every count-th of them by name, from the index-th, so each file runs in
++ * exactly one shard, the shards differ by one file at most, and files that sort together (an area's) are spread out */
++export function shardFiles(files, { index, count }) {
++  return [...files].sort().filter((_, i) => i % count === index - 1);
++}
+diff --git a/tests/scripts/shard.test.mjs b/tests/scripts/shard.test.mjs
+new file mode 100644
+index 00000000..a40c7545
+--- /dev/null
++++ b/tests/scripts/shard.test.mjs
+@@ -0,0 +1,50 @@
++// The CLI suite's shards (tests/scripts/shard.mjs, ATM-1004): which files each runs
++import assert from 'node:assert/strict';
++import { describe, test } from 'node:test';
++import { shardFiles, shardOption } from './shard.mjs';
++
++const FILES = [
++  'b.test.mjs',
++  'a.test.mjs',
++  'reviews/x.test.mjs',
++  'c.test.mjs',
++  'd.test.mjs',
++  'e.test.mjs',
++  'f.test.mjs',
++];
++
++describe('shards', () => {
++  for (const count of [1, 2, 3]) {
++    test(`${count} shard(s): every file runs in exactly one, and they differ by one file at most`, () => {
++      const shards = Array.from({ length: count }, (_, i) => shardFiles(FILES, { index: i + 1, count }));
++      assert.deepEqual(shards.flat().sort(), [...FILES].sort());
++      const sizes = shards.map((s) => s.length);
++      assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `sizes ${sizes}`);
++    });
++  }
++
++  test('by name, every count-th from the shard’s own', () => {
++    assert.deepEqual(shardFiles(FILES, { index: 1, count: 2 }), [
++      'a.test.mjs',
++      'c.test.mjs',
++      'e.test.mjs',
++      'reviews/x.test.mjs',
++    ]);
++    assert.deepEqual(shardFiles(FILES, { index: 2, count: 2 }), ['b.test.mjs', 'd.test.mjs', 'f.test.mjs']);
++  });
++
++  test('more shards than files: the last ones run nothing', () => {
++    assert.deepEqual(shardFiles(['a.test.mjs'], { index: 2, count: 3 }), []);
++  });
++
++  test('--shard=N/M is read; without it, the whole suite', () => {
++    assert.deepEqual(shardOption(['--quiet', '--shard=2/3']), { index: 2, count: 3 });
++    assert.equal(shardOption(['--quiet']), null);
++  });
++
++  for (const bad of ['--shard=0/2', '--shard=3/2', '--shard=1/0', '--shard=1', '--shard=a/b', '--shard=']) {
++    test(`${bad} is refused, never a run of nothing`, () => {
++      assert.throws(() => shardOption([bad]), /isn't a shard/);
++    });
++  }
++});

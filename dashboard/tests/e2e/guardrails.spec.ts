@@ -17,8 +17,10 @@ const BUILT = TARGET;
 // a runaway build. Raised from 850 KiB in 0.36.0 for the desktop app's own UI (menus, sidebar, title bar and tabs,
 // status bar, Settings sheet; decided with Hakan, T-517), and from 900 KiB in 0.40.0 for the review pages (decided
 // with Hakan, ATM-574). Raised from 1 MiB in 0.41.0 for the reviews' drafts and what the sprint adds after them
-// (decided with Hakan, 2026-11-19, ATM-612)
-const MAX_BYTES = 1.5 * 1024 * 1024;
+// (decided with Hakan, 2026-11-19, ATM-612). Raised from 1.5 MiB in 0.51.0 for the `yaml` parser that reads a
+// task's own frontmatter (ATM-1102); a lossless frontmatter parse from CompMD's runtime would let it go (decided
+// with Hakan, 2026-12-17, ATM-1103)
+const MAX_BYTES = 1.75 * 1024 * 1024;
 
 test.describe('shipped dashboard file', () => {
   const html = () => readFileSync(BUILT, 'utf8');

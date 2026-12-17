@@ -387,6 +387,28 @@ mod tests {
         assert_eq!(v.effective_review(&task(json!({"review": "x"}))), "batch");
     }
 
+    /// ATM-1097: with nothing set anywhere an agent's work is reviewed async; a `none` at any level is kept
+    #[test]
+    fn with_no_mode_set_the_review_is_async_and_a_none_anywhere_is_kept() {
+        let unset = vocab(json!({"components": [{"id": "a"}]}));
+        assert_eq!(unset.effective_review(&task(json!({}))), "async");
+        assert_eq!(
+            unset.effective_review(&task(json!({"components": ["a"]}))),
+            "async"
+        );
+        assert_eq!(
+            unset.effective_review(&task(json!({"review": "none"}))),
+            "none"
+        );
+        let component = vocab(json!({"components": [{"id": "a", "review": "none"}]}));
+        assert_eq!(
+            component.effective_review(&task(json!({"components": ["a"]}))),
+            "none"
+        );
+        let project = vocab(json!({"review": "none"}));
+        assert_eq!(project.effective_review(&task(json!({}))), "none");
+    }
+
     /// ADR-007 §7: another project's task, looked up there: met as it says, waited for with its status there, missing
     /// when it can't be found; a duplicate of it met when it is
     #[test]

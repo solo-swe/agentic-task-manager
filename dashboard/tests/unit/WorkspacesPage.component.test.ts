@@ -363,7 +363,9 @@ describe('WorkspacesPage', () => {
     expect(menu.querySelector('.workspace-icon-choice[data-icon="briefcase"]')).toHaveAttribute('aria-pressed', 'true');
     // ATM-885: every workspace icon, drawn, named for people, in the workspace's color; its initial first
     const choices = [...menu.querySelectorAll<HTMLElement>('.workspace-icon-choice')];
-    expect(choices).toHaveLength(101);
+    // Its initial, the hundred, and the machines' six (ATM-1092)
+    expect(choices).toHaveLength(107);
+    expect(menu.querySelector('.workspace-icon-choice[data-icon="grid-2x2"]')).toHaveAttribute('title', 'Grid 2x2');
     expect(choices[0].dataset.icon).toBe('');
     expect(choices.slice(1).every((c) => c.querySelector('svg'))).toBe(true);
     expect(menu.querySelector('.workspace-icon-choice[data-icon="building-2"]')).toHaveAttribute('title', 'Building 2');

@@ -31,7 +31,10 @@ For reading `atm task details --json` and the other commands' JSON, not for edit
 ## Task text
 Descriptions, notes and questions render on the dashboard as Markdown with CompMD: tables, task lists, ` ```mermaid `
 diagrams, ` ```wireframe ` screen sketches, cards and columns (`atm docs packs`), and the task's
-own data as `md.data.task`; never write a frontmatter of your own. Link a file of the project
+own data as `md.data.task`. A text may start with a frontmatter of its own, as a document does: its packs from the
+registry (`md.import`), data from the project's files (paths from the project's root) or the web (`md.data`), and fields
+of its own (`md.doc`). The dashboard merges it with its own, so `md.data.task` stays the task; an entry of yours named
+`task` is left out. Most texts need none: write one only when the text uses what it names. Link a file of the project
 with a relative link from its root (`docs/x.md#routes`, `src/app.ts#L40`), and a requirement or a place in a document
 with a text fragment (`docs/x.md#:~:text=SR%2D2.1`, with `-`, `,` and `&` in the text as `%2D`, `%2C`, `%26`); the
 dashboard opens them in its document viewer. A path of the project written in inline code or as a link's target, inline

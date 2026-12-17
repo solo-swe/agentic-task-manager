@@ -83,9 +83,24 @@ fn built_policy(dev: bool) -> std::collections::BTreeMap<String, Vec<String>> {
     directives(&csp.as_ref().expect("a policy").to_string())
 }
 
+/// The registries `compmd.config.json` names, as CSP sources: the app's page fetches a document's packs from them
+/// directly (ATM-1070: `@compmd/registry` refuses its proxy on `compmd:`, another origin than the page's)
+fn compmd_registries() -> String {
+    let config: Value = serde_json::from_str(include_str!("../../../dashboard/compmd.config.json"))
+        .expect("compmd.config.json");
+    config["registries"]
+        .as_object()
+        .expect("the registries")
+        .values()
+        .map(|url| url.as_str().expect("a registry's URL"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// I26 (T-461): the window's CSP is the dashboard server's (I13): no remote, inline or evaluated script, frames only
-/// `CompMD`'s, images the app's own, `data:` and a document's from the web (`CompMD`'s image gate decides which show),
-/// connections only to Tauri's IPC and `CompMD`'s files; no global Tauri object
+/// `CompMD`'s, images the app's own, `data:` and a document's from the web, connections to Tauri's IPC, `CompMD`'s
+/// files and a document's data from the web (`CompMD`'s gate decides which images and data load, ATM-1101); no global
+/// Tauri object
 #[test]
 fn the_windows_csp_is_strict() {
     let conf: Value =
@@ -97,10 +112,14 @@ fn the_windows_csp_is_strict() {
     assert_eq!(csp["script-src"], json!("'wasm-unsafe-eval'"));
     // As atm serve's page (atm-common's page_csp)
     assert_eq!(csp["img-src"], json!("'self' data: blob: https: http:"));
-    // Tauri's IPC, and CompMD fetching its WebAssembly
+    // Tauri's IPC, CompMD fetching its WebAssembly, the registries a document's packs come from, and a document's data
+    // from the web, as atm serve's page (ATM-1101)
     assert_eq!(
         csp["connect-src"],
-        json!(format!("ipc: http://ipc.localhost {ATM_COMPMD}"))
+        json!(format!(
+            "ipc: http://ipc.localhost {ATM_COMPMD} {} https: http:",
+            compmd_registries()
+        ))
     );
     // Its frames are CompMD's alone (ATM-1029)
     assert!(csp.get("frame-src").is_none());

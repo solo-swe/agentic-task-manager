@@ -29,6 +29,19 @@ export function taskLinks(): TaskLinks | undefined {
   return getContext<TaskLinks | undefined>(TASKS);
 }
 
+const TEXTS = Symbol('review-file-texts');
+
+/** The review's page: a file of the project as text, what a text with its own frontmatter names (its data, the
+ * documents it imports; ATM-1102) */
+export function setFileTexts(read: ((path: string) => Promise<string | null>) | undefined): void {
+  setContext(TEXTS, read);
+}
+
+/** The project's files as text here; none outside a review's page (a text then has its own only) */
+export function fileTexts(): ((path: string) => Promise<string | null>) | undefined {
+  return getContext<((path: string) => Promise<string | null>) | undefined>(TEXTS);
+}
+
 const EDITS = Symbol('review-comment-edits');
 
 /** Editing one's own comments on the page (ATM-638): what a change does (why it was refused, or null). Which comments

@@ -38,6 +38,16 @@ describe('Footer', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
+  it('a workspace change refused says why in the footer, as an alert (ATM-1093)', () => {
+    dashboard.workspaceNotice = 'box: the link to the remote was lost';
+    const { container } = render(Footer);
+    expect(screen.getByRole('alert')).toHaveTextContent('box: the link to the remote was lost');
+    // Its parts can be cut short on one line: each has the class that does it
+    expect(container.querySelector('#workspace-notice')).toHaveClass('footer-cut');
+    expect(container.querySelector('.footer-copyright')).toHaveClass('footer-cut');
+    dashboard.workspaceNotice = null;
+  });
+
   it("opens What's new from the version", async () => {
     render(Footer);
     await fireEvent.click(screen.getByRole('button', { name: `v${pluginInfo.version}` }));

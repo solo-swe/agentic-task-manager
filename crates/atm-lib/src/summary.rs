@@ -11,7 +11,7 @@ use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies}
 use atm_common::task::{CodeReviewLink, Note};
 use atm_common::{
     BlockedOn, Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint, SprintState,
-    Task, TaskId, TaskKey, TaskReference, Vocabulary,
+    Task, TaskHandle, TaskId, TaskKey, TaskReference, Vocabulary,
 };
 
 use crate::loop_rules::{Selection, loop_order};
@@ -20,8 +20,8 @@ use crate::project::Project;
 mod view;
 pub use view::{
     ActiveSprint, AgentAtWork, Board, BoardCard, BoardColumn, CardFacts, CardStats, FinishedTask,
-    GitLine, InboxBadge, NamedTask, NeedsYouCounts, ProjectSummary, PullRequestLine,
-    PullRequestState, ReviewForYou, SprintNumbers, TaskForYou, UserNeedReason,
+    GitLine, InboxBadge, NamedTask, NeedsYouByScope, NeedsYouCounts, ProjectSummary,
+    PullRequestLine, PullRequestState, ReviewForYou, SprintNumbers, TaskForYou, UserNeedReason,
 };
 
 const SUMMARY_DAYS: usize = 14;
@@ -692,6 +692,11 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     };
     let active = active_sprint(vocab);
     let mut needs_you_tasks = Vec::new();
+    // By Settings' scope (ATM-1094): every task's needs, and the active sprint's
+    let mut by_scope = NeedsYouByScope {
+        all: NeedsYouCounts::default(),
+        active_sprint: NeedsYouCounts::default(),
+    };
     for (t, k) in tasks.iter().zip(&kinds) {
         // atm's one rule (ATM-717, `waiting`), as each task's view has it; its dependencies looked up only for work
         // with the user, the one case they decide
@@ -704,22 +709,32 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         } else {
             Vec::new()
         };
+        let in_active = crate::waiting::in_active_scope(vocab, t);
+        // Asked as if in scope, so work together out of the active sprint is counted in `all` too
         let answer = crate::waiting::of(
             vocab,
             t,
             crate::waiting::Context {
                 ready: *k == Some(Kind::Todo) && waiting_for.is_empty(),
                 waiting_for: &waiting_for,
-                in_scope: crate::waiting::in_active_scope(vocab, t),
+                in_scope: true,
             },
         );
-        let reason = match answer.needs_you {
+        let any_scope = match answer.needs_you {
             Some(crate::waiting::UserNeed::Review) if through_review(t) => None,
             Some(crate::waiting::UserNeed::Review) => Some(UserNeedReason::Review),
             Some(crate::waiting::UserNeed::Blocked) => Some(UserNeedReason::Blocked),
             Some(crate::waiting::UserNeed::Together) => Some(UserNeedReason::Together),
             None => None,
         };
+        if let Some(reason) = any_scope {
+            by_scope.all.add(reason);
+            if in_active {
+                by_scope.active_sprint.add(reason);
+            }
+        }
+        // The summary's own list and counts, as before: work together only in the active sprint
+        let reason = any_scope.filter(|r| *r != UserNeedReason::Together || in_active);
         if let Some(reason) = reason {
             needs_you_tasks.push(TaskForYou {
                 id: t.id().cloned(),
@@ -730,6 +745,25 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         }
     }
     let reasons = |r: UserNeedReason| needs_you_tasks.iter().filter(|n| n.reason == r).count();
+    by_scope.all.code_reviews = waiting_reviews.len();
+    by_scope.active_sprint.code_reviews = match active {
+        None => waiting_reviews.len(),
+        Some(a) => {
+            // A task of the active sprint, by the handle a review names it with: its key, or its ID (`T-1` reads as
+            // either)
+            let names_sprint_task = |h: &TaskHandle| {
+                tasks.iter().any(|t| {
+                    in_sprint(vocab, t, a)
+                        && (key(record, Some(t)).is_some_and(|k| h.is_named(&k.to_string()))
+                            || t.id().is_some_and(|id| h.is_named(id.as_ref())))
+                })
+            };
+            waiting_reviews
+                .iter()
+                .filter(|(h, _)| h.tasks.is_empty() || h.tasks.iter().any(names_sprint_task))
+                .count()
+        }
+    };
 
     let todo_refs: Vec<&Todo> = todo.iter().collect();
     let sprint_board = active.map(|a| {
@@ -766,6 +800,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
             together: reasons(UserNeedReason::Together),
             code_reviews: waiting_reviews.len(),
         },
+        needs_you_by_scope: by_scope,
         needs_you_tasks,
         needs_you_reviews: waiting_reviews
             .iter()

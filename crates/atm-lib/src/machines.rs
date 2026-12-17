@@ -10,16 +10,17 @@ use std::sync::Arc;
 use atm_common::dashboard::WHOAMI;
 use atm_common::machine::{check_machine_name, unknown_machine};
 use atm_common::{
-    Error, Machine, MachineHost, MachineId, MachineUser, Order, ProjectId, RemoteEntry,
+    Error, Machine, MachineHost, MachineId, MachineOs, MachineUser, Order, ProjectId, RemoteEntry,
     RemoteEntryKind, Result, WorkspaceId,
 };
 
 use crate::remote::{
     LOSS_TOLD_WITHIN, LinkState, MachineLink, RemoteReply, RemoteRequest, RemoteWatch, after_loss,
-    call_failure, call_failure_in, tell_states, tell_updates,
+    call_failure, call_failure_in, first_connection_failure, tell_states, tell_updates,
 };
 use crate::workspaces::{RemoteListEntry, remote_entries};
 use crate::{AtmRuntime, OnChange, Subscription};
+use atm_db::MachineStore;
 
 pub mod catalog;
 pub mod suggestions;
@@ -217,7 +218,8 @@ impl<'a> Machines<'a> {
     }
 
     /// Tell `tell` the state of the connection to the machine `id` now and at each change, until the subscription is
-    /// dropped ([`crate::remote::tell_states`]); its connection is opened if it isn't yet.
+    /// dropped ([`crate::remote::tell_states`]); its connection is opened if it isn't yet. Each time it is connected,
+    /// the system the machine says it runs is kept on it (ATM-1092: its header's icon, also while it is away).
     ///
     /// # Errors
     /// As [`Self::link`].
@@ -226,7 +228,18 @@ impl<'a> Machines<'a> {
         id: &MachineId,
         tell: impl Fn(LinkState) + Send + 'static,
     ) -> Result<Subscription> {
-        Ok(tell_states(self.link(id)?.states(), tell))
+        let link = self.link(id)?;
+        let states = link.states();
+        let store = self.runtime.shared_machine_store();
+        let machine = id.clone();
+        Ok(tell_states(states, move |state| {
+            if state == LinkState::Connected
+                && let Some(os) = link.os()
+            {
+                keep_os(&*store, &machine, os);
+            }
+            tell(state);
+        }))
     }
 
     /// Be told by `on_change` of each change to what `watch` names on the machine `id` (ATM-1048), and once more after
@@ -299,6 +312,13 @@ impl<'a> Machines<'a> {
         let reply = match link.request(whoami.call()?).await {
             Err(::corridor::Error::HostKeyUnknown { fingerprint }) => {
                 return Ok(MachineAddition::HostKeyUnknown { fingerprint });
+            }
+            // Lost while the first connection opens (ATM-1060): why it stopped, in the words of the step that failed
+            // (the host not found, the connection refused, no answer), never *the link to the remote was lost*
+            Err(lost @ (::corridor::Error::LinkLost | ::corridor::Error::Canceled)) => {
+                let now = after_loss(link.states(), LOSS_TOLD_WITHIN).await;
+                links.forget(machine.id());
+                return Err(first_connection_failure(machine.name(), &lost, &now));
             }
             Err(e) => {
                 links.forget(machine.id());
@@ -571,6 +591,43 @@ impl<'a> Machines<'a> {
             })?;
         Ok(removed)
     }
+
+    /// In `workspace`, the project `project` of the machine's workspace `server_workspace` on `machine` just before
+    /// its project `before` there, or after that workspace's last without one (ATM-1092: a remote project moves only
+    /// within its machine's group). Whether it moved; nothing on the machine changes.
+    ///
+    /// # Errors
+    /// `NotFound` for a workspace that isn't there, or either project not listed as one of that machine workspace's;
+    /// `Invalid` for `before` the project itself; the store. A refusal writes nothing.
+    pub fn move_in_workspace(
+        &self,
+        workspace: &WorkspaceId,
+        machine: &MachineId,
+        server_workspace: &WorkspaceId,
+        project: &ProjectId,
+        before: Option<&ProjectId>,
+    ) -> Result<bool> {
+        let mut moved = false;
+        self.runtime
+            .workspace_store()
+            .update(workspace, &mut |record| {
+                moved = record.move_remote(machine, server_workspace, project, before)?;
+                Ok(moved)
+            })?;
+        Ok(moved)
+    }
+}
+
+/// The machine `id` runs `os`, kept on it when that is new. A hint for its icon: one that can't be written now (the
+/// machine removed meanwhile, the store) is kept at its next connection.
+fn keep_os(store: &dyn MachineStore, id: &MachineId, os: MachineOs) {
+    if store.machines().machine(id).and_then(Machine::os) == Some(os) {
+        return;
+    }
+    let _ = store.update(&mut |record| {
+        record.machine_mut(id)?.set_os(os);
+        Ok(())
+    });
 }
 
 /// The one of `items` the user named `given` (ATM-1056: a machine, or a machine's project): the one whose ID it is,

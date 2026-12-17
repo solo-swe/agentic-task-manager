@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { browserFetch, inApp } from './http';
 import { remoteFrom, type RemoteProject } from '../load';
 import { token, type ChangeResult } from './review-changes';
+import type { RemoteHome } from './remote';
 
 /** How a workspace looks: each given is set, an empty one cleared */
 export interface WorkspaceLook {
@@ -182,6 +183,27 @@ export function moveProject(id: string, project: string, before: string | null):
     method: 'PATCH',
     resource: `${at(id)}/projects${at(project)}`,
     body: { before },
+  });
+}
+
+/** Remote project `home` moved within its machine's group of workspace `id` (ATM-1092): before the project `before` of
+ * the same machine workspace (its ID there), or after that workspace's last with null. The app's only: only it lists
+ * remote projects */
+export function moveRemoteProject(id: string, home: RemoteHome, before: string | null): Promise<ChangeResult> {
+  if (!inApp) return Promise.resolve({ ok: false, message: 'Moving a remote project is the app’s.' });
+  if (dotted(id, home.project) || (before !== null && dotted(before))) return Promise.resolve(refused());
+  return send({
+    command: 'move_remote_project',
+    args: {
+      workspace: id,
+      machine: home.machine,
+      serverWorkspace: home.workspace,
+      project: home.project,
+      before,
+    },
+    method: 'PATCH',
+    resource: '',
+    body: {},
   });
 }
 

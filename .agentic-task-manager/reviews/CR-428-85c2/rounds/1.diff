@@ -1,0 +1,483 @@
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 9f9e1e91..ce47c282 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -97,11 +97,13 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
+   letter-spacing: 0.4px;
+ }
+ 
+-/* Footer: copyright on the left, links on the right; wraps onto two lines when narrow. Pinned at the bottom of the
+-   window like the top bar at the top: edge to edge (canceling the body padding), over the page background. */
++/* Footer: copyright on the left, links on the right. One line, always (ATM-1093): without room, the brand and the
++   copyright are cut short first, then the notices, never the links. Pinned at the bottom of the window like the top
++   bar at the top: edge to edge (canceling the body padding), over the page background. */
+ .site-footer {
+   display: flex;
+-  flex-wrap: wrap;
++  flex-wrap: nowrap;
++  white-space: nowrap;
+   justify-content: space-between;
+   align-items: center;
+   gap: var(--space-4) var(--space-7);
+@@ -115,24 +117,44 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
+   font-size: var(--text-sm);
+   color: var(--text-muted);
+ }
+-/* The ATM logo and name, then the copyright: one group, so they stay together when the bar wraps */
++/* A footer part cut short with … when the line has no room for it; its whole text is its title then (ui/cut-title).
++   Never narrower than a few letters and the …, so a cut part still shows it is there */
++.footer-cut {
++  min-width: 3em;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++.site-footer > .archive-notice {
++  flex: 0 1 auto;
++}
++/* The ATM logo and name, then the copyright: one group, the first cut short */
+ .footer-start {
+   display: inline-flex;
+-  flex-wrap: wrap;
++  flex: 0 100 auto;
+   align-items: center;
+-  gap: var(--space-2) var(--space-6);
++  gap: var(--space-6);
++  min-width: 0;
++}
++.footer-start > .footer-copyright {
++  flex: 0 1 auto;
+ }
+ .footer-brand {
+   display: inline-flex;
++  flex: 0 1 auto;
+   align-items: center;
+   gap: var(--space-3);
++  min-width: 0;
+   color: var(--text);
+   font-weight: 600;
+ }
++.footer-brand > :not(.footer-cut) {
++  flex: none;
++}
+ .footer-links {
+   display: flex;
+-  flex-wrap: wrap;
+-  gap: var(--space-2) var(--space-7);
++  flex: none;
++  gap: var(--space-7);
+ }
+ .footer-link {
+   font: inherit;
+diff --git a/dashboard/src/lib/shell/Footer.svelte b/dashboard/src/lib/shell/Footer.svelte
+index 601a6ed9..0d73d296 100644
+--- a/dashboard/src/lib/shell/Footer.svelte
++++ b/dashboard/src/lib/shell/Footer.svelte
+@@ -4,6 +4,7 @@
+   import { problemCount } from '../load';
+   import { copyright, pluginInfo } from '../plugin-info';
+   import { dashboard } from '../state.svelte';
++  import { fullTextWhenCut } from '../ui/cut-title';
+   import Logo from '../ui/Logo.svelte';
+ 
+   // tasks.json has grown past the archive threshold (D-5.4): atm's own hint, the one agents act on (T-372)
+@@ -24,14 +25,20 @@
+   }
+ </script>
+ 
++<!-- The footer is one line, always (ATM-1093): a part without room is cut short with …, its whole text its title -->
+ {#snippet notices()}
+-  {#if notice}<span class="archive-notice" id="archive-notice">{notice}</span>{/if}
+-  <!-- A workspace change from a project's right-click refused (ATM-845): why, until the next change -->
+-  {#if dashboard.workspaceNotice}<span class="archive-notice" id="workspace-notice" role="alert"
+-      >{dashboard.workspaceNotice}</span
++  {#if notice}<span class="archive-notice footer-cut" id="archive-notice" {@attach fullTextWhenCut}>{notice}</span>{/if}
++  <!-- A workspace change refused (from a project's right-click, ATM-845, or a reorder of the sidebar's projects,
++       ATM-1093): why, until the next change -->
++  {#if dashboard.workspaceNotice}<span
++      class="archive-notice footer-cut"
++      id="workspace-notice"
++      role="alert"
++      {@attach fullTextWhenCut}>{dashboard.workspaceNotice}</span
+     >{/if}
++  <!-- Its own title lists the file's problems -->
+   {#if problems}<span
+-      class="archive-notice"
++      class="archive-notice footer-cut"
+       id="problems-notice"
+       title={[...dashboard.fileProblems, 'Run `atm check` for the list.'].join('\n')}
+       >atm check finds {problems} problem{problems === 1 ? '' : 's'} in tasks.json</span
+@@ -70,7 +77,7 @@
+     {/if}
+     <span class="status-end">
+       {@render notices()}
+-      <span class="footer-copyright">{copyright(pluginInfo)}</span>
++      <span class="footer-copyright footer-cut" {@attach fullTextWhenCut}>{copyright(pluginInfo)}</span>
+       {@render links()}
+     </span>
+   </footer>
+@@ -78,9 +85,11 @@
+   <footer class="site-footer" id="site-footer">
+     <span class="footer-start">
+       <span class="footer-brand" id="footer-brand"
+-        ><Logo size={16} id="footer-logo" />{pluginInfo.fullName} ({pluginInfo.name})</span
++        ><Logo size={16} id="footer-logo" /><span class="footer-cut" {@attach fullTextWhenCut}
++          >{pluginInfo.fullName} ({pluginInfo.name})</span
++        ></span
+       >
+-      <span class="footer-copyright">{copyright(pluginInfo)}</span>
++      <span class="footer-copyright footer-cut" {@attach fullTextWhenCut}>{copyright(pluginInfo)}</span>
+     </span>
+     {@render notices()}
+     {@render links()}
+@@ -132,12 +141,28 @@
+     background: var(--surface);
+     color: var(--text);
+   }
++  /* One line, always (ATM-1093): the left's items keep their width; at the right, without room, the copyright is cut
++     short first, then the notices, never the links */
++  .status-bar > * {
++    flex: none;
++    white-space: nowrap;
++  }
+   .status-end {
+     align-items: center;
+     display: flex;
+     gap: var(--space-4);
+     margin-left: auto;
+   }
++  .status-bar > .status-end {
++    flex: 0 1 auto;
++    min-width: 0;
++  }
++  .status-end :global(.archive-notice) {
++    flex: 0 1 auto;
++  }
++  .status-end :global(.footer-copyright) {
++    flex: 0 100 auto;
++  }
+   /* The footer's notices, copyright and links, at the status bar's size */
+   .status-end :global(:is(.archive-notice, .footer-copyright, .footer-links, .footer-link)) {
+     font-size: inherit;
+@@ -145,6 +170,7 @@
+   }
+   .status-end :global(.footer-links) {
+     display: flex;
++    flex: none;
+     gap: var(--space-1);
+   }
+   .status-end :global(.footer-link) {
+diff --git a/dashboard/src/lib/ui/cut-title.ts b/dashboard/src/lib/ui/cut-title.ts
+new file mode 100644
+index 00000000..7da2f173
+--- /dev/null
++++ b/dashboard/src/lib/ui/cut-title.ts
+@@ -0,0 +1,26 @@
++// A part of a one-line bar cut short with … when there isn't room (the footer, ATM-1093): pointing at it shows its
++// whole text, as its title, while it is cut; a part that fits has none.
++
++/** The title a part shows: its whole text while what it holds is wider than its box; none when it fits */
++export function cutTitle(box: { scrollWidth: number; clientWidth: number }, text: string): string | null {
++  return box.scrollWidth > box.clientWidth && text ? text : null;
++}
++
++/** An attachment (`{@attach fullTextWhenCut}`): keeps the element's title its whole text while it is cut, again as
++ * its box or its text changes */
++export function fullTextWhenCut(element: HTMLElement): () => void {
++  const update = () => {
++    const title = cutTitle(element, element.textContent?.trim() ?? '');
++    if (title) element.title = title;
++    else element.removeAttribute('title');
++  };
++  const resized = new ResizeObserver(update);
++  resized.observe(element);
++  const changed = new MutationObserver(update);
++  changed.observe(element, { characterData: true, childList: true, subtree: true });
++  update();
++  return () => {
++    resized.disconnect();
++    changed.disconnect();
++  };
++}
+diff --git a/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte b/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
+index 4597c31b..26806b91 100644
+--- a/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
++++ b/dashboard/src/lib/workspaces/WorkspaceSwitcher.svelte
+@@ -125,10 +125,7 @@
+   <p class="sidebar-workspace-caption" id="sidebar-workspace-caption">
+     <span class="sidebar-workspace-name">{workspaceName(current)}</span> · {plural(current.projects)}
+   </p>
+-  <!-- A workspace change refused (a move from the right-click menu, say): why, under the row -->
+-  {#if dashboard.workspaceNotice}<p class="sidebar-workspace-problem" role="alert">
+-      {dashboard.workspaceNotice}
+-    </p>{/if}
++  <!-- A workspace change refused says why in the footer, not here (ATM-1093) -->
+ </div>
+ 
+ <style>
+@@ -193,9 +190,4 @@
+     color: var(--text);
+     font-weight: 600;
+   }
+-  .sidebar-workspace-problem {
+-    color: var(--red);
+-    font-size: var(--text-xs);
+-    margin: var(--space-2) 0 0;
+-  }
+ </style>
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 55d84080..603b8d30 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -1864,6 +1864,56 @@ test.describe('the dashboard in the atm app', () => {
+     });
+   }
+ 
++  test('a refused reorder says why in the status bar, not the sidebar; the bar stays one line, a cut part titled whole (ATM-1093) @webkit', async ({
++    page,
++    tasksServer,
++  }) => {
++    await page.setViewportSize({ width: 900, height: 700 });
++    await tasksServer.asApp();
++    tasksServer.use('standard');
++    tasksServer.addProject('second', 'minimal', 'Second Project');
++    const why =
++      'build-box: the link to the remote was lost while moving the project, so the order is as it was before; try again once the machine is back';
++    tasksServer.workspaceRefusal = why;
++    await page.goto('/');
++    const bar = page.locator('#status-bar');
++    await expect(bar).toBeVisible();
++    const oneLine = (await bar.boundingBox())!.height;
++    await page.locator(`#app-sidebar-projects [data-row="${tasksServer.projectId}"] [role="tab"]`).focus();
++    await page.keyboard.press('Alt+ArrowDown');
++    const notice = page.locator('#status-bar #workspace-notice');
++    await expect(notice).toHaveText(why);
++    await expect(page.locator('#app-sidebar [role="alert"]')).toHaveCount(0);
++    // Still one line, the links whole; the notice and the copyright cut short, each titled with its whole text
++    expect((await bar.boundingBox())!.height).toBe(oneLine);
++    await expect(notice).toHaveAttribute('title', why);
++    await expect(page.locator('#status-bar .footer-copyright')).toHaveAttribute('title', /© \d{4} Hakan Serce/);
++    const links = page.locator('#status-bar .footer-links');
++    expect(await links.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
++  });
++
++  test('the web’s footer stays one line when narrow: the brand and the copyright cut short, titled whole (ATM-1093)', async ({
++    page,
++    tasksServer,
++  }) => {
++    await page.setViewportSize({ width: 560, height: 700 });
++    tasksServer.use('standard');
++    await page.goto('/');
++    const footer = page.locator('#site-footer');
++    await expect(footer).toBeVisible();
++    const lineHeight = await footer.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 20);
++    const box = (await footer.boundingBox())!;
++    const padding = await footer.evaluate(
++      (el) => parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).paddingBottom),
++    );
++    // One line: no taller than a line and its padding (and the logo's few pixels)
++    expect(box.height).toBeLessThan(padding + lineHeight * 1.6);
++    await expect(page.locator('#site-footer .footer-copyright')).toHaveAttribute('title', /© \d{4} Hakan Serce/);
++    expect(await page.locator('#site-footer .footer-links').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
++      true,
++    );
++  });
++
+   test('the status bar (T-516): up to date, the agents at work, the copyright, the version and the links', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 10dd09b4..0525500d 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -831,6 +831,8 @@ export class TasksServer {
+   workspaceLooks = new Map<string, { name?: string; icon?: string; color?: string }>();
+   workspaceMembers = new Map<string, { id: string; name: string; path: string; missing: boolean }[]>();
+   workspaceChanges: { method: string; path: string; body: unknown; session: string | undefined }[] = [];
++  /** When set, every workspace change is refused with this message, as atm refuses one (ATM-1093) */
++  workspaceRefusal: string | null = null;
+ 
+   /** A workspace's members as the fake has them */
+   private membersOf(id: string) {
+@@ -855,6 +857,7 @@ export class TasksServer {
+     p: string | undefined,
+     body: Record<string, unknown>,
+   ) {
++    if (this.workspaceRefusal !== null) return [400, { error: this.workspaceRefusal }] as const;
+     const known = (id: string) => id === 'default' || this.workspaceList.includes(id);
+     const look = (b: Record<string, unknown>) =>
+       Object.fromEntries(
+diff --git a/dashboard/tests/unit/Footer.component.test.ts b/dashboard/tests/unit/Footer.component.test.ts
+index 657c1e2a..1bb862d3 100644
+--- a/dashboard/tests/unit/Footer.component.test.ts
++++ b/dashboard/tests/unit/Footer.component.test.ts
+@@ -38,6 +38,16 @@ describe('Footer', () => {
+     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+   });
+ 
++  it('a workspace change refused says why in the footer, as an alert (ATM-1093)', () => {
++    dashboard.workspaceNotice = 'box: the link to the remote was lost';
++    const { container } = render(Footer);
++    expect(screen.getByRole('alert')).toHaveTextContent('box: the link to the remote was lost');
++    // Its parts can be cut short on one line: each has the class that does it
++    expect(container.querySelector('#workspace-notice')).toHaveClass('footer-cut');
++    expect(container.querySelector('.footer-copyright')).toHaveClass('footer-cut');
++    dashboard.workspaceNotice = null;
++  });
++
+   it("opens What's new from the version", async () => {
+     render(Footer);
+     await fireEvent.click(screen.getByRole('button', { name: `v${pluginInfo.version}` }));
+diff --git a/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts b/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
+index 8ef90bd4..feca1591 100644
+--- a/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
++++ b/dashboard/tests/unit/WorkspaceSwitcher.component.test.ts
+@@ -147,10 +147,10 @@ describe('WorkspaceSwitcher', () => {
+     expect(document.querySelector('#sidebar-workspace-menu')).toBeNull();
+   });
+ 
+-  it('a workspace change refused (a move from the menu) says why under the row', async () => {
++  it('a workspace change refused says why in the footer, not under the row (ATM-1093)', async () => {
+     dashboard.workspaceNotice = 'locked';
+     show();
+-    expect(screen.getByRole('alert')).toHaveTextContent('locked');
++    expect(screen.queryByRole('alert')).toBeNull();
+     dashboard.workspaceNotice = null;
+   });
+ });
+diff --git a/dashboard/tests/unit/cut-title.test.ts b/dashboard/tests/unit/cut-title.test.ts
+new file mode 100644
+index 00000000..f88b19c8
+--- /dev/null
++++ b/dashboard/tests/unit/cut-title.test.ts
+@@ -0,0 +1,74 @@
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { cutTitle, fullTextWhenCut } from '../../src/lib/ui/cut-title';
++
++// A one-line bar's part cut short with … shows its whole text on hover (ATM-1093)
++describe('cutTitle', () => {
++  it.each([
++    [200, 120, 'A long notice', 'A long notice'],
++    [120, 120, 'Fits', null],
++    [80, 120, 'Narrower', null],
++    [200, 120, '', null],
++  ])('%i wide in a box of %i, %j → %j', (scrollWidth, clientWidth, text, title) => {
++    expect(cutTitle({ scrollWidth, clientWidth }, text)).toBe(title);
++  });
++});
++
++describe('fullTextWhenCut', () => {
++  /** The observers it starts, to be told a change by hand */
++  const observers: { callback: () => void; disconnected: boolean }[] = [];
++  class FakeObserver {
++    entry: { callback: () => void; disconnected: boolean };
++    constructor(callback: () => void) {
++      this.entry = { callback, disconnected: false };
++      observers.push(this.entry);
++    }
++    observe() {}
++    disconnect() {
++      this.entry.disconnected = true;
++    }
++  }
++  vi.stubGlobal('ResizeObserver', FakeObserver);
++  vi.stubGlobal('MutationObserver', FakeObserver);
++  afterEach(() => (observers.length = 0));
++
++  /** An element as the bar lays it out: its text, how wide that is, how wide its box */
++  const part = (text: string, scrollWidth: number, clientWidth: number) => {
++    const attributes = new Map<string, string>();
++    return {
++      textContent: ` ${text} `,
++      scrollWidth,
++      clientWidth,
++      get title() {
++        return attributes.get('title') ?? '';
++      },
++      set title(value: string) {
++        attributes.set('title', value);
++      },
++      removeAttribute: (name: string) => attributes.delete(name),
++      hasTitle: () => attributes.has('title'),
++    };
++  };
++
++  it('titles a part cut short at once, and drops the title once it fits, as its box or text changes', () => {
++    const el = part('Atm refused the move', 300, 100);
++    const detach = fullTextWhenCut(el as unknown as HTMLElement);
++    expect(el.title).toBe('Atm refused the move');
++    // The window widened: it fits, no title
++    el.clientWidth = 400;
++    observers[0].callback();
++    expect(el.hasTitle()).toBe(false);
++    // Its text changed and is cut again
++    el.textContent = 'Another, much longer notice';
++    el.scrollWidth = 500;
++    observers[1].callback();
++    expect(el.title).toBe('Another, much longer notice');
++    detach();
++    expect(observers.every((o) => o.disconnected)).toBe(true);
++  });
++
++  it('a part that fits from the start has no title', () => {
++    const el = part('v0.51.0', 40, 60);
++    fullTextWhenCut(el as unknown as HTMLElement);
++    expect(el.hasTitle()).toBe(false);
++  });
++});
+diff --git a/docs/test-reports/ATM-1093/01-chromium-app-refused.png b/docs/test-reports/ATM-1093/01-chromium-app-refused.png
+new file mode 100644
+index 00000000..2cfc024e
+Binary files /dev/null and b/docs/test-reports/ATM-1093/01-chromium-app-refused.png differ
+diff --git a/docs/test-reports/ATM-1093/01-webkit-app-refused.png b/docs/test-reports/ATM-1093/01-webkit-app-refused.png
+new file mode 100644
+index 00000000..e244c4c4
+Binary files /dev/null and b/docs/test-reports/ATM-1093/01-webkit-app-refused.png differ
+diff --git a/docs/test-reports/ATM-1093/02-chromium-app-status-bar.png b/docs/test-reports/ATM-1093/02-chromium-app-status-bar.png
+new file mode 100644
+index 00000000..183f6aab
+Binary files /dev/null and b/docs/test-reports/ATM-1093/02-chromium-app-status-bar.png differ
+diff --git a/docs/test-reports/ATM-1093/02-webkit-app-status-bar.png b/docs/test-reports/ATM-1093/02-webkit-app-status-bar.png
+new file mode 100644
+index 00000000..06cc2eb7
+Binary files /dev/null and b/docs/test-reports/ATM-1093/02-webkit-app-status-bar.png differ
+diff --git a/docs/test-reports/ATM-1093/03-chromium-web-footer-narrow.png b/docs/test-reports/ATM-1093/03-chromium-web-footer-narrow.png
+new file mode 100644
+index 00000000..f32eaef5
+Binary files /dev/null and b/docs/test-reports/ATM-1093/03-chromium-web-footer-narrow.png differ
+diff --git a/docs/test-reports/ATM-1093/report.md b/docs/test-reports/ATM-1093/report.md
+new file mode 100644
+index 00000000..245bc2fc
+--- /dev/null
++++ b/docs/test-reports/ATM-1093/report.md
+@@ -0,0 +1,30 @@
++# ATM-1093: a remote project's notice in the footer, and a footer of one line
++
++Tested on 2026-12-16 against the built dashboard (`pnpm run build:page`) with the e2e fixture, in Chromium and WebKit
++(the app's engine on macOS).
++
++## What was checked
++
++1. **A refused reorder says why in the status bar, not the sidebar.** In the app's layout, 900 px wide, with the
++   fixture refusing every workspace change, the first project was moved down with Alt+↓. The reason shows in the
++   status bar (`#workspace-notice`, an alert); nothing shows under the workspace switcher at the sidebar's foot.
++2. **The status bar stays one line.** With a long notice, the bar keeps its height. The notice is cut with `…`, the
++   copyright is cut to `© 2…`, the version and the links stay whole. Pointing at the notice or the copyright shows its
++   whole text (its title, set only while it is cut).
++3. **The web's footer stays one line when narrow.** At 560 px, the brand and the copyright are cut with `…`, each
++   titled with its whole text; the version and the links stay whole.
++
++## Screenshots
++
++| | Chromium | WebKit |
++|---|---|---|
++| A refused reorder, the app | ![](01-chromium-app-refused.png) | ![](01-webkit-app-refused.png) |
++| The status bar, close | ![](02-chromium-app-status-bar.png) | ![](02-webkit-app-status-bar.png) |
++| The web's footer at 560 px | ![](03-chromium-web-footer-narrow.png) | |
++
++## Automated
++
++- `tests/unit/cut-title.test.ts`: when a part gets its title, and that it follows its box and its text.
++- `tests/unit/Footer.component.test.ts`: the workspace notice is an alert in the footer, its parts can be cut.
++- `tests/unit/WorkspaceSwitcher.component.test.ts`: the switcher no longer shows the notice.
++- `tests/e2e/app.spec.ts`: the two ATM-1093 tests above (the app's in both engines), 3× each, all passed.

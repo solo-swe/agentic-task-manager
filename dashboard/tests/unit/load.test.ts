@@ -265,8 +265,17 @@ describe('loadProjects', () => {
 
   it('lists the remote projects (ATM-1043), leaving out an entry without a machine and filling in what is missing', async () => {
     const remote = [
-      { machine: 'box', machine_name: 'Build box', workspace: 'work', all: false, id: 'atm', name: 'ATM' },
-      { machine: 'box', machine_name: '', all: true, id: null, name: null },
+      {
+        machine: 'box',
+        machine_name: 'Build box',
+        machine_os: 'macos',
+        workspace: 'work',
+        all: false,
+        id: 'atm',
+        name: 'ATM',
+      },
+      // A system atm doesn't name is none (ATM-1092)
+      { machine: 'box', machine_name: '', machine_os: 'plan9', all: true, id: null, name: null },
       { machine: '', id: 'no-machine' },
       { name: 'no machine either' },
       'odd',
@@ -274,7 +283,15 @@ describe('loadProjects', () => {
     ];
     const result = await loadProjects(vi.fn().mockResolvedValue(jsonResponse({ projects: [], remote })));
     expect(!result.unchanged && result.remote).toEqual([
-      { machine: 'box', machineName: 'Build box', workspace: 'work', all: false, id: 'atm', name: 'ATM' },
+      {
+        machine: 'box',
+        machineName: 'Build box',
+        machineOs: 'macos',
+        workspace: 'work',
+        all: false,
+        id: 'atm',
+        name: 'ATM',
+      },
       { machine: 'box', machineName: 'box', workspace: 'default', all: true, id: null, name: null },
     ]);
     // As the answer gave it too, for the app to keep (ATM-1039)

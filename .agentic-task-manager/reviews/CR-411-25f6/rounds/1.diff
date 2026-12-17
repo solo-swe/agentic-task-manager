@@ -1,0 +1,333 @@
+diff --git a/dashboard/compmd.config.json b/dashboard/compmd.config.json
+index c5f32a6d..24457a0d 100644
+--- a/dashboard/compmd.config.json
++++ b/dashboard/compmd.config.json
+@@ -6,5 +6,6 @@
+     "@comp-markdown/card": { "version": "0.3.0", "ambient": true },
+     "@comp-markdown/columns": { "version": "0.3.0", "ambient": true }
+   },
+-  "registries": { "*": "https://registry.npmjs.org/" }
++  "registries": { "*": "https://registry.npmjs.org/" },
++  "origins": "any"
+ }
+diff --git a/dashboard/src/lib/compmd.ts b/dashboard/src/lib/compmd.ts
+index 5aaff9bf..6ed610d4 100644
+--- a/dashboard/src/lib/compmd.ts
++++ b/dashboard/src/lib/compmd.ts
+@@ -44,9 +44,11 @@ export const FRONTMATTER_LINES = frontmatter().split('\n').length - 1;
+ 
+ export const DOCUMENT = 'task.comp.md';
+ 
+-/** @compmd/vite's request (`virtual:compmd`, from compmd.config.json): the packs, which are ambient, and their policy.
+- * The module served from the asset folder gives it; tests give it from the same configuration. */
+-export type BaseRequest = Pick<Request, 'packs' | 'ambient' | 'policy'>;
++/** @compmd/vite's request (`virtual:compmd`, from compmd.config.json): the packs, which are ambient, and their policy,
++ * and the origins images and remote data load from without asking: every one (`"any"`, ATM-1062, the user's decision;
++ * docs/security-architecture.md). The module served from the asset folder gives it; tests give it from the same
++ * configuration. */
++export type BaseRequest = Pick<Request, 'packs' | 'ambient' | 'policy' | 'allowedOrigins'>;
+ 
+ /** What CompMD's processor is given for one task text (§3): @compmd/vite's request (the plugin's packs, each strict:
+  * its components run in a strict frame with no network), and the dashboard's own parts: the text alone, behind the
+diff --git a/dashboard/tests/e2e/detail.spec.ts b/dashboard/tests/e2e/detail.spec.ts
+index dd3a896a..4c5ecf36 100644
+--- a/dashboard/tests/e2e/detail.spec.ts
++++ b/dashboard/tests/e2e/detail.spec.ts
+@@ -438,26 +438,30 @@ test.describe('task text with CompMD', () => {
+     expect(ran).toEqual([undefined, undefined, undefined, undefined]);
+   });
+ 
+-  test('an image from elsewhere shows its text and is never requested; web links open in a new tab', async ({
+-    page,
+-    tasksServer,
+-  }) => {
+-    const requested: string[] = [];
+-    page.on('request', (r) => requested.push(r.url()));
++  // ATM-1062: an image from any origin shows at once, nothing asked, Markdown's and an <img>'s alike
++  test('an image from elsewhere shows at once; web links open in a new tab', async ({ page, tasksServer }) => {
++    // Another origin (another port: the e2e guard refuses hosts other than localhost), as a site serves it
++    const remote = 'http://localhost:9/chart.png';
++    const png = Buffer.from(
++      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
++      'base64',
++    );
++    await page.route('http://localhost:9/**', (route) => route.fulfill({ contentType: 'image/png', body: png }));
+     await openDashboard(
+       page,
+       tasksServer,
+-      withText(
+-        '![a chart](https://example.com/chart.png) <img src="https://example.com/x.png"> [docs](https://example.com)',
+-      ),
++      withText(`![a chart](${remote}) <img src="http://localhost:9/x.png"> [docs](https://example.com)`),
+       { tab: 'list' },
+     );
+     await openFromCard(page, 'T-1');
+-    await expect(description(page)).toContainText('a chart');
+-    await expect(description(page).locator('img')).toHaveCount(0);
++    const img = description(page).locator('img');
++    await expect(img).toHaveCount(2);
++    await expect(img.first()).toHaveAttribute('src', remote);
++    await expect(img.last()).toHaveAttribute('src', 'http://localhost:9/x.png');
++    await expect.poll(() => img.first().evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
++    await expect(page.getByRole('dialog').filter({ hasText: 'show images from' })).toHaveCount(0);
+     await expect(description(page).locator('a')).toHaveAttribute('target', '_blank');
+     await expect(description(page).locator('a')).toHaveAttribute('rel', 'noopener noreferrer');
+-    expect(requested.filter((url) => url.includes('example.com'))).toEqual([]);
+   });
+ 
+   test('notes, the review note and questions render with CompMD too', async ({ page, tasksServer }) => {
+diff --git a/dashboard/tests/e2e/documents.spec.ts b/dashboard/tests/e2e/documents.spec.ts
+index 81ef0422..662cc1fb 100644
+--- a/dashboard/tests/e2e/documents.spec.ts
++++ b/dashboard/tests/e2e/documents.spec.ts
+@@ -762,28 +762,16 @@ test.describe('the document viewer: lines, images, refreshing', () => {
+     expect(tasksServer.httpRequests.filter((p) => p.includes('/files'))).toEqual([]);
+   });
+ 
+-  // ATM-896: atm lets CompMD decide; its image gate asks the reader about an origin the first time
+-  test('an image from elsewhere: CompMD asks the reader about its origin, and shows it once allowed', async ({
+-    page,
+-    tasksServer,
+-  }) => {
+-    let requested = 0;
+-    await page.route(REMOTE, (route) => {
+-      requested += 1;
+-      return route.fulfill({ contentType: 'image/png', body: PNG });
+-    });
++  // ATM-1062 (was ATM-896's question): every origin is allowed, so CompMD's image gate asks the reader nothing
++  test('an image from elsewhere shows at once, nothing asked', async ({ page, tasksServer }) => {
++    await page.route(REMOTE, (route) => route.fulfill({ contentType: 'image/png', body: PNG }));
+     tasksServer.setDocument(projectDocument('docs/design.md', `# Design\n\n![a badge](${REMOTE})\n`));
+     await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+     await follow(page, '/projects/fixture/list?doc=docs/design.md');
+-    // Asked, and nothing fetched until the reader says so
+-    const question = page.getByRole('dialog').filter({ hasText: 'show images from localhost:9' });
+-    await expect(question).toBeVisible();
+-    await expect(viewer(page).locator('.compmd-page')).toContainText('a badge');
+-    expect(requested).toBe(0);
+-    await question.getByRole('button', { name: 'Allow', exact: true }).click();
+     const img = viewer(page).locator('.compmd-page img');
+     await expect(img).toHaveAttribute('src', REMOTE);
+     await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
++    await expect(page.getByRole('dialog').filter({ hasText: 'show images from' })).toHaveCount(0);
+   });
+ 
+   test('a link to the dashboard itself opens here, not in a new tab', async ({ page, tasksServer }) => {
+diff --git a/dashboard/tests/unit/compmd-processor.integration.test.ts b/dashboard/tests/unit/compmd-processor.integration.test.ts
+index c86cfe90..4844d06a 100644
+--- a/dashboard/tests/unit/compmd-processor.integration.test.ts
++++ b/dashboard/tests/unit/compmd-processor.integration.test.ts
+@@ -9,7 +9,7 @@ vi.hoisted(() => {
+   (globalThis as { location?: { href: string } }).location ??= { href: 'http://localhost:8765/' };
+ });
+ import { initSync, OpenDocument, process } from '@compmd/processor';
+-import { request as base } from 'virtual:compmd';
++import { request as base, sandbox } from 'virtual:compmd';
+ import {
+   blocksIn,
+   compmdRequest,
+@@ -183,6 +183,17 @@ describe('task text through the real processor', () => {
+     expect([...(request.ambient ?? [])].sort()).toEqual([...BUNDLED, BASICS].sort());
+   });
+ 
++  // ATM-1062: images and remote data from every origin, nothing asked (the user's decision; docs/security-architecture.md)
++  it('every origin is allowed, for task text and documents alike, and given to the sandbox', () => {
++    expect(compmdConfig.origins).toBe('any');
++    expect(requestFor('').allowedOrigins).toBe('any');
++    expect(documentRequest(base, 'docs/x.md', '', NOW, 'UTC').allowedOrigins).toBe('any');
++    expect((sandbox as { origins?: { configured?: unknown } }).origins?.configured).toBe('any');
++    // The rest of the policy is as it was: no data source but the task, the bundled packs strict
++    expect(requestFor('').policy).toMatchObject({ imports: 'any' });
++    expect(run('![a](https://images.example/a.png)').diagnostics).toEqual([]);
++  });
++
+   it('tabs render from the basics without importing them (ATM-896)', () => {
+     const document = new OpenDocument(
+       requestFor('::: tabs\n::: tab {label=One}\nfirst\n::: /tab\n::: tab {label=Two}\nsecond\n::: /tab\n::: /tabs\n'),
+diff --git a/dashboard/tests/unit/compmd.test.ts b/dashboard/tests/unit/compmd.test.ts
+index 6f46ee21..a6e497dd 100644
+--- a/dashboard/tests/unit/compmd.test.ts
++++ b/dashboard/tests/unit/compmd.test.ts
+@@ -97,6 +97,14 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
+     expect(options).toEqual({ ...stub.sandbox, modules: expect.any(Function), page: 'host' });
+     expect('origin' in options).toBe(false);
+   });
++
++  // ATM-1062: the sandbox's image gate is told every origin is allowed, so it asks about none, in the page and the app
++  it('every origin allowed, as compmd.config.json says, in the page and the app', () => {
++    for (const app of [false, true]) {
++      const options = sandboxOptions({ sandbox } as never, app) as { origins?: { configured?: unknown } };
++      expect(options.origins?.configured).toBe('any');
++    }
++  });
+ });
+ 
+ describe('packs from the registry (ATM-897)', () => {
+@@ -200,6 +208,8 @@ describe('what CompMD is given', () => {
+       tz: 'Europe/Berlin',
+       host: { task: taskData(task) },
+     });
++    // Images and remote data from every origin, nothing asked (ATM-1062)
++    expect(request.allowedOrigins).toBe('any');
+     // The task's data is the dashboard's to give
+     const overridden = compmdRequest({ ...base, host: { y: 1 } } as never, '', task);
+     expect(Object.keys(overridden.host)).toEqual(['task']);
+diff --git a/docs/agent/packs.md b/docs/agent/packs.md
+index 8dbe4737..47038788 100644
+--- a/docs/agent/packs.md
++++ b/docs/agent/packs.md
+@@ -65,8 +65,9 @@ A walk along the old quay, an hour before the boats come in.
+ ::: /card
+ ```
+ 
+-The title is a heading you write, at the level the text needs. `:: #image` starts the image slot; in task text an
+-image shows only its alt text, so leave it out there. A card without an image or a footer leaves them out. It is a box
++The title is a heading you write, at the level the text needs. `:: #image` starts the image slot: an image from the
++web, by its full address (a relative image shows only in a document the viewer opens). A card without an image or a
++footer leaves them out. It is a box
+ like any other: `::: card {background=subtle border=none}`.
+ 
+ ## Columns
+diff --git a/docs/help.md b/docs/help.md
+index 8ea208eb..d8c69f40 100644
+--- a/docs/help.md
++++ b/docs/help.md
+@@ -259,7 +259,8 @@ and render as (this Help and What's new render with CompMD too):
+ - **The task's own values** — `{{md.data.task.status}}` shows the task's status as it is now;
+ - **References** — a link to a file of the project opens it in the document viewer; a requirement, a use case or a
+   sentence linked by its text (a link ending in `#:~:text=…`) opens the document there, marked;
+-- **As written** — anything the dashboard won't run: scripts, raw HTML, images from elsewhere.
++- **Images** — an image from the web shows as it is written, from its full address, with nothing to allow first;
++- **As written** — anything the dashboard won't run: scripts and raw HTML.
+ 
+ A diagram is a fenced code block whose language is `mermaid`, holding the diagram's source, such as:
+ 
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 78b1907e..7eae6064 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -100,7 +100,7 @@ with the task that adds it.
+ 
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Enforced by                                                                                                                                                         |
+ | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+-| I14 | **Every link from task data is http(s)**, a review's submodule commit link too (ATM-676, built by its host's rules); an image map's `area` and an SVG link are links like `a` (`LINK_SELECTOR`); an ID of `.` or `..` never goes into an API path (`idSegment`) (`safeUrl`); Markdown, all of it rendered with CompMD (task text, Help, What's new, documents, reviews), is CompMD's to keep safe, with no filter of atm's over it (ATM-896): its renderer follows a link and shows an image only by its own `safeUrl`, keeps raw HTML to its own tags, and its image gate asks the reader before an image of a new origin loads; a link it rendered opens in a new tab without access to the page (`externalLinks`; in the app, in the user's browser through `open_url`, I25, T-551), except a link to the dashboard's own address, which only moves the page to that page of it (`dashboardAddress`, T-394, T-429, ATM-788), and a relative link in a project's text, which `projectTree` turns into a `#doc=` link the viewer opens through the documents route (T-395) | `tests/unit/url.test.ts`, `stages.test.ts`, `ProjectCard.component.test.ts`, `compmd.test.ts`, `compmd-processor.integration.test.ts`, `detail.spec.ts` "task text with CompMD" |
++| I14 | **Every link from task data is http(s)**, a review's submodule commit link too (ATM-676, built by its host's rules); an image map's `area` and an SVG link are links like `a` (`LINK_SELECTOR`); an ID of `.` or `..` never goes into an API path (`idSegment`) (`safeUrl`); Markdown, all of it rendered with CompMD (task text, Help, What's new, documents, reviews), is CompMD's to keep safe, with no filter of atm's over it (ATM-896): its renderer follows a link and shows an image only by its own `safeUrl`, keeps raw HTML to its own tags, and loads an image from any origin without asking (ATM-1062, an accepted risk: §3.3); a link it rendered opens in a new tab without access to the page (`externalLinks`; in the app, in the user's browser through `open_url`, I25, T-551), except a link to the dashboard's own address, which only moves the page to that page of it (`dashboardAddress`, T-394, T-429, ATM-788), and a relative link in a project's text, which `projectTree` turns into a `#doc=` link the viewer opens through the documents route (T-395) | `tests/unit/url.test.ts`, `stages.test.ts`, `ProjectCard.component.test.ts`, `compmd.test.ts`, `compmd-processor.integration.test.ts`, `detail.spec.ts` "task text with CompMD" |
+ | I15 | **No `{@html}` on data**: only on the bundled logo (the icons are Lucide's components since T-432)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `security-invariants.test.ts` (`{@html}` only in `Logo.svelte`)                                                                                                     |
+ | I16 | **The page runs under its CSP**: nothing it does is refused                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | the e2e `cspGuard` fixture (every e2e test)                                                                                                                         |
+ | I17 | **No request leaves localhost**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | the e2e `externalRequestGuard` fixture                                                                                                                              |
+@@ -1993,6 +1993,31 @@ fails the job instead of building from source. The token stays read-only and no
+ runs the tests, as the compiled one did. Tests: `ci-workflow.test.ts` (the action pinned, the version pinned, no
+ fallback, no `cargo install cargo-nextest`).
+ 
++**Images and remote data from every origin, nothing asked (ATM-1062, Hakan's decision; an accepted risk).**
++`compmd.config.json` sets `"origins": "any"`, which `@compmd/vite` gives the processor as its request's
++`allowedOrigins` and the sandbox as `origins.configured`. CompMD's image gate then asks the reader about no origin: an
++image in task text, a document, a review, Help or What's new loads at once from wherever its address says, in atm
++serve's page and the app alike, `http:` as well as `https:` (the page's `img-src` already allowed both, I13).
++CompMD has no images-only setting: the same allowance covers a document's remote data, which CompMD fetches through
++its host, with no question either.
++- **The risk, accepted:** whoever writes a task, a document, a review or a comment can learn that someone opened it,
++  when, and from which IP address (a tracking image), and what a server they name answers is shown (remote data), as
++  on any web page. CompMD's docs advise `"any"` only for documents an app publishes itself. Hakan chose it: the text
++  atm shows is written by the project's own people and agents, and a question for every image got in the way more
++  than it protected.
++- **What stays:** a remote image is only an `<img>`. It runs nothing, and the page's CSP still allows no script,
++  frame or connection to another origin (I13, I16). A document's own components still run in CompMD's strict frame
++  with no network. Links are still followed only by CompMD's `safeUrl` and open in a new tab (I14). Nothing else
++  CompMD guards (imports, packs, runtimes) changes.
++- **Agent-facing text:** `docs/agent/packs.md` no longer says an image shows only its alt text in task text, and
++  `/atm-create-tasks`' *What renders* says an image from the web shows at once (it said the reader is asked). A
++  written review (§3.3): it describes rendering only. An agent writing an image reaches nothing more than its readers'
++  browsers already would, and it asks no agent to run, fetch or change anything.
++- **Tests:** `compmd.test.ts` (the request and the sandbox's options carry `"any"`, in the page and the app),
++  `compmd-processor.integration.test.ts` (the processor's request and the sandbox from `virtual:compmd`, the rest of
++  the policy unchanged), and the e2e `detail.spec.ts` and `documents.spec.ts` (an image from another origin shows at
++  once in task text and in a document, with no question).
++
+ **Release 0.50.0 (the sprint Remote Projects, released by ATM-1058).** The sprint's changes record their invariants
+ in the tables and entries above as they landed. Together:
+ 
+diff --git a/docs/test-reports/ATM-1062/01-task-dark.png b/docs/test-reports/ATM-1062/01-task-dark.png
+new file mode 100644
+index 00000000..cb558a90
+Binary files /dev/null and b/docs/test-reports/ATM-1062/01-task-dark.png differ
+diff --git a/docs/test-reports/ATM-1062/02-task-light.png b/docs/test-reports/ATM-1062/02-task-light.png
+new file mode 100644
+index 00000000..35233fb0
+Binary files /dev/null and b/docs/test-reports/ATM-1062/02-task-light.png differ
+diff --git a/docs/test-reports/ATM-1062/07-app-windows-task.png b/docs/test-reports/ATM-1062/07-app-windows-task.png
+new file mode 100644
+index 00000000..596eac8c
+Binary files /dev/null and b/docs/test-reports/ATM-1062/07-app-windows-task.png differ
+diff --git a/docs/test-reports/ATM-1062/08-app-windows-document.png b/docs/test-reports/ATM-1062/08-app-windows-document.png
+new file mode 100644
+index 00000000..8df1f1c5
+Binary files /dev/null and b/docs/test-reports/ATM-1062/08-app-windows-document.png differ
+diff --git a/docs/test-reports/ATM-1062/report.md b/docs/test-reports/ATM-1062/report.md
+new file mode 100644
+index 00000000..18677934
+--- /dev/null
++++ b/docs/test-reports/ATM-1062/report.md
+@@ -0,0 +1,49 @@
++# Test report: ATM-1062, images from any address show without CompMD asking first
++
++Tested on 2026-12-15:
++
++- **The page:** in Chromium (Playwright) against this branch's build, the e2e fixture serving the dashboard as `atm
++  serve` does.
++- **The app on Windows:** a release build of this branch, cross-compiled, in the Windows 11 VM (WebView2), driven
++  over CDP. It ran against a project there whose task and document hold an image from `github.githubassets.com`.
++
++## Results
++
++| Check | Result |
++|---|---|
++| `compmd.config.json` has `"origins": "any"`. The processor's request (task text and documents) carries `allowedOrigins: "any"`, and the sandbox's options `origins.configured: "any"`, in the page and the app (unit and integration tests) | ✅ |
++| The rest of CompMD's policy is unchanged: imports, the bundled packs strict, no data source but the task (integration test) | ✅ |
++| Task text: an image from another origin shows at once, Markdown's and an `<img>`'s, with no question (e2e) | ✅ |
++| A document: an image from another origin shows at once, with no question (e2e, where ATM-896's question was) | ✅ |
++| The app on Windows: the task's image and the document's load from the web at once (both 32 px wide, from `github.githubassets.com`), with no question | ✅ |
++| The whole functional e2e suite (753), its timed and WebKit tests (75), the unit, integration and repository checks | ✅ |
++
++## Screenshots
++
++Task text in the page: an image from another origin (the fixture's `http://localhost:9`), shown at once:
++
++![Task text, dark](01-task-dark.png)
++![Task text, light](02-task-light.png)
++
++The app on Windows, a task with an image from the web:
++
++![The app on Windows, a task](07-app-windows-task.png)
++
++The app on Windows, a document with one:
++
++![The app on Windows, a document](08-app-windows-document.png)
++
++## Seen on the way, not this task's
++
++The app's console on Windows had two errors that have nothing to do with images:
++- SvelteKit's `_app/version.json` check, refused by the app's `connect-src`.
++- CompMD's registry fetch, refused because `compmd.localhost/registry/` isn't on the page's origin under `fetch:
++  "host"`. A document's packs from the registry may not load in the app.
++
++Both are left for a separate look.
++
++## Not tested here
++
++- **The app on macOS:** this machine has no Mac (ATM-1059 is for that). The app on macOS reads the same
++  `virtual:compmd` sandbox options as on Windows and in the page. The unit test checks both of the dashboard's
++  paths, the page's and the app's.
+diff --git a/skills/atm-create-tasks/SKILL.md b/skills/atm-create-tasks/SKILL.md
+index 3f67d9b3..cdd8a73d 100644
+--- a/skills/atm-create-tasks/SKILL.md
++++ b/skills/atm-create-tasks/SKILL.md
+@@ -251,7 +251,7 @@ Rules for task generation:
+   `::: columns` (`atm docs packs`); CompMD's own components (`::: row`, `::: grid`, `::: if`, `::: each`,
+   `:value[…]{of=(…)}`) and its basics (`::: tabs` with `::: tab {label=…}`, `::: foldable`, `::: steps`), math
+   (`$x^2$`, and `$$…$$` blocks), and code blocks highlighted by their fence's language. Raw HTML is CompMD's own short
+-  list; other tags show as text. An image from the web shows once the reader allows its site (CompMD asks them); a
++  list; other tags show as text. An image from the web shows at once, from its full address; a
+   relative image shows the project's image file, its path from the project's root, as a relative link's is.
+   Imports, data files and URLs don't render (their fallback text shows)
+ - **The task's own data:** the dashboard puts its own frontmatter in front of every text (never write one: a text

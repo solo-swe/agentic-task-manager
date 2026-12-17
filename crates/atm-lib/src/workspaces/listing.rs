@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use atm_common::{
-    FileStamp, FolderStamp, Instant, Machine, MachineGroup, MachineId, ProjectEntry, ProjectId,
-    ProjectKey, ProjectUid, RemoteEntryKind, Revision, TaskId, WorkspaceId,
+    FileStamp, FolderStamp, Instant, Machine, MachineGroup, MachineId, MachineOs, ProjectEntry,
+    ProjectId, ProjectKey, ProjectUid, RemoteEntryKind, Revision, TaskId, WorkspaceId,
 };
 use serde::{Serialize, Serializer};
 
@@ -59,6 +59,9 @@ pub struct RemoteListEntry {
     pub machine: MachineId,
     /// The machine as the user calls it: its ID when it isn't listed
     pub machine_name: String,
+    /// The system it runs, as its connection last said (ATM-1092: its header's icon); left out until it said
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine_os: Option<MachineOs>,
     /// The machine's own workspace the entry is in
     pub workspace: WorkspaceId,
     /// Every project of that workspace, rather than one
@@ -75,15 +78,16 @@ pub fn remote_entries(groups: &[MachineGroup], machines: &[Machine]) -> Vec<Remo
     groups
         .iter()
         .flat_map(|group| {
-            let machine_name = machines
-                .iter()
-                .find(|m| m.id() == group.machine())
-                .map_or_else(|| group.machine().to_string(), |m| m.name().to_string());
+            let listed = machines.iter().find(|m| m.id() == group.machine());
+            let machine_name =
+                listed.map_or_else(|| group.machine().to_string(), |m| m.name().to_string());
+            let machine_os = listed.and_then(Machine::os);
             group.entries().iter().filter_map(move |entry| {
                 let all = matches!(entry.kind()?, RemoteEntryKind::All);
                 Some(RemoteListEntry {
                     machine: group.machine().clone(),
                     machine_name: machine_name.clone(),
+                    machine_os,
                     workspace: entry.workspace(),
                     all,
                     id: entry.id().cloned().filter(|_| !all),

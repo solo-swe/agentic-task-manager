@@ -11,8 +11,10 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use atm_common::{ProjectId, WorkspaceId};
-use atm_lib::summary::NeedsYouCounts;
+use atm_lib::summary::NeedsYouByScope;
 use atm_lib::workspaces::ProjectListEntry;
+use serde::Deserialize;
+use specta::Type;
 use tauri::{Manager, Runtime, State, WebviewWindow};
 
 use crate::commands::{AppError, AppState};
@@ -30,29 +32,67 @@ pub struct ProjectNeed {
     pub count: u32,
 }
 
-/// How many things need the user in each project of a listing (`list_projects`'s): tasks in review, blocked on the
-/// user, and work done together, and code reviews waiting on them (ATM-606: a task in review through one of those is
-/// counted once, by atm-lib), as the dashboard counts them (`needsYou`); a missing project has none.
+/// What the user's Settings count as needing them (ATM-1094): which of the kinds, and in which scope, every task's or
+/// the active sprint's only. The page sends it with each report; the counts stay the app's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[allow(clippy::struct_excessive_bools)] // reason: Settings' switches, each its own
+pub struct NeedsYouChoice {
+    /// Tasks in review
+    pub review: bool,
+    /// Code reviews waiting on the user
+    pub code_reviews: bool,
+    /// Tasks blocked on the user
+    pub blocked: bool,
+    /// Work to do together with the user
+    pub together: bool,
+    /// The active sprint's only (a project without one counts every task)
+    pub active_sprint_only: bool,
+}
+
+impl NeedsYouChoice {
+    /// What `by` counts of the kinds chosen, in the scope chosen.
+    #[must_use]
+    pub fn count(&self, by: &NeedsYouByScope) -> usize {
+        let counts = if self.active_sprint_only {
+            &by.active_sprint
+        } else {
+            &by.all
+        };
+        [
+            (self.review, counts.review),
+            (self.code_reviews, counts.code_reviews),
+            (self.blocked, counts.blocked_on_user),
+            (self.together, counts.together),
+        ]
+        .into_iter()
+        .filter_map(|(on, n)| on.then_some(n))
+        .fold(0, usize::saturating_add)
+    }
+}
+
+/// How many things need the user in each project of a listing (`list_projects`'s), of what `choice` counts: tasks in
+/// review, code reviews waiting on them (ATM-606: a task in review through one of those is counted once, by atm-lib),
+/// tasks blocked on them and work done together, as the dashboard counts them (`needsYou`); a missing project has none.
 #[must_use]
-pub fn waiting_of(projects: &[ProjectListEntry]) -> Vec<ProjectNeed> {
+pub fn waiting_of(projects: &[ProjectListEntry], choice: &NeedsYouChoice) -> Vec<ProjectNeed> {
     projects
         .iter()
         .filter_map(|p| {
             Some(need(
                 p.id.as_ref()?,
                 p.name.as_deref().unwrap_or_default(),
-                &p.summary.as_ref()?.needs_you,
+                choice.count(&p.summary.as_ref()?.needs_you_by_scope),
             ))
         })
         .collect()
 }
 
-/// Project `id`'s need, called `name`: what `counts` add up to, at most what a `u32` holds.
-fn need(id: &ProjectId, name: &str, counts: &NeedsYouCounts) -> ProjectNeed {
+/// Project `id`'s need, called `name`: `count`, at most what a `u32` holds.
+fn need(id: &ProjectId, name: &str, count: usize) -> ProjectNeed {
     ProjectNeed {
         id: id.clone(),
         name: name.to_owned(),
-        count: u32::try_from(counts.total()).unwrap_or(u32::MAX),
+        count: u32::try_from(count).unwrap_or(u32::MAX),
     }
 }
 
@@ -214,9 +254,10 @@ fn show_badge<R: Runtime>(window: &WebviewWindow<R>, count: Option<u32>) -> taur
     window.set_badge_count(badge_count(count))
 }
 
-/// The calling window's page shows `workspace`: the app reads how many tasks need the user in its projects, shows the
-/// total on its icon (`badge`), and notifies a project whose count went up (`notify`; not while one of the app's
-/// windows is in front, where the user sees it). The page calls it as the workspace's projects change.
+/// The calling window's page shows `workspace`: the app reads how many things need the user in its projects, of what
+/// `choice` counts (ATM-1094), shows the total on its icon (`badge`), and notifies a project whose count went up
+/// (`notify`; not while one of the app's windows is in front, where the user sees it). The page calls it as the
+/// workspace's projects, or the user's Settings, change.
 ///
 /// # Errors
 /// No such workspace; a badge the platform can't show.
@@ -226,6 +267,7 @@ pub async fn needs_you<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
     workspace: WorkspaceId,
+    choice: NeedsYouChoice,
     badge: bool,
     notify: bool,
 ) -> Result<(), AppError> {
@@ -235,7 +277,7 @@ pub async fn needs_you<R: Runtime>(
         .workspace(&workspace)?
         .listing()
         .projects();
-    let now = waiting_of(&projects);
+    let now = waiting_of(&projects, &choice);
     let notices = state.needs_you().update(&workspace, &now);
     let total = now.iter().fold(0u32, |sum, w| sum.saturating_add(w.count));
     let all = state
@@ -276,13 +318,75 @@ mod tests {
         ProjectId::parse(id).unwrap()
     }
 
-    fn counts(review: usize, code_reviews: usize) -> NeedsYouCounts {
-        NeedsYouCounts {
-            review,
-            blocked_on_user: 1,
-            together: 1,
-            code_reviews,
+    /// Every kind chosen, in `scope`
+    fn every_kind(active_sprint_only: bool) -> NeedsYouChoice {
+        NeedsYouChoice {
+            review: true,
+            code_reviews: true,
+            blocked: true,
+            together: true,
+            active_sprint_only,
         }
+    }
+
+    /// 1 in review, 2 code reviews, 4 blocked, 8 together of every task; 16, 32, 64, 128 of the active sprint's: each
+    /// sum names what it added
+    fn by_scope() -> NeedsYouByScope {
+        let counts = |base: usize| atm_lib::summary::NeedsYouCounts {
+            review: base,
+            code_reviews: base * 2,
+            blocked_on_user: base * 4,
+            together: base * 8,
+        };
+        NeedsYouByScope {
+            all: counts(1),
+            active_sprint: counts(16),
+        }
+    }
+
+    /// ATM-1094: the kinds chosen are added up, in the scope chosen; none chosen counts nothing
+    #[test]
+    fn a_choice_counts_its_kinds_in_its_scope() {
+        let by = by_scope();
+        let only = |kind: usize, active_sprint_only| NeedsYouChoice {
+            review: kind == 0,
+            code_reviews: kind == 1,
+            blocked: kind == 2,
+            together: kind == 3,
+            active_sprint_only,
+        };
+        for (kind, (all, sprint)) in [(1, 16), (2, 32), (4, 64), (8, 128)]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(only(kind, false).count(&by), all, "kind {kind}, every task");
+            assert_eq!(
+                only(kind, true).count(&by),
+                sprint,
+                "kind {kind}, the active sprint"
+            );
+        }
+        assert_eq!(every_kind(false).count(&by), 15);
+        assert_eq!(every_kind(true).count(&by), 240);
+        assert_eq!(only(9, false).count(&by), 0, "none chosen");
+    }
+
+    /// The choice as the page sends it (Settings' prefs, ATM-1094)
+    #[test]
+    fn a_choice_reads_as_the_page_sends_it() {
+        let sent = serde_json::json!({
+            "review": true, "code_reviews": false, "blocked": true, "together": false, "active_sprint_only": true
+        });
+        assert_eq!(
+            serde_json::from_value::<NeedsYouChoice>(sent).expect("a choice"),
+            NeedsYouChoice {
+                review: true,
+                code_reviews: false,
+                blocked: true,
+                together: false,
+                active_sprint_only: true
+            }
+        );
     }
 
     /// The notices are due when the page asks for them and none of the app's windows is in front
@@ -294,28 +398,24 @@ mod tests {
         assert_eq!(due(false, false, notices()), Vec::<String>::new());
     }
 
-    /// A project's need is its counts added up (atm-lib's `NeedsYouCounts::total`), more than a `u32` holds its
-    /// largest
+    /// A project's need is its count, more than a `u32` holds its largest
     #[test]
-    fn a_projects_need_is_its_counts_added_up() {
+    fn a_projects_need_is_its_count() {
         assert_eq!(
-            need(&project("a"), "Alpha", &counts(2, 2)),
+            need(&project("a"), "Alpha", 6),
             ProjectNeed {
                 id: project("a"),
                 name: "Alpha".into(),
                 count: 6
             }
         );
-        assert_eq!(
-            need(&project("b"), "", &counts(usize::MAX - 2, 0)).count,
-            u32::MAX
-        );
+        assert_eq!(need(&project("b"), "", usize::MAX).count, u32::MAX);
     }
 
     /// No projects need nothing; a missing project (no summary) and one without an ID are left out
     #[test]
     fn a_listing_without_summaries_needs_nothing() {
-        assert_eq!(waiting_of(&[]), Vec::new());
+        assert_eq!(waiting_of(&[], &every_kind(false)), Vec::new());
         let entry = |id: Option<&str>, missing| ProjectListEntry {
             id: id.map(project),
             name: Some("Gone".into()),
@@ -326,7 +426,10 @@ mod tests {
             logo: None,
         };
         assert_eq!(
-            waiting_of(&[entry(Some("c"), true), entry(None, false)]),
+            waiting_of(
+                &[entry(Some("c"), true), entry(None, false)],
+                &every_kind(false)
+            ),
             Vec::new()
         );
     }
@@ -458,6 +561,7 @@ mod tests {
                     window.clone(),
                     app.state(),
                     default.clone(),
+                    every_kind(false),
                     badge,
                     false
                 )),
@@ -476,6 +580,7 @@ mod tests {
                 window,
                 app.state(),
                 workspace("gone"),
+                every_kind(false),
                 true,
                 false
             )),

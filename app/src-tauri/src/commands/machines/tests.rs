@@ -296,3 +296,63 @@ fn a_machines_projects_are_read_and_chosen_ones_added_here() {
     .unwrap_err();
     assert!(matches!(unknown, AppError::NotFound(_)), "{unknown:?}");
 }
+
+/// ATM-1092: a remote project moves within its machine's group, as the sidebar's header per machine shows it; one it
+/// doesn't list is refused and nothing moves
+#[test]
+fn a_remote_project_moves_within_its_machines_group() {
+    use crate::commands::workspaces::move_remote_project;
+    let link = atm_there();
+    let atm = reaching(&link);
+    let app = app_on(&atm);
+    add(&app, form("box"), None).unwrap();
+    let here = WorkspaceId::default_workspace();
+    let picked = |id: &str| PickedProject {
+        id: ProjectId::parse(id).unwrap(),
+        name: id.into(),
+        path: format!("/src/{id}"),
+    };
+    block_on(add_remote_projects(
+        app.state(),
+        here.clone(),
+        box_id(),
+        here.clone(),
+        Some(vec![picked("a"), picked("b")]),
+    ))
+    .unwrap();
+    let order = || {
+        let machines = block_on(list_machines(app.state())).unwrap();
+        machines.0["uses"][0]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    let pid = |id: &str| ProjectId::parse(id).unwrap();
+    let moved = block_on(move_remote_project(
+        app.handle().clone(),
+        app.state(),
+        here.clone(),
+        box_id(),
+        here.clone(),
+        pid("b"),
+        Some(pid("a")),
+    ))
+    .unwrap();
+    assert_eq!(moved.0, json!({"moved": true}));
+    assert_eq!(order(), [json!("b"), json!("a")]);
+
+    let unknown = block_on(move_remote_project(
+        app.handle().clone(),
+        app.state(),
+        here.clone(),
+        box_id(),
+        here,
+        pid("z"),
+        None,
+    ))
+    .unwrap_err();
+    assert!(matches!(unknown, AppError::NotFound(_)), "{unknown:?}");
+    assert_eq!(order(), [json!("b"), json!("a")], "nothing moved");
+}

@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { version as compmdVersion } from 'virtual:atm-compmd';
+import { version as corridorVersion } from 'virtual:atm-corridor';
 import AboutSection from '../../src/lib/settings/AboutSection.svelte';
 import { pluginInfo } from '../../src/lib/plugin-info';
 import standard from '../fixtures/standard.json';
@@ -30,6 +31,22 @@ describe('AboutSection', () => {
     );
     const link = screen.getByRole('link', { name: 'CompMD' });
     expect(link).toHaveAttribute('href', 'https://compmd.dev/');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  // ATM-1096: right after Rendering, with the version Cargo.lock builds atm with
+  it('names what reaches remote machines: corridor, with its version, license and repository', () => {
+    render(AboutSection);
+    const corridor = document.querySelector('#about-corridor')!;
+    expect(corridor).toHaveTextContent(
+      new RegExp(`^corridor ${corridorVersion.replaceAll('.', '\\.')} \\(Apache-2\\.0\\)$`),
+    );
+    expect(corridorVersion).toMatch(/^\d+\.\d+\.\d+/);
+    expect(corridor.previousElementSibling).toHaveTextContent(/^Remoting$/);
+    expect(corridor.previousElementSibling?.previousElementSibling).toHaveAttribute('id', 'about-compmd');
+    const link = screen.getByRole('link', { name: 'corridor' });
+    expect(link).toHaveAttribute('href', 'https://github.com/solo-swe/corridor');
+    expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 

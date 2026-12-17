@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 export const CARGO_TOML = at('../../Cargo.toml');
+/** The versions atm's crates are built with */
+export const CARGO_LOCK = at('../../Cargo.lock');
 /** The detailed record, for developers */
 export const CHANGELOG = at('../../CHANGELOG.md');
 /** What users see in the dashboard's What's new */

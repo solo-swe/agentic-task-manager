@@ -1,0 +1,899 @@
+diff --git a/dashboard/package.json b/dashboard/package.json
+index ac227032..50c3a000 100644
+--- a/dashboard/package.json
++++ b/dashboard/package.json
+@@ -80,5 +80,8 @@
+     "typescript-eslint": "^8.72.1",
+     "vite": "^8.3.5",
+     "vitest": "^5.0.5"
++  },
++  "dependencies": {
++    "yaml": "2.9.1"
+   }
+ }
+diff --git a/dashboard/pnpm-lock.yaml b/dashboard/pnpm-lock.yaml
+index ebd5eff9..92b7da65 100644
+--- a/dashboard/pnpm-lock.yaml
++++ b/dashboard/pnpm-lock.yaml
+@@ -169,6 +169,10 @@ overrides:
+ importers:
+ 
+   .:
++    dependencies:
++      yaml:
++        specifier: 2.9.1
++        version: 2.9.1
+     devDependencies:
+       '@comp-markdown/card':
+         specifier: 1.0.0
+diff --git a/dashboard/src/lib/compmd.ts b/dashboard/src/lib/compmd.ts
+index 44715b93..75a6267b 100644
+--- a/dashboard/src/lib/compmd.ts
++++ b/dashboard/src/lib/compmd.ts
+@@ -12,6 +12,7 @@ import { addressOf, isPagePath } from './address';
+ import { resolvePath } from './documents';
+ import { convertFileSrc } from '@tauri-apps/api/core';
+ import { inApp, webFetch, type Fetch } from './api/http';
++import { parse as parseYaml } from 'yaml';
+ 
+ /** "Filters and saved views" → "filters-and-saved-views": what a `#` link names a heading by (CompMD gives headings no
+  * IDs, so a link finds its heading by this) */
+@@ -29,14 +30,58 @@ export function taskData(task: Task): Record<string, unknown> {
+   return { ...stored, ...(derived ?? {}) };
+ }
+ 
+-/** The frontmatter in front of every text: the same for each, never stored in tasks.json (§3b). Written as JSON,
+- * which YAML reads as it is, so no value needs quoting rules. A task's text gets its task as `md.data.task`; a text
+- * that isn't a task's (Help) gets none. `host:task` has no `schema`: in CompMD 0.3.0 a schema makes data a list of
+- * records, and the task is one record; its values are typed when evaluated instead. Packs aren't here:
+- * compmd.config.json makes the Mermaid pack ambient (§3c). */
+-export function frontmatter(withTask = true): string {
+-  const md = withTask ? { version: 1, data: [{ from: 'host:task', as: 'task' }] } : { version: 1 };
+-  return `---\n${JSON.stringify({ md })}\n---\n`;
++const isRecord = (value: unknown): value is Record<string, unknown> =>
++  typeof value === 'object' && value !== null && !Array.isArray(value);
++
++/** The frontmatter in front of every text, never stored in tasks.json (§3b). Written as JSON, which YAML reads as it
++ * is, so no value needs quoting rules. A task's text gets its task as `md.data.task`; a text that isn't a task's (Help)
++ * gets none. `host:task` has no `schema`: in CompMD 0.3.0 a schema makes data a list of records, and the task is one
++ * record; its values are typed when evaluated instead. Packs aren't here: compmd.config.json makes the Mermaid pack
++ * ambient (§3c).
++ *
++ * `own`: the text's own frontmatter, read (ownFrontmatter, ATM-1102), merged in: CompMD reads one frontmatter, never
++ * two (spec §2.1), so its fields, imports and data join the dashboard's. The dashboard's `md.version` stands, and so
++ * does its `task`: an entry of the text's own named `task` is left out, so a text can't replace `md.data.task`. */
++export function frontmatter(withTask = true, own: Record<string, unknown> = {}): string {
++  const ownMd = isRecord(own.md) ? own.md : {};
++  const ownData = Array.isArray(ownMd.data)
++    ? ownMd.data.filter((entry) => !(isRecord(entry) && entry.as === 'task'))
++    : [];
++  const data = withTask ? [{ from: 'host:task', as: 'task' }, ...ownData] : ownData;
++  const md: Record<string, unknown> = { ...ownMd, version: 1, data };
++  if (!data.length) delete md.data;
++  return `---\n${JSON.stringify({ ...own, md })}\n---\n`;
++}
++
++/** A YAML frontmatter at the start of a text (spec §2.1: `---` lines, a byte order mark ignored), its block and the
++ * text after it */
++const FRONTMATTER_BLOCK = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
++const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
++
++/**
++ * A text's own frontmatter (ATM-1102): its fields, read as YAML, and the text after it. null when the text starts with
++ * none, or with one that isn't a map of fields (a list, a scalar, YAML that doesn't parse): the text is then rendered
++ * as it was before, behind the dashboard's frontmatter, its `---` lines shown as written. YAML's core schema: no
++ * dates or custom tags, so every value is JSON's.
++ */
++export function ownFrontmatter(written: string): { fields: Record<string, unknown>; body: string } | null {
++  const text = written.startsWith(BYTE_ORDER_MARK) ? written.slice(1) : written;
++  const found = FRONTMATTER_BLOCK.exec(text);
++  if (!found) return null;
++  let fields: unknown;
++  try {
++    fields = parseYaml(found[1] ?? '', { schema: 'core' }) ?? {};
++  } catch {
++    return null;
++  }
++  return isRecord(fields) ? { fields, body: text.slice(found[0].length) } : null;
++}
++
++/** The document CompMD is given for a text: the dashboard's frontmatter, merged with the text's own if it has one, then
++ * the text. A text with its own frontmatter starts after the merged one, which is FRONTMATTER_LINES long too */
++export function textDocument(text: string, withTask = true): string {
++  const own = ownFrontmatter(text);
++  return own ? frontmatter(withTask, own.fields) + own.body : frontmatter(withTask) + text;
+ }
+ 
+ /** How many lines the frontmatter takes: a diagnostic's line in the text is its line in the document less these */
+@@ -51,9 +96,10 @@ export const DOCUMENT = 'task.comp.md';
+ export type BaseRequest = Pick<Request, 'packs' | 'ambient' | 'policy' | 'allowedOrigins'>;
+ 
+ /** What CompMD's processor is given for one task text (§3): @compmd/vite's request (the plugin's packs, each strict:
+- * its components run in a strict frame with no network), and the dashboard's own parts: the text alone, behind the
+- * frontmatter, with no files to import and no remote data, and the task's own data, if it is a task's, as the one
+- * `host:` source */
++ * its components run in a strict frame with no network), and the dashboard's own parts: the text behind the
++ * dashboard's frontmatter, merged with its own (textDocument), and the task's own data, if it is a task's, as the
++ * `host:task` source. The files, packs and remote data a text's own frontmatter names are added by CompMd.svelte
++ * (withDocumentFiles, withRegistryPacks, withRemoteData; ATM-1102) */
+ export function compmdRequest(
+   base: BaseRequest,
+   text: string,
+@@ -65,7 +111,7 @@ export function compmdRequest(
+   return {
+     ...base,
+     path: DOCUMENT,
+-    files: { [DOCUMENT]: frontmatter(!!task) + text },
++    files: { [DOCUMENT]: textDocument(text, !!task) },
+     now: now.toISOString(),
+     tz: timeZone,
+     host: task ? { task: taskData(task) } : {},
+diff --git a/dashboard/src/lib/details/TaskDetails.svelte b/dashboard/src/lib/details/TaskDetails.svelte
+index 1b25aae5..cb64cfbe 100644
+--- a/dashboard/src/lib/details/TaskDetails.svelte
++++ b/dashboard/src/lib/details/TaskDetails.svelte
+@@ -30,6 +30,7 @@
+   import TaskKey from '../ui/TaskKey.svelte';
+   import { movedFrom, parseRef, taskLabel, type RefView } from '../keys';
+   import { inApp, v1FileUrl } from '../api/http';
++  import { projectText } from '../project-documents';
+   import { navigate } from '../navigation';
+   import { tabActions, wantsNewTab } from '../tab-actions';
+   import type { IconName } from '../ui/Icon.svelte';
+@@ -59,6 +60,10 @@
+   /** A relative image in a task's text loads from the project's working copy, resolved from its root as its links are
+    * (ATM-898) */
+   const imageUrl = (path: string): string | null => (dashboard.projectId ? v1FileUrl(dashboard.projectId, path) : null);
++  /** The project's files a task's text names in its own frontmatter (its data, the documents it imports), from the
++   * working copy, resolved from its root (ATM-1102) */
++  const readText = async (path: string): Promise<string | null> =>
++    dashboard.projectId ? projectText(dashboard.projectId, path) : null;
+ 
+   // Another project's task opens in its project (T-549): in the app in a new tab, as the details stay here; in the
+   // browser in this tab, or another for ⌘-click, Ctrl-click or a middle click, as any link
+@@ -331,7 +336,7 @@
+       <div class="label">Description</div>
+       <!-- CompMD (docs/compmd-rendering-design.md), with the task's own data as md.data.task -->
+       <div class="value detail-description" id="detail-description">
+-        <CompMd text={task.description ?? ''} {task} {imageUrl} onopen={openDocument} />
++        <CompMd text={task.description ?? ''} {task} {imageUrl} {readText} onopen={openDocument} />
+       </div>
+     </div>
+     {#if history.length > 1}
+@@ -429,7 +434,7 @@
+                 <span class="note-meta">{note.by ? `${note.by} · ` : ''}{formatDateTime(note.at)}</span>
+               </div>
+               <div class="note-text">
+-                <CompMd text={note.text} {task} {imageUrl} onopen={openDocument} />
++                <CompMd text={note.text} {task} {imageUrl} {readText} onopen={openDocument} />
+               </div>
+             </li>
+           {/each}
+@@ -530,7 +535,7 @@
+           <div style="color:var(--text-muted)">Since {formatDateTime(task.derived.waiting.since)}</div>
+         {/if}
+         {#if wait.note}<div class="review-note">
+-            <CompMd text={wait.note.text} {task} {imageUrl} onopen={openDocument} />
++            <CompMd text={wait.note.text} {task} {imageUrl} {readText} onopen={openDocument} />
+           </div>{/if}
+       </div>
+     </div>
+@@ -558,7 +563,7 @@
+         {#if wait.questions.length}
+           <ol class="block-questions">
+             {#each wait.questions as question, i (i)}<li>
+-                <CompMd text={question} {task} {imageUrl} inline onopen={openDocument} />
++                <CompMd text={question} {task} {imageUrl} {readText} inline onopen={openDocument} />
+               </li>{/each}
+           </ol>
+           <div style="color:var(--text-muted)">
+@@ -578,7 +583,14 @@
+     <div class="detail-refs">
+       {#each items as item (item)}
+         <div class="detail-ref">
+-          {#if /\]\(/.test(item)}<CompMd text={item} {task} {imageUrl} inline onopen={openDocument} />{:else}{item}{/if}
++          {#if /\]\(/.test(item)}<CompMd
++              text={item}
++              {task}
++              {imageUrl}
++              {readText}
++              inline
++              onopen={openDocument}
++            />{:else}{item}{/if}
+         </div>{:else}<span style="color:var(--text-muted)">None</span>{/each}
+     </div>
+   </div>
+diff --git a/dashboard/src/lib/documents/CompMd.svelte b/dashboard/src/lib/documents/CompMd.svelte
+index 6a03f8f1..acecbe33 100644
+--- a/dashboard/src/lib/documents/CompMd.svelte
++++ b/dashboard/src/lib/documents/CompMd.svelte
+@@ -8,6 +8,7 @@
+     hrefOf,
+     linkAt,
+     loadCompmd,
++    ownFrontmatter,
+     processText,
+     safeDecode,
+     textRequest,
+@@ -65,9 +66,10 @@
+     task?: TextData;
+     path?: string;
+     imageUrl?: (path: string) => string | null;
+-    /** In the document viewer: a file of the project as text, by its path from the root, or null when it can't be
+-     * read (the viewer's source, at its revision). The files a document's frontmatter names are read with it and given
+-     * to CompMD (its data, the documents it imports; ATM-1070); without it, a document has its own file only */
++    /** A file of the project as text, by its path from the root, or null when it can't be read: in the document
++     * viewer its source, at its revision; for a task's text the project's working copy (ATM-1102). The files a text's
++     * frontmatter names are read with it and given to CompMD (its data, the documents it imports; ATM-1070), task
++     * text's resolved from the project's root; without it, a text has its own only */
+     readText?: (path: string) => Promise<string | null>;
+     inline?: boolean;
+     /** Code shown as written until CompMD has drawn the text, which then waits its turn among the page's other such
+@@ -200,17 +202,18 @@
+       .then(async (compmd) => {
+         if (key !== rendered) return; // a newer text came in while CompMD loaded
+         // A project's document's packs that atm doesn't bundle, from the registries (ATM-897): fetched before its turn.
+-        // Only a document imports: task text and comments get the dashboard's own frontmatter, so they skip the
+-        // second pass resolving takes (a review renders hundreds of them)
+-        // A document's own files too: its data and the documents it imports, from the project (ATM-1070), and its
+-        // remote data, from the web (ATM-1101)
++        // Its own files too: its data and the documents it imports, from the project (ATM-1070), and its remote data,
++        // from the web (ATM-1101). Task text, notes and comments the same, once they have a frontmatter of their own
++        // to name them (ATM-1102); those without one, nearly all, skip the second pass resolving takes (a review
++        // renders hundreds of them)
+         const asked = textRequest(compmd, text, task, path, !!onlines);
+-        const request = path
+-          ? await withRemoteData(
+-              compmd,
+-              await withRegistryPacks(compmd, readText ? await withDocumentFiles(compmd, asked, readText) : asked),
+-            )
+-          : asked;
++        const request =
++          path !== undefined || ownFrontmatter(text)
++            ? await withRemoteData(
++                compmd,
++                await withRegistryPacks(compmd, readText ? await withDocumentFiles(compmd, asked, readText) : asked),
++              )
++            : asked;
+         if (key !== rendered) return;
+         if (!paced) return draw(compmd, target, request);
+         cancelTurn = takeTurn(
+diff --git a/dashboard/src/lib/documents/DocumentViewer.svelte b/dashboard/src/lib/documents/DocumentViewer.svelte
+index b61e554a..453be4a0 100644
+--- a/dashboard/src/lib/documents/DocumentViewer.svelte
++++ b/dashboard/src/lib/documents/DocumentViewer.svelte
+@@ -20,7 +20,7 @@
+   import { slug, type DrawnLine, type GutterRow } from '../compmd';
+   import { compactAt } from '../scroll';
+   import { latest } from '../latest';
+-  import type { DocumentRefresh, DocumentSource } from './source';
++  import { textOf, type DocumentRefresh, type DocumentSource } from './source';
+   import DocumentPage from './DocumentPage.svelte';
+   import { printDocument } from './print';
+   import Icon from '../ui/Icon.svelte';
+@@ -177,10 +177,7 @@
+   /** A file of the project as text, as the source reads it (the working copy, or a review's revision): what a
+    * document's frontmatter names (its data, the documents it imports; ATM-1070). Null for one it can't read, or that
+    * has no text (an image, a binary file) */
+-  const readText = async (path: string): Promise<string | null> => {
+-    const read = await source?.load(path).catch(() => null);
+-    return read && !read.unchanged && 'document' in read ? read.document.text : null;
+-  };
++  const readText = async (path: string): Promise<string | null> => (source ? textOf(source, path) : null);
+ 
+   // A code or text file's lines (V2a): CompMD renders it as one code block, its lines never wrapping, so the gutter
+   // numbers them at the block's top and line height, measured after each render and on resize. A Markdown document's
+diff --git a/dashboard/src/lib/documents/source.ts b/dashboard/src/lib/documents/source.ts
+index bb20f31a..c413e773 100644
+--- a/dashboard/src/lib/documents/source.ts
++++ b/dashboard/src/lib/documents/source.ts
+@@ -16,6 +16,13 @@ export interface DocumentSource {
+   repositoryLink(doc: ProjectDocument, ref: DocumentRef): { href: string; host: string } | null;
+ }
+ 
++/** A file of `source` as text: what a text's frontmatter names (its data, the documents it imports; ATM-1070,
++ * ATM-1102). Null for one it can't read, or that has no text (an image, a binary file) */
++export async function textOf(source: Pick<DocumentSource, 'load'>, path: string): Promise<string | null> {
++  const read = await source.load(path).catch(() => null);
++  return read && !read.unchanged && 'document' in read ? read.document.text : null;
++}
++
+ /** When the viewer asks for the open file again */
+ export interface DocumentRefresh {
+   /** Every so many seconds, a conditional request; null: no polling */
+diff --git a/dashboard/src/lib/project-documents.ts b/dashboard/src/lib/project-documents.ts
+index 77b49cee..8edb4c5e 100644
+--- a/dashboard/src/lib/project-documents.ts
++++ b/dashboard/src/lib/project-documents.ts
+@@ -2,7 +2,7 @@
+ // the app's commands), as the document viewer reads them (lib/documents/source.ts).
+ import { browserFetch, v1FileUrl } from './api/http';
+ import { loadDocument, repositoryFile } from './documents';
+-import type { DocumentSource } from './documents/source';
++import { textOf, type DocumentSource } from './documents/source';
+ import { fileRef } from './repo';
+ 
+ type Meta = Parameters<typeof repositoryFile>[2];
+@@ -22,3 +22,9 @@ export function projectDocuments(id: string, meta: () => Meta): DocumentSource {
+     },
+   };
+ }
++
++/** A file of project `id`'s working copy as text, by its path from the root, or null (ATM-1102): what a task's text's
++ * own frontmatter names (its data, the documents it imports) */
++export function projectText(id: string, path: string): Promise<string | null> {
++  return textOf({ load: (file, since) => loadDocument(id, file, browserFetch, since) }, path);
++}
+diff --git a/dashboard/src/lib/reviews/ChainBox.svelte b/dashboard/src/lib/reviews/ChainBox.svelte
+index 90d64c75..86b324f6 100644
+--- a/dashboard/src/lib/reviews/ChainBox.svelte
++++ b/dashboard/src/lib/reviews/ChainBox.svelte
+@@ -6,7 +6,7 @@
+   import { draftActions } from './drafts';
+   import { untrack } from 'svelte';
+   import { focusOnShow } from './focus';
+-  import { commentEdits, documentLinks, taskLinks } from './links';
++  import { commentEdits, documentLinks, fileTexts, taskLinks } from './links';
+   import type { Chain, ReviewComment } from './types';
+   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
+   import { seenInView, unseenMarks } from './unseen';
+@@ -41,6 +41,8 @@
+   const openLink = documentLinks();
+   /** A task's key in a comment: a link to it, for a task the page knows (ATM-593) */
+   const tasks = taskLinks();
++  /** The project's files a comment names in its own frontmatter (ATM-1102) */
++  const readText = fileTexts();
+ 
+   /** What drafting does on this page (ATM-612); none where drafts can't be kept */
+   const drafts = draftActions();
+@@ -226,7 +228,7 @@
+     {:else if c.body.trim()}
+       <!-- Drawn in its turn, nearest the view first, its text as written until then (ATM-789): a review of many comments
+            opened at once froze the page for each, and left the page busy after it was gone -->
+-      <div class="chain-body"><CompMd text={c.body} plain={c.body} onopen={openLink} {tasks} /></div>
++      <div class="chain-body"><CompMd text={c.body} plain={c.body} onopen={openLink} {tasks} {readText} /></div>
+     {:else if c.poke}
+       <div class="chain-body chain-poke-empty">Poked</div>
+     {/if}
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index a97c0850..442be5f4 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -16,7 +16,7 @@
+   import { Autosaver, type AutosaveStore } from './autosave';
+   import { setDraftActions, unfinishedBoxes, withDrafts, type DraftActions } from './drafts';
+   import { focusOnShow } from './focus';
+-  import { setCommentEdits, setDocumentLinks, setTaskLinks } from './links';
++  import { setCommentEdits, setDocumentLinks, setFileTexts, setTaskLinks } from './links';
+   import type { TaskLinks } from '../compmd';
+   import ReviewFile, { holdNearCards, whenIdle } from './ReviewFile.svelte';
+   import { autosaveUnsent, forgetUnsent, keepsUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
+@@ -60,6 +60,7 @@
+     comment = null,
+     onsection,
+     side,
++    readText,
+     imageAt,
+     isViewed,
+     taskHref,
+@@ -99,6 +100,9 @@
+     onsection?: (section: ReviewSection) => void;
+     /** A side's files: the commit or tree a round's side is read from */
+     side: (revision: string) => DocumentSource;
++    /** A file of the project's working copy as text: what the summary or a comment names in its own frontmatter (its
++     * data, the documents it imports; ATM-1102). Without it, a text has its own only */
++    readText?: (path: string) => Promise<string | null>;
+     /** An image's address at a revision (ATM-689): a review's image file shows its sides; without it, listed only */
+     imageAt?: (revision: string, path: string) => string;
+     isViewed: (file: ViewFile) => boolean;
+@@ -454,6 +458,8 @@
+     else ondocument?.(ref);
+   }
+   setDocumentLinks(openLink);
++  // What its texts' own frontmatter names, from the project's working copy (ATM-1102). Read when a text is drawn
++  setFileTexts((path) => readText?.(path) ?? Promise.resolve(null));
+   // The keys in its texts: links to their tasks (ATM-593). Read when a text is drawn, so the latest handlers apply
+   setTaskLinks({
+     known: (key) => tasks?.known(key) ?? false,
+@@ -1323,7 +1329,7 @@
+         <div class="review-main">
+           <section class="review-card review-summary" aria-label="Description">
+             <h2 class="review-card-title">Description</h2>
+-            {#if page.summary.trim()}<CompMd text={page.summary} onopen={openLink} {tasks} />{:else}<p
++            {#if page.summary.trim()}<CompMd text={page.summary} onopen={openLink} {tasks} {readText} />{:else}<p
+                 class="review-empty"
+               >
+                 No description.
+diff --git a/dashboard/src/lib/reviews/links.ts b/dashboard/src/lib/reviews/links.ts
+index 6fb339e5..21bdde4c 100644
+--- a/dashboard/src/lib/reviews/links.ts
++++ b/dashboard/src/lib/reviews/links.ts
+@@ -29,6 +29,19 @@ export function taskLinks(): TaskLinks | undefined {
+   return getContext<TaskLinks | undefined>(TASKS);
+ }
+ 
++const TEXTS = Symbol('review-file-texts');
++
++/** The review's page: a file of the project as text, what a text with its own frontmatter names (its data, the
++ * documents it imports; ATM-1102) */
++export function setFileTexts(read: ((path: string) => Promise<string | null>) | undefined): void {
++  setContext(TEXTS, read);
++}
++
++/** The project's files as text here; none outside a review's page (a text then has its own only) */
++export function fileTexts(): ((path: string) => Promise<string | null>) | undefined {
++  return getContext<((path: string) => Promise<string | null>) | undefined>(TEXTS);
++}
++
+ const EDITS = Symbol('review-comment-edits');
+ 
+ /** Editing one's own comments on the page (ATM-638): what a change does (why it was refused, or null). Which comments
+diff --git a/dashboard/src/lib/shell/ReviewsTab.svelte b/dashboard/src/lib/shell/ReviewsTab.svelte
+index 4f66ee46..e719ed68 100644
+--- a/dashboard/src/lib/shell/ReviewsTab.svelte
++++ b/dashboard/src/lib/shell/ReviewsTab.svelte
+@@ -25,6 +25,7 @@
+   import { latest } from '../latest';
+   import { backEntry, currentAddress, goBack, navigate } from '../navigation';
+   import { placeName } from '../places';
++  import { projectText } from '../project-documents';
+   import {
+     LIVE_MS,
+     isViewed,
+@@ -330,6 +331,7 @@
+               }),
+             )}
+           side={(revision) => revisionDocuments(project, revision)}
++          readText={(path) => projectText(project, path)}
+           imageAt={(revision, path) => v1FileUrl(project, path, revision)}
+           isViewed={(file: ViewFile) => isViewed(viewed, page.review.id, page.view.round, page.view.against, file)}
+           taskHref={taskPage}
+diff --git a/dashboard/tests/unit/CompMd.component.test.ts b/dashboard/tests/unit/CompMd.component.test.ts
+index 4554a057..77d08b14 100644
+--- a/dashboard/tests/unit/CompMd.component.test.ts
++++ b/dashboard/tests/unit/CompMd.component.test.ts
+@@ -127,6 +127,26 @@ describe('CompMd', () => {
+     expect(opened()).not.toHaveProperty('files');
+   });
+ 
++  // ATM-1102: task text with a frontmatter of its own reads the project's files it names, from the project's root, and
++  // renders them; a text without one, nearly every text, reads nothing
++  it('task text with its own frontmatter reads the files it names and renders them; one without reads nothing', async () => {
++    loadCompmd.mockImplementation(realCompmd);
++    const readText = vi.fn(async (path: string) => (path === 'data/sales.csv' ? 'month,total\nJan,12\n' : null));
++    const task = { id: 'T-7', name: 'Sales', type: 'feature', status: 'todo', description: '', phase: 0 };
++    const text =
++      '---\nmd:\n  data:\n    - from: data/sales.csv\n      as: sales\n---\n' +
++      '::: each {in=(md.data.sales) as=row}\n{{row.month}}: {{row.total}} for {{md.data.task.id}}\n::: /each\n';
++    const own = render(CompMd, { text, task, readText });
++    await vi.waitFor(() => expect(own.container.textContent).toContain('Jan: 12 for T-7'));
++    expect(readText.mock.calls).toEqual([['data/sales.csv']]);
++    expect(own.container.textContent).not.toContain('md:');
++    own.unmount();
++    readText.mockClear();
++    const plain = render(CompMd, { text: 'Just {{md.data.task.id}}.', task, readText });
++    await vi.waitFor(() => expect(plain.container.textContent).toContain('Just T-7.'));
++    expect(readText).not.toHaveBeenCalled();
++  });
++
+   it('when CompMD can’t load, the text shows as written, with a note saying why', async () => {
+     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+     loadCompmd.mockRejectedValue(new Error('compmd.js: 404'));
+diff --git a/dashboard/tests/unit/compmd-processor.integration.test.ts b/dashboard/tests/unit/compmd-processor.integration.test.ts
+index 525ab99c..95b45e2c 100644
+--- a/dashboard/tests/unit/compmd-processor.integration.test.ts
++++ b/dashboard/tests/unit/compmd-processor.integration.test.ts
+@@ -158,6 +158,42 @@ describe('a document’s data files through the real processor', () => {
+   });
+ });
+ 
++// ATM-1102: task text with a frontmatter of its own, merged with the dashboard's, reads the project's files as a
++// document does, and still has its task
++describe('task text with its own frontmatter through the real processor', () => {
++  const own =
++    '---\ntitle: Sales\nmd:\n  data:\n    - from: data/sales.csv\n      as: sales\n---\n' +
++    '# {{md.doc.title}} for {{md.data.task.id}}\n\n' +
++    '::: each {in=(md.data.sales) as=row}\n{{row.month}}: {{row.total}}\n::: /each\n';
++  const read = async (path: string) => (path === 'data/sales.csv' ? 'month,total\nJan,12\nFeb,30\n' : null);
++
++  it('its data file is read from the project’s root and its rows render, beside its task and its own fields', async () => {
++    const request = await withDocumentFiles({ frontmatterOf }, requestFor(own), read);
++    expect(Object.keys(request.files)).toEqual(['task.comp.md', 'data/sales.csv']);
++    const document = new OpenDocument(request);
++    try {
++      const shown = textOf(document.expanded);
++      expect(shown).toContain('Sales for T-7');
++      expect(shown).toContain('Jan: 12');
++      expect(shown).toContain('Feb: 30');
++      expect(document.diagnostics.map((d: { code: string }) => d.code)).not.toContain('F026');
++    } finally {
++      document.free();
++    }
++  });
++
++  it('its own `task` entry is left out: `md.data.task` is still the task', () => {
++    const r = run('---\nmd:\n  data:\n    - from: host:other\n      as: task\n---\nIt is {{md.data.task.id}}.\n');
++    expect(textOf(r.expanded)).toContain('It is T-7.');
++  });
++
++  it('without its files given, the source is missing (F026) and the rest still renders', () => {
++    const r = run(own);
++    expect(r.diagnostics.map((d: { code: string }) => d.code)).toContain('F026');
++    expect(textOf(r.expanded)).toContain('Sales for T-7');
++  });
++});
++
+ // ATM-1101: a document's remote data, which the viewer fetches for the processor (it fetches nothing)
+ describe('a document’s remote data through the real processor', () => {
+   const URL_A = 'https://data.example/sales.csv';
+@@ -232,12 +268,18 @@ describe('task text through the real processor', () => {
+     expect(r.diagnostics.every((d) => d.stage === 'evaluate')).toBe(true);
+   });
+ 
+-  it('a frontmatter written in the task text is only text: it can’t import data, packs or files', () => {
+-    const r = run(
+-      '---\nmd:\n  data:\n    - from: https://example.com/x.json\n      as: x\n  import:\n    - from: "@kit/ui@1"\n      names: [card]\n---\n',
+-    );
++  it('a frontmatter written in the task text is the text’s own (ATM-1102): read, not shown; what it names is asked for', () => {
++    const text =
++      '---\nmd:\n  data:\n    - from: https://example.com/x.json\n      as: x\n  import:\n    - from: "@kit/ui@1"\n      names: [card]\n---\n';
++    const r = run(text);
++    // Every origin is allowed (ATM-1062): the remote source is listed for the page to fetch, never refused
+     expect(codes(r)).not.toContain('F028');
+-    expect(textOf(r.expanded)).toContain('https://example.com/x.json');
++    expect(sources(requestFor(text)).remote).toEqual(['https://example.com/x.json']);
++    // The pack it imports is one to resolve from the registry
++    const { packs } = sources(requestFor(text));
++    expect(packs).toHaveLength(1);
++    expect(JSON.stringify(packs)).toContain('@kit/ui');
++    expect(textOf(r.expanded)).not.toContain('https://example.com/x.json');
+   });
+ 
+   // The packs atm bundles (ATM-791): Mermaid, and the wireframe, card and columns packs
+diff --git a/dashboard/tests/unit/compmd.helpers.ts b/dashboard/tests/unit/compmd.helpers.ts
+index a9a21383..28d71059 100644
+--- a/dashboard/tests/unit/compmd.helpers.ts
++++ b/dashboard/tests/unit/compmd.helpers.ts
+@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
+ import { dirname, join } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ import { vi } from 'vitest';
+-import { initSync, OpenDocument } from '@compmd/processor';
++import { frontmatterOf, initSync, OpenDocument, sources } from '@compmd/processor';
+ import { createSandbox } from '@compmd/sandbox';
+ import { request, sandbox } from 'virtual:compmd';
+ import type { CompmdModule } from '../../src/lib/compmd';
+@@ -37,6 +37,8 @@ export function realCompmd(): Promise<CompmdModule> {
+   })) as unknown as typeof window.matchMedia;
+   return Promise.resolve({
+     init: async () => undefined,
++    frontmatterOf,
++    sources,
+     OpenDocument,
+     createSandbox,
+     request,
+diff --git a/dashboard/tests/unit/compmd.test.ts b/dashboard/tests/unit/compmd.test.ts
+index 614277d6..a261dd6a 100644
+--- a/dashboard/tests/unit/compmd.test.ts
++++ b/dashboard/tests/unit/compmd.test.ts
+@@ -12,6 +12,8 @@ import {
+   externalLinks,
+   frontmatter,
+   FRONTMATTER_LINES,
++  ownFrontmatter,
++  textDocument,
+   gutterRows,
+   hrefOf,
+   legibleRows,
+@@ -462,6 +464,102 @@ describe('what CompMD is given', () => {
+   });
+ });
+ 
++describe('a text’s own frontmatter (ATM-1102)', () => {
++  /** The fields of a frontmatter the dashboard wrote */
++  const fieldsOf = (document: string) => JSON.parse(document.split('\n')[1]);
++  const TASK = { from: 'host:task', as: 'task' };
++
++  it('a text that starts with one: its fields read as YAML, and the text after it', () => {
++    const own = ownFrontmatter(
++      '---\ntitle: Sales\nmd:\n  import:\n    - from: "@comp-markdown/chart@1"\n---\n# Body\n',
++    );
++    expect(own).toEqual({
++      fields: { title: 'Sales', md: { import: [{ from: '@comp-markdown/chart@1' }] } },
++      body: '# Body\n',
++    });
++  });
++
++  it('its forms: an empty one, a byte order mark, CRLF, trailing spaces, the text ending at it', () => {
++    expect(ownFrontmatter('---\n---\nx')).toEqual({ fields: {}, body: 'x' });
++    expect(ownFrontmatter(String.fromCharCode(0xfeff) + '---\na: 1\n---\nx')).toEqual({ fields: { a: 1 }, body: 'x' });
++    expect(ownFrontmatter('---\r\na: 1\r\n---\r\nx')).toEqual({ fields: { a: 1 }, body: 'x' });
++    expect(ownFrontmatter('--- \na: 1\n---  \nx')).toEqual({ fields: { a: 1 }, body: 'x' });
++    expect(ownFrontmatter('---\na: 1\n---')).toEqual({ fields: { a: 1 }, body: '' });
++  });
++
++  it('none: no `---` first, a block never closed, a list or a scalar, YAML that doesn’t parse', () => {
++    for (const text of [
++      '# Title\n---\na: 1\n---\n',
++      ' ---\na: 1\n---\n',
++      '---\na: 1\n',
++      '---\n- a\n- b\n---\n',
++      '---\njust words\n---\n',
++      '---\na: [1, 2\n---\n',
++      '',
++    ])
++      expect(ownFrontmatter(text), JSON.stringify(text)).toBeNull();
++  });
++
++  it('YAML’s core schema: a date stays a string, so every value is JSON’s', () => {
++    expect(ownFrontmatter('---\ndue: 2026-12-17\n---\n')?.fields).toEqual({ due: '2026-12-17' });
++  });
++
++  it('merged: the text’s fields, imports and data join the dashboard’s, the task first; the version is the dashboard’s', () => {
++    const merged = frontmatter(true, {
++      title: 'Sales',
++      md: {
++        version: 7,
++        import: [{ from: '@comp-markdown/chart@1', names: ['chart'] }],
++        data: [{ from: './s.csv', as: 's' }],
++      },
++    });
++    expect(fieldsOf(merged)).toEqual({
++      title: 'Sales',
++      md: {
++        version: 1,
++        import: [{ from: '@comp-markdown/chart@1', names: ['chart'] }],
++        data: [TASK, { from: './s.csv', as: 's' }],
++      },
++    });
++    expect(merged.split('\n').length - 1).toBe(FRONTMATTER_LINES);
++  });
++
++  it('a text can’t replace `md.data.task`: its own entry named `task` is left out', () => {
++    const merged = frontmatter(true, {
++      md: {
++        data: [
++          { from: './fake.json', as: 'task' },
++          { from: './s.csv', as: 's' },
++        ],
++      },
++    });
++    expect(fieldsOf(merged).md.data).toEqual([TASK, { from: './s.csv', as: 's' }]);
++  });
++
++  it('a text that is no task’s keeps its own data only; with none, no data at all', () => {
++    expect(fieldsOf(frontmatter(false, { md: { data: [{ from: './s.csv', as: 's' }] } })).md).toEqual({
++      version: 1,
++      data: [{ from: './s.csv', as: 's' }],
++    });
++    expect(fieldsOf(frontmatter(false, { title: 'Help' }))).toEqual({ title: 'Help', md: { version: 1 } });
++  });
++
++  it('an `md` or `md.data` that isn’t what CompMD reads is the dashboard’s alone', () => {
++    expect(fieldsOf(frontmatter(true, { md: 'nonsense' })).md).toEqual({ version: 1, data: [TASK] });
++    expect(fieldsOf(frontmatter(true, { md: { data: 'x' } })).md).toEqual({ version: 1, data: [TASK] });
++    expect(fieldsOf(frontmatter(false, { md: { data: 'x' } })).md).toEqual({ version: 1 });
++  });
++
++  it('the document CompMD is given: the merged frontmatter, then the text after its own; without one, as before', () => {
++    expect(textDocument('---\ntitle: T\n---\n# Body')).toBe(frontmatter(true, { title: 'T' }) + '# Body');
++    expect(textDocument('# Body')).toBe(frontmatter() + '# Body');
++    expect(textDocument('---\n- a\n---\n# Body', false)).toBe(frontmatter(false) + '---\n- a\n---\n# Body');
++    expect(compmdRequest(base, '---\ntitle: T\n---\nx', task).files['task.comp.md']).toBe(
++      frontmatter(true, { title: 'T' }) + 'x',
++    );
++  });
++});
++
+ describe('a Markdown document’s gutter: every line (T-406)', () => {
+   const box = (y: number, height = 20, x = 0, width = 300) => ({ x, y, width, height });
+   const brief = (rows: GutterRow[]) =>
+diff --git a/dashboard/tests/unit/project-documents.test.ts b/dashboard/tests/unit/project-documents.test.ts
+index a01fe16d..31a6d1bb 100644
+--- a/dashboard/tests/unit/project-documents.test.ts
++++ b/dashboard/tests/unit/project-documents.test.ts
+@@ -1,6 +1,6 @@
+ import { beforeEach, describe, expect, it, vi } from 'vitest';
+ import type { ProjectDocument } from '../../src/lib/documents';
+-import { projectDocuments } from '../../src/lib/project-documents';
++import { projectDocuments, projectText } from '../../src/lib/project-documents';
+ 
+ // The task manager's document source (ATM-571): a project's working copy, as the viewer reads it. Loading a document,
+ // where a file is in its repository, the repository's links and the API's addresses are other modules' (documents,
+@@ -9,6 +9,7 @@ const fakes = vi.hoisted(() => ({
+   inApp: false,
+   asked: [] as unknown[][],
+   where: null as unknown,
++  loaded: 'loaded' as unknown,
+   fetch: () => Promise.resolve(new Response()),
+ }));
+ vi.mock('../../src/lib/api/http', () => ({
+@@ -23,7 +24,7 @@ vi.mock('../../src/lib/api/http', () => ({
+ vi.mock('../../src/lib/documents', () => ({
+   loadDocument: (...args: unknown[]) => {
+     fakes.asked.push(['load', ...args]);
+-    return Promise.resolve('loaded');
++    return fakes.loaded instanceof Error ? Promise.reject(fakes.loaded) : Promise.resolve(fakes.loaded);
+   },
+   repositoryFile: (...args: unknown[]) => {
+     fakes.asked.push(['where', ...args]);
+@@ -40,6 +41,22 @@ beforeEach(() => {
+   fakes.inApp = false;
+   fakes.asked = [];
+   fakes.where = null;
++  fakes.loaded = 'loaded';
++});
++
++describe('projectText (ATM-1102)', () => {
++  it('a file of the working copy as text, loaded as the viewer loads it', async () => {
++    fakes.loaded = { unchanged: false, document: { text: 'month,total\nJan,12\n' } };
++    expect(await projectText('p1', 'data/sales.csv')).toBe('month,total\nJan,12\n');
++    expect(fakes.asked).toEqual([['load', 'p1', 'data/sales.csv', fakes.fetch, undefined]]);
++  });
++
++  it('a file with no text, or one that can’t be read, is none', async () => {
++    fakes.loaded = { unchanged: false, image: {} };
++    expect(await projectText('p1', 'logo.png')).toBeNull();
++    fakes.loaded = new Error('404');
++    expect(await projectText('p1', 'gone.csv')).toBeNull();
++  });
+ });
+ 
+ describe('projectDocuments', () => {
+diff --git a/docs/agent/compmd-llms.txt b/docs/agent/compmd-llms.txt
+index a3630e79..f6492a32 100644
+--- a/docs/agent/compmd-llms.txt
++++ b/docs/agent/compmd-llms.txt
+@@ -1,4 +1,4 @@
+-<!-- CompMD's llms.txt, version 1.2.0 (github.com/comp-markdown/compmd, spec/llms.txt at tag v1.2.0, the same as 1.0.0's and 0.17.0's, which added CEL's extensions in place of md.sort and its kin, a document's own functions, md.encodeUriComponent, and a box's controls), as atm ships it: the CompMD version the dashboard renders with. In atm, task text gets no frontmatter of its own (the dashboard adds it, with the task as md.data.task), no imports, data files or URLs; skills/atm-create-tasks/SKILL.md says what renders. Update this copy with CompMD; agents read it with `atm docs compmd`. -->
++<!-- CompMD's llms.txt, version 1.2.0 (github.com/comp-markdown/compmd, spec/llms.txt at tag v1.2.0, the same as 1.0.0's and 0.17.0's, which added CEL's extensions in place of md.sort and its kin, a document's own functions, md.encodeUriComponent, and a box's controls), as atm ships it: the CompMD version the dashboard renders with. In atm, task text's own frontmatter is merged with the dashboard's, which gives it the task as md.data.task; its data paths are from the project's root; `atm docs tasks` says what renders. Update this copy with CompMD; agents read it with `atm docs compmd`. -->
+ # CompMD
+ 
+ > CompMD (Component Markdown) is CommonMark + GFM with components, containers, named slots, typed params, data, inputs and CSS-like layout. Files end in `.comp.md`. Every construct is one line, so a document stays readable in any plain Markdown renderer. This file is everything you need to write valid CompMD; the normative spec is compmd-spec-v1.md.
+diff --git a/docs/agent/tasks.md b/docs/agent/tasks.md
+index 8a11db43..682b2640 100644
+--- a/docs/agent/tasks.md
++++ b/docs/agent/tasks.md
+@@ -31,7 +31,10 @@ For reading `atm task details --json` and the other commands' JSON, not for edit
+ ## Task text
+ Descriptions, notes and questions render on the dashboard as Markdown with CompMD: tables, task lists, ` ```mermaid `
+ diagrams, ` ```wireframe ` screen sketches, cards and columns (`atm docs packs`), and the task's
+-own data as `md.data.task`; never write a frontmatter of your own. Link a file of the project
++own data as `md.data.task`. A text may start with a frontmatter of its own, as a document does: its packs from the
++registry (`md.import`), data from the project's files (paths from the project's root) or the web (`md.data`), and fields
++of its own (`md.doc`). The dashboard merges it with its own, so `md.data.task` stays the task; an entry of yours named
++`task` is left out. Most texts need none: write one only when the text uses what it names. Link a file of the project
+ with a relative link from its root (`docs/x.md#routes`, `src/app.ts#L40`), and a requirement or a place in a document
+ with a text fragment (`docs/x.md#:~:text=SR%2D2.1`, with `-`, `,` and `&` in the text as `%2D`, `%2C`, `%26`); the
+ dashboard opens them in its document viewer. A path of the project written in inline code or as a link's target, inline
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index ef787119..ca560fdd 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1695,6 +1695,18 @@ page's script is atm's own by hash and CompMD's runtime by path, never inline or
+ page's `connect-src`, so this needs script atm didn't ship running in the page first, which the rest of the policy
+ still refuses. The rest of both policies is unchanged.
+ 
++**Task text renders like documents (ATM-1102).** Guard 6 of `docs/compmd-guards-removal.md` is gone: a task's text,
++its notes and questions, a review's summary and its comments may start with a frontmatter of their own. The dashboard
++merges it with its own (`frontmatter` in `dashboard/src/lib/compmd.ts`: the text's YAML read with `yaml`'s core
++schema, a direct dependency now, then written back as JSON), keeping its `md.version` and its `md.data.task`: an entry
++of the text's own named `task` is left out, so no text can pass another record off as its task. What the frontmatter
++names is then given as a document's is: the project's files (`withDocumentFiles`, from the working copy through the
++same documents route, paths from the project's root, at most 20), registry packs (`withRegistryPacks`, run in
++CompMD's frames) and remote data (`withRemoteData`, ATM-1101). The risk is the analysis's: a text anyone who can change
++`tasks.json` or a review's files wrote can show the project's files in the details panel or a review, which its reader
++can already open in the viewer, and run a registry pack's code in CompMD's frames, as a document can. A text with no
++frontmatter of its own, nearly every one, does none of this. No entry point, command or field is added.
++
+ **CompMD's part of the page policies comes from its `cspFor` (ATM-1029).** atm no longer writes what a host page must
+ allow for CompMD: the dashboard's CompMD build asks `@compmd/vite`'s `cspFor` for each origin atm serves the bundle
+ at (atm serve's `<page origin>/assets/compmd/<version>/compmd/`, written `{origin}`, and the app's `compmd://localhost`
+diff --git a/docs/test-reports/ATM-1102/01-linux-web-task.png b/docs/test-reports/ATM-1102/01-linux-web-task.png
+new file mode 100644
+index 00000000..c73e91f9
+Binary files /dev/null and b/docs/test-reports/ATM-1102/01-linux-web-task.png differ
+diff --git a/docs/test-reports/ATM-1102/02-linux-web-review.png b/docs/test-reports/ATM-1102/02-linux-web-review.png
+new file mode 100644
+index 00000000..f4c3c91a
+Binary files /dev/null and b/docs/test-reports/ATM-1102/02-linux-web-review.png differ
+diff --git a/docs/test-reports/ATM-1102/03-linux-app-remote-task.png b/docs/test-reports/ATM-1102/03-linux-app-remote-task.png
+new file mode 100644
+index 00000000..a3c87d9e
+Binary files /dev/null and b/docs/test-reports/ATM-1102/03-linux-app-remote-task.png differ
+diff --git a/docs/test-reports/ATM-1102/04-linux-app-remote-review.png b/docs/test-reports/ATM-1102/04-linux-app-remote-review.png
+new file mode 100644
+index 00000000..567ac25d
+Binary files /dev/null and b/docs/test-reports/ATM-1102/04-linux-app-remote-review.png differ
+diff --git a/docs/test-reports/ATM-1102/05-windows-app-task.png b/docs/test-reports/ATM-1102/05-windows-app-task.png
+new file mode 100644
+index 00000000..068c9968
+Binary files /dev/null and b/docs/test-reports/ATM-1102/05-windows-app-task.png differ
+diff --git a/docs/test-reports/ATM-1102/report.md b/docs/test-reports/ATM-1102/report.md
+new file mode 100644
+index 00000000..09be62c0
+--- /dev/null
++++ b/docs/test-reports/ATM-1102/report.md
+@@ -0,0 +1,60 @@
++# ATM-1102: task text renders like documents, under atm serve and in the app
++
++The texts under test each start with a frontmatter of their own:
++
++- **A task's description** imports the chart pack from the registry, reads `docs/tests/task-sales.csv` (six months
++  of sales, committed to the project) and sets `title`. Its body uses `md.doc.title`, the task's own
++  `md.data.task.name` and `md.data.task.status`, counts the CSV's rows and draws them as a bar chart.
++- **A review's summary** reads the same CSV and lists its rows with `::: each`.
++- **A comment on that review** imports the chart pack, reads the CSV and draws it as a line chart.
++
++## Linux (the Docker harness, `tests/remote-e2e/`)
++
++| | Where | Result |
++|---|---|---|
++| 1 | atm serve, a local project, the task's page, in Chromium | The heading says "Sales so far: Task text with its own frontmatter (todo)", so the text's own fields and `md.data.task` are both there. "The CSV has 6 rows", read from the project through the documents route. The chart pack came from the registry and the bars are drawn. No `---` block shows as text. |
++| 2 | atm serve, the same project, the review's Overview | The summary lists the six months and the comment draws its line chart. |
++| 3 | the app (WebKitGTK), the local project | The same for the task, the summary and the comment, with no warning. |
++| 4 | the app, alpha on box (a remote project) | The same: the CSV was read from box. |
++
++![atm serve, the task](01-linux-web-task.png)
++![atm serve, the review](02-linux-web-review.png)
++![The app, a project on box: the task](03-linux-app-remote-task.png)
++![The app, a project on box: the review](04-linux-app-remote-review.png)
++
++## Windows (the VM, WebView2)
++
++| | Where | Result |
++|---|---|---|
++| 5 | the app, a local project, the task's page | Heading, "6 rows" and the bar chart, as on Linux |
++
++The VM has no git, so no review can be opened there (`atm review create` says reviews are of changes in git). The
++review page's texts use the same reader as the task's, and items 2 to 4 covered them. As in ATM-1101, the console had a
++`500` for `_app/version.json` and Tauri's "couldn't find callback id" warnings from the test reloading the page;
++neither comes from this change.
++
++![Windows, the task](05-windows-app-task.png)
++
++## Tests
++
++- Unit (`tests/unit/compmd.test.ts`), `ownFrontmatter`:
++  - it reads a block and returns the text after it;
++  - its forms: an empty block, a byte order mark, CRLF, trailing spaces, a text that ends at the block;
++  - it returns none for no block first, a block never closed, a list, a scalar, or YAML that doesn't parse;
++  - with YAML's core schema, a date stays a string.
++- Unit (`tests/unit/compmd.test.ts`), the merge:
++  - the text's fields, imports and data are kept, after the task's entry;
++  - the version is always the dashboard's;
++  - an entry of the text's own named `task` is left out;
++  - a text that is no task's keeps only its own data;
++  - a malformed `md` or `md.data` is ignored;
++  - `textDocument` and `compmdRequest`.
++- Unit (`tests/unit/project-documents.test.ts`): `projectText` reads a file of the working copy, and returns none for a
++  file with no text or a failed load.
++- Component (`CompMd.component.test.ts`): task text with its own frontmatter reads the file it names and renders it
++  beside `md.data.task`. A text without one reads nothing.
++- Integration, against CompMD's real processor (`compmd-processor.integration.test.ts`):
++  - its data file renders its rows beside the task and its own fields;
++  - its own `task` entry can't replace the task;
++  - without the files given, the source is missing (F026) and the rest still renders;
++  - the remote source and the pack it names are listed for the page to fetch, and the frontmatter isn't shown.
+diff --git a/skills/atm-create-tasks/SKILL.md b/skills/atm-create-tasks/SKILL.md
+index aa80a0f4..f657e6f7 100644
+--- a/skills/atm-create-tasks/SKILL.md
++++ b/skills/atm-create-tasks/SKILL.md
+@@ -253,12 +253,13 @@ Rules for task generation:
+   `:value[…]{of=(…)}`) and its basics (`::: tabs` with `::: tab {label=…}`, `::: foldable`, `::: steps`), math
+   (`$x^2$`, and `$$…$$` blocks), and code blocks highlighted by their fence's language. Raw HTML is CompMD's own short
+   list; other tags show as text. An image from the web shows at once, from its full address; a
+-  relative image shows the project's image file, its path from the project's root, as a relative link's is.
+-  Imports, data files and URLs don't render (their fallback text shows)
+-- **The task's own data:** the dashboard puts its own frontmatter in front of every text (never write one: a text
+-  starting with `---` shows it as text), which gives the text its task as `md.data.task`: its fields and atm's derived
++  relative image shows the project's image file, its path from the project's root, as a relative link's is
++- **The task's own data:** the dashboard gives every text its task as `md.data.task`: its fields and atm's derived
+   values (`{{md.data.task.status}}`, `{{md.data.task.kind}}`). A list can't be written with `{{…}}`: use
+   `:value[none yet]{of=(md.list(md.data.task.waiting_for))}`, or `::: each {in=(md.data.task.dependencies) as=d}`
++- **A frontmatter of the text's own**, only when the text uses what it names: packs from the registry (`md.import`),
++  data from the project's files, their paths from the project's root, or from the web (`md.data`), as a document's.
++  The dashboard merges it with its own, so `md.data.task` stays the task (`atm docs tasks`)
+ - For anything beyond that, CompMD's guide for agents ships with atm: read `atm docs compmd` (its ten rules first). Never fetch CompMD documentation from the
+   web for this
+ - **References are links the dashboard opens in its document viewer.** A document or file of the project: a relative

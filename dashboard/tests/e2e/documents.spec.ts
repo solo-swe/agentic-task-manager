@@ -762,28 +762,16 @@ test.describe('the document viewer: lines, images, refreshing', () => {
     expect(tasksServer.httpRequests.filter((p) => p.includes('/files'))).toEqual([]);
   });
 
-  // ATM-896: atm lets CompMD decide; its image gate asks the reader about an origin the first time
-  test('an image from elsewhere: CompMD asks the reader about its origin, and shows it once allowed', async ({
-    page,
-    tasksServer,
-  }) => {
-    let requested = 0;
-    await page.route(REMOTE, (route) => {
-      requested += 1;
-      return route.fulfill({ contentType: 'image/png', body: PNG });
-    });
+  // ATM-1062 (was ATM-896's question): every origin is allowed, so CompMD's image gate asks the reader nothing
+  test('an image from elsewhere shows at once, nothing asked', async ({ page, tasksServer }) => {
+    await page.route(REMOTE, (route) => route.fulfill({ contentType: 'image/png', body: PNG }));
     tasksServer.setDocument(projectDocument('docs/design.md', `# Design\n\n![a badge](${REMOTE})\n`));
     await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
     await follow(page, '/projects/fixture/list?doc=docs/design.md');
-    // Asked, and nothing fetched until the reader says so
-    const question = page.getByRole('dialog').filter({ hasText: 'show images from localhost:9' });
-    await expect(question).toBeVisible();
-    await expect(viewer(page).locator('.compmd-page')).toContainText('a badge');
-    expect(requested).toBe(0);
-    await question.getByRole('button', { name: 'Allow', exact: true }).click();
     const img = viewer(page).locator('.compmd-page img');
     await expect(img).toHaveAttribute('src', REMOTE);
     await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
+    await expect(page.getByRole('dialog').filter({ hasText: 'show images from' })).toHaveCount(0);
   });
 
   test('a link to the dashboard itself opens here, not in a new tab', async ({ page, tasksServer }) => {
@@ -1096,6 +1084,35 @@ test.describe('the document viewer: CompMD’s basics', () => {
     await expect(page_.getByText('From the archive.')).toBeVisible();
     await expect(page_.getByText('With Homebrew.')).toBeHidden();
     await expect(page_.getByRole('note')).toHaveCount(0);
+  });
+});
+
+// ATM-1070: the files a document's frontmatter names (its data, the documents it imports) are read through the
+// documents route, as the viewer reads the document, and given to CompMD
+test.describe('the document viewer: a document’s data files', () => {
+  const REPORT =
+    '---\nmd:\n  data:\n    - from: ./sales.csv\n      as: sales\n    - from: ../../outside.csv\n      as: out\n---\n' +
+    '# Sales\n\n::: each {in=(md.data.sales) as=row}\n- {{row.month}}: {{row.amount}}\n::: /each\n';
+  const SALES = 'month,amount\nJan,12\nFeb,15\n';
+
+  test('a CSV it names renders its rows; one leaving the project is never asked for', async ({ page, tasksServer }) => {
+    tasksServer.setDocument(projectDocument('docs/report.md', REPORT));
+    tasksServer.setDocument(
+      projectDocument('docs/sales.csv', SALES, { kind: 'text', document: '```\n' + SALES + '```\n' }),
+    );
+    const asked: string[] = [];
+    page.on('request', (r) => {
+      const path = new URL(r.url()).searchParams.get('path');
+      if (r.url().includes('/documents?') && path) asked.push(path);
+    });
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/report.md');
+    await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+    const page_ = viewer(page).locator('.compmd-page');
+    await expect(page_.getByText('Jan: 12')).toBeVisible();
+    await expect(page_.getByText('Feb: 15')).toBeVisible();
+    expect(asked).toContain('docs/sales.csv');
+    expect(asked.some((p) => p.includes('outside'))).toBe(false);
   });
 });
 

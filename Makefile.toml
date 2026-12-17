@@ -26,9 +26,45 @@ TEST_CODE = "(integration_tests|test_dir|test_support|/tests)(\\.rs|/)"
 # While developing
 
 [tasks.dev]
-description = "While developing: clippy, the repository checks, then the unit tests with their coverage (`coverage`); `ci` runs every check"
+description = "While developing: the type names (`type-names`), clippy, here and for Windows (`cross`, when cargo-xwin is installed), the repository checks, then the unit tests with their coverage (`coverage`); `ci` runs every check"
 clear = true
-dependencies = ["clippy", "checks", "coverage"]
+dependencies = ["type-names", "clippy", "clippy-windows", "checks", "coverage"]
+
+[tasks.cross]
+description = "The other platforms' builds, checked from this machine: clippy for Windows (MSVC, CI's target) through cargo-xwin. macOS can't be checked from Linux or Windows: its crates' C code needs Apple's SDK, so CI is the only check of it there"
+clear = true
+dependencies = ["clippy-windows"]
+
+[tasks.clippy-windows]
+description = "Clippy for Windows (`x86_64-pc-windows-msvc`, as CI's Windows jobs build it), cross-compiled through cargo-xwin, from Linux or macOS; says how to set it up when it isn't"
+clear = true
+condition = { platforms = ["linux", "mac"] }
+# A platform failure (a `cfg(windows)` path, a Unix-only call) used to show 40 minutes into CI; this shows it in the
+# time clippy takes (ATM-1007). cargo-xwin brings the Windows SDK and CRT headers (downloaded once, into its cache) and
+# compiles the crates' C code (ring's) with clang-cl, so no MinGW or Visual Studio is needed. In a target folder of its
+# own, so the host's build isn't rebuilt after it. The app's build compiles its Windows resources with llvm-rc, which
+# Debian and Ubuntu install only under a versioned folder and Homebrew keeps off the PATH: the newest found is used.
+# Without cargo-xwin, the target or llvm-rc, it says how to get them and passes: the check is a help, not a gate (CI's
+# Windows jobs are).
+script = '''
+set -e
+if ! command -v llvm-rc >/dev/null 2>&1; then
+  for dir in /usr/lib/llvm-*/bin /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin; do
+    if [ -x "$dir/llvm-rc" ]; then llvm_bin="$dir"; fi
+  done
+  if [ -n "${llvm_bin:-}" ]; then export PATH="$llvm_bin:$PATH"; fi
+fi
+if ! cargo xwin --version >/dev/null 2>&1 \
+  || ! rustup target list --installed | grep -qx x86_64-pc-windows-msvc \
+  || ! command -v llvm-rc >/dev/null 2>&1; then
+  echo "Skipped clippy for Windows: it needs cargo-xwin, the Windows target and LLVM (clang-cl, lld-link, llvm-rc):"
+  echo "  cargo install --locked cargo-xwin"
+  echo "  rustup target add x86_64-pc-windows-msvc"
+  echo "  LLVM from your package manager (Debian and Ubuntu: clang, lld and llvm; macOS: brew install llvm)"
+  exit 0
+fi
+cargo xwin clippy --locked --workspace --all-targets --target x86_64-pc-windows-msvc --target-dir target/xwin-check -- -D warnings
+'''
 
 [tasks.unit]
 description = "The unit tests alone, without coverage: Rust's (cargo-nextest) and the dashboard's (Vitest)"
@@ -62,6 +98,13 @@ description = "Lint every Rust target; warnings are errors"
 clear = true
 command = "cargo"
 args = ["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]
+
+[tasks.type-names]
+description = "Check type names against the naming rules with ast-grep (sgconfig.yml, rules/, from hstack; AGENTS.md, Naming and types)"
+clear = true
+install_crate = { crate_name = "ast-grep", binary = "ast-grep", test_arg = "--version" }
+command = "ast-grep"
+args = ["scan"]
 
 [tasks.deny]
 description = "Check the Rust dependencies: licenses, advisories, bans, sources"
@@ -221,6 +264,7 @@ description = "Every check CI runs, but the screenshots: the lints, coverage (th
 clear = true
 dependencies = [
   "fmt",
+  "type-names",
   "dashboard",
   "clippy",
   "deny",

@@ -42,6 +42,7 @@ describe('the Settings and Help pages’ addresses', () => {
       '/settings',
       '/settings/documents',
       '/settings/tabs',
+      '/settings/sidebar',
       '/settings/features',
       '/settings/general',
       '/settings/about',

@@ -20,7 +20,7 @@
   import { slug, type DrawnLine, type GutterRow } from '../compmd';
   import { compactAt } from '../scroll';
   import { latest } from '../latest';
-  import type { DocumentRefresh, DocumentSource } from './source';
+  import { textOf, type DocumentRefresh, type DocumentSource } from './source';
   import DocumentPage from './DocumentPage.svelte';
   import { printDocument } from './print';
   import Icon from '../ui/Icon.svelte';
@@ -173,6 +173,11 @@
   /** A project file's address as the source gives it: the document's relative images load from it, resolved from its
    * folder (V5, ATM-898) */
   const imageUrl = (path: string): string | null => source?.imageUrl(path) ?? null;
+
+  /** A file of the project as text, as the source reads it (the working copy, or a review's revision): what a
+   * document's frontmatter names (its data, the documents it imports; ATM-1070). Null for one it can't read, or that
+   * has no text (an image, a binary file) */
+  const readText = async (path: string): Promise<string | null> => (source ? textOf(source, path) : null);
 
   // A code or text file's lines (V2a): CompMD renders it as one code block, its lines never wrapping, so the gutter
   // numbers them at the block's top and line height, measured after each render and on resize. A Markdown document's
@@ -871,6 +876,7 @@
               kind={doc.kind}
               lines={doc.lines}
               {imageUrl}
+              {readText}
               {onopen}
               marked={inLink}
               onplaced={placedOn}

@@ -12,17 +12,27 @@
   import { onMount } from 'svelte';
   import { appShell, onBarMouseDown, type AppShell } from '../api/shell';
   import { ALL_PROJECTS_ROW, appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
-  import { moveProject } from '../api/workspace-changes';
+  import { moveProject, moveRemoteProject } from '../api/workspace-changes';
+  import {
+    dropsInGroup,
+    groupStep,
+    machineHeader,
+    moveGroupOf,
+    rowDrop,
+    wholeSources,
+    withoutMachine,
+  } from '../row-groups';
   import type { ProjectEntry } from '../load';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
-  import { tabTitle, type ProjectNaming } from '../places';
+  import { scopeName, tabTitle, type ProjectNaming } from '../places';
+  import { groupedDrop, groupedOrder, groupedTitle, rowLabel, tabNaming } from '../sidebar-look';
   import { remoteHome } from '../api/remote';
   import { getPref, setPref } from '../prefs';
   import { projectColor, projectColors } from '../project-colors';
   import { monogram } from '../projects';
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
-  import { rowBadge, rowStep, tabBadge, tabSections } from '../tab-rows';
+  import { rowBadge, tabBadge, tabSections } from '../tab-rows';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
   import { TAB_ID_PREFIX } from '../context-menus';
@@ -110,6 +120,9 @@
   const sections = $derived(tabSections(appTabs.shown));
   /** Whether the rows' badges count the inbox's questions: with the Inbox on (ATM-964) */
   const inboxOn = $derived(featureOn(customization.value, 'inbox'));
+  // What the project rows count as waiting for you, as Settings chose; none while it leaves the count off them
+  // (ATM-1094)
+  const rowChoice = $derived(dashboard.needsYouTab ? dashboard.needsYouChoice : null);
   /** Whether the workspaces show at its foot, and a swipe switches them: with the Workspaces feature on (ATM-964) */
   const workspacesOn = $derived(featureOn(customization.value, 'workspaces'));
   const currentWorkspace = $derived(
@@ -144,14 +157,46 @@
     const machine = remoteHome(id)?.machineName;
     return listed ? { key: listed.summary?.key, name: dashboard.nameOf(id) ?? listed.name, machine } : undefined;
   }
-  const shownOf = (tab: AppTab) => tabTitle(tab.address, naming);
+  /** How a tab names its project, as Settings ▸ Sidebar asks (ATM-1091) */
+  const tabNamingOf = (id: string) => tabNaming(naming(id), dashboard.sidebarProjectName);
+  const shownOf = (tab: AppTab) => tabTitle(tab.address, tabNamingOf);
+
+  // Settings ▸ Sidebar's tab layout (ATM-1091): grouped, Pinned's and Open's tabs are under a header per project, in
+  // the order of their project's first tab, each titled without its project
+  const grouped = $derived(dashboard.sidebarTabLayout === 'grouped');
+  const projectOfTab = (tab: AppTab) => tabProject(tab.address);
+  const pinnedShown = $derived(grouped ? groupedOrder(sections.pinned, projectOfTab) : sections.pinned);
+  const openShown = $derived(grouped ? groupedOrder(sections.open, projectOfTab) : sections.open);
+  /** A group's header: its project's name as the rows give it, `Other` over the tabs of none (All Projects', Settings) */
+  function groupName(id: string | null): string {
+    if (id === null) return 'Other';
+    const listed = dashboard.projects.find((p) => p.id === id);
+    return listed
+      ? rowLabel(listed.summary?.key, dashboard.nameOf(id) ?? listed.name, dashboard.sidebarProjectName)
+      : id;
+  }
+  /** The header over the tab at `index` of a grouped section's `list`: at its group's first tab; none otherwise */
+  function groupHeaderAt(list: AppTab[], index: number): { project: string | null; name: string } | null {
+    const project = projectOfTab(list[index]);
+    if (!grouped || (index > 0 && projectOfTab(list[index - 1]) === project)) return null;
+    return { project, name: groupName(project) };
+  }
+  /** A tab's title where it is shown: under its project's header, without the project it starts with; a tab of no
+   * project keeps its whole title (`All - Overview`) */
+  function shownTitle(tab: AppTab): string {
+    const title = shownOf(tab).title;
+    const id = projectOfTab(tab);
+    return grouped && id !== null ? groupedTitle(title, scopeName(id, tabNamingOf(id))) : title;
+  }
   /** The project a tab shows when the workspace shown doesn't list it (a link followed from another workspace's
    * project, ATM-845): its row shows the project's own mark, and its right-click offers to add it */
   function foreignOf(tab: AppTab): string | null {
     const id = tabProject(tab.address);
     return id !== null && dashboard.projectsLoaded && !dashboard.projects.some((p) => p.id === id) ? id : null;
   }
+  /** A tab's project color at its left edge, with Settings ▸ Sidebar's color stripe on (ATM-1091) */
   function colorOf(tab: AppTab): string | undefined {
+    if (!dashboard.sidebarStripe) return undefined;
     const id = tabProject(tab.address);
     const index = id === null ? undefined : colors.get(id);
     return index === undefined ? undefined : projectColor(index);
@@ -164,20 +209,35 @@
     if (tab.home === ALL_PROJECTS_ROW) return 'All Projects';
     const project = rowProject(tab);
     if (!project) return tab.home ?? '';
-    const name = dashboard.nameOf(project.id) ?? project.name;
-    const key = project.summary?.key;
-    return key && key !== name ? `${key} · ${name}` : name;
+    const listed = dashboard.nameOf(project.id) ?? project.name;
+    // Under its machine's header (ATM-1092), a remote project's name doesn't repeat the machine
+    const machine = remoteHome(project.id)?.machineName;
+    const name = machine ? withoutMachine(listed, machine) : listed;
+    return rowLabel(project.summary?.key, name, dashboard.sidebarProjectName);
   }
   /** The projects' rows, All Projects left out: those that move */
   const projectRows = $derived(sections.rows.filter((t) => t.home !== ALL_PROJECTS_ROW));
+  /** Their projects, in the rows' order */
+  const rowIds = $derived(projectRows.map((t) => t.home ?? ''));
+  /** Which rows a row moves among (ATM-1092): the local ones, or its machine workspace's; none for All Projects and
+   * the rows of all of a machine workspace's. Asked when needed, as the remote projects' homes are set with the list */
+  const groupOf = () => moveGroupOf(remoteHome, wholeSources(dashboard.remote));
   /** What a move said, for a screen reader (the section's live region) */
   let announced = $state('');
 
-  /** Row `tab`'s project before row `before`'s project (last for none), in the workspace's own order: atm keeps it,
-   * and the rows follow the list it gives (the layout's sync) */
+  /** Row `tab`'s project before row `before`'s project (last of its group for none), in the workspace's own order:
+   * atm keeps it, a remote project's within its machine's group, and the rows follow the list it gives (the layout's
+   * sync) */
   async function moveRow(tab: AppTab, before: string | null) {
     if (tab.home === undefined || tab.home === ALL_PROJECTS_ROW) return;
-    const result = await moveProject(dashboard.workspace, tab.home, before);
+    const home = remoteHome(tab.home);
+    const result = home
+      ? await moveRemoteProject(
+          dashboard.workspace,
+          home,
+          before === null ? null : (remoteHome(before)?.project ?? before),
+        )
+      : await moveProject(dashboard.workspace, tab.home, before);
     if (!result.ok) {
       dashboard.workspaceNotice = result.message;
       return;
@@ -190,11 +250,7 @@
   function onrowkeydown(e: KeyboardEvent, tab: AppTab) {
     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || tab.home === undefined) return;
     e.preventDefault();
-    const to = rowStep(
-      projectRows.map((t) => t.home ?? ''),
-      tab.home,
-      e.key === 'ArrowUp' ? -1 : 1,
-    );
+    const to = groupStep(rowIds, tab.home, e.key === 'ArrowUp' ? -1 : 1, groupOf());
     if (to) void moveRow(tab, to.before);
   }
 
@@ -246,12 +302,16 @@
     const section =
       sectionEl.id === 'app-sidebar-projects' ? 'rows' : sectionEl.id === 'app-sidebar-pinned' ? 'pinned' : 'open';
     if ((section === 'rows') !== projectRows.some((t) => t.id === id)) return null;
-    const list = section === 'rows' ? projectRows : section === 'pinned' ? sections.pinned : sections.open;
+    const list = section === 'rows' ? projectRows : section === 'pinned' ? pinnedShown : openShown;
     const rowEl = hit?.closest<HTMLElement>('.app-sidebar-tab');
     const index = rowEl ? list.findIndex((t) => t.id === rowEl.dataset.tab) : -1;
-    if (!rowEl || index < 0) return { section, at: list.length };
-    const box = rowEl.getBoundingClientRect();
-    return { section, at: index + (y > box.top + box.height / 2 ? 1 : 0) };
+    const box = rowEl?.getBoundingClientRect();
+    const at = !box || index < 0 ? list.length : index + (y > box.top + box.height / 2 ? 1 : 0);
+    if (section !== 'rows')
+      return !grouped || groupedPlace(id, section === 'pinned', at) !== null ? { section, at } : null;
+    // A project's row lands only within its group (ATM-1092)
+    const home = projectRows.find((t) => t.id === id)?.home ?? '';
+    return dropsInGroup(rowIds, home, at, groupOf()) ? { section, at } : null;
   }
 
   // A press follows the pointer on the window until it is let go: wherever the pointer goes, over a row, a section's
@@ -288,18 +348,35 @@
     justDragged = true;
     if (!target) return;
     if (target.section === 'rows') {
-      // Before the row it lands above, itself aside; nowhere new, no move
-      const from = projectRows.findIndex((t) => t.id === id);
-      const rest = projectRows.filter((t) => t.id !== id);
-      const at = from < target.at ? target.at - 1 : target.at;
-      if (at !== from) void moveRow(projectRows[from], rest[at]?.home ?? null);
+      // Before the row it lands above in its group, itself aside, or last of its group; nowhere new, no move
+      const tab = projectRows.find((t) => t.id === id);
+      const to = tab?.home === undefined ? null : rowDrop(rowIds, tab.home, target.at, groupOf());
+      if (tab && to) void moveRow(tab, to.before);
       return;
     }
     const pinned = target.section === 'pinned';
+    if (grouped) {
+      const to = groupedPlace(id, pinned, target.at);
+      if (to !== null) tabs.place(id, pinned, to);
+      return;
+    }
     const list = pinned ? sections.pinned : sections.open;
     const from = list.findIndex((t) => t.id === id);
     // Within its own section, a row moved down leaves a gap above where it lands
     tabs.place(id, pinned, from >= 0 && from < target.at ? target.at - 1 : target.at);
+  }
+  /** Where tab `id` dropped at `at` in grouped Pinned or Open goes among that section's other tabs: within its
+   * project's group there, between groups when it has none; none inside another project's group (ATM-1091) */
+  function groupedPlace(id: string, pinned: boolean, at: number): number | null {
+    const tab = [...sections.pinned, ...sections.open].find((t) => t.id === id);
+    if (!tab) return null;
+    return groupedDrop(
+      pinned ? sections.pinned : sections.open,
+      pinned ? pinnedShown : openShown,
+      tab,
+      at,
+      projectOfTab,
+    );
   }
   function onrowclick(tab: AppTab) {
     if (justDragged) {
@@ -349,10 +426,16 @@
   >
     {#each list as tab, index (tab.id)}
       {@const shown = shownOf(tab)}
+      {@const title = shownTitle(tab)}
       {@const badge = tabBadge(tab.address, dashboard.projects)}
       {@const color = colorOf(tab)}
       {@const foreign = foreignOf(tab)}
       {@const active = tab.id === appTabs.active}
+      {@const header = groupHeaderAt(list, index)}
+      {#if header}
+        <!-- A project's tabs under its name (ATM-1091); a screen reader hears the project in each tab's name -->
+        {@render groupHeader(header)}
+      {/if}
       <div
         class="app-sidebar-tab"
         class:current={active}
@@ -387,7 +470,10 @@
         {:else}
           <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
         {/if}
-        <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{shown.title}</span>
+        <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label"
+          >{title}{#if title !== shown.title}<span class="visually-hidden">, {groupName(projectOfTab(tab))}</span
+            >{/if}</span
+        >
         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
         <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
         <button
@@ -420,6 +506,22 @@
   </div>
 {/snippet}
 
+<!-- A project's header over its tabs in grouped Pinned and Open (ATM-1091), subtle as a machine's: its logo and its name
+     (its tabs carry its color); on the rail, its logo alone, so each tab stays on its line -->
+{#snippet groupHeader(header: { project: string | null; name: string }, rail = false)}
+  {@const project = header.project === null ? undefined : dashboard.projects.find((p) => p.id === header.project)}
+  <div
+    class="app-sidebar-group"
+    class:rail
+    data-group={header.project ?? ''}
+    title={rail ? header.name : undefined}
+    aria-hidden="true"
+  >
+    {#if project}<ProjectLogo {project} size={12} />{:else}<Icon name="layout-grid" size={12} />{/if}
+    {#if !rail}<span class="app-sidebar-machine-name">{header.name}</span>{/if}
+  </div>
+{/snippet}
+
 <!-- A row's mark: the project's logo, or its monogram in its color (docs/ui-simplification-design.md §3.1); All
      Projects' grid -->
 {#snippet rowMark(tab: AppTab)}
@@ -443,9 +545,18 @@
   >
     {#each sections.rows as tab (tab.id)}
       {@const name = rowName(tab)}
-      {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn)}
+      {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn, rowChoice)}
       {@const active = tab.id === appTabs.active}
       {@const all = tab.home === ALL_PROJECTS_ROW}
+      {@const header = all ? null : machineHeader(rowIds, rowIds.indexOf(tab.home ?? ''), remoteHome)}
+      {@const machine = all ? undefined : remoteHome(tab.home ?? '')?.machineName}
+      {@const moves = !all && groupOf()(tab.home ?? '') !== null}
+      {#if header}
+        <!-- A machine's projects under its name (ATM-1092); a screen reader hears the machine in each row's name -->
+        <div class="app-sidebar-machine" data-machine={header.id} data-machine-icon={header.icon} aria-hidden="true">
+          <Icon name={header.icon} size={12} /><span class="app-sidebar-machine-name">{header.name}</span>
+        </div>
+      {/if}
       <div
         class="app-sidebar-tab app-sidebar-row"
         class:all
@@ -464,14 +575,16 @@
           role="tab"
           aria-selected={active}
           aria-labelledby="{TAB_ID_PREFIX}{tab.id}-label"
-          aria-keyshortcuts={all ? undefined : 'Alt+ArrowUp Alt+ArrowDown'}
+          aria-keyshortcuts={moves ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           tabindex={active ? 0 : -1}
           onclick={() => onrowclick(tab)}
           onkeydown={(e) => onrowkeydown(e, tab)}
-          onpointerdown={(e) => !all && onrowpointerdown(e, tab)}
+          onpointerdown={(e) => moves && onrowpointerdown(e, tab)}
         ></button>
         {@render rowMark(tab)}
-        <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label">{name}</span>
+        <span class="app-sidebar-name" id="{TAB_ID_PREFIX}{tab.id}-label"
+          >{name}{#if machine}<span class="visually-hidden">, on {machine}</span>{/if}</span
+        >
         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
       </div>
     {/each}
@@ -483,8 +596,23 @@
 {#snippet railProjects()}
   <div class="app-sidebar-section projects" data-rail-section="projects">
     {#each sections.rows as tab (tab.id)}
-      {@const name = rowName(tab)}
-      {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn)}
+      {@const home = tab.home ?? ''}
+      {@const machine = home === ALL_PROJECTS_ROW ? undefined : remoteHome(home)?.machineName}
+      {@const name = machine ? `${rowName(tab)}, on ${machine}` : rowName(tab)}
+      {@const badge = rowBadge(home, dashboard.projects, inboxOn, rowChoice)}
+      {@const header = home === ALL_PROJECTS_ROW ? null : machineHeader(rowIds, rowIds.indexOf(home), remoteHome)}
+      {#if header}
+        <!-- The machine's header's line, its icon alone, so each row stays on its line (ATM-1092) -->
+        <div
+          class="app-sidebar-machine rail"
+          data-machine={header.id}
+          data-machine-icon={header.icon}
+          title={header.name}
+          aria-hidden="true"
+        >
+          <Icon name={header.icon} size={12} />
+        </div>
+      {/if}
       <button
         class="app-sidebar-tab app-sidebar-row app-sidebar-rail-item"
         class:all={tab.home === ALL_PROJECTS_ROW}
@@ -508,10 +636,12 @@
      project's mark, a dot for its badge); a click shows the tab -->
 {#snippet railSection(list: AppTab[], pinned: boolean)}
   <div class="app-sidebar-section" class:pinned data-rail-section={pinned ? 'pinned' : 'open'}>
-    {#each list as tab (tab.id)}
+    {#each list as tab, index (tab.id)}
       {@const shown = shownOf(tab)}
       {@const badge = tabBadge(tab.address, dashboard.projects)}
       {@const color = colorOf(tab)}
+      {@const header = groupHeaderAt(list, index)}
+      {#if header}{@render groupHeader(header, true)}{/if}
       <button
         class="app-sidebar-tab app-sidebar-rail-item"
         class:current={tab.id === appTabs.active}
@@ -524,7 +654,7 @@
       >
         {#if color}<span class="app-sidebar-tab-mark" aria-hidden="true"></span>{/if}
         <span class="app-sidebar-icon"><Icon name={shown.icon} size={16} /></span>
-        <span class="app-sidebar-name" aria-hidden="true">{shown.title}</span>
+        <span class="app-sidebar-name" aria-hidden="true">{shownTitle(tab)}</span>
         {#if badge}<span class="app-sidebar-badge" aria-hidden="true">{badge}</span>{/if}
         <!-- The row's own buttons, unseen and without width: they give it the sidebar row's height -->
         <span class="app-sidebar-tab-freeze" aria-hidden="true"><Icon name="snowflake" size={13} /></span>
@@ -567,9 +697,9 @@
         {@render railProjects()}
       {/if}
       <h2 class="app-sidebar-heading" title="Pinned" aria-label="Pinned"><span aria-hidden="true">P</span></h2>
-      {@render railSection(sections.pinned, true)}
+      {@render railSection(pinnedShown, true)}
       <h2 class="app-sidebar-heading open" title="Open" aria-label="Open"><span aria-hidden="true">O</span></h2>
-      {@render railSection(sections.open, false)}
+      {@render railSection(openShown, false)}
       <!-- The workspace shown, at its bottom (ATM-843), with the Workspaces feature on (ATM-964) -->
       {#if workspacesOn}
         <span class="app-sidebar-rail-workspace" id="app-sidebar-rail-workspace" title={workspaceName(currentWorkspace)}
@@ -605,9 +735,9 @@
         {@render projectsSection()}
       {/if}
       <h2 class="app-sidebar-heading" id="app-sidebar-pinned-heading">Pinned</h2>
-      {@render section(sections.pinned, true, 'Pinned tabs', 'app-sidebar-pinned')}
+      {@render section(pinnedShown, true, 'Pinned tabs', 'app-sidebar-pinned')}
       <h2 class="app-sidebar-heading open" id="app-sidebar-open-heading">Open</h2>
-      {@render section(sections.open, false, 'Open tabs', 'app-sidebar-open')}
+      {@render section(openShown, false, 'Open tabs', 'app-sidebar-open')}
       <!-- The workspaces, at its bottom (ATM-843): its padding and the row's own leave the rest for the marks; with the
            Workspaces feature on (ATM-964) -->
       {#if workspacesOn}<WorkspaceSwitcher width={width - 24} />{/if}
@@ -783,6 +913,39 @@
   .app-sidebar:not(.collapsed) .app-sidebar-row {
     /* Its mark, its name, its badge */
     grid-template-columns: auto 1fr auto;
+  }
+  /* A machine's header over its projects (ATM-1092), as herdr's: there, not in the way. Its system's icon and its
+     name, small and muted, a little space above, no rule. On the rail, the icon alone at the same height, so the
+     rows stay on their lines */
+  .app-sidebar-machine,
+  .app-sidebar-group {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--space-9);
+    padding: var(--space-3) var(--space-4) 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+  .app-sidebar-machine :global(.icon),
+  .app-sidebar-group > :global(*) {
+    flex: none;
+  }
+  /* A project's header (ATM-1091): its name takes the room its logo leaves */
+  .app-sidebar-group .app-sidebar-machine-name {
+    flex: 1 1 auto;
+  }
+  .app-sidebar-machine-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app-sidebar-machine.rail,
+  .app-sidebar-group.rail {
+    justify-content: center;
+    padding: var(--space-3) 0 0;
   }
   /* What a move said, for a screen reader only */
   .visually-hidden {

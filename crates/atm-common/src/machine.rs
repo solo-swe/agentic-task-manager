@@ -43,15 +43,24 @@ impl MachineId {
         }
     }
 
-    /// The ID made from `host` (its first label's letters and digits, lowercased, the rest `-`), the first of it,
-    /// `<it>-2`, `<it>-3`, … that `taken` doesn't refuse: what a machine added without one is known by.
+    /// The ID made from `host` (its first label's letters and digits, lowercased, the rest `-`; an IP address whole,
+    /// as its first label alone names nothing: `192-0-2-1`, ATM-1060), the first of it, `<it>-2`, `<it>-3`, … that
+    /// `taken` doesn't refuse: what a machine added without one is known by.
     #[must_use]
     pub fn from_host(host: &MachineHost, taken: impl Fn(&Self) -> bool) -> Self {
-        let label = host
-            .as_str()
-            .split(['.', ':'])
-            .find(|label| !label.is_empty())
-            .unwrap_or("machine");
+        let text = host.as_str();
+        let address = text
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok();
+        let label = if address {
+            text
+        } else {
+            text.split(['.', ':'])
+                .find(|label| !label.is_empty())
+                .unwrap_or("machine")
+        };
         let mut base: String = label
             .chars()
             .map(|c| {
@@ -62,7 +71,12 @@ impl MachineId {
                 }
             })
             .collect();
-        base = base.trim_matches('-').to_string();
+        // One `-` for each run (an IPv6 address's `::`)
+        base = base
+            .split('-')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
         if base.is_empty() {
             base = "machine".to_string();
         }
@@ -157,6 +171,29 @@ pub enum MachineRoute {
     Ssh,
 }
 
+/// The operating system a machine runs, as its connection last said (corridor's host information, ATM-1092): its
+/// header's icon in the sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MachineOs {
+    Linux,
+    Macos,
+    Windows,
+}
+
+impl MachineOs {
+    /// The system Rust names `os` (`linux`, `macos`, `windows`, as `std::env::consts::OS`); none for any other.
+    #[must_use]
+    pub fn of_rust(os: &str) -> Option<Self> {
+        match os {
+            "linux" => Some(Self::Linux),
+            "macos" => Some(Self::Macos),
+            "windows" => Some(Self::Windows),
+            _ => None,
+        }
+    }
+}
+
 /// What a machine's name may be: 1 to 64 characters, not only spaces, no control characters.
 ///
 /// # Errors
@@ -210,6 +247,13 @@ pub struct Machine {
         skip_serializing_if = "Option::is_none"
     )]
     added_at: Option<Instant>,
+    /// None until its connection said, or when it runs a system this atm doesn't name.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    os: Option<MachineOs>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -235,6 +279,7 @@ impl Machine {
             port,
             route: Some(MachineRoute::Ssh),
             added_at: Some(at),
+            os: None,
             layout: Layout::default(),
         }
     }
@@ -278,6 +323,18 @@ impl Machine {
     /// It is called `name` now.
     pub fn rename(&mut self, name: &str) {
         self.name = Some(name.to_string());
+    }
+
+    #[must_use]
+    pub fn os(&self) -> Option<MachineOs> {
+        self.os
+    }
+
+    /// Its connection said it runs `os`: whether that is new.
+    pub fn set_os(&mut self, os: MachineOs) -> bool {
+        let new = self.os != Some(os);
+        self.os = Some(os);
+        new
     }
 }
 

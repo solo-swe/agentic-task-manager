@@ -165,7 +165,10 @@ describe('connecting the first time', () => {
     [{ kind: 'auth_failed' as const, reason: 'publickey' }, 'Authentication failed'],
     [{ kind: 'unsupported_platform' as const, os: 'FreeBSD', arch: 'amd64' }, 'No build for FreeBSD on amd64'],
     [{ kind: 'endpoint_unavailable' as const }, 'atm isn’t running on build-box'],
-    [{ kind: 'version_mismatch' as const, update: 'machine' as const }, 'atm on build-box is too old'],
+    [
+      { kind: 'version_mismatch' as const, update: 'machine' as const, here: 3, there: 2 },
+      'atm on build-box is too old',
+    ],
     [{ kind: 'failed' as const, message: 'lost' }, 'Couldn’t reach build-box'],
   ])('a failure, %o, stops with its title and what to do; Try again keeps what was typed', async (state, title) => {
     await connect('build-box', 'me');
@@ -188,6 +191,25 @@ describe('connecting the first time', () => {
     const failure = await found('#add-machine-failure');
     expect(failure.querySelector('h4')).toHaveTextContent('Couldn’t add build-box');
     expect(failure).toHaveTextContent('atm reaches a machine on port 22 only');
+  });
+
+  // ATM-1060: what a machine needs, step by step, is a click away from any failure
+  it('a failure links to Help’s topic on machines, the dialog closed to show it', async () => {
+    const openHelp = vi.spyOn(dashboard, 'openHelp').mockImplementation(() => {});
+    await connect('build-box');
+    held[0].tell({
+      state: { kind: 'reconnecting', retry_in: 0, why: 'ssh: Could not resolve hostname build-box' },
+      words: 'build-box offline · retrying…',
+    });
+    held[0].answer({ ok: false, message: 'build-box wasn’t found: check its name' });
+    const failure = await found('#add-machine-failure');
+    // Lost while retrying: the step that failed is the app's message, under a plain title
+    expect(failure.querySelector('h4')).toHaveTextContent('Couldn’t add build-box');
+    expect(failure).toHaveTextContent('build-box wasn’t found: check its name');
+    await fireEvent.click($('#add-machine-help')!);
+    expect(openHelp).toHaveBeenCalledWith('projects-on-another-machine');
+    expect(dashboard.dialog).toBeNull();
+    openHelp.mockRestore();
   });
 
   it('closed while connecting, what the connection later tells is left unread', async () => {

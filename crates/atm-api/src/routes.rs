@@ -99,15 +99,15 @@ fn etag<T: serde::Serialize + ?Sized>(parts: &T) -> String {
 
 /// A JSON answer: `generated_at` first, as every one has it, then its body's fields.
 #[derive(Debug, serde::Serialize)]
-struct Stamped<T> {
+struct JsonAnswer<T> {
     generated_at: Instant,
     #[serde(flatten)]
     body: T,
 }
 
-/// `body` stamped with `now` ([`Stamped`]).
-fn stamped<T>(body: T, now: Instant) -> Stamped<T> {
-    Stamped {
+/// `body` stamped with `now` ([`JsonAnswer`]).
+fn stamped<T>(body: T, now: Instant) -> JsonAnswer<T> {
+    JsonAnswer {
         generated_at: now,
         body,
     }

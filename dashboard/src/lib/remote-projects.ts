@@ -4,7 +4,7 @@
 // that can't be read now keeps the projects the workspace names, as it last named them; all of a workspace's, which it
 // can't know, wait for it.
 import type { ConnectionState } from './api/machines';
-import { remotePageId, type RemoteHome } from './api/remote';
+import { remotePageId, type MachineOs, type RemoteHome } from './api/remote';
 import { projectsFrom, type ProjectEntry, type RemoteProject } from './load';
 import { linkDown, linkShow } from './machine-link';
 
@@ -13,6 +13,7 @@ import { linkDown, linkShow } from './machine-link';
 export interface RemoteSource {
   machine: string;
   machineName: string;
+  machineOs?: MachineOs;
   workspace: string;
   all: boolean;
   projects: { id: string; name: string | null }[];
@@ -31,6 +32,7 @@ export function remoteSources(remote: readonly RemoteProject[]): RemoteSource[] 
     const source = sources.get(key) ?? {
       machine: entry.machine,
       machineName: entry.machineName,
+      ...(entry.machineOs ? { machineOs: entry.machineOs } : {}),
       workspace: entry.workspace,
       all: false,
       projects: [],
@@ -58,6 +60,7 @@ export function remoteEntries(source: RemoteSource, listed: unknown): RemoteEntr
   const home = (project: string): RemoteHome => ({
     machine: source.machine,
     machineName: source.machineName,
+    ...(source.machineOs ? { machineOs: source.machineOs } : {}),
     workspace: source.workspace,
     project,
   });

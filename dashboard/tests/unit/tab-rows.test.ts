@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppTab } from '../../src/lib/app-tabs.svelte';
 import type { ProjectEntry } from '../../src/lib/load';
+import { EVERY_KIND } from '../../src/lib/needs-you-choice';
 import {
   markRowsUpgraded,
   newTabRow,
   rowBadge,
   rowHomes,
-  rowStep,
   rowsUpgraded,
   tabBadge,
   tabSections,
@@ -110,17 +110,24 @@ describe('a Projects row’s badge (ATM-904)', () => {
     ['gone', 0, 'a project no longer listed'],
     ['*', 16, 'All Projects: every project’s'],
   ])('%s: %i (%s)', (home, count) => {
-    expect(rowBadge(home, projects, true)).toBe(count);
+    expect(rowBadge(home, projects, true, EVERY_KIND)).toBe(count);
   });
 
   it('with the Inbox off (ATM-964), its questions aren’t counted', () => {
-    expect(rowBadge('a', projects, false)).toBe(10);
-    expect(rowBadge('*', projects, false)).toBe(11);
+    expect(rowBadge('a', projects, false, EVERY_KIND)).toBe(10);
+    expect(rowBadge('*', projects, false, EVERY_KIND)).toBe(11);
+  });
+
+  it('counts only the kinds Settings chose (ATM-1094); with the count off the rows, the questions alone', () => {
+    const reviewsOnly = { ...EVERY_KIND, review: false, blocked: false, together: false };
+    expect(rowBadge('a', projects, true, reviewsOnly)).toBe(9);
+    expect(rowBadge('a', projects, true, null)).toBe(5);
+    expect(rowBadge('*', projects, false, null)).toBe(0);
   });
 
   it('none without a summary, or with no projects', () => {
-    expect(rowBadge('a', [{ id: 'a', name: 'a', path: '', missing: false, summary: null }], true)).toBe(0);
-    expect(rowBadge('*', [], true)).toBe(0);
+    expect(rowBadge('a', [{ id: 'a', name: 'a', path: '', missing: false, summary: null }], true, EVERY_KIND)).toBe(0);
+    expect(rowBadge('*', [], true, EVERY_KIND)).toBe(0);
   });
 });
 
@@ -139,28 +146,6 @@ describe('the Projects rows of a workspace (ATM-904)', () => {
 
   it('a project whose folder is gone keeps its row, to remove it from there', () => {
     expect(rowHomes([{ ...listed('a')[0], missing: true }, ...listed('b')])).toEqual(['a', 'b', '*']);
-  });
-});
-
-describe('a row moved a place with ⌥↑ or ⌥↓ (ATM-904)', () => {
-  const homes = ['a', 'b', 'c', '*'];
-
-  it.each([
-    ['b', -1, { before: 'a' }, 'up: before the one above'],
-    ['c', -1, { before: 'b' }, 'the last one up'],
-    ['a', 1, { before: 'c' }, 'down: before the one after the next'],
-    ['b', 1, { before: null }, 'down to the last place: last'],
-    ['a', -1, null, 'the first one up: nowhere'],
-    ['c', 1, null, 'the last one down: nowhere (never past All Projects)'],
-    ['*', -1, null, 'All Projects: keeps its place'],
-    ['gone', 1, null, 'a row not there'],
-  ] as const)('%s %i → %j (%s)', (home, step, to, why) => {
-    expect(rowStep(homes, home, step), why).toEqual(to);
-  });
-
-  it('one project: nowhere to go', () => {
-    expect(rowStep(['a'], 'a', 1)).toBeNull();
-    expect(rowStep(['a'], 'a', -1)).toBeNull();
   });
 });
 

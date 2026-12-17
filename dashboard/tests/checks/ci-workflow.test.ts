@@ -25,11 +25,11 @@ describe('CI workflow hardening (T-230)', () => {
     for (const i of checkouts) expect(lines.slice(i + 1, i + 3).join('\n')).toMatch(/persist-credentials: false/);
   });
 
-  it('pnpm comes at a fixed version, and installs exactly the lockfile (T-427)', () => {
+  it('pnpm and ast-grep come at a fixed version, and pnpm installs exactly the lockfile (T-427)', () => {
     const installs = lines.filter((line) => /pnpm install|npm (ci|install)/.test(line));
     expect(installs.length).toBeGreaterThan(0);
     for (const line of installs) {
-      if (/npm install --global/.test(line)) expect(line).toMatch(/pnpm@\d+\.\d+\.\d+$/);
+      if (/npm install --global/.test(line)) expect(line).toMatch(/ (pnpm|@ast-grep\/cli)@\d+\.\d+\.\d+$/);
       else expect(line).toMatch(/pnpm install --frozen-lockfile$/);
     }
   });
@@ -53,11 +53,29 @@ describe('CI workflow hardening (T-230)', () => {
     for (const image of images) expect(image).toMatch(/^(ubuntu|macos|windows)-\d[\d.]*(-arm)?$/);
   });
 
-  it('the build cache is saved from main only (ATM-487, I19)', () => {
+  // ADR-016 §1 (ATM-1003): the build's cache is saved from a push to any of this repository's branches, which only that
+  // branch reads; every other cache from main only. None from a pull request's run or a dispatch
+  it('the build’s cache is saved from pushes, every other cache from main only (ATM-487, ADR-016, I19)', () => {
     const caches = lines.flatMap((line, i) => (/uses: Swatinem\/rust-cache@/.test(line) ? [i] : []));
     expect(caches.length).toBeGreaterThan(0);
-    for (const i of caches)
-      expect(lines.slice(i + 1, i + 3).join('\n')).toMatch(/save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
+    /** The job a line is in: the last job key (`  rust-build:`) above it */
+    const jobOf = (i: number) => {
+      for (let j = i; j >= 0; j -= 1) {
+        const key = /^ {2}([\w-]+):$/.exec(lines[j]);
+        if (key) return key[1];
+      }
+      return undefined;
+    };
+    const saves = caches.map((i) => [
+      jobOf(i),
+      lines
+        .slice(i + 1, i + 3)
+        .join('\n')
+        .match(/save-if: (.*)$/m)?.[1],
+    ]);
+    expect(saves).toContainEqual(['rust-build', "${{ github.event_name == 'push' }}"]);
+    for (const [job, saveIf] of saves)
+      if (job !== 'rust-build') expect([job, saveIf]).toEqual([job, "${{ github.ref == 'refs/heads/main' }}"]);
   });
 });
 
@@ -76,7 +94,30 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
       /^ {6}- uses: taiki-e\/install-action@[0-9a-f]{40} # v[\d.]+\n {8}with:\n {10}tool: cargo-nextest@\d+\.\d+\.\d+\n {10}fallback: none$/m,
     );
     expect(lines.filter((line) => /cargo install cargo-nextest/.test(line))).toEqual([]);
-    expect(workflow).toMatch(/^ {6}- run: cargo nextest run --workspace --locked --no-fail-fast$/m);
+    expect(workflow).toMatch(
+      /^ {6}- run: cargo-nextest nextest run --archive-file target\/nextest-archive\.tar\.zst --no-fail-fast$/m,
+    );
+  });
+
+  // ATM-1001: clippy and the tests each compiled the workspace, one after the other (23 min on Windows)
+  it('the workspace compiles once per platform: the tests and the suite run from the build job’s archive', () => {
+    const jobs = workflow.split(/^ {2}(?=[\w-]+:\n)/m).slice(1);
+    const job = (id: string) => jobs.find((j) => j.startsWith(`${id}:`)) ?? '';
+    expect(job('rust-build')).toMatch(
+      /^ {6}- run: cargo nextest archive --workspace --locked --archive-file target\/nextest-archive\.tar\.zst$/m,
+    );
+    // The jobs that run what it built wait for it, and compile nothing
+    for (const id of ['rust-test', 'cli-suite']) {
+      expect(job(id), id).toMatch(/^ {4}needs: rust-build$/m);
+      expect(job(id), id).toMatch(/name: rust-build-\$\{\{ matrix\.platform \}\}/);
+      expect(job(id), id).not.toMatch(/run: cargo (build|nextest run|test|clippy)/);
+    }
+    // Clippy beside the build, not before it
+    expect(job('clippy')).not.toMatch(/^ {4}needs:/m);
+    expect(job('clippy')).toMatch(/^ {6}- run: cargo clippy --all-targets --locked -- -D warnings$/m);
+    // No other job compiles the workspace's tests or runs clippy
+    const compiling = jobs.filter((j) => /run: cargo (nextest (run|archive)|test|clippy)/.test(j));
+    expect(compiling.map((j) => j.split(':')[0]).sort()).toEqual(['clippy', 'rust-build']);
   });
 
   it('every commit not on main yet is checked for AI attribution, with the history fetched (I36, ATM-1018)', () => {
@@ -87,15 +128,79 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
   });
 });
 
-// The ruleset requires checks by their names (I21): a job renamed in ci.yml would block every merge to main
-describe('the ruleset names CI’s jobs (ATM-487)', () => {
+// The ruleset requires one check, the gate job's (I21, ATM-1005): jobs are split, renamed or added without touching it
+describe('the ruleset requires the gate, which needs every job (ATM-487, ATM-1005)', () => {
   const ruleset = JSON.parse(readFileSync(new URL('../../../.github/rulesets/main.json', import.meta.url), 'utf8')) as {
     rules: { type: string; parameters?: { required_status_checks?: { context: string }[] } }[];
   };
   const required = ruleset.rules
     .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
     .map((check) => check.context);
-  /** Each job's name, a matrix's expanded by its `platform`s */
+  /** ci.yml's jobs, each from its key to the next (only under `jobs:`, where the triggers' keys aren't) */
+  const jobs = workflow
+    .slice(workflow.indexOf('\njobs:\n'))
+    .split(/^ {2}(?=[\w-]+:\n)/m)
+    .slice(1);
+  const gate = jobs.find((job) => job.startsWith('ci-passed:')) ?? '';
+
+  it('the ruleset requires CI passed, and only it', () => {
+    expect(required).toEqual(['CI passed']);
+    expect(gate).toMatch(/^ {4}name: CI passed$/m);
+  });
+
+  // A job left out of the gate's needs could fail and the pull request still merge
+  it('the gate needs every other job in ci.yml', () => {
+    const ids = jobs.map((job) => job.split(':')[0]).filter((id) => id !== 'ci-passed');
+    const needs = /^ {4}needs: \[(.+)\]$/m.exec(gate)?.[1].split(', ') ?? [];
+    expect(needs.sort()).toEqual(ids.sort());
+  });
+
+  // A skipped job reports Success to a required check: the gate fails on one, as on a failure or a cancellation, and
+  // runs whatever happened to the jobs it needs (a probe repository showed all three, ATM-1005)
+  it('the gate always runs, and fails unless every job it needs succeeded', () => {
+    expect(gate).toMatch(/^ {4}if: \$\{\{ always\(\) \}\}$/m);
+    expect(gate).toContain(
+      "if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }} # american-english: keep (GitHub's result)\n        run: exit 1", // american-english: keep
+    );
+  });
+
+  // ADR-016 §2: the release PR gets CI passed from its branch's push run; a pull request run would post another check
+  // of that name on the same commit, and a skipped one would report Success under it
+  it('no pull request runs ci.yml directly: a fork’s runs it through ci-fork.yml, under that workflow’s job name', () => {
+    expect(workflow).not.toMatch(/^ {2}pull_request(_target)?:/m);
+    expect(workflow).toMatch(/^ {2}workflow_call:$/m);
+    const fork = readFileSync(new URL('../../../.github/workflows/ci-fork.yml', import.meta.url), 'utf8');
+    expect(fork).toMatch(/^on:\n {2}pull_request:\n/m);
+    expect(fork).toMatch(/^permissions:\n {2}contents: read$/m);
+    expect(fork).toContain(
+      '    name: Fork CI\n    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}\n    uses: ./.github/workflows/ci.yml\n',
+    );
+  });
+
+  // ATM-1008: each job warns when it went over its 10-minute budget, timed from its first step to its last; the steps
+  // are written once, as YAML anchors, and named in every other job
+  it('every job but the gate starts its clock first and checks its budget last, whatever happened', () => {
+    for (const job of jobs.filter((j) => !j.startsWith('ci-passed:'))) {
+      const id = job.split(':')[0];
+      const steps = [...job.slice(job.indexOf('\n    steps:\n')).matchAll(/^ {6}- (.*)$/gm)].map((m) => m[1]);
+      expect(steps[0], id).toMatch(/^[&*]clock$/);
+      expect(steps.at(-1), id).toMatch(/^[&*]budget$/);
+    }
+    expect(workflow.match(/^ {6}- &clock$/gm)).toHaveLength(1);
+    expect(workflow.match(/^ {6}- &budget$/gm)).toHaveLength(1);
+    const budget = workflow.slice(workflow.indexOf('- &budget'));
+    expect(budget).toMatch(/^ {8}if: \$\{\{ always\(\) \}\}$/m);
+    expect(budget).toContain('over=$(( took - 600 ))');
+    expect(budget).toContain('::warning title=Over the 10-minute budget::');
+  });
+
+  const SHARD_IN_NAME = "${{ matrix.shard && format(' {0}', matrix.shard) || '' }}";
+  /** A matrix's entries (`- { platform: Windows, os: windows-2025, shard: 1/2 }`), each its keys and values */
+  const matrixEntries = (job: string) =>
+    [...job.matchAll(/^ +- \{ (.+) \}$/gm)].map(
+      (m) => Object.fromEntries(m[1].split(', ').map((pair) => pair.split(': '))) as Record<string, string>,
+    );
+  /** Each job's name, a matrix's expanded by its entries' `platform` and `shard` */
   const jobNames = workflow
     .split(/^ {2}(?=[\w-]+:\n)/m)
     .slice(1)
@@ -103,16 +208,41 @@ describe('the ruleset names CI’s jobs (ATM-487)', () => {
       const name = /^ {4}name: (.+)$/m.exec(job)?.[1];
       if (!name) return [];
       if (!name.includes('${{ matrix.platform }}')) return [name];
-      return [...job.matchAll(/platform: ([\w-]+)/g)].map((m) => name.replace('${{ matrix.platform }}', m[1]));
+      return matrixEntries(job).map((entry) =>
+        name
+          .replace('${{ matrix.platform }}', entry.platform)
+          .replace(SHARD_IN_NAME, entry.shard ? ` ${entry.shard}` : ''),
+      );
     });
-
-  it('every required check is one of ci.yml’s jobs', () => {
-    expect(required.length).toBeGreaterThan(0);
-    for (const check of required) expect(jobNames).toContain(check);
-  });
+  /** A Rust job's names on a platform: the job's, or one per shard where it is split (ATM-1004) */
+  const onPlatform = (job: string, platform: string) => {
+    const shards = jobNames.filter((n) => n.startsWith(`${job} (${platform} `));
+    return shards.length ? shards : [`${job} (${platform})`];
+  };
 
   it('the jobs are named by platform, not by runner image', () => {
-    expect(jobNames).toEqual(expect.arrayContaining(['Rust (Linux)', 'Rust (macOS)', 'Rust (Windows)', 'cargo-deny']));
+    const platforms = ['Linux', 'macOS', 'Windows'];
+    const rust = ['Rust build', 'Clippy', 'Rust tests', 'CLI suite'].flatMap((job) =>
+      platforms.flatMap((platform) => onPlatform(job, platform)),
+    );
+    expect(jobNames).toEqual(expect.arrayContaining([...rust, 'cargo-deny']));
+  });
+
+  // A shard left out of the matrix is a share of the suite's files that never runs, and nothing would fail (ATM-1004)
+  it('a split job lists every one of its shards, N/M from 1 to M, and passes its shard to the suite', () => {
+    const cli = workflow.split(/^ {2}(?=[\w-]+:\n)/m).find((job) => job.startsWith('cli-suite:'))!;
+    expect(cli).toContain(`name: CLI suite (\${{ matrix.platform }}${SHARD_IN_NAME})`);
+    expect(cli).toContain(
+      "run: node tests/scripts/run.mjs ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}",
+    );
+    const byPlatform = new Map<string, string[]>();
+    for (const { platform, shard } of matrixEntries(cli))
+      if (shard) byPlatform.set(platform, [...(byPlatform.get(platform) ?? []), shard]);
+    expect(byPlatform.size).toBeGreaterThan(0);
+    for (const [platform, shards] of byPlatform) {
+      const count = Number(shards[0].split('/')[1]);
+      expect(shards.sort(), platform).toEqual(Array.from({ length: count }, (_, i) => `${i + 1}/${count}`));
+    }
   });
 });
 
@@ -248,6 +378,53 @@ describe('release workflows (I18, I19; T-452)', () => {
       expect(sign).toMatch(/if grep -q 'Compiling ' "\$RUNNER_TEMP\/bundle\.log"; then\n(.*\n){0,3} {12}exit 1/);
     });
   }
+
+  // ATM-1006: the release's builds timed on a branch, with nothing of the release's secrets in reach, and no drift
+  describe('the release dry run', () => {
+    const dry = read('release-dry-run.yml');
+    /** A step's text without its comment and blank lines */
+    const bare = (step: string) =>
+      step
+        .split('\n')
+        .filter((line) => line.trim() !== '' && !line.trim().startsWith('#'))
+        .join('\n');
+    const jobOf = (w: string, name: string) => jobsOf(w).find((j) => j.startsWith(`${name}:`)) ?? '';
+
+    it('is dispatched only, read-only, in no environment, with no secret, and signs, uploads or drafts nothing', () => {
+      expect(dry).toMatch(/^on:\n {2}workflow_dispatch:\n\n/m);
+      expect(dry).toMatch(/^permissions:\n {2}contents: read$/m);
+      expect(dry).not.toMatch(
+        /secrets\.|environment:|contents: write|upload-artifact|gh release|keychain-macos|sign-macos|notarize-dmg/,
+      );
+      // The app is only compiled, never bundled: bundling is where the release signs
+      for (const line of dry.split('\n').filter((l) => l.includes('app:bundle'))) expect(line).toContain('--no-bundle');
+    });
+
+    it('pins its actions and runners, and drops its checkouts’ credentials', () => {
+      const lines = dry.split('\n');
+      for (const line of lines.filter((l) => /^\s*-?\s*uses:/.test(l)))
+        expect(line).toMatch(/uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+/);
+      lines.forEach((line, i) => {
+        if (/uses: actions\/checkout@/.test(line))
+          expect(lines.slice(i + 1, i + 3).join('\n')).toMatch(/persist-credentials: false/);
+      });
+      for (const line of lines.filter((l) => /runs-on:|\bos: /.test(l))) expect(line).not.toMatch(/-latest/);
+    });
+
+    // Its times are the release's only while it builds what the release builds, as the release builds it
+    it('each job’s steps are release.yml’s, word for word, up to its last compile, on the same platforms', () => {
+      for (const name of ['build', 'app-macos', 'app-windows']) {
+        const steps = stepsOf(jobOf(release, name)).map(bare);
+        const lastCompile = steps.reduce((last, s, i) => (compiles(s) ? i : last), -1);
+        expect(lastCompile, name).toBeGreaterThan(0);
+        expect(stepsOf(jobOf(dry, name)).map(bare), name).toEqual(steps.slice(0, lastCompile + 1));
+        const platforms = (w: string) =>
+          [...jobOf(w, name).matchAll(/^ +(- \{ os: .+\}|runs-on: .+)$/gm)].map((m) => m[1]);
+        expect(platforms(dry), name).toEqual(platforms(release));
+      }
+      expect(jobsOf(dry).map((j) => j.split(':')[0])).toEqual(['build', 'app-macos', 'app-windows']);
+    });
+  });
 
   // ATM-1011: Check for Updates works on every platform the app ships on, from one manifest written with no secret
   it('the update manifest names both apps, and is written by a read-only job with no secret', () => {

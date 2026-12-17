@@ -110,8 +110,20 @@ describe('DetailPanel', () => {
       'ui',
     ]);
     const plain = open({});
+    // The default mode, async (ATM-1097), has no chip
     expect(plain.querySelector('#detail-review-mode')).toBeNull();
     expect(plain.querySelector('#detail-with-user')).toBeNull();
+    const unreviewed = open({
+      derived: {
+        kind: 'todo',
+        ready: true,
+        waiting_for: [],
+        priority: 'P2',
+        archived: false,
+        effective_review: 'none',
+      },
+    });
+    expect(unreviewed.querySelector('#detail-review-mode')).toHaveTextContent('review: none');
   });
 
   // ATM-719: the links pointing at a task, its resolution and its release are atm's, never worked out from the fields

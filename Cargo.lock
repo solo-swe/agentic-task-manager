@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "atm-api"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "atm-common",
  "atm-lib",
@@ -276,13 +276,17 @@ dependencies = [
 
 [[package]]
 name = "atm-app"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "atm-api",
  "atm-common",
  "atm-lib",
  "atm-protocol",
  "axum",
+ "block2",
+ "objc2",
+ "objc2-foundation",
+ "objc2-web-kit",
  "serde",
  "serde_json",
  "specta",
@@ -297,11 +301,12 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-specta",
+ "webkit2gtk",
 ]
 
 [[package]]
 name = "atm-cli"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -320,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "atm-common"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "dirs",
  "jiff",
@@ -333,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "atm-db"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -344,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "atm-docs"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -355,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "atm-fs"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "atm-common",
  "notify",
@@ -369,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "atm-lib"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "atm-common",
  "atm-db",
@@ -388,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "atm-protocol"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "base64 0.22.1",
  "corridor",
@@ -399,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "atm-review"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -413,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "atm-vcs"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
  "atm-common",
  "atm-fs",
@@ -834,9 +839,9 @@ dependencies = [
 
 [[package]]
 name = "compmd-host"
-version = "1.0.0"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77c49b9f668b1665186931f7ee4ce80f1b2ec4fe72ed9cfe6c215dd24dd5d3f0"
+checksum = "338835751f225a48b1ce679e0b8851cb641cae16dbec6f6415c680265bc4e5e3"
 dependencies = [
  "base64 0.22.1",
  "compmd-pack",
@@ -854,9 +859,9 @@ dependencies = [
 
 [[package]]
 name = "compmd-pack"
-version = "1.0.0"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2af12a006a47584dfab4e9a2586c0efe2d5e221235cdc9fa2a1be94c116dbed3"
+checksum = "2c747678ad51c2bb72bd35e2b981e130260673e26f4d1858f2fd3e1f47b639e0"
 dependencies = [
  "semver",
  "serde",
@@ -949,9 +954,9 @@ dependencies = [
 
 [[package]]
 name = "corridor"
-version = "0.4.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a294a01b8a2d037e4621c317e4fb46c04200353d3e343f4d11b3ec1279c24b59"
+checksum = "20366ae0adb404e4b20d092feaee4873859b8627d4ab4f4c811cf62c162391e0"
 dependencies = [
  "bytes",
  "corridor-bridges",
@@ -966,9 +971,9 @@ dependencies = [
 
 [[package]]
 name = "corridor-bridges"
-version = "0.4.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0dd901fc2c8b49f7faac10d69707bd7847bc929b6ec05d4903ef317611d8a78c"
+checksum = "fa79e57ed9f6fa8605ed21673662a0493987778802fa8cad633e157bbc3c92d6"
 
 [[package]]
 name = "cpufeatures"
@@ -4621,9 +4626,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-compmd"
-version = "1.0.0"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df0a1f32cb0b39febb775ae1194e13e35ae2ebcd2fa000b2524fe67f44db9341"
+checksum = "d9117c3f389f89a5e6f556c91f03b585ca0817c7d3b047430c2368f89c0d1c23"
 dependencies = [
  "compmd-host",
  "serde_json",

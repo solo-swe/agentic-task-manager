@@ -1,0 +1,226 @@
+diff --git a/dashboard/src/lib/api/images.ts b/dashboard/src/lib/api/images.ts
+index 16011e75..336957d3 100644
+--- a/dashboard/src/lib/api/images.ts
++++ b/dashboard/src/lib/api/images.ts
+@@ -1,8 +1,9 @@
+ // An image the dashboard shows from its server (a project's logo): in the browser its URL is the image; in the atm app
+-// there is no server, so the image comes through the app's commands (api/ipc.ts) and shows as a `data:` URL, made
+-// once per URL, which the page's Content-Security-Policy allows (`img-src`, I13), in atm serve's and the app's alike.
+-import { inApp } from './http';
+-import { ipcFetch } from './ipc';
++// there is no server, so the image comes through the app's transport (api/http.ts: the app's commands, or a remote
++// project's machine) and shows as a `data:` URL, made once per URL, which the page's Content-Security-Policy allows
++// (`img-src`, I13), in atm serve's and the app's alike. Never the app's commands directly: a remote project's image
++// is its machine's to answer, and the app's own commands refuse its ID.
++import { browserFetch, inApp } from './http';
+ 
+ const made = new Map<string, Promise<string | null>>();
+ 
+@@ -17,11 +18,11 @@ function dataUrl(blob: Blob): Promise<string> {
+ }
+ 
+ /** In the app, a file of the server's at `url` (a relative image of a document, ATM-898), read through the app's
+- * commands; undefined in the browser, which loads the address itself, or when it can't be read */
++ * transport; undefined in the browser, which loads the address itself, or when it can't be read */
+ export async function appFile(url: string): Promise<Blob | undefined> {
+   if (!inApp) return undefined;
+   try {
+-    const resp = await ipcFetch(url);
++    const resp = await browserFetch(url);
+     return resp.ok ? await resp.blob() : undefined;
+   } catch {
+     return undefined;
+@@ -33,7 +34,7 @@ export function imageSource(url: string): Promise<string | null> {
+   if (!inApp) return Promise.resolve(url);
+   let source = made.get(url);
+   if (!source) {
+-    source = ipcFetch(url)
++    source = browserFetch(url)
+       .then(async (resp) => (resp.ok ? dataUrl(await resp.blob()) : null))
+       .catch(() => null);
+     made.set(url, source);
+diff --git a/dashboard/tests/unit/images.test.ts b/dashboard/tests/unit/images.test.ts
+index 8436e06e..94350692 100644
+--- a/dashboard/tests/unit/images.test.ts
++++ b/dashboard/tests/unit/images.test.ts
+@@ -1,15 +1,16 @@
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ 
+-// An image from the server (lib/api/images.ts): its URL in the browser; in the app, through the IPC transport, as a
+-// `data:` URL made once per URL. The transport is stubbed: where the page runs, and ipcFetch.
++// An image from the server (lib/api/images.ts): its URL in the browser; in the app, through the app's transport
++// (browserFetch, which sends a remote project's route to its machine), as a `data:` URL made once per URL. The
++// transport is stubbed: where the page runs, and browserFetch.
+ const where = vi.hoisted(() => ({ app: false }));
+-const { ipcFetch } = vi.hoisted(() => ({ ipcFetch: vi.fn<(url: string) => Promise<Response>>() }));
++const { browserFetch } = vi.hoisted(() => ({ browserFetch: vi.fn<(url: string) => Promise<Response>>() }));
+ vi.mock('../../src/lib/api/http', () => ({
+   get inApp() {
+     return where.app;
+   },
++  browserFetch,
+ }));
+-vi.mock('../../src/lib/api/ipc', () => ({ ipcFetch }));
+ 
+ /** A fresh module each test: the URLs it made are its own */
+ async function images() {
+@@ -41,7 +42,7 @@ class FakeFileReader {
+ 
+ beforeEach(() => {
+   where.app = false;
+-  ipcFetch.mockReset();
++  browserFetch.mockReset();
+   FakeFileReader.failing = false;
+   vi.stubGlobal('FileReader', FakeFileReader);
+ });
+@@ -55,20 +56,20 @@ describe('imageSource', () => {
+   it('in the browser is the URL itself, asking nothing', async () => {
+     const { imageSource } = await images();
+     expect(await imageSource('/p/p1/logo')).toBe('/p/p1/logo');
+-    expect(ipcFetch).not.toHaveBeenCalled();
++    expect(browserFetch).not.toHaveBeenCalled();
+   });
+ 
+   it('in the app is the image as a data: URL', async () => {
+     where.app = true;
+-    ipcFetch.mockResolvedValue(png([137, 80, 78, 71]));
++    browserFetch.mockResolvedValue(png([137, 80, 78, 71]));
+     const { imageSource } = await images();
+     expect(await imageSource('/p/p1/logo')).toBe('data:image/png;base64,iVBORw==');
+-    expect(ipcFetch).toHaveBeenCalledWith('/p/p1/logo');
++    expect(browserFetch).toHaveBeenCalledWith('/p/p1/logo');
+   });
+ 
+   it('in the app is asked once per URL, each URL its own', async () => {
+     where.app = true;
+-    ipcFetch.mockImplementation(async (url) => png(url.includes('p1') ? [1] : [2]));
++    browserFetch.mockImplementation(async (url) => png(url.includes('p1') ? [1] : [2]));
+     const { imageSource } = await images();
+     const [a, again, b] = await Promise.all([
+       imageSource('/p/p1/logo'),
+@@ -77,7 +78,7 @@ describe('imageSource', () => {
+     ]);
+     expect(a).toBe(again);
+     expect(a).not.toBe(b);
+-    expect(ipcFetch).toHaveBeenCalledTimes(2);
++    expect(browserFetch).toHaveBeenCalledTimes(2);
+   });
+ 
+   it.each([
+@@ -85,16 +86,16 @@ describe('imageSource', () => {
+     ['fails', () => Promise.reject(new Error('no app'))],
+   ])('in the app is null when the app %s, and isn’t asked again', async (_, answer) => {
+     where.app = true;
+-    ipcFetch.mockImplementation(answer);
++    browserFetch.mockImplementation(answer);
+     const { imageSource } = await images();
+     expect(await imageSource('/p/p1/logo')).toBeNull();
+     expect(await imageSource('/p/p1/logo')).toBeNull();
+-    expect(ipcFetch).toHaveBeenCalledTimes(1);
++    expect(browserFetch).toHaveBeenCalledTimes(1);
+   });
+ 
+   it('in the app is null when the image can’t be read', async () => {
+     where.app = true;
+-    ipcFetch.mockResolvedValue(png([1]));
++    browserFetch.mockResolvedValue(png([1]));
+     FakeFileReader.failing = true;
+     const { imageSource } = await images();
+     expect(await imageSource('/p/p1/logo')).toBeNull();
+@@ -107,17 +108,26 @@ describe('appFile (ATM-898)', () => {
+   it('in the browser is none, asking nothing: the page loads the address', async () => {
+     const { appFile } = await images();
+     expect(await appFile(url)).toBeUndefined();
+-    expect(ipcFetch).not.toHaveBeenCalled();
++    expect(browserFetch).not.toHaveBeenCalled();
+   });
+ 
+   it('in the app is the file the app read, with its type', async () => {
+     where.app = true;
+-    ipcFetch.mockResolvedValue(png([137, 80]));
++    browserFetch.mockResolvedValue(png([137, 80]));
+     const { appFile } = await images();
+     const file = await appFile(url);
+     expect(file?.type).toBe('image/png');
+     expect([...new Uint8Array(await file!.arrayBuffer())]).toEqual([137, 80]);
+-    expect(ipcFetch).toHaveBeenCalledWith(url);
++    expect(browserFetch).toHaveBeenCalledWith(url);
++  });
++
++  it('in the app asks the transport for a remote project’s file too, which its machine answers', async () => {
++    where.app = true;
++    const remote = '/api/v1/projects/d23a1c73%40box/files?path=docs%2Flogo.png';
++    browserFetch.mockResolvedValue(png([137, 80]));
++    const { appFile } = await images();
++    expect((await appFile(remote))?.type).toBe('image/png');
++    expect(browserFetch).toHaveBeenCalledWith(remote);
+   });
+ 
+   it.each([
+@@ -125,7 +135,7 @@ describe('appFile (ATM-898)', () => {
+     ['fails', () => Promise.reject(new Error('no app'))],
+   ])('in the app is none when the app %s', async (_, answer) => {
+     where.app = true;
+-    ipcFetch.mockImplementation(answer);
++    browserFetch.mockImplementation(answer);
+     const { appFile } = await images();
+     expect(await appFile(url)).toBeUndefined();
+   });
+diff --git a/docs/test-reports/ATM-1064/01-remote-images.png b/docs/test-reports/ATM-1064/01-remote-images.png
+new file mode 100644
+index 00000000..68327948
+Binary files /dev/null and b/docs/test-reports/ATM-1064/01-remote-images.png differ
+diff --git a/docs/test-reports/ATM-1064/02-remote-task-image.png b/docs/test-reports/ATM-1064/02-remote-task-image.png
+new file mode 100644
+index 00000000..75dab3d7
+Binary files /dev/null and b/docs/test-reports/ATM-1064/02-remote-task-image.png differ
+diff --git a/docs/test-reports/ATM-1064/report.md b/docs/test-reports/ATM-1064/report.md
+new file mode 100644
+index 00000000..02c058aa
+--- /dev/null
++++ b/docs/test-reports/ATM-1064/report.md
+@@ -0,0 +1,44 @@
++# ATM-1064: a remote project's images in the app
++
++Tested on 2026-12-15 in the remote projects harness ([tests/remote-e2e](../../../tests/remote-e2e/README.md)), with
++this branch's debug build of atm and the app: `run.mjs --cli-only --keep` added box's `alpha` to the client's default
++workspace, then the app was driven through WebKitWebDriver in the client container.
++
++## What was tested
++
++On box, in `alpha`:
++
++- `docs/images.md`, with two images of `docs/logo.png` (512 × 512): one relative to the document (`logo.png`), one
++  from the project's root (`/docs/logo.png`);
++- task ALPHA-4, whose description shows `docs/logo.png`.
++
++## Before the fix
++
++Opened in the app, both of the document's images kept their API address
++(`/api/v1/projects/d23a1c73%40box/files?path=docs%2Flogo.png`) and loaded nothing (natural width 0): only their alt
++text showed. The page read them through the app's own `file` command, which answered
++`"d23a1c73@box" isn't a project ID`. A remote project's ID is `<id>@<machine>`, and its routes are its machine's to
++answer (`api/remote.ts`), but `api/images.ts` skipped the transport that sends them there.
++
++## After the fix
++
++`api/images.ts` reads through `browserFetch`, the app's transport for every other request, so a remote project's
++image is fetched from its machine.
++
++| Where | Result |
++|---|---|
++| `docs/images.md`, the relative image | loads (a `blob:` URL, 512 px wide) |
++| `docs/images.md`, the image from the root | loads (512 px wide) |
++| ALPHA-4's description | loads (512 px wide) |
++
++![The document, both images showing](01-remote-images.png)
++
++![ALPHA-4, its image showing](02-remote-task-image.png)
++
++A remote project's logo goes through the same function (`imageSource`), so it is fixed by the same change. The
++harness's projects have no logo, so it wasn't seen.
++
++## Tests
++
++`tests/unit/images.test.ts` stubs the transport (`browserFetch`) instead of `ipcFetch`, with a case for a remote
++project's file.

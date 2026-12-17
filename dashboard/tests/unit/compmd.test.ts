@@ -12,6 +12,8 @@ import {
   externalLinks,
   frontmatter,
   FRONTMATTER_LINES,
+  ownFrontmatter,
+  textDocument,
   gutterRows,
   hrefOf,
   legibleRows,
@@ -19,13 +21,22 @@ import {
   linkAt,
   loadCompmd,
   NOWHERE,
+  registryOptions,
   resetCompmd,
   safeDecode,
   sandboxOptions,
   slug,
   taskData,
   taskOfHref,
+  withDocumentFiles,
   withRegistryPacks,
+  withRemoteData,
+  fetchRemote,
+  forgetRemoteCopies,
+  DOCUMENT_FILES_MAX,
+  REMOTE_COPY_KEPT_MS,
+  REMOTE_COPY_MAX_BYTES,
+  REMOTE_SOURCES_MAX,
   type GutterRow,
 } from '../../src/lib/compmd';
 import type { Task } from '../../src/lib/types';
@@ -97,6 +108,14 @@ describe('the sandbox’s options (ADR-006, CompMD 0.7.0)', () => {
     expect(options).toEqual({ ...stub.sandbox, modules: expect.any(Function), page: 'host' });
     expect('origin' in options).toBe(false);
   });
+
+  // ATM-1062: the sandbox's image gate is told every origin is allowed, so it asks about none, in the page and the app
+  it('every origin allowed, as compmd.config.json says, in the page and the app', () => {
+    for (const app of [false, true]) {
+      const options = sandboxOptions({ sandbox } as never, app) as { origins?: { configured?: unknown } };
+      expect(options.origins?.configured).toBe('any');
+    }
+  });
 });
 
 describe('packs from the registry (ATM-897)', () => {
@@ -124,6 +143,14 @@ describe('packs from the registry (ATM-897)', () => {
     expect(asked).toEqual([{ request: { path: 'a.md' }, options: { registries: 'the proxy', cache: 'the cache' } }]);
   });
 
+  // ATM-1070: @compmd/registry's `host` fetch takes only the page's own origin, and the app's proxy is on `compmd:`
+  it('the page fetches through the host’s proxy under atm serve, and from the registries directly in the app', () => {
+    const registry = { registries: { '*': 'https://registry.npmjs.org/' }, fetch: 'host' };
+    expect(registryOptions(registry, 'the cache', false)).toEqual({ ...registry, cache: 'the cache' });
+    expect(registryOptions(registry, 'the cache', true)).toEqual({ ...registry, fetch: 'direct', cache: 'the cache' });
+    expect(registryOptions({ registries: {} }, null, true)).toEqual({ registries: {}, fetch: 'direct', cache: null });
+  });
+
   it('without registries the request is as it was, and nothing is asked', async () => {
     const { compmd, asked } = served(async () => ({}), null);
     expect(await withRegistryPacks(compmd, { path: 'a.md' })).toEqual({ path: 'a.md' });
@@ -148,6 +175,226 @@ describe('packs from the registry (ATM-897)', () => {
     expect(modules(place)).toBe(module);
     const bundled = { pack: '@comp-markdown/mermaid', version: MERMAID, path: 'dist/mermaid.js' };
     expect(modules(bundled)).toEqual(sandbox.modules(bundled));
+  });
+});
+
+describe('a document’s own files (ATM-1070)', () => {
+  /** A fake processor's frontmatterOf: what each document names, by its path; asked records each call */
+  function processor(named: Record<string, { data?: string[]; import?: string[] }>) {
+    const asked: { path: string; files: string[] }[] = [];
+    return {
+      asked,
+      compmd: {
+        frontmatterOf: (request: unknown) => {
+          const { path, files } = request as { path: string; files: Record<string, string> };
+          asked.push({ path, files: Object.keys(files) });
+          if (!(path in named)) throw new Error('F001: no frontmatter');
+          const n = named[path];
+          return {
+            data: (n.data ?? []).map((from) => ({ from })),
+            settings: n.import ? { import: n.import.map((from) => ({ from })) } : {},
+          };
+        },
+      },
+    };
+  }
+  /** A project's files, read as the viewer reads them; reads records each */
+  function project(files: Record<string, string>) {
+    const reads: string[] = [];
+    return { reads, read: async (path: string) => (reads.push(path), files[path] ?? null) };
+  }
+  const request = (path = 'docs/report.md') => ({ path, files: { [path]: 'the report' }, host: {} });
+
+  it('gives a document the data files it names, resolved from its folder', async () => {
+    const { compmd } = processor({ 'docs/report.md': { data: ['./sales.csv', '../shared/regions.json'] } });
+    const { read, reads } = project({ 'docs/sales.csv': 'month,total', 'shared/regions.json': '[]' });
+    const out = await withDocumentFiles(compmd, request(), read);
+    expect(out.files).toEqual({
+      'docs/report.md': 'the report',
+      'docs/sales.csv': 'month,total',
+      'shared/regions.json': '[]',
+    });
+    expect(reads).toEqual(['docs/sales.csv', 'shared/regions.json']);
+    expect(out.host).toEqual({});
+  });
+
+  it('a `/` path is from the project’s root', async () => {
+    const { compmd } = processor({ 'docs/report.md': { data: ['/data/sales.csv'] } });
+    const { read } = project({ 'data/sales.csv': 'a' });
+    expect((await withDocumentFiles(compmd, request(), read)).files['data/sales.csv']).toBe('a');
+  });
+
+  it('follows an imported document of the project, and gives it its own data, read once each', async () => {
+    const { compmd, asked } = processor({
+      'docs/report.md': { import: ['./parts/kit.comp.md'], data: ['./sales.csv'] },
+      'docs/parts/kit.comp.md': { data: ['./icons.json', '../sales.csv'] },
+    });
+    const { read, reads } = project({
+      'docs/parts/kit.comp.md': 'kit',
+      'docs/parts/icons.json': '{}',
+      'docs/sales.csv': 's',
+    });
+    const out = await withDocumentFiles(compmd, request(), read);
+    expect(Object.keys(out.files)).toEqual([
+      'docs/report.md',
+      'docs/sales.csv',
+      'docs/parts/kit.comp.md',
+      'docs/parts/icons.json',
+    ]);
+    expect(reads).toEqual(['docs/sales.csv', 'docs/parts/kit.comp.md', 'docs/parts/icons.json']);
+    expect(asked.map((a) => a.path)).toEqual(['docs/report.md', 'docs/parts/kit.comp.md']);
+  });
+
+  it('reads nothing that isn’t a file of the project', async () => {
+    const { compmd } = processor({
+      'docs/report.md': {
+        data: ['https://example.com/x.csv', 'host:task', '@acme/kit/icons.json', '{{md.input.file}}', '../../out.csv'],
+        import: ['@comp-markdown/timeline@1'],
+      },
+    });
+    const { read, reads } = project({});
+    expect((await withDocumentFiles(compmd, request(), read)).files).toEqual(request().files);
+    expect(reads).toEqual([]);
+  });
+
+  it('leaves out a file that can’t be read: the processor reports it and shows the fallback', async () => {
+    const { compmd } = processor({ 'docs/report.md': { data: ['./gone.csv', './here.csv'] } });
+    const { read } = project({ 'docs/here.csv': 'h' });
+    expect(Object.keys((await withDocumentFiles(compmd, request(), read)).files)).toEqual([
+      'docs/report.md',
+      'docs/here.csv',
+    ]);
+  });
+
+  it('a frontmatter the processor can’t read gives nothing more', async () => {
+    const { compmd } = processor({});
+    const { read, reads } = project({});
+    expect(await withDocumentFiles(compmd, request(), read)).toEqual(request());
+    expect(reads).toEqual([]);
+  });
+
+  it(`reads at most ${DOCUMENT_FILES_MAX} files beside the document`, async () => {
+    const many = Array.from({ length: DOCUMENT_FILES_MAX + 5 }, (_, i) => `./d${i}.csv`);
+    const { compmd } = processor({ 'docs/report.md': { data: many } });
+    const files = Object.fromEntries(many.map((f) => [`docs/${f.slice(2)}`, 'x']));
+    const { read, reads } = project(files);
+    const out = await withDocumentFiles(compmd, request(), read);
+    expect(reads).toHaveLength(DOCUMENT_FILES_MAX);
+    expect(Object.keys(out.files)).toHaveLength(DOCUMENT_FILES_MAX + 1);
+  });
+
+  it('a file the request has already is not read again', async () => {
+    const { compmd } = processor({ 'docs/report.md': { data: ['./report.md'] } });
+    const { read, reads } = project({});
+    await withDocumentFiles(compmd, request(), read);
+    expect(reads).toEqual([]);
+  });
+});
+
+describe('a document’s remote data (ATM-1101)', () => {
+  afterEach(() => forgetRemoteCopies());
+
+  const doc: { path: string; files: Record<string, string>; remote?: Record<string, unknown> } = {
+    path: 'docs/report.md',
+    files: { 'docs/report.md': '---\n---\n' },
+  };
+  /** The processor's `sources`, listing `remote` (or throwing) */
+  const listing = (remote: string[] | Error) => ({
+    sources: () => {
+      if (remote instanceof Error) throw remote;
+      return { remote };
+    },
+  });
+  /** A web of `copies` by URL; any other URL fails. Every fetch is recorded */
+  const web = (copies: Record<string, string>) => {
+    const fetched: string[] = [];
+    const fetcher = async (url: string) => {
+      fetched.push(url);
+      return url in copies ? { text: copies[url], contentType: 'text/csv' } : null;
+    };
+    return { fetcher, fetched };
+  };
+  const A = 'https://data.example/a.csv';
+  const B = 'https://other.example/b.json';
+
+  it('each source CompMD lists is fetched and given back by its URL', async () => {
+    const { fetcher, fetched } = web({ [A]: 'x,y\n1,2', [B]: '[]' });
+    const out = await withRemoteData(listing([A, B]), doc, fetcher);
+    expect(fetched).toEqual([A, B]);
+    expect(out).toEqual({
+      ...doc,
+      remote: { [A]: { text: 'x,y\n1,2', contentType: 'text/csv' }, [B]: { text: '[]', contentType: 'text/csv' } },
+    });
+  });
+
+  it('nothing listed, or a request CompMD can’t read, is the request as it was, with nothing fetched', async () => {
+    const { fetcher, fetched } = web({});
+    expect(await withRemoteData(listing([]), doc, fetcher)).toBe(doc);
+    expect(await withRemoteData(listing(new Error('bad')), doc, fetcher)).toBe(doc);
+    expect(fetched).toEqual([]);
+  });
+
+  it('a source that fails is left out, so CompMD shows its fallback', async () => {
+    const { fetcher } = web({ [B]: '[]' });
+    const out = await withRemoteData(listing([A, B]), doc, fetcher);
+    expect(Object.keys(out.remote ?? {})).toEqual([B]);
+  });
+
+  it('at most REMOTE_SOURCES_MAX sources are fetched', async () => {
+    const urls = Array.from({ length: REMOTE_SOURCES_MAX + 3 }, (_, i) => `https://data.example/${i}.csv`);
+    const { fetcher, fetched } = web(Object.fromEntries(urls.map((u) => [u, 'x'])));
+    await withRemoteData(listing(urls), doc, fetcher);
+    expect(fetched).toEqual(urls.slice(0, REMOTE_SOURCES_MAX));
+  });
+
+  it('a copy is used again until it is REMOTE_COPY_KEPT_MS old, then fetched anew; a failure is not kept', async () => {
+    const { fetcher, fetched } = web({ [A]: 'x' });
+    let now = 1000;
+    await withRemoteData(listing([A, B]), doc, fetcher, () => now);
+    now += REMOTE_COPY_KEPT_MS - 1;
+    await withRemoteData(listing([A, B]), doc, fetcher, () => now);
+    now += 1;
+    await withRemoteData(listing([A]), doc, fetcher, () => now);
+    expect(fetched).toEqual([A, B, B, A]);
+  });
+});
+
+describe('fetching a remote source (ATM-1101)', () => {
+  const response = (body: string, init: ResponseInit = {}) => new Response(body, init);
+
+  it('without credentials or a referrer, following redirects, with its Content-Type', async () => {
+    const fetcher = vi.fn(async () => response('a,b', { headers: { 'content-type': 'text/csv' } }));
+    expect(await fetchRemote('https://data.example/a.csv', fetcher)).toEqual({ text: 'a,b', contentType: 'text/csv' });
+    expect(fetcher).toHaveBeenCalledWith('https://data.example/a.csv', {
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      redirect: 'follow',
+    });
+  });
+
+  it('no Content-Type is none: the URL’s extension decides', async () => {
+    const out = await fetchRemote('https://data.example/a.csv', async () => response('a'));
+    expect(out?.text).toBe('a');
+  });
+
+  it('a failure, an error status, or a copy too large, by its header or its body, is none', async () => {
+    const big = 'x'.repeat(REMOTE_COPY_MAX_BYTES + 1);
+    const cases: (typeof fetch)[] = [
+      async () => {
+        throw new TypeError('refused');
+      },
+      async () => response('gone', { status: 404 }),
+      async () => response('a', { headers: { 'content-length': String(REMOTE_COPY_MAX_BYTES + 1) } }),
+      async () => response(big),
+    ];
+    for (const fetcher of cases) expect(await fetchRemote('https://data.example/a.csv', fetcher)).toBeNull();
+  });
+
+  it('a copy at the limit is kept', async () => {
+    const out = await fetchRemote('https://data.example/a.csv', async () =>
+      response('x'.repeat(REMOTE_COPY_MAX_BYTES)),
+    );
+    expect(out?.text).toHaveLength(REMOTE_COPY_MAX_BYTES);
   });
 });
 
@@ -200,6 +447,8 @@ describe('what CompMD is given', () => {
       tz: 'Europe/Berlin',
       host: { task: taskData(task) },
     });
+    // Images and remote data from every origin, nothing asked (ATM-1062)
+    expect(request.allowedOrigins).toBe('any');
     // The task's data is the dashboard's to give
     const overridden = compmdRequest({ ...base, host: { y: 1 } } as never, '', task);
     expect(Object.keys(overridden.host)).toEqual(['task']);
@@ -212,6 +461,102 @@ describe('what CompMD is given', () => {
     const request = compmdRequest(base, '# Help', undefined);
     expect(request.files['task.comp.md']).toBe(text + '# Help');
     expect(request.host).toEqual({});
+  });
+});
+
+describe('a text’s own frontmatter (ATM-1102)', () => {
+  /** The fields of a frontmatter the dashboard wrote */
+  const fieldsOf = (document: string) => JSON.parse(document.split('\n')[1]);
+  const TASK = { from: 'host:task', as: 'task' };
+
+  it('a text that starts with one: its fields read as YAML, and the text after it', () => {
+    const own = ownFrontmatter(
+      '---\ntitle: Sales\nmd:\n  import:\n    - from: "@comp-markdown/chart@1"\n---\n# Body\n',
+    );
+    expect(own).toEqual({
+      fields: { title: 'Sales', md: { import: [{ from: '@comp-markdown/chart@1' }] } },
+      body: '# Body\n',
+    });
+  });
+
+  it('its forms: an empty one, a byte order mark, CRLF, trailing spaces, the text ending at it', () => {
+    expect(ownFrontmatter('---\n---\nx')).toEqual({ fields: {}, body: 'x' });
+    expect(ownFrontmatter(String.fromCharCode(0xfeff) + '---\na: 1\n---\nx')).toEqual({ fields: { a: 1 }, body: 'x' });
+    expect(ownFrontmatter('---\r\na: 1\r\n---\r\nx')).toEqual({ fields: { a: 1 }, body: 'x' });
+    expect(ownFrontmatter('--- \na: 1\n---  \nx')).toEqual({ fields: { a: 1 }, body: 'x' });
+    expect(ownFrontmatter('---\na: 1\n---')).toEqual({ fields: { a: 1 }, body: '' });
+  });
+
+  it('none: no `---` first, a block never closed, a list or a scalar, YAML that doesn’t parse', () => {
+    for (const text of [
+      '# Title\n---\na: 1\n---\n',
+      ' ---\na: 1\n---\n',
+      '---\na: 1\n',
+      '---\n- a\n- b\n---\n',
+      '---\njust words\n---\n',
+      '---\na: [1, 2\n---\n',
+      '',
+    ])
+      expect(ownFrontmatter(text), JSON.stringify(text)).toBeNull();
+  });
+
+  it('YAML’s core schema: a date stays a string, so every value is JSON’s', () => {
+    expect(ownFrontmatter('---\ndue: 2026-12-17\n---\n')?.fields).toEqual({ due: '2026-12-17' });
+  });
+
+  it('merged: the text’s fields, imports and data join the dashboard’s, the task first; the version is the dashboard’s', () => {
+    const merged = frontmatter(true, {
+      title: 'Sales',
+      md: {
+        version: 7,
+        import: [{ from: '@comp-markdown/chart@1', names: ['chart'] }],
+        data: [{ from: './s.csv', as: 's' }],
+      },
+    });
+    expect(fieldsOf(merged)).toEqual({
+      title: 'Sales',
+      md: {
+        version: 1,
+        import: [{ from: '@comp-markdown/chart@1', names: ['chart'] }],
+        data: [TASK, { from: './s.csv', as: 's' }],
+      },
+    });
+    expect(merged.split('\n').length - 1).toBe(FRONTMATTER_LINES);
+  });
+
+  it('a text can’t replace `md.data.task`: its own entry named `task` is left out', () => {
+    const merged = frontmatter(true, {
+      md: {
+        data: [
+          { from: './fake.json', as: 'task' },
+          { from: './s.csv', as: 's' },
+        ],
+      },
+    });
+    expect(fieldsOf(merged).md.data).toEqual([TASK, { from: './s.csv', as: 's' }]);
+  });
+
+  it('a text that is no task’s keeps its own data only; with none, no data at all', () => {
+    expect(fieldsOf(frontmatter(false, { md: { data: [{ from: './s.csv', as: 's' }] } })).md).toEqual({
+      version: 1,
+      data: [{ from: './s.csv', as: 's' }],
+    });
+    expect(fieldsOf(frontmatter(false, { title: 'Help' }))).toEqual({ title: 'Help', md: { version: 1 } });
+  });
+
+  it('an `md` or `md.data` that isn’t what CompMD reads is the dashboard’s alone', () => {
+    expect(fieldsOf(frontmatter(true, { md: 'nonsense' })).md).toEqual({ version: 1, data: [TASK] });
+    expect(fieldsOf(frontmatter(true, { md: { data: 'x' } })).md).toEqual({ version: 1, data: [TASK] });
+    expect(fieldsOf(frontmatter(false, { md: { data: 'x' } })).md).toEqual({ version: 1 });
+  });
+
+  it('the document CompMD is given: the merged frontmatter, then the text after its own; without one, as before', () => {
+    expect(textDocument('---\ntitle: T\n---\n# Body')).toBe(frontmatter(true, { title: 'T' }) + '# Body');
+    expect(textDocument('# Body')).toBe(frontmatter() + '# Body');
+    expect(textDocument('---\n- a\n---\n# Body', false)).toBe(frontmatter(false) + '---\n- a\n---\n# Body');
+    expect(compmdRequest(base, '---\ntitle: T\n---\nx', task).files['task.comp.md']).toBe(
+      frontmatter(true, { title: 'T' }) + 'x',
+    );
   });
 });
 

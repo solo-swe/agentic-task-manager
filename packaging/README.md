@@ -72,6 +72,13 @@ or delete a running program's file) and put the app's folder on the user's Path 
    installer, each with its `.sig`, signed with the updater key, and `latest.json` naming them) and `SHA256SUMS`.
    **The Windows installer isn't code-signed yet**: SmartScreen warns about an unknown publisher until it is, and users
    go past it with **More info**, then **Run anyway** (the README says so).
+
+   **What it reuses: nothing** (ADR-016 §1, ATM-1006). It builds from the tagged commit alone, with no cache and none
+   of CI's artifacts, every job in parallel. Its builds are fast because the release profile is thin LTO over 4
+   codegen units (`Cargo.toml`), not fat LTO over one: the app's compile, the longest step, takes about half the time.
+   To time the builds without releasing, run the **Release dry run** on a branch
+   (`gh workflow run "Release dry run" --ref <branch>`). It runs `release.yml`'s compile steps word for word, and
+   signs, notarizes, uploads and drafts nothing. It runs in no environment, so it can't read the release's secrets.
 4. Check the draft, then publish it. `.github/workflows/homebrew.yml` writes the formula and the cask to the tap, and
    `.github/workflows/skills.yml` the skills to `solo-swe/skills` (`npx skills add solo-swe/skills`); both can also be
    run by hand with a tag. Without its deploy key, the Skills workflow says so and does nothing.

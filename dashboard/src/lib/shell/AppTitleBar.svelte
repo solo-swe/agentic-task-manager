@@ -21,6 +21,7 @@
   import { dashboard } from '../state.svelte';
   import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
   import { tabTitle, type ProjectNaming } from '../places';
+  import { chosenTotal, countedTitle } from '../needs-you-choice';
   import { remoteHome } from '../api/remote';
   import AppMenus from './AppMenus.svelte';
   import HistoryArrows from './HistoryArrows.svelte';
@@ -48,9 +49,14 @@
     void appShell().then((s) => (shell = s));
   });
 
+  // What needs you in the window's workspace, of what Settings counts, while it shows the count on the title bar
+  // (ATM-1094): beside the tab's title, and in front of the window's title, as a browser's tab shows one
+  const waiting = $derived(dashboard.needsYouTitle ? chosenTotal(dashboard.projects, dashboard.needsYouChoice) : 0);
+
   $effect(() => {
-    document.title = title;
-    void setWindowTitle(title);
+    const counted = countedTitle(title, waiting);
+    document.title = counted;
+    void setWindowTitle(counted);
   });
 
   /** How a tab of workspace `workspace` names a project: its key, else its name as its page titles it (kept once shown,
@@ -98,6 +104,15 @@
         <h1 id="dashboard-title" title={appTabs.current ? hoverOf(appTabs.current) : undefined}>{shown.title}</h1>
       {/if}
     </div>
+  {/if}
+  <!-- What needs you in the workspace (ATM-1094), whatever the tab shows in the title's place -->
+  {#if waiting}
+    <span
+      class="app-titlebar-count"
+      id="app-titlebar-count"
+      title="{waiting} waiting for you in this workspace"
+      aria-label="{waiting} waiting for you">{waiting}</span
+    >
   {/if}
   <!-- The tab's own bar (ATM-830): what its page hands over (its sub-tabs, a review's or a document's title and
        actions), then its search, summary and pills; the free space between them still drags the window -->
@@ -153,6 +168,16 @@
     max-width: 30%;
     min-width: 0;
     padding-left: var(--space-3);
+  }
+  /* What needs you in the workspace (ATM-1094): the sidebar's badge, on the bar's line */
+  .app-titlebar-count {
+    background: var(--accent);
+    border-radius: var(--radius-pill);
+    color: var(--on-accent);
+    flex: none;
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    padding: 0 var(--space-2);
   }
   /* The tab's own bar (ATM-830): on the bar's line, taking the room left; the summary gives way first (cut short with
      …), then the pills go on a narrow window */

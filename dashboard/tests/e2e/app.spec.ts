@@ -1,7 +1,7 @@
 // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
 // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
 import { fileURLToPath } from 'node:url';
-import { addressOf, expect, loadFixture, openSettings, openView, projectDocument, test } from './helpers';
+import { addressOf, atmSummaryOf, expect, loadFixture, openSettings, openView, projectDocument, test } from './helpers';
 import { PREFS_KEY } from '../../src/lib/prefs';
 
 test.describe('the dashboard in the atm app', () => {
@@ -1335,6 +1335,55 @@ test.describe('the dashboard in the atm app', () => {
     ]);
   });
 
+  // ATM-1091: Settings ▸ Sidebar, followed by the sidebar at once
+  test('Settings ▸ Sidebar: grouped, each project’s tabs under its name, dragged within it only; the stripe off @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    tasksServer.link(`/projects/${id}/list`);
+    await page.goto('/');
+    await expect(page.locator('#app-sidebar')).toBeVisible();
+    await tasksServer.pushLink('/projects/second/list');
+    await tasksServer.pushLink(`/projects/${id}/progress`);
+    await tasksServer.pushLink('/settings/sidebar');
+    await page.locator('#sidebar-tabs-grouped').click();
+    /** Open's project headers as `[project]` (`[]` for the tabs of none) and its tabs by the title shown */
+    const shown = () =>
+      page
+        .locator('#app-sidebar-open > .app-sidebar-group, #app-sidebar-open > .app-sidebar-tab')
+        .evaluateAll((all) =>
+          all.map((el) =>
+            el.classList.contains('app-sidebar-group')
+              ? `[${(el as HTMLElement).dataset.group}]`
+              : el.querySelector('.app-sidebar-name')!.firstChild!.textContent,
+          ),
+        );
+    const first = [`[${id}]`, 'Tasks', 'Analysis', '[second]', 'Tasks', '[]', 'Settings'];
+    await expect.poll(shown).toEqual(first);
+    // Each header names its project as its row does; the tabs of none, Other
+    const header = (project: string) => page.locator(`#app-sidebar-open .app-sidebar-group[data-group="${project}"]`);
+    await expect(header(id)).toHaveText('Standard Project');
+    await expect(header('')).toHaveText('Other');
+    const tab = (address: string) => page.locator(`#app-sidebar-open .app-sidebar-tab[data-address^="${address}"]`);
+    // The second project's tab onto Standard Project's Analysis, inside its group: nowhere
+    await tab('/projects/second').dragTo(tab(`/projects/${id}/progress`));
+    await expect.poll(shown).toEqual(first);
+    // Analysis onto its project's Tasks: before it
+    await tab(`/projects/${id}/progress`).dragTo(tab(`/projects/${id}/list`));
+    await expect.poll(shown).toEqual([`[${id}]`, 'Analysis', 'Tasks', '[second]', 'Tasks', '[]', 'Settings']);
+    // Back to each tab titled with its project, then the stripe off: no tab has its project's color
+    await page.locator('#sidebar-tabs-titled').click();
+    await expect(page.locator('#app-sidebar-open .app-sidebar-group')).toHaveCount(0);
+    await expect(page.locator('#app-sidebar-open .app-sidebar-name').first()).toHaveText('Standard Project - Analysis');
+    await expect(page.locator('#app-sidebar-open .app-sidebar-tab-mark')).toHaveCount(3);
+    await page.getByText('The project’s color at each tab’s edge').click();
+    await expect(page.locator('#app-sidebar-open .app-sidebar-tab-mark')).toHaveCount(0);
+  });
+
   // ATM-904 (docs/ui-simplification-design.md §3.1, §3.2): the workspace's projects, each a tab that is always there
   test('the sidebar’s Projects rows: each project then All Projects; a row keeps its project’s tabs, a page out of them opens a tab; ⌥↓ moves it @webkit', async ({
     page,
@@ -1815,6 +1864,56 @@ test.describe('the dashboard in the atm app', () => {
     });
   }
 
+  test('a refused reorder says why in the status bar, not the sidebar; the bar stays one line, a cut part titled whole (ATM-1093) @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.setViewportSize({ width: 900, height: 700 });
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const why =
+      'build-box: the link to the remote was lost while moving the project, so the order is as it was before; try again once the machine is back';
+    tasksServer.workspaceRefusal = why;
+    await page.goto('/');
+    const bar = page.locator('#status-bar');
+    await expect(bar).toBeVisible();
+    const oneLine = (await bar.boundingBox())!.height;
+    await page.locator(`#app-sidebar-projects [data-row="${tasksServer.projectId}"] [role="tab"]`).focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    const notice = page.locator('#status-bar #workspace-notice');
+    await expect(notice).toHaveText(why);
+    await expect(page.locator('#app-sidebar [role="alert"]')).toHaveCount(0);
+    // Still one line, the links whole; the notice and the copyright cut short, each titled with its whole text
+    expect((await bar.boundingBox())!.height).toBe(oneLine);
+    await expect(notice).toHaveAttribute('title', why);
+    await expect(page.locator('#status-bar .footer-copyright')).toHaveAttribute('title', /© \d{4} Hakan Serce/);
+    const links = page.locator('#status-bar .footer-links');
+    expect(await links.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+
+  test('the web’s footer stays one line when narrow: the brand and the copyright cut short, titled whole (ATM-1093)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.setViewportSize({ width: 560, height: 700 });
+    tasksServer.use('standard');
+    await page.goto('/');
+    const footer = page.locator('#site-footer');
+    await expect(footer).toBeVisible();
+    const lineHeight = await footer.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 20);
+    const box = (await footer.boundingBox())!;
+    const padding = await footer.evaluate(
+      (el) => parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).paddingBottom),
+    );
+    // One line: no taller than a line and its padding (and the logo's few pixels)
+    expect(box.height).toBeLessThan(padding + lineHeight * 1.6);
+    await expect(page.locator('#site-footer .footer-copyright')).toHaveAttribute('title', /© \d{4} Hakan Serce/);
+    expect(await page.locator('#site-footer .footer-links').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  });
+
   test('the status bar (T-516): up to date, the agents at work, the copyright, the version and the links', async ({
     page,
     tasksServer,
@@ -2024,7 +2123,8 @@ test.describe('the dashboard in the atm app', () => {
       await page.goto('/');
       await page.locator('#workspace-look-trigger').click();
       const menu = page.locator('#workspace-look-menu');
-      await expect(menu.locator('.workspace-icon-choice')).toHaveCount(101);
+      // Its initial, the hundred icons, and the machines' six (ATM-1092)
+      await expect(menu.locator('.workspace-icon-choice')).toHaveCount(107);
       // Each drawn in the workspace's color, as it will show
       const blue = await menu.locator('[data-icon="rocket"]').evaluate((el) => getComputedStyle(el).color);
       await menu.locator('[data-icon="rocket"]').click();
@@ -2433,20 +2533,86 @@ test.describe('the dashboard in the atm app', () => {
     await tasksServer.asApp();
     tasksServer.use('standard');
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
-    // Only the workspace and the two switches: the app reads the counts and writes the notifications itself
+    // Only the workspace, what Settings counts (ATM-1094) and the two switches: the app reads the counts and writes
+    // the notifications itself
+    const every = { review: true, code_reviews: true, blocked: true, together: true, active_sprint_only: false };
     await expect
       .poll(() => tasksServer.needsYouCalls.at(-1))
-      .toEqual({ workspace: 'default', badge: true, notify: true });
+      .toEqual({ workspace: 'default', choice: every, badge: true, notify: true });
     await tasksServer.chooseMenu({ kind: 'settings' });
     await page.locator('#settings-item-general').click();
     await page.locator('label:has(#needs-you-badge-check)').click();
     await expect
       .poll(() => tasksServer.needsYouCalls.at(-1))
-      .toEqual({ workspace: 'default', badge: false, notify: true });
+      .toEqual({ workspace: 'default', choice: every, badge: false, notify: true });
     await page.locator('label:has(#needs-you-notify-check)').click();
     await expect
       .poll(() => tasksServer.needsYouCalls.at(-1))
-      .toEqual({ workspace: 'default', badge: false, notify: false });
+      .toEqual({ workspace: 'default', choice: every, badge: false, notify: false });
+    // A kind turned off, and the active sprint's only: told at once
+    await page.locator('label:has(#notify-kind-blocked)').click();
+    await page.locator('#notify-scope-active').click();
+    await expect
+      .poll(() => tasksServer.needsYouCalls.at(-1))
+      .toEqual({
+        workspace: 'default',
+        choice: { ...every, blocked: false, active_sprint_only: true },
+        badge: false,
+        notify: false,
+      });
+  });
+
+  test('what needs you, as Settings counts it (ATM-1094): on the title bar and a project’s row, of every sprint or the active one', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    // In review in the active sprint; blocked on you and to do with you in a later one
+    const data = {
+      meta: { project: 'Counted', sprints: [{ id: 'Now', state: 'active' }, { id: 'Later' }] },
+      tasks: [
+        { id: 'T-1', name: 'Reviewed', type: 'feature', status: 'in_review', sprint: 'Now' },
+        { id: 'T-2', name: 'Asked', type: 'feature', status: 'blocked', waiting_on: 'user', sprint: 'Later' },
+        { id: 'T-3', name: 'Together', type: 'feature', status: 'todo', with: 'user', sprint: 'Later' },
+      ],
+    };
+    tasksServer.use(data).withOwnSummary(atmSummaryOf(data));
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    const titleCount = page.locator('#app-titlebar-count');
+    const rowCount = page.locator(`#app-sidebar-projects [data-row="${tasksServer.projectId}"] .app-sidebar-badge`);
+    // Every kind, of every sprint
+    await expect(titleCount).toHaveText('3');
+    await expect(rowCount).toHaveText('3');
+    await expect.poll(() => page.title()).toMatch(/^\(3\) /);
+
+    await tasksServer.chooseMenu({ kind: 'settings' });
+    await page.locator('#settings-item-general').click();
+    // The active sprint's only: the task in review
+    await page.locator('#notify-scope-active').click();
+    await expect(titleCount).toHaveText('1');
+    await expect(rowCount).toHaveText('1');
+    // Without tasks in review, nothing waits there
+    await page.locator('label:has(#notify-kind-review)').click();
+    await expect(titleCount).toHaveCount(0);
+    await expect(rowCount).toHaveCount(0);
+    await expect.poll(() => page.title()).not.toMatch(/^\(/);
+    // Every sprint again: blocked and to do with you
+    await page.locator('#notify-scope-all').click();
+    await expect(titleCount).toHaveText('2');
+    await expect(rowCount).toHaveText('2');
+    // Each place turned off on its own
+    await page.locator('label:has(#needs-you-title-check)').click();
+    await expect(titleCount).toHaveCount(0);
+    await expect(rowCount).toHaveText('2');
+    await page.locator('label:has(#needs-you-tab-check)').click();
+    await expect(rowCount).toHaveCount(0);
+    // Remembered
+    await page.reload();
+    await expect(page.locator('#settings-page')).toBeVisible();
+    await expect(page.locator('#notify-scope-all')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('#notify-kind-review')).not.toBeChecked();
+    await expect(page.locator('#needs-you-title-check')).not.toBeChecked();
+    await expect(page.locator('#needs-you-tab-check')).not.toBeChecked();
   });
 
   test('deep links (T-459): the one the app was started with opens its page; a later one too; anything else is ignored', async ({

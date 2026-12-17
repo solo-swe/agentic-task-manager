@@ -9,13 +9,15 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-use atm_common::{Error, Machine, MachineId, MachineRoute, ProjectId, Result, WorkspaceId};
+use atm_common::{
+    Error, Machine, MachineId, MachineOs, MachineRoute, ProjectId, Result, WorkspaceId,
+};
 use atm_db::subscription::{OnChange, Subscription};
 use atm_protocol::{
     Call, Event, HttpBody, HttpHeader, HttpHeaders, HttpMethod, ProtocolError, RemoteId, Reply,
     RequestPath,
 };
-use corridor::{Fix, Update};
+use corridor::{Fix, Update, Versions};
 use tokio::sync::watch;
 
 mod corridor_client;
@@ -53,6 +55,10 @@ pub trait MachineLink: Send + Sync {
 
     /// The connection's state now, telling each change.
     fn states(&self) -> watch::Receiver<LinkState>;
+
+    /// The system the machine runs, as it said once connected (corridor's host information, ATM-1092); none while
+    /// not connected, or for a system atm doesn't name.
+    fn os(&self) -> Option<MachineOs>;
 
     /// Subscribe to what `subscription` names there (ATM-1048): its updates, until it ends or is dropped. corridor
     /// opens it again after a reconnect, telling [`Update::Resubscribed`] first.
@@ -222,9 +228,12 @@ pub enum LinkState {
     Offline,
     /// Connected, but nothing answers at atm's socket there: `atm service` isn't running
     EndpointUnavailable,
-    /// The two sides' versions don't work together
+    /// The two sides' versions don't work together: the protocol's here and there (atm's, or corridor's when it is
+    /// corridor's that differ), to show (ATM-1060)
     VersionMismatch {
         update: UpdateSide,
+        here: u32,
+        there: u32,
     },
     /// A host key not seen before: the user confirms its fingerprint
     HostKeyUnknown {
@@ -259,7 +268,8 @@ impl LinkState {
         use ::corridor::State as S;
         match state {
             _ if connected => Self::Connected,
-            S::Connecting | S::Connected(_) => Self::Connecting,
+            // The bridge runs there and waits for atm service's answer (corridor 1.0): still connecting, to the user
+            S::Connecting | S::WaitingForRemoteSide | S::Connected(_) => Self::Connecting,
             S::Installing {
                 attempt,
                 sent,
@@ -273,7 +283,7 @@ impl LinkState {
             S::AwaitingApproval { url } => Self::AwaitingApproval { url: url.clone() },
             S::Reconnecting { at, why, .. } => Self::Reconnecting {
                 retry_in: at.saturating_duration_since(now).as_secs(),
-                why: why.clone(),
+                why: why.to_string(),
             },
             S::Offline => Self::Offline,
             S::Failed(error) => Self::failed(error),
@@ -286,12 +296,18 @@ impl LinkState {
         use ::corridor::Error as E;
         match error {
             E::EndpointUnavailable { .. } => Self::EndpointUnavailable,
-            E::VersionMismatch { fix, .. } => Self::VersionMismatch {
-                update: match fix {
-                    Fix::UpdateClient => UpdateSide::ThisApp,
-                    Fix::UpdateRemote => UpdateSide::Machine,
-                },
-            },
+            E::VersionMismatch { fix, versions } => {
+                let (Versions::App { client, remote } | Versions::Corridor { client, remote }) =
+                    *versions;
+                Self::VersionMismatch {
+                    update: match fix {
+                        Fix::UpdateClient => UpdateSide::ThisApp,
+                        Fix::UpdateRemote => UpdateSide::Machine,
+                    },
+                    here: client,
+                    there: remote,
+                }
+            }
             E::HostKeyUnknown { fingerprint } => Self::HostKeyUnknown {
                 fingerprint: fingerprint.clone(),
             },
@@ -328,16 +344,27 @@ impl LinkState {
                 format!("{machine} offline · retrying in {retry_in} s")
             }
             Self::Offline => format!("{machine} offline · waiting for the network"),
+            // Nothing at atm's socket: atm not installed there looks the same (ATM-1060)
             Self::EndpointUnavailable => format!(
-                "atm isn't running on {machine}: run atm service start there (atm service install starts it at \
-                 every login)"
+                "atm isn't running on {machine}: install atm there if it isn't, then run atm service start there \
+                 (atm service install starts it at every login)"
             ),
             Self::VersionMismatch {
                 update: UpdateSide::ThisApp,
-            } => format!("atm on {machine} is newer than this app's: update this app"),
+                here,
+                there,
+            } => format!(
+                "atm on {machine} is newer than this app's (its protocol version {there}, this app's {here}): update \
+                 this app"
+            ),
             Self::VersionMismatch {
                 update: UpdateSide::Machine,
-            } => format!("atm on {machine} is older than this app's: update atm on {machine}"),
+                here,
+                there,
+            } => format!(
+                "atm on {machine} is older than this app's (its protocol version {there}, this app's {here}): update \
+                 atm on {machine}"
+            ),
             Self::HostKeyUnknown { fingerprint } => {
                 format!(
                     "{machine}'s host key isn't known yet: confirm its fingerprint, {fingerprint}"
@@ -554,6 +581,79 @@ pub fn call_failure_in(machine: &str, error: &::corridor::Error, now: &LinkState
     })
 }
 
+/// Why ssh couldn't open a machine's connection, from what it said (corridor's `why` when it retries): the step that
+/// failed, so the user is told what to check (ATM-1060).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnreachedHost {
+    /// The name doesn't resolve: no such host, or a `Host` entry that names none
+    NotFound,
+    /// The host answered, but nothing listens on its ssh port
+    Refused,
+    /// Nothing answered: the host is off, or not on this network
+    NoAnswer,
+}
+
+impl UnreachedHost {
+    /// What ssh's words `why` say failed, if they say: the messages of OpenSSH's own and of the systems' resolvers
+    /// (glibc, macOS, Windows), matched case-blind as their wording varies. corridor's own *the bridge stopped
+    /// answering* (it gives up before ssh's own timeout) is no answer too: on an address nothing answers at, it is
+    /// what comes first.
+    #[must_use]
+    pub fn of(why: &str) -> Option<Self> {
+        let why = why.to_ascii_lowercase();
+        let any = |words: &[&str]| words.iter().any(|w| why.contains(w));
+        if any(&[
+            "could not resolve hostname",
+            "name or service not known",
+            "nodename nor servname",
+            "no such host is known",
+            "temporary failure in name resolution",
+            "no address associated with hostname",
+        ]) {
+            Some(Self::NotFound)
+        } else if any(&["connection refused"]) {
+            Some(Self::Refused)
+        } else if any(&[
+            "timed out",
+            "no route to host",
+            "network is unreachable",
+            "host is down",
+            "stopped answering",
+        ]) {
+            Some(Self::NoAnswer)
+        } else {
+            None
+        }
+    }
+}
+
+/// The first connection to the machine called `machine` lost `error` while it was `now`: when it is retrying, the step
+/// ssh failed at, said so with what to check (ATM-1060); else as [`call_failure_in`] tells it (a stopped connection's
+/// reason: atm not running there, the login refused, …).
+#[must_use]
+pub fn first_connection_failure(
+    machine: &str,
+    error: &::corridor::Error,
+    now: &LinkState,
+) -> Error {
+    let LinkState::Reconnecting { why, .. } = now else {
+        return call_failure_in(machine, error, now);
+    };
+    Error::failed(match UnreachedHost::of(why) {
+        Some(UnreachedHost::NotFound) => format!(
+            "{machine} wasn't found ({why}): check its name, or the Host entry for it in ~/.ssh/config"
+        ),
+        Some(UnreachedHost::Refused) => format!(
+            "{machine} refused the connection ({why}): check that ssh runs there, on the port you gave"
+        ),
+        Some(UnreachedHost::NoAnswer) => format!(
+            "{machine} didn't answer ({why}): check that it is on and on your network (a VPN or tailnet you use \
+             for it)"
+        ),
+        None => format!("{machine} couldn't be reached ({why})"),
+    })
+}
+
 /// A call's failure on the machine called `machine`, as atm's error: the handler's refusal by its code (`too_large`,
 /// `bad_request`), a request too large for corridor, else the words of the state it leaves the connection in.
 #[must_use]
@@ -575,12 +675,12 @@ pub fn call_failure(machine: &str, error: &::corridor::Error) -> Error {
     }
 }
 
-/// What `ssh` is given to reach `machine`: its host, as `user@host` with a user. A port isn't, as corridor's route
-/// through the system's `ssh` takes none: a machine on another port is reached by a `Host` entry of `~/.ssh/config`
-/// named as its host, with its port there.
+/// What `ssh` is given to reach `machine`: its host, as `user@host` with a user; on a port other than 22, an ssh URI
+/// with it, `ssh://user@host:2222` (corridor 1.0 takes a port only in the destination, so the user's `~/.ssh/config`
+/// still says the rest).
 ///
 /// # Errors
-/// `Refused` for a route this atm doesn't know, or a port other than 22.
+/// `Refused` for a route this atm doesn't know.
 pub fn ssh_destination(machine: &Machine) -> Result<String> {
     if machine.route() != Some(MachineRoute::Ssh) {
         return Err(Error::Refused(format!(
@@ -588,17 +688,15 @@ pub fn ssh_destination(machine: &Machine) -> Result<String> {
             machine.name()
         )));
     }
-    if machine.port().is_some_and(|port| port.get() != 22) {
-        return Err(Error::Refused(format!(
-            "{} is on port {}, which atm can't give ssh yet: add a Host entry for it to ~/.ssh/config, with its \
-             port, and use that name as its host",
-            machine.name(),
-            machine.port().map_or(0, std::num::NonZeroU16::get)
-        )));
-    }
-    Ok(match machine.user() {
-        Some(user) => format!("{}@{}", user.as_str(), machine.host().as_str()),
-        None => machine.host().as_str().to_string(),
+    let host = machine.host().as_str();
+    let user = machine.user().map(|user| format!("{}@", user.as_str()));
+    let user = user.as_deref().unwrap_or("");
+    Ok(match machine.port().map(std::num::NonZeroU16::get) {
+        // Another port is part of the destination, as an ssh URI (corridor 1.0, OpenSSH 7.7 on): an IPv6 address in
+        // brackets there; on 22, or none, ssh's own form, so the user's ~/.ssh/config says the rest
+        Some(port) if port != 22 && host.contains(':') => format!("ssh://{user}[{host}]:{port}"),
+        Some(port) if port != 22 => format!("ssh://{user}{host}:{port}"),
+        _ => format!("{user}{host}"),
     })
 }
 

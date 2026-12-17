@@ -112,11 +112,11 @@ describe('the steps of connecting the first time', () => {
     ],
     [{ kind: 'endpoint_unavailable' }, { step: 'failure', title: 'atm isn’t running on box' }],
     [
-      { kind: 'version_mismatch', update: 'machine' },
+      { kind: 'version_mismatch', update: 'machine', here: 3, there: 2 },
       { step: 'failure', title: 'atm on box is too old' },
     ],
     [
-      { kind: 'version_mismatch', update: 'this_app' },
+      { kind: 'version_mismatch', update: 'this_app', here: 2, there: 3 },
       { step: 'failure', title: 'atm on box is too new for this app' },
     ],
     [

@@ -2,6 +2,17 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
+## [0.51.0] - 2026-12-17
+
+- Agents send their work to you for review by default, and go on with other tasks while it waits.
+- Choose what the app's sidebar shows for each project, with a preview, and what counts as needing you and where
+  that count shows.
+- Projects from another machine sit under that machine's name in the sidebar, and machines on any SSH port can be
+  added.
+- Task descriptions can use everything documents can: data files, components from the registry, their own settings.
+- Videos and music players in documents play in the app, and charts can load their data from the web.
+- When adding a machine fails, the app says which step went wrong and what to do about it.
+
 ## [0.50.0] - 2026-12-14
 
 - Add a build box or a server you reach over SSH, and put its projects in a workspace beside your own, in the app.

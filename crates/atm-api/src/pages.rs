@@ -4,7 +4,15 @@
 use atm_common::MachineId;
 
 /// The Settings page's sections, each at `settings/<section>` (`address.ts` `SETTINGS_SECTIONS`)
-const SETTINGS_SECTIONS: [&str; 6] = ["look", "documents", "tabs", "features", "general", "about"];
+const SETTINGS_SECTIONS: [&str; 7] = [
+    "look",
+    "documents",
+    "tabs",
+    "sidebar",
+    "features",
+    "general",
+    "about",
+];
 
 /// A page's path without its leading `/` and an optional trailing `/`: the root, `board`, `list` (every project's
 /// tasks as a list, ATM-751), `progress`, `agents`, `timeline` (ATM-818), `reviews` (every project's, ATM-575), `new` (the app's new tab,
@@ -145,6 +153,8 @@ mod tests {
             "/settings/look",
             "/settings/about/",
             "/w/work/settings/features",
+            // What the sidebar shows (ATM-1091)
+            "/settings/sidebar",
             "/help",
             "/w/work/help/",
             // A remote project's pages (ATM-1040)
