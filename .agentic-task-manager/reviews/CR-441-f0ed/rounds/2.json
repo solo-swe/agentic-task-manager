@@ -1,0 +1,32 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "range",
+    "base": "0885b7c220da7fa4d36afa429a6bf955f0279867",
+    "head": "c5f60a7f1cbcaf4eca06a05cf0e6f8370973dc6e"
+  },
+  "files": [
+    {
+      "path": "docs/git-ref-store-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/sidedb-0.1-spike.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.1/src/main.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.1/src/model.rs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-17T18:46:52Z"
+}
