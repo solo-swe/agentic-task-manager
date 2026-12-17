@@ -2577,7 +2577,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1104,
+    "next_number": 1105,
     "review": "async"
   },
   "tasks": [
@@ -22369,6 +22369,43 @@
         "number": 88,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/88"
       }
+    },
+    {
+      "id": "01a28268-070e-72a6-914c-71aac75bfc00",
+      "name": "A push that changes only the task folder still posts CI passed",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "ci",
+        "release-speed"
+      ],
+      "description": "Found on PR #88 (the 0.51.0 release). `ci.yml` skips a push that changes only `.agentic-task-manager/` (`paths-ignore`). Since ATM-1005 a release PR takes its one required check, `CI passed`, from its branch's push run of its head commit. So a release branch whose last commit is a task-folder change (a review folder, an approval, `atm vcs pr`'s record, as at every release's end) has no check on its head, and its PR can't merge without an admin bypass of the ruleset. Hakan merges PR #88 that way.\n\n## Change\nA push that changes only the task folder still reports `CI passed`, with nothing else running, so the PR's head always has the check. One way: drop the `paths-ignore` and have a first job decide from the push's changed files whether the rest runs, with the gate passing when the change was the task folder alone. The gate must still fail on any other skipped, failed or canceled job (ADR-016 §2), and the decision must not be fooled by a push that mixes task-folder and code changes. Weigh it against the alternatives and record the choice in ADR-016.\n\nThis changes the CI workflow: Hakan approves the change before it lands, and `docs/security-architecture.md` (I21, the gate) is updated in the same PR.\n\n## Tests\n`ci-workflow.test.ts` (the trigger, the deciding job, the gate's condition). A probe: a task-folder-only push on a branch gets `CI passed` in seconds; a push with code runs everything.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        ".github/workflows/ci.yml",
+        "dashboard/tests/checks/ci-workflow.test.ts",
+        "docs/adr/ADR-016-fast-ci-and-releases.md",
+        "docs/security-architecture.md",
+        "AGENTS.md"
+      ],
+      "created_at": "2026-12-17T05:09:45Z",
+      "updated_at": "2026-12-17T05:09:45Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Mobile Apps",
+          "from": "2026-12-17T05:09:45Z"
+        }
+      ],
+      "sprint": "Mobile Apps",
+      "related": [
+        "01a26e0b-26ca-73fe-9313-08c90781f799"
+      ],
+      "number": 1104
     }
   ]
 }
