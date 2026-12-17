@@ -2,12 +2,12 @@
 id = "01a28235-32df-7622-862b-134e3ef7d40b"
 number = 439
 title = "Release 0.51.0"
-status = "open"
+status = "approved"
 tasks = ["ATM-1103"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-17T04:14:14Z
-updated = 2026-12-17T04:14:14Z
+updated = 2026-12-17T04:24:41Z
 +++
 
 Release 0.51.0, the sprint _Fast Releases_.
