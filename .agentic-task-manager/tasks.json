@@ -13362,14 +13362,21 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-12T10:05:10Z",
-      "updated_at": "2026-12-12T10:05:10Z",
+      "updated_at": "2026-12-17T07:44:45Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
       "number": 977,
       "from": [
         "IN-48"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-17T07:44:45Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work"
     },
     {
       "id": "01a269ba-02f4-72c9-82a5-6417934f15ce",
