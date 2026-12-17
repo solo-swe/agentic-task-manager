@@ -12737,7 +12737,7 @@
         "docs/theming-design.md"
       ],
       "created_at": "2026-12-12T07:49:54Z",
-      "updated_at": "2026-12-15T00:02:08Z",
+      "updated_at": "2026-12-17T07:39:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "related": [
@@ -12746,7 +12746,14 @@
       "number": 968,
       "from": [
         "IN-57"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "ATM 1.0.0 Release",
+          "from": "2026-12-17T07:39:54Z"
+        }
+      ],
+      "sprint": "ATM 1.0.0 Release"
     },
     {
       "id": "01a2694e-76e3-74a9-85b2-5be65d6ec221",
