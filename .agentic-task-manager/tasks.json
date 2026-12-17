@@ -2987,9 +2987,9 @@
         "dashboard/src/lib/reviews/ReviewList.svelte"
       ],
       "created_at": "2026-11-18T21:17:14Z",
-      "updated_at": "2026-11-20T11:41:00Z",
+      "updated_at": "2026-12-17T06:59:20Z",
       "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Code reviews in the app",
@@ -3000,6 +3000,10 @@
           "sprint": "Task&review state machine",
           "from": "2026-11-19T10:01:16Z",
           "to": "2026-11-20T11:41:00Z"
+        },
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-17T06:59:20Z"
         }
       ],
       "components": [
@@ -3007,7 +3011,8 @@
         "docs"
       ],
       "with": "user",
-      "number": 628
+      "number": 628,
+      "sprint": "Code Reviews That Work"
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a944947d1493",
@@ -3101,14 +3106,21 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-11-23T22:21:05Z",
+      "updated_at": "2026-12-17T06:59:20Z",
       "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
+      "updated_by": "claude:04883633",
       "review": "async",
       "number": 745,
       "components": [
         "dashboard"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-17T06:59:20Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work"
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a9476f7fe2b6",
@@ -3200,14 +3212,21 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-11-23T22:21:06Z",
+      "updated_at": "2026-12-17T06:59:20Z",
       "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
+      "updated_by": "claude:04883633",
       "review": "async",
       "number": 747,
       "components": [
         "dashboard"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-17T06:59:20Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work"
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a949c1da298e",
@@ -8843,13 +8862,20 @@
         "docs/review-page-design.md"
       ],
       "created_at": "2026-12-06T22:42:46Z",
-      "updated_at": "2026-12-06T22:42:46Z",
+      "updated_at": "2026-12-17T06:59:20Z",
       "created_by": "claude:04f0ee31",
-      "updated_by": "claude:04f0ee31",
+      "updated_by": "claude:04883633",
       "related": [
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
-      "number": 913
+      "number": 913,
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-17T06:59:20Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work"
     },
     {
       "id": "01a24d86-265b-71f6-9c44-333669e96580",
@@ -22478,7 +22504,7 @@
       "description": "Found on PR #88 (the 0.51.0 release). `ci.yml` skips a push that changes only `.agentic-task-manager/` (`paths-ignore`). Since ATM-1005 a release PR takes its one required check, `CI passed`, from its branch's push run of its head commit. So a release branch whose last commit is a task-folder change (a review folder, an approval, `atm vcs pr`'s record, as at every release's end) has no check on its head, and its PR can't merge without an admin bypass of the ruleset. Hakan merges PR #88 that way.\n\n## Change\nA push that changes only the task folder still reports `CI passed`, with nothing else running, so the PR's head always has the check. One way: drop the `paths-ignore` and have a first job decide from the push's changed files whether the rest runs, with the gate passing when the change was the task folder alone. The gate must still fail on any other skipped, failed or canceled job (ADR-016 §2), and the decision must not be fooled by a push that mixes task-folder and code changes. Weigh it against the alternatives and record the choice in ADR-016.\n\nThis changes the CI workflow: Hakan approves the change before it lands, and `docs/security-architecture.md` (I21, the gate) is updated in the same PR.\n\n## Tests\n`ci-workflow.test.ts` (the trigger, the deciding job, the gate's condition). A probe: a task-folder-only push on a branch gets `CI passed` in seconds; a push with code runs everything.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         ".github/workflows/ci.yml",
@@ -22488,7 +22514,7 @@
         "AGENTS.md"
       ],
       "created_at": "2026-12-17T05:09:45Z",
-      "updated_at": "2026-12-17T05:09:45Z",
+      "updated_at": "2026-12-17T07:05:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22501,7 +22527,16 @@
       "related": [
         "01a26e0b-26ca-73fe-9313-08c90781f799"
       ],
-      "number": 1104
+      "number": 1104,
+      "skipped_at": "2026-12-17T07:05:13Z",
+      "notes": [
+        {
+          "at": "2026-12-17T07:05:13Z",
+          "kind": "note",
+          "text": "Skipped: sidedb will make it obsolete: task data leaves the working tree, so pushes of only the task folder go away (Hakan, 2026-12-17)",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a282c1-94e2-70a3-8854-b9c70ab98829",
@@ -22524,16 +22559,21 @@
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-17T06:47:34Z",
-      "updated_at": "2026-12-17T06:47:35Z",
+      "updated_at": "2026-12-17T06:59:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Mobile Apps",
-          "from": "2026-12-17T06:47:34Z"
+          "from": "2026-12-17T06:47:34Z",
+          "to": "2026-12-17T06:59:20Z"
+        },
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-17T06:59:20Z"
         }
       ],
-      "sprint": "Mobile Apps",
+      "sprint": "Code Reviews That Work",
       "number": 1105,
       "components": [
         "dashboard"
