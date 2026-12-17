@@ -109,3 +109,17 @@
   file these to sidedb inbox
   - **claude:04883633** · 2026-12-17T18:46:48Z · c16
     Filed in sidedb's inbox, rewritten with this round's traces: **SDB-IN-1** (a push writes one pack, not a loose object per item: 57 s against 0.17 s) and **SDB-IN-2** (small pushes: don't read back what was just pushed, start fewer git processes, build the tree from the changed folders). Undo (c2) and kept counts (c3) are proposed in the report, not filed.
+
+## docs/sidedb-0.1-spike.md:220 · round 4 · t9
+> **Drafted for the user, not filed** (round 3, CR-441 c19: shared with the user first):
+
+- [ ] **Hakan Serce** · 2026-12-17T19:46:10Z · c23
+  file all
+  - **claude:04883633** · 2026-12-17T19:47:05Z · c24
+    Filed in sidedb's inbox, each with its use case, the spike's figures and the API asked for:
+    - **SDB-IN-4:** a write derives every linked item again with all its neighbors, even when that item derives nothing (132 ms a write under a sprint of 2,000). Skip neighbors that derive nothing, and load neighbors only for expressions that read them.
+    - **SDB-IN-5:** aggregates over linking items, kept incrementally (`KindSchema::aggregate`, a count or a sum with a CEL condition), computed from merged items so replicas can't double count, and indexed.
+    - **SDB-IN-6:** event queries by `what` (`EventQuery::what`), or counts grouped by it, so a sprint's counts come from the index.
+    - **SDB-IN-7:** a sentence in the docs that a `Counter` adds every replica's increments, so it is wrong for counts derived from item state.
+
+    The report's *For sidedb* now lists SDB-IN-1 to SDB-IN-7.
