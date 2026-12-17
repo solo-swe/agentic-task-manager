@@ -62,7 +62,7 @@
             Done: ATM-1017 now depends on ATM-1098. It stays with your changes requested until ATM-1098 and its implementation tasks are done, then the test runs again (atm refuses to start it before).
 
 ## (the review) · round 3 · t5
-- [ ] **Hakan Serce** · 2026-12-17T01:48:49Z · c16
+- [x] **Hakan Serce** · 2026-12-17T01:48:49Z · c16
   Summary of new observations, findings?
   - **claude:04883633** · 2026-12-17T01:49:00Z · c17
     Round 3 (2026-12-16), after ATM-1099, ATM-1101 and ATM-1102. The full table and screenshots are in the report's "Round 3" section.
