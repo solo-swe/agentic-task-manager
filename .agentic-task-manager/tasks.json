@@ -21740,11 +21740,11 @@
       "description": "Agreed on CR-443 (t2, c10 to c13): a live review has **no rounds**. It is the live diff of a chosen working tree against a chosen branch or commit, `HEAD` by default. Today it is built from working-copy rounds and checkpoints; this replaces them. Kept apart from ATM-1071, where every review round becomes a commit range.\n\n## Change\n- **What is compared:** the reviewer picks the working tree (the project's own, or one of its worktrees) and the branch or commit it is compared with, `HEAD` by default; the page shows that diff as it is now, and follows the working tree as it changes.\n- **Comments** anchor to that live diff: a file, a side and lines, followed as the working tree changes (moved with the lines, or shown as outdated when their lines are gone), with no round number.\n- **Approving** a live review now that there is no round: say what it approves (the diff as it was when approved, kept as a commit-free fingerprint or a hidden ref) and how a later `atm task state … done` checks that the change it finishes is the one approved (today's live approval checks the round's patch).\n- **Drop** today's working-copy rounds and checkpoints for live reviews; old live reviews stay readable.\n\n## Tests\nUnit tests of the live diff's model (its picks, comment anchoring and following, approval's check), the CLI suite for the commands that change, and e2e for picking the working tree and the commit on the page.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-18T10:03:16Z",
-      "updated_at": "2026-12-18T21:29:24Z",
+      "updated_at": "2026-12-18T21:31:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21764,7 +21764,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "b2740298c19596af2c68e5c00149bf60da38fe6e",
+      "code_reviews": [
+        {
+          "id": "01a28b11-6d21-7516-8460-9c4af1a79353",
+          "ref": "CR-456"
+        }
+      ],
+      "review_requested_at": "2026-12-18T21:31:44Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-18T21:31:44Z",
+          "kind": "review",
+          "text": "CR-456: Design: live reviews without rounds",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a288a8-1560-7387-bea5-080bdf39f2e9",
