@@ -2,12 +2,12 @@
 id = "01a28af4-4b26-70a7-a2a5-e3f1bd3f7126"
 number = 454
 title = "sidedb 0.3 spike: the report"
-status = "open"
+status = "approved"
 tasks = ["ATM-1126"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:59:55Z
-updated = 2026-12-18T20:59:55Z
+updated = 2026-12-18T21:19:47Z
 +++
 
 sidedb 0.3's spike and its report: `docs/sidedb-0.3-spike.md`. The code is `spikes/sidedb-0.3/`, 0.2's spike counting and listing IDs with the new `Items::count` and `Items::ids`.
