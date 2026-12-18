@@ -741,6 +741,12 @@ export class TasksServer {
   }
   private reviewRefusals = new Map<string, { status: number; error: string }>();
 
+  /** Serve review `reference`'s page again after `refuseReview` (ATM-1114: the feed back after it dropped) */
+  acceptReview(reference: string) {
+    this.reviewRefusals.delete(reference);
+    return this;
+  }
+
   /** Serve a file as revision `revision` has it (`documents?path=&at=`) */
   setRevisionDocument(revision: string, doc: { path: string } & Record<string, unknown>) {
     this.revisionDocuments.set(`${revision}:${doc.path}`, doc);

@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1121,
+    "next_number": 1122,
     "review": "async"
   },
   "tasks": [
@@ -21182,14 +21182,14 @@
       "description": "[The analysis](docs/code-reviews-analysis.md) §3.11, settled by Hakan (CR-440 c15): test the page alone, on a fake API, never atm's real routes.\n\n## The fake\n- The e2e suite's `tasksServer` fixture extended with the review routes and the change feed, answering from a review fixture in `tests/fixtures/`. No atm, no store, no git.\n- Its answers are typed from the generated route types (`$generated/…`), so a route whose answer changes fails to compile here.\n- **Simulated events the test drives:** another person's comment, a reply, a resolve, a new round, a decision, the task changing, a refused write, a slow answer, the feed dropping, each at the moment the test chooses (mid-typing, mid-scroll, mid-drag).\n- No waiting in real time: `page.clock` and the fake's own steps, so nothing is flaky.\n\n## The cases (tables where they can be)\n- Typing while each kind of update arrives: the draft keeps its text, caret and lines.\n- Nothing moves: the scroll position, the open file, the open threads and the sidebars, measured before and after each update.\n- The toast (§3.10): what it counts, Show applying them, closing it.\n- A new round while an older one is shown; a decision by someone else while composing.\n- Comments landing on a file in a view across rounds, on the old side, on an ended review.\n- Actions shown at once; a refused one put back with its reason; a slow one confirmed later.\n- Jumps (§3.8): the jump button, follow, a file not open, an outdated thread.\n- Rounds with images, binary files and a submodule.\n- Two tabs on one review; the feed reconnecting.\n\nCases the page doesn't pass yet are written first and marked with the task that fixes them (ATM-980, ATM-981, ATM-982, the review rules task), never skipped silently.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/tests/e2e/",
         "dashboard/tests/fixtures/"
       ],
       "created_at": "2026-12-18T03:58:59Z",
-      "updated_at": "2026-12-18T03:58:59Z",
+      "updated_at": "2026-12-18T08:59:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21199,7 +21199,13 @@
         }
       ],
       "sprint": "Code Reviews That Work",
-      "number": 1114
+      "number": 1114,
+      "started_at": "2026-12-18T08:59:47Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2874d-99ae-7091-aebf-8b0afe198b11",
@@ -21398,6 +21404,29 @@
       ],
       "sprint": "atm on sidedb",
       "number": 1120
+    },
+    {
+      "id": "01a28863-949e-75b1-9984-616cb3879aa1",
+      "name": "The review routes' answers typed from Rust: generated TypeScript for the review page",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "reviews"
+      ],
+      "description": "The review page's answer is typed twice and checked nowhere: atm-lib builds it (`review_pages`: the view, its chains, drafts and `can`), the app's bindings type it as plain `Json` (`project_review` in `.generated/app/bindings.ts`), and the dashboard's `ReviewPageData` (`dashboard/src/lib/reviews/types.ts`) is written by hand. A field renamed in Rust compiles everywhere and breaks the page at run time. ATM-1114's fake review API is typed with the hand-written type for now (Hakan, while doing ATM-1114).\n\n## Change\n- Derive `specta::Type` (specta is already in the workspace, for the app's commands) on the page's types in `atm-lib` (`review_pages`) and the model types they hold in `atm-review` (rounds, chains, actors), behind a `specta` feature as `atm-common` does.\n- Have the app's `project_review` (and the reviews list) return those types, so `.generated/app/bindings.ts` types them.\n- Replace the dashboard's hand-written review page types with the generated ones (`types.ts`), for the HTTP route too: one shape for both.\n- Type ATM-1114's fake (`dashboard/tests/e2e/`) from them, so a route whose answer changes fails to compile there.\n\n## Tests\n- svelte-check fails on a field the page reads that the generated type lacks (shown once by renaming one in Rust).\n- The app's bindings test regenerates the file; the e2e fake compiles against it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-18T09:02:37Z",
+      "updated_at": "2026-12-18T09:02:37Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "related": [
+        "01a2874d-99ae-7091-aebf-8b093fa4eba3"
+      ],
+      "number": 1121
     }
   ]
 }

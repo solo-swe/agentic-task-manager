@@ -1,0 +1,347 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './helpers';
+import { ReviewFake, UPDATES } from './review-fake';
+
+// The review page tested where it breaks (ATM-1114, docs/code-reviews-analysis.md §3.11): the page alone, on a fake of
+// the review routes (`review-fake.ts`), each update arriving at the moment the test chooses. A case the page doesn't
+// pass yet is written as it should be, marked `test.fail` with the task that fixes it, never skipped.
+
+const diffOf = (page: Page, path: string) => page.locator(`.diff-view[data-path="${path}"]`);
+const box = (page: Page) => page.locator('.diff-composer textarea');
+
+/** The review open on src/app.rs, a comment half typed on line 40, its caret three letters from the end */
+async function typing(page: Page, fake: ReviewFake) {
+  await fake.open('?file=src/app.rs');
+  const view = diffOf(page, 'src/app.rs');
+  await view.locator('.diff-new').getByRole('button', { name: 'Line 40', exact: true }).first().click();
+  await box(page).fill('Half a thought');
+  for (let i = 0; i < 3; i += 1) await box(page).press('ArrowLeft');
+}
+
+const caret = (page: Page) =>
+  box(page).evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd, document.activeElement === el]);
+
+test.describe('the review page while updates arrive (§3.3)', () => {
+  for (const update of UPDATES)
+    test(`a comment being typed keeps its text, caret and lines: ${update.name}`, async ({ page, tasksServer }) => {
+      const fake = new ReviewFake(page, tasksServer);
+      await typing(page, fake);
+      update.make(fake);
+      await fake.deliver();
+      await fake.deliver();
+      await expect(box(page)).toHaveValue('Half a thought');
+      await expect(page.locator('.diff-composer-where')).toHaveText(/Line 40/);
+      const at = 'Half a thought'.length - 3;
+      expect(await caret(page)).toEqual([at, at, true]);
+      // Typing goes on where it was
+      await page.keyboard.type('XY');
+      await expect(box(page)).toHaveValue('Half a thouXYght');
+    });
+});
+
+/** Where the reader is: the window's scroll, line 60's place on screen, the file in the address, the open threads */
+async function place(page: Page) {
+  const line = diffOf(page, 'src/app.rs').locator('.diff-new').getByRole('button', { name: 'Line 60', exact: true });
+  const box = await line.first().boundingBox();
+  return {
+    line: Math.round(box?.y ?? -1),
+    file: new URL(page.url()).searchParams.get('file'),
+    threads: await page.locator('[data-chain]').count(),
+  };
+}
+
+/** What the page does today that §3.10 says it shouldn't, by update, with the task that fixes it */
+const MOVES: Record<string, string> = {
+  'another person’s comment on the same file':
+    'ATM-981: others’ updates are applied at once, not held behind the toast: the new thread is drawn in the diff',
+  'a reply on the open thread': 'ATM-981: a reply above the reader is inserted at once and pushes line 60 down',
+  'a comment resolved by someone else': 'ATM-981: a thread resolved elsewhere folds at once and moves line 60',
+  'the feed dropping': 'ATM-981: the problem line is put above the diff and pushes it down',
+};
+
+test.describe('nothing moves while updates arrive (§3.10)', () => {
+  for (const update of UPDATES)
+    test(`the scroll, the open file and the threads stay: ${update.name}`, async ({ page, tasksServer }) => {
+      test.fail(update.name in MOVES, MOVES[update.name]);
+      const fake = new ReviewFake(page, tasksServer);
+      await fake.open('?file=src/app.rs');
+      const line = diffOf(page, 'src/app.rs')
+        .locator('.diff-new')
+        .getByRole('button', { name: 'Line 60', exact: true });
+      await line.first().scrollIntoViewIfNeeded();
+      await fake.deliver();
+      const before = await place(page);
+      update.make(fake);
+      await fake.deliver();
+      await fake.deliver();
+      const after = await place(page);
+      expect(Math.abs(after.line - before.line), 'line 60 stays under the reader’s eyes').toBeLessThan(2);
+      expect(after.file).toBe(before.file);
+      // Others' updates are held behind the toast (§3.10): no thread comes or goes until Show
+      expect(after.threads).toBe(before.threads);
+    });
+});
+
+/** The toast §3.10 holds others' updates behind */
+const toast = (page: Page) => page.getByRole('status').filter({ hasText: 'Show' });
+
+test.describe('the toast (§3.10)', () => {
+  const NO_TOAST = 'ATM-981: the page has no toast yet: every update is applied as it arrives';
+
+  test('counts what came, one toast for all of it', async ({ page, tasksServer }) => {
+    test.fail(true, NO_TOAST);
+    const fake = new ReviewFake(page, tasksServer);
+    await fake.open('?file=src/app.rs');
+    fake.reply('t1', 'c21', 'Because it sums.').reply('t1', 'c22', 'And starts empty.');
+    fake.comment('c23', 'src/app.rs', 100, 'And here?').newRound();
+    await fake.deliver();
+    await expect(toast(page)).toHaveCount(1);
+    await expect(toast(page)).toContainText('2 new replies');
+    await expect(toast(page)).toContainText('1 comment');
+    await expect(toast(page)).toContainText('round 3');
+  });
+
+  test('Show applies them, the reader’s line kept', async ({ page, tasksServer }) => {
+    test.fail(true, NO_TOAST);
+    const fake = new ReviewFake(page, tasksServer);
+    await fake.open('?file=src/app.rs');
+    const line = diffOf(page, 'src/app.rs').locator('.diff-new').getByRole('button', { name: 'Line 60', exact: true });
+    await line.first().scrollIntoViewIfNeeded();
+    fake.comment('c23', 'src/app.rs', 100, 'And here?');
+    await fake.deliver();
+    await expect(toast(page)).toBeVisible();
+    const before = (await line.first().boundingBox())!.y;
+    await toast(page).getByRole('button', { name: 'Show' }).click();
+    await expect(page.locator('[data-chain="t-c23"]')).toBeAttached();
+    expect(Math.abs((await line.first().boundingBox())!.y - before)).toBeLessThan(2);
+    await expect(toast(page)).toHaveCount(0);
+  });
+
+  test('closing it keeps a mark on the header until the updates are shown', async ({ page, tasksServer }) => {
+    test.fail(true, NO_TOAST);
+    const fake = new ReviewFake(page, tasksServer);
+    await fake.open('?file=src/app.rs');
+    fake.reply('t1', 'c21', 'Because it sums.');
+    await fake.deliver();
+    await expect(toast(page)).toBeVisible();
+    await toast(page).getByRole('button', { name: 'Close' }).click();
+    await expect(toast(page)).toHaveCount(0);
+    await expect(page.locator('.review-header [data-updates]')).toHaveText('1');
+  });
+});
+
+test.describe('rounds and decisions while composing (§3.10)', () => {
+  test('a new round never switches the view: the round shown stays, the header offers the new one', async ({
+    page,
+    tasksServer,
+  }) => {
+    test.fail(
+      true,
+      'ATM-981: with no round in its address the page asks for the latest, so round 3 replaces round 2 under the reader',
+    );
+    const fake = new ReviewFake(page, tasksServer);
+    await typing(page, fake);
+    fake.newRound([...fake.data.view.files.filter((f) => f.path !== 'docs/notes.md')]);
+    await fake.deliver();
+    await expect(page.locator('#review-round')).toHaveValue('2');
+    await expect(page.locator('#review-new-round')).toContainText('Round 3');
+    await expect(diffOf(page, 'docs/notes.md')).toBeAttached();
+    await expect(box(page)).toHaveValue('Half a thought');
+  });
+
+  test('a decision by someone else while composing: the decisions follow, the comment is kept and can still be posted', async ({
+    page,
+    tasksServer,
+  }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    await typing(page, fake);
+    fake.decide('approved');
+    await fake.deliver();
+    await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+    await expect(box(page)).toHaveValue('Half a thought');
+    await page.locator('.diff-composer .composer-now').click();
+    await expect
+      .poll(() => tasksServer.reviewChanges.at(-1))
+      .toMatchObject({ method: 'POST', path: '/CR-7/comments', body: { body: 'Half a thought', lines: [40, 40] } });
+  });
+});
+
+test.describe('where a comment lands (§3.2)', () => {
+  const CASES = [
+    { name: 'on the new side of the round shown', query: '?file=src/app.rs', side: 'new', round: 2 },
+    { name: 'on the old side', query: '?file=src/app.rs', side: 'old', round: 2 },
+    {
+      name: 'in a view across rounds (round 2 since round 1)',
+      query: '?file=src/app.rs&round=2&against=1',
+      side: 'new',
+      round: 2,
+    },
+  ] as const;
+  for (const c of CASES)
+    test(`a comment ${c.name} is sent with its round, side and lines`, async ({ page, tasksServer }) => {
+      const fake = new ReviewFake(page, tasksServer);
+      await fake.open(c.query);
+      await diffOf(page, 'src/app.rs')
+        .locator(`.diff-${c.side}`)
+        .getByRole('button', { name: 'Line 40', exact: true })
+        .first()
+        .click();
+      await box(page).fill('Here.');
+      await page.locator('.diff-composer .composer-now').click();
+      await expect
+        .poll(() => tasksServer.reviewChanges.at(-1))
+        .toMatchObject({
+          method: 'POST',
+          path: '/CR-7/comments',
+          body: { path: 'src/app.rs', side: c.side, lines: [40, 40], round: c.round, body: 'Here.' },
+        });
+    });
+});
+
+test.describe('your own actions (§3.4)', () => {
+  test('a comment shows at once, before atm answers', async ({ page, tasksServer }) => {
+    test.fail(true, 'ATM-982: a comment shows only once atm has answered and the page asked for the review again');
+    const fake = new ReviewFake(page, tasksServer);
+    await typing(page, fake);
+    const release = fake.holdWrites();
+    await page.locator('.diff-composer .composer-now').click();
+    await expect(diffOf(page, 'src/app.rs').getByText('Half a thought')).toBeVisible();
+    release();
+  });
+
+  test('a Resolve shows at once, and a slow answer confirms it later', async ({ page, tasksServer }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    await fake.open('?file=src/app.rs');
+    const chain = diffOf(page, 'src/app.rs').locator('[data-chain="t1"]');
+    const release = fake.holdWrites();
+    await chain.getByRole('button', { name: /Resolve/ }).click();
+    await expect(chain).toHaveAttribute('data-resolved', '');
+    release();
+    await expect
+      .poll(() => tasksServer.reviewChanges.at(-1))
+      .toMatchObject({ method: 'PATCH', body: { resolved: true } });
+    await expect(chain).toHaveAttribute('data-resolved', '');
+  });
+
+  test('a refused comment is put back in its box, with atm’s reason', async ({ page, tasksServer }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    await typing(page, fake);
+    fake.refuseWrites(409, 'CR-7 changed since you opened it.');
+    await page.locator('.diff-composer .composer-now').click();
+    await expect(page.locator('.diff-composer-problem')).toContainText('CR-7 changed since you opened it.');
+    await expect(box(page)).toHaveValue('Half a thought');
+  });
+});
+
+test.describe('jumps (§3.8)', () => {
+  const NO_JUMPS = 'ATM-913: the page design has no jumps between a thread and its place yet';
+
+  test('a thread on the Comments tab jumps to its line in the diff, and back', async ({ page, tasksServer }) => {
+    test.fail(true, NO_JUMPS);
+    const fake = new ReviewFake(page, tasksServer);
+    await fake.open();
+    await page.getByRole('tab', { name: /^Comments/ }).click();
+    const jump = page.locator('[data-chain="t1"]').getByRole('button', { name: 'Show in the diff' });
+    await expect(jump).toBeVisible();
+    await jump.click();
+    await expect(diffOf(page, 'src/app.rs').locator('[data-chain="t1"]')).toBeInViewport();
+    await page.getByRole('button', { name: 'Back to the comments' }).click();
+    await expect(page.getByRole('tab', { name: /^Comments/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('next and previous thread, and a thread made on another round', async ({ page, tasksServer }) => {
+    test.fail(true, NO_JUMPS);
+    const fake = new ReviewFake(page, tasksServer);
+    fake.comment('c30', 'src/app.rs', 100, 'Down here.');
+    await fake.open('?file=src/app.rs');
+    await expect(page.getByRole('button', { name: 'Next thread' })).toBeVisible();
+    await page.getByRole('button', { name: 'Next thread' }).click();
+    await expect(page.locator('[data-chain="t-c30"]')).toBeInViewport();
+    await page.getByRole('button', { name: 'Previous thread' }).click();
+    await expect(page.locator('[data-chain="t1"]')).toBeInViewport();
+  });
+});
+
+test.describe('rounds of images, binary files and a submodule (§3.1)', () => {
+  test('a changed image is shown old and new, side by side', async ({ page, tasksServer }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    fake.withFile({
+      path: 'docs/shot.png',
+      old_path: 'docs/shot.png',
+      status: 'modified',
+      binary: true,
+      patch: '',
+      before: 'base',
+      after: 'r2',
+    });
+    await fake.open('?file=docs/shot.png');
+    const view = page.locator('.review-file-card[data-file="docs/shot.png"]');
+    await expect(view.locator('img[src*="shot.png"]')).toHaveCount(2);
+  });
+
+  test('a binary file says it is binary, never an empty diff', async ({ page, tasksServer }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    fake.withFile({
+      path: 'data/blob.bin',
+      old_path: 'data/blob.bin',
+      status: 'added',
+      binary: true,
+      patch: '',
+      before: null,
+      after: 'r2',
+    });
+    await fake.open('?file=data/blob.bin');
+    await expect(page.locator('.review-file-card[data-file="data/blob.bin"]')).toContainText(/binary/i);
+  });
+
+  test('a submodule moved shows the commits it moved between', async ({ page, tasksServer }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    fake.withFile({
+      path: 'lib',
+      old_path: 'lib',
+      status: 'modified',
+      binary: false,
+      submodule: { from: 'aaaaaaa1', to: 'bbbbbbb2', repository: null },
+      patch: '',
+      before: 'base',
+      after: 'r2',
+    });
+    await fake.open('?file=lib');
+    const card = page.locator('.review-file-card[data-file="lib"]');
+    await expect(card).toContainText('aaaaaaa');
+    await expect(card).toContainText('bbbbbbb');
+  });
+});
+
+test.describe('two tabs, and the feed coming back', () => {
+  test('two tabs on one review each keep the comment typed in them as an update arrives', async ({
+    page,
+    tasksServer,
+  }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    await typing(page, fake);
+    const other = await fake.openTab('?file=src/app.rs');
+    await diffOf(other, 'src/app.rs')
+      .locator('.diff-new')
+      .getByRole('button', { name: 'Line 80', exact: true })
+      .first()
+      .click();
+    await box(other).fill('From the other tab');
+    fake.reply('t1', 'c21', 'Because it sums.');
+    await fake.deliver();
+    await expect(box(page)).toHaveValue('Half a thought');
+    await expect(box(other)).toHaveValue('From the other tab');
+  });
+
+  test('the feed dropping says so, and coming back takes the page up where it was', async ({ page, tasksServer }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    await typing(page, fake);
+    fake.dropFeed();
+    await fake.deliver();
+    await expect(page.getByText('atm serve isn’t answering')).toBeVisible();
+    fake.restoreFeed().reply('t1', 'c21', 'Because it sums.');
+    await fake.deliver();
+    await expect(page.getByText('atm serve isn’t answering')).toHaveCount(0);
+    await expect(box(page)).toHaveValue('Half a thought');
+  });
+});
