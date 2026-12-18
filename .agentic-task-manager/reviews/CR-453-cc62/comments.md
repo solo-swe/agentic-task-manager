@@ -154,3 +154,22 @@
     - **The body is VCS-neutral.** The code takes `vcs: &impl VersionControl`. The prose names the VCS's operations: blame of a range, reverse blame, a line's history, range comparison, patch identity, a **round keep** (the name a round's head is kept under), the clone's VCS folder, garbage collection and a rewrite hook.
     - **One place still names git:** §7.1 "In git", a table of what each operation is in git, today's only `VersionControl`. `refs/atm/rounds/…`, `range-diff`, `patch-id` and `post-rewrite` live there and nowhere else. If you'd rather the ADR not name git at all, I'll move that table into atm-vcs's docs.
     - **Left as is:** the diagrams' `gitGraph`, which is the Mermaid diagram's name. The note under the table says so.
+
+## docs/adr/ADR-018-reviews-redesign.md:355-356 · round 4 · t4
+> atm records a rewrite when it rewrites history itself (a merge on approval, §5.2), and when it sees a round's head is
+> no longer an ancestor of the branch (`atm review round` after a rebase). The map moves `CommitOwners` and the anchors
+
+- [ ] **Hakan Serce** · 2026-12-18T23:58:02Z · c11
+  Do we need a Rebase/Rewrite abstraction to make this work? what will the hook capture?
+  - **claude:04883633** · 2026-12-18T23:59:52Z · c12
+    Yes. It was only implied before (a map built and then dropped), so round 5 makes it explicit:
+
+    - **`Rewrite`** (§3, §4.6) is one rewrite as atm learned it: the old and new ranges, its `source` (`Hook` or `Comparison`), and `pairs`. Each pair is an old commit and what it became: one new commit, a new commit shared with others (a squash), or none (its chains are `Lost`). Each pair also has its `line_moves`.
+    - **Recorded once, applied once.** It is keyed by its old and new heads, then applied to `CommitOwners` and to every anchor on an old commit. Applying it again changes nothing.
+    - **Stored beside the reviews** (`.agentic-task-manager/rewrites/`, or sidedb's) and pushed with them (§7). Another clone applies the same pairs instead of guessing again.
+    - **Recorded when:**
+      - atm rewrites history itself (a squash or rebase on approval; a plain merge records nothing);
+      - atm finds a round's head no longer on the branch (`rewrite_map`, source `Comparison`);
+      - the hook hands one over.
+
+    **What the hook captures** (§4.6). git's `post-rewrite` runs after `commit --amend` and `rebase`. It gets which of the two it was, and one `<old id> <new id>` line per rewritten commit. Those are the exact commit pairs: a squash shows as several olds with one new, and a dropped commit doesn't appear. It gives **no line moves**; atm computes those from the two patches, as for any pair. So the hook replaces only the pairing, where the comparison can guess wrong on heavily edited commits. It never sees a rewrite made in another clone, by the forge (GitHub's rebase merge), or by `filter-repo`. Those are still found afterwards, so the hook is an improvement atm never depends on. That is question 2 in §11.

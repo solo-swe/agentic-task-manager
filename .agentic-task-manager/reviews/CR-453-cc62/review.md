@@ -7,7 +7,7 @@ tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:52:45Z
-updated = 2026-12-18T23:53:10Z
+updated = 2026-12-18T23:59:53Z
 +++
 
-ADR-018 now speaks of the VCS throughout (c9). git's commands are in one table only, §7.1 "In git".
+c11: ADR-018 gains the `Rewrite` abstraction (recorded, applied to owners and anchors, stored beside the reviews), and says what the VCS's rewrite hook captures: commit pairs only, never line moves.
