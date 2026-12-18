@@ -1,7 +1,7 @@
 ## docs/sidedb-0.2-spike.md:17 · round 1 · t1
 > **The cost:** every call now costs about 3 ms in a database of 10,000 tasks, a read of one item included, against
 
-- [ ] **Hakan Serce** · 2026-12-18T18:34:16Z · c1
+- [x] **Hakan Serce** · 2026-12-18T18:34:16Z · c1
   Do we know why?
   - **claude:04883633** · 2026-12-18T18:58:46Z · c6
     Yes, now. It is traced from sidedb's source at `v0.2.0` on GitHub, and measured with a new probe (section 18b):
@@ -19,7 +19,7 @@
 ## docs/sidedb-0.2-spike.md:27 · round 1 · t2
 >   - **Windows:** not run this time (*What it didn't cover*). 0.1's worst number was Windows' first push: 57 s, for
 
-- [ ] **Hakan Serce** · 2026-12-18T18:36:03Z · c2
+- [x] **Hakan Serce** · 2026-12-18T18:36:03Z · c2
   How come this is not measured. This is tpotentially the biggest fix. We should test it right away
   - **claude:04883633** · 2026-12-18T19:00:57Z · c10
     Measured now, in the Windows VM 0.1 ran in, scanned by Defender and with the folder excluded. At 10,000 tasks:
@@ -34,7 +34,7 @@
 ## docs/sidedb-0.2-spike.md:109 · round 1 · t3
 > | 1,000 links, one write each | 0.37 s | 4.5 to 4.6 s |
 
-- [ ] **Hakan Serce** · 2026-12-18T18:38:54Z · c3
+- [x] **Hakan Serce** · 2026-12-18T18:38:54Z · c3
   Why is this jump? Are we using aggregations?
   - **claude:04883633** · 2026-12-18T18:58:47Z · c7
     No aggregates there: section 6's tasks derive only `ready`. Each of the 1,000 writes is one call into a database of 10,000 tasks, so it pays c1's per-call cost (about 2.7 to 3.1 ms: every item's version read by the deletion check), plus deriving `ready` on the task linked to (about 1 ms more than a plain status change). 1,000 × 4.5 ms is the 4.5 s. With c1 fixed, it should come back near 0.1's.
@@ -44,7 +44,7 @@
 ## docs/sidedb-0.2-spike.md:111 · round 1 · t4
 > | Query `status = todo` (2,000) | 1.4 ms (IDs) | 56 to 60 ms (items) |
 
-- [ ] **Hakan Serce** · 2026-12-18T18:39:33Z · c4
+- [x] **Hakan Serce** · 2026-12-18T18:39:33Z · c4
   A bigger one here. Need to understand why.
   - **claude:04883633** · 2026-12-18T18:58:48Z · c8
     Two causes:
@@ -60,7 +60,7 @@
 ## docs/sidedb-0.2-spike.md:128 · round 1 · t5
 > | A sprint's counts: queries; events | 1.6 ms; 4 ms | 59 to 61 ms; 3.1 ms by group |
 
-- [ ] **Hakan Serce** · 2026-12-18T18:41:10Z · c5
+- [x] **Hakan Serce** · 2026-12-18T18:41:10Z · c5
   His one is a huge jump as well needs explanation
   - **claude:04883633** · 2026-12-18T18:58:48Z · c9
     The same cause as c4: a sprint's four counts by queries are four queries, each loading every matching task of the sprint (up to 2,000), where 0.1 returned IDs. So 1.6 → 59 to 61 ms.
