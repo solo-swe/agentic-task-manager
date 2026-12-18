@@ -1,0 +1,413 @@
+diff --git a/dashboard/src/lib/customization.ts b/dashboard/src/lib/customization.ts
+index 6e614c16..347e0110 100644
+--- a/dashboard/src/lib/customization.ts
++++ b/dashboard/src/lib/customization.ts
+@@ -404,6 +404,12 @@ export function shownOr<T extends string>(view: readonly ViewTab<T>[], tab: T |
+   return tab !== null && shown.includes(tab) ? tab : (shown[0] ?? view[0].tab);
+ }
+ 
++/** The tab a project's address that names none opens on: the first its view shows (ATM-1122: the page shows it, and
++ * its tab's title names it, whatever was shown before) */
++export function firstProjectTab(c: Customization): (typeof c.project_view)[number]['tab'] {
++  return shownOr(availableView(c, 'project', c.project_view), null);
++}
++
+ /** A page's row of tabs (§2.3): those its view shows, then `current` when the view hides it (a link to it), marked
+  * as visiting */
+ export function rowOf<T extends string>(view: readonly ViewTab<T>[], current: T): { tabs: T[]; visiting: T | null } {
+diff --git a/dashboard/src/lib/places.ts b/dashboard/src/lib/places.ts
+index 16899526..db69f27d 100644
+--- a/dashboard/src/lib/places.ts
++++ b/dashboard/src/lib/places.ts
+@@ -14,7 +14,7 @@ import {
+   type Item,
+   type OverviewTab,
+ } from './address';
+-import { ITEM_ICONS, tabEntry, VIEWS, type ViewId } from './tabs';
++import { ITEM_ICONS, itemOfView, tabEntry, VIEWS, type ViewId } from './tabs';
+ 
+ /** The sidebar's items, as the sidebar and the tabs' titles name them (docs/sidebar-overhaul-design.md §1) */
+ export const ITEM_NAMES: Record<Item, string> = {
+@@ -63,9 +63,14 @@ export interface TabTitle {
+  * (`ATM - CR-134`, `ATM - sidebar-overhaul-design.md`), keeping the item's icon; `/new` is *New Tab*, and
+  * `/workspaces` *Workspaces* (ATM-844), `/settings` *Settings* and `/help` *Help* (ATM-964), none of a project or of
+  * All. The landing page (`/`) is All's Overview.
+- * `project` names a project by its ID.
++ * `project` names a project by its ID. `first` is the tab a project's address naming none opens on (the first its view
++ * shows, `firstProjectTab`): the title names its item, as the page shows it (ATM-1122); without it, the Overview.
+  */
+-export function tabTitle(address: string, project: (id: string) => ProjectNaming | undefined): TabTitle {
++export function tabTitle(
++  address: string,
++  project: (id: string) => ProjectNaming | undefined,
++  first?: ViewId,
++): TabTitle {
+   if (namesNewTab(address)) return { title: 'New Tab', icon: 'plus' };
+   if (namesWorkspaces(address)) return { title: 'Workspaces', icon: 'layout-grid' };
+   // Settings and Help (ATM-964), pages of their own, of no project
+@@ -74,7 +79,8 @@ export function tabTitle(address: string, project: (id: string) => ProjectNaming
+   const params = addressParams(address);
+   const id = params.get('project');
+   const scope = scopeName(id, id === null ? undefined : project(id));
+-  const item = itemOf(address) ?? 'overview';
++  const opensOnFirst = id !== null && first !== undefined && !params.has('view');
++  const item = opensOnFirst ? itemOfView(first) : (itemOf(address) ?? 'overview');
+   const icon = ITEM_ICONS[item];
+   const doc = params.get('doc');
+ 
+diff --git a/dashboard/src/lib/shell/AppTitleBar.svelte b/dashboard/src/lib/shell/AppTitleBar.svelte
+index 21218769..905c23e2 100644
+--- a/dashboard/src/lib/shell/AppTitleBar.svelte
++++ b/dashboard/src/lib/shell/AppTitleBar.svelte
+@@ -21,6 +21,8 @@
+   import { dashboard } from '../state.svelte';
+   import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
+   import { tabTitle, type ProjectNaming } from '../places';
++  import { firstProjectTab } from '../customization';
++  import { customization } from '../customization.svelte';
+   import { chosenTotal, countedTitle } from '../needs-you-choice';
+   import { remoteHome } from '../api/remote';
+   import AppMenus from './AppMenus.svelte';
+@@ -70,7 +72,8 @@
+ 
+   /** A tab's title and icon, by its own address (ATM-754, docs/sidebar-overhaul-design.md §3: `ATM - Tasks`, `All -
+    * Code Reviews`, `ATM - CR-134`) */
+-  const titleOf = (tab: AppTab) => tabTitle(tab.address, (id) => naming(workspaceOf(tab.address), id));
++  const titleOf = (tab: AppTab) =>
++    tabTitle(tab.address, (id) => naming(workspaceOf(tab.address), id), firstProjectTab(customization.value));
+   /** The tab shown's title and icon */
+   const shown = $derived(appTabs.current ? titleOf(appTabs.current) : null);
+   /** A review's tab says the review's title on hover (its label names it by its reference) */
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index 68201e90..708ce8c4 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -33,7 +33,7 @@
+   import { dashboard } from '../state.svelte';
+   import { tabActions } from '../tab-actions';
+   import { rowBadge, tabBadge, tabSections } from '../tab-rows';
+-  import { featureOn } from '../customization';
++  import { featureOn, firstProjectTab } from '../customization';
+   import { customization } from '../customization.svelte';
+   import { TAB_ID_PREFIX } from '../context-menus';
+   import Icon from '../ui/Icon.svelte';
+@@ -159,7 +159,7 @@
+   }
+   /** How a tab names its project, as Settings ▸ Sidebar asks (ATM-1091) */
+   const tabNamingOf = (id: string) => tabNaming(naming(id), dashboard.sidebarProjectName);
+-  const shownOf = (tab: AppTab) => tabTitle(tab.address, tabNamingOf);
++  const shownOf = (tab: AppTab) => tabTitle(tab.address, tabNamingOf, firstProjectTab(customization.value));
+ 
+   // Settings ▸ Sidebar's tab layout (ATM-1091): grouped, Pinned's and Open's tabs are under a header per project, in
+   // the order of their project's first tab, each titled without its project
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index 6777c436..929e2dd9 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -79,7 +79,7 @@ function documentDepth(): number {
+   return typeof state.atmDocumentDepth === 'number' && state.atmDocumentDepth > 0 ? state.atmDocumentDepth : 1;
+ }
+ import { namesView, SPRINT_VIEWS, viewOf, withView, type ViewId } from './tabs';
+-import { availableView, shownOr } from './customization';
++import { availableView, firstProjectTab, shownOr } from './customization';
+ import { customization } from './customization.svelte';
+ import {
+   isOverviewTab,
+@@ -151,11 +151,11 @@ function savedOverviewTab(): OverviewTab {
+ }
+ 
+ /** The tab a project's `address` shows: the one it names (a link, even to a tab the user's view hides: it visits it,
+- * docs/ui-simplification-design.md §2.3), else `current` if the project's view shows it, else the first it shows */
+-function tabOf(address: string, current: ViewId | null): ViewId {
+-  if (namesView(address)) return viewOf(address);
+-  const c = customization.value;
+-  return shownOr(availableView(c, 'project', c.project_view), current);
++ * docs/ui-simplification-design.md §2.3), else the first its view shows. Never the tab shown before, another
++ * project's (ATM-1122: a project reached with no tab named took the last one's, so the order they were clicked in
++ * decided it); a project's own last tab is in its address (its row's, its tab's) */
++export function tabOf(address: string): ViewId {
++  return namesView(address) ? viewOf(address) : firstProjectTab(customization.value);
+ }
+ 
+ /** The projects the Omniboard last left out (ATM-796): their ids, none when what is stored isn't a list of them */
+@@ -432,7 +432,7 @@ export class DashboardState {
+   peeking = $state(false);
+ 
+   /** The selected view tab; mirrored in the address (/projects/<id>/kanban) */
+-  tab = $state<ViewId>(tabOf(currentAddress(), null));
++  tab = $state<ViewId>(tabOf(currentAddress()));
+   kanbanGroupBySprint = $state(false);
+   kanbanShowSkipped = $state(false);
+   /** The Kanban done column shows every card, not just the most recent */
+@@ -760,9 +760,8 @@ export class DashboardState {
+       this.switchProject(this.route.id);
+       this.showKept(this.route.id);
+     }
+-    // The project page wasn't shown, so nothing followed the tab in the link that opened it; without one, the tab shown
+-    // if this project's view shows it too
+-    this.tab = tabOf(currentAddress(), this.tab);
++    // The project page wasn't shown, so nothing followed the tab in the link that opened it; without one, its first
++    this.tab = tabOf(currentAddress());
+     return this.route.id;
+   }
+ 
+@@ -781,7 +780,7 @@ export class DashboardState {
+     this.#worktrees = kept.worktrees;
+     this.apply(kept.loaded, kept.claims);
+     this.restoreView();
+-    this.tab = tabOf(currentAddress(), this.tab);
++    this.tab = tabOf(currentAddress());
+     this.loaded = true;
+     const task = taskOf(currentAddress());
+     if (task) this.openAddressed(task);
+@@ -909,7 +908,7 @@ export class DashboardState {
+       return;
+     }
+     if (route.page !== 'project' || !this.loaded) return;
+-    this.tab = tabOf(address, null);
++    this.tab = tabOf(address);
+     // Back past a task's details closes them, Forward opens them again. A link to the task already open, written
+     // another way (`~ATM-10`, `atm-10`, an alias), still puts its key in the address
+     if (!this.peeking) {
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index f908d28b..329525c1 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -152,9 +152,9 @@ test.describe('the dashboard in the atm app', () => {
+       await tasksServer.asApp();
+       tasksServer.use('standard');
+       await page.goto('/');
+-      // The tab's title in the bar: the scope and the item, the Overview the landing page opens on (ATM-754); no strip of
+-      // tabs and no + (ATM-961)
+-      await expect(page.locator('#app-titlebar-title #dashboard-title')).toHaveText('Standard Project - Overview');
++      // The tab's title in the bar: the scope and the item, the tab the project opens on, its Kanban's Tasks (ATM-754,
++      // ATM-1122: not the Overview it doesn't show); no strip of tabs and no + (ATM-961)
++      await expect(page.locator('#app-titlebar-title #dashboard-title')).toHaveText('Standard Project - Tasks');
+       await expect(page.locator('#dashboard-title')).toHaveCount(1);
+       await expect(page.locator('#app-tab-new, .title-bar-tab')).toHaveCount(0);
+       await expect(page.locator('#app-titlebar [role="tab"]')).toHaveCount(0);
+@@ -1483,6 +1483,39 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(page.locator('#app-sidebar-projects-moved')).toHaveText(/moved to the end$/);
+   });
+ 
++  test('switching projects in the sidebar: each shows its own tab, top to bottom and back; one not opened yet its first (ATM-1122)', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.asApp();
++    tasksServer.use('standard');
++    tasksServer.addProject('second', 'minimal', 'Second Project');
++    tasksServer.addProject('third', 'minimal', 'Third Project');
++    tasksServer.addProject('fourth', 'minimal', 'Fourth Project');
++    const id = tasksServer.projectId;
++    await page.goto('/');
++    const row = (home: string) =>
++      page.locator(`#app-sidebar-projects .app-sidebar-row[data-row="${home}"] [role="tab"]`);
++    const shown = page.locator('[id^="tab-"][aria-selected="true"]');
++    const show = async (home: string, tab: string) => {
++      await row(home).click();
++      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${home}(/|\\?|$)`));
++      await expect(shown).toHaveAttribute('id', `tab-${tab}`);
++    };
++    // Each opened for the first time on the first tab, whatever the one before was left on, then left on its own
++    const own: Record<string, string> = { [id]: 'list', second: 'inbox', third: 'timeline' };
++    for (const home of [id, 'second', 'third']) {
++      await show(home, 'kanban');
++      await page.locator(`#tab-${own[home]}`).click();
++      await expect(shown).toHaveAttribute('id', `tab-${own[home]}`);
++    }
++    // Top to bottom, then bottom to top: each its own
++    for (const home of [id, 'second', 'third', 'third', 'second', id]) await show(home, own[home]);
++    // Reached from the Inbox of the one before, one not opened yet still opens on the first
++    await show('second', 'inbox');
++    await show('fourth', 'kanban');
++  });
++
+   test('a narrow sidebar keeps its rows whole: titles cut short, × and badges in view; many pinned tabs scroll in half the height (ATM-807)', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/unit/customization.test.ts b/dashboard/tests/unit/customization.test.ts
+index 62bfd7e1..a76217d4 100644
+--- a/dashboard/tests/unit/customization.test.ts
++++ b/dashboard/tests/unit/customization.test.ts
+@@ -24,6 +24,7 @@ import {
+   availableView,
+   FEATURES,
+   featureOn,
++  firstProjectTab,
+   resetView,
+   switchOn,
+   tabFeature,
+@@ -388,6 +389,20 @@ describe('a view’s changes', () => {
+     expect(tabs(move(v, 'x' as never, 1))).toEqual(['a', 'b', 'c']);
+   });
+ 
++  it('firstProjectTab: the first tab the project view shows, a feature turned off left out (ATM-1122)', () => {
++    const c = readCustomization({
++      project_view: [
++        { tab: 'inbox', shown: false },
++        { tab: 'timeline', shown: true },
++        { tab: 'list', shown: true },
++      ],
++    });
++    expect(firstProjectTab(c)).toBe('timeline');
++    expect(firstProjectTab(everything())).toBe(PROJECT_TABS[0]);
++    // The Timeline's feature off: the next one shown
++    expect(firstProjectTab(withFeature(c, tabFeature('project', 'timeline')!, false))).toBe('list');
++  });
++
+   it('shownOr: the tab when shown, else the first shown', () => {
+     expect(shownOr(v, 'c')).toBe('c');
+     expect(shownOr(v, 'b')).toBe('a');
+diff --git a/dashboard/tests/unit/places.test.ts b/dashboard/tests/unit/places.test.ts
+index 328205e3..7988df3e 100644
+--- a/dashboard/tests/unit/places.test.ts
++++ b/dashboard/tests/unit/places.test.ts
+@@ -25,6 +25,19 @@ describe('tabTitle', () => {
+     expect(title('/projects/atm/kanban?task=ATM-1').title).toBe('ATM - Tasks');
+   });
+ 
++  it('a project’s address naming no tab is titled by the tab it opens on, its view’s first, when given (ATM-1122)', () => {
++    const opening = (address: string, first: 'kanban' | 'inbox' | 'project' | 'timeline') =>
++      tabTitle(address, of, first);
++    expect(opening('/projects/atm', 'kanban')).toEqual({ title: 'ATM - Tasks', icon: 'square-kanban' });
++    expect(opening('/projects/atm?sprint=active', 'inbox')).toEqual({ title: 'ATM - Inbox', icon: 'inbox' });
++    expect(opening('/w/work/projects/atm', 'timeline').title).toBe('ATM - Timeline');
++    expect(opening('/projects/atm', 'project').title).toBe('ATM - Overview');
++    // A tab named wins, and All projects keeps its own
++    expect(opening('/projects/atm/reviews', 'kanban').title).toBe('ATM - Code Reviews');
++    expect(opening('/projects/atm/reviews/CR-134', 'kanban').title).toBe('ATM - CR-134');
++    expect(opening('/projects', 'kanban').title).toBe('All - Overview');
++  });
++
+   it('All projects is All, on each of its items; the landing page is All’s Overview', () => {
+     expect(title('/projects')).toEqual({ title: 'All - Overview', icon: 'layout-dashboard' });
+     expect(title('/')).toEqual({ title: 'All - Overview', icon: 'layout-dashboard' });
+diff --git a/dashboard/tests/unit/state.test.ts b/dashboard/tests/unit/state.test.ts
+index a57c9a77..060549da 100644
+--- a/dashboard/tests/unit/state.test.ts
++++ b/dashboard/tests/unit/state.test.ts
+@@ -914,17 +914,59 @@ describe('the tabs the user’s views show (ATM-903)', () => {
+     expect(new DashboardState().overviewTab).toBe('board');
+   });
+ 
+-  it('a project shown without a tab in its address keeps the tab shown if its view shows it, else its first', async () => {
++  it('a project shown without a tab in its address opens on its view’s first, never the tab shown before (ATM-1122)', async () => {
+     f.customization.value = listAndGraph();
+     f.address = '/projects/p1';
+-    const s = new DashboardState();
+-    s.tab = 'graph';
+-    await s.load();
+-    expect(s.tab).toBe('graph');
+-    const t = new DashboardState();
+-    t.tab = 'agents';
+-    await t.load();
+-    expect(t.tab).toBe('list');
++    for (const before of ['graph', 'agents', 'list'] as const) {
++      const s = new DashboardState();
++      s.tab = before;
++      await s.load();
++      expect(s.tab).toBe('list');
++    }
++  });
++
++  describe('switching projects: each its own tab, whatever the order (ATM-1122)', () => {
++    /** Projects p1, p2 and p3 visited in `order`, each at `address(id)`: the tab each one showed */
++    async function visit(order: string[], address: (id: string) => string) {
++      f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
++      f.loadTasks.mockImplementation(async (id: string) => answered(loaded(id, [task(`${id}-1`)])));
++      f.address = address(order[0]);
++      const s = new DashboardState();
++      await s.load();
++      const shown: Record<string, string> = { [order[0]]: s.tab };
++      for (const id of order.slice(1)) {
++        f.address = address(id);
++        s.onNavigate();
++        await settle();
++        shown[id] = s.tab;
++      }
++      return shown;
++    }
++    const own: Record<string, string> = { p1: 'list', p2: 'inbox', p3: 'timeline' };
++
++    it('each left on a tab of its own shows it, top to bottom and bottom to top', async () => {
++      const at = (id: string) => `/projects/${id}/${own[id]}`;
++      expect(await visit(['p1', 'p2', 'p3', 'p1', 'p2', 'p3'], at)).toEqual(own);
++      expect(await visit(['p3', 'p2', 'p1', 'p3', 'p2', 'p1'], at)).toEqual(own);
++    });
++
++    it('one not opened yet, its address naming no tab, shows the first, whichever project and tab came before', async () => {
++      const first = { p1: 'kanban', p2: 'kanban', p3: 'kanban' };
++      // Reached from a project on another tab: a project's own tab, then the next with none named
++      const fromOthers = async (order: string[]) =>
++        visit(order, (id) => (id === order[0] ? `/projects/${id}/inbox` : `/projects/${id}`));
++      expect(await fromOthers(['p1', 'p2', 'p3'])).toEqual({ ...first, p1: 'inbox' });
++      expect(await fromOthers(['p3', 'p2', 'p1'])).toEqual({ ...first, p3: 'inbox' });
++    });
++
++    it('shown again from what was kept of it, it shows its own tab or its first, not the last one’s', async () => {
++      // p1 on the timeline, p2 on the inbox, then p1 again with no tab named: kept (T-525), and still its first
++      const order = ['p1', 'p2', 'p1'];
++      const tabs = ['/projects/p1/timeline', '/projects/p2/inbox', '/projects/p1'];
++      let step = 0;
++      const shown = await visit(order, () => tabs[step++]);
++      expect(shown).toEqual({ p1: 'kanban', p2: 'inbox' });
++    });
+   });
+ });
+ 
+diff --git a/docs/test-reports/ATM-1122/01-second-on-inbox.png b/docs/test-reports/ATM-1122/01-second-on-inbox.png
+new file mode 100644
+index 00000000..159bcd6f
+Binary files /dev/null and b/docs/test-reports/ATM-1122/01-second-on-inbox.png differ
+diff --git a/docs/test-reports/ATM-1122/02-third-opens-on-its-first-tab.png b/docs/test-reports/ATM-1122/02-third-opens-on-its-first-tab.png
+new file mode 100644
+index 00000000..29b06309
+Binary files /dev/null and b/docs/test-reports/ATM-1122/02-third-opens-on-its-first-tab.png differ
+diff --git a/docs/test-reports/ATM-1122/03-second-again-on-its-own-inbox.png b/docs/test-reports/ATM-1122/03-second-again-on-its-own-inbox.png
+new file mode 100644
+index 00000000..140bbada
+Binary files /dev/null and b/docs/test-reports/ATM-1122/03-second-again-on-its-own-inbox.png differ
+diff --git a/docs/test-reports/ATM-1122/report.md b/docs/test-reports/ATM-1122/report.md
+new file mode 100644
+index 00000000..ef656c46
+--- /dev/null
++++ b/docs/test-reports/ATM-1122/report.md
+@@ -0,0 +1,37 @@
++# ATM-1122: switching projects shows each project's own tab
++
++Tested on Linux, in Chromium against the build (`pnpm run build:page`), with the e2e fixture's three projects
++(Standard Project and two Minimal ones, the second and third rows), 1280 × 600.
++
++## What was wrong
++
++A project reached with no tab named in its address (its row, the first time) took the tab shown before, another
++project's. So clicking the projects top to bottom or bottom to top left them on different tabs: the order decided
++it. And its tab's title, in the sidebar and the title bar, said *Overview* while the page showed its Kanban.
++
++## Steps and results
++
++1. Click the second project's row: it opens on its Kanban. Choose its Inbox tab.
++
++   ![The second project on its Inbox](01-second-on-inbox.png)
++
++2. Click the third project's row, never opened before: it opens on **its first tab, the Kanban**, not on the Inbox
++   the second project was left on (before the fix: on the Inbox). The title bar says *Minimal Project - Tasks*, the
++   page shown (before: *Overview*).
++
++   ![The third project opens on its Kanban](02-third-opens-on-its-first-tab.png)
++
++3. Click the second project's row again: it is back on **its own Inbox**.
++
++   ![The second project again on its Inbox](03-second-again-on-its-own-inbox.png)
++
++(The Inbox's "couldn't be read" is the fixture's: it serves no inbox for these projects.)
++
++## Checks
++
++- Unit: `state.test.ts` (each project its own tab, in either order; one not opened yet shows its first; one kept, then
++  shown without a tab, its first), `places.test.ts` (the title of an address naming no tab), `customization.test.ts`
++  (`firstProjectTab`).
++- e2e: `app.spec.ts`, *switching projects in the sidebar: each shows its own tab, top to bottom and back; one not
++  opened yet its first*, and the title bar's test now expecting *Tasks*. `app.spec.ts` passes in Chromium and WebKit;
++  the whole functional suite passes (780; the screenshots run in Docker, in CI).

@@ -1,0 +1,77 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "3c0e2bbae066767148e1ac158b66f8b18ff3345c",
+    "head": "d8e758d7350603923134240b8258b0474c600052"
+  },
+  "files": [
+    {
+      "path": "dashboard/src/lib/customization.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/places.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/shell/AppTitleBar.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/shell/Sidebar.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/state.svelte.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/app.spec.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/customization.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/places.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/state.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/test-reports/ATM-1122/01-second-on-inbox.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1122/02-third-opens-on-its-first-tab.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1122/03-second-again-on-its-own-inbox.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1122/report.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-18T21:29:17Z"
+}
