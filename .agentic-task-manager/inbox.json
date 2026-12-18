@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 63,
+  "next": 64,
   "items": [
     {
       "id": "IN-30",
@@ -709,18 +709,68 @@
     {
       "id": "IN-61",
       "text": "We currently have Review lane and capability as an always available feature. We can actually, make this selectable as well, and together with this feature we can let the user choose the default review mode for projects: none (auto selected when review lane is disabled), async, and so on with quick explanation on each.\n\nSo, the default statup config would include no review capability.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-17T18:51:17Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-17T18:51:17Z"
+      "updated_at": "2026-12-18T07:10:37Z",
+      "tasks": [
+        "ATM-1119"
+      ],
+      "decided_at": "2026-12-18T07:10:37Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-18T07:10:37Z",
+          "body": "Became ATM-1119 in Code Reviews That Work, as the user chose: a Review switch in Settings, Features (only what the dashboard shows), and the review mode new projects start with, none on first run. An existing project's mode stays changed through an agent; editing a project's own configuration in atm is later work."
+        }
+      ]
     },
     {
       "id": "IN-62",
       "text": "when a new tab is opened if it is already out there instead of opening a new tab we should find and focus the already open tab. If the user chooses duplicate menu in the tab they can still create duplicates. Also if they navigate (by clicking some links, buttons, etc) in a tab to a tab that is already open it is also ok. So, the rule just applies to when we click a link that opens a new tab (cmd click, or click on a project or frozen tab). And when there are more than one tab open for the same thing, just pick the first one.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-18T03:10:16Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-18T03:10:16Z"
+      "updated_at": "2026-12-18T07:10:37Z",
+      "tasks": [
+        "ATM-1118"
+      ],
+      "decided_at": "2026-12-18T07:10:37Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-18T07:10:37Z",
+          "body": "Became ATM-1118 in Code Reviews That Work: what opens a new tab focuses an open tab of the same address instead (the first of several); Duplicate and in-tab navigation are unaffected."
+        }
+      ]
+    },
+    {
+      "id": "IN-63",
+      "text": "When I close a tab, I should go to the tab that I was in before. The basic usecase is I am on a projects Kanban board and click on a review and then when I am done I close it, and I expect to go the board again to pick another items to review. Today,  instead, I find myself in a random tab (probably the one that is under it visually). This seems like some sort of visited tab stack or something like that. Check what other tools like browsers do for this, let's not reinvent the wheel.",
+      "state": "injected",
+      "created_at": "2026-12-18T03:57:21Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-18T07:10:36Z",
+      "tasks": [
+        "ATM-1117"
+      ],
+      "decided_at": "2026-12-18T07:10:36Z",
+      "decided_by": "claude:04883633",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-18T07:10:36Z",
+          "body": "Became ATM-1117 in Code Reviews That Work: closing the active tab shows the most recently used tab still open, as VS Code does and Firefox does for a tab's opener."
+        }
+      ]
     }
   ]
 }

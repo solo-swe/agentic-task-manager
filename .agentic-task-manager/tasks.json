@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1117,
+    "next_number": 1120,
     "review": "async"
   },
   "tasks": [
@@ -21141,6 +21141,110 @@
         "01a269aa-e40e-7798-a17f-b083e78a5d19"
       ],
       "number": 1116
+    },
+    {
+      "id": "01a287fc-e837-7438-acef-5db9591ea2b4",
+      "name": "Closing a tab returns to the tab you were on before",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "ux"
+      ],
+      "description": "Hakan (ATM-IN-63): on a project's Kanban board, open a review, close it when done, and you land on whatever tab is next to it, not the board you came from.\n\n## What other tools do\n- **Firefox:** closing a tab returns to the tab that opened it, if you haven't switched elsewhere since (`browser.tabs.selectOwnerOnClose`, on by default); otherwise a neighbor.\n- **Chrome:** the same for a tab opened from another.\n- **VS Code:** closing an editor shows the most recently used one (`workbench.editor.focusRecentEditorAfterClose`, on by default).\n\n## Change\n- The window keeps its tabs in most-recently-used order (the app's tabs, `app-tabs.svelte.ts`, and the web page's if it has tabs).\n- Closing the **active** tab shows the most recently used tab still open, Pinned or Open alike; a neighbor only when there is none. This covers the board, review, close case, and switching around in between.\n- Closing a tab that isn't active changes nothing.\n- The order isn't saved across restarts unless it costs nothing: after a restart, the first close goes to a neighbor.\n\n## Tests\nUnit tests of the order (open, switch, close active, close another, close the last); an e2e spec for board, review, close; the same in the app's tab strip where it differs.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/app-tabs.svelte.ts",
+        "dashboard/src/lib/tab-actions.ts"
+      ],
+      "created_at": "2026-12-18T07:10:28Z",
+      "updated_at": "2026-12-18T07:10:28Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T07:10:28Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 1117,
+      "from": [
+        "IN-63"
+      ]
+    },
+    {
+      "id": "01a287fc-e837-7438-acef-5dbafa573279",
+      "name": "Opening something already open in a tab focuses that tab",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux"
+      ],
+      "description": "Hakan (ATM-IN-62): a link that opens a new tab opens a duplicate when the same thing is already open.\n\n## The rule\n- **Applies to** whatever opens a new tab: ⌘-click (Ctrl elsewhere), a click on a project's row, a link in a frozen tab. If a tab already shows that address, it is focused instead; with several, the first (in the sidebar's order).\n- **Doesn't apply to:** **Duplicate** in a tab's menu, which still makes a copy; and navigating inside a tab (a link, a button), which may land on something open elsewhere.\n- **The same address:** the page and what is open over it (`?task=`, `?doc=`, `?sprint=`, as `lib/address.ts` reads them), ignoring scroll and view state.\n\n## Tests\nUnit tests of the match (same page, same page with another task open over it, a different query order); e2e for each way of opening (⌘-click, a project row, a frozen tab's link), Duplicate making a copy, and in-tab navigation unaffected.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/app-tabs.svelte.ts",
+        "dashboard/src/lib/tab-actions.ts",
+        "dashboard/src/lib/address.ts"
+      ],
+      "created_at": "2026-12-18T07:10:28Z",
+      "updated_at": "2026-12-18T07:10:28Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T07:10:28Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 1118,
+      "from": [
+        "IN-62"
+      ]
+    },
+    {
+      "id": "01a287fc-e837-7438-acef-5dbb876c2137",
+      "name": "Features: Review can be turned off, with the review mode new projects start with",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "reviews"
+      ],
+      "description": "Hakan (ATM-IN-61): Settings ▸ Features lists **Review lane and links** as always on. Make it a switch, and let the user choose the review mode new projects start with.\n\n## Change\n- **A Review switch** in Settings ▸ Features (`FeaturesSection.svelte`, `FEATURE_GROUPS` in `settings-sections.ts`). Off, the dashboard hides the review lane and the review links, as the other feature switches do: what the dashboard shows, never what atm does. A link to a review still opens it.\n- **The review mode new projects start with,** beside the switch: none, async, blocker or batch, each with a line saying what it means (none: a task is done when its work is committed; async: reviewed while agents go on; blocker: reviewed before anything goes on; batch: in the end-of-sprint review). With Review off, it is none, and the choice is disabled.\n- **First run:** Review off, so new projects start with no review.\n- **Where it applies:** a project created from the dashboard or the app gets it as its `meta.review`. Decide in the task whether `atm db init` reads it too (the user's atm settings, not the dashboard's local preferences), so a project an agent creates starts the same way.\n- **Only new projects.** An existing project's review mode isn't changed here: it is changed through an agent today (`atm db init --meta-file` with a `review` key), and the settings page says so in a line. Editing a project's own configuration in atm (vocabularies, task kinds, its review mode) is later work, not this task.\n\n## Tests\nUnit and component tests for the switch, the mode's choice and its disabled state; e2e: Review off hides the lane and links, on brings them back; a project created after choosing a mode has it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/settings/FeaturesSection.svelte",
+        "dashboard/src/lib/settings-sections.ts"
+      ],
+      "created_at": "2026-12-18T07:10:28Z",
+      "updated_at": "2026-12-18T07:10:28Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T07:10:28Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a2694e-76e3-74a9-85b2-5be65d6ec221"
+      ],
+      "number": 1119,
+      "from": [
+        "IN-61"
+      ]
     }
   ]
 }
