@@ -85,6 +85,8 @@
     - A decision made on a stale view is refused, with the toast saying why.
 
     §7 question 7 asks whether a reply in a thread you aren't looking at should go in at once.
+    - **Hakan Serce** · 2026-12-18T03:15:48Z · c16
+      good
 
 ## docs/code-reviews-analysis.md:21 · round 2 · t7
 > ## 1. Executive summary
@@ -112,3 +114,9 @@
     **Order:** it comes before ATM-980 and ATM-981, so each problem is a failing test first. §6 item 11 proposes the task.
 
     §7 question 8 offers the lighter option: a Node fixture playing the routes, like the e2e suite's `tasksServer`. It tests a copy of the routes, though, not atm's own.
+    - **Hakan Serce** · 2026-12-18T03:15:23Z · c15
+      Don't run on real REST API actually. Just focus on UI via a face REST API endpoint and trigger simulated events to test the UI in an out.
+      - **Hakan Serce** · 2026-12-18T03:16:02Z · c17
+        face=> fake
+      - **claude:04883633** · 2026-12-18T03:16:06Z · c18
+        Done in §3.11: the suite tests the page alone. The e2e suite's `tasksServer` fixture gets the review routes and the change feed, played from a review fixture, and the test drives simulated events (comments, replies, rounds, decisions, refused or slow writes, the feed dropping) at the moment it chooses. There's no atm, no store and no git. The fake's answers are typed from the generated route types, so it can't drift silently. §6 item 11 and §7 question 8 (now settled) say the same.

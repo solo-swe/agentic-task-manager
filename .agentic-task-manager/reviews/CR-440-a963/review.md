@@ -7,7 +7,7 @@ tasks = ["ATM-1106"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-17T07:59:53Z
-updated = 2026-12-18T03:09:43Z
+updated = 2026-12-18T03:16:07Z
 +++
 
 Round 2: every issue reported in the sprint is now fixed by the proposal, and §8 shows where.
