@@ -179,9 +179,15 @@ export function openReview(project: string, opening: Opening): Promise<ChangeRes
   return send(project, { method: 'POST', resource: '', body: opening, command: 'create_review', args: { opening } });
 }
 
-/** A review closed, ended without approval, with why */
-export function closeReview(project: string, review: string, reason: string): Promise<ChangeResult> {
-  const closing = { status: 'closed', reason };
+/** A review closed, ended without approval, with why; with `rejectTasks`, its tasks in review rejected too
+ * (`atm review close --reject-tasks`, ATM-747) */
+export function closeReview(
+  project: string,
+  review: string,
+  reason: string,
+  rejectTasks = false,
+): Promise<ChangeResult> {
+  const closing = rejectTasks ? { status: 'closed', reason, reject_tasks: true } : { status: 'closed', reason };
   return send(project, {
     method: 'PATCH',
     resource: ref(review),

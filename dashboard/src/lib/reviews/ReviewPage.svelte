@@ -135,8 +135,9 @@
     onreply: (to: string, body: string) => void;
     onresolve: (comment: string, resolved: boolean) => void;
     onsubmit: (decision: 'approve' | 'request_changes' | 'comment', body: string) => void;
-    /** The review closed, ended without approval, the summary its reason (ATM-576: how a live review ends unapproved) */
-    onclose?: (reason: string) => void;
+    /** The review closed, ended without approval, the summary its reason (ATM-576); with `rejectTasks`, its tasks in
+     * review rejected too (ATM-747) */
+    onclose?: (reason: string, rejectTasks: boolean) => void;
     /** A poke sent, with its message (ATM-611); why it wasn't, if it wasn't (its box keeps it) */
     onpoke?: (body: string) => Promise<string | null> | void;
     /** An approved or closed review opened again, with why (ATM-1111); why it wasn't, if it wasn't (its box keeps it) */

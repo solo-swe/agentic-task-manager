@@ -47,8 +47,9 @@
     pendingDrafts?: number;
     onback?: () => void;
     onsubmit: (decision: 'approve' | 'request_changes' | 'comment', body: string) => void;
-    /** The review closed unapproved, the summary its reason (ATM-576) */
-    onclose?: (reason: string) => void;
+    /** The review closed unapproved, the summary its reason (ATM-576); with `rejectTasks`, its tasks in review rejected
+     * too (ATM-747) */
+    onclose?: (reason: string, rejectTasks: boolean) => void;
     /** A poke sent (ATM-611); why it wasn't, if it wasn't (its box keeps it) */
     onpoke?: (body: string) => Promise<string | null> | void;
     /** An ended review opened again, with why (ATM-1111); why it wasn't, if it wasn't (its box keeps it) */
@@ -107,6 +108,9 @@
   // Submit: a summary and a decision
   let submitting = $state(false);
   let summary = $state('');
+  /** Close's option (ATM-747): the review's tasks in review rejected with it. A live review has none in review */
+  let rejectTasks = $state(false);
+  const rejectable = $derived(!live && review.tasks.length > 0);
   /** A decision of the user's sent and not yet seen back: only then does the summary box start empty */
   let decided = false;
   function submit(decision: 'approve' | 'request_changes' | 'comment') {
@@ -293,6 +297,15 @@
         : 'A summary of your review (needed to comment)'}
       aria-label="Summary"
       {@attach focusOnShow}></textarea>
+    {#if page.can.close.ok && onclose && rejectable}
+      <label
+        class="review-close-option"
+        title="They are rejected with it, the summary saying why: then sent back to to do or skipped, as you decide"
+      >
+        <input type="checkbox" id="review-close-reject" bind:checked={rejectTasks} />
+        {review.tasks.length > 1 ? 'Closing, also reject its tasks in review' : 'Closing, also reject its task'}
+      </label>
+    {/if}
     <div class="review-actions">
       <!-- Each decision as atm's rules allow it (ATM-723): a live review isn't sent back, nor one sent back
                      already (CR-2: more words are published as comments) -->
@@ -311,15 +324,19 @@
           disabled={busy}
           onclick={() => submit('request_changes')}>Request changes</button
         >
-      {:else if live && page.can.close.ok && onclose}
-        <!-- A live review's reviewer ends it unapproved by closing it; its author ends it with a round -->
+      {/if}
+      {#if page.can.close.ok && onclose}
+        <!-- Closed unapproved, by whoever atm's rules let close it (ATM-747): a live review's reviewer, and an open
+             review's author or reviewers -->
         <button
           class="review-button danger"
           data-decision="close"
           disabled={busy || !summary.trim()}
-          title="End it without approval; the summary says why"
+          title={rejectTasks
+            ? 'End it without approval, and reject its tasks in review; the summary says why'
+            : 'End it without approval; the summary says why'}
           onclick={() => {
-            onclose(summary.trim());
+            onclose(summary.trim(), rejectable && rejectTasks);
             submitting = false;
           }}>Close review</button
         >
@@ -568,6 +585,14 @@
     margin: 0;
     color: var(--text-muted);
     font-size: var(--text-sm);
+  }
+  .review-close-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    cursor: pointer;
   }
   .review-submit-anchor {
     position: relative;

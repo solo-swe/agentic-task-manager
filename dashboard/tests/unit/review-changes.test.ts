@@ -136,6 +136,13 @@ describe('in the browser', () => {
         `${reviews}/CR-7`,
         { status: 'closed', reason: 'Wrong turn.' },
       ],
+      // ATM-747: closed with its tasks in review rejected
+      [
+        () => closeReview('p1', 'CR-7', 'Not needed.', true),
+        'PATCH',
+        `${reviews}/CR-7`,
+        { status: 'closed', reason: 'Not needed.', reject_tasks: true },
+      ],
       // ATM-1111: Skip task, through the closing
       [
         () => skipReviewTasks('p1', 'CR-7', 'Not needed.'),
@@ -288,6 +295,7 @@ describe('in the app', () => {
     await submitDecision('p1', 'CR-7', { decision: 'comment', body: 'Fine.' });
     await openReview('p1', { title: 'Live', start: 'live', change: {} });
     await closeReview('p1', 'CR-7', 'Done elsewhere.');
+    await closeReview('p1', 'CR-7', 'Not needed.', true);
     await skipReviewTasks('p1', 'CR-7', 'Not needed.');
     await reopenReview('p1', 'CR-7', 'Needed after all.');
     await pokeReview('p1', 'CR-7', 'Hello?');
@@ -305,6 +313,7 @@ describe('in the app', () => {
       ['submit_review_decision', { ...at, decision: { decision: 'comment', body: 'Fine.' } }],
       ['create_review', { workspace: 'w', project: 'p1', opening: { title: 'Live', start: 'live', change: {} } }],
       ['close_review', { ...at, closing: { status: 'closed', reason: 'Done elsewhere.' } }],
+      ['close_review', { ...at, closing: { status: 'closed', reason: 'Not needed.', reject_tasks: true } }],
       ['close_review', { ...at, closing: { status: 'closed', reason: 'Not needed.', skip_tasks: true } }],
       ['reopen_review', { ...at, reason: 'Needed after all.' }],
       ['poke_review', { ...at, body: 'Hello?' }],

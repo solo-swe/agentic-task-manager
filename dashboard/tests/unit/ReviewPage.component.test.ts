@@ -1096,8 +1096,82 @@ describe('ReviewPage: submit', () => {
     expect(close).toBeDisabled();
     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Wrong turn. ' } });
     await fireEvent.click(close);
-    expect(onclose).toHaveBeenCalledWith('Wrong turn.');
+    // A live review has no task in review to reject: no such option
+    expect(screen.queryByLabelText(/also reject/)).toBeNull();
+    expect(onclose).toHaveBeenCalledWith('Wrong turn.', false);
     expect(onsubmit).not.toHaveBeenCalled();
+  });
+
+  // ATM-747: Close wherever atm's `can` allows it, on a waiting review too, never by the page's own rule
+  describe('Close on a waiting review, as atm allows it', () => {
+    /** atm's answer for a waiting review's author: no decision of a reviewer's, its rounds and closing */
+    const AUTHOR: Permissions = {
+      ...REVIEWER,
+      approve: no('CR-7 is yours: a reviewer approves it'),
+      request_changes: no('CR-7 is yours: a reviewer sends it back'),
+      round: yes,
+    };
+    /** Someone neither its author nor a reviewer: comment, nothing more */
+    const SOMEONE_ELSE: Permissions = {
+      ...REVIEWER,
+      approve: no('not a reviewer of CR-7'),
+      request_changes: no('not a reviewer of CR-7'),
+      close: no('only its author or a reviewer closes CR-7'),
+    };
+
+    it.each([
+      ['a reviewer', REVIEWER],
+      ['its author', AUTHOR],
+    ])('%s: Close beside the decisions, with why; and the option to reject its task too', async (_, can) => {
+      const onclose = vi.fn();
+      show(open({ can: { ...can, approve: no(OPEN_WHY) } }), { onclose });
+      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+      const close = screen.getByRole('button', { name: 'Close review' });
+      expect(close).toBeDisabled();
+      await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'Not needed after all.' } });
+      expect(close).toBeEnabled();
+      const reject = screen.getByLabelText('Closing, also reject its task');
+      expect(reject).not.toBeChecked();
+      await fireEvent.click(reject);
+      expect(close).toHaveAttribute('title', expect.stringContaining('reject its tasks in review'));
+      await fireEvent.click(close);
+      expect(onclose).toHaveBeenCalledWith('Not needed after all.', true);
+    });
+
+    it('closed without the option: its tasks left as they are', async () => {
+      const onclose = vi.fn();
+      show(open(), { onclose });
+      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+      await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'Superseded by CR-9.' } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Close review' }));
+      expect(onclose).toHaveBeenCalledWith('Superseded by CR-9.', false);
+    });
+
+    it('several tasks: the option names them all', async () => {
+      const page = open();
+      show({ ...page, review: { ...page.review, tasks: ['ATM-1', 'ATM-2'] } }, { onclose: vi.fn() });
+      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+      expect(screen.getByLabelText('Closing, also reject its tasks in review')).toBeTruthy();
+    });
+
+    it('someone else, or a decided review: no Close, and no option', async () => {
+      const { unmount } = show(open({ can: { ...SOMEONE_ELSE, approve: no(OPEN_WHY) } }), { onclose: vi.fn() });
+      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+      expect(screen.queryByRole('button', { name: 'Close review' })).toBeNull();
+      expect(screen.queryByLabelText(/also reject/)).toBeNull();
+      unmount();
+      const page = open({ can: ENDED });
+      show({ ...page, review: { ...page.review, status: 'approved' } }, { onclose: vi.fn() });
+      expect(screen.queryByRole('button', { name: /Submit review|Close review/ })).toBeNull();
+    });
+
+    it('a review of no task: Close without the option', async () => {
+      const page = open();
+      show({ ...page, review: { ...page.review, tasks: [] } }, { onclose: vi.fn() });
+      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+      expect(screen.getByRole('button', { name: 'Close review' })).toBeTruthy();
+      expect(screen.queryByLabelText(/also reject/)).toBeNull();
+    });
   });
 
   it('an ended review (atm allows nothing) takes no decision and no poke; a busy page none until it is done', async () => {

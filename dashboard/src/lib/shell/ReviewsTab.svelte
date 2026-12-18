@@ -370,7 +370,7 @@
           onedit={(comment, body) => change(editComment(project, review, comment, body), true)}
           onsubmit={(decision, body) =>
             change(submitDecision(project, review, body ? { decision, body } : { decision }))}
-          onclose={(reason) => change(closeReview(project, review, reason))}
+          onclose={(reason, rejectTasks) => change(closeReview(project, review, reason, rejectTasks))}
           onskip={(reason) => change(skipReviewTasks(project, review, reason))}
           onpoke={(body) => change(pokeReview(project, review, body), true)}
           onreopen={(reason) => change(reopenReview(project, review, reason), true)}
