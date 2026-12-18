@@ -3249,13 +3249,13 @@
       "description": "From the Audit and tabs retrospective (ATM-726), a decision from ATM-723. The review page shows **Close** only on a live review, though atm lets the author or a reviewer close any open review (`atm review close`, the review table in `atm docs reviews`). Show Close on a waiting review too, when atm's `can` says the viewer may close it (the page reads `can` since ATM-723, never its own rule), with the reason box `close` asks for, and the option to reject the review's tasks in review (`--reject-tasks`).\n\n## Tests\nA component test per state (live, waiting, decided; author, reviewer, someone else) from `can`; an e2e spec closing a waiting review and seeing its status and its task's.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-18T23:42:08Z",
+      "updated_at": "2026-12-18T23:47:48Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -3275,7 +3275,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "e0b50aa28c23aabdf025a0526cbbcc5cf144dee4",
+      "code_reviews": [
+        {
+          "id": "01a28b8d-fec9-735e-becf-664453d86371",
+          "ref": "CR-465"
+        }
+      ],
+      "review_requested_at": "2026-12-18T23:47:48Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-18T23:47:48Z",
+          "kind": "review",
+          "text": "CR-465: Close a waiting review from its page, its tasks rejected if asked",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a949c1da298e",
