@@ -11417,14 +11417,14 @@
       "description": "Rounds are the review feature's biggest problem, and not only for binary files: in general, a round often doesn't record what changed, and the diff between rounds is wrong. Before fixing anything, write the tests that find the problems. Fixing is easier once each one is a failing test.\n\n## The scenarios, in order\n1. **Simple, one task, several rounds.** Create a review, then rounds by range, then by `--file`, then a mix. Each round holds exactly the files its commits or snapshot changed, and the diff between rounds is exactly what changed between them: added, changed, deleted, renamed, a file changed back to how it was, a round with nothing new.\n2. **Interleaved work.** Other tasks' commits land between this task's commits and between its rounds, on the same branch, touching other files and the same files. A round shows only this task's own changes and never mixes in another task's (ATM-IN-43 reports exactly that). Also cover a merge from the base branch between rounds, a rebase that rewrites the task's commits, and a range that starts before the last round's end.\n3. **Binary files** (ATM-IN-44: CR-400 in CompMD). A binary file added, changed, deleted and changed again across rounds, by range and by `--file`, alone in a commit and beside text files. A changed binary file is recorded as changed: never 0 files, never left out of the snapshot, never shown as deleted between rounds.\n\n## How\n- **Unit tests only**, no integration or e2e: rounds over atm-vcs's `FakeRepository` (or `MockVersionControl`) and the review store in memory, as `crates/atm-review/src/rounds/tests/` does. A scenario is a table: the commits and rounds in order, then what each round must hold and what each diff between rounds must show.\n- Write the tests first, as `#[ignore = \"<the problem it finds>\"]` while they fail, so the suite stays green and each one names its problem.\n- **If the scenarios find fewer than five major problems, the tests aren't searching hard enough yet**: add harder cases (longer histories, more interleaving, odd orders) before stopping.\n\n## Done when\n- The scenario tables are in, each failing test ignored with the problem it shows.\n- The problems are listed in the task's outcome, each with its failing test, its likely cause and how severe it is.\n- Fix tasks are proposed to the user from that list, each one turning its tests back on.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-review/src/rounds.rs",
         "crates/atm-review/src/rounds/tests/repository.rs"
       ],
       "created_at": "2026-12-12T10:18:48Z",
-      "updated_at": "2026-12-12T10:21:20Z",
+      "updated_at": "2026-12-18T07:19:26Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 979,
@@ -11438,7 +11438,13 @@
           "from": "2026-12-12T10:21:20Z"
         }
       ],
-      "sprint": "Code Reviews That Work"
+      "sprint": "Code Reviews That Work",
+      "started_at": "2026-12-18T07:19:26Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269c5-6c8d-76d9-bdb1-227cfc9b7358",

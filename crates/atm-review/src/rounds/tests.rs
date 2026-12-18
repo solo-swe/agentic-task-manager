@@ -4,6 +4,7 @@
 use super::{Hunk, Placement, follow, hunks};
 
 mod repository;
+mod scenarios;
 
 /// A hunk that replaces `old_len` lines with `new_len` (or inserts, with no old lines).
 fn hunk(old_start: u32, old_len: u32, new_start: u32, new_len: u32) -> Hunk {
