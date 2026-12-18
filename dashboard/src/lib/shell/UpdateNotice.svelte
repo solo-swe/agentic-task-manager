@@ -13,11 +13,12 @@
   import { dashboardVersion } from '../release-notes';
   import Icon from '../ui/Icon.svelte';
 
+  const updates = dashboard.updates;
   const MB = 1024 * 1024;
   const mb = (bytes: number) => (bytes / MB).toFixed(1);
-  const download = $derived(dashboard.updateDownload);
+  const download = $derived(updates.updateDownload);
   const step = $derived.by(() => {
-    switch (dashboard.updateStep) {
+    switch (updates.updateStep) {
       case 'downloading':
         if (!download) return 'Downloading…';
         return download.total
@@ -36,10 +37,10 @@
   const releasePage = (version: string | null) =>
     version && pluginInfo.repository ? `${pluginInfo.repository.replace(/\/$/, '')}/releases/tag/v${version}` : null;
   let notesOpen = $state(false);
-  const app = $derived(dashboard.appUpdate);
-  const busy = $derived(dashboard.installingUpdate);
-  const installed = $derived(dashboard.updateStep === 'installed');
-  const answer = $derived(dashboard.updateAnswer);
+  const app = $derived(updates.appUpdate);
+  const busy = $derived(updates.installingUpdate);
+  const installed = $derived(updates.updateStep === 'installed');
+  const answer = $derived(updates.updateAnswer);
 </script>
 
 {#snippet whatsNew(version: string | null, notes: string | null)}
@@ -72,7 +73,7 @@
     </span>
     {#if step}
       <span class="app-update-step" id="app-update-step">{step}</span>
-      {#if dashboard.updateStep === 'downloading'}
+      {#if updates.updateStep === 'downloading'}
         <progress
           class="app-update-progress"
           aria-label="Downloading the update"
@@ -80,18 +81,18 @@
           value={download?.total ? download.downloaded : undefined}
         ></progress>
       {/if}
-    {:else if dashboard.updateError}
-      <span class="app-update-error" role="alert">Couldn’t install it: {dashboard.updateError}</span>
+    {:else if updates.updateError}
+      <span class="app-update-error" role="alert">Couldn’t install it: {updates.updateError}</span>
     {/if}
     {#if installed}
-      <button class="update-pill" id="app-update-restart" onclick={() => dashboard.restartApp()}>Restart now</button>
+      <button class="update-pill" id="app-update-restart" onclick={() => updates.restartApp()}>Restart now</button>
     {:else if !step}
       <button
         class="update-pill"
         id="app-update-install"
         title="Install atm {app.version} and restart"
         disabled={busy}
-        onclick={() => dashboard.installAppUpdate()}>{dashboard.updateError ? 'Try again' : 'Update'}</button
+        onclick={() => updates.installAppUpdate()}>{updates.updateError ? 'Try again' : 'Update'}</button
       >
     {/if}
     {#if !step}{@render whatsNew(app.version, app.notes ?? null)}{/if}
@@ -100,7 +101,7 @@
       aria-label="Not now"
       title="Not now"
       disabled={busy}
-      onclick={() => dashboard.dismissAppUpdate()}><Icon name="x" size={14} /></button
+      onclick={() => updates.dismissAppUpdate()}><Icon name="x" size={14} /></button
     >
   </div>
 {:else if answer}
@@ -112,14 +113,14 @@
     {:else}
       <span class="update-message">This build of atm {answer.current_version} doesn’t update itself</span>
     {/if}
-    <button class="update-dismiss" aria-label="Close" title="Close" onclick={() => dashboard.dismissUpdateAnswer()}
+    <button class="update-dismiss" aria-label="Close" title="Close" onclick={() => updates.dismissUpdateAnswer()}
       ><Icon name="x" size={14} /></button
     >
   </div>
-{:else if dashboard.newVersionReady}
+{:else if updates.newVersionReady}
   <div class="update-notice" id="update-notice" role="status">
     <span class="update-message" title={dashboardVersion() ? `You have ${dashboardVersion()}` : undefined}>
-      {dashboard.newVersion ? `atm ${dashboard.newVersion} is ready` : 'A new version of the dashboard is ready'}
+      {updates.newVersion ? `atm ${updates.newVersion} is ready` : 'A new version of the dashboard is ready'}
     </span>
     <button
       class="update-pill"
@@ -127,8 +128,8 @@
       title="Reload with the new dashboard"
       onclick={() => location.reload()}>Update</button
     >
-    {@render whatsNew(dashboard.newVersion, null)}
-    <button class="update-dismiss" aria-label="Not now" title="Not now" onclick={() => dashboard.dismissNewVersion()}
+    {@render whatsNew(updates.newVersion, null)}
+    <button class="update-dismiss" aria-label="Not now" title="Not now" onclick={() => updates.dismissNewVersion()}
       ><Icon name="x" size={14} /></button
     >
   </div>

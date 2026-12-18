@@ -66,7 +66,7 @@ function target(onProject = true, withSidebar = true): MenuTarget & { did: strin
     openWorkspace: (id) => did.push(`workspace ${id}`),
     workspaces: [{ id: 'default' }, { id: 'work' }, { id: 'home' }],
     openWorkspaces: () => did.push('workspaces'),
-    checkAppUpdate: async (_now, force) => void did.push(`update ${force}`),
+    updates: { checkAppUpdate: async (_now, force) => void did.push(`update ${force}`) },
   };
 }
 

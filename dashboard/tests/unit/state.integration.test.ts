@@ -557,19 +557,19 @@ describe('DashboardState update notice', () => {
   it('dismissing a build keeps it away after a reload and in other tabs; another build brings it back', async () => {
     const s = new DashboardState();
     await poll(s);
-    expect(s.newVersionReady).toBe(true);
-    s.dismissNewVersion();
-    expect(s.newVersionReady).toBe(false);
+    expect(s.updates.newVersionReady).toBe(true);
+    s.updates.dismissNewVersion();
+    expect(s.updates.newVersionReady).toBe(false);
     await poll(s);
-    expect(s.newVersionReady).toBe(false);
+    expect(s.updates.newVersionReady).toBe(false);
 
     const reloaded = new DashboardState(); // a reload, or another tab
     await poll(reloaded);
-    expect(reloaded.newVersionReady).toBe(false);
+    expect(reloaded.updates.newVersionReady).toBe(false);
 
     held = 'b3';
     await poll(reloaded);
-    expect(reloaded.newVersionReady).toBe(true);
+    expect(reloaded.updates.newVersionReady).toBe(true);
   });
 
   it('dismissed in another tab: this one hides it on its next check', async () => {
@@ -577,10 +577,10 @@ describe('DashboardState update notice', () => {
     const other = new DashboardState();
     await poll(s);
     await poll(other);
-    expect([s.newVersionReady, other.newVersionReady]).toEqual([true, true]);
-    other.dismissNewVersion();
+    expect([s.updates.newVersionReady, other.updates.newVersionReady]).toEqual([true, true]);
+    other.updates.dismissNewVersion();
     await poll(s);
-    expect(s.newVersionReady).toBe(false);
+    expect(s.updates.newVersionReady).toBe(false);
   });
 
   it('without storage, dismissing still holds for this page', async () => {
@@ -589,22 +589,22 @@ describe('DashboardState update notice', () => {
     vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    s.dismissNewVersion();
+    s.updates.dismissNewVersion();
     await poll(s);
-    expect(s.newVersionReady).toBe(false);
+    expect(s.updates.newVersionReady).toBe(false);
     vi.restoreAllMocks();
   });
 
   it('a failed check leaves the notice as it was', async () => {
     const s = new DashboardState();
     await poll(s);
-    expect(s.newVersionReady).toBe(true);
+    expect(s.updates.newVersionReady).toBe(true);
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.reject(new TypeError('offline'))),
     );
     await poll(s);
-    expect(s.newVersionReady).toBe(true);
+    expect(s.updates.newVersionReady).toBe(true);
   });
 });
 

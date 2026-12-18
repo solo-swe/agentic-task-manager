@@ -4,7 +4,7 @@ import type { Task } from '../../src/lib/types';
 import { EVERY_KIND } from '../../src/lib/needs-you-choice';
 
 // The dashboard's state (lib/state.svelte.ts) alone. What it loads (load.ts, claims.ts, worktrees.ts, stats.ts,
-// overview-data.ts, the app's updates), where it is (navigation.ts), what it keeps (prefs.ts, view-store.ts,
+// overview-data.ts), what it offers to update (update-offer.svelte.ts), where it is (navigation.ts), what it keeps (prefs.ts, view-store.ts,
 // kept-projects.ts), the app's tabs, the page's build (release-notes.ts), the transport (http.ts), and the rules it
 // asks of filters.ts and keys.ts are other modules': faked, recording what they were asked. The address codecs
 // (address.ts, routes.ts, tabs.ts, filter-params.ts), the requests' workspace (api/workspace.ts) and the tickets of
@@ -20,15 +20,12 @@ const f = vi.hoisted(() => ({
   tab: 't1',
   storage: true,
   version: '1.2.0' as string | undefined,
-  build: 'b1' as string | undefined,
   appTabs: { perWorkspace: false, switchTo: vi.fn<(id: string) => string | null>(() => '/x') },
   loadWorkspaces: vi.fn(),
   loadProjects: vi.fn(),
   listRemote: vi.fn(),
   loadTasks: vi.fn(),
   loadArchive: vi.fn(),
-  serverBuild: vi.fn(),
-  newBuildReady: vi.fn(),
   loadClaims: vi.fn(),
   loadWorktrees: vi.fn(),
   mergeWorktrees: vi.fn(),
@@ -36,9 +33,9 @@ const f = vi.hoisted(() => ({
   loadProjectSources: vi.fn(),
   keptProjects: vi.fn(),
   keepProjects: vi.fn(),
-  checkAppUpdate: vi.fn(),
-  installAppUpdate: vi.fn(),
-  restartApp: vi.fn(),
+  /** What the page's update offers were asked, and whether each was told it is in the app */
+  updateChecks: [] as string[],
+  offers: [] as (() => boolean)[],
   readView: vi.fn(),
   writeView: vi.fn(),
   forgetSavedViews: vi.fn(),
@@ -75,7 +72,6 @@ vi.mock('../../src/lib/prefs', () => ({
 }));
 vi.mock('../../src/lib/release-notes', () => ({
   dashboardVersion: () => f.version,
-  dashboardBuild: () => f.build,
 }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({ appTabs: f.appTabs }));
 // Settings', Help's and the Workspaces screen's one tab (page-tabs.ts, ATM-964): which page was asked for, and which
@@ -103,20 +99,25 @@ vi.mock('../../src/lib/load', async (actual) => ({
   loadProjects: f.loadProjects,
   loadTasks: f.loadTasks,
   loadArchive: f.loadArchive,
-  serverBuild: f.serverBuild,
-  newBuildReady: f.newBuildReady,
 }));
 vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
 vi.mock('../../src/lib/worktrees', () => ({ loadWorktrees: f.loadWorktrees, mergeWorktrees: f.mergeWorktrees }));
 vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
 vi.mock('../../src/lib/overview-data', () => ({ loadProjectSources: f.loadProjectSources }));
 vi.mock('../../src/lib/kept-projects', () => ({ keptProjects: f.keptProjects, keepProjects: f.keepProjects }));
-vi.mock('../../src/lib/api/updates', () => ({
-  UPDATE_CHECK_MS: 1000,
-  RESTART_WAIT_MS: 50,
-  checkAppUpdate: f.checkAppUpdate,
-  installAppUpdate: f.installAppUpdate,
-  restartApp: f.restartApp,
+// What the page offers to update (update-offer.svelte.ts): which checks it was asked for
+vi.mock('../../src/lib/update-offer.svelte', () => ({
+  UpdateOffer: class {
+    constructor(inApp: () => boolean) {
+      f.offers.push(inApp);
+    }
+    async checkServerBuild() {
+      f.updateChecks.push('server');
+    }
+    async checkAppUpdate() {
+      f.updateChecks.push('app');
+    }
+  },
 }));
 vi.mock('../../src/lib/view-store', async (actual) => ({
   defaultView: (await actual<typeof import('../../src/lib/view-store')>()).defaultView,
@@ -195,7 +196,6 @@ beforeEach(() => {
   f.inApp = false;
   f.storage = true;
   f.version = '1.2.0';
-  f.build = 'b1';
   f.appTabs.perWorkspace = false;
   f.appTabs.switchTo.mockReset().mockReturnValue('/x');
   setApiWorkspace('default');
@@ -203,8 +203,6 @@ beforeEach(() => {
   f.loadProjects.mockReset().mockResolvedValue(listed(project('p1')));
   f.loadTasks.mockReset().mockResolvedValue(answered(loaded('One', [task('T-1', { key: 'P-1' }), task('T-2')])));
   f.loadArchive.mockReset().mockResolvedValue({ unchanged: false, tasks: [task('T-0')], validators: { etag: '"a"' } });
-  f.serverBuild.mockReset().mockResolvedValue(null);
-  f.newBuildReady.mockReset().mockReturnValue(false);
   f.loadClaims.mockReset().mockResolvedValue(new Map());
   f.loadWorktrees.mockReset().mockResolvedValue({ unchanged: true });
   f.mergeWorktrees.mockReset().mockImplementation((tasks: Task[]) => ({ tasks, branches: new Map() }));
@@ -212,9 +210,8 @@ beforeEach(() => {
   f.loadProjectSources.mockReset().mockResolvedValue([]);
   f.keptProjects.mockReset().mockReturnValue(null);
   f.keepProjects.mockReset();
-  f.checkAppUpdate.mockReset().mockResolvedValue({ status: 'up_to_date', current_version: '1.0.0' });
-  f.installAppUpdate.mockReset();
-  f.restartApp.mockReset().mockResolvedValue(undefined);
+  f.updateChecks = [];
+  f.offers = [];
   f.readView.mockReset().mockImplementation(() => defaultView());
   f.writeView.mockReset();
   f.forgetSavedViews.mockReset();
@@ -1059,127 +1056,19 @@ describe('the archive', () => {
   });
 });
 
-describe('a newer dashboard on the server', () => {
-  it('offered unless this build was dismissed; dismissed, kept away for that build', async () => {
-    f.serverBuild.mockResolvedValue({ build: 'b2', version: '1.3.0' });
-    f.newBuildReady.mockReturnValue(true);
+describe('what the page offers to update (update-offer.svelte.ts)', () => {
+  it('asked again on every load the server answers; the app’s update only looked for in the app', async () => {
     const s = new DashboardState();
     await s.load();
     await settle();
-    expect(f.newBuildReady).toHaveBeenCalledWith('b1', 'b2', '');
-    expect([s.newVersionReady, s.newVersion]).toEqual([true, '1.3.0']);
-    s.dismissNewVersion();
-    expect([s.newVersionReady, f.prefs.dismissedBuild]).toEqual([false, 'b2']);
-    // Without storage, the page remembers it itself
-    f.prefs = {};
+    expect(f.updateChecks).toEqual(['server', 'app']);
+    expect(f.offers.at(-1)?.()).toBe(false);
     await s.reload();
     await settle();
-    expect(f.newBuildReady).toHaveBeenLastCalledWith('b1', 'b2', 'b2');
-  });
-
-  it('dismissed before the server named one: nothing kept', () => {
-    const s = new DashboardState();
-    s.dismissNewVersion();
-    expect(f.prefs.dismissedBuild).toBeUndefined();
-  });
-});
-
-describe('the app’s updates (T-483)', () => {
-  const available = (version: string) => ({ status: 'available', update: { version } });
-  /** How often the app looks on its own, as the stubbed module says */
-  const UPDATE_CHECK_MS = 1000;
-
-  it('looked for in the app only, at most every so often unless forced; a version put off isn’t offered on its own', async () => {
-    const browser = new DashboardState();
-    await browser.checkAppUpdate(0, true);
-    expect(f.checkAppUpdate).not.toHaveBeenCalled();
+    expect(f.updateChecks).toEqual(['server', 'app', 'server', 'app']);
     f.inApp = true;
-    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
-    const s = new DashboardState();
-    await s.checkAppUpdate(5000);
-    await s.checkAppUpdate(5500);
-    expect(f.checkAppUpdate).toHaveBeenCalledTimes(1);
-    expect(s.appUpdate).toEqual({ version: '2.0.0' });
-    s.dismissAppUpdate();
-    expect([s.appUpdate, f.prefs.dismissedAppUpdate]).toEqual([null, '2.0.0']);
-    // On its own (the next check, after a while), it stays put off; a newer one is offered
-    await s.checkAppUpdate(5000 + UPDATE_CHECK_MS);
-    expect(s.appUpdate).toBeNull();
-    f.checkAppUpdate.mockResolvedValue(available('2.1.0'));
-    await s.checkAppUpdate(5000 + 2 * UPDATE_CHECK_MS);
-    expect(s.appUpdate).toEqual({ version: '2.1.0' });
-  });
-
-  // ATM-908: the menu's Check for Updates did nothing, with a version put off or none newer
-  it('asked for, a version put off is offered again, and any earlier answer closes', async () => {
-    f.inApp = true;
-    f.prefs.dismissedAppUpdate = '2.0.0';
-    const s = new DashboardState();
-    s.updateAnswer = { status: 'up_to_date', current_version: '1.0.0' };
-    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
-    await s.checkAppUpdate(0, true);
-    expect([s.appUpdate, s.updateAnswer]).toEqual([{ version: '2.0.0' }, null]);
-  });
-
-  it.each([
-    [{ status: 'up_to_date', current_version: '1.0.0' }, 'up to date'],
-    [{ status: 'not_updatable', current_version: '1.0.0' }, 'a build that doesn’t update itself'],
-    [{ status: 'unknown', error: 'offline' }, 'the check failed'],
-  ])('asked for, %j is the answer (%s), until closed', async (found, what) => {
-    f.inApp = true;
-    f.checkAppUpdate.mockResolvedValue(found);
-    const s = new DashboardState();
-    await s.checkAppUpdate(0, true);
-    expect([s.appUpdate, s.updateAnswer], what).toEqual([null, found]);
-    s.dismissUpdateAnswer();
-    expect(s.updateAnswer).toBeNull();
-  });
-
-  it('on its own, a check answers nothing; up to date drops an offer, a failed check keeps it', async () => {
-    f.inApp = true;
-    const s = new DashboardState();
-    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
-    await s.checkAppUpdate(5000);
-    f.checkAppUpdate.mockResolvedValue({ status: 'unknown', error: 'offline' });
-    await s.checkAppUpdate(5000 + UPDATE_CHECK_MS);
-    expect(f.checkAppUpdate).toHaveBeenCalledTimes(2);
-    expect([s.appUpdate, s.updateAnswer]).toEqual([{ version: '2.0.0' }, null]);
-    f.checkAppUpdate.mockResolvedValue({ status: 'up_to_date', current_version: '2.0.0' });
-    await s.checkAppUpdate(5000 + 2 * UPDATE_CHECK_MS);
-    expect([s.appUpdate, s.updateAnswer]).toEqual([null, null]);
-  });
-
-  it('installed: its download shown, then installing, then the restart; a page still here offers Restart Now', async () => {
-    vi.useFakeTimers();
-    f.inApp = true;
-    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
-    f.installAppUpdate.mockImplementation(async (progress: (p: unknown) => void) => {
-      progress({ step: 'downloading', downloaded: 5, total: 10 });
-      progress({ step: 'installing' });
-      return { installed: true };
-    });
-    const s = new DashboardState();
-    await s.checkAppUpdate(0, true);
-    await s.installAppUpdate();
-    expect([s.updateDownload, s.updateStep]).toEqual([{ downloaded: 5, total: 10 }, 'restarting']);
-    expect(f.restartApp).toHaveBeenCalled();
-    vi.advanceTimersByTime(50);
-    expect(s.updateStep).toBe('installed');
-  });
-
-  it('an install that fails says why; one with nothing left to install drops the offer; none offered, nothing', async () => {
-    f.inApp = true;
-    const s = new DashboardState();
-    await s.installAppUpdate();
-    expect(f.installAppUpdate).not.toHaveBeenCalled();
-    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
-    await s.checkAppUpdate(0, true);
-    f.installAppUpdate.mockResolvedValueOnce({ error: 'no space' });
-    await s.installAppUpdate();
-    expect([s.updateStep, s.updateError]).toEqual([null, 'no space']);
-    f.installAppUpdate.mockResolvedValueOnce({ installed: false });
-    await s.installAppUpdate();
-    expect([s.updateStep, s.appUpdate]).toEqual([null, null]);
+    new DashboardState();
+    expect(f.offers.at(-1)?.()).toBe(true);
   });
 });
 

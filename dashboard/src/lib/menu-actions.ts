@@ -39,7 +39,8 @@ export interface MenuTarget {
   readonly workspaces: readonly { id: string }[];
   /** The Workspaces screen (ATM-844), on the workspace shown */
   openWorkspaces(): void;
-  checkAppUpdate(now?: number, force?: boolean): Promise<void>;
+  /** What the page offers to update: Check for Updates asks for the app's */
+  readonly updates: { checkAppUpdate(now?: number, force?: boolean): Promise<void> };
 }
 
 /** The workspace `step` places after `current` in `ids` (around the ends); none with fewer than two */
@@ -113,7 +114,7 @@ export function runMenuAction(
       target.openWhatsNew();
       return;
     case 'check_for_updates':
-      void target.checkAppUpdate(Date.now(), true);
+      void target.updates.checkAppUpdate(Date.now(), true);
       return;
     case 'settings':
       target.openSettings();

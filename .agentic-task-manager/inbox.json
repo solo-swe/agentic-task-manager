@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 64,
+  "next": 65,
   "items": [
     {
       "id": "IN-30",
@@ -771,6 +771,14 @@
           "body": "Became ATM-1117 in Code Reviews That Work: closing the active tab shows the most recently used tab still open, as VS Code does and Firefox does for a tab's opener."
         }
       ]
+    },
+    {
+      "id": "IN-64",
+      "text": "I would like to create some integration between ATM and terminal multiplexers like Herdr, Rex, Tmux.\n\nThis could be as simple as clicking on a button on the sidebar project tab title to jump to the terminal, or as complex as integrating terminals of the project into atm as tabs. This needs a deep research and a design doc.",
+      "state": "created",
+      "created_at": "2026-12-18T10:07:28Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-18T10:07:28Z"
     }
   ]
 }
