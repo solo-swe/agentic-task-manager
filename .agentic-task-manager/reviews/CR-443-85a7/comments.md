@@ -36,6 +36,15 @@
       add fake renames.
 
       no do not leave any test anywhere it is hard to track separatley, if it is one of the issues we analyzed in the document it's test goes here.
+      - **claude:04883633** · 2026-12-18T08:59:01Z · c11
+        Done in round 3, all in this task:
+        - **The draft that leaves the diff**: `review_pages/tests/view.rs`, `a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it`, ignored with its cause. It is placed correctly, on its line in round 2, but `in_view` is false: a view "since round 1", the one a new round opens on, counts nothing made on round 1 as in it (`rounds::in_view`). So the page lists the draft as being on another round, orphaned in the Comments tab, even though its line didn't change.
+        - **Renames**: the fake repository now finds them as `git diff -M` does (paired at 50% alike, git's rename headers, `R` with `from`, applied back, binary files included), with tests of its own. Four scenarios:
+          - a range that renames a file (passes);
+          - a rename between rounds (passes);
+          - a rename among the task's own commits with other work between (passes);
+          - a comment on a file renamed in a later round: **it drifts**. `place` diffs the two trees on the comment's old path only and reads that path in the later round, where the file no longer is. Ignored with that cause.
+        - Nothing went elsewhere. That is 11 problems now; the list in the outcome gains these two.
 
 ## (the review) · round 1 · t2
 - [ ] **Hakan Serce** · 2026-12-18T08:30:27Z · c2
@@ -65,3 +74,41 @@
         So the fix is Gerrit's and arc's model, already proposed in §3.1 (ATM-1071). `--file` makes what arc asks you to make: a commit of the files as they are, on top of `HEAD`, on no branch. That commit's parent is the base, so a file `HEAD` has shows only its changed lines. Comparing rounds then means comparing two commits, like Gerrit's Diff Against. As in Crit, a document reviewed whole can still be read whole: the rendered and full-file views show it all, with only the real change marked.
 
         The scenarios for this are in the next round of CR-443. They fail as you saw it: the guide shows as `A`, the whole file, where it should be `M` with one line.
+        - **Hakan Serce** · 2026-12-18T08:53:35Z · c8
+          I am thinking we should simplify it to require every change to be a commit range, nothing else. If this is a change you don't want to commit to X branch yet, then create a local Y branch in a worktree, do your commit there and use that. No shortcuts, no edge cases. Thoughts?
+          - **claude:04883633** · 2026-12-18T08:54:09Z · c9
+            I agree: one kind of round, a commit range, is the right simplification. It is what Gerrit (every patch set is a commit) and GitHub (a PR is a branch) do, and most of the 9 problems in this review come from the other kinds:
+            - c2 and the empty-tree views: files rounds are built from the empty tree. A range has real trees on both sides.
+            - Binary files: git stores the blobs, so nothing needs to go through a text patch.
+            - Submodules: a gitlink is part of the commit, so a range carries it.
+            - Views between rounds become `git diff head(n)..head(m)`, with nothing to rebuild.
+
+            What it would take, so nothing we rely on breaks:
+            1. **Keep each round's head alive.** Store it under `refs/atm/reviews/CR-N/<round>`, as Gerrit's `refs/changes/…` does, so a rebase or a deleted Y branch never loses a round's commits.
+            2. **`--file` becomes a view, not a round.** "Show this file whole" on a range (a document reviewed whole), with the range as its source.
+            3. **Live reviews.** Today they are working-copy rounds. With ranges only, either atm makes the commit itself (its working tree to a commit on a hidden ref, `refs/atm/live/…`, with no branch moved), or the agent commits to its worktree branch Y on every checkpoint. I would let atm do it, because a live review is meant to need nothing from the author. If you would rather live reviews go, that is simpler still.
+            4. **Interleaved work on a shared branch.** `base..head` there includes other tasks' commits (ATM-IN-43). With a Y branch per task, the problem disappears. Without one, we keep "own commits", which is still a list of commits, not a new kind. I would make the Y branch the rule, as you say, and refuse a range whose commits aren't all the task's.
+            5. **Old reviews.** Existing files and working rounds stay readable; only new rounds must be ranges.
+
+            This replaces ATM-1071's snapshot-commit plan (§3.1) rather than adding to it. In ATM-979, the scenarios for files and working rounds would be rewritten as ranges, with only the binary and submodule cases kept.
+
+            Two questions for you: should live reviews stay (atm commits to a hidden ref), and shall I rewrite ATM-1071 as "every round is a commit range" with the five points above?
+            - **Hakan Serce** · 2026-12-18T08:58:10Z · c10
+              Good. 
+
+              So, live reviews are different, we should work on that separately, but general idea is this: there is no round there, it shows the live diff of the working tree (selected working tree) against a selected branch/commit (default HEAD). I know it is not implemented that clearly right now, we should fix that as well. with this model it is super simple.
+              - **claude:04883633** · 2026-12-18T08:59:35Z · c12
+                Agreed: a live review has no rounds. It is the live diff of the chosen working tree against a chosen branch or commit, `HEAD` by default.
+
+                I rewrote ATM-1071 for this:
+                - every round is a commit range, the task's own commits, on a branch of its own when it shouldn't land on the shared one yet;
+                - `--file` becomes a view, not a round;
+                - each round's head is kept under `refs/atm/rounds/…`;
+                - old rounds stay readable;
+                - live reviews are noted as separate work.
+
+                For live reviews, shall I add a task to this sprint: **"A live review is the working tree's diff, no rounds"**? It would cover:
+                - picking the working tree and the branch or commit it is compared with (`HEAD` by default);
+                - comments anchored to that live diff;
+                - what approving one means, now that there is no round (today's live approval checks the round's patch);
+                - dropping today's working-copy rounds and checkpoints.
