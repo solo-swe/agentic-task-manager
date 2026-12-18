@@ -99,3 +99,47 @@
         4. Noted. Live comments are re-anchored at `atm vcs commit`.
 
         All four go into round 3 of the doc, which I'll start as soon as ATM-1119 is in.
+        - **Hakan Serce** · 2026-12-18T23:37:24Z · c7
+          This is all good. With this, I would like to change this document to a Reviews Redesign document, as an ADR that replaces existing/conflicting ADRs.
+
+          What I want in this design is a very clean design with abstractions: Task, Review, Commit, SubModule, Comment, LiveReview, ...
+
+          Show me class diagrams, and also code for anything critical like the ones we talked about in this comment above.
+
+          Explain very clearly, all the happy path and edge cases (including rebase, merge, branching, working interleaved on a page) and how each is solved by the new design.
+
+          Also have a section on UI updates, and include all we discussed above in a neat design (use wireframes as appropriate)
+          - **claude:04883633** · 2026-12-18T23:41:48Z · c8
+            Done, in round 3. The analysis is now `docs/adr/ADR-018-reviews-redesign.md`, moved with `git mv` so its history stays.
+
+            - **Replaces:**
+              - ADR-014 §3 problem 3: ranges on a shared branch no longer have to avoid others' commits.
+              - The `Commits`, `Working` and `Files` round kinds, for new rounds.
+            - **Amends:** ADR-017 §2 (rounds as recipes, now of a baseline and a head).
+            - **§3, the abstractions:** a class diagram of Task, CommitOwners, Commit, SubmoduleState, CodeReview, Round, DiffRecipe, LiveReview, Chain, Comment, Anchor, LineOrigin and LineOwner/Owner, each with what it promises.
+            - **§4, the critical code:**
+              - a review and its rounds (`add_round` refuses a head that doesn't descend from the round before);
+              - a round's changes with submodules;
+              - `attribute()`, with deleted lines;
+              - a comment's anchor;
+              - `place()`, which returns on its line, outdated by a commit, or lost;
+              - the rewrite map (range-diff, then the task key, then patch-id);
+              - live comments re-anchored at `atm vcs commit`.
+            - **§5, both ways of working:** shared or task branches, with merge on approval and a worktree per agent.
+            - **§6, seventeen cases**, each with how it is solved:
+              - the happy path;
+              - interleaved on one branch;
+              - interleaved on one page, with a diagram;
+              - comments on unchanged lines, and two reviews on the same lines;
+              - deleted lines, renames, binary files, submodules;
+              - a task branch with the sprint merged in;
+              - rebase, amend and squash;
+              - merge on approval with a conflict;
+              - live reviews;
+              - commits gone;
+              - commits atm didn't record, and a commit naming two tasks;
+              - worktrees and old reviews.
+            - **§8, the UI**, three wireframes: the review page (owners in a gutter, annotate / color / hide, a range picker, folded runs, files changed only by others left out), the comment states, and a live review's baseline picker. It also covers the branches setting and the task's details.
+            - **Also:** storage (§7), consequences (§9), alternatives (§10), and a plan of five tasks with three questions (§11).
+
+            I checked that all seven diagrams (four Mermaid, three wireframes) draw in the dashboard's document viewer.
