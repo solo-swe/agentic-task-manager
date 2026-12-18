@@ -73,6 +73,10 @@ has(item.fields.status) && item.fields.status == 'todo' &&
 the changes that settle it: the later status in atm's order wins (to do, in progress, blocked, in review, skipped,
 done).
 
+*(After the spike, CR-441)* sidedb drops `Hook`: a resolve rule in the schema takes its place, a CEL expression over the
+concurrent values whose choice the sync writes. The design's §2.3 has what that changes for atm; the spike ran on 0.1.0's
+`Hook`, and is kept as it ran.
+
 ## What held
 
 | § | What | What it did | Held |

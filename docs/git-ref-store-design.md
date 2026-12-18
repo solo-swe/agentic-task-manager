@@ -1,6 +1,9 @@
 # Design: atm on sidedb, for its tasks and reviews (ATM-1061)
 
-- **Status:** draft for review with Hakan, 2026-12-17, round 4.
+- **Status:** draft for review with Hakan, 2026-12-18, round 5.
+  - **Round 5** (CR-441): sidedb drops `Hook`. Its derive was the schema's expressions already, and its resolve
+    becomes a rule in the schema. atm's merge rules follow it (§2.3), and statuses get fixed ids and kinds so one rule
+    serves every project (§2.1's *Statuses*, §6 question 11).
   - **Split in CR-422:** sidedb itself (its model, sync, storage and plan) is [its own design](sidedb-design.md),
     which seeds its repository. This document is how atm uses it, and stays here.
   - **This round** (ATM-1108): sidedb 0.1.0 is released, and does more than round 3 assumed. Its docs were read and a
@@ -30,7 +33,7 @@ traits they already have. Who is on a task becomes the task's own fields (§2.2)
 flowchart TB
   subgraph atm["atm"]
     L[atm-lib rules] --> A[adapter: Store, ReviewStore]
-    A --> K[atm's kinds, rules and derived-data hooks]
+    A --> K["atm's schema: kinds, derived data, merge rules"]
   end
   A --> S["sidedb 0.1 (a crate atm depends on by version)"]
   S -- "git push / fetch refs/sidedb/db/atm" --> O[(remote)]
@@ -72,10 +75,11 @@ What it costs:
 
 | Kind | Fields (text in italics) | Links |
 |---|---|---|
-| `project` | key, name, vocabularies, workflow, components, review modes, repository | none |
+| `project` | key, name, vocabularies (its statuses are items, below), workflow, components, review modes, repository | none |
+| `status` *(round 5)* | its id, fixed once made; label; kind; order | none |
 | `sprint` | name, goal, release, due, state, order | none |
 | `release` | name, state, PRs | none |
-| `task` | key, name, *description*, status, type, priority, labels, files, sprint, review mode, `with`, owner, worker and its heartbeat (§2.2), timestamps, notes (a list) | `depends_on` → task (another project's too, ADR-007), `from` → inbox item; its sprint a field, not a link (*Stats*, below) |
+| `task` | key, name, *description*, status (its id and its kind, *Statuses* below), type, priority, labels, files, sprint, review mode, `with`, owner, worker and its heartbeat (§2.2), timestamps, notes (a list) | `depends_on` → task (another project's too, ADR-007), `from` → inbox item; its sprint a field, not a link (*Stats*, below) |
 | `inbox_item` | key, *text*, state, replies (a list) | `became` → task |
 | `review` | key, title, state, decision | `about` → task |
 | `round` | its number, its recipe (below) | `of` → review |
@@ -93,7 +97,7 @@ they ride on the data ref instead). So nothing of a review is left in the workin
 attachments for diffs.
 
 **Keys:** a task's key (`ATM-12`) is atm's field. ADR-009 keeps it: numbers are given locally. *(Round 4)* A clash
-isn't a concurrent write (two tasks keyed alike are two items), so a hook can't see it: after each pull, atm queries
+isn't a concurrent write (two tasks keyed alike are two items), so no merge rule sees it: after each pull, atm queries
 the pulled tasks' keys, and the one with the higher item ID takes the next free number, a rule every clone applies
 alike (the spike did this).
 
@@ -103,6 +107,18 @@ Schemas (`crates/atm-common/schema/`), which stay the one source: the kinds and 
 texts, bodies). A change to the data model is a **lens** from the version before (add, drop or rename a kind or a
 field; convert a scalar), not a rewrite: items are translated as they are read, and a clone on an older atm keeps
 working (the spike's §8). This replaces `atm db migrate`'s rewrites for projects on sidedb.
+
+**Statuses** *(round 5, Hakan, CR-441)*: what a project can name is kept apart from what the rules key on.
+- A status's **id is fixed** once it is made; its **label** is what a person sees and edits. Renaming a status changes
+  its label and touches no task.
+- A task's status holds the **id and its kind** together (`{id: "awaiting_user", kind: "review"}`), written in one
+  change. The kind is one of atm's six, so a rule over kinds is the same in every project (§2.3).
+- The statuses are **items** of the project, not part of the schema: adding one or changing a label is a change that
+  syncs, not a new schema version.
+- The same split holds for fields if projects ever define their own: the schema knows a fixed id, the name is data.
+  atm has none today.
+- Today's `meta.statuses` lets a project change an id, which this forbids: conversion (A8) keeps today's ids as the
+  fixed ones, and `atm db init --meta-file` refuses a changed id on sidedb (a new label is the rename).
 
 **Undo** *(round 4)*: every write is a commit in the item's history, with its author, time and the names of the
 fields it changed. sidedb's `revert_item` restores a whole item, which would undo later changes to other fields too,
@@ -168,8 +184,9 @@ dependencies' own derived fields, two hops away).
     worker is told at its next command. Nothing has to be set back first.
   - **A person is never blocked** by an agent's worker field: their command becomes the worker.
   - **An idle worker** is shown as idle, and any session may pick the task up as above.
-  - **Two takes while apart** (offline, or within a sync's minute) are a concurrent write on `worker`: atm's hook keeps
-    the earlier one and tells the other at its next command. Never waiting for the network (§6 question 4).
+  - **Two takes while apart** (offline, or within a sync's minute) are a concurrent write on `worker`: the schema's rule
+    on it keeps the earlier take (the worker is `{who, since}`; the smallest `since` wins, §2.3), and the other session
+    sees at its next command that the worker isn't itself. Never waiting for the network (§6 question 4).
   - **What stays on the machine:** one code-changing agent per working copy (ADR-013 C2) and a session's current task
     (C3) are about this machine's folders, not the project. They stay local, as warnings with the other session named,
     not refusals.
@@ -220,10 +237,31 @@ for a person. Anything a rule resolves (a later `done` over `in_progress`, say) 
 value Loro kept is never taken as the answer: it is arbitrary (in the spike it kept `in_progress` in one run and
 `done` in the next).
 
-*(Round 4)* The rules are atm's `Hook::resolve`: sidedb calls it during a sync, on the clone that merges, with that
-sync's concurrent writes, and writes the changes it returns in one transaction before it pushes. So a rule must give
-the same answer on every clone, from the values alone (the spike's: the later status in atm's order). A write the rules
-can't settle returns a change adding the `conflicts` entry instead.
+*(Round 5)* sidedb drops `Hook` (its ADR-005 §5, b1b4a74; the spike used its `resolve`). The rules are **resolve
+rules in the schema**: `Lens::resolve(kind, field, expression)`, a CEL expression reading the item and the concurrent
+values, in one sorted order (no "ours" and "theirs"). What sidedb promised (CR-441):
+- **Written, not worked out on reading.** The rule runs in the sync that finds the clash, and its choice is written as
+  that replica's change in the same transaction, then pushed. Every replica reads the written value whatever rules it
+  holds. Two replicas resolving at once write the same value, which is no clash.
+- **Versioned with the schema,** which syncs: a replica uses the rule of the version it opens at. Two replicas whose
+  rules differ may write different values; a clash between two resolutions is never resolved again, so the merge's
+  pick stands and it is reported.
+- **A rule can decline:** null leaves the merge's pick and reports the clash as unsettled. It chooses only among the
+  values written. A field with no rule: every clash on it is unsettled.
+- **Unsettled clashes reach atm from the change feed,** as `Update::Clash` at its cursor, whichever sync found them
+  (sidedb's schedule, another process). Each carries the item, the field and the commits that wrote each value, so
+  atm keys its `conflicts` entry by them, and two replicas reporting one clash make one entry.
+
+atm's rules, built with its schema:
+- **`status`:** the further kind along wins (todo, active, review, done), read from the values' kinds, so the
+  expression is the same in every project and never changes with its statuses. Two statuses of one kind, or done
+  against skipped, give null: a `conflicts` entry for a person.
+- **`worker`:** the earliest `since` wins (§2.2).
+- **Every other single-value field** (name, type, priority, sprint): no rule, so the clash is unsettled and becomes a
+  `conflicts` entry; the merge's pick, the same on every replica (the spike's `name`), shows until a person settles it.
+  Text and lists (a description, notes) merge and never clash.
+
+atm reads `Update::Clash` where it reads the feed (§2.2's watches and the service), and writes the entries.
 
 ## 3. Carried over from round 1
 
@@ -308,7 +346,7 @@ round changes are marked, and A13 is new.
 | A1 | **The ADR** (ATM-1076) | ADR-017, recording §7 with both spikes' findings | approved by the user | ATM-1065, ATM-1108 |
 | A2 | **The JSON store's leaks closed** (§4), no behavior change, in four tasks | **A2a** the `Store` trait without its file methods (`sizes`, `stamp`, `subscribe`, `working_copies`, `read_coordination`, `raw`); **A2b** atm-lib off `atm_db::jsongit` (the eleven files: the project folder, the model rules kept there, the merge driver); **A2c** today's claims split as ATM-974 designs them: the worker and its heartbeat read through the `Store`, the working copy and the session's current task a local record of their own; **A2d** `ReviewStore` without its folder in its API | each: every suite green, nothing a user sees changed | A1 |
 | A3 | **The task store on items** (ATM-1081) *(round 4: grows)* | `store = items` (`store.database`, §2.2); the schema built from atm's JSON Schemas, with its indexed and searched fields, and ready, blocked, open comments and the events as CEL (§2.1); the `Store` trait mapped onto queries and writes; stores opened `with_author` atm's actor; `ProjectRecord` assembled from the index and the documents a rule touches (§2.3); *where the work is* derived for each task (§2.1); unit tests on `Store::in_memory` | the CLI suite passes on a project with `store = items`; a task's branch, PR, merge and release come out right before and after its PR merges; ready tasks come from a query | A2a, A2b |
-| A4 | **Sync, `atm sync`, and the merge's rules** (ATM-1082) *(round 4: shrinks)* | sidedb's schedule attached (`sync_through`, `store.sync_interval` as its interval), run by the service's watch and by commands' `sync_if_due` (§2.2), not a scheduler of atm's; `atm sync` at once; the rules as `Hook::resolve` (§2.3); ADR-009's renumbering after a pull (§2.1) | two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness; a change made on one machine is seen on the other within the interval, with no command run there; offline, commands go on and the change goes out once back | A3 |
+| A4 | **Sync, `atm sync`, and the merge's rules** (ATM-1082) *(round 4: shrinks)* | sidedb's schedule attached (`sync_through`, `store.sync_interval` as its interval), run by the service's watch and by commands' `sync_if_due` (§2.2), not a scheduler of atm's; `atm sync` at once; the rules as the schema's resolve rules, and the `conflicts` entries from the feed's unsettled clashes (§2.3, round 5); ADR-009's renumbering after a pull (§2.1) | two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness; a change made on one machine is seen on the other within the interval, with no command run there; offline, commands go on and the change goes out once back | A3 |
 | A5 | **The archive's commands mapped** (ATM-1083) *(round 4: shrinks)* | `atm db archive` and `unarchive` say a project on sidedb needs none; `suggest.archive` gone; no `atm db compact`, as sidedb trims itself (§4) | no archive file for a project on items | A3 |
 | A6 | **The review store on items** | `reviews = items`: comments, decisions and rounds' recipes as items, no review folder (§2.1); the folders kept as the other choice (§2.2) | the review suites pass on items and on folders; two machines' comments on one review both kept | A2d, A3, ATM-1071 |
 | A7 | **Owner, worker and heartbeat on items** | the task's fields, synced (§6 question 4); taking over in one step; two takes made apart kept by time (§2.2) | a loop on a second machine skips a task worked on the first, after a sync; a new session or a person takes a task over with one command; takes made on two machines while offline are resolved at the next sync | A2c, A4, ATM-974 |
@@ -380,6 +418,10 @@ sidedb's own (its name, one document per item, the index) are settled, in
     ([the spike's report](sidedb-0.1-spike.md#for-sidedb)): SDB-IN-1, a push writing one pack rather than a loose
     object per item (57 s for a first push of 10,000 on Windows, the objects in 0.17 s as a pack), and SDB-IN-2,
     small pushes starting fewer git processes (0.8 s for one change there).
+11. **The merge's rules without `Hook`** *(round 5)*: settled (Hakan and sidedb, CR-441). Resolve rules in the schema,
+    written by the sync that finds the clash, null to decline, unsettled clashes from the change feed keyed by their
+    commits (§2.3). Statuses have fixed ids and carry their kind, so atm's rule ranks kinds and serves every project
+    (§2.1's *Statuses*).
 
 The numbers are kept from the questions' first list (1 to 3 were sidedb's), so replies in CR-414 and CR-422 still
 point at the right one.
@@ -400,3 +442,6 @@ point at the right one.
   lenses, so machines on different atm versions work together.
 - *(Round 4)* The change feed in place of file watchers, file `ETag`s and polling.
 - *(Round 4)* Writes carry atm's actor as their author, a claim as today.
+- *(Round 5)* ADR-012 §6's merge classes as resolve rules in atm's schema (status by kind, worker by time), the rest
+  as `conflicts` entries from the change feed.
+- *(Round 5)* Statuses with fixed ids and a kind on every task's status; a project names them, the rules read kinds.
