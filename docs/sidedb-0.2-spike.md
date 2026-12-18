@@ -288,7 +288,7 @@ What it confirms, beyond those seven:
 
 ## For sidedb
 
-Proposals, **not filed**: they go to sidedb's inbox only on the user's word.
+Proposals, filed in sidedb's inbox only on the user's word: 2 is **SDB-IN-8** (CR-447); the others are not filed.
 
 1. **A call's cost shouldn't grow with the database.** Every call costs about 3 ms at 10,000 items, 9 ms at 30,000 and
    0.4 ms at 100, a read of one item too, in memory too, and whatever the sync mode (sections 18 and 18b). 0.1's write
@@ -296,7 +296,7 @@ Proposals, **not filed**: they go to sidedb's inbox only on the user's word.
    deletions first, and `deletion::due` reads and decodes every item's version even with no deletion in force; then
    `db::schedule` scans the change log since the last push. Proposed: decide deletions from the deletion record alone
    (or only when it or the head changed), check the sync mode before either, and index the log's `source`.
-2. **A query that counts, or returns IDs.** Counting 10,000 matches loads them all (200 ms). Aggregates and events
+2. **A query that counts, or returns IDs** (filed: SDB-IN-8). Counting 10,000 matches loads them all (200 ms). Aggregates and events
    cover a sprint's and a project's counts, but a filter's count (the dashboard's "12 tasks match") still loads every
    match. Either `Items::count(&Query)`, or a list of IDs.
 3. **A handle that doesn't sync.** In the scheduled mode any call can run a due sync, a read included (section 6, and
