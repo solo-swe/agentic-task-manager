@@ -59,32 +59,11 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
         record.body
     );
 
-    // It lifts who may decide, nothing else: an approval still needs every comment resolved
-    let mut other = new_review(Status::Waiting);
-    other.author = Some(hakan());
-    other.reviewers.clear();
-    reviews.create(other).unwrap();
-    reviews
-        .comment(&cr(2), on("a.rs", 1), "Still open.", &agent())
-        .unwrap();
-    assert!(
-        reviews
-            .submit(
-                &cr(2),
-                Verdict::Approve,
-                None,
-                Some("Decided elsewhere."),
-                &hakan()
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("comments are open")
-    );
     // A reviewer who may decide records no override
     reviews.create(new_review(Status::Waiting)).unwrap();
     reviews
         .submit(
-            &cr(3),
+            &cr(2),
             Verdict::Approve,
             None,
             Some("Not needed."),
@@ -92,14 +71,14 @@ fn a_person_may_override_who_decides_saying_why_and_it_is_recorded() {
         )
         .unwrap();
     assert_eq!(
-        reviews.store().get_review(&cr(3)).unwrap().chains.len(),
+        reviews.store().get_review(&cr(2)).unwrap().chains.len(),
         0,
         "no override recorded"
     );
 }
 
 #[test]
-fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
+fn sent_back_fixed_in_a_round_then_approved_with_comments_left_open_as_notes() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
     reviews.create(new_review(Status::Waiting)).unwrap();
@@ -136,15 +115,6 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
     assert_eq!(reviews.add_round(&cr(1), round(&agent())).unwrap(), 2);
     assert_eq!(status(reviews.store(), 1), Status::Waiting);
 
-    // Approving names what is still open: the question and the request's own words
-    let refused = reviews
-        .submit(&cr(1), Verdict::Approve, None, None, &hakan())
-        .unwrap_err()
-        .to_string();
-    assert!(
-        refused.contains("c1") && refused.contains("c3"),
-        "{refused}"
-    );
     // A reply has no box of its own: its top-level comment is resolved
     let reply = reviews
         .resolve(&cr(1), &answer, true, &hakan())
@@ -155,28 +125,14 @@ fn sent_back_fixed_in_a_round_then_approved_once_every_comment_is_resolved() {
         "{reply}"
     );
     reviews.resolve(&cr(1), &question, true, &hakan()).unwrap();
-    let request = reviews
-        .store()
-        .get_review(&cr(1))
-        .unwrap()
-        .open_comments()
-        .next()
-        .unwrap()
-        .id
-        .clone();
-    reviews.resolve(&cr(1), &request, true, &hakan()).unwrap();
+    // The request's own words still open: approved anyway (ATM-1111), and they stay open, as a note
     reviews
         .submit(&cr(1), Verdict::Approve, Some("Good."), None, &hakan())
         .unwrap();
-    assert_eq!(status(reviews.store(), 1), Status::Approved);
-
-    // An approved review takes no more comments or rounds
-    assert!(
-        reviews
-            .comment(&cr(1), on("x", 1), "late", &hakan())
-            .is_err()
-    );
-    assert!(reviews.add_round(&cr(1), round(&agent())).is_err());
+    let review = reviews.store().get_review(&cr(1)).unwrap();
+    assert_eq!(review.header.status, Status::Approved);
+    let open: Vec<&str> = review.open_comments().map(|c| c.body.as_str()).collect();
+    assert_eq!(open, ["One more thing."]);
 }
 
 #[test]
@@ -193,39 +149,24 @@ fn whose_change_it_is_and_who_decides_when_no_author_is_known() {
     assert!(decides(&header, &agent()) && decides(&header, &hakan()));
 }
 
-/// ATM-612: a decision checked before a reviewer's drafts are sent with it, refusing what `submit` would, with the
-/// drafts counted as open, and writing nothing.
+/// ATM-612: a decision checked before a reviewer's drafts are sent with it, refusing what `submit` would, and writing
+/// nothing.
 #[test]
-fn a_decision_is_checked_with_drafts_counted_and_nothing_written() {
-    let drafts = ["d1".to_string(), "d2".to_string()];
+fn a_decision_is_checked_and_nothing_written() {
     let mut store = MemoryStore::new();
     let reference = at(&mut store, Status::Waiting);
     let reviews = Reviews::new(&mut store);
-    // Approving with drafts that would be open comments: refused, naming them
-    let message = reviews
-        .check_submit(&reference, Verdict::Approve, None, &hakan(), &drafts)
-        .unwrap_err()
-        .to_string();
-    assert_eq!(
-        message,
-        "CR-1 can't be approved while comments are open: d1, d2"
-    );
-    // Without them, or a decision drafts don't stand in the way of: taken
-    for verdict in [Verdict::RequestChanges, Verdict::Comment] {
+    for verdict in [Verdict::Approve, Verdict::RequestChanges, Verdict::Comment] {
         reviews
-            .check_submit(&reference, verdict, None, &hakan(), &drafts)
+            .check_submit(&reference, verdict, None, &hakan())
             .unwrap();
     }
-    reviews
-        .check_submit(&reference, Verdict::Approve, None, &hakan(), &[])
-        .unwrap();
     // What submit refuses: its author deciding without an override, a sent-back review sent back again
     assert!(is_refused(&reviews.check_submit(
         &reference,
         Verdict::Comment,
         None,
         &agent(),
-        &[]
     )));
     let review = store.get_review(&reference).unwrap();
     assert_eq!(
@@ -239,7 +180,6 @@ fn a_decision_is_checked_with_drafts_counted_and_nothing_written() {
         Verdict::RequestChanges,
         None,
         &hakan(),
-        &[]
     )));
 }
 

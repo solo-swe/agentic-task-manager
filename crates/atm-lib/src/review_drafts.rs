@@ -76,17 +76,6 @@ fn drafts(project: &Project) -> &dyn DraftStore {
     project.runtime().draft_store()
 }
 
-fn not_ended(review: &reviews::Review, what: &str) -> Result<()> {
-    if review.header.status.ended() {
-        return Err(Error::Invalid(format!(
-            "{} is {}: it can't {what}",
-            review.header.reference,
-            review.header.status.name()
-        )));
-    }
-    Ok(())
-}
-
 /// The user's drafts on `review`, the oldest first (`atm review drafts`).
 ///
 /// # Errors
@@ -100,10 +89,9 @@ pub fn list_drafts(project: &Project, review: &ReviewRef) -> Result<Vec<Draft>> 
 ///
 /// # Errors
 /// An agent drafting, an empty text, a reply with a place of its own, a comment it answers that the review hasn't, a
-/// round it hasn't, an ended review, or drafts that can't be kept.
+/// round it hasn't, or drafts that can't be kept. An ended review takes drafts, as it takes comments (ATM-1111).
 pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result<Draft> {
     let (found, key) = opened(project, review)?;
-    not_ended(&found, "take drafts")?;
     let body = review_requests::checked_text("the draft", &new.body)?.to_string();
     let place = if let Some(to) = new.reply_to {
         if new.path.is_some() || new.lines.is_some() || new.quote.is_some() || new.round.is_some() {

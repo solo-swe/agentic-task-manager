@@ -12,7 +12,7 @@ use crate::review_requests::{NewComment, add_comment};
 use crate::reviews::test_support::{
     AGENT, HAKAN, as_actor, in_progress, new_review, project, review, tasks,
 };
-use crate::reviews::{ReviewRef, Side, Status, close, create};
+use crate::reviews::{ReviewRef, Side, Status, create};
 
 fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
@@ -155,14 +155,7 @@ fn an_agent_an_empty_text_or_an_ended_review_takes_no_draft() {
         list_drafts(&agent, &cr1()).unwrap_err().to_string(),
         refused
     );
-    let mut hakan = as_actor(agent, HAKAN);
-    close(&mut hakan, &cr1(), "done", false).unwrap();
-    assert_eq!(
-        add_draft(&hakan, &cr1(), draft("x"))
-            .unwrap_err()
-            .to_string(),
-        "CR-1 is closed: it can't take drafts"
-    );
+    let hakan = as_actor(agent, HAKAN);
     assert!(add_draft(&hakan, &ReviewRef("CR-9".into()), draft("x")).is_err());
 }
 
@@ -257,11 +250,10 @@ fn drafts_are_sent_in_the_order_written_each_as_its_comment_or_reply_and_unfinis
 
 #[test]
 fn a_draft_that_cant_be_sent_is_kept_with_those_after_it_and_named() {
-    let mut hakan = reviewed();
-    add_draft(&hakan, &cr1(), draft("One.")).unwrap();
+    let hakan = reviewed();
+    // On a file its round doesn't show: the first isn't sent, nor those after it
+    add_draft(&hakan, &cr1(), on_file("nowhere.rs", (1, 2))).unwrap();
     add_draft(&hakan, &cr1(), draft("Two.")).unwrap();
-    // The review ends between the drafts and their sending: it takes no comment, so the first isn't sent
-    close(&mut hakan, &cr1(), "done", false).unwrap();
     let refused = send_drafts(&hakan, &cr1()).unwrap_err().to_string();
     assert!(
         refused.starts_with("your draft d1 wasn't sent (0 sent before it): "),

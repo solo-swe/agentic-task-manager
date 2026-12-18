@@ -112,8 +112,9 @@ fn a_reviews_page_says_which_comments_its_reader_may_edit() {
     );
     let agent = reopen(&dir.0, "claude:1");
     assert_eq!(editable(&agent)[1], (json!("Because."), json!(true)));
+    // An ended review's comments are still their authors' to edit (ATM-1111)
     atm_lib::reviews::close(&mut hakan, &cr, "Not this way.", false).unwrap();
-    assert!(editable(&hakan).iter().all(|(_, e)| e == &json!(false)));
+    assert_eq!(editable(&hakan)[0], (json!("Why?"), json!(true)));
 }
 
 /// ATM-576: the page shows a live review's working copy as it is now, after its checkpoints, not stored; a

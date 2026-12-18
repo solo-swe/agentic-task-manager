@@ -83,7 +83,7 @@ pub struct ShownComment {
 
 impl ShownComment {
     /// `comment` and its replies, each saying whether `me` may change its text.
-    fn of(review: &Review, comment: &Comment, me: &Actor) -> Self {
+    fn of(comment: &Comment, me: &Actor) -> Self {
         Self {
             id: comment.id.clone(),
             author: comment.author.clone(),
@@ -94,9 +94,9 @@ impl ShownComment {
             replies: comment
                 .replies
                 .iter()
-                .map(|reply| Self::of(review, reply, me))
+                .map(|reply| Self::of(reply, me))
                 .collect(),
-            editable: atm_review::rules::may_edit(review, comment, me).is_ok(),
+            editable: atm_review::rules::may_edit(comment, me).is_ok(),
         }
     }
 }
@@ -258,7 +258,7 @@ fn shown_chain<S: RoundDiffs + ?Sized>(
         comments: chain
             .comments
             .iter()
-            .map(|c| ShownComment::of(review, c, me))
+            .map(|c| ShownComment::of(c, me))
             .collect(),
         placement: placement(vcs, store, review, &chain.anchor, view),
     }

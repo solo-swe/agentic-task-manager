@@ -125,7 +125,10 @@ pub fn change_task_status(
              (atm docs reviews)"
         )));
     }
-    move_task_status(project, change, task_id, status)
+    let changed = move_task_status(project, change, task_id, status)?;
+    // A person's decision on the task ends the reviews still waiting on it the same way (ATM-1111)
+    crate::reviews::follow_task_decision(project, task_id, change)?;
+    Ok(changed)
 }
 
 /// [`change_task_status`] without the rule that an agent's review is a code review: the reviews' own moves, which

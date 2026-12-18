@@ -136,12 +136,6 @@ pub fn review_page(
     // Unchanged since the last checkpoint, there is no round after it: that one is the working copy
     let round = round.filter(|r| working.is_some() || *r != latest + 1 || !now);
     let drafts = drafts_of(project, &review);
-    // The reader's drafts sent with a decision count as open, as `submit_decision_with` counts them
-    let open_drafts: Vec<String> = drafts
-        .iter()
-        .filter(|d| d.is_top_level())
-        .map(|d| format!("{} (your draft)", d.id))
-        .collect();
     let me = me(project);
     let (mut view, chains, drafts) = match working {
         Some(new) => {
@@ -169,7 +163,7 @@ pub fn review_page(
         .ok()
         .and_then(|all| all.into_iter().find(|f| f.header.id == review.header.id))
         .and_then(|f| f.branch);
-    let can = crate::lifecycle::can(project, &review.header.reference, &me, &open_drafts)?
+    let can = crate::lifecycle::can(project, &review.header.reference, &me)?
         .into_iter()
         .map(|(action, answer)| {
             let permission = ActionPermission {

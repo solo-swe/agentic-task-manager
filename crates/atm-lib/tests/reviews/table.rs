@@ -50,15 +50,18 @@ enum TableEvent {
     Comment,
     Close,
     CloseRejecting,
+    /// Hakan reopens it with no round (ATM-1111)
+    Reopen,
 }
 
-const EVENTS: [TableEvent; 6] = [
+const EVENTS: [TableEvent; 7] = [
     TableEvent::Round,
     TableEvent::Approve,
     TableEvent::RequestChanges,
     TableEvent::Comment,
     TableEvent::Close,
     TableEvent::CloseRejecting,
+    TableEvent::Reopen,
 ];
 
 /// What a row expects: the review's next status (none: it stays) and the task's state after it, as `status` or
@@ -71,7 +74,7 @@ enum Expectation {
 
 use Expectation::{Moves, Refused};
 use Scene::{Approved, Closed, Draft, Lapsed, SentBack, TakenBack, Waiting};
-use TableEvent::{Approve, Close, CloseRejecting, Comment, RequestChanges, Round};
+use TableEvent::{Approve, Close, CloseRejecting, Comment, Reopen, RequestChanges, Round};
 
 /// The table: one row per scene and event
 const ROWS: &[(Scene, TableEvent, Expectation)] = &[
@@ -169,8 +172,28 @@ const ROWS: &[(Scene, TableEvent, Expectation)] = &[
     (Lapsed, Comment, Moves(None, "todo")),
     (Lapsed, Close, Moves(Some(Status::Closed), "todo")),
     (Lapsed, CloseRejecting, Moves(Some(Status::Closed), "todo")),
-    // Ended: nothing more
-    (Approved, Round, Refused("it can't get another round")),
+    // Only an ended review is reopened (ATM-1111)
+    (Draft, Reopen, Refused("it can't be reopened")),
+    (Waiting, Reopen, Refused("it can't be reopened")),
+    (SentBack, Reopen, Refused("it can't be reopened")),
+    (TakenBack, Reopen, Refused("it can't be reopened")),
+    (Lapsed, Reopen, Refused("it can't be reopened")),
+    // Ended: no decision, but a round or a reopening makes it waiting again, its task back in review (ATM-1111)
+    (
+        Approved,
+        Round,
+        Moves(Some(Status::Waiting), "in_review/waiting"),
+    ),
+    (
+        Approved,
+        Reopen,
+        Moves(Some(Status::Waiting), "in_review/waiting"),
+    ),
+    (
+        Closed,
+        Reopen,
+        Moves(Some(Status::Waiting), "in_review/waiting"),
+    ),
     (Approved, Approve, Refused("it can't be submitted on")),
     (
         Approved,
@@ -180,7 +203,11 @@ const ROWS: &[(Scene, TableEvent, Expectation)] = &[
     (Approved, Comment, Refused("it can't be submitted on")),
     (Approved, Close, Refused("it can't be closed")),
     (Approved, CloseRejecting, Refused("it can't be closed")),
-    (Closed, Round, Refused("it can't get another round")),
+    (
+        Closed,
+        Round,
+        Moves(Some(Status::Waiting), "in_review/waiting"),
+    ),
     (Closed, Approve, Refused("it can't be submitted on")),
     (Closed, RequestChanges, Refused("it can't be submitted on")),
     (Closed, Comment, Refused("it can't be submitted on")),
@@ -244,7 +271,6 @@ fn event(happens: TableEvent) -> Event<'static> {
     let submit = |verdict| Event::Submit {
         verdict,
         overriding: None,
-        also_open: &[],
     };
     match happens {
         Round => Event::Round,
@@ -253,6 +279,7 @@ fn event(happens: TableEvent) -> Event<'static> {
         Comment => submit(Verdict::Comment),
         Close => Event::Close { reject: false },
         CloseRejecting => Event::Close { reject: true },
+        Reopen => Event::Reopen,
     }
 }
 
@@ -273,6 +300,7 @@ fn apply(
         Comment => submit(&mut project, Verdict::Comment),
         Close => atm_lib::reviews::close(&mut project, reference, "Done.", false),
         CloseRejecting => atm_lib::reviews::close(&mut project, reference, "Done.", true),
+        Reopen => atm_lib::reviews::reopen(&mut project, reference, "Another look."),
     }
 }
 

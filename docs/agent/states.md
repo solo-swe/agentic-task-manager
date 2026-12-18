@@ -22,8 +22,8 @@ several statuses, `--status <id>` picks one; otherwise atm uses the first listed
   answers with `atm task state <id> todo --answer '…'` (one per question).
 - `todo`: back to to do: `--reason '…'` when it failed, `--note '<handoff>'` when you stop early; a done or skipped
   task back with `--reason '…'`.
-- `skipped --reason '…' [--resolution wont_do|obsolete|duplicate]`: not needed, from any open state (from review once
-  rejected).
+- `skipped --reason '…' [--resolution wont_do|obsolete|duplicate]`: not needed, from any open state (an agent's from
+  review once rejected; a person skips a task in review in one step, which closes its review).
 
 ## The table
 Each move, by the kind a task is in before it and the kind it leaves it in (atm's own table; a test checks every row,
@@ -42,20 +42,22 @@ from a rejected review; `approve`, `request-changes` and `reject` are the user's
 | request-changes | review | review |
 | reject | review | review |
 | drop | review | todo |
-| block | todo, active | blocked |
+| block | todo, active, review | blocked |
 | unblock | blocked | todo |
 | reopen | done, skipped | todo |
 | skip | todo, active, review, blocked | skipped |
 
 From review, `start` needs changes asked for or an approval (rework), `review` changes asked for (a round), `done` an
-approval, and `skip` or `drop` a rejection.
+approval, and `skip` or `drop` a rejection. A person blocks or skips a task in review without one; an agent never
+blocks a task in review.
 
 ## Reviews
 A review's decision is the user's: `atm task review approve <id> [--note]`, `request-changes <id> --reason '…'` or
 `reject <id> --reason '…'`. The task stays in review, and atm lets it out only by the decision: approved, `done` (or
 `in_progress` for what is left); changes requested, `in_progress`; rejected, `todo` (its work dropped) or `skipped`.
-With a code review waiting on the task, the decision is made in that review, by its rules (every comment resolved,
-never by its author), and reaches every task it names; rejecting closes it. `atm loop next` hands a task back from review (approved, or with changes asked for) before new ones: read its latest
+With a code review waiting on the task, the decision is made in that review, by its rules (never by its author;
+comments still open stay open, as notes), and reaches every task it names; rejecting closes it. A person's done, skip
+or rejection of the task itself ends that review the same way, with a note. `atm loop next` hands a task back from review (approved, or with changes asked for) before new ones: read its latest
 review note first.
 
 ## Order

@@ -46,7 +46,6 @@ fn a_decision_on_a_review_naming_a_task_the_project_hasnt_is_refused() {
     let approve = Event::Submit {
         verdict: Verdict::Approve,
         overriding: None,
-        also_open: &[],
     };
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();

@@ -135,7 +135,7 @@ fn full_options() -> CommandOptions {
 }
 
 /// docs/task-states.md's transitions: (command, from, to). Every other pair is refused.
-const TABLE: [(Command, Kind, Kind); 20] = [
+const TABLE: [(Command, Kind, Kind); 21] = [
     (Command::Start, Kind::Todo, Kind::Active),
     (Command::Start, Kind::Review, Kind::Active),
     (Command::Review, Kind::Active, Kind::Review),
@@ -151,6 +151,8 @@ const TABLE: [(Command, Kind, Kind); 20] = [
     (Command::Drop, Kind::Review, Kind::Todo),
     (Command::Block, Kind::Todo, Kind::Blocked),
     (Command::Block, Kind::Active, Kind::Blocked),
+    // A person's, in one step (ATM-1111)
+    (Command::Block, Kind::Review, Kind::Blocked),
     (Command::Unblock, Kind::Blocked, Kind::Todo),
     (Command::Reopen, Kind::Done, Kind::Todo),
     (Command::Reopen, Kind::Skipped, Kind::Todo),
@@ -205,6 +207,53 @@ fn every_kind_and_command_follows_the_table() {
                     "{error}"
                 );
             }
+        }
+    }
+}
+
+/// ATM-1111: a person blocks or skips a task in review in one step, whatever its review's state; an agent blocks none
+/// there, and skips one only once its review rejected it
+#[test]
+fn a_person_blocks_or_skips_a_task_in_review_and_an_agent_doesnt() {
+    let options = full_options();
+    for state in ["waiting", "approved", "changes_requested", "rejected"] {
+        for command in [Command::Block, Command::Skip] {
+            let fresh = || task(json!({"id": "T-1", "status": "in_review", "review_state": state}));
+            let mut by_person = fresh();
+            let person = run(
+                &mut by_person,
+                command,
+                &options,
+                Some(&Actor::named("alice")),
+            );
+            assert!(person.is_ok(), "{} {state}: {person:?}", command.name());
+            let mut by_agent = fresh();
+            let agent = run(
+                &mut by_agent,
+                command,
+                &options,
+                Some(&Actor::named("claude:1")),
+            );
+            match (command, state) {
+                (Command::Skip, "rejected") => assert!(agent.is_ok(), "{agent:?}"),
+                (Command::Block, _) => assert_eq!(
+                    agent.unwrap_err().to_string(),
+                    "can't block T-1: it is in review, and a person blocks a task in review"
+                ),
+                _ => assert!(
+                    agent
+                        .unwrap_err()
+                        .to_string()
+                        .contains("its review isn't rejected"),
+                    "skip {state}"
+                ),
+            }
+            let agent_left = if command == Command::Skip && state == "rejected" {
+                Kind::Skipped
+            } else {
+                Kind::Review
+            };
+            assert_eq!(by_agent.kind(&vocab()), Some(agent_left));
         }
     }
 }

@@ -83,7 +83,7 @@ const TABLE_STATUSES: [Status; 6] = [
     Status::Approved,
     Status::Closed,
 ];
-const TABLE_EVENTS: [&str; 9] = [
+const TABLE_EVENTS: [&str; 10] = [
     "ask",
     "round",
     "checkpoint",
@@ -91,6 +91,7 @@ const TABLE_EVENTS: [&str; 9] = [
     "request",
     "comment",
     "close",
+    "reopen",
     "tasks",
     "summary",
 ];
@@ -111,9 +112,9 @@ fn table_event(name: &str) -> super::ReviewEvent<'static> {
                 _ => Verdict::Comment,
             },
             overriding: None,
-            also_open: &[],
         },
         "close" => ReviewEvent::Close,
+        "reopen" => ReviewEvent::Reopen,
         "tasks" => ReviewEvent::SetTasks,
         _ => ReviewEvent::EditSummary,
     }
@@ -139,6 +140,11 @@ fn review_rows() -> Vec<Row> {
         (Waiting, "round", Ok(None)),
         (Live, "round", Ok(Some(Waiting))),
         (ChangesRequested, "round", Ok(Some(Waiting))),
+        // A round reopens an ended review (ATM-1111)
+        (Approved, "round", Ok(Some(Waiting))),
+        (Closed, "round", Ok(Some(Waiting))),
+        (Approved, "reopen", Ok(Some(Waiting))),
+        (Closed, "reopen", Ok(Some(Waiting))),
         (Draft, "checkpoint", Err("it can't take a checkpoint")),
         (Waiting, "checkpoint", Err("it can't take a checkpoint")),
         (Live, "checkpoint", Ok(None)),
@@ -161,11 +167,11 @@ fn review_rows() -> Vec<Row> {
     for status in [Draft, Waiting, Live, ChangesRequested] {
         rows.push((status, "comment", Ok(None)));
         rows.push((status, "close", Ok(Some(Closed))));
+        rows.push((status, "reopen", Err("it can't be reopened")));
         rows.push((status, "tasks", Ok(None)));
         rows.push((status, "summary", Ok(None)));
     }
     let ended_words = [
-        ("round", "it can't get another round"),
         ("approve", "it can't be submitted on"),
         ("request", "it can't be submitted on"),
         ("comment", "it can't be submitted on"),

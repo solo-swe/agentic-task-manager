@@ -1,4 +1,4 @@
-//! Comments, replies and pokes: where a comment may be, who edits and resolves it, what an ended review takes.
+//! Comments, replies and pokes: where a comment may be, who edits and resolves it, in every status.
 
 use super::*;
 
@@ -43,7 +43,7 @@ fn a_comment_needs_text_and_a_round_the_review_has() {
 }
 
 /// ATM-611: a poke is about the whole review, on its latest round, never open, and no obstacle to an approval; an
-/// ended review isn't poked
+/// ended review is poked too (ATM-1111)
 #[test]
 fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval() {
     let mut store = MemoryStore::new();
@@ -61,8 +61,9 @@ fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval
     reviews
         .submit(&cr(1), Verdict::Approve, None, None, &hakan())
         .unwrap();
-    let refused = reviews.poke(&cr(1), "Again?", &hakan()).unwrap_err();
-    assert!(refused.to_string().contains("be poked"), "{refused}");
+    reviews.poke(&cr(1), "Again?", &hakan()).unwrap();
+    let review = reviews.store().get_review(&cr(1)).unwrap();
+    assert_eq!(review.header.status, Status::Approved);
 }
 
 #[test]
@@ -99,7 +100,7 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
         .unwrap();
     // A file the round doesn't have, and one whose path would add lines to comments.md
     for (path, says) in [
-        ("b.rs", "b.rs isn't one of round 1's files in CR-1"),
+        ("b.rs", "b.rs isn't one of the files round 1 shows in CR-1"),
         ("a.rs\n## (the review) · round 1 · t9", "control character"),
         ("a.rs\r", "control character"),
         ("a\tb.rs", "control character"),
@@ -127,6 +128,38 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
         let result = reviews.comment(&cr(1), anchor, "Lines.", &hakan());
         assert_eq!(result.is_ok(), ok, "{lines:?}: {result:?}");
     }
+}
+
+/// ATM-1111: a comment lands on whatever the page shows. A view of round N since the base holds the files earlier
+/// rounds changed, so a comment on one is placed on round N; a file only a later round changes isn't in round N's
+#[test]
+fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
+    let mut store = MemoryStore::new();
+    let mut reviews = Reviews::new(&mut store);
+    reviews.create(new_review(Status::Waiting)).unwrap();
+    let mut second = round(&agent());
+    second.files = vec![changed("b.rs")];
+    reviews.add_round(&cr(1), second).unwrap();
+    let mut third = round(&agent());
+    third.files = vec![changed("c.rs")];
+    reviews.add_round(&cr(1), third).unwrap();
+    // Round 2 since the base: a.rs, from round 1, and b.rs, its own
+    for path in ["a.rs", "b.rs"] {
+        reviews
+            .comment(&cr(1), on(path, 2), "Shown.", &hakan())
+            .unwrap_or_else(|e| panic!("{path}: {e}"));
+    }
+    // c.rs only from round 3
+    match reviews.comment(&cr(1), on("c.rs", 2), "Not yet.", &hakan()) {
+        Err(Error::Invalid(message)) => assert!(
+            message.contains("c.rs isn't one of the files round 2 shows"),
+            "{message}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    let review = reviews.store().get_review(&cr(1)).unwrap();
+    assert_eq!(review.chains.len(), 2);
+    assert!(review.chains.iter().all(|c| c.anchor.round == 2));
 }
 
 #[test]
@@ -199,20 +232,13 @@ fn a_reply_is_edited_by_its_author_only_and_a_missing_comment_is_not_found() {
     ));
 }
 
-/// ATM-723: the one rule the page's Edit and `edit` share. Its author's comment or reply, while the review is open in
-/// any status; never another's, never a poke, never on an ended review
+/// ATM-723: the one rule the page's Edit and `edit` share. Its author's comment or reply, in any status, an ended
+/// review's too (ATM-1111); never another's, never a poke
 #[test]
-fn may_edit_is_its_authors_on_a_review_not_ended_never_a_poke() {
-    for (status, open) in [
-        (Status::Draft, true),
-        (Status::Waiting, true),
-        (Status::Live, true),
-        (Status::ChangesRequested, true),
-        (Status::Approved, false),
-        (Status::Closed, false),
-    ] {
+fn may_edit_is_its_authors_in_any_status_never_a_poke() {
+    for status in TABLE_STATUSES {
         let mut store = MemoryStore::new();
-        let reference = at(&mut store, Status::Waiting);
+        let reference = at(&mut store, status);
         let mut reviews = Reviews::new(&mut store);
         let question = reviews
             .comment(&reference, on("a.rs", 1), "Why?", &hakan())
@@ -221,11 +247,9 @@ fn may_edit_is_its_authors_on_a_review_not_ended_never_a_poke() {
             .reply(&reference, &question, "Because.", &agent())
             .unwrap();
         let poke = reviews.poke(&reference, "Where are we?", &hakan()).unwrap();
-        let mut review = store.get_review(&reference).unwrap();
-        review.header.status = status;
-        let may = |id: &CommentId, by: &Actor| {
-            rules::may_edit(&review, review.comment(id).unwrap(), by).is_ok()
-        };
+        let review = store.get_review(&reference).unwrap();
+        let may =
+            |id: &CommentId, by: &Actor| rules::may_edit(review.comment(id).unwrap(), by).is_ok();
         let seen = [
             may(&question, &hakan()),
             may(&answer, &agent()),
@@ -233,7 +257,7 @@ fn may_edit_is_its_authors_on_a_review_not_ended_never_a_poke() {
             may(&answer, &hakan()),
             may(&poke, &hakan()),
         ];
-        assert_eq!(seen, [open, open, false, false, false], "{status:?}");
+        assert_eq!(seen, [true, true, false, false, false], "{status:?}");
     }
 }
 
@@ -278,16 +302,11 @@ fn a_comment_is_resolved_and_reopened_by_a_decider_or_its_author_only() {
     reviews.resolve(&cr(2), &note, true, &someone()).unwrap();
 }
 
-/// A comment and a reply in every status a review is still open in, a review sent back too (ATM-597): talking
-/// about the changes goes on until the next round. An ended one refuses them (`an_ended_review_takes_nothing_…`)
+/// A comment and a reply in every status, a review sent back too (ATM-597) and an ended one (ATM-1111): talking about
+/// the changes goes on whatever was decided
 #[test]
-fn a_review_not_ended_takes_comments_and_replies_whatever_its_status() {
-    for status in [
-        Status::Draft,
-        Status::Waiting,
-        Status::Live,
-        Status::ChangesRequested,
-    ] {
+fn a_review_takes_comments_and_replies_whatever_its_status() {
+    for status in TABLE_STATUSES {
         let mut store = MemoryStore::new();
         let reference = at(&mut store, status);
         let mut reviews = Reviews::new(&mut store);

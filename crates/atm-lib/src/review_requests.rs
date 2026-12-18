@@ -183,8 +183,8 @@ pub fn update_comment(
 /// drafts to send only sends them (the page's *Publish comments*), which anyone may.
 ///
 /// # Errors
-/// A comment with neither its text nor drafts, what the review's rules refuse (the author deciding, open comments on
-/// approval, the drafts counted), or a draft that can't be sent (it and those after it kept).
+/// A comment with neither its text nor drafts, what the review's rules refuse (the author deciding, an ended review),
+/// or a draft that can't be sent (it and those after it kept).
 pub fn submit_decision(
     project: &mut Project,
     review: &ReviewRef,
@@ -222,14 +222,9 @@ pub fn submit_decision(
         ));
     }
     if !publish_only {
-        // Taken, with the drafts open by then, before any is sent
-        let also_open: Vec<String> = pending
-            .iter()
-            .filter(|d| d.is_top_level())
-            .map(|d| format!("{} (your draft)", d.id))
-            .collect();
+        // Taken before any draft is sent
         Reviews::new(&mut reviews::store(project)?)
-            .check_submit(review, verdict, overriding, &by, &also_open)?;
+            .check_submit(review, verdict, overriding, &by)?;
     }
     if !pending.is_empty() {
         crate::review_drafts::send_drafts(project, review)?;

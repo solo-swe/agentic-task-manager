@@ -1,5 +1,6 @@
 //! The review commands: open, round, summary, submit, close, the tasks named.
 
+use atm_common::task::NoteText;
 use atm_common::{TaskHandle, TaskId};
 
 use crate::lifecycle::Event;
@@ -104,6 +105,12 @@ pub fn add_round(
     for id in &outcome.take_back {
         change_task_status(project, &StatusCommand::Start, id, None)?;
     }
+    // A round on an ended review takes back its tasks decided in review first (ATM-1111): the round asks again
+    for (id, moves) in &outcome.reopened {
+        for change in moves {
+            change_task_status(project, change, id, None)?;
+        }
+    }
     let (back, rest): (Vec<TaskId>, Vec<TaskId>) = outcome
         .named
         .into_iter()
@@ -181,7 +188,6 @@ pub fn submit(
     let event = Event::Submit {
         verdict,
         overriding,
-        also_open: &[],
     };
     let outcome = crate::lifecycle::check(project, &before, &event, &by)?;
     // A live review is approved as the working copy is now (ATM-576): that is the checkpoint its task's change is
@@ -269,6 +275,89 @@ pub fn close(
         for (id, _) in outcome.tasks {
             change_task_status(project, &rejection, &id, None)?;
         }
+    }
+    Ok(())
+}
+
+/// A person reopens an approved or closed review with no round (ATM-1111, `atm review reopen`): it is waiting again,
+/// its approval no longer counting, the reason on its record, and each of its tasks that left review goes back in
+/// review, its note naming the review and the reason.
+///
+/// # Errors
+/// An agent reopening, a review not ended, no reason, a task that can't go back in review (nothing is written then),
+/// or a store error.
+pub fn reopen(project: &mut Project, reference: &ReviewRef, reason: &str) -> Result<()> {
+    let by = project.review_actor();
+    let mut reviews = store(project)?;
+    let before = reviews.get_review(reference)?;
+    let outcome = crate::lifecycle::check(project, &before, &Event::Reopen, &by)?;
+    let note = NoteText::try_from(format!(
+        "{} reopened: {}",
+        before.header.reference,
+        reason.trim()
+    ))?;
+    Reviews::new(&mut reviews).reopen(reference, reason, &by)?;
+    for (id, moves) in outcome.reopened {
+        for change in moves {
+            let change = match change {
+                StatusCommand::Reopen { .. } => StatusCommand::Reopen {
+                    reason: Some(note.clone()),
+                },
+                StatusCommand::Review { .. } => StatusCommand::Review {
+                    note: Some(note.clone()),
+                },
+                other => other,
+            };
+            change_task_status(project, &change, &id, None)?;
+        }
+    }
+    Ok(())
+}
+
+/// A review follows its task's decision (ATM-1111): a person's done, skip or rejection of a task outside its review
+/// ends each review still waiting on it the same way, with a resolved note saying why: done approves it, a skip or a
+/// rejection closes it. A review already decided is left as it is (its own decision moved the task). An agent's move
+/// ends none: an agent never decides a review (I23).
+///
+/// # Errors
+/// A store error.
+pub(crate) fn follow_task_decision(
+    project: &mut Project,
+    id: &TaskId,
+    change: &StatusCommand,
+) -> Result<()> {
+    if project.by_agent() {
+        return Ok(());
+    }
+    let (status, what) = match change.command() {
+        crate::state::Command::Done => (
+            Status::Approved,
+            "was done outside the review: approved with it",
+        ),
+        crate::state::Command::Skip => (Status::Closed, "was skipped: closed with it"),
+        crate::state::Command::Reject => (Status::Closed, "was rejected: closed with it"),
+        _ => return Ok(()),
+    };
+    let waiting = super::awaited_reviews(project, id)?;
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let by = project.review_actor();
+    let key = key_of_id(project, id);
+    let why = change
+        .reason()
+        .map_or_else(String::new, |r| format!(" ({})", r.as_str()));
+    let mut reviews = store(project)?;
+    for reference in waiting {
+        let review = reviews.get_review(&reference)?;
+        let anchor = crate::reviews::Anchor {
+            round: review.rounds.last().map_or(1, |r| r.number),
+            ..crate::reviews::Anchor::default()
+        };
+        let body = format!("Its task {key} {what}{why}.");
+        let comment = reviews.add_comment(&review.header.id, anchor, &body, &by)?;
+        reviews.resolve(&review.header.id, &comment, true)?;
+        reviews.set_status(&review.header.id, status, &by)?;
     }
     Ok(())
 }

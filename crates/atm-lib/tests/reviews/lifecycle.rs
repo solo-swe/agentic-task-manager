@@ -182,7 +182,6 @@ fn check_says_what_a_decision_does_to_the_review_and_its_tasks_and_writes_nothin
     let approve = Event::Submit {
         verdict: Verdict::Approve,
         overriding: None,
-        also_open: &[],
     };
     let outcome = check(&hakan, &review, &approve, &"Hakan".into()).unwrap();
     assert_eq!(
@@ -192,6 +191,7 @@ fn check_says_what_a_decision_does_to_the_review_and_its_tasks_and_writes_nothin
             tasks: vec![(tid("T-1"), Command::Approve)],
             named: vec![tid("T-1")],
             take_back: vec![],
+            reopened: vec![],
         }
     );
     // Nothing written: the review waits, the task is still in review, waiting
@@ -214,7 +214,7 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
     let mut project = project(&dir.0, "claude:1");
     let header = open_review(&mut project, &["T-1"]);
     let hakan = reopen(&dir.0, "Hakan");
-    let answers = can(&hakan, &header.reference, &"Hakan".into(), &[]).unwrap();
+    let answers = can(&hakan, &header.reference, &"Hakan".into()).unwrap();
     for action in ["approve", "request_changes", "comment", "close"] {
         assert!(answers[action].is_ok(), "{action}: {:?}", answers[action]);
     }
@@ -226,16 +226,15 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
             .to_string()
             .contains("author adds its rounds")
     );
-    // A draft of the reader's counts as open; so does a comment
-    let drafts = ["d1".to_string()];
-    let with_draft = can(&hakan, &header.reference, &"Hakan".into(), &drafts).unwrap();
+    // Reopening is for an ended review (ATM-1111)
     assert!(
-        with_draft["approve"]
+        answers["reopen"]
             .as_ref()
             .unwrap_err()
             .to_string()
-            .contains("comments are open: d1")
+            .contains("can't be reopened")
     );
+    // An open comment doesn't stand in the way of an approval (ATM-1111)
     atm_lib::review_requests::add_comment(
         &hakan,
         &header.reference,
@@ -249,15 +248,18 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
         },
     )
     .unwrap();
-    let with_comment = can(&hakan, &header.reference, &"Hakan".into(), &[]).unwrap();
+    let with_comment = can(&hakan, &header.reference, &"Hakan".into()).unwrap();
+    assert!(with_comment["approve"].is_ok());
+    assert!(with_comment["request_changes"].is_ok());
+    // An agent never reopens without a round
+    let agent = can(&project, &header.reference, &"claude:1".into()).unwrap();
     assert!(
-        with_comment["approve"]
+        agent["reopen"]
             .as_ref()
             .unwrap_err()
             .to_string()
-            .contains("comments are open: c1")
+            .contains("reopened by a person")
     );
-    assert!(with_comment["request_changes"].is_ok());
 }
 
 #[test]

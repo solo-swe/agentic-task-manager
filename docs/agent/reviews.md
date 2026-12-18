@@ -44,8 +44,14 @@
 - **Resolving and deciding are the reviewer's:** a top-level comment is resolved (`atm review resolve CR-7 c9`) by a
   reviewer or its own author; never resolve a reviewer's comment yourself. `atm review submit` (approve, request
   changes) is the reviewer's decision, which becomes your task's; an agent never submits a verdict on its own work, and
-  no skill pre-approves it. A review is approved only when every top-level comment is resolved. A decision on the
-  task itself (`atm task review …`) is made in the review waiting on it, by the same rules (rejecting closes it).
+  no skill pre-approves it. A review approved with comments still open keeps them open, as notes: read them, and
+  answer any that asks for something. A decision on the task itself (`atm task review …`) is made in the review
+  waiting on it, by the same rules (rejecting closes it); a person's done, skip or rejection of the task outside the
+  review ends it the same way, with a note. A person reopens an approved or closed review with
+  `atm review reopen CR-7 --reason '…'` (never you: your next `atm review round` reopens it, its tasks back in review,
+  unless its task was skipped). A person who wants a task in review dropped skips it from the page (*Skip task*) or with
+  `atm task state <key> skipped --reason '…'`, which closes its review; point them there rather than skipping it
+  yourself.
   `atm doctor` names a review still waiting whose tasks were all decided outside it, with the command that ends it.
   `--override-rules '<why>'` lets a person decide a review the rules wouldn't let them (their own, with feedback
   received elsewhere), recorded in the review: the user's call, never yours. Don't use it unless the user asks for it
@@ -111,13 +117,16 @@
 ## How a review's status moves
 By the status a review is in before and the one it is in after (atm's own table; a test checks every row, so this
 says what atm does). A `round` is its author's (`atm review round`); `approve`, `request changes`, `comment` and
-`close` are a reviewer's (`close` its author's too). An approved or closed review takes none of them.
+`close` are a reviewer's (`close` its author's too); `reopen` is a person's (`atm review reopen`). An approved or
+closed review takes no decision, but a round or a reopening makes it waiting again, and comments, replies and pokes
+go on after a decision as before.
 
 | Event | From | To |
 |---|---|---|
 | round | draft | draft |
 | round | waiting | waiting |
-| round | live, changes_requested | waiting |
+| round | live, changes_requested, approved, closed | waiting |
+| reopen | approved, closed | waiting |
 | approve | waiting, live, changes_requested | approved |
 | request changes | waiting | changes_requested |
 | comment | draft, waiting, live, changes_requested | stays |

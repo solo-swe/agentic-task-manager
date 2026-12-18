@@ -273,16 +273,17 @@ fn a_draft_refuses_what_a_comment_would_and_a_reply_with_a_place_of_its_own() {
     assert!(super::add_draft(&hakan, &ReviewRef("CR-9".into()), on_lines("x")).is_err());
     // Nothing kept from any of them
     assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 0);
-    // An ended review takes none
+    // An ended review takes drafts, as it takes comments (ATM-1111), and sends them
     for ended in [Status::Approved, Status::Closed] {
         let s = setup(ended);
-        let message = super::add_draft(&open(&s.repo, "Hakan"), &cr(), on_lines("x"))
-            .unwrap_err()
-            .to_string();
+        let hakan = open(&s.repo, "Hakan");
+        super::add_draft(&hakan, &cr(), on_lines("Later.")).unwrap();
         assert_eq!(
-            message,
-            format!("CR-1 is {}: it can't take drafts", ended.name())
+            super::send_drafts(&hakan, &cr()).unwrap().len(),
+            1,
+            "{ended:?}"
         );
+        assert_eq!(review(&s).header.status, ended);
     }
 }
 
@@ -375,20 +376,20 @@ fn drafts_are_sent_with_each_decision_in_order_and_are_gone_after() {
     }
 }
 
+/// ATM-1111: drafts go with an approval, and a drafted comment stays open on the approved review, as a note
 #[test]
-fn an_approval_with_drafts_that_would_be_open_is_refused_before_any_is_sent() {
+fn an_approval_sends_its_drafts_and_a_drafted_comment_stays_open() {
     let s = setup(Status::Waiting);
     let hakan = open(&s.repo, "Hakan");
     super::add_draft(&hakan, &cr(), on_lines("Rename this.")).unwrap();
     assert_eq!(
-        decide(&s, DecisionKind::Approve, None)
-            .unwrap_err()
-            .to_string(),
-        "CR-1 can't be approved while comments are open: d1 (your draft)"
+        decide(&s, DecisionKind::Approve, None).unwrap(),
+        Status::Approved
     );
-    assert_eq!(review(&s).comments().count(), 0);
-    assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 1);
-    // A reply drafted doesn't stand in the way: sent, then approved
+    let open_now: Vec<String> = review(&s).open_comments().map(|c| c.body.clone()).collect();
+    assert_eq!(open_now, ["Rename this."]);
+    assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 0);
+    // A reply drafted is sent too
     let s = setup(Status::Waiting);
     let c1 = comment(&s, "claude:1");
     let project = open(&s.repo, "Hakan");
@@ -500,17 +501,16 @@ fn an_unfinished_draft_is_kept_and_listed_but_never_sent_nor_in_an_approvals_way
 fn a_draft_that_cant_be_sent_stays_with_those_after_it() {
     let s = setup(Status::Waiting);
     let hakan = open(&s.repo, "Hakan");
-    super::add_draft(&hakan, &cr(), on_lines("First.")).unwrap();
+    // On a file its round doesn't show: it can't be sent, nor those after it
+    let elsewhere = NewDraft {
+        path: Some("nowhere.rs".into()),
+        ..on_lines("First.")
+    };
+    super::add_draft(&hakan, &cr(), elsewhere).unwrap();
     super::add_draft(&hakan, &cr(), on_lines("Second.")).unwrap();
-    // The review ends before they are sent (closed by its author)
-    let agent = open(&s.repo, "claude:1");
-    let mut store = reviews::store(&agent).unwrap();
-    Reviews::new(&mut store)
-        .close(&cr(), "Wrong turn.", &"claude:1".into())
-        .unwrap();
     let message = super::send_drafts(&hakan, &cr()).unwrap_err().to_string();
     assert!(
-        message.starts_with("your draft d1 wasn't sent (0 sent before it): CR-1 is closed"),
+        message.starts_with("your draft d1 wasn't sent (0 sent before it): "),
         "{message}"
     );
     assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 2);

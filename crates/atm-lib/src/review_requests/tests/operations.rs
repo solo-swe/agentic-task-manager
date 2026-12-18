@@ -283,8 +283,9 @@ fn a_comment_with_no_words_of_its_own_only_sends_the_drafts_and_needs_some() {
     assert_eq!(review(&hakan, "CR-1").comments().count(), 1);
 }
 
+/// ATM-1111: a draft goes with the approval, and stays open on the approved review, as a note
 #[test]
-fn an_approval_is_refused_with_a_draft_comment_still_to_send_and_nothing_is_sent() {
+fn an_approval_sends_a_draft_comment_which_stays_open() {
     let mut hakan = reviewed();
     add_draft(
         &hakan,
@@ -295,12 +296,37 @@ fn an_approval_is_refused_with_a_draft_comment_still_to_send_and_nothing_is_sent
         },
     )
     .unwrap();
-    let refused = submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Approve, None))
-        .unwrap_err()
-        .to_string();
-    assert!(refused.contains("d1 (your draft)"), "{refused}");
+    let header =
+        submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Approve, None)).unwrap();
+    assert_eq!(header.status, Status::Approved);
+    assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 0);
+    let open: Vec<String> = review(&hakan, "CR-1")
+        .open_comments()
+        .map(|c| c.body.clone())
+        .collect();
+    assert!(open.contains(&"Open question.".to_string()), "{open:?}");
+}
+
+/// A decision the review's rules refuse sends no draft
+#[test]
+fn a_refused_decision_sends_no_draft() {
+    let mut hakan = reviewed();
+    let send_back = decision(DecisionKind::RequestChanges, Some("Fix it."));
+    submit_decision(&mut hakan, &cr1(), &send_back).unwrap();
+    let comments = review(&hakan, "CR-1").comments().count();
+    add_draft(
+        &hakan,
+        &cr1(),
+        NewDraft {
+            body: "Again.".into(),
+            ..NewDraft::default()
+        },
+    )
+    .unwrap();
+    // Sent back already: not sent back again
+    assert!(submit_decision(&mut hakan, &cr1(), &send_back).is_err());
     assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 1);
-    assert_eq!(review(&hakan, "CR-1").header.status, Status::Waiting);
+    assert_eq!(review(&hakan, "CR-1").comments().count(), comments);
 }
 
 #[test]

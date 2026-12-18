@@ -93,7 +93,8 @@ impl Command {
             Command::Approve | Command::RequestChanges | Command::Reject | Command::Drop => {
                 &[Kind::Review]
             }
-            Command::Block => &[Kind::Todo, Kind::Active],
+            // From review too, a person's (ATM-1111): the block is the task's, its review stays as it is
+            Command::Block => &[Kind::Todo, Kind::Active, Kind::Review],
             Command::Unblock => &[Kind::Blocked],
             Command::Reopen => &[Kind::Done, Kind::Skipped],
             Command::Skip => &[Kind::Todo, Kind::Active, Kind::Review, Kind::Blocked],
@@ -388,6 +389,7 @@ fn check_guards(
     let id = task.id().map(ToString::to_string).unwrap_or_default();
     let review_state = task.review_state();
     let state_is = |s: ReviewState| review_state == Some(s);
+    let by_person = agent.is_some_and(|a| !a.is_agent());
     match command {
         Command::Start => {
             if kind == Kind::Review && !review_state.is_some_and(ReviewState::awaits_agent) {
@@ -440,6 +442,14 @@ fn check_guards(
                     .replace('_', " ")
             )));
         }
+        // A person blocks a task in review in one step (ATM-1111); an agent's work there waits on its review
+        Command::Block if kind == Kind::Review && !by_person => {
+            return Err(fail(format!(
+                "can't block {id}: it is in review, and a person blocks a task in review"
+            )));
+        }
+        // A person skips a task in review in one step (ATM-1111): skipping is their decision, and closes its review
+        Command::Skip if kind == Kind::Review && by_person => {}
         Command::Drop | Command::Skip
             if kind == Kind::Review && !state_is(ReviewState::Rejected) =>
         {

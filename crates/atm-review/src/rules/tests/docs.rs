@@ -9,12 +9,13 @@ use crate::model::Status;
 const REVIEWS: &str = include_str!("../../../../../docs/agent/reviews.md");
 
 /// The docs' events, by the name the review table's rows give them.
-const EVENTS: [(&str, &str); 5] = [
+const EVENTS: [(&str, &str); 6] = [
     ("round", "round"),
     ("approve", "approve"),
     ("request changes", "request"),
     ("comment", "comment"),
     ("close", "close"),
+    ("reopen", "reopen"),
 ];
 
 fn status_named(name: &str) -> Status {

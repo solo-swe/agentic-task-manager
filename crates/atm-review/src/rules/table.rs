@@ -12,19 +12,20 @@ use crate::model::{Actor, Review, ReviewHeader, Status};
 pub enum ReviewEvent<'a> {
     /// A draft goes to its reviewers.
     AskForReview,
-    /// The author's next round.
+    /// The author's next round: on an ended review, it reopens it (ATM-1111).
     Round,
     /// A live review's checkpoint (§3.5).
     Checkpoint,
-    /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why;
-    /// `also_open` comments open by then besides the review's own (a reviewer's drafts sent with it, ATM-612).
+    /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why.
     Submit {
         verdict: Verdict,
         overriding: Option<&'a str>,
-        also_open: &'a [String],
     },
     /// Ended without approval.
     Close,
+    /// An approved or closed review waiting on its reviewers again, with no round (ATM-1111): who may is atm-lib's (a
+    /// person).
+    Reopen,
     /// The tasks it names changed.
     SetTasks,
     /// Its summary changed.
@@ -45,8 +46,7 @@ pub struct Transition<'a> {
 /// front end can ask it what a reader may do (§5.2's `can`) as the commands do before writing.
 ///
 /// # Errors
-/// The refusal: an ended review, someone who may not, a status the event isn't for, an approval with comments open, an
-/// override without its reason.
+/// The refusal: an ended review, someone who may not, a status the event isn't for, an override without its reason.
 pub fn review_next<'a>(
     review: &Review,
     event: &ReviewEvent<'a>,
@@ -86,10 +86,7 @@ pub fn review_next<'a>(
             }
             Ok(to(Status::Waiting))
         }
-        ReviewEvent::Round => {
-            ended("get another round")?;
-            round_next(review, by)
-        }
+        ReviewEvent::Round => round_next(review, by),
         ReviewEvent::Checkpoint => {
             if status != Status::Live {
                 return Err(not_now(
@@ -102,10 +99,18 @@ pub fn review_next<'a>(
         ReviewEvent::Submit {
             verdict,
             overriding,
-            also_open,
         } => {
             ended("be submitted on")?;
-            submit_next(review, verdict, overriding, also_open, by)
+            submit_next(review, verdict, overriding, by)
+        }
+        ReviewEvent::Reopen => {
+            if !status.ended() {
+                return Err(not_now(
+                    review,
+                    "be reopened (only an approved or closed review is)",
+                ));
+            }
+            Ok(to(Status::Waiting))
         }
         ReviewEvent::Close => {
             ended("be closed")?;
@@ -136,8 +141,8 @@ pub fn review_next<'a>(
     }
 }
 
-/// A round on a review that isn't ended: its author's (one not known yet takes the round's maker, unless a reviewer);
-/// a review sent back or live is waiting on its reviewers again.
+/// A round: its author's (one not known yet takes the round's maker, unless a reviewer); a review sent back, live or
+/// ended (approved or closed: reopened, ATM-1111) is waiting on its reviewers again.
 pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'a>> {
     let header = &review.header;
     let author = match &header.author {
@@ -156,8 +161,11 @@ pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'
         None => Some(by.clone()),
         Some(_) => None,
     };
-    let next =
-        matches!(header.status, Status::ChangesRequested | Status::Live).then_some(Status::Waiting);
+    let next = matches!(
+        header.status,
+        Status::ChangesRequested | Status::Live | Status::Approved | Status::Closed
+    )
+    .then_some(Status::Waiting);
     Ok(Transition {
         status: next,
         author,
@@ -171,7 +179,6 @@ pub(super) fn submit_next<'a>(
     review: &Review,
     verdict: Verdict,
     overriding: Option<&'a str>,
-    also_open: &[String],
     by: &Actor,
 ) -> Result<Transition<'a>> {
     let header = &review.header;
@@ -198,22 +205,11 @@ pub(super) fn submit_next<'a>(
         }
     };
     let next = match verdict {
-        // Sent back too (ATM-609): a reviewer may change their mind, or settle what they asked for themselves
+        // Sent back too (ATM-609): a reviewer may change their mind, or settle what they asked for themselves. Comments
+        // left open stay open, as notes (ATM-1111)
         Verdict::Approve => {
             if !status.in_play() {
                 return Err(not_now(review, "be approved"));
-            }
-            let open: Vec<String> = review
-                .open_comments()
-                .map(|c| c.id.0.clone())
-                .chain(also_open.iter().cloned())
-                .collect();
-            if !open.is_empty() {
-                return Err(Error::failed(format!(
-                    "{} can't be approved while comments are open: {}",
-                    header.reference,
-                    open.join(", ")
-                )));
             }
             Some(Status::Approved)
         }

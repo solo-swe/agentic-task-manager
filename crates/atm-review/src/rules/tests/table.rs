@@ -141,7 +141,6 @@ fn the_review_table_writes_nothing() {
         &ReviewEvent::Submit {
             verdict: Verdict::Approve,
             overriding: None,
-            also_open: &[],
         },
         &hakan(),
     )
@@ -191,6 +190,8 @@ fn a_review_that_isnt_there_is_not_found_by_every_rule() {
         reviews.resolve(&missing, &c1, true, &hakan()),
         reviews.submit(&missing, Verdict::Approve, None, None, &hakan()),
         reviews.close(&missing, "x", &hakan()),
+        reviews.reopen(&missing, "x", &hakan()),
+        reviews.poke(&missing, "x", &hakan()).map(|_| ()),
         reviews.set_tasks(&missing, Vec::new(), &hakan()),
     ];
     for (i, result) in results.into_iter().enumerate() {
@@ -198,24 +199,19 @@ fn a_review_that_isnt_there_is_not_found_by_every_rule() {
     }
 }
 
+/// ATM-1111: a decision ends a review's decisions, not its talk
 #[test]
-fn an_ended_review_takes_nothing_more_and_says_where_it_stands() {
+fn an_ended_review_takes_no_decision_and_says_where_it_stands() {
     for ended in [Status::Approved, Status::Closed] {
         let mut store = MemoryStore::new();
         let reference = at(&mut store, ended);
         let mut reviews = Reviews::new(&mut store);
-        let c1 = CommentId("c1".into());
         let results = [
-            reviews.add_round(&reference, round(&agent())).map(|_| ()),
-            reviews
-                .comment(&reference, on("a.rs", 1), "x", &hakan())
-                .map(|_| ()),
-            reviews.reply(&reference, &c1, "x", &hakan()).map(|_| ()),
-            reviews.edit(&reference, &c1, "x", &hakan()),
-            reviews.resolve(&reference, &c1, true, &hakan()),
+            reviews.submit(&reference, Verdict::Approve, None, None, &hakan()),
             reviews.submit(&reference, Verdict::Comment, Some("x"), None, &hakan()),
             reviews.close(&reference, "x", &hakan()),
             reviews.set_tasks(&reference, Vec::new(), &hakan()),
+            reviews.edit_summary(&reference, "x", &agent()),
         ];
         for (i, result) in results.into_iter().enumerate() {
             let message = result.unwrap_err().to_string();
@@ -226,6 +222,81 @@ fn an_ended_review_takes_nothing_more_and_says_where_it_stands() {
         }
         let review = store.get_review(&reference).unwrap();
         assert_eq!((review.header.status, review.chains.len()), (ended, 0));
+    }
+}
+
+/// ATM-1111: comments, replies, edits, resolving and pokes go on after a decision; the status stays
+#[test]
+fn an_ended_review_takes_comments_replies_edits_resolving_and_pokes() {
+    for ended in [Status::Approved, Status::Closed] {
+        let mut store = MemoryStore::new();
+        let reference = at(&mut store, ended);
+        let mut reviews = Reviews::new(&mut store);
+        let c1 = reviews
+            .comment(&reference, on("a.rs", 1), "A question after.", &hakan())
+            .unwrap();
+        reviews
+            .reply(&reference, &c1, "An answer.", &agent())
+            .unwrap();
+        reviews
+            .edit(&reference, &c1, "A better question.", &hakan())
+            .unwrap();
+        reviews.resolve(&reference, &c1, true, &hakan()).unwrap();
+        reviews.poke(&reference, "Still there?", &hakan()).unwrap();
+        let review = store.get_review(&reference).unwrap();
+        assert_eq!(review.header.status, ended, "{ended:?}");
+        assert_eq!(review.chains.len(), 2, "{ended:?}");
+        assert_eq!(review.chains[0].comments[0].body, "A better question.");
+        assert_eq!(review.chains[0].comments[0].resolved, Some(true));
+    }
+}
+
+/// ATM-1111: an approved or closed review is waiting again after a round or a reopening, its comments kept
+#[test]
+fn an_ended_review_is_reopened_by_a_round_or_with_a_reason() {
+    for ended in [Status::Approved, Status::Closed] {
+        // By a round: its author's
+        let mut store = MemoryStore::new();
+        let reference = at(&mut store, ended);
+        let mut reviews = Reviews::new(&mut store);
+        reviews
+            .comment(&reference, on("a.rs", 1), "Kept.", &hakan())
+            .unwrap();
+        assert!(is_refused(
+            &reviews.add_round(&reference, round(&someone())).map(|_| ())
+        ));
+        assert_eq!(reviews.add_round(&reference, round(&agent())).unwrap(), 2);
+        let review = store.get_review(&reference).unwrap();
+        assert_eq!(review.header.status, Status::Waiting, "{ended:?}");
+        assert_eq!(review.chains[0].comments[0].body, "Kept.");
+        // With a reason, which it keeps on the record, resolved
+        let mut store = MemoryStore::new();
+        let reference = at(&mut store, ended);
+        let mut reviews = Reviews::new(&mut store);
+        let refused = reviews.reopen(&reference, "  ", &hakan());
+        assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+        reviews
+            .reopen(&reference, "One more look at the parser.", &hakan())
+            .unwrap();
+        let review = store.get_review(&reference).unwrap();
+        assert_eq!(review.header.status, Status::Waiting, "{ended:?}");
+        let record = &review.chains[0].comments[0];
+        assert_eq!(record.body, "**Reopened**: One more look at the parser.");
+        assert_eq!((record.resolved, &record.author), (Some(true), &hakan()));
+    }
+    // One not ended isn't reopened, and nothing is written
+    for status in [
+        Status::Draft,
+        Status::Waiting,
+        Status::Live,
+        Status::ChangesRequested,
+    ] {
+        let mut store = MemoryStore::new();
+        let reference = at(&mut store, status);
+        let refused = Reviews::new(&mut store).reopen(&reference, "why", &hakan());
+        assert!(is_not_now(&refused), "{status:?}");
+        let review = store.get_review(&reference).unwrap();
+        assert_eq!((review.header.status, review.chains.len()), (status, 0));
     }
 }
 
