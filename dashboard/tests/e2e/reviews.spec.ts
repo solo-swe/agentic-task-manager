@@ -2333,6 +2333,63 @@ test.describe('the diff viewer on a review’s page', () => {
     },
   );
 
+  // ATM-979 (Hakan, CR-443 c1; ATM-IN-43: "flickers", "looses draft comments … when there is an update"): ATM-866's case
+  // with the update atm really sends. The address names no round, so the next ask gets the latest: round 4's page
+  test.fail(
+    'a new round arriving while round 3 is read keeps round 3: the comment being written, the place and the file stay, round 4 offered',
+    {
+      annotation: {
+        type: 'problem',
+        description:
+          'the page moves to the latest round under the reader: with no round in its address, its next ask is answered with round 4, which replaces round 3 with no offer, a file added above the one read (§3.10; ATM-980, ATM-981)',
+      },
+    },
+    async ({ page, tasksServer }) => {
+      const view3 = { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] };
+      const round = (number: number) => ({ number, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' });
+      await openReviews(page, tasksServer);
+      tasksServer.setReview('CR-2', reviewPage({ chains: [], view: view3 }));
+      await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
+      const view = diffOf(page, 'docs/plan.md');
+      await expect(view.locator('.diff-line').first()).toBeVisible();
+      await page.getByRole('button', { name: 'Rendered' }).click();
+      const newSide = view.locator('.diff-pane.diff-new');
+      // A comment half written on line 3
+      await newSide.locator('.doc-gutter-lines [data-line="3"]').hover();
+      await newSide.getByRole('button', { name: 'Comment on line 3' }).click();
+      const box = newSide.locator('.doc-balloon[data-balloon="new"] .diff-composer textarea');
+      await box.fill('Half a comment');
+      const ending = newSide.locator('.compmd-page p', { hasText: 'New ending.' });
+      const before = (await ending.boundingBox())!.y;
+      // The page drawn now, marked: drawn again, the mark is gone
+      await newSide.locator('.compmd-page').evaluate((el) => el.setAttribute('data-seen', ''));
+      // The agent adds round 4, another file changed; atm answers round 4 to an ask naming no round, round 3 to one
+      // naming it
+      const rounds = [1, 2, 3, 4].map(round);
+      const updated = { ...header(2), updated: '2026-11-19T12:05:00Z' };
+      tasksServer
+        .setReview(
+          'CR-2',
+          reviewPage({
+            review: updated,
+            rounds,
+            chains: [],
+            view: { round: 4, against: null, files: [file('docs/plan.md', PATCH_D), file('src/a.rs', PATCH_A)] },
+          }),
+        )
+        .setReviewRound('CR-2', 3, reviewPage({ review: updated, rounds, chains: [], view: view3 }));
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
+      // Still round 3, as it was: the comment, the place, the page not drawn again
+      await expect(page.locator('#review-round')).toHaveValue('3');
+      await expect(box).toHaveValue('Half a comment');
+      await expect(box).toBeFocused();
+      expect(Math.abs((await ending.boundingBox())!.y - before)).toBeLessThan(2);
+      await expect(newSide.locator('.compmd-page[data-seen]')).toHaveCount(1);
+      await expect(card(page, 'src/a.rs')).toHaveCount(0);
+    },
+  );
+
   // ATM-692 (Hakan): the numbers in the margin are subtle gray, a changed line's only a little darker (it was bold blue);
   // a row of several lines (a paragraph's two short lines on one visual line) shows its first, not a range
   test('Rendered: line numbers subtle gray, a changed one a little darker; a row of several lines shows its first', async ({

@@ -727,6 +727,13 @@ export class TasksServer {
     return this;
   }
 
+  /** Serve review `reference`'s page as round `round` shows it, to an ask naming that round (`?round=N`), as atm
+   * does; an ask naming none still gets `setReview`'s, the latest round's (ATM-979) */
+  setReviewRound(reference: string, round: number, page: unknown) {
+    this.reviewPages.set(`${reference}?round=${round}`, withAtmAnswers(reference, page as ReviewPageFake));
+    return this;
+  }
+
   /** Refuse review `reference`'s page as atm serve does (a reference two reviews share is a 400 naming both) */
   refuseReview(reference: string, status: number, error: string) {
     this.reviewRefusals.set(reference, { status, error });
@@ -1177,7 +1184,11 @@ export class TasksServer {
           contentType: 'application/json',
           body: JSON.stringify({ error: refused.error }),
         });
-      const found = review ? this.reviewPages.get(decodeURIComponent(review)) : this.reviewList;
+      const round = url.searchParams.get('round');
+      const found = review
+        ? ((round && this.reviewPages.get(`${decodeURIComponent(review)}?round=${round}`)) ??
+          this.reviewPages.get(decodeURIComponent(review)))
+        : this.reviewList;
       return found
         ? route.fulfill({
             status: 200,
