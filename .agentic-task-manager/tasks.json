@@ -19011,7 +19011,7 @@
       "description": "From ATM-IN-60. Today the tab chosen in one project (Inbox, Kanban, Dependencies, …) applies to every project: switching projects in the sidebar carries it over.\n\n## Change\n- Opening a project from the sidebar shows the tab it was last on, or the default the first time.\n- An address that names a tab (`/projects/<id>/<tab>`) still opens that tab, and becomes the project's remembered one.\n- The choice is kept per project and survives a reload (the dashboard's preferences, `src/lib/prefs.ts`).\n- Navigation stays through `lib/navigation.ts` and `src/lib/address.ts`.\n\n## Tests\n- Unit tests for the per-project memory (a first visit, a remembered tab, an address that overrides it, a tab that no longer exists).\n- An e2e spec switching between three projects left on three different tabs.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/prefs.ts",
@@ -19019,7 +19019,7 @@
         "dashboard/src/lib/navigation.ts"
       ],
       "created_at": "2026-12-15T19:20:47Z",
-      "updated_at": "2026-12-18T22:02:04Z",
+      "updated_at": "2026-12-18T22:18:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1074,
@@ -19041,7 +19041,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "14f99e2b382c9bb10150152f7abb2558a3811892",
+      "code_reviews": [
+        {
+          "id": "01a28b3c-7313-7438-b132-19d37901e576",
+          "ref": "CR-459"
+        }
+      ],
+      "review_requested_at": "2026-12-18T22:18:44Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-18T22:18:44Z",
+          "kind": "review",
+          "text": "CR-459: Each project remembers its own tab",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27b26-7509-73d3-b974-5e905edf102e",
