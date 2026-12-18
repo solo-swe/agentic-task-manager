@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1120,
+    "next_number": 1121,
     "review": "async"
   },
   "tasks": [
@@ -21261,6 +21261,40 @@
       "from": [
         "IN-61"
       ]
+    },
+    {
+      "id": "01a28803-7bbb-7284-97a1-2d9cede3b1fe",
+      "name": "A task's history and undo",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "storage"
+      ],
+      "description": "A13 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§2.1](docs/git-ref-store-design.md#21-the-kinds)'s *Undo*, §6 question 9).\n\n**Waits for sidedb's undo of one commit** (SDB-IN-3 in sidedb's inbox, `Store::undo(item, commit)`): sidedb's `revert_item` restores a whole item, which would also undo later changes to other fields, a concurrent one from another machine included. Start once sidedb releases it, and depend on that version.\n\n## Change\n- **A task's history in its details** (the CLI's `atm task details` and the dashboard's), from `Store::history`: who changed what, and when, by the author atm writes (an agent's session or the person).\n- **`atm task undo <id>`** and an **Undo** on the dashboard for the task's last change, through sidedb's undo of that commit: later changes to other fields are kept.\n- An undo is a change like any other: it syncs, is in the history, and can itself be undone.\n\n## Done when\nUndo of a rename keeps a later status change; the history shows an agent's and a person's changes by their names; unit tests on `Store::in_memory` and a CLI scenario.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27c0e-cab4-7358-9a87-945e1b6951bb"
+      ],
+      "files": [
+        "crates/atm-db/src/",
+        "crates/atm-lib/src/",
+        "crates/atm-cli/src/",
+        "dashboard/src/lib/details/"
+      ],
+      "created_at": "2026-12-18T07:17:39Z",
+      "updated_at": "2026-12-18T07:17:39Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "atm on sidedb",
+          "from": "2026-12-18T07:17:39Z"
+        }
+      ],
+      "sprint": "atm on sidedb",
+      "number": 1120
     }
   ]
 }
