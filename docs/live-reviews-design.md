@@ -2,7 +2,7 @@
 
 Agreed on CR-443 (t2, c10 to c13): a live review has **no rounds**. It is the diff of a chosen working tree against a
 chosen branch or commit, as it is now. This replaces [code-review-design.md §3.5](code-review-design.md#35-live-reviews)'s
-checkpoints. Review rounds of commits are ATM-1071's ([review-rounds-and-branches.md](review-rounds-and-branches.md)).
+checkpoints. Review rounds of commits are ATM-1071's ([ADR-018, the reviews redesign](adr/ADR-018-reviews-redesign.md)).
 This design is independent of the choices that analysis asks for, whichever way they go.
 
 Four things the task leaves open decide the build: what *against* means once the agent commits (§2), how a comment

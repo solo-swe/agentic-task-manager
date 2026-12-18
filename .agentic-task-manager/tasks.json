@@ -18881,7 +18881,7 @@
       "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`, beside `rounds/N.json`). The folder's commit then carries a diff of that diff: CR-422's rounds added 700 lines each. About 600 diffs take 41 MB in this repository.\n\nA round should instead store **how to compute its diff deterministically**: the commits it covers and the options that shape the output. The diff becomes transient data, never committed or stored. It is computed when it's shown and cached locally for speed. Hakan proposed this in CR-422 (c15), for every review store, and before sidedb (`docs/git-ref-store-design.md`) so that sidedb's review store only holds the recipe.\n\n## Every round is a commit range (CR-443 c8–c10)\nHakan decided it in CR-443: **a round is a commit range, nothing else.** No `--file` round, no working-copy round, no snapshot commit made for the author. Work the author doesn't want on the shared branch yet is committed on a branch of its own (a worktree's branch), and that range is the round. It is what Gerrit (a patch set is a commit) and GitHub (a pull request is a branch) do, and it removes most of what ATM-979 found: no tree rebuilt from patches or from the empty tree, binary files and submodules carried by git, and the view between rounds is `git diff head(n)..head(m)`.\n- **The range is the task's own commits:** the ones `atm vcs commit` recorded on the task, never picked by their messages (today's `as_increment()`). On a task branch they are the range. A range holding another task's commit is refused, with a word on working on a branch of its own.\n- **`--file` becomes a view, not a round:** \"show this file whole\" on a range, for a document reviewed whole.\n- **Live reviews are separate work** (CR-443 c10): a live review has no rounds. It shows the live diff of a chosen working tree against a chosen branch or commit (`HEAD` by default). That is its own task, not this one.\n- **Old reviews:** existing files and working rounds stay readable as they are; only new rounds must be ranges.\n\n## The recipe\n- **A round:** its commits (base and head), and the diff options that change the output, under a recipe version: rename detection, the diff algorithm, context lines, binary files.\n- **The diff between two rounds** is computed from their two heads, never stored either.\n\n## Commits that must not disappear\nA rebase, a squash, a deleted task branch or `git gc` can drop the commits a recipe names. atm keeps each round's head reachable under a ref of its own (`refs/atm/rounds/<CR>/<N>`, outside `refs/heads/`, so CI and branch rules ignore it; Gerrit's `refs/changes/…`) and pushes it with the review. Decide, and say in the design part of this task:\n- what happens in a clone that hasn't fetched those refs (it says so and offers the fetch);\n- what a reviewer sees if a commit is gone anyway;\n- whether the refs ride on sidedb's data ref later.\n\n## The cache\nComputed diffs are cached in the clone's common git folder (`.git/atm/`, never the working tree), keyed by the recipe. Deleting the cache only costs time.\n\n## Old reviews\nRounds already stored as `.diff` files keep reading as they are. A round without a recipe falls back to its file. Converting old rounds is optional, and only where their commits still exist.\n\n## From the analysis (ATM-1106, CR-440, [§3.1](docs/code-reviews-analysis.md))\n- **Binary files are files like the others:** a round lists every file its commits change, and the viewer shows a changed image old and new side by side, a file deleted only when the later commit lacks it.\n- **A submodule's changes are listed:** the files changed between its old and new commits, under its path; a clone without it checked out says so.\n- **A comment follows its file through a rename** (CR-443 c7: placing reads the old path in the later round today).\n\n## Done when\n- ATM-979's scenario tests pass on range rounds: one task, interleaved work, binary files, renames, submodules, a rebase between rounds. Its scenarios of files and working rounds are rewritten as ranges, or removed where the round kind is gone.\n- A new round adds no diff to the working tree, and the review folder's commit holds only the recipe.\n- The dashboard's diff and between-rounds views are as fast as now on a warm cache, measured on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the new ref, and `docs/agent/reviews.md` and the skills say a round is a range (the agent sandbox runs).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "in_progress",
       "dependencies": [
         "01a269c3-2d6c-71e3-864f-ea51d8a0b63f"
       ],
@@ -18892,9 +18892,9 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-18T23:17:50Z",
+      "updated_at": "2026-12-18T23:36:31Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -18906,7 +18906,7 @@
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
       ],
       "number": 1071,
-      "started_at": "2026-12-18T20:45:35Z",
+      "started_at": "2026-12-18T23:36:31Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
@@ -18919,8 +18919,6 @@
           "ref": "CR-453"
         }
       ],
-      "review_requested_at": "2026-12-18T20:52:45Z",
-      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-12-18T20:52:45Z",
@@ -18935,7 +18933,13 @@
           "by": "Hakan Serce"
         }
       ],
-      "reviewed_at": "2026-12-18T23:17:50Z"
+      "reviews": [
+        {
+          "from": "2026-12-18T20:52:45Z",
+          "to": "2026-12-18T23:17:50Z",
+          "outcome": "changes_requested"
+        }
+      ]
     },
     {
       "id": "01a27af1-1017-7519-9139-8e7be6a7a8c5",
