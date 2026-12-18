@@ -33,6 +33,15 @@ describe('rememberTab and rememberedTab', () => {
     expect(rememberedTab('p3', SHOWN)).toBeNull();
   });
 
+  it('a remote project, by its page ID (`<id>@<machine>`), is kept apart from a local one of the same ID, and from its copy on another machine', () => {
+    rememberTab('p1', 'kanban');
+    rememberTab('p1@laptop', 'inbox');
+    rememberTab('p1@server', 'graph');
+    expect(rememberedTab('p1', SHOWN)).toBe('kanban');
+    expect(rememberedTab('p1@laptop', SHOWN)).toBe('inbox');
+    expect(rememberedTab('p1@server', SHOWN)).toBe('graph');
+  });
+
   it('the last tab shown wins', () => {
     rememberTab('p1', 'kanban');
     rememberTab('p1', 'graph');
