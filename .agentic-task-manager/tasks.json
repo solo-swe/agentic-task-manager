@@ -22681,13 +22681,13 @@
       "description": "The sprint's first task (Hakan, 2026-12-17): before any of its tasks is built, one document that understands every problem the sprint is about and proposes how to solve them together.\n\n## 1. Analyze the sprint's tasks\nRead each task in the sprint in detail (`atm task list --sprint 'Code Reviews That Work'`, `atm task details <key>`), with what they point to: `docs/code-review-design.md`, `docs/git-ref-store-design.md`, the review code (`crates/atm-review/`, the REST routes, `dashboard/src/lib/reviews/`, `review-data.ts`), and the reviews where the problems were met (CR-279, CR-359, ...). For each, find the cause in the code where it is a bug (reproduce it where you can), and how it relates to the others: several tasks may share one cause or one fix.\n\n## 2. Research other review tools\nFrom their public docs only: how each handles rounds or iterations, what a comment is anchored to and how it follows a changed file, drafts and pending comments, approvals and who may give them, rendered documents and images, live or work-in-progress reviews, and agents or bots as reviewers.\n- **CRUX** and **Crit** (code review tools)\n- **GitHub pull requests** (reviews, pending comments, suggested changes, required reviews)\n- **Jira workflows** (states, transitions, conditions and validators, how a review gates a status)\n\nSay what atm should take from each, and what it should not.\n\n## 3. Write `docs/code-reviews-analysis.md`\n- **Executive summary first**, early in the document: the proposed solution in a few sentences, and a **table of the fixes and changes**, one row each: the problem, the change, the task or tasks it covers, and its size.\n- Then one section per issue: what happens, its cause, what the other tools do, the proposed solution, and its risks.\n- Use **Mermaid** diagrams (a round's lifecycle, the review and task state machines, what happens when a draft meets an update), **wireframes** (the review page as proposed) and **charts** where a comparison or a measurement reads better as one (atm docs packs, atm docs compmd).\n- End with the order to build in, and what it changes in the sprint's tasks: tasks to merge, split, add or drop, as proposals.\n\nNothing is built here, and no task is changed: the changes the document proposes are made after its review, with the user.\n\n## Done when\nThe document is approved in its review.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "docs/code-reviews-analysis.md"
       ],
       "created_at": "2026-12-17T07:49:14Z",
-      "updated_at": "2026-12-18T03:05:48Z",
+      "updated_at": "2026-12-18T03:09:43Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22708,7 +22708,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "f54fa014f279c6376d0031d5f3600656cddef2f6",
+      "commit": "49d979eaa438aa20375094190a4d79ae92beccdb",
       "code_reviews": [
         {
           "id": "01a28303-cc0c-71ae-ab3c-e4a84bcfa963",
@@ -22727,6 +22727,12 @@
           "kind": "rejection",
           "text": "CR-440 round 2: 7 open comments",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-18T03:09:43Z",
+          "kind": "review",
+          "text": "CR-440: round 3",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -22735,7 +22741,9 @@
           "to": "2026-12-18T03:05:39Z",
           "outcome": "changes_requested"
         }
-      ]
+      ],
+      "review_requested_at": "2026-12-18T03:09:43Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a284fd-b876-72fd-96f3-5eee737c1130",
