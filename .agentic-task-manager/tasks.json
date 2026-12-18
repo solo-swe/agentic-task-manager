@@ -11424,7 +11424,7 @@
         "crates/atm-review/src/rounds/tests/repository.rs"
       ],
       "created_at": "2026-12-12T10:18:48Z",
-      "updated_at": "2026-12-18T07:25:17Z",
+      "updated_at": "2026-12-18T08:39:18Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 979,
@@ -11445,7 +11445,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "bc939abd382177f4be46e83ed26ffcfd7e89e8cf",
+      "commit": "6cbc816115ffb8722e30fc0ace1ed8145c52f9e2",
       "code_reviews": [
         {
           "id": "01a2880a-7822-73b0-b6d1-da1a760f85a7",
