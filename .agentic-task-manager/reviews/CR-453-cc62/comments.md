@@ -143,3 +143,14 @@
             - **Also:** storage (§7), consequences (§9), alternatives (§10), and a plan of five tasks with three questions (§11).
 
             I checked that all seven diagrams (four Mermaid, three wireframes) draw in the dashboard's document viewer.
+
+## docs/adr/ADR-018-reviews-redesign.md:1 · round 3 · t3
+> # ADR-018: Reviews redesign: rounds are commits, comments are anchored where git blame puts their line
+
+- [ ] **Hakan Serce** · 2026-12-18T23:51:23Z · c9
+  we should replace all git references to vcs throughout the document
+  - **claude:04883633** · 2026-12-18T23:53:09Z · c10
+    Done, in round 4:
+    - **The body is VCS-neutral.** The code takes `vcs: &impl VersionControl`. The prose names the VCS's operations: blame of a range, reverse blame, a line's history, range comparison, patch identity, a **round keep** (the name a round's head is kept under), the clone's VCS folder, garbage collection and a rewrite hook.
+    - **One place still names git:** §7.1 "In git", a table of what each operation is in git, today's only `VersionControl`. `refs/atm/rounds/…`, `range-diff`, `patch-id` and `post-rewrite` live there and nowhere else. If you'd rather the ADR not name git at all, I'll move that table into atm-vcs's docs.
+    - **Left as is:** the diagrams' `gitGraph`, which is the Mermaid diagram's name. The note under the table says so.

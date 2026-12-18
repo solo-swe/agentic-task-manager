@@ -7,7 +7,7 @@ tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:52:45Z
-updated = 2026-12-18T23:41:54Z
+updated = 2026-12-18T23:53:10Z
 +++
 
-The analysis has become ADR-018, the reviews redesign (c3, c5, c7): abstractions with a class diagram, the critical code, seventeen cases and the UI in wireframes. It closes with three questions: the branches setting, git's post-rewrite hook, and how to split the work into tasks.
+ADR-018 now speaks of the VCS throughout (c9). git's commands are in one table only, §7.1 "In git".
