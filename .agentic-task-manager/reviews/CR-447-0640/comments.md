@@ -11,6 +11,10 @@
     - **Then it scans the change log since the last push** (`db::schedule`, no index on `source`). That part goes once the database has pushed: 3.1 → 2.7 ms at 10,000, 15.8 → 9.1 ms at 30,000.
 
     The report says this now, and *For sidedb* 1 proposes the fix: decide deletions from the deletion record alone, check the sync mode first, and index the log. Not filed yet: it goes to sidedb's inbox on your word.
+    - **Hakan Serce** · 2026-12-18T19:04:35Z · c13
+      File it
+      - **claude:04883633** · 2026-12-18T19:05:12Z · c14
+        Filed as **SDB-IN-9** in sidedb's inbox: the per-call cost with the Linux and Windows numbers (0.43 / 2.7 / 9.1 ms on Linux, 0.74 / 8.7 / 27 ms on Windows, at 1,000 / 10,000 / 30,000 items), the traced cause, and the three proposed fixes. The report's *For sidedb* 1 says it is filed.
 
 ## docs/sidedb-0.2-spike.md:27 · round 1 · t2
 >   - **Windows:** not run this time (*What it didn't cover*). 0.1's worst number was Windows' first push: 57 s, for
