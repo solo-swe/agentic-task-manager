@@ -272,11 +272,14 @@ for agents' work. A task in review leaves it only by its review's decision, for 
   The decision is theirs, and they record it: on the review (`atm review submit`), or `atm task review approve $TASK_ID [--note '<what is left>']`,
   `request-changes $TASK_ID --reason '<what to change>'` or `reject $TASK_ID --reason '<why>'` (no skill
   pre-approves them; if they ask you to run one, it asks them for permission). Rejected, the task goes back to to do
-  or is skipped, as they say. Once it is approved, **don't mark it done yet**: check what the task
-  still asks for after the review (implementing what was approved, follow-up tasks to add, documents to update). If
-  anything is left, take it back to in progress, `atm task state $TASK_ID in_progress`, and carry on from Step 5. Only
-  when nothing is left, `atm task state $TASK_ID done --note '…'` from review. When they asked for changes, take it
-  back the same way and address them.
+  or is skipped, as they say. Once it is approved, check what the task still asks for after the review
+  (implementing what was approved, follow-up tasks to add, documents to update). **Nothing left: mark it done straight
+  from approved**, `atm task state $TASK_ID done --note '…'`, never taken back to in progress first. Work left that
+  belongs to another task goes to that task (or a new one, through `/atm-create-tasks`), and this one is done. Only
+  work left for this task takes it back to in progress, `atm task state $TASK_ID in_progress`, and on from Step 5. Its
+  approval counts until a commit lands on it: done with no commit since is approved again, naming the review; a
+  commit since needs a new round (`atm docs states`). When they asked for changes, take it back the same way and
+  address them.
 
   **A task back from review** (`atm loop next` gives it to you first: `review_state` `approved` or `changes_requested`):
   read its latest `rejection` note (the changes asked for) or its approval note, and carry on from Step 5.

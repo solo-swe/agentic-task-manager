@@ -34,7 +34,7 @@ from a rejected review; `approve`, `request-changes` and `reject` are the user's
 | Move | From | To |
 |---|---|---|
 | start | todo, review | active |
-| review | active, review | review |
+| review | todo, active, review | review |
 | done | active, review | done |
 | fail | active | todo |
 | release | active | todo |
@@ -49,7 +49,7 @@ from a rejected review; `approve`, `request-changes` and `reject` are the user's
 
 From review, `start` needs changes asked for or an approval (rework), `review` changes asked for (a round), `done` an
 approval, and `skip` or `drop` a rejection. A person blocks or skips a task in review without one; an agent never
-blocks a task in review.
+blocks a task in review. `review` from to do is a person's only (an agent starts its task first).
 
 ## Reviews
 A review's decision is the user's: `atm task review approve <id> [--note]`, `request-changes <id> --reason '…'` or
@@ -59,6 +59,14 @@ With a code review waiting on the task, the decision is made in that review, by 
 comments still open stay open, as notes), and reaches every task it names; rejecting closes it. A person's done, skip
 or rejection of the task itself ends that review the same way, with a note. `atm loop next` hands a task back from review (approved, or with changes asked for) before new ones: read its latest
 review note first.
+
+**An approval counts until a new commit on the task.** An approved task with nothing left is done from where it is:
+`atm task state <key> done`, straight from approved, never taken back to `in_progress` first. Work left that belongs to
+another task goes to that task. Taken back to `in_progress`, or given back to to do, a task keeps its latest review's
+approval while no commit lands on it that the review didn't see: `done` then approves it again, naming the review
+("approved in CR-7"). A commit recorded on the task since (`atm vcs commit`) makes the approval stale, and the task
+needs a new round (`atm review round CR-7 …`), even while it is still in review. A later review of the task that
+isn't approved takes an earlier approval's place.
 
 ## Order
 Agents take tasks sprint by sprint, then by priority (`P0` … `P3`; none counts as `P2`), then by ID. A task done

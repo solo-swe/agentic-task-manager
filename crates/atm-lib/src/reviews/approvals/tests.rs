@@ -1,0 +1,236 @@
+//! A task's approval on a mock repository: current or stale by each kind of round, a later review taking an earlier
+//! approval's place, and what applying it does to the task from each status.
+
+use std::sync::{Arc, Mutex};
+
+use atm_vcs::{Diff, MockVersionControl, Vcs};
+use serde_json::{Value, json};
+
+use super::super::test_support::{
+    AGENT, HAKAN, as_actor, new_review, notes, project_on, task, tasks, tid,
+};
+use super::{TaskApproval, apply_approval, approval_of};
+use crate::changes::change_task_status;
+use crate::project::Project;
+use crate::reviews::{Patch, ReviewRef, RoundKind, Status, Verdict, create, submit};
+use crate::state::StatusCommand;
+use atm_common::review::{FileChange, FileStatus};
+use atm_common::{Error, ObjectId};
+
+const BASE: &str = "1111111111111111111111111111111111111111";
+const HEAD: &str = "2222222222222222222222222222222222222222";
+const INSIDE: &str = "3333333333333333333333333333333333333333";
+const LATER: &str = "4444444444444444444444444444444444444444";
+
+/// A repository whose working copy and files diff as `now` holds, and whose `BASE..HEAD` holds `INSIDE` and `HEAD`
+fn repository(now: &Arc<Mutex<String>>) -> Vcs {
+    let mut git = MockVersionControl::new();
+    git.expect_in_repository().return_const(true);
+    git.expect_shown_folder().return_const(None);
+    git.expect_user().return_const(None);
+    git.expect_resolve()
+        .returning(|rev| ObjectId::parse(rev.as_str()).ok());
+    git.expect_commits_between().returning(|_, _| {
+        Ok([INSIDE, HEAD]
+            .iter()
+            .map(|c| (ObjectId::parse(c).unwrap(), "feat(T-1): x".to_owned()))
+            .collect())
+    });
+    let working = Arc::clone(now);
+    git.expect_diff_working().returning(move |_, _| {
+        Ok(Diff {
+            patch: working.lock().unwrap().clone(),
+            files: Vec::new(),
+        })
+    });
+    let files = Arc::clone(now);
+    git.expect_diff_files().returning(move |_| {
+        Ok(Diff {
+            patch: files.lock().unwrap().clone(),
+            files: Vec::new(),
+        })
+    });
+    Vcs::new(Arc::new(git))
+}
+
+/// T-1 in progress, its recorded commit `commit`; CR-1, its review by the agent with a first round of `kind` whose diff
+/// is "one", approved by Hakan; worked on by `actor`. The working copy's diff, to change
+fn approved(kind: RoundKind, commit: Option<&str>, actor: &str) -> (Project, Arc<Mutex<String>>) {
+    let now = Arc::new(Mutex::new("one".to_owned()));
+    let mut t1 = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "in_progress", "started_by": AGENT});
+    if let Some(sha) = commit {
+        t1["commit"] = Value::from(sha);
+    }
+    let mut p = project_on(&tasks(&[t1]), AGENT, repository(&now));
+    let mut opening = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    opening.first.kind = kind;
+    opening.first.patch = Patch("one".into());
+    opening.first.files = vec![FileChange {
+        path: "plan.md".into(),
+        status: FileStatus::Added,
+        binary: false,
+    }];
+    create(&mut p, opening).unwrap();
+    let mut hakan = as_actor(p, HAKAN);
+    submit(
+        &mut hakan,
+        &ReviewRef("CR-1".into()),
+        Verdict::Approve,
+        None,
+        None,
+    )
+    .unwrap();
+    (as_actor(hakan, actor), now)
+}
+
+fn range() -> RoundKind {
+    RoundKind::Range {
+        base: BASE.into(),
+        head: HEAD.into(),
+    }
+}
+
+fn reference(approval: Option<TaskApproval>) -> Option<(bool, String)> {
+    approval.map(|a| match a {
+        TaskApproval::Current(h) => (true, h.reference.0),
+        TaskApproval::Stale(h) => (false, h.reference.0),
+    })
+}
+
+#[test]
+fn a_range_reviews_approval_is_current_while_the_tasks_commit_is_one_it_holds() {
+    let current = Some((true, "CR-1".to_owned()));
+    let stale = Some((false, "CR-1".to_owned()));
+    for (commit, expected) in [
+        (None, &current),
+        (Some(HEAD), &current),
+        (Some(INSIDE), &current),
+        // A short SHA, as a person may have written it
+        (Some(&INSIDE[..12]), &current),
+        (Some(LATER), &stale),
+    ] {
+        let (p, _) = approved(range(), commit, AGENT);
+        assert_eq!(
+            &reference(approval_of(&p, &tid("T-1")).unwrap()),
+            expected,
+            "{commit:?}"
+        );
+    }
+}
+
+#[test]
+fn a_round_of_own_commits_holds_its_commits_and_its_head() {
+    let own = RoundKind::Commits {
+        base: BASE.into(),
+        head: HEAD.into(),
+        commits: vec![INSIDE.into()],
+    };
+    for (commit, current) in [(INSIDE, true), (HEAD, true), (LATER, false)] {
+        let (p, _) = approved(own.clone(), Some(commit), AGENT);
+        assert_eq!(
+            reference(approval_of(&p, &tid("T-1")).unwrap()),
+            Some((current, "CR-1".into()))
+        );
+    }
+}
+
+#[test]
+fn a_working_copy_or_files_review_is_current_while_its_files_are_what_was_approved() {
+    for kind in [RoundKind::Working { base: BASE.into() }, RoundKind::Files] {
+        let (p, now) = approved(kind.clone(), Some(LATER), AGENT);
+        assert_eq!(
+            reference(approval_of(&p, &tid("T-1")).unwrap()),
+            Some((true, "CR-1".into())),
+            "{kind:?}"
+        );
+        *now.lock().unwrap() = "two".into();
+        assert_eq!(
+            reference(approval_of(&p, &tid("T-1")).unwrap()),
+            Some((false, "CR-1".into())),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn only_the_tasks_latest_review_counts_and_only_approved() {
+    let (mut p, _) = approved(range(), None, AGENT);
+    // A task no review names, and a later review of T-1 waiting: no approval
+    assert_eq!(approval_of(&p, &tid("T-9")).unwrap(), None);
+    let mut again = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    again.first.kind = range();
+    create(&mut p, again).unwrap();
+    assert_eq!(approval_of(&p, &tid("T-1")).unwrap(), None);
+}
+
+#[test]
+fn a_current_approval_moves_a_task_in_progress_or_a_persons_in_to_do_to_approved() {
+    // In progress: in review and approved, the notes naming the review
+    let (mut p, _) = approved(range(), None, AGENT);
+    change_task_status(&mut p, &StatusCommand::Start, &tid("T-1"), None).unwrap();
+    assert_eq!(task(&p, "T-1")["status"], "in_progress");
+    let moved = apply_approval(&mut p, &tid("T-1")).unwrap().unwrap();
+    assert_eq!(moved.reference.0, "CR-1");
+    assert_eq!(
+        (
+            task(&p, "T-1")["status"].clone(),
+            task(&p, "T-1")["review_state"].clone()
+        ),
+        (json!("in_review"), json!("approved"))
+    );
+    assert!(
+        notes(&p, "T-1")
+            .iter()
+            .any(|n| n.contains("approved in CR-1"))
+    );
+    // To do, by a person: the same; by an agent: left alone (it starts the task first)
+    for (actor, moves) in [(HAKAN, true), (AGENT, false)] {
+        let (p, _) = approved(range(), None, AGENT);
+        let mut p = as_actor(p, AGENT);
+        change_task_status(&mut p, &StatusCommand::Start, &tid("T-1"), None).unwrap();
+        change_task_status(
+            &mut p,
+            &StatusCommand::Release { handoff: None },
+            &tid("T-1"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(task(&p, "T-1")["status"], "todo");
+        let mut p = as_actor(p, actor);
+        assert_eq!(
+            apply_approval(&mut p, &tid("T-1")).unwrap().is_some(),
+            moves,
+            "{actor}"
+        );
+        assert_eq!(
+            task(&p, "T-1")["status"],
+            if moves { "in_review" } else { "todo" },
+            "{actor}"
+        );
+    }
+}
+
+#[test]
+fn applying_leaves_a_task_already_approved_or_with_no_current_approval_as_it_is() {
+    let (mut p, _) = approved(range(), None, AGENT);
+    assert_eq!(apply_approval(&mut p, &tid("T-1")).unwrap(), None);
+    assert_eq!(task(&p, "T-1")["review_state"], "approved");
+    // Stale, in progress: nothing moves; done is then refused by the review mode, as without a review
+    let (mut p, _) = approved(range(), Some(LATER), AGENT);
+    change_task_status(&mut p, &StatusCommand::Start, &tid("T-1"), None).unwrap();
+    assert_eq!(apply_approval(&mut p, &tid("T-1")).unwrap(), None);
+    assert_eq!(task(&p, "T-1")["status"], "in_progress");
+}
+
+#[test]
+fn a_stale_approval_on_a_task_approved_in_review_refuses_its_agent_not_a_person() {
+    let (mut agent, _) = approved(range(), Some(LATER), AGENT);
+    let refused = apply_approval(&mut agent, &tid("T-1")).unwrap_err();
+    assert!(matches!(refused, Error::Refused(_)));
+    assert_eq!(
+        refused.to_string(),
+        "T-1's approval in CR-1 is stale: a commit landed on it since. Add a round (atm review round CR-1 …)"
+    );
+    let mut person = as_actor(agent, HAKAN);
+    assert_eq!(apply_approval(&mut person, &tid("T-1")).unwrap(), None);
+}

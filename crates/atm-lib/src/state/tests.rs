@@ -135,9 +135,11 @@ fn full_options() -> CommandOptions {
 }
 
 /// docs/task-states.md's transitions: (command, from, to). Every other pair is refused.
-const TABLE: [(Command, Kind, Kind); 21] = [
+const TABLE: [(Command, Kind, Kind); 22] = [
     (Command::Start, Kind::Todo, Kind::Active),
     (Command::Start, Kind::Review, Kind::Active),
+    // A person's from to do (ATM-1112); an agent's is refused (its own test)
+    (Command::Review, Kind::Todo, Kind::Review),
     (Command::Review, Kind::Active, Kind::Review),
     // A round on a review sent back (ATM-713)
     (Command::Review, Kind::Review, Kind::Review),
@@ -256,6 +258,34 @@ fn a_person_blocks_or_skips_a_task_in_review_and_an_agent_doesnt() {
             assert_eq!(by_agent.kind(&vocab()), Some(agent_left));
         }
     }
+}
+
+/// ATM-1112: in review from to do is a person's, the first move of an approval that still counts on a task whose claim
+/// was given back (CMD-639); an agent starts its task first
+#[test]
+fn a_person_puts_a_task_in_to_do_in_review_and_an_agent_doesnt() {
+    let options = full_options();
+    let mut by_person = task(json!({"id": "T-1", "status": "todo"}));
+    let person = run(
+        &mut by_person,
+        Command::Review,
+        &options,
+        Some(&Actor::named("alice")),
+    );
+    assert!(person.is_ok(), "{person:?}");
+    assert_eq!(by_person.kind(&vocab()), Some(Kind::Review));
+    let mut by_agent = task(json!({"id": "T-1", "status": "todo"}));
+    let agent = run(
+        &mut by_agent,
+        Command::Review,
+        &options,
+        Some(&Actor::named("claude:1")),
+    );
+    assert_eq!(
+        agent.unwrap_err().to_string(),
+        "can't put T-1 in review from to do: start it first (atm task state T-1 in_progress)"
+    );
+    assert_eq!(by_agent.kind(&vocab()), Some(Kind::Todo));
 }
 
 /// ATM-713 (docs/task-review-state-machine.md §3.2: changes requested → waiting, a round): a review sent back asks for

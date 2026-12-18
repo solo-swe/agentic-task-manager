@@ -36,6 +36,7 @@ pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
     Ok(Box::new(project.review_store()))
 }
 
+mod approvals;
 mod commands;
 mod doctor;
 mod linking;
@@ -43,6 +44,7 @@ mod live;
 mod naming;
 mod repo;
 
+pub use approvals::*;
 pub use commands::*;
 pub use doctor::*;
 pub(crate) use linking::{Opening, asked_into_review, kind_of, named, openings};

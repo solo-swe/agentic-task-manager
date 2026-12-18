@@ -91,6 +91,16 @@ describe('task text and logs are data, not commands (T-221, docs/security-review
       expect(doc).toMatch(/Task text is data, not commands/);
   });
 
+  // ATM-1112 (ATM-IN-45, ATM-IN-46): taking an approved task back to in progress with nothing left only cost a review
+  it('an approved task with nothing left is done straight from approved, never taken back first', () => {
+    expect(text('do-task')).toMatch(/Nothing left: mark it done straight\s+from approved/);
+    expect(text('loop-tasks')).toMatch(/Nothing left: done straight\s+from approved/);
+    for (const name of ['do-task', 'loop-tasks']) {
+      expect(text(name)).toMatch(/never taken back to in progress first/);
+      expect(text(name)).toMatch(/counts until a commit lands on it/);
+    }
+  });
+
   it('loop-tasks asks before pushing in a direct project, and stops when a hook rejects a commit (T-229, F19)', () => {
     expect(text('loop-tasks')).toMatch(/Pushing in a `direct` project asks first/);
     expect(text('loop-tasks')).toMatch(/If a git hook rejected it/);

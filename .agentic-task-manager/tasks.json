@@ -21090,7 +21090,7 @@
       "description": "ATM-974's case 3, built ahead of its design, as [the analysis](docs/code-reviews-analysis.md) proposes (§3.5), approved in CR-440.\n\n## Change\n- **An approved review keeps counting** for its task until a commit lands on the task after the approval (any commit recorded on the task, as GitHub's stale-approval rule; Hakan, 2026-12-18). While it counts, `done` is accepted from any status, its note naming the review.\n- **Done straight from approved.** An approved task with nothing left is marked done from where it is, never taken back to in progress first. The skills say so, and say to move leftover work to its own task (ATM-IN-45's second way out).\n- A task taken back to in progress keeps its approval until a new commit; a new commit makes it stale, and the task needs a new round.\n- The CMD-639 and CMD-697 cases become CLI scenarios that pass.\n\n## Tests\nUnit tests of the rule (approved, stale by a commit, no commit, a rejected review after an approved one); CLI scenarios for the two CMD cases; the skills checks for the changed skill text. Skills change, so the agent sandbox runs before the release PR merges.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/",
@@ -21099,7 +21099,7 @@
         "docs/agent/"
       ],
       "created_at": "2026-12-18T03:58:59Z",
-      "updated_at": "2026-12-18T03:58:59Z",
+      "updated_at": "2026-12-18T08:39:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21112,7 +21112,13 @@
       "related": [
         "01a269aa-e40e-7798-a17f-b083e78a5d19"
       ],
-      "number": 1112
+      "number": 1112,
+      "started_at": "2026-12-18T08:39:54Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2874d-99ae-7091-aebf-8b0852159e6d",

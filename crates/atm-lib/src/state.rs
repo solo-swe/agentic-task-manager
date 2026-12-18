@@ -87,14 +87,15 @@ impl Command {
         match self {
             Command::Start => &[Kind::Todo, Kind::Review],
             // Review from review: in review again once changes were requested, a round (ATM-713,
-            // docs/task-review-state-machine.md §3.2)
-            Command::Review | Command::Done => &[Kind::Active, Kind::Review],
+            // docs/task-review-state-machine.md §3.2); from to do, a person's, on an approval that still counts
+            // (ATM-1112: the claim given back, CMD-639). Block from review too, a person's (ATM-1111): the block is
+            // the task's, its review stays as it is
+            Command::Review | Command::Block => &[Kind::Todo, Kind::Active, Kind::Review],
+            Command::Done => &[Kind::Active, Kind::Review],
             Command::Fail | Command::Release => &[Kind::Active],
             Command::Approve | Command::RequestChanges | Command::Reject | Command::Drop => {
                 &[Kind::Review]
             }
-            // From review too, a person's (ATM-1111): the block is the task's, its review stays as it is
-            Command::Block => &[Kind::Todo, Kind::Active, Kind::Review],
             Command::Unblock => &[Kind::Blocked],
             Command::Reopen => &[Kind::Done, Kind::Skipped],
             Command::Skip => &[Kind::Todo, Kind::Active, Kind::Review, Kind::Blocked],
@@ -440,6 +441,12 @@ fn check_guards(
                     .unwrap_or(ReviewState::Waiting)
                     .name()
                     .replace('_', " ")
+            )));
+        }
+        // In review from to do is a person's (ATM-1112): an agent starts a task before its work is reviewed
+        Command::Review if kind == Kind::Todo && agent.is_some_and(Actor::is_agent) => {
+            return Err(fail(format!(
+                "can't put {id} in review from to do: start it first (atm task state {id} in_progress)"
             )));
         }
         // A person blocks a task in review in one step (ATM-1111); an agent's work there waits on its review

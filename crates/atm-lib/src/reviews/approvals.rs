@@ -1,0 +1,138 @@
+//! An approval that counts until a new commit on the task (ATM-1112, docs/code-reviews-analysis.md §3.5): the task's
+//! latest review, approved, keeps its approval while nothing lands on the task that the review didn't see, as GitHub
+//! dismisses an approval only on a new push. While it counts, the task is done from where it is.
+
+use super::{
+    Error, Kind, Project, Result, Review, ReviewFilter, ReviewHeader, RoundKind, Status,
+    change_task_status, key_of_id, kind_of, naming, rounds, store,
+};
+use atm_common::task::NoteText;
+use atm_common::{ReviewState, TaskId};
+use atm_vcs::{Rev, Vcs};
+
+/// The approval of a task's latest review (the newest review naming it), when that review is approved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaskApproval {
+    /// Nothing landed on the task since that the review didn't see: it counts.
+    Current(ReviewHeader),
+    /// The task moved on since: for rounds of commits, a commit recorded on the task (`atm vcs commit`) that none of
+    /// its rounds holds; for rounds of the working copy or of files, those files no longer what was approved. It needs
+    /// a new round.
+    Stale(ReviewHeader),
+}
+
+/// Task `id`'s approval: its latest review's, when that one is approved. None when it has no review, or its latest
+/// isn't approved (waiting, sent back, closed: a later review takes an earlier approval's place).
+///
+/// # Errors
+/// The reviews can't be read, or git fails.
+pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval>> {
+    let key = key_of_id(project, id);
+    let reviews = store(project)?;
+    let latest = naming(
+        project,
+        &*reviews,
+        reviews.list_reviews(&ReviewFilter::default())?,
+        Some(&key),
+    )
+    .into_iter()
+    .next();
+    let Some(header) = latest.filter(|h| h.status == Status::Approved) else {
+        return Ok(None);
+    };
+    let review = reviews.get_review(&header.reference)?;
+    let (Some(last), Some(vcs)) = (
+        review.rounds.last(),
+        project.vcs().filter(|v| v.in_repository()),
+    ) else {
+        return Ok(Some(TaskApproval::Current(header)));
+    };
+    let repo = rounds::repository(&vcs, last)?;
+    let by = project.review_actor();
+    let current = match &last.kind {
+        RoundKind::Working { base } => {
+            rounds::from_working(&repo, base, &by)?.patch
+                == reviews.round_diff(&header.id, last.number)?
+        }
+        RoundKind::Files => {
+            let paths = last
+                .files
+                .iter()
+                .map(|f| atm_common::ProjectPath::parse(&f.path))
+                .collect::<Result<Vec<_>>>()?;
+            rounds::from_files(&repo, &paths, &by)?.patch
+                == reviews.round_diff(&header.id, last.number)?
+        }
+        RoundKind::Range { .. } | RoundKind::Commits { .. } => {
+            let recorded = project
+                .store()
+                .get_task(id)?
+                .and_then(|t| t.commit().map(ToString::to_string));
+            recorded.is_none_or(|sha| reviewed(&repo, &review, &sha))
+        }
+    };
+    Ok(Some(if current {
+        TaskApproval::Current(header)
+    } else {
+        TaskApproval::Stale(header)
+    }))
+}
+
+/// Whether commit `sha` is one `review`'s rounds of commits hold: a range's head or a commit in it, or one of a round
+/// of own commits'.
+fn reviewed(repo: &Vcs, review: &Review, sha: &str) -> bool {
+    let same = |other: &str| other.starts_with(sha) || sha.starts_with(other);
+    review.rounds.iter().any(|round| match &round.kind {
+        RoundKind::Range { base, head } => {
+            same(head)
+                || Rev::new(base)
+                    .and_then(|b| Ok((b, Rev::new(head)?)))
+                    .and_then(|(b, h)| repo.commits_between(&b, &h))
+                    .is_ok_and(|commits| commits.iter().any(|(c, _)| same(c.as_ref())))
+        }
+        RoundKind::Commits { head, commits, .. } => same(head) || commits.iter().any(|c| same(c)),
+        RoundKind::Working { .. } | RoundKind::Files => false,
+    })
+}
+
+/// Before task `id` is done: its approval applied where it is. A current one, from in progress, or from to do by a
+/// person (a claim given back, CMD-639), puts it in review and approves it first, its notes naming the review. A stale
+/// one on a task approved in review refuses an agent's done (a person decides as they see fit). The review it was
+/// approved in, when that moved the task.
+///
+/// # Errors
+/// `Refused` for an agent's done on a stale approval; the reviews can't be read, git fails, or the task can't change
+/// status.
+pub fn apply_approval(project: &mut Project, id: &TaskId) -> Result<Option<ReviewHeader>> {
+    let Some((kind, state)) = kind_of(project, id)? else {
+        return Ok(None);
+    };
+    let by_person = !project.review_actor().is_agent();
+    match approval_of(project, id)? {
+        Some(TaskApproval::Current(header))
+            if kind == Kind::Active || (kind == Kind::Todo && by_person) =>
+        {
+            let note = NoteText::try_from(format!("approved in {}", header.reference))?;
+            let moves = crate::lifecycle::live_approval(&note);
+            // Both moves tried first (ATM-712): never in review without the approval
+            crate::lifecycle::check_live_approval(project, id, &moves)?;
+            for change in &moves {
+                change_task_status(project, change, id, None)?;
+            }
+            Ok(Some(header))
+        }
+        Some(TaskApproval::Stale(header))
+            if kind == Kind::Review && state == Some(ReviewState::Approved) && !by_person =>
+        {
+            let key = key_of_id(project, id);
+            Err(Error::Refused(format!(
+                "{key}'s approval in {} is stale: a commit landed on it since. Add a round (atm review round {} …)",
+                header.reference, header.reference
+            )))
+        }
+        _ => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests;

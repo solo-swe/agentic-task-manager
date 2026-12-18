@@ -244,9 +244,10 @@ while true:
          (`atm review submit`) or with `atm task review approve <id>`, `request-changes <id> --reason '…'` or
          `reject <id> --reason '…'` (no skill pre-approves them; if they ask you to run one, it asks them for
          permission). atm lets a task out of review
-         only by its decision. Once it is approved, check what the task still asks for; if anything is left, take it
-         back to in progress (`atm task state <id> in_progress`) and carry on; only when nothing is left,
-         `atm task state <id> done` it (/atm-do-task Step 7b). `atm loop next` hands tasks back from review (approved,
+         only by its decision. Once it is approved, check what the task still asks for. Nothing left: done straight
+         from approved, `atm task state <id> done`, never taken back to in progress first; work left that belongs
+         to another task goes there. Only work left for this task takes it back to in progress (its approval
+         counts until a commit lands on it; /atm-do-task Step 7b). `atm loop next` hands tasks back from review (approved,
          or with changes asked for) before new ones: read the latest `rejection` or approval note first. A rejected
          task isn't handed back: the user sends it back to to do (`atm task state <id> todo`) or skips it.
        - If it needs a decision: `atm task state $TASK_ID blocked --on user --question '<question>' [--question ...]`

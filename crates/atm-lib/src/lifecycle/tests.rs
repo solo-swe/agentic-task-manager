@@ -16,12 +16,12 @@ fn note() -> NoteText {
     NoteText::try_from("approved in the live review CR-1".to_owned()).unwrap()
 }
 
+/// A task in progress the project has; one in to do too for a person (ATM-1112: an approval that still counts, its
+/// claim given back), never for an agent
 #[test]
-fn a_live_approval_reaches_only_a_task_in_progress_the_project_has() {
-    let p = project(
-        &tasks(&[in_progress("T-1"), with_status("T-2", "todo")]),
-        HAKAN,
-    );
+fn an_approval_reaches_a_task_in_progress_the_project_has_and_one_in_to_do_for_a_person() {
+    let list = tasks(&[in_progress("T-1"), with_status("T-2", "todo")]);
+    let p = project(&list, HAKAN);
     let moves: Vec<StatusCommand> = live_approval(&note()).to_vec();
     check_live_approval(&p, &tid("T-1"), &moves).unwrap();
     assert_eq!(
@@ -30,7 +30,9 @@ fn a_live_approval_reaches_only_a_task_in_progress_the_project_has() {
             .to_string(),
         "no task T-9"
     );
-    let refused = check_live_approval(&p, &tid("T-2"), &moves).unwrap_err();
+    check_live_approval(&p, &tid("T-2"), &moves).unwrap();
+    let agent = project(&list, AGENT);
+    let refused = check_live_approval(&agent, &tid("T-2"), &moves).unwrap_err();
     assert!(
         refused
             .to_string()
