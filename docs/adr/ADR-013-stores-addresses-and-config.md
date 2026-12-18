@@ -1,6 +1,7 @@
 # ADR-013: A project's stores, its items' addresses, coordination, and AtmConfig
 
-- **Status:** proposed, 2026-12-10 (ATM-918)
+- **Status:** proposed, 2026-12-10 (ATM-918). §4's cross-machine coordination (the shared tier, its backends and
+  C5) is replaced by [ADR-017](ADR-017-atm-on-sidedb.md) §4: a task's owner, worker and heartbeat, which never lock
 - **Amends:** [ADR-003](ADR-003-workspaces.md) (a workspace's entries become locators, kept behind a store),
   [ADR-007](ADR-007-task-keys-uuids-and-dependencies-across-projects.md) and
   [ADR-008](ADR-008-other-projects-tasks-referenced-anywhere-loaded-when-needed.md) (a reference to another project's
