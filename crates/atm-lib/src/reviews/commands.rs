@@ -90,10 +90,13 @@ pub fn add_round(
     let before = reviews.get_review(reference)?;
     let outcome = crate::lifecycle::check(project, &before, &Event::Round, &round.by)?;
     let names = task_names(project, &before.header.tasks)?;
-    let (round, recorded) = match project.vcs() {
+    // Its note is the author's, whatever atm records its range as (ATM-1115)
+    let note = round.note.clone();
+    let (mut round, recorded) = match project.vcs() {
         Some(vcs) => atm_review::rounds::as_increment(&vcs, &reviews, &before, round, &names),
         None => (round, None),
     };
+    round.note = note;
     let number = Reviews::new(&mut reviews).add_round(reference, round)?;
     let header = reviews.get_review(reference)?.header;
     let added = AddedRound { number, recorded };

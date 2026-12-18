@@ -57,6 +57,7 @@ impl Review {
             files: round.files.clone(),
             by: round.by.clone(),
             at,
+            note: round.note.clone(),
         });
         number
     }
@@ -378,6 +379,7 @@ mod tests {
             files: Vec::new(),
             patch: Patch::default(),
             by: hakan(),
+            note: None,
         };
         assert_eq!(review.push_round(&round, AT), 1);
         assert_eq!(review.push_round(&round, AT), 2);

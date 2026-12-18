@@ -23,6 +23,7 @@ fn round(kind: RoundKind) -> NewRound {
         files: Vec::new(),
         patch: Patch("diff".into()),
         by: Actor::from("claude:A"),
+        note: None,
     }
 }
 

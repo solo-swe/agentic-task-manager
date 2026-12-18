@@ -152,6 +152,7 @@ impl ReviewStore for MemoryStore {
                 files: new.first.files,
                 by: new.first.by,
                 at: now,
+                note: new.first.note,
             }],
         });
         self.changes += 1;
@@ -336,6 +337,7 @@ mod tests {
                     files: Vec::new(),
                     patch: Patch::default(),
                     by: by.clone(),
+                    note: None,
                 },
             })
             .unwrap();
@@ -381,6 +383,7 @@ mod tests {
             files: Vec::new(),
             patch: Patch::default(),
             by: by.clone(),
+            note: None,
         };
         let header = store
             .create_review(NewReview {

@@ -341,6 +341,21 @@ describe('ReviewPage: Diffs', () => {
     ]);
   });
 
+  // ATM-1115: the round shown's own note under the bar, folded; none for a round without one, nor on the Overview
+  it('the round shown’s note under the bar, folded to its first line; a round without one: none', async () => {
+    const page = data();
+    page.rounds = page.rounds.map((r) => ({ ...r, note: r.number === 3 ? 'Fixed c1.\n\nAnd the lexer.' : null }));
+    const first = await diffs(page);
+    const note = document.getElementById('review-round-note') as HTMLDetailsElement;
+    expect(note.open).toBe(false);
+    expect(note.querySelector('summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe("Round 3's note Fixed c1.");
+    await fireEvent.click(tab(/^Overview/));
+    expect(document.getElementById('review-round-note')).toBeNull();
+    first.unmount();
+    await diffs(data({}, { round: 2 }));
+    expect(document.getElementById('review-round-note')).toBeNull();
+  });
+
   it('a live review (ATM-576): Now, its working copy, is picked first and says so; a round picked is that round', async () => {
     const live = data({}, { round: 4, now: true });
     live.review = { ...live.review, status: 'live' };

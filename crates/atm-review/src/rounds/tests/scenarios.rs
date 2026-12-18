@@ -130,6 +130,7 @@ impl Scenario {
             files: made.files,
             by: made.by,
             at: atm_common::Instant::EPOCH,
+            note: None,
         });
         number
     }

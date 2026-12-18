@@ -38,6 +38,7 @@ fn reviewed(dir: &TestDir) -> (WorkingFolder<'_>, std::sync::Arc<FixedClock>) {
                 files: Vec::new(),
                 patch: Patch(String::new()),
                 by: Actor::from(AGENT),
+                note: None,
             },
         })
         .unwrap();

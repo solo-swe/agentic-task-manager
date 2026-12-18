@@ -110,6 +110,9 @@ export interface Round {
   files: { path: string; binary: boolean }[];
   by: string;
   at: string;
+  /** Its author's note on it, in Markdown (ATM-1115): what this round changed; the first round's is the summary it
+   * opened with. None for a round without one */
+  note?: string | null;
 }
 
 /** A file of the view shown: its patch, and the commits or trees its two sides are read from (none for a side it

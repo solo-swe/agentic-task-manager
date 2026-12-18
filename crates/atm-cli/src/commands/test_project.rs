@@ -282,6 +282,7 @@ pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
                 files: Vec::new(),
                 patch: reviews::Patch(String::new()),
                 by: Actor::from(AGENT),
+                note: None,
             },
         })
         .expect("CR-1");

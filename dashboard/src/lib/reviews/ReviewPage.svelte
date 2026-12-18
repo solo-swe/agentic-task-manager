@@ -17,6 +17,7 @@
   import ReviewHeader from './ReviewHeader.svelte';
   import ReviewOverview from './ReviewOverview.svelte';
   import ReviewTree from './ReviewTree.svelte';
+  import RoundNoteCard from './RoundNoteCard.svelte';
   import { autosaveUnsent, leaveUnsent, openUnsent, resumeUnsent, unsent } from './unsent';
   import { isDiffMode, type DiffMode } from './diff';
   import { seenAtFirst, setUnseenMarks, unseenOf, withSeen, type ReadState } from './unseen';
@@ -28,6 +29,7 @@
     fileTotals,
     isOpen,
     isResolved,
+    roundNote,
     treeOrder,
     treeWidth,
     TREE_WIDTH,
@@ -166,6 +168,8 @@
   // The user's drafts among the chains (ATM-612): placed where the server placed them, marked, counted open (each is an
   // open comment once sent, which an approval leaves open, as a note: ATM-1111)
   const allChains = $derived(withDrafts(page.chains, page.drafts, page.you, view.round));
+  // The round shown's own note (ATM-1115); none for "now", a live review's working copy
+  const shownNote = $derived(view.now ? null : roundNote(page, view.round));
   // Not the unfinished ones (ATM-883): boxes still being written, never sent with a decision
   const pendingDrafts = $derived(page.drafts?.filter((d) => !d.unfinished).length ?? 0);
   // What was being typed in its boxes when the page was last left (ATM-883): each box opens again with it, and goes on
@@ -912,6 +916,19 @@
         </div>
       {/if}
     </div>
+    {#if tab === 'diffs' && shownNote}
+      <!-- The round shown's own note, folded (ATM-1115): what this round changed, beside its diff -->
+      <div class="review-top-row review-shown-note">
+        <RoundNoteCard
+          id="review-round-note"
+          note={shownNote}
+          label="Round {shownNote.round}'s note"
+          onopen={openLink}
+          {tasks}
+          {readText}
+        />
+      </div>
+    {/if}
   </header>
 
   {#if problem}<p class="review-problem" role="alert">{problem}</p>{/if}
@@ -1055,6 +1072,20 @@
     flex-wrap: wrap;
     padding-top: var(--space-4);
     padding-bottom: 0;
+  }
+  /* The round shown's note, under the bar (ATM-1115): opened, it scrolls rather than push the diff off the page */
+  .review-shown-note {
+    padding-top: var(--space-3);
+    padding-bottom: var(--space-4);
+    border-top: 1px solid var(--border);
+    margin-top: var(--space-3);
+  }
+  .review-shown-note :global(.round-note) {
+    flex: 1;
+  }
+  .review-shown-note :global(.round-note-body) {
+    max-height: 30vh;
+    overflow: auto;
   }
   /* The tabs */
   .review-tabs {

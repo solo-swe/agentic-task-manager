@@ -41,6 +41,7 @@ fn new_review(title: &str) -> NewReview {
             files: Vec::new(),
             patch: Patch("diff --git a/x b/x\n+one\n".into()),
             by: agent(),
+            note: None,
         },
     }
 }

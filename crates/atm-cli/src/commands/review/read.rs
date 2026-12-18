@@ -241,6 +241,14 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     r.by,
                     r.at
                 );
+                // Its own note (ATM-1115), under it; the first round's when it is still the summary above, once
+                if let Some(note) = &r.note
+                    && note.trim_end() != found.summary.trim_end()
+                {
+                    for line in note.lines() {
+                        say!(project, "    {line}");
+                    }
+                }
             }
             let open = found.open_comments().count();
             say!(project, "  {} chain(s), {open} open", found.chains.len());

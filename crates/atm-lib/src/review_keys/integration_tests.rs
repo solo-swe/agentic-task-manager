@@ -74,6 +74,7 @@ fn review(store: &mut FileStore, kind: RoundKind) -> ReviewHeader {
                 files: Vec::new(),
                 patch: Patch::default(),
                 by: Actor::from("claude:a"),
+                note: None,
             },
         })
         .unwrap()

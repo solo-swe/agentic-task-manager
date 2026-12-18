@@ -28,6 +28,7 @@ fn round(patch: &str) -> NewRound {
         files: Vec::new(),
         patch: Patch(patch.into()),
         by: agent(),
+        note: None,
     }
 }
 
@@ -42,7 +43,10 @@ fn new_review(title: &str, status: Status, tasks: &[&str]) -> NewReview {
         author: Some(agent()),
         reviewers: vec![hakan()],
         status,
-        first: round("diff --git a/x b/x\n+one\n"),
+        first: NewRound {
+            note: Some("Why and what.".into()),
+            ..round("diff --git a/x b/x\n+one\n")
+        },
     }
 }
 
@@ -106,8 +110,13 @@ pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn
     assert_eq!(review.rounds.len(), 1);
     let round = &review.rounds[0];
     assert_eq!(
-        (round.number, &round.by, &round.kind),
-        (1, &agent(), &RoundKind::Working { base: base() })
+        (round.number, &round.by, &round.kind, round.note.as_deref()),
+        (
+            1,
+            &agent(),
+            &RoundKind::Working { base: base() },
+            Some("Why and what.")
+        )
     );
     assert_eq!(
         store.round_diff(&first.id, 1).unwrap().0,
@@ -196,7 +205,8 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
     }
 }
 
-/// A review's header and summary are changed as asked, and its rounds added after the last.
+/// A review's header and summary are changed as asked, and its rounds added after the last, each with its own note or
+/// none (ATM-1115), the summary left as it was.
 pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn ReviewStore) {
     let mut unknown = new_review("One", Status::Waiting, &["ATM-1"]);
     unknown.author = None;
@@ -215,9 +225,25 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
         )
         .unwrap();
     store.set_author(&id, &agent()).unwrap();
-    assert_eq!(store.add_round(&id, round("+two\n")).unwrap(), 2);
+    let noted = NewRound {
+        note: Some("Fixed c1.\n\n- the parser".into()),
+        ..round("+two\n")
+    };
+    assert_eq!(store.add_round(&id, noted).unwrap(), 2);
     assert_eq!(store.add_round(&id, round("+three\n")).unwrap(), 3);
     let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
+    assert_eq!(
+        review
+            .rounds
+            .iter()
+            .map(|r| r.note.as_deref())
+            .collect::<Vec<_>>(),
+        [
+            Some("Why and what."),
+            Some("Fixed c1.\n\n- the parser"),
+            None
+        ]
+    );
     assert_eq!(
         (
             review.header.status,

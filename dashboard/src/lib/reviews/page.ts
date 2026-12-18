@@ -201,6 +201,48 @@ export function filesRoundTrees(page: Pick<ReviewPageData, 'rounds' | 'view'>): 
   return trees;
 }
 
+/** A round's own note, as the page lists it (ATM-1115) */
+export interface RoundNote {
+  round: number;
+  note: string;
+  by: string;
+  at: string;
+}
+
+/** Round `round`'s note, none when it has none (or one that says nothing) */
+export function roundNote(page: Pick<ReviewPageData, 'rounds'>, round: number): RoundNote | null {
+  const found = page.rounds.find((r) => r.number === round);
+  const note = found?.note?.trimEnd();
+  return found && note?.trim() ? { round: found.number, note, by: found.by, at: found.at } : null;
+}
+
+/** The rounds' notes under the review's description, newest first (ATM-1115). The first round's note is the summary it
+ * opened with: listed only once the summary has changed, so it isn't shown twice */
+export function roundNotes(page: Pick<ReviewPageData, 'rounds' | 'summary'>): RoundNote[] {
+  const summary = page.summary.trimEnd();
+  return [...page.rounds]
+    .sort((a, b) => b.number - a.number)
+    .map((r) => roundNote(page, r.number))
+    .filter((n): n is RoundNote => !!n && !(n.round === 1 && n.note === summary));
+}
+
+/** What a folded note shows of itself: its first line that says something, as plain text: without the Markdown that
+ * starts it (a heading's, a list's or a quote's marks), a link or an image as its text, and emphasis and code marks
+ * left out */
+export function noteFirstLine(note: string): string {
+  for (const line of note.split('\n')) {
+    const text = line
+      .replace(/^\s*(?:[-*_]\s*){3,}$/, '')
+      .replace(/^\s*(?:#{1,6}\s+|>\s?|[*+-]\s+|\d+[.)]\s+)*/, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/(\*\*|\*|`)(\S(?:.*?\S)?)\1/g, '$2')
+      .replace(/(^|\W)(__|_)(\S(?:.*?\S)?)\2(?=\W|$)/g, '$1$3')
+      .trim();
+    if (text) return text;
+  }
+  return '';
+}
+
 const onFile = (c: PlacedChain, file: ViewFile) =>
   c.anchor.path === file.path || (file.old_path !== file.path && c.anchor.path === file.old_path);
 

@@ -48,6 +48,7 @@ fn round() -> NewRound {
         }],
         patch: Patch(String::new()),
         by: "claude:1".into(),
+        note: None,
     }
 }
 

@@ -123,6 +123,87 @@ fn a_review_of_files_is_a_draft_until_said_and_its_next_round_reads_them_again()
     );
 }
 
+/// CR-1, of the range `base..head`, opened with the summary "What the change is."; beside it the note files `note-2.md`
+/// and `blank.md` (one that says nothing)
+fn noted_review(dir: &TestDir) -> WorkingFolder<'_> {
+    dir.with_file("summary.md", "What the change is.\n\n");
+    dir.with_file("note-2.md", "Fixed c1.\nLook at the parser.\n\n");
+    dir.with_file("blank.md", "  \n\n");
+    let mut f = review_folder_in_repository(dir, tasks(), &repository());
+    let create = [
+        "create",
+        "--title",
+        "The parser",
+        "--range",
+        "base..head",
+        "--summary-file",
+        "summary.md",
+    ];
+    review(&mut f, &create, TEXT).unwrap();
+    f
+}
+
+/// The words of a round of CR-1 from `base..`, with the note in `file`
+fn noted_round(file: &str) -> [&str; 6] {
+    ["round", "CR-1", "--range", "base..", "--note-file", file]
+}
+
+/// Each round keeps its own note (ATM-1115): the first's is the summary it opened with, a later one's its `--note-file`
+/// (one that says nothing is none); the summary stays as it was, and `show` lists each round's note under it (the
+/// first's once, as the summary)
+#[test]
+fn each_round_keeps_its_own_note_and_the_summary_stays() {
+    let dir = TestDir::new();
+    let mut f = noted_review(&dir);
+    review(&mut f, &noted_round("note-2.md"), TEXT).unwrap();
+    review(&mut f, &noted_round("blank.md"), TEXT).unwrap();
+    let shown: Value =
+        serde_json::from_str(&review(&mut f, &["show", "CR-1"], JSON).unwrap()).unwrap();
+    assert_eq!(shown["summary"], json!("What the change is.\n\n"));
+    let notes: Vec<&Value> = shown["rounds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["note"])
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            &json!("What the change is."),
+            &json!("Fixed c1.\nLook at the parser."),
+            &Value::Null
+        ]
+    );
+    let text = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
+    assert_eq!(text.matches("What the change is.").count(), 1, "{text}");
+    assert!(
+        text.contains("\n    Fixed c1.\n    Look at the parser.\n  round 3 · "),
+        "{text}"
+    );
+}
+
+/// A dry run says it would add the note (and a new summary); a note file that can't be read refuses the round,
+/// writing nothing (ATM-1115)
+#[test]
+fn a_rounds_note_is_said_in_a_dry_run_and_one_that_cant_be_read_refuses_the_round() {
+    let dir = TestDir::new();
+    let mut f = noted_review(&dir);
+    assert_eq!(
+        review(&mut f, &noted_round("note-2.md"), DRY).unwrap(),
+        "[dry-run] would add a round to CR-1, with its note\n"
+    );
+    let mut both = noted_round("note-2.md").to_vec();
+    both.extend(["--summary-file", "summary.md"]);
+    assert_eq!(
+        review(&mut f, &both, DRY).unwrap(),
+        "[dry-run] would add a round to CR-1, with its note and a new summary\n"
+    );
+    assert!(review(&mut f, &noted_round("missing.md"), TEXT).is_err());
+    let after: Value =
+        serde_json::from_str(&review(&mut f, &["show", "CR-1"], JSON).unwrap()).unwrap();
+    assert_eq!(after["rounds"].as_array().map(Vec::len), Some(1));
+}
+
 /// A files round naming one file keeps the files the round before reviewed, but not one gone from the working copy
 #[test]
 fn a_later_files_round_keeps_the_files_reviewed_before_that_are_still_there() {
@@ -150,6 +231,7 @@ fn a_later_files_round_keeps_the_files_reviewed_before_that_are_still_there() {
                 files: vec![file("docs/plan.md"), file("docs/gone.md")],
                 patch: Patch(String::new()),
                 by: Actor::from(AGENT),
+                note: None,
             },
         })
         .unwrap();

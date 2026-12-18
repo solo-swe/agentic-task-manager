@@ -257,6 +257,7 @@ fn a_round_in_git_is_recorded_as_its_increment() {
     create(&mut p, first).unwrap();
     let mut next = round(AGENT);
     next.kind = range("a", "c");
+    next.note = Some("Fixed c1.".into());
     let added = add_round(&mut p, &cr1(), next).unwrap();
     let recorded = added.recorded.unwrap();
     let (a, b) = (id("a").to_string(), id("b").to_string());
@@ -268,7 +269,12 @@ fn a_round_in_git_is_recorded_as_its_increment() {
         )),
         "{recorded}"
     );
-    assert_eq!(review(&p, "CR-1").rounds[1].kind, range("b", "c"));
+    // Rebuilt as its increment, the round keeps its author's note (ATM-1115)
+    let second = &review(&p, "CR-1").rounds[1];
+    assert_eq!(
+        (&second.kind, second.note.as_deref()),
+        (&range("b", "c"), Some("Fixed c1."))
+    );
 }
 
 /// A task added whose claim lapsed while its agent worked is taken back first, then goes in review

@@ -16,10 +16,13 @@ import {
   isResolved,
   lineCounts,
   mergeProjectReviews,
+  noteFirstLine,
   openedTo,
   optimistic,
   reviewChains,
   reviewTitle,
+  roundNote,
+  roundNotes,
   shownRows,
   treeFolders,
   treeOrder,
@@ -231,6 +234,58 @@ describe('the sides that are a files round’s tree', () => {
     });
     expect(trees([files(1, 'r.md')], 1, null, [file('r.md', '', { before: null, after: null })])).toEqual({});
     expect(trees([files(1, 'r.md')], 2, null, [file('r.md')])).toEqual({});
+  });
+});
+
+// ATM-1115: each round's own note, under the description and beside the round shown
+describe('the rounds’ notes', () => {
+  const round = (number: number, note?: string | null): Round => ({
+    number,
+    kind: { kind: 'range', base: 'b0', head: `h${number}` },
+    files: [],
+    by: 'claude:1',
+    at: `2026-12-1${number}T10:00:00Z`,
+    note,
+  });
+
+  it('a round’s note, without its trailing blank lines; none for a round without one, an empty one, or no such round', () => {
+    const rounds = [round(1, 'Why.\n\n'), round(2), round(3, null), round(4, ' \n\n')];
+    expect(roundNote({ rounds }, 1)).toEqual({ round: 1, note: 'Why.', by: 'claude:1', at: '2026-12-11T10:00:00Z' });
+    for (const n of [2, 3, 4, 9]) expect(roundNote({ rounds }, n)).toBeNull();
+  });
+
+  it('listed newest first, those without one left out', () => {
+    const rounds = [round(1, 'Why.'), round(2, 'Fixed c1.'), round(3), round(4, 'Fixed c4.')];
+    expect(roundNotes({ rounds, summary: 'Another summary.' }).map((n) => [n.round, n.note])).toEqual([
+      [4, 'Fixed c4.'],
+      [2, 'Fixed c1.'],
+      [1, 'Why.'],
+    ]);
+  });
+
+  it('the first round’s left out while it is still the summary, shown once; a later one the same is listed', () => {
+    const rounds = [round(1, 'Why.\n'), round(2, 'Why.')];
+    expect(roundNotes({ rounds, summary: 'Why.\n\n' }).map((n) => n.round)).toEqual([2]);
+    expect(roundNotes({ rounds: [], summary: '' })).toEqual([]);
+  });
+
+  it('a folded note shows its first line that says something, without its Markdown marks', () => {
+    for (const [note, first] of [
+      ['Fixed c1.\nAnd more.', 'Fixed c1.'],
+      ['\n\n## What changed\n\nText', 'What changed'],
+      ['- the parser\n- the lexer', 'the parser'],
+      ['> quoted', 'quoted'],
+      ['* starred', 'starred'],
+      ['---\n\nAfter a rule', 'After a rule'],
+      ['See [the plan](docs/plan.md) and ![a shot](s.png).', 'See the plan and a shot.'],
+      ['**Bold**, *italic*, __strong__, _em_ and `code`', 'Bold, italic, strong, em and code'],
+      ['snake_case_name and 2 * 3 * 4', 'snake_case_name and 2 * 3 * 4'],
+      ['1. First step', 'First step'],
+      ['***\nAfter stars', 'After stars'],
+      ['  \n', ''],
+    ]) {
+      expect(noteFirstLine(note), note).toBe(first);
+    }
   });
 });
 

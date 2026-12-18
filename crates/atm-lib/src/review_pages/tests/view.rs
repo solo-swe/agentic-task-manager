@@ -31,6 +31,7 @@ fn round(number: u32, base: &str, head: &str) -> Round {
         files: Vec::new(),
         by: Actor::from("claude:A"),
         at: atm_common::Instant::EPOCH,
+        note: None,
     }
 }
 

@@ -58,7 +58,11 @@ pub enum OpenCommand {
         review: String,
         #[command(flatten)]
         change: Change,
-        /// A new summary (the review's Description), in Markdown, from a file: what the reviewers should check now
+        /// The round's own note, in Markdown, from a file: what this round changed and what to check now, listed
+        /// under the review's description with the earlier rounds' notes
+        #[arg(long, value_name = "FILE")]
+        note_file: Option<String>,
+        /// A new summary (the review's Description), in Markdown, from a file: when what the review is about changed
         #[arg(long, value_name = "FILE")]
         summary_file: Option<String>,
         /// Who adds it
@@ -103,7 +107,9 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 Some(file) => crate::option_file::read_option_file(cwd, "summary-file", &file)?,
                 None => String::new(),
             };
-            let first = new_round(project, change, cwd, None, &[])?;
+            let mut first = new_round(project, change, cwd, None, &[])?;
+            // The first round's note is the summary it opens with (ATM-1115)
+            first.note = note_text(&summary);
             if ctx.dry_run {
                 say!(
                     project,
@@ -176,6 +182,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
         OpenCommand::Round {
             review,
             change,
+            note_file,
             summary_file,
             agent,
         } => {
@@ -192,16 +199,21 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                         .collect()
                 })
                 .unwrap_or_default();
-            // The new summary read before anything is written
+            // The note and the new summary read before anything is written
             let summary = summary_file
                 .map(|file| crate::option_file::read_option_file(cwd, "summary-file", &file))
                 .transpose()?;
-            let round = new_round(project, change, cwd, last, &files)?;
+            let note = note_file
+                .map(|file| crate::option_file::read_option_file(cwd, "note-file", &file))
+                .transpose()?;
+            let mut round = new_round(project, change, cwd, last, &files)?;
+            round.note = note.as_deref().and_then(note_text);
             if ctx.dry_run {
-                let with = if summary.is_some() {
-                    ", with a new summary"
-                } else {
-                    ""
+                let with = match (round.note.is_some(), summary.is_some()) {
+                    (true, true) => ", with its note and a new summary",
+                    (true, false) => ", with its note",
+                    (false, true) => ", with a new summary",
+                    (false, false) => "",
                 };
                 say!(
                     project,
@@ -262,6 +274,12 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
         }
     }
     Ok(0)
+}
+
+/// A round's note as given in a file: without its trailing blank lines; none when it says nothing.
+fn note_text(text: &str) -> Option<String> {
+    let note = text.trim_end();
+    (!note.trim().is_empty()).then(|| note.to_string())
 }
 
 #[cfg(test)]

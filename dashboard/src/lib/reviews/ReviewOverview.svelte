@@ -10,7 +10,8 @@
   import type { DraftActions } from './drafts';
   import { focusOnShow } from './focus';
   import { openTaskLink } from './links';
-  import { reviewChains, type FileTotals } from './page';
+  import { reviewChains, roundNotes, type FileTotals } from './page';
+  import RoundNoteCard from './RoundNoteCard.svelte';
   import type { LineSelection, PlacedChain, ReviewPageData } from './types';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
   import './review-buttons.css';
@@ -77,6 +78,7 @@
 
   const review = $derived(page.review);
   const onTheReview = $derived(reviewChains(chains));
+  const notes = $derived(roundNotes(page));
   const when = (at: string) => {
     const ts = Date.parse(at);
     return Number.isNaN(ts) ? at : formatWhen(ts, Date.now());
@@ -166,6 +168,23 @@
           >
             No description.
           </p>{/if}
+        {#if notes.length}
+          <!-- Each round's own note, newest first, folded (ATM-1115) -->
+          <div class="review-round-notes" role="list" aria-label="Round notes">
+            {#each notes as note (note.round)}
+              <div role="listitem">
+                <RoundNoteCard
+                  {note}
+                  label="Round {note.round}"
+                  facts="{note.by}{note.at ? ` · ${when(note.at)}` : ''}"
+                  {onopen}
+                  {tasks}
+                  {readText}
+                />
+              </div>
+            {/each}
+          </div>
+        {/if}
       </section>
       <section class="review-card" aria-label="Rounds">
         <h2 class="review-card-title">Rounds</h2>
@@ -314,6 +333,13 @@
   .review-summary :global(.compmd) {
     font-size: var(--text-lg);
     line-height: 1.6;
+  }
+  .review-round-notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--border);
   }
   .review-round-list {
     display: flex;

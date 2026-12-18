@@ -43,6 +43,7 @@ pub(super) fn new_review(title: &str) -> NewReview {
             }],
             patch: Patch("diff --git a/x b/x\n+one\n".into()),
             by: agent(),
+            note: None,
         },
     }
 }

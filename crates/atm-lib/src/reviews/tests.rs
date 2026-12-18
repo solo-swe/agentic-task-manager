@@ -44,6 +44,7 @@ fn review_of(tasks: &[&str], status: Status) -> NewReview {
             files: Vec::new(),
             patch: Patch::default(),
             by: Actor::from("claude:a"),
+            note: None,
         },
     }
 }

@@ -43,6 +43,7 @@ pub fn unstored(number: u32, new: NewRound, at: Instant) -> (Round, Patch) {
             files: new.files,
             by: new.by,
             at,
+            note: new.note,
         },
         new.patch,
     )
@@ -74,6 +75,7 @@ fn round(vcs: &Vcs, kind: RoundKind, diff: Diff, by: &Actor) -> NewRound {
         files: file_changes(diff.files),
         patch: Patch(diff.patch),
         by: by.clone(),
+        note: None,
     }
 }
 

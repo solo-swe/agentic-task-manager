@@ -291,6 +291,10 @@ pub struct Round {
     pub by: Actor,
     /// When.
     pub at: Instant,
+    /// Its author's note on it, in Markdown (ATM-1115): what this round changed and what to look at, kept with the
+    /// round rather than rewritten into the review's one summary. The first round's is the summary it was opened with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// A round's diff, as git prints it (§3.3).

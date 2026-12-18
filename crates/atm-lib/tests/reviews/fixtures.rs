@@ -83,6 +83,7 @@ pub fn round() -> NewRound {
         files: Vec::new(),
         patch: Patch(String::new()),
         by: "claude:1".into(),
+        note: None,
     }
 }
 

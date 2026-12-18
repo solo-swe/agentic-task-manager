@@ -1,0 +1,42 @@
+[
+  {
+    "name": "a round's own note (ATM-1115): the first round's is the summary, shown once; a later one's from --note-file, under its round",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        "docs/plan.md": "# The plan\n",
+        "summary.md": "What the plan is.\n",
+        "note.md": "Fixed c1.\nLook at the second section.\n"
+      },
+      "commit": true,
+      "commands": [
+        ["sh", "-c", "\"$ATM\" review create --title Plan --file docs/plan.md --draft --summary-file summary.md"],
+        ["sh", "-c", "\"$ATM\" review round CR-1 --note-file note.md"]
+      ]
+    },
+    "args": ["review", "show", "CR-1"],
+    "expect": {
+      "stdoutIncludes": [
+        "\n  What the plan is.\n",
+        "files as they are · 1 file(s) · ",
+        "\n    Fixed c1.\n    Look at the second section.\n"
+      ]
+    }
+  },
+  {
+    "name": "a round's note file that can't be read refuses the round, adding none (ATM-1115)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": { "tasks": [] },
+        "docs/plan.md": "# The plan\n"
+      },
+      "commit": true,
+      "commands": [["sh", "-c", "\"$ATM\" review create --title Plan --file docs/plan.md --draft"]]
+    },
+    "args": ["review", "round", "CR-1", "--note-file", "missing.md"],
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["atm: --note-file missing.md: can't read it"]
+    }
+  }
+]

@@ -211,6 +211,7 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
         files: round.files.clone(),
         by: by.clone(),
         at: atm_common::Instant::EPOCH,
+        note: None,
     };
     let head_tree = tree(&vcs, &kept, &round.patch).unwrap();
     assert_eq!(head_tree, Rev::of(&vcs.tree_of(&Rev::head()).unwrap()));
@@ -272,6 +273,7 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
         files: round.files.clone(),
         by,
         at: atm_common::Instant::EPOCH,
+        note: None,
     };
     let rebuilt = tree(&vcs, &kept, &round.patch).unwrap();
     assert_eq!(

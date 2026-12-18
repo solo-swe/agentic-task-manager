@@ -38,8 +38,11 @@
   with `atm vcs commit <key>`, whose message names the task. When a fix needs the other work, the range is kept whole,
   saying so. A files round keeps the files the last one reviewed (naming more adds them). The reviewer sees the
   fix as *Round N only*, everything since an earlier round as *since round M*, and the whole change from the review's
-  base; `--summary-file <file>` replaces its summary (the Description the reviewer reads) when what to
-  check has changed. Start a chain of your own with `atm review comment CR-7 --file <path> --lines A-B --body '…'`
+  base. **Say what the round changed in its own note:** `atm review round CR-7 --note-file <file>` (Markdown: what
+  you fixed, which comments it answers, what to look at now). The page lists every round's note under the
+  description, newest first, and shows the shown round's beside its diff; the review's summary stays what the change
+  is (the first round's note is the summary it opened with). Don't rewrite the summary to say what a round did:
+  `--summary-file <file>` replaces it only when what the review is about has changed. Start a chain of your own with `atm review comment CR-7 --file <path> --lines A-B --body '…'`
   (without `--file`, about the review as a whole).
 - **Resolving and deciding are the reviewer's:** a top-level comment is resolved (`atm review resolve CR-7 c9`) by a
   reviewer or its own author; never resolve a reviewer's comment yourself. `atm review submit` (approve, request

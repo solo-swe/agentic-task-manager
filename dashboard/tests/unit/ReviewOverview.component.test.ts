@@ -70,6 +70,39 @@ describe('ReviewOverview: the facts and rounds', () => {
     expect(onshowround).toHaveBeenCalledWith(1);
   });
 
+  // ATM-1115: each round's own note under the description, newest first, folded to its first line
+  it('the rounds’ notes under the description, newest first and folded; the first while it is the summary, not', async () => {
+    const page = pageData();
+    const notes: Record<number, string | null> = {
+      1: 'What changed, **in short**.',
+      2: '## Fixed c1\n\nThe parser now [reads it](docs/x.md).',
+      3: null,
+    };
+    page.rounds = page.rounds.map((r) => ({ ...r, note: notes[r.number] }));
+    const first = show(page);
+    const description = screen.getByRole('region', { name: 'Description' });
+    const list = within(description).getByRole('list', { name: 'Round notes' });
+    const folds = [...list.querySelectorAll('details')];
+    expect(folds.map((d) => d.getAttribute('data-round'))).toEqual(['2']);
+    expect(folds.every((d) => !d.open)).toBe(true);
+    const line = folds[0].querySelector('summary')?.textContent?.replace(/\s+/g, ' ').trim();
+    expect(line).toMatch(/^Round 2 claude:a · .+ Fixed c1$/);
+    // Opened, the note in full, through CompMD (its fallback text here)
+    await fireEvent.click(folds[0].querySelector('summary')!);
+    expect(folds[0].querySelector('.round-note-body')?.textContent).toContain('The parser now');
+    // The summary changed since: the first round's note is listed too, last
+    page.summary = 'Now about the lexer.';
+    first.unmount();
+    show(page);
+    const listed = within(screen.getByRole('list', { name: 'Round notes' })).getAllByRole('listitem');
+    expect(listed.map((li) => li.querySelector('details')?.getAttribute('data-round'))).toEqual(['2', '1']);
+  });
+
+  it('no round with a note: no list', () => {
+    show();
+    expect(screen.queryByRole('list', { name: 'Round notes' })).toBeNull();
+  });
+
   it('no description: says so', () => {
     show(pageData({ summary: '  ' }));
     expect(screen.getByText('No description.')).toBeTruthy();

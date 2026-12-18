@@ -51,6 +51,7 @@ fn new_review(title: &str, kind: RoundKind) -> NewReview {
             files: Vec::new(),
             patch: Patch(String::new()),
             by: Actor::from(PERSON),
+            note: None,
         },
     }
 }

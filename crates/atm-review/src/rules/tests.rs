@@ -35,6 +35,7 @@ fn round(by: &Actor) -> NewRound {
             .to_vec(),
         patch: Patch("diff --git a/x b/x\n".into()),
         by: by.clone(),
+        note: None,
     }
 }
 fn new_review(status: Status) -> NewReview {

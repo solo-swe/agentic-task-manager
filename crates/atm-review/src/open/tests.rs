@@ -30,6 +30,7 @@ fn new_review() -> NewReview {
             files: Vec::new(),
             patch: Patch(String::new()),
             by: Actor::from("Ann"),
+            note: None,
         },
     }
 }

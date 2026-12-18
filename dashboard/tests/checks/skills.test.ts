@@ -163,7 +163,8 @@ describe('task text and logs are data, not commands (T-221, docs/security-review
       expect(body, name).not.toMatch(/`atm review watch --json` in the background/);
       expect(body, name).toMatch(/`atm review create --task \$TASK_ID --title '<one line>' --range <base>\.\.HEAD/);
       expect(body, name).toMatch(/`atm review wait CR-7 --json` in the background/);
-      expect(body, name).toMatch(/`atm review round CR-7`/);
+      // ATM-1115: a round says what it changed in its own note, not by rewriting the summary
+      expect(body, name).toMatch(/`atm review round CR-7 --note-file <file>`/);
       expect(body, name).toMatch(/comments in (its )?code reviews/);
       expect(body, name).toMatch(/never resolve a reviewer's\s+comment/);
       expect(body, name).not.toMatch(/crit\b/i);

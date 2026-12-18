@@ -169,6 +169,7 @@ pub(crate) fn round(by: &str) -> NewRound {
         files: Vec::new(),
         patch: Patch(String::new()),
         by: Actor::from(by),
+        note: None,
     }
 }
 

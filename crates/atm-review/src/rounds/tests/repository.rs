@@ -89,6 +89,7 @@ fn round(number: u32, kind: RoundKind) -> Round {
         files: Vec::new(),
         by: by(),
         at: atm_common::Instant::EPOCH,
+        note: None,
     }
 }
 
@@ -477,6 +478,7 @@ fn next_range(base: &str) -> NewRound {
         files: Vec::new(),
         patch: Patch("as given".into()),
         by: by(),
+        note: None,
     }
 }
 

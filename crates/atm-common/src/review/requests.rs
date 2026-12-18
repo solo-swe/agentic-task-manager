@@ -36,6 +36,8 @@ pub struct NewRound {
     pub patch: Patch,
     /// Who makes it.
     pub by: Actor,
+    /// Its author's note on it, in Markdown (ATM-1115); none for a round without one.
+    pub note: Option<String>,
 }
 
 /// Which reviews to list; the default lists them all.

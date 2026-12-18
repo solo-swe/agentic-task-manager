@@ -844,6 +844,41 @@ test.describe('a review’s page', () => {
     await expect(page.locator('#doc-title')).toHaveCount(0);
   });
 
+  // ATM-1115: each round's own note, listed under the description newest first, folded, rendered when opened; the round
+  // shown's under the Diffs bar, a link in it opening the document viewer
+  test('the rounds’ notes under the description, and the round shown’s beside its diff', WEBKIT_TOO, async ({
+    page,
+    tasksServer,
+  }) => {
+    await openReviews(page, tasksServer);
+    const notes: Record<number, string> = {
+      1: 'Trims the names.',
+      2: '## Fixed c1\n\nNames are **trimmed** at both ends.',
+      3: 'Answered c2: see [the plan](docs/plan.md).\n\n- kept the old names\n- one more test',
+    };
+    const own = reviewPage();
+    tasksServer.setReview('CR-2', { ...own, rounds: own.rounds.map((r) => ({ ...r, note: notes[r.number] })) });
+    tasksServer.setDocument(projectDocument('docs/plan.md', '# The plan\n\nWhen.\n'));
+    await page.goto(reviewPath(tasksServer, '/CR-2'));
+    const list = page.getByRole('list', { name: 'Round notes' });
+    // Round 1's note is still the summary: shown once, above
+    await expect(list.locator('details')).toHaveCount(2);
+    await expect(list.locator('summary')).toHaveText([/Round 3.*Answered c2: see the plan/, /Round 2.*Fixed c1/]);
+    const second = list.locator('details[data-round="2"]');
+    await second.locator('summary').click();
+    await expect(second.getByRole('heading', { name: 'Fixed c1' })).toBeVisible();
+    await expect(second.locator('strong')).toHaveText('trimmed');
+    // The Diffs tab: round 3's note under the bar, folded; opened, its link opens the viewer
+    await page.getByRole('tab', { name: /^Diffs/ }).click();
+    const shownNote = page.locator('#review-round-note');
+    await expect(shownNote.locator('summary')).toHaveText(/Round 3's note\s*Answered c2/);
+    await expect(shownNote.getByRole('listitem')).toBeHidden();
+    await shownNote.locator('summary').click();
+    await expect(shownNote.getByRole('listitem')).toHaveText(['kept the old names', 'one more test']);
+    await shownNote.getByRole('link', { name: 'the plan' }).click();
+    await expect(page.locator('#doc-title')).toHaveText('The plan');
+  });
+
   // ATM-588: Wrap, in Unified: a long line wraps at the column's width, its row as tall as it, its number on its first
   // visual line, the next line's row right under it; no sideways scroll
   test(
