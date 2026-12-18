@@ -271,6 +271,74 @@ fn two_clones_cr_8_are_cr_8_1_and_cr_8_2_and_cr_8_names_both() {
     assert_eq!(store.create_review(new_review("next")).unwrap().number, 9);
 }
 
+// ATM-1113: a review is found from the folders its reference or ID names, with the reference a full read gives it
+#[test]
+fn a_review_is_found_by_its_reference_or_its_id_with_the_reference_its_number_gives() {
+    let dir = TestDir::new();
+    let task_dir = dir.path().join(".agentic-task-manager");
+    let later = plant(&task_dir, 8, "Mine", "2026-11-17T05:00:00Z");
+    plant(&task_dir, 8, "Theirs", "2026-11-17T04:00:00Z");
+    let alone = plant(&task_dir, 7, "Alone", "2026-11-17T03:00:00Z");
+    let store = file_store(&task_dir);
+    let by_id = store.get_review(&ReviewRef(later.id.0.clone())).unwrap();
+    assert_eq!(by_id.header.reference.0, "CR-8.2");
+    assert_eq!(by_id.header.title, "Mine");
+    assert_eq!(
+        store.get_review(&ReviewRef::numbered(7)).unwrap().header.id,
+        alone.id
+    );
+    let missing = store.get_review(&ReviewRef::numbered(9)).unwrap_err();
+    assert!(
+        matches!(missing, atm_common::Error::NotFound(_)),
+        "{missing}"
+    );
+}
+
+#[test]
+fn a_review_beside_an_unreadable_folder_is_found_and_the_unreadable_one_says_why() {
+    let dir = TestDir::new();
+    let task_dir = dir.path().join(".agentic-task-manager");
+    plant(&task_dir, 1, "Fine", "2026-11-17T03:00:00Z");
+    std::fs::create_dir_all(task_dir.join("reviews/CR-2-abcd")).unwrap();
+    std::fs::write(task_dir.join("reviews/CR-2-abcd/review.md"), "not a header").unwrap();
+    let store = file_store(&task_dir);
+    assert_eq!(
+        store
+            .get_review(&ReviewRef::numbered(1))
+            .unwrap()
+            .header
+            .title,
+        "Fine"
+    );
+    let why = store
+        .get_review(&ReviewRef::numbered(2))
+        .unwrap_err()
+        .to_string();
+    assert!(why.starts_with("CR-2 can't be read: "), "{why}");
+}
+
+#[test]
+fn a_review_in_a_folder_of_another_number_is_still_found() {
+    let dir = TestDir::new();
+    let task_dir = dir.path().join(".agentic-task-manager");
+    let header = plant(&task_dir, 6, "Moved", "2026-11-17T03:00:00Z");
+    let reviews = task_dir.join("reviews");
+    std::fs::rename(
+        reviews.join(folder_name(6, &header.id)),
+        reviews.join(folder_name(5, &header.id)),
+    )
+    .unwrap();
+    let store = file_store(&task_dir);
+    assert_eq!(
+        store
+            .get_review(&ReviewRef::numbered(6))
+            .unwrap()
+            .header
+            .title,
+        "Moved"
+    );
+}
+
 #[test]
 fn a_review_folder_that_cant_be_read_is_reported_and_the_others_are_listed() {
     let dir = TestDir::new();

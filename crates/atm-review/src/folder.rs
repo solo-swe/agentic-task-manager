@@ -125,8 +125,41 @@ fn folder_number(name: &str) -> Option<u32> {
 
 /// The folder a new review gets: its number and the last four hex digits of its UUID (v7's random end).
 fn folder_name(number: u32, id: &ReviewId) -> String {
-    let hex: String = id.0.chars().filter(char::is_ascii_hexdigit).collect();
-    format!("CR-{number}-{}", &hex[hex.len().saturating_sub(4)..])
+    format!("CR-{number}-{}", id_tag(&id.0))
+}
+
+/// The last four hex digits of an ID, lowercase: the end of its review's folder name.
+fn id_tag(id: &str) -> String {
+    let hex: String = id
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    hex[hex.len().saturating_sub(4)..].to_string()
+}
+
+/// What names a review's folders: the number of `CR-8` and `CR-8.2`, or the end of an ID.
+#[derive(Debug, PartialEq, Eq)]
+enum ReviewKey {
+    Number(u32),
+    IdTag(String),
+}
+
+/// The key of a reference: `CR-<n>` or `CR-<n>.<k>` by its number, anything else with four hex digits as an ID; none
+/// for the rest (read from every folder).
+fn review_key(reference: &ReviewRef) -> Option<ReviewKey> {
+    if let Some(rest) = reference.0.strip_prefix("CR-") {
+        let (number, nth) = rest
+            .split_once('.')
+            .map_or((rest, None), |(n, k)| (n, Some(k)));
+        let numbered = number.bytes().all(|b| b.is_ascii_digit())
+            && nth.is_none_or(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()));
+        return numbered
+            .then(|| number.parse().ok().map(ReviewKey::Number))
+            .flatten();
+    }
+    let tag = id_tag(&reference.0);
+    (tag.len() == 4).then_some(ReviewKey::IdTag(tag))
 }
 
 /// Give each review its reference: `CR-n`, or `CR-n.1`, `CR-n.2`, … when several share n (by creation, then UUID).
@@ -332,22 +365,40 @@ impl FileStore {
 
     /// Every review, with its reference given, what couldn't be read (a line each), and the reviews that couldn't.
     fn read_all(&self) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>)> {
+        self.read_folders(|_| true)
+    }
+
+    /// The review folders' names and numbers, none of them read.
+    fn folder_names(&self) -> Result<Vec<(String, u32)>> {
+        let entries = match std::fs::read_dir(&self.reviews_dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(io(&self.reviews_dir)(e)),
+        };
+        Ok(entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                folder_number(&name).map(|number| (name, number))
+            })
+            .collect())
+    }
+
+    /// The reviews whose folder numbers `pick` takes, read, as [`Self::read_all`] gives them. A reference counts only
+    /// the reviews of its number (`CR-8.1`, `CR-8.2`), so taking every folder of a number gives the references a
+    /// full read does.
+    fn read_folders(
+        &self,
+        pick: impl Fn(u32) -> bool,
+    ) -> Result<(Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>)> {
         let mut held = Vec::new();
         let mut problems = Vec::new();
         let mut unreadable = Vec::new();
-        let entries = match std::fs::read_dir(&self.reviews_dir) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((held, problems, unreadable));
-            }
-            Err(e) => return Err(io(&self.reviews_dir)(e)),
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let Some(number) = folder_number(&name) else {
+        for (name, number) in self.folder_names()? {
+            if !pick(number) {
                 continue;
-            };
-            match Self::read_review(&entry.path()) {
+            }
+            match Self::read_review(&self.reviews_dir.join(&name)) {
                 Ok(review) => {
                     problems.extend(
                         review
@@ -430,9 +481,35 @@ impl FileStore {
         (files, latest)
     }
 
-    /// The review a reference names, as the folder holds it.
+    /// The review a reference names, as the folder holds it: read from the folders its key names (ATM-1113), so its
+    /// cost doesn't grow with the number of reviews; from every folder only when those hold no such review.
     fn find(&self, reference: &ReviewRef) -> Result<StoredReview> {
-        let (held, _, unreadable) = self.read_all()?;
+        let numbers: Vec<u32> = match review_key(reference) {
+            Some(ReviewKey::Number(n)) => vec![n],
+            Some(ReviewKey::IdTag(tag)) => self
+                .folder_names()?
+                .into_iter()
+                .filter(|(name, _)| name.ends_with(&format!("-{tag}")))
+                .map(|(_, number)| number)
+                .collect(),
+            None => Vec::new(),
+        };
+        if !numbers.is_empty() {
+            // Every folder of those numbers is read: a clash or an unreadable folder there is the answer a full read
+            // gives too; only none found looks further
+            match Self::find_in(reference, self.read_folders(|n| numbers.contains(&n))?) {
+                Err(Error::NotFound(_)) => {}
+                answer => return answer,
+            }
+        }
+        Self::find_in(reference, self.read_all()?)
+    }
+
+    /// The review a reference names among `read` (reviews, problems, unreadable folders).
+    fn find_in(
+        reference: &ReviewRef,
+        (held, _, unreadable): (Vec<StoredReview>, Vec<String>, Vec<UnreadableFolder>),
+    ) -> Result<StoredReview> {
         if let Some(found) = held.iter().find(|h| {
             h.review.header.reference == *reference || h.review.header.id.0 == reference.0
         }) {

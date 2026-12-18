@@ -11564,12 +11564,14 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [],
+      "dependencies": [
+        "01a2874d-99ae-7091-aebf-8b0852159e6d"
+      ],
       "files": [
         "dashboard/tests/e2e/performance.spec.ts"
       ],
       "created_at": "2026-12-12T10:21:15Z",
-      "updated_at": "2026-12-18T04:00:05Z",
+      "updated_at": "2026-12-18T11:24:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11586,6 +11588,21 @@
       ],
       "related": [
         "01a2874d-99ae-7091-aebf-8b0852159e6d"
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-18T11:23:53Z",
+          "to": "2026-12-18T11:24:38Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-18T11:24:38Z",
+          "kind": "handoff",
+          "text": "Not started: ATM-1113 (the folder lookup) comes first, as its description says. Added it as a dependency.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -21171,14 +21188,14 @@
       "description": "The first, small part of ATM-982 ([the analysis](docs/code-reviews-analysis.md) §3.4). `FolderStore::find` (`crates/atm-review/src/folder.rs`) calls `read_all()`, reading every review's `review.md`, `comments.md` and rounds (439 folders here) to find one; a resolve does it at least twice, and the page's reload once more.\n\n## Change\n- `find` reads only the folder whose name holds the review's number (`CR-440-…`), and falls back to the full read only for an ID or an unreadable folder.\n- `ReviewStore::get_review`'s doc says it is a keyed lookup whose cost doesn't grow with the number of reviews.\n\n## Tests\nUnit tests in a `TestDir`: found by reference and by ID, two folders with one number (the `Invalid` case), an unreadable folder beside it. The route's time on CR-400 measured before and after (138 ms today).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-review/src/folder.rs",
         "crates/atm-review/src/store.rs"
       ],
       "created_at": "2026-12-18T03:58:59Z",
-      "updated_at": "2026-12-18T03:58:59Z",
+      "updated_at": "2026-12-18T11:24:34Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21191,7 +21208,13 @@
       "related": [
         "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
       ],
-      "number": 1113
+      "number": 1113,
+      "started_at": "2026-12-18T11:24:34Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2874d-99ae-7091-aebf-8b093fa4eba3",

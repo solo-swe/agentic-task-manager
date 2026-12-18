@@ -24,7 +24,8 @@ pub trait ReviewStore {
     /// When the reviews can't be read.
     fn list_reviews(&self, filter: &ReviewFilter) -> Result<Vec<ReviewHeader>>;
 
-    /// The review a reference names (`CR-7`, `CR-8.1`, or its ID).
+    /// The review a reference names (`CR-7`, `CR-8.1`, or its ID): a keyed lookup, whose cost doesn't grow with the
+    /// number of reviews (ATM-1113); every write finds its review this way too.
     ///
     /// # Errors
     /// None by that reference (`NotFound`); a number two reviews have (`Invalid`, naming both, §3.10).
