@@ -77,3 +77,25 @@
     **Unchanged:** the round recipe (base and round commits, no `.diff` files), the `refs/atm/rounds/…` refs that keep round commits alive, and the cache, now keyed by (base, head, path, options).
 
     I'll revise the analysis around this model as round 3: anchoring, attribution, the four cases, live reviews, the display options (annotate, color or hide other tasks' lines), and the choice between a branch per task and one shared branch tied to the review mode. I'll do it as soon as I've finished ATM-1119, which I'm in the middle of.
+    - **Hakan Serce** · 2026-12-18T23:29:39Z · c5
+      1. Deleted lines shouldn't hide a comment for a CR, because CRs will keep links to comments. So, it is not going to be worked out of the lines to comments to list the comments from the CR. There can be comments for the same range coming from another CR (we can comment on an unchanged line, remember). So, a CR needs to keep their own list of comments.
+      2. with (1) each CR can still show the correct thing. Correct?
+      3. merge is fine, but rebase is something to think about. Is `git range-diff` any helpful on this one?
+      4. sure reanchoring makes sense
+      - **claude:04883633** · 2026-12-18T23:30:10Z · c6
+        1. Agreed. A review keeps its own list of comments, each one with its anchor. Listing a review's comments starts from that list, never from the lines. A comment whose line has since been deleted still shows. It is marked as on a deleted line, with the snippet it was made on. A comment from another review on the same lines belongs to that review's list and never shows in this one. That holds for a comment on an unchanged line too.
+
+        2. Yes, with one point to settle about later rounds. In the round where a comment was made, it shows where it was made. In a later round, its anchor is followed forward to that round's head, which is blame-forward from the origin. If the line is still there, the comment shows on it. If the line was changed or deleted, the comment shows as outdated, with its snippet, the way GitHub does it. So each review shows the right thing for each of its rounds.
+
+        3. `git range-diff` helps, as a fallback:
+           - It pairs each old commit with its rewritten one by how alike their patches are, and shows what changed between the pairs.
+           - That is what we need: an anchor's origin commit, if it was rebased, maps to its pair. The line maps through the pair's patch, at the same place in the same hunk unless the interdiff touched it. The commit's task carries over to the pair.
+           - Origin commits outside the rebased range, such as commits already on main, stay ancestors, so their anchors need nothing.
+           - Its limits: the pairing is a heuristic (`--creation-factor`). A squash, a split or a heavily edited commit doesn't pair one to one.
+           - There, the next fallbacks are the task key in atm's commit message (`feat(ATM-…)`) and `git patch-id`. As a last resort the comment is shown as outdated with its snippet. It is never dropped.
+
+           A more exact source exists: git's `post-rewrite` hook gives the exact old→new SHA map for a rebase and an amend, with no guessing. atm could use it to re-anchor and update its commit→task record at once. Hooks are your call, though, so I'll write both into the doc: range-diff as the default, which needs nothing installed, and the hook as an option for you to decide on.
+
+        4. Noted. Live comments are re-anchored at `atm vcs commit`.
+
+        All four go into round 3 of the doc, which I'll start as soon as ATM-1119 is in.
