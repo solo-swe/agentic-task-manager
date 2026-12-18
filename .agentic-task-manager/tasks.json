@@ -19002,7 +19002,7 @@
       "description": "A1 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). Write `docs/adr/ADR-017-atm-on-sidedb.md`, recording [§7, what the ADR records](docs/git-ref-store-design.md#7-what-the-adr-records), with both spikes' findings ([the Loro spike](docs/item-store-spike.md), [the sidedb 0.1 spike](docs/sidedb-0.1-spike.md)) and §6's settled questions: owner, worker and heartbeat instead of claims (ATM-974 case 5), status and where the work is, the signal ref as `json-git`'s own (ATM-1072), rounds as recipes with snapshot commits (ATM-1071), undo asked of sidedb (SDB-IN-3), the default decided by ATM-1073.\n\nRound 4 and 5's decisions (CR-441) are in it too: sidedb's layout (the database `atm`, `refs/sidedb/db/atm`), sync by sidedb's schedule with no scheduler of atm's, the schema built from atm's JSON Schemas with derived data in CEL and data-model changes as lenses, the change feed in place of file watchers and polling, writes carrying atm's actor as their author, ADR-012 §6's merge classes as resolve rules in the schema (status by kind, worker by time, the rest as `conflicts` entries from the feed), and statuses with fixed ids and a kind on every task's status.\n\nIt replaces what it changes in ADR-012 and ADR-013 §4 (the `CoordinationService`), per `docs/adr/`'s rule.\n\n## Done when\nApproved by the user in its review.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a28507-27bf-7057-bb64-541b17e8b453"
       ],
@@ -19011,7 +19011,7 @@
         "docs/sidedb-0.1-spike.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-18T11:28:14Z",
+      "updated_at": "2026-12-18T11:30:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19032,7 +19032,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "c153ad7aef8accb51da939955e38438b84d2a3bc",
+      "code_reviews": [
+        {
+          "id": "01a288ea-d742-74ac-998d-71a3171f676f",
+          "ref": "CR-449"
+        }
+      ],
+      "review_requested_at": "2026-12-18T11:30:21Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-18T11:30:21Z",
+          "kind": "review",
+          "text": "CR-449: ADR-017: atm on sidedb",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945a8190370d",
