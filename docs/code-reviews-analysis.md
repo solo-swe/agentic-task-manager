@@ -14,13 +14,13 @@ timings:
 
 # Code Reviews That Work: the analysis
 
-ATM-1106, 2026-12-17. The sprint's first task: every task in the sprint read in detail, the causes found in the code
+ATM-1106, 2026-12-17; round 3, 2026-12-18 (CR-440 c1 to c7: §3.4, §3.8, §3.10, §3.11). The sprint's first task: every task in the sprint read in detail, the causes found in the code
 where they are bugs, four other review tools compared, and one plan for all of it. Nothing is built here and no task is
 changed: §6 proposes the changes to the sprint's tasks, for the review.
 
 ## 1. Executive summary
 
-Most of what goes wrong with atm's reviews comes from four causes, and each needs one change rather than a fix per
+Most of what goes wrong with atm's reviews comes from five causes, and each needs one change rather than a fix per
 symptom:
 
 1. **A round is not a commit.** A round stores a diff, and its tree is rebuilt from that diff when it is shown. A round
@@ -44,12 +44,20 @@ symptom:
    informs and never locks. A person's decision on a task (skip, block, done) is one step from any status. Rules check
    facts: who decides, and what was committed since. A person keeps an override, behind a confirmation, for what the
    rules don't foresee.
+5. **Updates redraw what you are looking at** *(round 3, Hakan, CR-440 c6)*. Another person's comment, a new round or
+   a decision arrives by reloading the page's data, so it flickers, scrolls, moves threads and can lose a comment
+   being typed. **Proposal:** a review you are looking at never changes under you. Your own actions show at once;
+   everything else is announced in a toast and shown when you choose, with the place you were reading kept (§3.10).
+
+And none of it is tested where it breaks: in the browser, while updates arrive. **Proposal:** Playwright tests against
+atm's real routes on a review store and version control in memory, scripted to send each kind of update at the worst
+moment (§3.11).
 
 §8 traces every issue reported in the sprint's tasks, inbox items and reviews, word for word, to the part of this
 proposal that fixes it.
 
-Then the page itself gets simpler (ATM-913): the diff first, the threads beside it, collapsible, and a rendered page of
-a fixed size that zooms.
+Then the page itself gets simpler (ATM-913): the review's header always on top, the files and the threads in
+sidebars that close, jumps both ways between a thread and its place, and a rendered page of a fixed size that zooms.
 
 ### The changes
 
@@ -59,14 +67,14 @@ a fixed size that zooms.
 | 2 | Rounds store diffs (42 MB here), trees rebuilt from patches, other work told apart by commit messages | Rounds are recipes: commits and diff options, the diff computed and cached; own commits are the ones `atm vcs commit` recorded on the task | ATM-979, ATM-1071 | L |
 | 3 | A comment on a file the page shows is refused | The comment carries its view (round and start), and any file in that view takes one | ATM-1020 (its build part) | S |
 | 4 | Nothing can be posted on an ended review | Comments and replies stay open after approval or closing; decisions don't | ATM-1020 | S |
-| 5 | Every review read scans every review folder | Find a review by its folder name, without reading the others | ATM-982 | S |
-| 6 | Every action reloads the review and recomputes its diff | An action answers with the changed review; views cached by their rounds' recipes | ATM-982 | M |
+| 5 | Every review read scans every review folder | The `ReviewStore` API promises a keyed lookup; the folder store finds a review by its folder name | ATM-982 | S |
+| 6 | Every action reloads the review and recomputes its diff | Writes answer with what they changed, a change feed names what changed; views cached by their rounds' recipes | ATM-982 | M |
 | 7 | A draft is lost or moves when the page updates | A draft is placed by file, side and lines; the page merges an update in place | ATM-980, ATM-981, after ATM-745 | M |
 | 8 | An approval is lost on the way to done; a review dies with its agent's session | A review belongs to its task; an approval counts until a new task commit | ATM-974 (case 3 first, case 1 next) | M |
 | 9 | A waiting review can only be closed from the CLI; a decided task leaves its review waiting | Close from the page; a review follows its task's decision | ATM-747, ATM-1020 | S |
 | 10 | A live review offers Approve with nothing to approve | Hakan's flow: saved on its first comment, tied to a task, then decided | ATM-628 (with Hakan) | M |
 | 11 | Rules are advice an agent can skip | Rules as conditions (who) and validators (facts), checked by atm | ATM-977, ATM-748 | M |
-| 12 | The page is clunky, its rendered page squishes, threads take the room | One page: diff first, threads beside it, collapsible; a fixed page that zooms | ATM-913, then ATM-984, ATM-983, ATM-978 | M |
+| 12 | The page is clunky, its rendered page squishes, threads take the room | One page: the header always on top, files and threads in sidebars that close, jumps between a thread and its place, each round's note under the description; a fixed page that zooms | ATM-913, then ATM-984, ATM-983, ATM-978 | M |
 | 13 | Agents as reviewers have no rules | An agent comments and may advise; its verdict never counts as a decision | ATM-577 | S |
 | 14 | Skipping a task in review takes a rejection first, and an agent asks you to run a command | Skip is a decision on the task, in one step, from the review page or by a person's command | ATM-1020 | S |
 | 15 | Approving needs every comment resolved, even when the task is decided | Approve with open comments, which stay open as notes | ATM-1020 | S |
@@ -75,6 +83,8 @@ a fixed size that zooms.
 | 18 | A person is stuck behind business rules when something odd happens | Person-only override commands that warn, need `--dangerous-confirm` and are recorded; never for agents | ATM-974, ATM-1020 | S |
 | 19 | Agents don't find the skills, and skip them | A resume skill, docs that lead with skills, triggers on situations, and hooks `atm agents install` writes | ATM-976 (pull in), ATM-977 | M |
 | 20 | A submodule's files aren't listed, and a changed picture shows as deleted | Rounds as commits list a submodule's changes and binary files; an image shows old and new side by side | ATM-1071 | M |
+| 21 | Others' updates flicker, scroll and move the page under the reader | Nothing you look at moves: your own actions show at once, others' are announced and shown on your word, your place kept | ATM-981, ATM-980 (reshaped, §3.10) | M |
+| 22 | The page's failures aren't tested where they happen | Playwright on atm's routes over a review store and version control in memory, scripted updates at the worst moments | New (§3.11), before ATM-980 and ATM-981 | M |
 
 Four of the sprint's tasks are outside its theme: ATM-1076 to ATM-1078 prepare sidedb, which takes the reviews' storage
 too, and ATM-1074 and ATM-1075 are small fixes elsewhere in the dashboard. §5.7 says how they fit.
@@ -285,6 +295,8 @@ should include that case.
   text, its caret and its lines. A new round moves it with its lines, as a comment moves.
 - **Nothing else moves either:** the file list, the open diff, the open threads and the scroll position stay as they
   were. An update that changes nothing changes nothing on the page.
+- *(Round 3)* **When** an update is applied is §3.10's: others' updates wait for the reader's word, and the merge
+  above is how they are applied then, without losing the draft or the place.
 
 ```mermaid
 sequenceDiagram
@@ -328,11 +340,39 @@ On a Mac or Windows machine, and over a remote project's connection, each of the
 **What the other tools do.** Critique prefetches everything, so switching between snapshots is quick. GitHub batches a
 review's comments into one submission.
 
-**Proposal.**
-- **Find a review by its folder** (the folder name holds the number), and read only that one. The list and the
-  dashboard's summaries keep their cached full read (ATM-606).
-- **An action answers with the changed review**, and the page applies it without reloading. Comment, reply, resolve
-  and approve show at once, and are confirmed when atm answers.
+**Proposal** *(round 3, Hakan, CR-440 c1: in two parts, as the folders are one store's detail, and sidedb's store
+will have none)*.
+
+**1. What the `ReviewStore` API becomes** (`crates/atm-review/src/store.rs`), whatever keeps the reviews:
+- **`get_review` promises a keyed lookup:** its cost doesn't grow with the number of reviews. Today the trait says
+  nothing about cost, and one implementation reads them all.
+- **A write answers with what it changed.** `add_comment`, `reply`, `resolve`, `set_status` and `add_round` return the
+  changed chain, round or header and the review's new version, so a route answers with them instead of reading the
+  review again, and the page applies them without reloading.
+- **A change feed in place of `subscribe` and `stamp`:** `changes(since) -> (Vec<ReviewChange>, Cursor)`, each change
+  naming its review and what changed (a comment, a reply, a resolve, a round, a status, a decision). Today `subscribe`
+  says only that some review changed, so the page reloads everything. This is the shape sidedb's change feed has
+  (`docs/git-ref-store-design.md` §2.2), and the page's toast (§3.10) is built on it.
+- **A round is a recipe, not a diff:** `round_diff` goes. The store keeps a round's commits and options (§3.1), and
+  the diff is computed from version control, outside the store, and cached.
+- **What waits on someone is a query:** `reviews()` (every review whole, for the dashboard's summaries) becomes
+  `waiting_on(actor)` and the summaries a store can answer from what it indexes.
+- **A version per review,** given with every read and write, for the page's `ETag` and to refuse a write made on a
+  stale view where that matters (a decision).
+
+**2. What the folder store does differently** (`crates/atm-review/src/folder.rs`, today's implementation):
+- **Finds a review by its folder name,** which holds its number (`CR-440-…`), and reads only that folder. Today
+  `find` calls `read_all()` for every lookup.
+- **Keeps its summaries cached by each folder's modification time,** so the list and the dashboard read only what
+  changed (ATM-606's cache, per folder instead of for all).
+- **Feeds the change feed from its file watcher:** a changed folder becomes changes for that review, worked out by
+  comparing it with what was read last.
+- **Writes the recipe, not the diff,** in `rounds/N.json`; old rounds keep their `.diff` (ATM-1071's fallback).
+- **Locks one review's folder for a write,** not every review.
+
+sidedb's store (ATM-1077, ATM-1078) gets all of the API's promises from its index and feed.
+
+**Then, for both:**
 - **Cache a view by its two rounds' recipes** (§3.1). A view whose rounds haven't changed is never recomputed.
 - **Measured first, per action** (comment with ⌘ Enter, reply, resolve, approve): the request, atm's own work (the
   lookup, the lock, the files written, any git), the page's drawing, and any wait for the next poll. The fixes above
@@ -513,15 +553,21 @@ The open questions in ATM-628 (the address, which task, what discard keeps) are 
 
 **Proposal.** One page, diff first, for ATM-913 to design and Hakan to review:
 
-```wireframe {alt="The review page as proposed: a status bar with the decision on top, the files on the left, the diff or rendered page in the middle, the threads on the right, collapsible"}
+```wireframe {alt="The review page as proposed: the review's header always on top, with its round, state and decision; the description and the shown round's note under it; the files on the left and the threads on the right, each sidebar closed by its own button; the diff or rendered page in the middle"}
 window "CR-359 · Test: chart, data table, Spotify and YouTube" device=desktop:
   header:
     row justify=between:
-      text "Round 3 of 3 · since round 2" bold
       row:
-        text "2 open · 5 resolved · waiting on you" muted
+        button "Files" id=left
+        text "Round 3 of 3 · since round 2" bold
+        text "ATM-1017 · waiting on you · 2 open · 5 resolved" muted
+      row:
         button "Request changes"
         button "Approve" primary id=approve
+        button "Threads" id=right
+  panel id=notes:
+    text "Test report: the chart, the data table, Spotify and YouTube embeds" muted
+    text "Round 3: the screenshots retaken after the fix to the embed sizes" muted
   row:
     col 220:
       section "Files" badge="3":
@@ -551,11 +597,33 @@ window "CR-359 · Test: chart, data table, Spotify and YouTube" device=desktop:
           item "Hakan · c16 · Summary of new observations?" chevron
           item "Resolved · c3 · Block this task until…" chevron
           item "Resolved · c8 · No guards on top of CompMD" chevron
-annotation "One decision bar: who has decided, what is open, whose turn it is" target="approve" position=bottom
+annotation "The header stays on every tab: the round shown, the task, whose turn it is, the decision" target="approve" position=bottom
+annotation "The review's description, then the shown round's own note" target="notes" position=bottom
+annotation "Each sidebar closes and opens by its button, kept per review" target="left" position=bottom
 annotation "Zoom scales the fixed page; the keys work only here" target="zoom" position=top
 annotation "A thread collapses to its first line by a click; resolved ones start collapsed" target="threads" position=left
 ```
 
+- *(Round 3, Hakan, CR-440 c4)* **The header is always on top,** on every tab, not only the diff's: the round shown
+  and what it is compared with (a menu to change both), the task, the review's state and whose turn it is, the open
+  and resolved counts, and the decision buttons.
+- *(Round 3, CR-440 c5)* **Each round has its own note,** listed under the review's description: what this round
+  changed and what to look at. Today an author can only rewrite the review's one summary, which loses the earlier
+  rounds' notes. A round stores its note (`Round` gains `note`, `atm review round CR-7 --note-file F`), the header
+  shows the shown round's, and the description lists every round's, newest first, folded.
+- *(Round 3, CR-440 c2)* **Both sidebars close,** the files on the left and the threads on the right, each by a
+  button in the header (and a key), so the document under review can take the whole width. Whether each is open is
+  kept per review while the page is open. A closed threads sidebar still shows each thread's mark in the margin.
+- *(Round 3, CR-440 c3)* **The threads sidebar on the right, with jumps both ways:**
+  - a click on a thread, or on one of its comments, scrolls the diff or the rendered page to its place and marks it
+    for a moment; a thread whose lines are in a file not open opens that file first;
+  - a click on a thread's mark in the margin, or on its lines, scrolls the threads sidebar to it and opens it;
+  - **next and previous thread** (`n` and `p`, and buttons) move through the open threads in the document's order,
+    jumping both sides together;
+  - **follow** (a toggle in the sidebar): the sidebar scrolls with the document, keeping the threads of the part being
+    read in view, as comments sit beside their text in Word and Google Docs. Off by default, so the sidebar never
+    moves unless asked;
+  - a thread whose place is gone in the round shown (outdated) says so, and jumps to where it was made.
 - ATM-984 (collapsing threads), ATM-983 (a fixed page) and ATM-978 (zoom) are parts of that page. Build them after
   the design, so they aren't done twice.
 - The Overview and Comments tabs become the threads panel and the decision bar. Every control says what it does, in
@@ -603,6 +671,101 @@ conflicts.
 - **ATM-1075:** the palette is measured per theme in OKLab, and made of 8 to 12 colors told apart in every theme, with a
   check that fails on two colors too close.
 
+### 3.10 Updates while you look *(round 3, Hakan, CR-440 c6)*
+
+**What happens.** While a review is open, other people's comments and replies, an agent's new round and decisions
+arrive by reloading the page's data (the 10-second poll, or the watch). The page then flickers, a comment being typed
+can be lost, the view scrolls to another part of the review, and the threads jump.
+
+**Causes.** §3.3's: a reload replaces the data whole, and everything is drawn again. Beyond them, nothing decides
+*whether* an update may change what the reader sees: every update is applied as soon as it arrives, wherever the
+reader is.
+
+**What the other tools do** (from their public docs and change logs):
+- **Gerrit:** when a newer patch set is uploaded while a change is open, a **toast** recommends reloading to see it,
+  and the header says **"Not Current"** while an older patch set is shown. `R` reloads. It checks for updates on a
+  timer (30 s by default, `change.updateDelay`).
+- **Phabricator (Phorge):** a notification about the object on the page shows **one persistent alert, "click to
+  reload"**, never a second one, and nothing changes until it is clicked.
+- **GitHub:** comments appear live in the conversation; when the branch is pushed, the **diff tab is flagged** rather
+  than redrawn. Live updates are a layer apart from the page: when it failed (2024), a refresh still worked.
+- **Bitbucket:** a popup says the pull request has new changes, with a reload.
+- **Crit:** a live reload keeps "your place and any comment you're writing".
+- **Google Docs:** edits and comments are live, and comments beside the text can be minimized to marks, which is the
+  opposite choice: everything moves, and the editor is built for that.
+
+The tools built for reading code choose the same thing: **the page never changes under the reader; a notice says what
+came, and the reader chooses when to see it.**
+
+**Proposal.** A review you are looking at changes only by your hand.
+- **Your own actions show at once** (§3.4: a write answers with what it changed), with nothing else redrawn.
+- **Others' updates are held.** The change feed (§3.4) tells the page what arrived; the page keeps it aside and shows
+  a **toast** that stays until answered, one at a time, counting what came: "2 new replies · 1 comment · round 4 ·
+  Show". Show applies them; the toast can be closed, and the header keeps a small mark until they are shown.
+- **What may change at once** is only what can't move anything: the header's counts and the "waiting on" line, in
+  place, with no change of size. A new reply in a thread open in front of the reader is announced too, not inserted.
+- **Showing keeps the place.** Show merges the updates by ID (§3.3) and keeps the element at the top of the view where
+  it was, so the reader's line stays under their eyes; the open file, open threads, the composer and its caret stay.
+- **A new round never switches the view.** The header says "Round 4 is in · Show round 4" (Gerrit's "Not Current"),
+  and the round shown stays until the reader moves. Comments still go to the round they were made on (§3.2).
+- **A decision by someone else** (approved, changes requested, closed) shows as a banner under the header, and the
+  decision buttons change to what is still possible; a draft is kept, and can still be posted (§3.2).
+- **A comment being typed never blocks a Show,** and Show never touches it.
+- **The same page in the app and on the web,** and for a remote project, whose updates come through its machine.
+
+```mermaid
+sequenceDiagram
+  participant R as Reviewer
+  participant P as Review page
+  participant A as atm (change feed)
+  R->>P: reads lines 120-160, types a reply
+  A-->>P: c12 added, round 4 added
+  P->>P: holds them; header counts change in place
+  P-->>R: toast "1 comment · round 4 · Show"
+  R->>P: Show
+  P->>P: merge by ID, top line kept, draft untouched
+  P-->>R: same place, same draft, c12 shown; header "Round 4 is in"
+```
+
+**Risks.**
+- A reader who never clicks Show acts on a stale view. A decision is refused when the review changed since the page
+  last showed it (the review's version, §3.4), with the toast saying why.
+- Holding updates must still let the reader's own write land on the latest data: a write goes to atm, which applies
+  it to what it holds; only the page waits.
+
+### 3.11 The page tested where it breaks *(round 3, Hakan, CR-440 c7)*
+
+**What happens.** The page's failures (a lost draft, a flicker, a jump, a refused comment) are found by people using
+it. The unit and component tests check pieces, and the e2e specs open a review that never changes while open.
+
+**Proposal.** A Playwright suite for the review page, on **atm's own REST routes over a review store and version
+control in memory**, so the page, the routes and the rules run as shipped, with only storage and git replaced:
+- **The server:** a test-only binary in a crate of its own, never part of `atm` (no new entry point in what users
+  run), serving the routes on atm-lib's `MemoryRuntime` with the memory review store and atm-vcs's `FakeRepository`
+  (`AGENTS.md`'s testing seams), seeded from a fixture.
+- **A script the test drives:** the test tells the server what happens next and when (a comment from another person,
+  a reply, a resolve, a new round, a decision, the task changing, a refused write, a slow answer, the feed
+  disconnecting), so each update arrives at the moment the test chooses: mid-typing, mid-scroll, mid-drag.
+- **No waiting in real time:** `page.clock` and the script's own steps, so the suite isn't flaky (ATM-641's rule).
+
+The cases, each a table where it can be:
+- **Typing while each kind of update arrives** (§3.3's list): the draft keeps its text, caret and lines.
+- **Nothing moves** (§3.10): the scroll position, the open file, the open threads and the sidebars' state, measured
+  before and after each update, held and then shown.
+- **The toast:** counts, one at a time, Show applies, close keeps the header's mark.
+- **A new round while an older one is shown;** a decision by someone else while composing.
+- **Comments landing** (§3.2): on a file in a view across rounds, on the old side, on an ended review.
+- **Actions** (§3.4): each shown at once; a refused one put back with its reason; a slow one confirmed later.
+- **Jumps** (§3.8): thread to its place and back, next and previous, a file not open, an outdated thread.
+- **Rounds** (§3.1): a files round with images and binary files, a submodule, an image changed side by side.
+- **Two tabs on one review,** and the feed reconnecting after it dropped.
+
+These are written before ATM-980 and ATM-981, as ATM-979's scenarios are before ATM-1071: each problem a failing test
+first.
+
+**Risk.** A test-only server is code to keep. It stays small because the runtime's memory parts already exist and are
+what the routes' own tests use (ADR-013 §5).
+
 ## 4. What atm should take from each tool, and what not
 
 | | Rounds | Comment anchors | Drafts | Approval | Rendered documents | Agents |
@@ -620,6 +783,8 @@ known (per-package rules that gate a merge, revisions per review) is close to Gi
 - **Snapshots, diffed any two** (Critique), as commits (§3.1).
 - **Approvals tied to commits, made stale by a new one** (GitHub; §3.5).
 - **Drafts kept apart from what reloads** (GitHub, Critique, Crit; §3.3).
+- **Updates announced, not applied under the reader** (Gerrit's toast and "Not Current", Phabricator's one reload
+  alert, GitHub's flagged diff tab; §3.10).
 - **Comments that are never refused, only shown as outdated** (GitHub; §3.2).
 - **"Viewed" marks that clear when a file changes** (GitHub, Critique). atm has them per round now. They should
   clear only for the files that changed.
@@ -643,15 +808,15 @@ known (per-package rules that gate a merge, revisions per review) is close to Gi
 | ATM-1105 | A stopgap now: a files round's other files from the working copy | Small, user-visible. Its e2e test carries on under ATM-1071 |
 | ATM-979 | Scenario tests first, as written. Add the cases from §3.1 and §3.2 | Including a comment on an earlier round's file, and a files round with an image |
 | ATM-1071 | Rounds as recipes, **plus snapshot commits** for files and working rounds | Own commits from `atm vcs commit`'s record, not from commit messages |
-| ATM-980, ATM-981 | Drafts placed by file, side and lines; updates merged in place | After ATM-745's review-page split |
-| ATM-982 | Find a review by its folder; actions answer with the review; views cached | The first part is small and could go first |
+| ATM-980, ATM-981 | Drafts placed by file, side and lines; others' updates held behind a toast and merged in place on Show, the reader's place kept (§3.10) | After ATM-745's review-page split and §3.11's suite |
+| ATM-982 | The `ReviewStore` API's promises (keyed lookup, writes that answer with what changed, a change feed, recipes, a version per review), then the folder store's changes (§3.4); views cached | The folder lookup is small and could go first |
 | ATM-745 | The review page's split first, then the rest (§3.9) | The review page's part comes before ATM-980 and ATM-981 |
 | ATM-974 | The design, with case 3 built first (§3.5) | Cases 2 and 5 designed now, built with sidedb |
 | ATM-1020 | The audit, plus a build task now for its cases (§3.2, §3.5): comments on what the page shows and after a review ends, reopening by a round, skipping from review, approving with open comments, a review following its task | |
 | ATM-976 | Pulled in: a resume skill, docs that lead with skills, situation triggers (§3.7) | Not in the sprint today |
 | ATM-747 | Close from the page, and a review follows its task's decision | |
 | ATM-628 | With Hakan, after §3.1's snapshot commits | |
-| ATM-913 | The page design (§3.8) | Before ATM-984, ATM-983 and ATM-978 |
+| ATM-913 | The page design (§3.8): the header on every tab, sidebars that close, jumps between threads and the document, rounds' notes, the toast's place (§3.10) | Before ATM-984, ATM-983 and ATM-978 |
 | ATM-984, ATM-983, ATM-978 | Built as parts of ATM-913's page | |
 | ATM-577 | A short design: advice, never a decision | |
 | ATM-977 | Conditions and validators | After ATM-974 |
@@ -678,6 +843,7 @@ flowchart TB
   subgraph W2["Then: the foundations"]
     B1["ATM-979 scenario tests"] --> B2["ATM-1071 rounds as recipes<br/>+ snapshot commits"]
     B3["ATM-745 split the review page"]
+    B4["The review page's Playwright suite<br/>(memory store and VCS, scripted updates)"]
   end
   subgraph W3["Then: the page that keeps up"]
     C1["ATM-980 drafts survive"]
@@ -701,6 +867,7 @@ flowchart TB
   end
   W1 --> W2
   B3 --> W3
+  B4 --> W3
   B2 --> C3
   D4 --> E1
   D8 --> E3
@@ -727,6 +894,16 @@ flowchart TB
    - ATM-628 on ATM-1071.
    - ATM-977 on ATM-974 (already there).
 10. **ATM-748:** decided by Hakan at the start, so it is built or skipped early.
+11. *(Round 3)* **New:** "The review page's Playwright suite, on atm's routes over a memory review store and version
+    control, with scripted updates" (§3.11), P0, before ATM-980 and ATM-981.
+12. *(Round 3)* **ATM-980 and ATM-981:** reshaped by §3.10: others' updates held behind a toast, shown on the
+    reader's word with the place kept; a new round never switches the view.
+13. *(Round 3)* **ATM-982:** split into the `ReviewStore` API's promises and the folder store's changes (§3.4), the
+    change feed included, which §3.10's toast needs.
+14. *(Round 3)* **New, small:** "A round's own note" (`Round.note`, `atm review round --note-file`, shown under the
+    description), P2, before ATM-913's page is built.
+15. *(Round 3)* **ATM-913:** adds the header on every tab, sidebars that close, and the jumps between threads and the
+    document (§3.8).
 
 ## 7. Questions for the review
 
@@ -741,6 +918,12 @@ flowchart TB
 5. **The new tasks in §6:** create them as proposed, and pull in ATM-976?
 6. **The person-only override commands** (§3.5): `atm task force` and `atm review force`, behind `--dangerous-confirm`.
    Built now, or only once a case the rules don't foresee comes up?
+7. *(Round 3)* **Held updates** (§3.10): everything from others behind the toast, only the header's counts changing at
+   once? Or should a reply in a thread the reader isn't looking at be inserted at once, since it moves nothing in view?
+8. *(Round 3)* **The test server** (§3.11): a test-only binary on atm's routes and memory parts, as proposed? The other
+   option is a Node fixture that plays the review routes, as the e2e suite's `tasksServer` plays the task routes:
+   lighter, but it tests a copy of the routes, not atm's.
+9. *(Round 3)* **Follow** in the threads sidebar (§3.8): off by default, as proposed, or on?
 
 ## 8. Traceability: every reported issue, and what fixes it
 
@@ -807,3 +990,10 @@ the proposal that fixes it.
 | "CR-422's rounds added 700 lines each. About 600 diffs take 41 MB in this repository." (ATM-1071) | §3.1: no diff stored; the review folder holds only the recipe |
 | "Every project on the sidebar should keep it's own tab selection. One could be on Inbox, while another on Kanban and yet another on Dependencies. Currently it applies the selection to all." (Hakan, inbox ATM-IN-60) | §3.9: each project remembers its own tab |
 | "in omniboard the colors we can choose for projects needs to be more diverse, currently there are 3 of one and 2 of the other same colors in the list." (Hakan, inbox ATM-IN-59) | §3.9: 8 to 12 colors told apart in every theme, with a check |
+| "This is Review Store internal detail, we can use a different db for Store (like sidedb very soon) and there might not be any folders to talk about. So, let's clarify this discussion in two perspective: 1- what should the ReviewStore api change into, 2- what should the git/file based (current) ReviewStore implementation do differently" (Hakan, CR-440 c1) | §3.4: the proposal in two parts, the `ReviewStore` API's promises and the folder store's changes |
+| "make both left and right sidebars closeable with a toggle button, so when needed we can get more space to the document in review" (Hakan, CR-440 c2) | §3.8: both sidebars close by a button in the header and a key, kept per review |
+| "a threads sidebar on the right makes sense, we can scroll or jump from doc to thread or from thread/comment to doc section indifferent way?" (Hakan, CR-440 c3) | §3.8: jumps both ways, next and previous thread, and an optional follow mode |
+| "also we should have basic info on top all the time, like rounds, and all (not just in diff tab)" (Hakan, CR-440 c4) | §3.8: the header on every tab, with the round, the task, the state, whose turn it is and the decision |
+| "we need a round specific description listed under the description as well" (Hakan, CR-440 c5) | §3.8: each round's own note, under the review's description; a new small task in §6 |
+| "if a review is being viewed right now, upcoming updates should change nothing in terms of what the current user is editing or looking at, so scroll positions and everything should stay stable. Maybe there should be a toast stating there is a new comment/reply, new round, etc, and ask for a refresh? How is this handled by the existing products?" (Hakan, CR-440 c6) | §1 cause 5 and §3.10: others' updates held behind a toast, shown on the reader's word with the place kept; Gerrit, Phabricator, GitHub, Bitbucket, Crit and Google Docs compared |
+| "Another big miss is missing playwright tests (mocking review store and vcs behind) testing the edge cases and catching these issues." (Hakan, CR-440 c7) | §3.11: a Playwright suite on atm's routes over a memory review store and version control, with scripted updates; a new task in §6 |
