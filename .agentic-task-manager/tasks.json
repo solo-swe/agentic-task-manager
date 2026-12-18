@@ -21182,14 +21182,14 @@
       "description": "[The analysis](docs/code-reviews-analysis.md) §3.11, settled by Hakan (CR-440 c15): test the page alone, on a fake API, never atm's real routes.\n\n## The fake\n- The e2e suite's `tasksServer` fixture extended with the review routes and the change feed, answering from a review fixture in `tests/fixtures/`. No atm, no store, no git.\n- Its answers are typed from the generated route types (`$generated/…`), so a route whose answer changes fails to compile here.\n- **Simulated events the test drives:** another person's comment, a reply, a resolve, a new round, a decision, the task changing, a refused write, a slow answer, the feed dropping, each at the moment the test chooses (mid-typing, mid-scroll, mid-drag).\n- No waiting in real time: `page.clock` and the fake's own steps, so nothing is flaky.\n\n## The cases (tables where they can be)\n- Typing while each kind of update arrives: the draft keeps its text, caret and lines.\n- Nothing moves: the scroll position, the open file, the open threads and the sidebars, measured before and after each update.\n- The toast (§3.10): what it counts, Show applying them, closing it.\n- A new round while an older one is shown; a decision by someone else while composing.\n- Comments landing on a file in a view across rounds, on the old side, on an ended review.\n- Actions shown at once; a refused one put back with its reason; a slow one confirmed later.\n- Jumps (§3.8): the jump button, follow, a file not open, an outdated thread.\n- Rounds with images, binary files and a submodule.\n- Two tabs on one review; the feed reconnecting.\n\nCases the page doesn't pass yet are written first and marked with the task that fixes them (ATM-980, ATM-981, ATM-982, the review rules task), never skipped silently.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/tests/e2e/",
         "dashboard/tests/fixtures/"
       ],
       "created_at": "2026-12-18T03:58:59Z",
-      "updated_at": "2026-12-18T08:59:47Z",
+      "updated_at": "2026-12-18T09:15:45Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21205,7 +21205,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "48c6d8f02d5817d8228c9e1c3c36bc4fa868915f",
+      "code_reviews": [
+        {
+          "id": "01a2886f-9cfe-7354-b5c7-5b2a86ad8d5a",
+          "ref": "CR-446"
+        }
+      ],
+      "review_requested_at": "2026-12-18T09:15:45Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-18T09:15:45Z",
+          "kind": "review",
+          "text": "CR-446: The review page tested alone, on a fake API",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a2874d-99ae-7091-aebf-8b0afe198b11",
