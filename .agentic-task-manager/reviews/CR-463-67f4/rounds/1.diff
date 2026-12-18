@@ -1,0 +1,509 @@
+diff --git a/dashboard/src/lib/address.ts b/dashboard/src/lib/address.ts
+index 2579c12f..8825d052 100644
+--- a/dashboard/src/lib/address.ts
++++ b/dashboard/src/lib/address.ts
+@@ -563,6 +563,22 @@ export function taskPageAddress(address: string, project: string, key: string):
+   return formatAddress(params);
+ }
+ 
++/** What is open over a page, in its query: a task's details, a document, a sprint */
++const OVER_KEYS = ['task', 'doc', 'sprint'];
++
++/** Whether two addresses show the same thing (ATM-1118): the same page (its path; a review's sub-tab, the page's own
++ * view of it, aside) and the same task, document and sprint open over it, whatever the query's order; the rest of the
++ * query (filters, the view's state) aside */
++export function sameAddress(a: string, b: string): boolean {
++  const shows = (address: string) => {
++    const params = addressParams(address);
++    return [...PATH_KEYS.filter((k) => k !== 'section'), ...OVER_KEYS]
++      .map((k) => (params.has(k) ? `${k}=${params.getAll(k).join('\n')}` : ''))
++      .join('\0');
++  };
++  return shows(a) === shows(b);
++}
++
+ /** The workspace an address is in: its `/w/<w>`, else `default` */
+ export function workspaceOf(address: string): string {
+   return addressParams(address).get('workspace') || DEFAULT_WORKSPACE;
+diff --git a/dashboard/src/lib/app-tabs.svelte.ts b/dashboard/src/lib/app-tabs.svelte.ts
+index 2b1e38f9..af95ac28 100644
+--- a/dashboard/src/lib/app-tabs.svelte.ts
++++ b/dashboard/src/lib/app-tabs.svelte.ts
+@@ -7,7 +7,7 @@
+ // the app the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the other's, as it
+ // left them, closing nothing. **Pinned tabs belong to the workspace:** the app shares them between its
+ // windows (`onPins` reports a change, `syncPins` takes one from another window). **Open tabs belong to the window.**
+-import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
++import { addressParams, namesNewTab, sameAddress, withWorkspace, workspaceOf } from './address';
+ import type { KeptTabs } from './api/shell';
+ import type { HistoryEntry, TabHistory } from './navigation';
+ import { getPref, setPref } from './prefs';
+@@ -291,6 +291,12 @@ export class AppTabs implements TabHistory {
+     return this.perWorkspace ? this.tabs.filter((t) => tabWorkspace(t) === this.workspace) : this.tabs;
+   }
+ 
++  /** The first tab of the workspace shown, in the sidebar's order, that shows what `address` does (ATM-1118,
++   * `sameAddress`); none when no tab does */
++  showing(address: string): AppTab | undefined {
++    return this.shown.find((t) => sameAddress(t.address, address));
++  }
++
+   /** The active tab */
+   get current(): AppTab | undefined {
+     return this.tabs.find((t) => t.id === this.active);
+diff --git a/dashboard/src/lib/context-menus.ts b/dashboard/src/lib/context-menus.ts
+index 537e76df..0798e21e 100644
+--- a/dashboard/src/lib/context-menus.ts
++++ b/dashboard/src/lib/context-menus.ts
+@@ -72,8 +72,11 @@ export interface MenuDeps {
+   tabs(): readonly AppTab[];
+   /** Open `address` here, in the tab shown */
+   go(address: string): void;
+-  /** A new tab at `address`; in the `background`, right of this one */
++  /** A new tab at `address`; in the `background`, right of this one; a tab already showing it is shown instead
++   * (ATM-1118) */
+   openTab(address: string, background?: boolean): void;
++  /** A copy of a tab at `address`, a new tab whatever tab shows it already (ATM-1118) */
++  duplicateTab(address: string): void;
+   closeTab(id: string): void;
+   /** A new window at `address`; whether it opened */
+   openWindow(address: string): Promise<boolean>;
+@@ -139,7 +142,7 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
+       // copy of it in Open, its link, and its project's workspace items
+       if (tab.home !== undefined)
+         return [
+-          { id: 'open-tab', label: 'Open in New Tab', run: () => deps.openTab(tab.address) },
++          { id: 'open-tab', label: 'Open in New Tab', run: () => deps.duplicateTab(tab.address) },
+           { id: 'copy-link', label: 'Copy Link', run: copyLink(deps, tab.address) },
+           ...separatedFirst(projectOf(tab.address, deps)),
+         ];
+@@ -164,7 +167,7 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
+       return [
+         ...pinning,
+         ...freezing,
+-        { id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) },
++        { id: 'duplicate', label: 'Duplicate', run: () => deps.duplicateTab(tab.address) },
+         {
+           id: 'to-window',
+           label: 'Move to New Window',
+diff --git a/dashboard/src/lib/tab-actions.ts b/dashboard/src/lib/tab-actions.ts
+index ec872697..659ec07b 100644
+--- a/dashboard/src/lib/tab-actions.ts
++++ b/dashboard/src/lib/tab-actions.ts
+@@ -27,8 +27,12 @@ export function inBackground(e: MouseEvent): boolean {
+ 
+ export interface TabActions {
+   /** A new tab at `address`, right of this one, shown; in the `background`, this one stays shown (ATM-698: ⌘-click and
+-   * a middle click; ⇧⌘-click brings it forward) */
++   * a middle click; ⇧⌘-click brings it forward). A tab already showing it is shown instead, the first in the sidebar's
++   * order (ATM-1118), background or not */
+   open(address: string, background?: boolean): void;
++  /** A new tab at `address`, right of this one, shown, whatever tab shows it already: a tab's Duplicate, a Projects
++   * row's Open in New Tab (ATM-1118) */
++  duplicate(address: string): void;
+   select(id: string): void;
+   /** The `n`th Projects row of the workspace shown, from 1 (⌘1 to ⌘9, ATM-961), shown; nothing past the last */
+   selectRow(n: number): void;
+@@ -75,12 +79,16 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
+     win.leave?.();
+     return change();
+   };
++  const select = (id: string) => go(id === tabs.active ? undefined : (leaving(() => tabs.select(id)) ?? undefined));
+   return {
+     open: (address, background = false) => {
+-      if (background) void tabs.open(address, true);
++      const there = tabs.showing(address);
++      if (there) select(there.id);
++      else if (background) void tabs.open(address, true);
+       else go(leaving(() => tabs.open(address)));
+     },
+-    select: (id) => go(id === tabs.active ? undefined : (leaving(() => tabs.select(id)) ?? undefined)),
++    duplicate: (address) => go(leaving(() => tabs.open(address))),
++    select,
+     selectRow: (n) => {
+       const row = tabs.shown.filter(isRow)[n - 1];
+       if (row && row.id !== tabs.active) go(leaving(() => tabs.select(row.id)) ?? undefined);
+diff --git a/dashboard/src/lib/ui/AppContextMenu.svelte b/dashboard/src/lib/ui/AppContextMenu.svelte
+index 5870197b..327c45a0 100644
+--- a/dashboard/src/lib/ui/AppContextMenu.svelte
++++ b/dashboard/src/lib/ui/AppContextMenu.svelte
+@@ -67,6 +67,7 @@
+     tabs: () => appTabs.tabs,
+     go: (address) => navigate(address),
+     openTab: (address, background) => tabs.open(address, background),
++    duplicateTab: (address) => tabs.duplicate(address),
+     closeTab: (id) => tabs.close(id),
+     openWindow,
+     // Pinning, freezing and duplicating are tab-focused's only (ATM-892)
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 282b0da2..5239dc3f 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -452,6 +452,12 @@ test.describe('the dashboard in the atm app', () => {
+     await page.locator('#kanban .kanban-card[data-id="T-001"]').click();
+     await expect(tabs).toHaveCount(3);
+     await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/T-001`));
++    // The review's link again: its tab, open already, is shown; no second one (ATM-1118)
++    await tabs.nth(0).click();
++    await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
++    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/reviews/CR-2`));
++    await expect(tabs).toHaveCount(3);
++    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+     // The Progress popup's Progress tab (CR-269): another page, a new tab, shown; the frozen board where it was
+     const panel = page.locator('#progress-panel');
+     await tabs.nth(0).click();
+@@ -810,8 +816,17 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+     await expect(page.getByLabel('Summary')).toHaveValue('Half written');
+ 
+-    // The same review in the other tab is its own page: no form open there
++    // A link to the review, open in a tab already: that tab is shown, its form as it was (ATM-1118)
++    await tabs.nth(1).click();
++    await expect(page.locator('#review-page')).toHaveCount(0);
+     await tasksServer.pushLink(`/projects/${tasksServer.projectId}/reviews/CR-2`);
++    await expect(tabs).toHaveCount(2);
++    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
++    await expect(page.getByLabel('Summary')).toHaveValue('Half written');
++
++    // The same review in a copy of its tab (Duplicate) is its own page: no form open there
++    await tabs.nth(0).click({ button: 'right' });
++    await page.locator('#app-context-menu [data-item="duplicate"]').click();
+     await expect(tabs).toHaveCount(3);
+     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+     await expect(page.getByLabel('Summary')).toHaveCount(0);
+@@ -1012,22 +1027,27 @@ test.describe('the dashboard in the atm app', () => {
+     await card.click({ button: 'middle' });
+     await expect(tabs).toHaveCount(2);
+     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+-    await card.click({ modifiers: ['ControlOrMeta', 'Shift'] });
++    const other = page.locator('.kanban-card[data-id="T-003"] .card-link');
++    await other.click({ modifiers: ['ControlOrMeta', 'Shift'] });
+     await expect(tabs).toHaveCount(3);
+     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+-    await expect.poll(() => addressOf(page)).toContain('T-004');
+-    // A list row's name, the same: a real link to its task
++    await expect.poll(() => addressOf(page)).toContain('T-003');
++    // A list row's name, the same: a real link to its task. T-004 is open in a tab already: that tab is shown instead
++    // of a second one (ATM-1118), though the click asked for the background
+     await tabs.nth(0).click({ timeout: 5000 });
+     await page.locator('#tab-list').click();
+     const row = page.locator('.task-card[data-id="T-004"] a.task-name');
+     await expect(row).toHaveAttribute('href', /T-004/);
+     await row.click({ modifiers: ['ControlOrMeta'] });
+-    await expect(tabs).toHaveCount(4);
+-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+-    // A plain click opens it here
++    await expect(tabs).toHaveCount(3);
++    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
++    await expect.poll(() => addressOf(page)).toContain('T-004');
++    // A plain click opens it here, whatever tab shows it already
++    await tabs.nth(0).click({ timeout: 5000 });
+     await row.click();
+     await expect.poll(() => addressOf(page)).toContain('T-004');
+-    await expect(tabs).toHaveCount(4);
++    await expect(tabs).toHaveCount(3);
++    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+   });
+ 
+   // ATM-699 (docs/tabs-and-navigation-design.md §4.5): atm's own right-click menus, WebKit's turned off
+@@ -1100,6 +1120,7 @@ test.describe('the dashboard in the atm app', () => {
+       'Close',
+       'Close Other Tabs',
+     ]);
++    // A copy, though the tab shows its address already (ATM-1118)
+     await item('duplicate').click();
+     await expect(tabs).toHaveCount(3);
+     await tabs.nth(0).click({ button: 'right' });
+@@ -1464,6 +1485,22 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(open).toHaveCount(2);
+     await expect(rows.nth(0)).not.toHaveClass(/current/);
+     await expect(rows.nth(0)).toHaveAttribute('data-address', new RegExp(`^/projects/${id}/kanban`));
++    // The same card again from the row: the task's tab, open already, is shown; no second one (ATM-1118)
++    const taskPage = addressOf(page);
++    await rows.nth(0).locator('[role="tab"]').click();
++    await page.locator('#kanban .kanban-card').first().click();
++    await expect.poll(() => addressOf(page)).toBe(taskPage);
++    await expect(open).toHaveCount(2);
++    // A row's Open in New Tab: a copy of the row, though the row shows its address
++    await rows.nth(0).locator('[role="tab"]').click({ button: 'right' });
++    await page.locator('#app-context-menu [data-item="open-tab"]').click();
++    await expect(open).toHaveCount(3);
++    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/kanban`));
++    const copy = page.locator('#app-sidebar-open [role="tab"][aria-selected="true"]');
++    await expect(copy).toHaveCount(1);
++    await copy.click({ button: 'right' });
++    await page.locator('#app-context-menu [data-item="close"]').click();
++    await expect(open).toHaveCount(2);
+     // Always there: no ×; its menu has no Close, Pin or Freeze
+     await expect(rows.nth(0).locator('.app-sidebar-tab-close')).toHaveCount(0);
+     await rows.nth(0).locator('[role="tab"]').click({ button: 'right' });
+diff --git a/dashboard/tests/e2e/kanban.spec.ts b/dashboard/tests/e2e/kanban.spec.ts
+index 930f5cc6..4d3bbfef 100644
+--- a/dashboard/tests/e2e/kanban.spec.ts
++++ b/dashboard/tests/e2e/kanban.spec.ts
+@@ -511,9 +511,12 @@ test.describe('Kanban: a card’s code review link', () => {
+       'Open in New Window',
+       'Copy Link',
+     ]);
++    // The review is open in a tab already: that tab is shown, no second one (ATM-1118)
+     await menu.locator('[data-item="open-tab"]').click();
+-    await expect(tabs).toHaveCount(3);
+-    await expect(named(3)).toHaveAccessibleName(/CR-2/);
++    await expect(tabs).toHaveCount(2);
++    await expect(named(2)).toHaveAttribute('aria-selected', 'true');
++    await page.locator('#app-sidebar-projects [role="tab"]').first().click();
++    await expect(page.locator('#panel-kanban')).toBeVisible();
+     await link(page).click({ button: 'right' });
+     await menu.locator('[data-item="open"]').click();
+     await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/reviews/CR-2$`));
+diff --git a/dashboard/tests/unit/address.test.ts b/dashboard/tests/unit/address.test.ts
+index 88178504..780f759f 100644
+--- a/dashboard/tests/unit/address.test.ts
++++ b/dashboard/tests/unit/address.test.ts
+@@ -15,6 +15,7 @@ import {
+   reviewListOf,
+   reviewOf,
+   reviewProjectsOf,
++  sameAddress,
+   taskPageAddress,
+   taskPageOf,
+   withBoardHidden,
+@@ -35,6 +36,36 @@ import {
+   SETTINGS_SECTIONS,
+ } from '../../src/lib/address';
+ 
++// ATM-1118: what a tab shows, for opening something already open to focus its tab
++describe('two addresses showing the same thing', () => {
++  it.each([
++    ['the same page', '/projects/a/list', '/projects/a/list'],
++    ['the same task over it', '/projects/a/list?task=ATM-1', '/projects/a/list?task=ATM-1'],
++    ['the query in another order', '/projects/a/list?task=ATM-1&sprint=S1', '/projects/a/list?sprint=S1&task=ATM-1'],
++    ['a filter or the view’s state aside', '/projects/a/list?status=todo', '/projects/a/list?q=x&group=sprint'],
++    ['a review’s sub-tab aside', '/projects/a/reviews/CR-7', '/projects/a/reviews/CR-7/diffs'],
++    ['the default workspace written or not', '/w/default/projects/a', '/projects/a'],
++    ['a hash aside', '/projects/a/documents/docs/x.md#top', '/projects/a/documents/docs/x.md'],
++  ])('%s: the same', (_, a, b) => {
++    expect(sameAddress(a, b)).toBe(true);
++  });
++
++  it.each([
++    ['another task over it', '/projects/a/list?task=ATM-1', '/projects/a/list?task=ATM-2'],
++    ['a task over one, none over the other', '/projects/a/list?task=ATM-1', '/projects/a/list'],
++    ['another document over it', '/projects/a/list?doc=docs/x.md', '/projects/a/list?doc=docs/y.md'],
++    ['another sprint', '/projects/a/list?sprint=S1', '/projects/a/list?sprint=S2'],
++    ['another view', '/projects/a/list', '/projects/a/kanban'],
++    ['another project', '/projects/a/list', '/projects/b/list'],
++    ['another workspace', '/w/team/projects/a/list', '/projects/a/list'],
++    ['another review', '/projects/a/reviews/CR-7', '/projects/a/reviews/CR-8'],
++    ['a task’s page and its project', '/projects/a/tasks/ATM-1', '/projects/a/tasks'],
++    ['Settings’ sections', '/settings', '/settings/about'],
++  ])('%s: not the same', (_, a, b) => {
++    expect(sameAddress(a, b)).toBe(false);
++  });
++});
++
+ // ATM-964 (docs/settings-page-design.md §3, §4): Settings and Help, pages of their own
+ describe('the Settings and Help pages’ addresses', () => {
+   it('Settings is /settings on Look, its first section, and /settings/<section> on each other', () => {
+diff --git a/dashboard/tests/unit/app-tabs.test.ts b/dashboard/tests/unit/app-tabs.test.ts
+index d5586585..59928b96 100644
+--- a/dashboard/tests/unit/app-tabs.test.ts
++++ b/dashboard/tests/unit/app-tabs.test.ts
+@@ -405,6 +405,33 @@ describe('pinned tabs (ATM-807)', () => {
+   });
+ });
+ 
++// ATM-1118: opening what a tab already shows focuses that tab
++describe('the tab showing an address', () => {
++  it('the first in the sidebar’s order (the pinned before the open), the same page and what is over it', () => {
++    const tabs = new AppTabs();
++    tabs.start('/projects/a/list?task=ATM-1');
++    tabs.open('/projects/b');
++    tabs.open('/projects/a/list?task=ATM-1&q=x');
++    const [first, , third] = tabs.tabs;
++    expect(tabs.showing('/projects/a/list?task=ATM-1')?.id).toBe(first.id);
++    // Pinned, the third comes first in the sidebar
++    tabs.place(third.id, true);
++    expect(tabs.showing('/projects/a/list?task=ATM-1')?.id).toBe(third.id);
++    expect(tabs.showing('/projects/a/list?task=ATM-2')).toBeUndefined();
++    expect(tabs.showing('/projects/c')).toBeUndefined();
++  });
++
++  it('among the workspace shown’s tabs only', () => {
++    const tabs = new AppTabs();
++    tabs.perWorkspace = true;
++    tabs.start('/projects/a');
++    tabs.switchTo('work');
++    expect(tabs.showing('/projects/a')).toBeUndefined();
++    tabs.switchTo('default');
++    expect(tabs.showing('/projects/a')?.address).toBe('/projects/a');
++  });
++});
++
+ describe('tabs per workspace (ATM-842)', () => {
+   const shown = (tabs: AppTabs) => tabs.shown.map((t) => `${t.address}${t.pinned ? '*' : ''}`);
+   /** A window with tabs in default and work; `pins` as the app shares them */
+diff --git a/dashboard/tests/unit/context-menus.test.ts b/dashboard/tests/unit/context-menus.test.ts
+index d98a73ae..fdd62c6c 100644
+--- a/dashboard/tests/unit/context-menus.test.ts
++++ b/dashboard/tests/unit/context-menus.test.ts
+@@ -27,6 +27,7 @@ function deps(
+     tabs: () => tabs,
+     go: said('go'),
+     openTab: (address: string, background?: boolean) => done.push(`open-tab ${address} ${!!background}`),
++    duplicateTab: said('duplicate'),
+     closeTab: said('close'),
+     openWindow: vi.fn(async (address: string) => (done.push(`window ${address}`), true)),
+     copy: vi.fn(async (text: string) => void done.push(`copy ${text}`)),
+@@ -102,7 +103,8 @@ describe('the menus', () => {
+       'Close',
+       'Close Other Tabs',
+     ]);
+-    expect(await run(t1, 'duplicate')).toEqual(['open-tab /projects/a/kanban false']);
++    // A copy, whatever tab shows its address already (ATM-1118)
++    expect(await run(t1, 'duplicate')).toEqual(['duplicate /projects/a/kanban']);
+     // Moved: opened in its own window, then closed here
+     expect(await run(t1, 'to-window')).toEqual(['window /projects/a/kanban', 'close t1']);
+     expect(await run(t1, 'copy-link')).toEqual(['copy link:/projects/a/kanban']);
+@@ -215,9 +217,10 @@ describe('the menus', () => {
+       ['Remove a', false],
+     ]);
+     expect(menuItems({ kind: 'tab', id: 'r2' }, d.fake).map((i) => i.label)).toEqual(['Open in New Tab', 'Copy Link']);
+-    expect(await run({ kind: 'tab', id: 'r1' }, 'open-tab', d)).toEqual(['open-tab /projects/a/kanban false']);
++    // A copy of the row, which already shows its address (ATM-1118)
++    expect(await run({ kind: 'tab', id: 'r1' }, 'open-tab', d)).toEqual(['duplicate /projects/a/kanban']);
+     expect(await run({ kind: 'tab', id: 'r2' }, 'copy-link', d)).toEqual([
+-      'open-tab /projects/a/kanban false',
++      'duplicate /projects/a/kanban',
+       'copy link:/projects',
+     ]);
+     // An open tab's Close Other Tabs closes no row: here, nothing
+diff --git a/dashboard/tests/unit/menu-actions.test.ts b/dashboard/tests/unit/menu-actions.test.ts
+index c7ab00e4..972813e3 100644
+--- a/dashboard/tests/unit/menu-actions.test.ts
++++ b/dashboard/tests/unit/menu-actions.test.ts
+@@ -220,6 +220,7 @@ describe('the app’s menu on the page (T-512)', () => {
+     const did: string[] = [];
+     const tabs = {
+       open: () => {},
++      duplicate: () => {},
+       select: () => {},
+       selectRow: () => {},
+       close: () => did.push('close'),
+diff --git a/dashboard/tests/unit/tab-actions.test.ts b/dashboard/tests/unit/tab-actions.test.ts
+index c80c16e4..832f3cf8 100644
+--- a/dashboard/tests/unit/tab-actions.test.ts
++++ b/dashboard/tests/unit/tab-actions.test.ts
+@@ -38,6 +38,10 @@ function fakeTabs(answers: Partial<Record<string, string | null | undefined>> =
+       id: string;
+       home?: string;
+     }[],
++    /** The tab already showing an address (ATM-1118): here, `/projects/a` in t1 (the active one) and `/projects/x` in
++     * t5 (`sameAddress` is address.ts's rule, tested there) */
++    showing: (address: string) =>
++      ({ '/projects/a': { id: 't1' }, '/projects/x': { id: 't5' } })[address] as { id: string } | undefined,
+     open: (address: string, background?: boolean) => answer('open', address, ...(background ? ['background'] : [])),
+     select: (id: string) => answer('select', id),
+     close: (id: string) => answer('close', id),
+@@ -110,6 +114,27 @@ describe('the actions', () => {
+     expect(did).toEqual(['leave', 'go /open']);
+   });
+ 
++  // ATM-1118: what a tab already shows isn't opened again
++  it('a tab at an address a tab shows already: that tab shown instead, background or not; the one shown, nothing', () => {
++    for (const background of [false, true]) {
++      const tabs = fakeTabs();
++      const { win, did } = fakeWindow();
++      const actions = actionsOn(tabs, win);
++      actions.open('/projects/x', background);
++      actions.open('/projects/a', background);
++      expect(tabs.did).toEqual(['select t5']);
++      expect(did).toEqual(['leave', 'go /select']);
++    }
++  });
++
++  it('duplicate: a new tab, right of this one, shown, whatever tab shows its address already (ATM-1118)', () => {
++    const tabs = fakeTabs();
++    const { win, did } = fakeWindow();
++    actionsOn(tabs, win).duplicate('/projects/a');
++    expect(tabs.did).toEqual(['open /projects/a']);
++    expect(did).toEqual(['leave', 'go /open']);
++  });
++
+   it('select: another tab is left for it and shown; the one shown, nothing', () => {
+     const tabs = fakeTabs();
+     const { win, did } = fakeWindow();
+diff --git a/docs/test-reports/ATM-1118/dark-1-opened-in-background.png b/docs/test-reports/ATM-1118/dark-1-opened-in-background.png
+new file mode 100644
+index 00000000..a5d35410
+Binary files /dev/null and b/docs/test-reports/ATM-1118/dark-1-opened-in-background.png differ
+diff --git a/docs/test-reports/ATM-1118/dark-2-again-focuses-it.png b/docs/test-reports/ATM-1118/dark-2-again-focuses-it.png
+new file mode 100644
+index 00000000..cb6bb923
+Binary files /dev/null and b/docs/test-reports/ATM-1118/dark-2-again-focuses-it.png differ
+diff --git a/docs/test-reports/ATM-1118/dark-3-duplicate-copies.png b/docs/test-reports/ATM-1118/dark-3-duplicate-copies.png
+new file mode 100644
+index 00000000..a5c05c47
+Binary files /dev/null and b/docs/test-reports/ATM-1118/dark-3-duplicate-copies.png differ
+diff --git a/docs/test-reports/ATM-1118/light-1-opened-in-background.png b/docs/test-reports/ATM-1118/light-1-opened-in-background.png
+new file mode 100644
+index 00000000..ca01aa48
+Binary files /dev/null and b/docs/test-reports/ATM-1118/light-1-opened-in-background.png differ
+diff --git a/docs/test-reports/ATM-1118/light-2-again-focuses-it.png b/docs/test-reports/ATM-1118/light-2-again-focuses-it.png
+new file mode 100644
+index 00000000..67622382
+Binary files /dev/null and b/docs/test-reports/ATM-1118/light-2-again-focuses-it.png differ
+diff --git a/docs/test-reports/ATM-1118/light-3-duplicate-copies.png b/docs/test-reports/ATM-1118/light-3-duplicate-copies.png
+new file mode 100644
+index 00000000..11a692fa
+Binary files /dev/null and b/docs/test-reports/ATM-1118/light-3-duplicate-copies.png differ
+diff --git a/docs/test-reports/ATM-1118/report.md b/docs/test-reports/ATM-1118/report.md
+new file mode 100644
+index 00000000..8cc39e31
+--- /dev/null
++++ b/docs/test-reports/ATM-1118/report.md
+@@ -0,0 +1,44 @@
++# ATM-1118: opening what a tab already shows focuses that tab — test report
++
++Tested on 2026-12-18 on Linux, in the built dashboard (`pnpm run build:page`) under Playwright, Chromium, 1280 × 760,
++light and dark, as the app (its tabs in the sidebar), on the standard fixture's board.
++
++## ⌘-click, then ⌘-click again
++
++A ⌘-click on T-004's card opens it in a tab in the background; the board stays shown.
++
++| Light | Dark |
++| --- | --- |
++| ![Opened in the background, light](light-1-opened-in-background.png) | ![Opened in the background, dark](dark-1-opened-in-background.png) |
++
++The same ⌘-click again: the tab already showing T-004 is shown, though the click asked for the background, and no
++second T-004 tab opens.
++
++| Light | Dark |
++| --- | --- |
++| ![Focused, light](light-2-again-focuses-it.png) | ![Focused, dark](dark-2-again-focuses-it.png) |
++
++## Duplicate still copies
++
++Right-click ▸ Duplicate on T-004's tab makes a second T-004 tab, shown.
++
++| Light | Dark |
++| --- | --- |
++| ![Duplicated, light](light-3-duplicate-copies.png) | ![Duplicated, dark](dark-3-duplicate-copies.png) |
++
++## The other ways of opening, in the e2e tests
++
++- a list row's name ⌘-clicked, its task open in a tab already: that tab shown (`app.spec.ts`, the ⌘-click test);
++- a frozen board's review link a second time: the review's tab shown, no fourth tab;
++- a Projects row's card again: the task's tab shown; the row's Open in New Tab: a copy;
++- a link to a review whose tab has a Submit form half written: that tab shown, the form as it was; Duplicate: a page
++  with no form;
++- a card's review link, Open in New Tab with the review open already: its tab shown (`kanban.spec.ts`);
++- a plain click still opens the page in its own tab, whatever another tab shows.
++
++## Checks run
++
++- svelte-check, ESLint, Prettier: clean
++- the unit tests with coverage (2,283), the integration tests (892) and the repository checks (985), all passed
++- the whole e2e suite: 801 passed; the 69 screenshot tests fail outside Docker as expected; the one other failure
++  (`kanban.spec.ts`, Open in New Tab on an open review) was this change's, its test updated and passing
