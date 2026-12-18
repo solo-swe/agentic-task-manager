@@ -21870,14 +21870,14 @@
       "description": "sidedb 0.3 is out. Put it through what atm needs, as [0.2's spike](docs/sidedb-0.2-spike.md) did (ATM-1125), and write what changed.\n\n## 1. What 0.3 changes, from its public docs\nIts changelog and docs.rs only. In particular SDB-IN-8 (`Items::count`, `Items::ids`) and SDB-IN-9 (a call's cost no longer growing with the database), and what became of 0.2's unfiled proposals (a handle that never syncs on its own, `Change` as JSON).\n\n## 2. The spike\n`spikes/sidedb-0.3/`, a workspace of its own outside atm's, never built by CI, on `sidedb` 0.3 from crates.io: 0.2's sections on 0.3, counts and IDs where 0.2 loaded items, and the same measurements so the three versions compare. Linux; the Windows VM for the per-call probe and the pushes.\n\n## 3. The report\n`docs/sidedb-0.3-spike.md`: the result, what held, the numbers beside 0.1's and 0.2's, what it changes in [atm on sidedb](docs/git-ref-store-design.md), and what to propose to sidedb (filed only with the user's go-ahead). Reviewed with the user.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "spikes/sidedb-0.3/",
         "docs/sidedb-0.3-spike.md"
       ],
       "created_at": "2026-12-18T20:54:07Z",
-      "updated_at": "2026-12-18T20:54:09Z",
+      "updated_at": "2026-12-18T20:59:55Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21896,7 +21896,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "3fb288d92d779a831ddb21f911cba5dbae6b282f",
+      "code_reviews": [
+        {
+          "id": "01a28af4-4b26-70a7-a2a5-e3f1bd3f7126",
+          "ref": "CR-454"
+        }
+      ],
+      "review_requested_at": "2026-12-18T20:59:55Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-18T20:59:55Z",
+          "kind": "review",
+          "text": "CR-454: sidedb 0.3 spike: the report",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }

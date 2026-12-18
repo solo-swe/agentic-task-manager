@@ -1,0 +1,47 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "a19731afc830a0865ad06e56ed84d38ea73a712c",
+    "head": "3fb288d92d779a831ddb21f911cba5dbae6b282f"
+  },
+  "files": [
+    {
+      "path": "docs/sidedb-0.3-spike.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.3/.gitignore",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.3/Cargo.lock",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.3/Cargo.toml",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.3/README.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.3/src/main.rs",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "spikes/sidedb-0.3/src/model.rs",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-18T20:59:55Z"
+}
