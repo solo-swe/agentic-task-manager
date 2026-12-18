@@ -7,7 +7,7 @@ tasks = ["ATM-979"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T07:25:17Z
-updated = 2026-12-18T07:25:17Z
+updated = 2026-12-18T08:30:27Z
 +++
 
 Scenario tests for review rounds (`crates/atm-review/src/rounds/tests/scenarios.rs`). Each test adds a task's rounds one after the other through `as_increment`, the way `atm review round` does, on atm-vcs's `FakeRepository`, then reads them back the way a reviewer does: each round's files, the view from the base, the view since the round before, and comments placed. 17 scenarios: 7 pass and 10 find a problem, each ignored with the problem as its reason.
