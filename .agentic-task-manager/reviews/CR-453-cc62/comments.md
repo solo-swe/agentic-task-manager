@@ -3,3 +3,77 @@
   Use proper graphviz or mermaid diagrams
   - **claude:04883633** · 2026-12-18T21:42:58Z · c2
     Done: the three text drawings are Mermaid git graphs now (`gitGraph`). §1 is the shared sprint branch with this task's commits as squares. §2 is the task branch beside the sprint branch. §4 has the merge M, and is tagged with the two rounds and their bases (`base 1` at b, `base 2` at Y1), so the merge-base rule shows on the drawing too. I checked all three draw in the dashboard's details panel (CompMD's Mermaid pack); GitHub renders `gitGraph` too. New round 2.
+
+## docs/review-rounds-and-branches.md:12 · round 2 · t2
+> A is this task (the square commits), X and Y are other tasks:
+
+- [ ] **Hakan Serce** · 2026-12-18T23:17:50Z · c3
+  Actually this gave me another idea. So, in many cases just going through with one branch per task can eliminate all of these confusions, but it can result in a lot of merging issues as well, especially when there are big changes touching a lot of overlapping files. That would require more precise tracking of dependencies, blocking, repeating the same change in multiple places, which are all problems no better than the current problems we are having. So, I think asking every project to follow one-branch-per-task model would not be realistic.
+
+  We should support both one-branch-per-task and single sprint branch or in general single branch models, and let the user choose which one they work with in tandem with the review mode (async, batch, blocking and so on).
+
+  Then , if we realistically have to support single branch where multiple tasks have to work together, how do we handle this?
+
+  I think the answer is not building our own set of diffing logic on top of gits. I think it is about carrying more accurate information and making it available to all such CRs.
+
+  What I mean is: each comment is associated with a tuple (commit, file, line) and they are not just part of a single review. Note that the commit in the tuple above is not the latest commit in the CR where we do the review, it is the latest commit of that line, like in the sense of git blame. We still store the review# & latest commit# where an issue was captured, but the actual thing we capture is deterministic and the definition is stable. So, with this I think we will have a solid foundation in our comments.
+
+  Second, we need to track, which commit belongs to which task, I think we already do this.
+
+  With this now we have the following solid foundation to be clear:
+  1. A CR in the first round captures the baseline commit and round1 commit. And each round on top only adds roundN commit. The model is conceptually something like 
+     ```CR::new(task#, baseline_commit#).addRound(round1commit#).addRound(round2commit#)...```
+  2. Now the changes that are part of a round are the following:
+      - diff(roundN, baseline)
+      - and for each submodule we need to find the submodule diffs, by firs finding submodule commits corresponding to baseline and roundN, and diff them
+  3. For each of these changes, for each line we know the latest change commit for them (git blame?)
+  4. Also because we now what commit belongs to what task (task.commits()), and we know what other CRs belog to the task (task.crs()), now we can show any diff from any commit range, and figure out which belongs to which CR. (??this needs a quick code snipped here to show that it is deterministically doable)
+        
+
+  For Live Reviews, there is no round, we only capture the baseline commit, and user can even change the baseline against which they want to "watch & comment live" the changes.  For live review comments, the commit in (commit, file, line) tuple is either an actual commit (if the change is already committed, or a special "live" commit number, which basically means this comment was on a file that wasn't committed yet at the time. 
+
+  Then using these two it comes down to how we display things. 
+  1. We can display the full range of files between roudN and baseline (full round N), or we can show roundN..roundM. And we can color code/annotate/hide the lines that doesn't belong to this CR.
+  2. Maybe we can make it toggles/options to use color codes or annotations for changes in this range that belong to different CRs/Tasks.
+  ...
+
+  Thoughts?
+  - **claude:04883633** · 2026-12-18T23:18:47Z · c4
+    I agree, and I think it's better than what I wrote: it moves the question "which lines are this task's?" from building a tree (picking commits, applying patches: where every §3.1 problem comes from) to showing one, on trees git already has. The same rule also covers both ways of working, so a branch per task becomes an option rather than a requirement: on a task branch, lines merged in from the sprint branch blame to X's and Y's commits, which belong to other tasks. That's §4's base-moves case solved without the merge base.
+
+    **Step 4 is deterministic.** Each input is fixed by commit IDs, and atm records which task made each commit:
+
+    ```rust
+    /// Who each changed line of a round belongs to: a pure function of (base, head, path, diff options) and atm's
+    /// commit → task record, so it can be cached by those keys.
+    fn attribute(base: Commit, head: Commit, git: &Git, owner: &CommitOwners) -> Vec<LineOwner> {
+        let mut lines = Vec::new();
+        for file in git.changed_files(base, head) {
+            // blame from base to head: each line's origin (commit, path, line in that commit); a line older than base
+            // is a "boundary" line, part of the base
+            for line in git.blame(head, &file.path, base).lines_in(&file.hunks) {
+                let owner = match line.origin {
+                    Origin::Boundary => Owner::Base,
+                    Origin::Commit(c) => owner.task_of(c).map_or(Owner::Unknown(c), Owner::Task),
+                };
+                // its review and round: the round whose head has the commit and whose previous head doesn't
+                lines.push(LineOwner { line, owner });
+            }
+        }
+        lines
+    }
+    ```
+
+    **The comment's anchor** should be the blame origin exactly as git reports it: (origin commit, path in that commit, line number in that commit). The line number in roundN moves; this one never does. Finding the comment in a later round is then a lookup: blame the new head, find the line whose origin is that tuple. If there isn't one, a commit changed the line, and that commit is known, which gives a deterministic "outdated, changed by <commit>".
+
+    **Four cases the model has to answer:**
+    1. **Deleted lines** have no line in roundN to blame. `git blame --reverse base..head` gives the last commit where the line still existed; the next commit on the path deleted it, and that commit's task owns the deletion.
+    2. **A line changed by two tasks** (A, then X) blames to X only, so A's version is gone from the tree. The honest view shows it as X's line, with "also changed by A in <commit>" from `git log -L` on that range. I don't think we can show "A's change alone" without rebuilding, and we shouldn't try.
+    3. **Rebases and squashes** give commits new IDs, and the commit → task record stops matching. That needs a fallback: the task key in the commit message (as today), or a patch-id match against the recorded commits. atm can also record the rewrite when it does one itself.
+    4. **Live comments** on lines not committed yet: git already blames them as "not committed yet". When `atm vcs commit` makes the commit, atm re-anchors them to the new commit. That stays deterministic because atm made the commit and knows the old and new line positions.
+
+    Submodules work as you say. For a line inside one, the owner is the superproject commit that moved the submodule, unless we record task commits in the submodule too.
+
+    **Unchanged:** the round recipe (base and round commits, no `.diff` files), the `refs/atm/rounds/…` refs that keep round commits alive, and the cache, now keyed by (base, head, path, options).
+
+    I'll revise the analysis around this model as round 3: anchoring, attribution, the four cases, live reviews, the display options (annotate, color or hide other tasks' lines), and the choice between a branch per task and one shared branch tied to the review mode. I'll do it as soon as I've finished ATM-1119, which I'm in the middle of.

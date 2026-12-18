@@ -2,12 +2,12 @@
 id = "01a28aed-bbed-71b2-85e3-7f236deacc62"
 number = 453
 title = "Review rounds and task branches: why the branch, and what follows"
-status = "open"
+status = "changes_requested"
 tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:52:45Z
-updated = 2026-12-18T22:51:21Z
+updated = 2026-12-18T23:18:47Z
 +++
 
 The analysis you asked for in the loop: why we wanted a branch per task, before deciding how agents work once every round is a commit range. This round is the document only, `docs/review-rounds-and-branches.md`. No code has changed yet.
