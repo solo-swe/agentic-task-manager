@@ -5,6 +5,7 @@ import {
   groupedTitle,
   knownProjectName,
   knownTabLayout,
+  knownTabSize,
   rowLabel,
   tabGroups,
   tabNaming,
@@ -30,6 +31,17 @@ describe('what is kept (ATM-1091)', () => {
     [undefined, 'titled'],
   ] as const)('a tab layout %j reads as %s', (value, layout) => {
     expect(knownTabLayout(value)).toBe(layout);
+  });
+
+  it.each([
+    ['minimal', 'minimal'],
+    ['card', 'card'],
+    ['Card', 'minimal'],
+    ['large', 'minimal'],
+    [2, 'minimal'],
+    [undefined, 'minimal'],
+  ] as const)('a tab size %j reads as %s (ATM-1110)', (value, size) => {
+    expect(knownTabSize(value)).toBe(size);
   });
 });
 

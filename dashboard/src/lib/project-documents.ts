@@ -1,7 +1,8 @@
 // The task manager's document source (ATM-571): a project's files from its working copy, through the REST API (or
 // the app's commands), as the document viewer reads them (lib/documents/source.ts).
 import { browserFetch, v1FileUrl } from './api/http';
-import { loadDocument, repositoryFile } from './documents';
+import { documentTitle, loadDocument, repositoryFile } from './documents';
+import { learnDocuments } from './known-documents.svelte';
 import { textOf, type DocumentSource } from './documents/source';
 import { fileRef } from './repo';
 
@@ -11,7 +12,12 @@ type Meta = Parameters<typeof repositoryFile>[2];
 export function projectDocuments(id: string, meta: () => Meta): DocumentSource {
   return {
     id,
-    load: (path, since) => loadDocument(id, path, browserFetch, since),
+    load: async (path, since) => {
+      const result = await loadDocument(id, path, browserFetch, since);
+      // Its title, for the sidebar's card tabs (ATM-1110)
+      if ('document' in result) learnDocuments(id, [{ path, title: documentTitle(result.document) }]);
+      return result;
+    },
     // The working copy's file; in the app, read through its commands (CompMd's view folder, ATM-898)
     imageUrl: (path) => v1FileUrl(id, path),
     repositoryLink: (doc, ref) => {

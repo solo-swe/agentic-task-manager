@@ -56,6 +56,8 @@ export interface Prefs {
   sidebarProjectName: string;
   /** The sidebar's tabs: 'titled' (each with its project) or 'grouped' (under a header per project; ATM-1091) */
   sidebarTabLayout: string;
+  /** The sidebar's Pinned and Open tabs: 'minimal' (one line) or 'card' (with what they show's title; ATM-1110) */
+  sidebarTabSize: string;
   /** The app's icon shows the workspace's needs-you count (T-517's switch, T-518's badge) */
   needsYouBadge: boolean;
   /** The app notifies when a project's needs-you count goes up (T-520) */

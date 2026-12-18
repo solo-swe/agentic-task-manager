@@ -32,7 +32,14 @@ import {
 import { compareVersions } from './changelog';
 import { getPref, setPref, storageAvailable } from './prefs';
 import { dashboardVersion } from './release-notes';
-import { knownProjectName, knownTabLayout, type ProjectNameShown, type TabLayout } from './sidebar-look';
+import {
+  knownProjectName,
+  knownTabLayout,
+  knownTabSize,
+  type ProjectNameShown,
+  type TabLayout,
+  type TabSize,
+} from './sidebar-look';
 import { knownChoice, type NeedsYouChoice } from './needs-you-choice';
 import {
   DEFAULT_DOC_STYLE,
@@ -125,7 +132,7 @@ import { statusListAddress } from './sprint-param';
 import { filterParamsOf, sameFilters, statusesAddress, withFilterParams, withoutFilterParams } from './filter-params';
 import type { Release } from './releases';
 import { NO_SPRINTS, type SprintModel } from './sprints';
-import { DEFAULT_VOCABULARY, type Vocabulary } from './vocab';
+import { DEFAULT_VOCABULARY, statusLabel, taskKind, type StatusKind, type Vocabulary } from './vocab';
 import { loadWorktrees, mergeWorktrees, type Worktree, type WorktreesResult } from './worktrees';
 import {
   defaultView,
@@ -289,6 +296,28 @@ export class DashboardState {
   setSidebarTabLayout(value: string) {
     this.sidebarTabLayout = knownTabLayout(value);
     setPref('sidebarTabLayout', this.sidebarTabLayout);
+  }
+
+  /** The sidebar's tabs one line each, or cards with the title and status of what they show (ATM-1110) */
+  sidebarTabSize = $state<TabSize>(knownTabSize(getPref('sidebarTabSize', 'minimal')));
+
+  setSidebarTabSize(value: string) {
+    this.sidebarTabSize = knownTabSize(value);
+    setPref('sidebarTabSize', this.sidebarTabSize);
+  }
+
+  /** Task `ref` of project `id` as a card tab shows it (ATM-1110): its name, its status's kind (atm's) and label, from the
+   * project shown or one kept from before (T-525); null for a project not loaded, or a task it doesn't have */
+  cardTask(id: string, ref: string): { name: string; kind: StatusKind | undefined; label: string } | null {
+    let task: Task | undefined;
+    let vocab: Vocabulary;
+    if (id === this.projectId && this.loaded) [task, vocab] = [this.findTask(ref), this.vocab];
+    else {
+      const kept = this.kept.get(this.#keptKey(id))?.loaded;
+      if (!kept) return null;
+      [task, vocab] = [findTask(ref, [kept.taskMap], kept.meta), kept.vocab];
+    }
+    return task ? { name: task.name, kind: taskKind(task), label: statusLabel(vocab, task.status) } : null;
   }
 
   /** The app's icon shows the needs-you count (Settings, T-517; the badge itself is T-518's); remembered */

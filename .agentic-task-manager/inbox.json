@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 65,
+  "next": 68,
   "items": [
     {
       "id": "IN-30",
@@ -779,6 +779,30 @@
       "created_at": "2026-12-18T10:07:28Z",
       "created_by": "Hakan Serce",
       "updated_at": "2026-12-18T10:07:28Z"
+    },
+    {
+      "id": "IN-65",
+      "text": "Make frozen tabs a feature. Default disabled.",
+      "state": "created",
+      "created_at": "2026-12-18T22:27:31Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-18T22:27:31Z"
+    },
+    {
+      "id": "IN-66",
+      "text": "Add a pin button/icon on each tab visibile when hovered similar to frozen toggel. When clicked it behaves similar to Pin/Unpin menu item",
+      "state": "created",
+      "created_at": "2026-12-18T22:28:21Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-18T22:28:21Z"
+    },
+    {
+      "id": "IN-67",
+      "text": "Make project name vs grouping settings separate for Pinned Tabs and Regular Tabs. So, I can choose grouped by project for pinned and ungrouped for regular tabs for instance.",
+      "state": "created",
+      "created_at": "2026-12-18T22:29:19Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-18T22:29:19Z"
     }
   ]
 }

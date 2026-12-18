@@ -13,10 +13,26 @@ export function knownStatus(project: string, reference: string): ReviewStatus | 
   return known[key(project, reference)] ?? null;
 }
 
-/** The reviews of `project` just listed or shown, with their statuses */
-export function learnReviews(project: string, reviews: readonly { reference: string; status: ReviewStatus }[]): void {
-  for (const r of reviews)
-    if (known[key(project, r.reference)] !== r.status) known[key(project, r.reference)] = r.status;
+// Their titles too, for the sidebar's card tabs (ATM-1110)
+const titles = $state<Record<string, string>>({});
+
+/** What the page knows of `reference` in `project`: its title and status, once listed or shown */
+export function knownReview(project: string, reference: string): { title: string; status: ReviewStatus } | null {
+  const k = key(project, reference);
+  const status = known[k];
+  return status && k in titles ? { title: titles[k], status } : null;
+}
+
+/** The reviews of `project` just listed or shown, with their statuses and titles */
+export function learnReviews(
+  project: string,
+  reviews: readonly { reference: string; status: ReviewStatus; title?: string }[],
+): void {
+  for (const r of reviews) {
+    const k = key(project, r.reference);
+    if (known[k] !== r.status) known[k] = r.status;
+    if (r.title !== undefined && titles[k] !== r.title) titles[k] = r.title;
+  }
 }
 
 // The reviews the Reviews tab listed as unreadable (ATM-617), by project and reference, with why: a task's link to one

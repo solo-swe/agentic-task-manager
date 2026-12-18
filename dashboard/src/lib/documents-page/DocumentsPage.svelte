@@ -20,6 +20,7 @@
     type Folder,
   } from '../document-list';
   import { formatAgoOrDate } from '../format';
+  import { learnDocuments } from '../known-documents.svelte';
   import { latest } from '../latest';
   import { currentAddress, navigate } from '../navigation';
   import { getPref, setPref } from '../prefs';
@@ -50,7 +51,10 @@
       const result = await loadDocuments(id, '', undefined, validators);
       if (!ask.current()) return;
       problem = null;
-      if (!result.unchanged) [listing, validators] = [result.listing, result.validators];
+      if (!result.unchanged) {
+        [listing, validators] = [result.listing, result.validators];
+        learnDocuments(id, result.listing.documents);
+      }
     } catch (e) {
       if (ask.current()) problem = `The documents couldn’t be read: ${(e as Error).message}`;
     } finally {

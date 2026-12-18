@@ -30,6 +30,10 @@ vi.mock('../../src/lib/documents', () => ({
     fakes.asked.push(['where', ...args]);
     return fakes.where;
   },
+  documentTitle: (d: { title: string }) => `title of ${d.title}`,
+}));
+vi.mock('../../src/lib/known-documents.svelte', () => ({
+  learnDocuments: (...args: unknown[]) => fakes.asked.push(['learn', ...args]),
 }));
 vi.mock('../../src/lib/repo', () => ({
   fileRef: (...args: unknown[]) => ({ ref: args }),
@@ -63,8 +67,22 @@ describe('projectDocuments', () => {
   it('loads the project’s documents with the browser’s fetch, from where it was told', async () => {
     const source = projectDocuments('p1', () => ({}));
     expect(source.id).toBe('p1');
-    expect(await source.load('docs/a.md', { etag: '"e"' })).toBe('loaded');
+    fakes.loaded = { unchanged: true };
+    expect(await source.load('docs/a.md', { etag: '"e"' })).toBe(fakes.loaded);
     expect(fakes.asked).toEqual([['load', 'p1', 'docs/a.md', fakes.fetch, { etag: '"e"' }]]);
+  });
+
+  it('a document it loads tells its title, for the sidebar’s card tabs (ATM-1110); one unchanged or missing nothing', async () => {
+    const source = projectDocuments('p1', () => ({}));
+    fakes.loaded = { unchanged: false, document: { title: 'A' } };
+    await source.load('docs/a.md');
+    fakes.loaded = { unchanged: true };
+    await source.load('docs/a.md', { etag: '"e"' });
+    fakes.loaded = { unchanged: false, error: 'missing', message: 'gone' };
+    await source.load('docs/gone.md');
+    expect(fakes.asked.filter((a) => a[0] === 'learn')).toEqual([
+      ['learn', 'p1', [{ path: 'docs/a.md', title: 'title of A' }]],
+    ]);
   });
 
   it('its images from the files route, in the app too, which reads it through its commands (ATM-898)', () => {

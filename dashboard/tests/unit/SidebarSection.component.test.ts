@@ -23,6 +23,7 @@ describe('SidebarSection', () => {
     dashboard.setSidebarStripe(true);
     dashboard.setSidebarProjectName('both');
     dashboard.setSidebarTabLayout('titled');
+    dashboard.setSidebarTabSize('minimal');
   });
 
   it('shows the choices made, and a sidebar of two projects whose tabs each say their project', () => {
@@ -36,10 +37,33 @@ describe('SidebarSection', () => {
       'WEB - Documents',
       'ATM - Code Reviews',
       'WEB - CR-12',
+      'ATM-1110',
       'All - Overview',
       'ATM - sidebar-design.md',
     ]);
-    expect(container.querySelectorAll('#sidebar-sample [data-sample-tab] .sample-mark')).toHaveLength(5);
+    expect(container.querySelectorAll('#sidebar-sample [data-sample-tab] .sample-mark')).toHaveLength(6);
+    expect(checked(container, 'sidebar-size')).toBe('Minimal');
+    expect(container.querySelector('#sidebar-sample [data-sample-card]')).toBeNull();
+  });
+
+  it('tab size card: a review’s, a task’s and a document’s tab show their title, the first two their status, and it is kept', async () => {
+    const { container } = render(SidebarSection);
+    await fireEvent.click(container.querySelector('#sidebar-size-card')!);
+    expect(dashboard.sidebarTabSize).toBe('card');
+    expect(checked(container, 'sidebar-size')).toBe('Card');
+    expect(JSON.parse(localStorage.getItem('atm-dashboard')!).sidebarTabSize).toBe('card');
+    const cards = [...container.querySelectorAll<HTMLElement>('#sidebar-sample .sample-tab.card')].map((el) => [
+      el.querySelector('.sample-name')!.textContent,
+      el.querySelector('[data-sample-card]')!.textContent,
+      !!el.querySelector('.sample-status'),
+    ]);
+    expect(cards).toEqual([
+      ['WEB - CR-12', 'The pricing page’s new copy', true],
+      ['ATM-1110', 'Settings ▸ Sidebar: minimal or card tabs', true],
+      ['ATM - sidebar-design.md', 'Sidebar design', false],
+    ]);
+    // The pages with no title of their own stay one line
+    expect(container.querySelectorAll('#sidebar-sample .sample-tab:not(.card)')).toHaveLength(4);
   });
 
   it('the color stripe off: no tab in the sample has it, and it is kept', async () => {
@@ -76,10 +100,11 @@ describe('SidebarSection', () => {
       'Documents',
       '[WEB · Website]',
       'CR-12',
+      '[ATM · Agentic Task Manager]',
+      'ATM-1110',
+      'sidebar-design.md',
       '[Other]',
       'All - Overview',
-      '[ATM · Agentic Task Manager]',
-      'sidebar-design.md',
     ]);
   });
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Settings ▸ Sidebar (ATM-1091): what the app's sidebar shows. Its tabs' color stripe, how it names a project (its
-  // key, its name or both), and whether its tabs (Pinned and Open alike) each say their project or are grouped under a
-  // header per project. Remote projects are always under their machine's header (ATM-1092): nothing to set. Beside
+  // key, its name or both), whether its tabs (Pinned and Open alike) each say their project or are grouped under a
+  // header per project, and whether they are one line or cards with the title and status of what they show (ATM-1110). Remote projects are always under their machine's header (ATM-1092): nothing to set. Beside
   // the choices, a sidebar of two sample projects, named and laid out by the same rules as the sidebar
   // (lib/sidebar-look.ts), changing as they do
   import { scopeName, type ProjectNaming } from '../places';
@@ -12,10 +12,13 @@
     PROJECT_NAMES,
     rowLabel,
     TAB_LAYOUTS,
+    TAB_SIZES,
     tabNaming,
     type ProjectNameShown,
     type TabLayout,
+    type TabSize,
   } from '../sidebar-look';
+  import { REVIEW_STATUS, taskStatus, type TabCard } from '../tab-cards';
   import { dashboard } from '../state.svelte';
   import Icon, { type IconName } from '../ui/Icon.svelte';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
@@ -25,17 +28,21 @@
     titled: 'Project in each title',
     grouped: 'Grouped by project',
   };
+  const SIZE_LABELS: Record<TabSize, string> = { minimal: 'Minimal', card: 'Card' };
 
   /** The sample's projects, each with its color's place in the palette */
   const PROJECTS: Record<string, ProjectNaming & { color: number }> = {
     atm: { key: 'ATM', name: 'Agentic Task Manager', color: 0 },
     web: { key: 'WEB', name: 'Website', color: 3 },
   };
-  /** The sample's tabs: their project (none for All Projects'), what they show, their icon */
+  /** The sample's tabs: their project (none for All Projects'), what they show, their icon; `own`: a task's own page,
+   * titled by its key alone; `card`: what it shows as a card (ATM-1110), for a page with a title of its own */
   interface SampleTab {
     project: string | null;
     page: string;
     icon: IconName;
+    own?: boolean;
+    card?: TabCard;
   }
   const PINNED: SampleTab[] = [
     { project: 'atm', page: 'Tasks', icon: 'list-todo' },
@@ -43,17 +50,32 @@
     { project: 'atm', page: 'Code Reviews', icon: 'file-diff' },
   ];
   const OPEN: SampleTab[] = [
-    { project: 'web', page: 'CR-12', icon: 'file-diff' },
+    {
+      project: 'web',
+      page: 'CR-12',
+      icon: 'file-diff',
+      card: { title: 'The pricing page’s new copy', status: REVIEW_STATUS.approved },
+    },
+    {
+      project: 'atm',
+      page: 'ATM-1110',
+      icon: 'list-todo',
+      own: true,
+      card: { title: 'Settings ▸ Sidebar: minimal or card tabs', status: taskStatus('active', 'In Progress') },
+    },
     { project: null, page: 'Overview', icon: 'layout-grid' },
-    { project: 'atm', page: 'sidebar-design.md', icon: 'file-text' },
+    { project: 'atm', page: 'sidebar-design.md', icon: 'file-text', card: { title: 'Sidebar design', status: null } },
   ];
 
   const shown = $derived(dashboard.sidebarProjectName);
   const grouped = $derived(dashboard.sidebarTabLayout === 'grouped');
+  const cards = $derived(dashboard.sidebarTabSize === 'card');
   const projectOf = (tab: SampleTab) => tab.project;
   const scopeOf = (id: string | null) => scopeName(id, id === null ? undefined : tabNaming(PROJECTS[id], shown));
-  /** A tab's title, as the sidebar gives it: grouped, without its project; All Projects' keeps its whole title */
+  /** A tab's title, as the sidebar gives it: grouped, without its project; All Projects' keeps its whole title; a
+   * task's page, its key */
   function titleOf(tab: SampleTab): string {
+    if (tab.own) return tab.page;
     const title = `${scopeOf(tab.project)} - ${tab.page}`;
     return grouped && tab.project !== null ? groupedTitle(title, scopeOf(tab.project)) : title;
   }
@@ -107,6 +129,24 @@
           >
         {/each}
       </div>
+
+      <h2 class="settings-label" id="sidebar-size-title">Tab size</h2>
+      <div class="mode-switch" role="radiogroup" aria-labelledby="sidebar-size-title" id="sidebar-size">
+        {#each TAB_SIZES as size (size)}
+          <button
+            class="mode-btn"
+            class:active={dashboard.sidebarTabSize === size}
+            id="sidebar-size-{size}"
+            role="radio"
+            aria-checked={dashboard.sidebarTabSize === size}
+            onclick={() => dashboard.setSidebarTabSize(size)}>{SIZE_LABELS[size]}</button
+          >
+        {/each}
+      </div>
+      <p class="settings-note">
+        As cards, a task’s, a code review’s or a document’s tab also shows its title, and a task’s or a review’s its
+        status.
+      </p>
     </div>
 
     <figure class="sidebar-look-preview" aria-labelledby="sidebar-preview-title">
@@ -126,10 +166,19 @@
             {#if grouped && (index === 0 || list[index - 1].project !== tab.project)}
               <div class="sample-group" data-sample-group={tab.project ?? ''}>{headerOf(tab.project)}</div>
             {/if}
-            <div class="sample-tab" data-sample-tab style:--project-color={colorOf(tab.project)}>
+            {@const card = cards ? tab.card : undefined}
+            <div class="sample-tab" class:card={!!card} data-sample-tab style:--project-color={colorOf(tab.project)}>
               {#if colorOf(tab.project)}<span class="sample-mark"></span>{/if}
               <Icon name={tab.icon} size={14} />
               <span class="sample-name">{titleOf(tab)}</span>
+              {#if card}
+                {#if card.status}
+                  <span class="sample-status" style:color={card.status.color}
+                    ><Icon name={card.status.icon} size={14} /></span
+                  >
+                {/if}
+                <span class="sample-card-title" data-sample-card>{card.title}</span>
+              {/if}
             </div>
           {/each}
         {/each}
@@ -202,10 +251,38 @@
     color: var(--text-muted);
     flex: none;
   }
+  /* A card (ATM-1110), as the sidebar's: the status under the icon, the title under the id */
+  .sample-tab.card {
+    align-items: start;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    row-gap: var(--space-1);
+  }
+  .sample-status {
+    display: inline-flex;
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .sample-tab .sample-status :global(.icon) {
+    color: inherit;
+  }
+  .sample-card-title {
+    -webkit-box-orient: vertical;
+    color: var(--text-muted);
+    display: -webkit-box;
+    font-size: var(--text-xs);
+    grid-column: 2;
+    grid-row: 2;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.35;
+    overflow: hidden;
+  }
   .sample-row :global(.project-logo) {
     flex: none;
   }
   .sample-name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

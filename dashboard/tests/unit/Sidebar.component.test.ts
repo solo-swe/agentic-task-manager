@@ -8,6 +8,10 @@ import { customization } from '../../src/lib/customization.svelte';
 import type { ProjectEntry, ProjectSummary } from '../../src/lib/load';
 import Sidebar from '../../src/lib/shell/Sidebar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
+import { learnDocuments } from '../../src/lib/known-documents.svelte';
+import { learnReviews } from '../../src/lib/reviews/known.svelte';
+import type { TasksFile } from '../../src/lib/types';
+import { loadIntoDashboard } from './components.helpers';
 import { summary as fullSummary } from './summary.helpers';
 
 // The app's sidebar (ATM-807, docs/tab-focused-layout-design.md §5.1; ATM-961: no New Tab): the Projects rows, the
@@ -841,5 +845,114 @@ describe('what Settings ▸ Sidebar asks it to show (ATM-1091)', () => {
       'Beta - Tasks',
       'All - Overview',
     ]);
+  });
+});
+
+describe('card tabs (Settings ▸ Sidebar ▸ Tab size, ATM-1110)', () => {
+  /** The Open tabs shown as cards: each one's id line, the title under it, its status as a screen reader hears it */
+  const cards = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLElement>('#app-sidebar-open .app-sidebar-tab.card')].map((el) => [
+      el.querySelector('.app-sidebar-name')!.firstChild!.textContent,
+      el.querySelector('.app-sidebar-card-title')!.firstChild!.textContent,
+      el.querySelector('.app-sidebar-card-status')?.getAttribute('title') ?? null,
+    ]);
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    dashboard.projects = [project('a', 'Alpha', summary()), project('b', 'Beta', null)];
+    dashboard.projectsLoaded = true;
+    dashboard.sidebarOpen = true;
+    // Alpha shown: its tasks loaded, one of its reviews listed and one of its documents read
+    loadIntoDashboard({
+      meta: { project: 'Alpha' },
+      tasks: [{ id: 'ALP-3', name: 'Sign in with a passkey', type: 'feature', status: 'in_progress' }],
+    } as TasksFile);
+    dashboard.projectId = 'a';
+    learnReviews('a', [{ reference: 'CR-7', status: 'approved', title: 'The new sign-in' }]);
+    learnDocuments('a', [{ path: 'docs/sign-in.md', title: 'Signing in' }]);
+    appTabs.start('/projects/a/kanban');
+    appTabs.syncRows('default', ['a', 'b', '*']);
+    for (const address of [
+      '/projects/a/tasks/ALP-3',
+      '/projects/a/reviews/CR-7',
+      '/projects/a/documents/docs/sign-in.md',
+      '/projects/a/reviews/CR-9',
+      '/projects/b/tasks/BET-1',
+    ])
+      appTabs.open(address);
+    appTabs.select(appTabs.tabs.find((t) => t.address === '/projects/a/kanban')!.id);
+  });
+  afterEach(() => {
+    dashboard.setSidebarTabSize('minimal');
+    dashboard.setSidebarTabLayout('titled');
+    dashboard.projectId = null;
+    dashboard.sidebarOpen = true;
+    history.replaceState(null, '', '/');
+  });
+
+  it('minimal, as before: every tab one line', () => {
+    const { container } = render(Sidebar);
+    expect(container.querySelector('.app-sidebar-tab.card')).toBeNull();
+    expect(container.querySelector('.app-sidebar-card-title')).toBeNull();
+  });
+
+  it('cards: a task’s, a review’s and a document’s tab show its title, the first two their status; the rest stay one line', () => {
+    dashboard.setSidebarTabSize('card');
+    const { container } = render(Sidebar);
+    expect(cards(container)).toEqual([
+      ['ALP-3', 'Sign in with a passkey', 'In Progress'],
+      ['ALP - CR-7', 'The new sign-in', 'Approved'],
+      ['ALP - sign-in.md', 'Signing in', null],
+    ]);
+    // A review not listed yet, a project not loaded, and a page with no title of its own: one line
+    for (const address of ['/projects/a/reviews/CR-9', '/projects/b/tasks/BET-1', '/projects/a/kanban'])
+      expect(row(container, address)).not.toHaveClass('card');
+    // In its status's color, as the Kanban and the reviews list color it
+    expect(
+      row(container, '/projects/a/reviews/CR-7').querySelector<HTMLElement>('.app-sidebar-card-status')!.style.color,
+    ).toBe('var(--green)');
+    // A screen reader hears the title and the status as the tab's description
+    const button = tabOf(container, '/projects/a/tasks/ALP-3');
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toBe(
+      'Sign in with a passkey, In Progress',
+    );
+    expect(tabOf(container, '/projects/a/reviews/CR-9')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('a tab whose item the page learns of becomes a card then, and follows what changes', () => {
+    // (A review of its own: what the page knows is the page's, for every test after this one)
+    appTabs.open('/projects/a/reviews/CR-11');
+    dashboard.setSidebarTabSize('card');
+    const { container } = render(Sidebar);
+    expect(row(container, '/projects/a/reviews/CR-11')).not.toHaveClass('card');
+    learnReviews('a', [{ reference: 'CR-11', status: 'changes_requested', title: 'Passkeys' }]);
+    learnReviews('a', [{ reference: 'CR-7', status: 'closed', title: 'The new sign-in' }]);
+    flushSync();
+    // (Opened beside the tab shown: the first)
+    expect(cards(container)).toEqual([
+      ['ALP - CR-11', 'Passkeys', 'Changes asked'],
+      ['ALP-3', 'Sign in with a passkey', 'In Progress'],
+      ['ALP - CR-7', 'The new sign-in', 'Closed'],
+      ['ALP - sign-in.md', 'Signing in', null],
+    ]);
+  });
+
+  it('grouped too, under its project’s header, titled without it', () => {
+    dashboard.setSidebarTabSize('card');
+    dashboard.setSidebarTabLayout('grouped');
+    const { container } = render(Sidebar);
+    expect(cards(container).map(([name, title]) => [name, title])).toEqual([
+      ['ALP-3', 'Sign in with a passkey'],
+      ['CR-7', 'The new sign-in'],
+      ['sign-in.md', 'Signing in'],
+    ]);
+  });
+
+  it('hidden, the rail keeps its icons, one line each', () => {
+    dashboard.setSidebarTabSize('card');
+    dashboard.sidebarOpen = false;
+    const { container } = render(Sidebar);
+    expect(container.querySelector('#app-sidebar-rail .card, #app-sidebar-rail .app-sidebar-card-title')).toBeNull();
   });
 });

@@ -33,6 +33,9 @@
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
   import { rowBadge, tabBadge, tabSections } from '../tab-rows';
+  import { tabCard, type CardSources, type TabCard } from '../tab-cards';
+  import { knownDocumentTitle } from '../known-documents.svelte';
+  import { knownReview } from '../reviews/known.svelte';
   import { featureOn, firstProjectTab } from '../customization';
   import { customization } from '../customization.svelte';
   import { TAB_ID_PREFIX } from '../context-menus';
@@ -188,6 +191,15 @@
     const id = projectOfTab(tab);
     return grouped && id !== null ? groupedTitle(title, scopeName(id, tabNamingOf(id))) : title;
   }
+  // Settings ▸ Sidebar's tab size (ATM-1110): as cards, a tab says under its id line the title of what it shows and
+  // its status, from what the page has of its project (lib/tab-cards.ts); one it has nothing of stays one line
+  const cardSources: CardSources = {
+    task: (project, ref) => dashboard.cardTask(project, ref),
+    review: knownReview,
+    document: knownDocumentTitle,
+  };
+  const cardOf = (tab: AppTab): TabCard | null =>
+    dashboard.sidebarTabSize === 'card' ? tabCard(tab.address, cardSources) : null;
   /** The project a tab shows when the workspace shown doesn't list it (a link followed from another workspace's
    * project, ATM-845): its row shows the project's own mark, and its right-click offers to add it */
   function foreignOf(tab: AppTab): string | null {
@@ -432,12 +444,14 @@
       {@const foreign = foreignOf(tab)}
       {@const active = tab.id === appTabs.active}
       {@const header = groupHeaderAt(list, index)}
+      {@const card = cardOf(tab)}
       {#if header}
         <!-- A project's tabs under its name (ATM-1091); a screen reader hears the project in each tab's name -->
         {@render groupHeader(header)}
       {/if}
       <div
         class="app-sidebar-tab"
+        class:card={!!card}
         class:current={active}
         class:dragging={dragged === tab.id}
         class:drop-before={over?.section === which && over.at === index}
@@ -455,6 +469,7 @@
           role="tab"
           aria-selected={active}
           aria-labelledby="{TAB_ID_PREFIX}{tab.id}-label"
+          aria-describedby={card ? `${TAB_ID_PREFIX}${tab.id}-card` : undefined}
           tabindex={active ? 0 : -1}
           onclick={() => onrowclick(tab)}
           onauxclick={(e) => onrowauxclick(e, tab)}
@@ -475,6 +490,17 @@
             >{/if}</span
         >
         {#if badge}<span class="app-sidebar-badge" title="{badge} waiting for you">{badge}</span>{/if}
+        {#if card}
+          <!-- A card (ATM-1110): its status under the page's icon, the title of what it shows under its id -->
+          {#if card.status}
+            <span class="app-sidebar-card-status" style:color={card.status.color} title={card.status.label}
+              ><Icon name={card.status.icon} size={14} /></span
+            >
+          {/if}
+          <span class="app-sidebar-card-title" id="{TAB_ID_PREFIX}{tab.id}-card"
+            >{card.title}{#if card.status}<span class="visually-hidden">, {card.status.label}</span>{/if}</span
+          >
+        {/if}
         <!-- Frozen (ATM-890): its links open in new tabs. Shown on hover, and kept while frozen -->
         <button
           class="app-sidebar-tab-freeze"
@@ -1068,6 +1094,36 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* A card tab (ATM-1110): its id line, then the title of what it shows on up to two lines, its status under the
+     page's icon */
+  .app-sidebar-tab.card {
+    align-items: start;
+    row-gap: var(--space-1);
+    padding-block: var(--space-3);
+  }
+  .app-sidebar-card-status {
+    display: inline-flex;
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .app-sidebar-card-title {
+    -webkit-box-orient: vertical;
+    color: var(--text-muted);
+    display: -webkit-box;
+    font-size: var(--text-xs);
+    font-weight: 400;
+    grid-column: 2 / -1;
+    grid-row: 2;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.35;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .app-sidebar-tab.current .app-sidebar-card-title {
+    color: var(--text);
   }
   .app-sidebar-badge {
     background: var(--accent);

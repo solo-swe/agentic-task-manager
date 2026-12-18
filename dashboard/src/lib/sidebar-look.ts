@@ -12,6 +12,15 @@ export type ProjectNameShown = (typeof PROJECT_NAMES)[number];
 export const TAB_LAYOUTS = ['titled', 'grouped'] as const;
 export type TabLayout = (typeof TAB_LAYOUTS)[number];
 
+/** How big the tabs (Pinned and Open alike) are: one line, or a card with the title of what they show (ATM-1110) */
+export const TAB_SIZES = ['minimal', 'card'] as const;
+export type TabSize = (typeof TAB_SIZES)[number];
+
+/** `value` as the tabs' size; minimal, as before ATM-1110, for anything else */
+export function knownTabSize(value: unknown): TabSize {
+  return TAB_SIZES.find((s) => s === value) ?? 'minimal';
+}
+
 /** `value` as a way to name projects; both, as before ATM-1091, for anything else */
 export function knownProjectName(value: unknown): ProjectNameShown {
   return PROJECT_NAMES.find((n) => n === value) ?? 'both';

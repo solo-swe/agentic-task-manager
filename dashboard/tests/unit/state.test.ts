@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoadedTasks, ProjectEntry, RemoteProject } from '../../src/lib/load';
 import type { Task } from '../../src/lib/types';
 import { EVERY_KIND } from '../../src/lib/needs-you-choice';
+import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 
 // The dashboard's state (lib/state.svelte.ts) alone. What it loads (load.ts, claims.ts, worktrees.ts, stats.ts,
 // overview-data.ts), what it offers to update (update-offer.svelte.ts), where it is (navigation.ts), what it keeps (prefs.ts, view-store.ts,
@@ -657,6 +658,37 @@ describe('a project shown again (T-525)', () => {
     await settle();
     expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' });
   });
+
+  it('a card tab’s task (ATM-1110): from the project shown, or one kept; none from a project not loaded', async () => {
+    f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
+    const vocab = DEFAULT_VOCABULARY;
+    // The kind is atm's (a task's derived one); the label the project's own vocabulary's
+    const started = task('T-1', { key: 'P-1', status: 'in_progress', derived: { kind: 'active' } } as Partial<Task>);
+    f.loadTasks.mockResolvedValue(answered(loaded('One', [started], { vocab })));
+    f.address = '/projects/p1';
+    const s = new DashboardState();
+    expect(s.cardTask('p1', 'P-1')).toBeNull();
+    await s.load();
+    const one = { name: 'Task T-1', kind: 'active', label: 'In Progress' };
+    expect(s.cardTask('p1', 'P-1')).toEqual(one);
+    expect(s.cardTask('p1', 'T-1')).toEqual(one);
+    expect(s.cardTask('p1', 'P-9')).toBeNull();
+    expect(s.cardTask('p2', 'B-1')).toBeNull();
+    f.address = '/projects/p2';
+    const shipping = {
+      ...vocab,
+      statuses: vocab.statuses.map((d) => (d.id === 'done' ? { ...d, label: 'Shipped' } : d)),
+    };
+    const shipped = task('B-1', { status: 'done', derived: { kind: 'done' } } as Partial<Task>);
+    f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [shipped], { vocab: shipping })));
+    s.onNavigate();
+    await settle();
+    expect(s.cardTask('p2', 'B-1')).toEqual({ name: 'Task B-1', kind: 'done', label: 'Shipped' });
+    // p1's as kept, in its own vocabulary (not p2's, shown); p3 never loaded
+    expect(s.cardTask('p1', 'P-1')).toEqual(one);
+    expect(s.cardTask('p1', 'P-9')).toBeNull();
+    expect(s.cardTask('p3', 'C-1')).toBeNull();
+  });
 });
 
 describe('the address', () => {
@@ -1219,6 +1251,8 @@ describe('preferences', () => {
     ['setNeedsYouNotify', false, 'needsYouNotify', false],
     ['setNeedsYouTitle', false, 'needsYouTitle', false],
     ['setNeedsYouTab', false, 'needsYouTab', false],
+    ['setSidebarTabSize', 'card', 'sidebarTabSize', 'card'],
+    ['setSidebarTabSize', 'huge', 'sidebarTabSize', 'minimal'],
   ] as const)('%s(%j) is kept as %s', (method, value, key, kept) => {
     const s = new DashboardState() as unknown as Record<string, (v: unknown) => void>;
     s[method](value);
