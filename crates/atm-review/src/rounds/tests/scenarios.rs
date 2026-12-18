@@ -795,3 +795,103 @@ fn a_comment_on_an_earlier_round_follows_lines_added_above_it() {
     let on_three = anchor(first, "a.rs", Side::New, 3, "three");
     assert_eq!(s.place(&on_three, second), Placement::At((4, 4)));
 }
+
+// Renames (CR-443 c7): a file moved, as `git diff -M` finds it (the fake's, at git's 50%)
+
+/// A file of ten lines, line `changed` (1-based) made `with`: enough alike for a rename
+fn ten(changed: usize, with: &str) -> String {
+    (1..=10)
+        .map(|n| {
+            if n == changed {
+                format!("{with}\n")
+            } else {
+                format!("{n}\n")
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_range_that_renames_a_file_shows_it_renamed_with_only_its_changed_lines() {
+    let mut s = Scenario::on(&[("a.rs", text(&ten(0, "")))]);
+    let moved = ten(3, "three");
+    s.commit(
+        "b",
+        &own("move"),
+        &[("a.rs", None), ("lib/a.rs", text(&moved))],
+    );
+    let first = s.range("base", "b");
+    assert_eq!(s.view(RoundStart::Base, first), shown(&[("lib/a.rs", 'R')]));
+    assert_eq!(
+        added_lines(&s, RoundStart::Base, first, "lib/a.rs"),
+        ["three"]
+    );
+    assert_eq!(s.text(first, "a.rs"), None);
+    assert_eq!(s.text(first, "lib/a.rs").as_deref(), Some(moved.as_str()));
+}
+
+#[test]
+fn a_rename_between_rounds_shows_as_a_rename_since_the_round_before() {
+    let mut s = Scenario::on(&[("a.rs", text(&ten(0, "")))]);
+    s.commit("b", &own("first"), &[("a.rs", text(&ten(2, "two")))]);
+    let first = s.range("base", "b");
+    s.commit(
+        "c",
+        &own("move"),
+        &[("a.rs", None), ("lib/a.rs", text(&ten(2, "two")))],
+    );
+    let second = s.range("b", "c");
+    assert_eq!(
+        s.view(RoundStart::Round(first), second),
+        shown(&[("lib/a.rs", 'R')])
+    );
+    assert_eq!(
+        added_lines(&s, RoundStart::Round(first), second, "lib/a.rs"),
+        Vec::<String>::new()
+    );
+    // From the base: the file moved and changed, one rename
+    assert_eq!(
+        s.view(RoundStart::Base, second),
+        shown(&[("lib/a.rs", 'R')])
+    );
+}
+
+#[test]
+#[ignore = "a comment on a file renamed in a later round drifts: place diffs the two rounds' trees on the comment's path alone and reads that path in the later round, where the file isn't, so it looks gone though it only moved"]
+fn a_comment_on_a_file_renamed_in_a_later_round_follows_it() {
+    let mut s = Scenario::on(&[("a.rs", text(&ten(0, "")))]);
+    s.commit("b", &own("first"), &[("a.rs", text(&ten(3, "three")))]);
+    let first = s.range("base", "b");
+    s.commit(
+        "c",
+        &own("move"),
+        &[("a.rs", None), ("lib/a.rs", text(&ten(3, "three")))],
+    );
+    let second = s.range("b", "c");
+    let on_three = anchor(first, "a.rs", Side::New, 3, "three");
+    assert_eq!(s.place(&on_three, second), Placement::At((3, 3)));
+}
+
+#[test]
+fn a_rename_among_the_reviews_own_commits_is_kept_and_other_work_left_out() {
+    let mut s = Scenario::on(&[("a.rs", text(&ten(0, ""))), ("x.rs", text("x\n"))]);
+    s.commit("b", &own("first"), &[("a.rs", text(&ten(2, "two")))]);
+    let first = s.range("base", "b");
+    s.commit("c", &other("theirs"), &[("x.rs", text("X\n"))]);
+    s.commit(
+        "d",
+        &own("move"),
+        &[("a.rs", None), ("lib/a.rs", text(&ten(2, "two")))],
+    );
+    let second = s.range("b", "d");
+    assert!(
+        matches!(s.kind(second), RoundKind::Commits { .. }),
+        "{:?}",
+        s.kind(second)
+    );
+    assert_eq!(
+        s.view(RoundStart::Round(first), second),
+        shown(&[("lib/a.rs", 'R')])
+    );
+    assert_eq!(s.text(second, "x.rs").as_deref(), Some("x\n"));
+}

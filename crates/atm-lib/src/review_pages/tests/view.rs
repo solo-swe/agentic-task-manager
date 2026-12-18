@@ -5,10 +5,11 @@ use atm_common::Result;
 use atm_review::rounds::RoundDiffs;
 use atm_vcs::fake::{FakeRepository, id};
 
-use super::super::view::{CommentOrigin, ViewPlacement, placement};
+use super::super::view::{CommentOrigin, ViewPlacement, placement, shown_with};
 use crate::reviews::{
-    Actor, Anchor, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round, RoundKind, Status,
+    Actor, Anchor, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round, RoundKind, Side, Status,
 };
+use atm_common::review_draft::{Draft, DraftId, Place};
 
 /// Every round's diff an empty patch: the rounds' trees are their heads'
 struct NoDiffs;
@@ -67,6 +68,53 @@ fn on_line_two(round: u32) -> Anchor {
         quote: Some("TWO".into()),
         ..Anchor::default()
     }
+}
+
+/// ATM-979 (CR-443 c7, since 0.51.0): a reviewer's draft on round 1's line 2, round 2 then adding a line below it. The
+/// page shows what round 2 changed since round 1, the view a new round opens on, with the file: the draft's line is
+/// there as it was, so it is placed on it, the reviewer's own words where they wrote them
+#[test]
+#[ignore = "a draft made on an earlier round leaves the diff when a round arrives: a view since that round holds no \
+            comment made on it (rounds::in_view), so the draft is listed as on another round, orphaned in the \
+            Comments tab, though its lines are unchanged (CR-443 c7)"]
+fn a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it() {
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
+    repo.commit_on_head("b", "b", &[("a.rs", Some(b"1\nTWO\n3\n"))]);
+    repo.commit_on_head("c", "c", &[("a.rs", Some(b"1\nTWO\n3\nfour\n"))]);
+    let (_, mut review) = reviewed();
+    review.rounds = vec![round(1, "a", "b"), round(2, "b", "c")];
+    let draft = Draft {
+        id: DraftId("d1".into()),
+        at: atm_common::Instant::EPOCH,
+        body: "Half a thought".into(),
+        place: Place::Comment {
+            path: Some("a.rs".into()),
+            lines: Some((2, 2)),
+            side: Side::New,
+            quote: Some("TWO".into()),
+            round: Some(1),
+        },
+        unfinished: false,
+    };
+    let me = Actor::from("Hakan");
+    let (_, _, drafts) = shown_with(
+        &repo.handle(),
+        &NoDiffs,
+        &review,
+        (2, Some(1)),
+        &[draft],
+        &me,
+    )
+    .unwrap();
+    assert_eq!(
+        drafts[0].placement,
+        Some(ViewPlacement {
+            placed: Some((2, 2)),
+            drifted: None,
+            in_view: true,
+        })
+    );
 }
 
 #[test]
