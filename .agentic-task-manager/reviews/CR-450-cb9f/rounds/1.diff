@@ -1,0 +1,381 @@
+diff --git a/dashboard/src/lib/review-data.ts b/dashboard/src/lib/review-data.ts
+index 46ca203c..4e416483 100644
+--- a/dashboard/src/lib/review-data.ts
++++ b/dashboard/src/lib/review-data.ts
+@@ -86,9 +86,16 @@ export function sideLoads(): { loading: number; waiting: number } {
+ }
+ 
+ /** A round's side: the project's files as commit or tree `revision` has them; never changing, so each file is loaded
+- * once (a failed load is asked again next time), LOADS_AT_ONCE at a time */
+-export function revisionDocuments(project: string, revision: string, fetchFn: Fetch = browserFetch): DocumentSource {
+-  const id = `${project}@${revision}`;
++ * once (a failed load is asked again next time), LOADS_AT_ONCE at a time. `held`: the tree holds only these files (a
++ * files round's, ATM-1105), so a document's other files (its images, data files and imports) are the working copy's */
++export function revisionDocuments(
++  project: string,
++  revision: string,
++  fetchFn: Fetch = browserFetch,
++  held?: readonly string[],
++): DocumentSource {
++  const id = `${project}@${revision}${held ? '+' : ''}`;
++  const at = (path: string) => (!held || held.includes(path) ? revision : undefined);
+   let made = sources.get(fetchFn);
+   if (!made) sources.set(fetchFn, (made = new Map()));
+   const known = made.get(id);
+@@ -99,7 +106,7 @@ export function revisionDocuments(project: string, revision: string, fetchFn: Fe
+     load: (path) => {
+       let loading = files.get(path);
+       if (!loading) {
+-        loading = inTurn(() => loadDocument(project, path, fetchFn, undefined, revision));
++        loading = inTurn(() => loadDocument(project, path, fetchFn, undefined, at(path)));
+         files.set(path, loading);
+         loading.then(
+           (result) => 'error' in result && files.delete(path),
+@@ -109,7 +116,7 @@ export function revisionDocuments(project: string, revision: string, fetchFn: Fe
+       return loading;
+     },
+     // A rendered side's images as the revision has them (ATM-898)
+-    imageUrl: (path) => v1FileUrl(project, path, revision),
++    imageUrl: (path) => v1FileUrl(project, path, at(path)),
+     repositoryLink: () => null,
+   };
+   made.set(id, source);
+diff --git a/dashboard/src/lib/reviews/ReviewPage.svelte b/dashboard/src/lib/reviews/ReviewPage.svelte
+index 9cda5d89..d0a034bb 100644
+--- a/dashboard/src/lib/reviews/ReviewPage.svelte
++++ b/dashboard/src/lib/reviews/ReviewPage.svelte
+@@ -24,6 +24,7 @@
+     chainsOf,
+     driftedOf,
+     elsewhereOf,
++    filesRoundTrees,
+     fileTotals,
+     isOpen,
+     isResolved,
+@@ -95,8 +96,9 @@
+     comment?: string | null;
+     /** Another sub-tab chosen: a step in the tab's history; without it, the page keeps its sub-tab itself */
+     onsection?: (section: ReviewSection) => void;
+-    /** A side's files: the commit or tree a round's side is read from */
+-    side: (revision: string) => DocumentSource;
++    /** A side's files: the commit or tree a round's side is read from; `held`, the only files a files round's tree
++     * holds (ATM-1105) */
++    side: (revision: string, held?: readonly string[]) => DocumentSource;
+     /** A file of the project's working copy as text: what the summary or a comment names in its own frontmatter (its
+      * data, the documents it imports; ATM-1102). Without it, a text has its own only */
+     readText?: (path: string) => Promise<string | null>;
+@@ -221,7 +223,9 @@
+     if (round !== null && tab === 'diffs' && !view.now && view.round === round)
+       untrack(() => (seen = { ...seen, round }));
+   });
+-  const sideOf = (revision: string | null) => (revision ? side(revision) : null);
++  // A files round's tree holds only its files: a document's other files are the working copy's (ATM-1105)
++  const trees = $derived(filesRoundTrees(page));
++  const sideOf = (revision: string | null) => (revision ? side(revision, trees.get(revision)) : null);
+   const totals = $derived(fileTotals(files));
+ 
+   // The sub-tab: the address's (ATM-697), followed when it changes (Back, Forward); without one, Diffs when the address
+diff --git a/dashboard/src/lib/reviews/page.ts b/dashboard/src/lib/reviews/page.ts
+index 2720f753..fa299934 100644
+--- a/dashboard/src/lib/reviews/page.ts
++++ b/dashboard/src/lib/reviews/page.ts
+@@ -182,6 +182,25 @@ export function fileTotals(files: readonly { patch: string }[]): FileTotals {
+   );
+ }
+ 
++/** The view's sides that are a files round's tree, each with the files it holds (ATM-1105): round N's side (`after`)
++ * when N is a files round, and round M's (`before`) when the view is since a files round M. A range round's commit
++ * holds every file, so it isn't listed */
++export function filesRoundTrees(page: Pick<ReviewPageData, 'rounds' | 'view'>): Map<string, string[]> {
++  const trees = new Map<string, string[]>();
++  const add = (number: number | null, side: 'before' | 'after') => {
++    const round = page.rounds.find((r) => r.number === number);
++    if (round?.kind.kind !== 'files') return;
++    const paths = round.files.map((f) => f.path);
++    for (const file of page.view.files) {
++      const revision = file[side];
++      if (revision) trees.set(revision, paths);
++    }
++  };
++  add(page.view.round, 'after');
++  add(page.view.against, 'before');
++  return trees;
++}
++
+ const onFile = (c: PlacedChain, file: ViewFile) =>
+   c.anchor.path === file.path || (file.old_path !== file.path && c.anchor.path === file.old_path);
+ 
+diff --git a/dashboard/src/lib/shell/ReviewsTab.svelte b/dashboard/src/lib/shell/ReviewsTab.svelte
+index b445cc61..95425cb9 100644
+--- a/dashboard/src/lib/shell/ReviewsTab.svelte
++++ b/dashboard/src/lib/shell/ReviewsTab.svelte
+@@ -332,7 +332,7 @@
+                 comment: null,
+               }),
+             )}
+-          side={(revision) => revisionDocuments(project, revision)}
++          side={(revision, held) => revisionDocuments(project, revision, undefined, held)}
+           readText={(path) => projectText(project, path)}
+           imageAt={(revision, path) => v1FileUrl(project, path, revision)}
+           isViewed={(file: ViewFile) => isViewed(viewed, page.review.id, page.view.round, page.view.against, file)}
+diff --git a/dashboard/tests/e2e/memory.spec.ts b/dashboard/tests/e2e/memory.spec.ts
+index 0737e2b6..0efc7ec9 100644
+--- a/dashboard/tests/e2e/memory.spec.ts
++++ b/dashboard/tests/e2e/memory.spec.ts
+@@ -76,7 +76,7 @@ function reviewOf(version: number) {
+     },
+     summary: 'Trims the names.',
+     branch: 'dev/1',
+-    rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at }],
++    rounds: [{ number: 1, kind: { kind: 'range', base: 'base1', head: 'head1' }, files: [], by: 'claude:a', at }],
+     chains: files.map((f, i) => ({
+       id: `t${i + 1}`,
+       anchor: { round: 1, path: f.path, side: 'new', lines: [10, 10], quote: 'LINE 10' },
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index cce401b0..092d080d 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -97,7 +97,14 @@ function reviewPage(more: Record<string, unknown> = {}) {
+     review: header(2),
+     summary: 'Trims the names.',
+     branch: 'dev/1',
+-    rounds: [1, 2, 3].map((number) => ({ number, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' })),
++    // Commit ranges, whose commits hold every file (a files round's tree holds only its own: ATM-1105)
++    rounds: [1, 2, 3].map((number) => ({
++      number,
++      kind: { kind: 'range', base: 'base1', head: `head${number}` },
++      files: [],
++      by: 'claude:a',
++      at: '',
++    })),
+     chains: [
+       {
+         id: 't1',
+@@ -1327,6 +1334,44 @@ test.describe('a review’s page', () => {
+     );
+   });
+ 
++  // ATM-1105 (CR-359 round 3 showed none of its screenshots): a files round's tree holds only the files it names, so a
++  // document's image it doesn't name is the working copy's
++  test('Rendered: a files round’s document shows an image it doesn’t name, from the working copy', async ({
++    page,
++    tasksServer,
++  }) => {
++    const png = Buffer.from(
++      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
++      'base64',
++    );
++    const doc = 'docs/report.md';
++    const text = '# Report\n\n![the dashboard](shots/dashboard.png)\n';
++    tasksServer.setRevisionDocument('tree1', projectDocument(doc, text, { kind: 'markdown', line_offset: 1 }));
++    tasksServer.setImage('docs/shots/dashboard.png', 'image/png', png);
++    const patch = `diff --git a/${doc} b/${doc}\nnew file mode 100644\n--- /dev/null\n+++ b/${doc}\n@@ -0,0 +1,3 @@\n+# Report\n+\n+![the dashboard](shots/dashboard.png)\n`;
++    await openReviews(page, tasksServer);
++    tasksServer.setReview(
++      'CR-2',
++      reviewPage({
++        rounds: [{ number: 1, kind: { kind: 'files' }, files: [{ path: doc, binary: false }], by: 'claude:a', at: '' }],
++        chains: [],
++        view: { round: 1, against: null, files: [{ ...file(doc, patch, 'added', null), after: 'tree1' }] },
++      }),
++    );
++    await page.goto(reviewPath(tasksServer, '/CR-2'));
++    await page.getByRole('tab', { name: /^Diffs/ }).click();
++    await page.getByRole('button', { name: 'Rendered', exact: true }).click();
++    await expect
++      .poll(() =>
++        diffOf(page, doc)
++          .locator('.doc-sheet img[alt="the dashboard"]')
++          .evaluate((el) => (el as HTMLImageElement).naturalWidth),
++      )
++      .toBe(1);
++    expect(tasksServer.fileRequests).toContain('docs/shots/dashboard.png');
++    expect(tasksServer.fileRequests).not.toContain('docs/shots/dashboard.png@tree1');
++  });
++
+   // ATM-626 (Hakan, the app): the Rendered view of a new Markdown document showed only about its first page
+   for (const added of [true, false])
+     test(`Rendered: a long ${added ? 'new' : 'changed'} document is drawn to its end`, async ({
+@@ -2317,7 +2362,13 @@ test.describe('the diff viewer on a review’s page', () => {
+       });
+       tasksServer.setReview('CR-2', {
+         ...withRound,
+-        rounds: [1, 2, 3, 4].map((number) => ({ number, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' })),
++        rounds: [1, 2, 3, 4].map((number) => ({
++          number,
++          kind: { kind: 'range', base: 'base1', head: `head${number}` },
++          files: [],
++          by: 'claude:a',
++          at: '',
++        })),
+       });
+       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+       await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
+@@ -2346,7 +2397,13 @@ test.describe('the diff viewer on a review’s page', () => {
+     },
+     async ({ page, tasksServer }) => {
+       const view3 = { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] };
+-      const round = (number: number) => ({ number, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' });
++      const round = (number: number) => ({
++        number,
++        kind: { kind: 'range', base: 'base1', head: `head${number}` },
++        files: [],
++        by: 'claude:a',
++        at: '',
++      });
+       await openReviews(page, tasksServer);
+       tasksServer.setReview('CR-2', reviewPage({ chains: [], view: view3 }));
+       await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
+@@ -2970,7 +3027,10 @@ test.describe('the diff viewer on a review’s page', () => {
+     const agent = (id: string, body: string) => ({ ...comment(id, body), author: 'claude:b', resolved: null });
+     tasksServer.setReview('CR-2', {
+       ...page_,
+-      rounds: [...page_.rounds, { number: 4, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
++      rounds: [
++        ...page_.rounds,
++        { number: 4, kind: { kind: 'range', base: 'base1', head: 'head4' }, files: [], by: 'claude:a', at: '' },
++      ],
+       view: { ...page_.view, round: 4 },
+       chains: [
+         { ...t1, comments: [{ ...t1.comments[0], replies: [agent('c11', 'Upper case is the style.')] }] },
+diff --git a/dashboard/tests/unit/page.test.ts b/dashboard/tests/unit/page.test.ts
+index 252070da..5cfb1173 100644
+--- a/dashboard/tests/unit/page.test.ts
++++ b/dashboard/tests/unit/page.test.ts
+@@ -6,6 +6,7 @@ import {
+   driftedOf,
+   elsewhereOf,
+   fileTotals,
++  filesRoundTrees,
+   fileTree,
+   filesIn,
+   filterChains,
+@@ -29,7 +30,14 @@ import {
+   type ChainFilter,
+ } from '../../src/lib/reviews/page';
+ import type { ChangeResult } from '../../src/lib/api/review-changes';
+-import type { PlacedChain, ReviewEntry, ReviewPageData, ReviewStatus, ViewFile } from '../../src/lib/reviews/types';
++import type {
++  PlacedChain,
++  ReviewEntry,
++  ReviewPageData,
++  ReviewStatus,
++  Round,
++  ViewFile,
++} from '../../src/lib/reviews/types';
+ 
+ // ATM-610: the unfiltered reviews list in groups, what waits for you first
+ describe('the reviews list in groups', () => {
+@@ -182,6 +190,50 @@ const chain = (id: string, path: string | null, placed: [number, number] | null,
+     ...more,
+   }) as PlacedChain;
+ 
++// ATM-1105: a files round's tree holds only its files, so its side reads a document's others from the working copy
++describe('the sides that are a files round’s tree', () => {
++  const files = (number: number, ...paths: string[]): Round => ({
++    number,
++    kind: { kind: 'files' },
++    files: paths.map((path) => ({ path, binary: false })),
++    by: 'Ana',
++    at: '2026-12-18T10:00:00Z',
++  });
++  const range = (number: number): Round => ({
++    ...files(number, 'src/a.ts'),
++    kind: { kind: 'range', base: 'b0', head: `h${number}` },
++  });
++  const trees = (rounds: Round[], round: number, against: number | null, viewFiles: ViewFile[]) =>
++    Object.fromEntries(filesRoundTrees({ rounds, view: { round, against, files: viewFiles } }));
++
++  it('round N a files round: its side, with its files', () => {
++    expect(trees([files(1, 'r.md', 'p.comp.md')], 1, null, [file('r.md', '', { before: null, after: 't1' })])).toEqual({
++      t1: ['r.md', 'p.comp.md'],
++    });
++  });
++
++  it('since a files round M: its side too, each with its own files; a range round’s side never', () => {
++    const view = [file('r.md', '', { before: 't1', after: 't2' })];
++    expect(trees([files(1, 'r.md'), files(2, 'r.md', 'x.md')], 2, 1, view)).toEqual({
++      t1: ['r.md'],
++      t2: ['r.md', 'x.md'],
++    });
++    expect(trees([files(1, 'r.md'), range(2)], 2, 1, view)).toEqual({ t1: ['r.md'] });
++    expect(trees([range(1), files(2, 'r.md')], 2, 1, view)).toEqual({ t2: ['r.md'] });
++    expect(trees([range(1), range(2)], 2, 1, view)).toEqual({});
++  });
++
++  it('from the base, or a side a file doesn’t have, or a round not among the rounds (a live review now): none', () => {
++    expect(
++      trees([files(1, 'r.md'), files(2, 'r.md')], 2, null, [file('r.md', '', { before: 'empty', after: 't2' })]),
++    ).toEqual({
++      t2: ['r.md'],
++    });
++    expect(trees([files(1, 'r.md')], 1, null, [file('r.md', '', { before: null, after: null })])).toEqual({});
++    expect(trees([files(1, 'r.md')], 2, null, [file('r.md')])).toEqual({});
++  });
++});
++
+ describe('the file tree', () => {
+   it('is empty with no files, and a file at the root has no folder', () => {
+     expect(fileTree([])).toEqual([]);
+diff --git a/dashboard/tests/unit/review-data.test.ts b/dashboard/tests/unit/review-data.test.ts
+index 7a5bfc0e..e2b096e7 100644
+--- a/dashboard/tests/unit/review-data.test.ts
++++ b/dashboard/tests/unit/review-data.test.ts
+@@ -142,6 +142,22 @@ describe('a round’s side', () => {
+     expect(side.repositoryLink({} as never, { path: 'a.md', lines: null } as never)).toBeNull();
+   });
+ 
++  it('of a files round’s tree, loads its own files there and every other file and image from the working copy (ATM-1105)', async () => {
++    const side = revisionDocuments('p1', 'tree1', fetch, ['docs/report.md', 'docs/parts.comp.md']);
++    // Another side than the revision's with no files named
++    expect(side.id).not.toBe(revisionDocuments('p1', 'tree1', fetch).id);
++    await side.load('docs/report.md');
++    await side.load('docs/parts.comp.md');
++    await side.load('docs/data.json');
++    expect(fakes.loads).toEqual([
++      ['p1', 'docs/report.md', fetch, undefined, 'tree1'],
++      ['p1', 'docs/parts.comp.md', fetch, undefined, 'tree1'],
++      ['p1', 'docs/data.json', fetch, undefined, undefined],
++    ]);
++    expect(side.imageUrl('docs/shot.png')).toBe('/api/v1/projects/p1/files?path=docs%2Fshot.png');
++    expect(side.imageUrl('docs/report.md')).toBe('/api/v1/projects/p1/files?path=docs%2Freport.md&at=tree1');
++  });
++
+   it('is the same side each time it is asked for, each file loaded once: a refresh loads nothing again', async () => {
+     const side = revisionDocuments('p1', 'c1', fetch);
+     expect(revisionDocuments('p1', 'c1', fetch)).toBe(side);
+diff --git a/docs/test-reports/ATM-1105/01-cr-359-round-3.png b/docs/test-reports/ATM-1105/01-cr-359-round-3.png
+new file mode 100644
+index 00000000..3aa34df3
+Binary files /dev/null and b/docs/test-reports/ATM-1105/01-cr-359-round-3.png differ
+diff --git a/docs/test-reports/ATM-1105/report.md b/docs/test-reports/ATM-1105/report.md
+new file mode 100644
+index 00000000..ff2806bc
+--- /dev/null
++++ b/docs/test-reports/ATM-1105/report.md
+@@ -0,0 +1,25 @@
++# ATM-1105: a files round's rendered document shows the images it doesn't name
++
++This checkout's atm (`target/debug/atm`, the dashboard built into it) served this repository through `atm _serve`, on
++a private state folder. The page was read in Chromium (Linux).
++
++| | What was done | Result |
++|---|---|---|
++| 1 | CR-359, round 3 (a files round of two files: `docs/test-reports/ATM-1017/report.md` and `docs/tests/compmd-components.comp.md`), Diffs, `report.md` in the Rendered view | All 11 of the report's screenshots load. Each image the round doesn't name came from the working copy, and no file request failed. Before the fix, each one got a 404 at the round's tree, so none showed. |
++
++![CR-359 round 3, the report rendered with its screenshots](01-cr-359-round-3.png)
++
++**Not run:** the app and a remote project. They need the Docker harness (`tests/remote-e2e/`). The change is in the
++review page's own code, which the app shares.
++
++## Tests
++
++- Unit (`tests/unit/page.test.ts`), `filesRoundTrees`:
++  - round N a files round: its side, with its files;
++  - since a files round M: its side too;
++  - a range round's side never;
++  - none from the base, for a side a file doesn't have, or for a round not among the rounds.
++- Unit (`tests/unit/review-data.test.ts`): a files round's side loads its own files at its tree, and every other file
++  and image from the working copy.
++- e2e (`reviews.spec.ts`): a files round's document shows an image it doesn't name, from the working copy, and never
++  asks the tree for it. The spec's fixtures' rounds are now commit ranges: a files round naming no files can't happen.
