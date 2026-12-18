@@ -79,7 +79,7 @@ function documentDepth(): number {
   return typeof state.atmDocumentDepth === 'number' && state.atmDocumentDepth > 0 ? state.atmDocumentDepth : 1;
 }
 import { namesView, SPRINT_VIEWS, viewOf, withView, type ViewId } from './tabs';
-import { availableView, shownOr } from './customization';
+import { availableView, firstProjectTab, shownOr } from './customization';
 import { customization } from './customization.svelte';
 import {
   isOverviewTab,
@@ -151,11 +151,11 @@ function savedOverviewTab(): OverviewTab {
 }
 
 /** The tab a project's `address` shows: the one it names (a link, even to a tab the user's view hides: it visits it,
- * docs/ui-simplification-design.md §2.3), else `current` if the project's view shows it, else the first it shows */
-function tabOf(address: string, current: ViewId | null): ViewId {
-  if (namesView(address)) return viewOf(address);
-  const c = customization.value;
-  return shownOr(availableView(c, 'project', c.project_view), current);
+ * docs/ui-simplification-design.md §2.3), else the first its view shows. Never the tab shown before, another
+ * project's (ATM-1122: a project reached with no tab named took the last one's, so the order they were clicked in
+ * decided it); a project's own last tab is in its address (its row's, its tab's) */
+export function tabOf(address: string): ViewId {
+  return namesView(address) ? viewOf(address) : firstProjectTab(customization.value);
 }
 
 /** The projects the Omniboard last left out (ATM-796): their ids, none when what is stored isn't a list of them */
@@ -432,7 +432,7 @@ export class DashboardState {
   peeking = $state(false);
 
   /** The selected view tab; mirrored in the address (/projects/<id>/kanban) */
-  tab = $state<ViewId>(tabOf(currentAddress(), null));
+  tab = $state<ViewId>(tabOf(currentAddress()));
   kanbanGroupBySprint = $state(false);
   kanbanShowSkipped = $state(false);
   /** The Kanban done column shows every card, not just the most recent */
@@ -760,9 +760,8 @@ export class DashboardState {
       this.switchProject(this.route.id);
       this.showKept(this.route.id);
     }
-    // The project page wasn't shown, so nothing followed the tab in the link that opened it; without one, the tab shown
-    // if this project's view shows it too
-    this.tab = tabOf(currentAddress(), this.tab);
+    // The project page wasn't shown, so nothing followed the tab in the link that opened it; without one, its first
+    this.tab = tabOf(currentAddress());
     return this.route.id;
   }
 
@@ -781,7 +780,7 @@ export class DashboardState {
     this.#worktrees = kept.worktrees;
     this.apply(kept.loaded, kept.claims);
     this.restoreView();
-    this.tab = tabOf(currentAddress(), this.tab);
+    this.tab = tabOf(currentAddress());
     this.loaded = true;
     const task = taskOf(currentAddress());
     if (task) this.openAddressed(task);
@@ -909,7 +908,7 @@ export class DashboardState {
       return;
     }
     if (route.page !== 'project' || !this.loaded) return;
-    this.tab = tabOf(address, null);
+    this.tab = tabOf(address);
     // Back past a task's details closes them, Forward opens them again. A link to the task already open, written
     // another way (`~ATM-10`, `atm-10`, an alias), still puts its key in the address
     if (!this.peeking) {

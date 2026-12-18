@@ -21683,7 +21683,7 @@
       "description": "Clicking the projects in the sidebar one at a time changes the tab shown (Kanban, Inbox, …) differently going top to bottom than bottom to top: the tab a project opens on depends on the order it was reached in, not on the project.\n\n## Expected\n- Each project shows its own state: the tab it was last on (and what was open in it) when it is gone back to.\n- A project not opened yet in the session shows the first tab.\n- The order projects are clicked in changes nothing.\n\n## Find\nWhere the shown tab is carried from one project to the next on a switch (the address, `lib/navigation.ts`, the saved view in `state.svelte.ts`), and why the direction matters.\n\n## Tests\nAn e2e spec: three projects, each left on a different tab, visited top to bottom and bottom to top, each showing its own; a project never opened showing the first tab. Unit tests for the rule that picks the tab.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/navigation.ts",
@@ -21691,7 +21691,7 @@
         "dashboard/src/lib/address.ts"
       ],
       "created_at": "2026-12-18T09:45:26Z",
-      "updated_at": "2026-12-18T09:45:26Z",
+      "updated_at": "2026-12-18T21:20:11Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21704,7 +21704,13 @@
       "components": [
         "dashboard"
       ],
-      "number": 1122
+      "number": 1122,
+      "started_at": "2026-12-18T21:20:11Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2889b-1aff-766d-9ae3-22114482d03d",

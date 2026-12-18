@@ -914,17 +914,59 @@ describe('the tabs the user’s views show (ATM-903)', () => {
     expect(new DashboardState().overviewTab).toBe('board');
   });
 
-  it('a project shown without a tab in its address keeps the tab shown if its view shows it, else its first', async () => {
+  it('a project shown without a tab in its address opens on its view’s first, never the tab shown before (ATM-1122)', async () => {
     f.customization.value = listAndGraph();
     f.address = '/projects/p1';
-    const s = new DashboardState();
-    s.tab = 'graph';
-    await s.load();
-    expect(s.tab).toBe('graph');
-    const t = new DashboardState();
-    t.tab = 'agents';
-    await t.load();
-    expect(t.tab).toBe('list');
+    for (const before of ['graph', 'agents', 'list'] as const) {
+      const s = new DashboardState();
+      s.tab = before;
+      await s.load();
+      expect(s.tab).toBe('list');
+    }
+  });
+
+  describe('switching projects: each its own tab, whatever the order (ATM-1122)', () => {
+    /** Projects p1, p2 and p3 visited in `order`, each at `address(id)`: the tab each one showed */
+    async function visit(order: string[], address: (id: string) => string) {
+      f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
+      f.loadTasks.mockImplementation(async (id: string) => answered(loaded(id, [task(`${id}-1`)])));
+      f.address = address(order[0]);
+      const s = new DashboardState();
+      await s.load();
+      const shown: Record<string, string> = { [order[0]]: s.tab };
+      for (const id of order.slice(1)) {
+        f.address = address(id);
+        s.onNavigate();
+        await settle();
+        shown[id] = s.tab;
+      }
+      return shown;
+    }
+    const own: Record<string, string> = { p1: 'list', p2: 'inbox', p3: 'timeline' };
+
+    it('each left on a tab of its own shows it, top to bottom and bottom to top', async () => {
+      const at = (id: string) => `/projects/${id}/${own[id]}`;
+      expect(await visit(['p1', 'p2', 'p3', 'p1', 'p2', 'p3'], at)).toEqual(own);
+      expect(await visit(['p3', 'p2', 'p1', 'p3', 'p2', 'p1'], at)).toEqual(own);
+    });
+
+    it('one not opened yet, its address naming no tab, shows the first, whichever project and tab came before', async () => {
+      const first = { p1: 'kanban', p2: 'kanban', p3: 'kanban' };
+      // Reached from a project on another tab: a project's own tab, then the next with none named
+      const fromOthers = async (order: string[]) =>
+        visit(order, (id) => (id === order[0] ? `/projects/${id}/inbox` : `/projects/${id}`));
+      expect(await fromOthers(['p1', 'p2', 'p3'])).toEqual({ ...first, p1: 'inbox' });
+      expect(await fromOthers(['p3', 'p2', 'p1'])).toEqual({ ...first, p3: 'inbox' });
+    });
+
+    it('shown again from what was kept of it, it shows its own tab or its first, not the last one’s', async () => {
+      // p1 on the timeline, p2 on the inbox, then p1 again with no tab named: kept (T-525), and still its first
+      const order = ['p1', 'p2', 'p1'];
+      const tabs = ['/projects/p1/timeline', '/projects/p2/inbox', '/projects/p1'];
+      let step = 0;
+      const shown = await visit(order, () => tabs[step++]);
+      expect(shown).toEqual({ p1: 'kanban', p2: 'inbox' });
+    });
   });
 });
 

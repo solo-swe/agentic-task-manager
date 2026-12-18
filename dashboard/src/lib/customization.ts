@@ -404,6 +404,12 @@ export function shownOr<T extends string>(view: readonly ViewTab<T>[], tab: T | 
   return tab !== null && shown.includes(tab) ? tab : (shown[0] ?? view[0].tab);
 }
 
+/** The tab a project's address that names none opens on: the first its view shows (ATM-1122: the page shows it, and
+ * its tab's title names it, whatever was shown before) */
+export function firstProjectTab(c: Customization): (typeof c.project_view)[number]['tab'] {
+  return shownOr(availableView(c, 'project', c.project_view), null);
+}
+
 /** A page's row of tabs (§2.3): those its view shows, then `current` when the view hides it (a link to it), marked
  * as visiting */
 export function rowOf<T extends string>(view: readonly ViewTab<T>[], current: T): { tabs: T[]; visiting: T | null } {

@@ -25,6 +25,19 @@ describe('tabTitle', () => {
     expect(title('/projects/atm/kanban?task=ATM-1').title).toBe('ATM - Tasks');
   });
 
+  it('a project’s address naming no tab is titled by the tab it opens on, its view’s first, when given (ATM-1122)', () => {
+    const opening = (address: string, first: 'kanban' | 'inbox' | 'project' | 'timeline') =>
+      tabTitle(address, of, first);
+    expect(opening('/projects/atm', 'kanban')).toEqual({ title: 'ATM - Tasks', icon: 'square-kanban' });
+    expect(opening('/projects/atm?sprint=active', 'inbox')).toEqual({ title: 'ATM - Inbox', icon: 'inbox' });
+    expect(opening('/w/work/projects/atm', 'timeline').title).toBe('ATM - Timeline');
+    expect(opening('/projects/atm', 'project').title).toBe('ATM - Overview');
+    // A tab named wins, and All projects keeps its own
+    expect(opening('/projects/atm/reviews', 'kanban').title).toBe('ATM - Code Reviews');
+    expect(opening('/projects/atm/reviews/CR-134', 'kanban').title).toBe('ATM - CR-134');
+    expect(opening('/projects', 'kanban').title).toBe('All - Overview');
+  });
+
   it('All projects is All, on each of its items; the landing page is All’s Overview', () => {
     expect(title('/projects')).toEqual({ title: 'All - Overview', icon: 'layout-dashboard' });
     expect(title('/')).toEqual({ title: 'All - Overview', icon: 'layout-dashboard' });

@@ -24,6 +24,7 @@ import {
   availableView,
   FEATURES,
   featureOn,
+  firstProjectTab,
   resetView,
   switchOn,
   tabFeature,
@@ -386,6 +387,20 @@ describe('a view’s changes', () => {
     expect(tabs(move(v, 'a', -1))).toEqual(['a', 'b', 'c']);
     expect(tabs(move(v, 'c', 5))).toEqual(['a', 'b', 'c']);
     expect(tabs(move(v, 'x' as never, 1))).toEqual(['a', 'b', 'c']);
+  });
+
+  it('firstProjectTab: the first tab the project view shows, a feature turned off left out (ATM-1122)', () => {
+    const c = readCustomization({
+      project_view: [
+        { tab: 'inbox', shown: false },
+        { tab: 'timeline', shown: true },
+        { tab: 'list', shown: true },
+      ],
+    });
+    expect(firstProjectTab(c)).toBe('timeline');
+    expect(firstProjectTab(everything())).toBe(PROJECT_TABS[0]);
+    // The Timeline's feature off: the next one shown
+    expect(firstProjectTab(withFeature(c, tabFeature('project', 'timeline')!, false))).toBe('list');
   });
 
   it('shownOr: the tab when shown, else the first shown', () => {

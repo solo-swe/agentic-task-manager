@@ -33,7 +33,7 @@
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
   import { rowBadge, tabBadge, tabSections } from '../tab-rows';
-  import { featureOn } from '../customization';
+  import { featureOn, firstProjectTab } from '../customization';
   import { customization } from '../customization.svelte';
   import { TAB_ID_PREFIX } from '../context-menus';
   import Icon from '../ui/Icon.svelte';
@@ -159,7 +159,7 @@
   }
   /** How a tab names its project, as Settings ▸ Sidebar asks (ATM-1091) */
   const tabNamingOf = (id: string) => tabNaming(naming(id), dashboard.sidebarProjectName);
-  const shownOf = (tab: AppTab) => tabTitle(tab.address, tabNamingOf);
+  const shownOf = (tab: AppTab) => tabTitle(tab.address, tabNamingOf, firstProjectTab(customization.value));
 
   // Settings ▸ Sidebar's tab layout (ATM-1091): grouped, Pinned's and Open's tabs are under a header per project, in
   // the order of their project's first tab, each titled without its project

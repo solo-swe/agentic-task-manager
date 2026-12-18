@@ -21,6 +21,8 @@
   import { dashboard } from '../state.svelte';
   import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
   import { tabTitle, type ProjectNaming } from '../places';
+  import { firstProjectTab } from '../customization';
+  import { customization } from '../customization.svelte';
   import { chosenTotal, countedTitle } from '../needs-you-choice';
   import { remoteHome } from '../api/remote';
   import AppMenus from './AppMenus.svelte';
@@ -70,7 +72,8 @@
 
   /** A tab's title and icon, by its own address (ATM-754, docs/sidebar-overhaul-design.md §3: `ATM - Tasks`, `All -
    * Code Reviews`, `ATM - CR-134`) */
-  const titleOf = (tab: AppTab) => tabTitle(tab.address, (id) => naming(workspaceOf(tab.address), id));
+  const titleOf = (tab: AppTab) =>
+    tabTitle(tab.address, (id) => naming(workspaceOf(tab.address), id), firstProjectTab(customization.value));
   /** The tab shown's title and icon */
   const shown = $derived(appTabs.current ? titleOf(appTabs.current) : null);
   /** A review's tab says the review's title on hover (its label names it by its reference) */

@@ -152,9 +152,9 @@ test.describe('the dashboard in the atm app', () => {
       await tasksServer.asApp();
       tasksServer.use('standard');
       await page.goto('/');
-      // The tab's title in the bar: the scope and the item, the Overview the landing page opens on (ATM-754); no strip of
-      // tabs and no + (ATM-961)
-      await expect(page.locator('#app-titlebar-title #dashboard-title')).toHaveText('Standard Project - Overview');
+      // The tab's title in the bar: the scope and the item, the tab the project opens on, its Kanban's Tasks (ATM-754,
+      // ATM-1122: not the Overview it doesn't show); no strip of tabs and no + (ATM-961)
+      await expect(page.locator('#app-titlebar-title #dashboard-title')).toHaveText('Standard Project - Tasks');
       await expect(page.locator('#dashboard-title')).toHaveCount(1);
       await expect(page.locator('#app-tab-new, .title-bar-tab')).toHaveCount(0);
       await expect(page.locator('#app-titlebar [role="tab"]')).toHaveCount(0);
@@ -1481,6 +1481,39 @@ test.describe('the dashboard in the atm app', () => {
       body: { before: null },
     });
     await expect(page.locator('#app-sidebar-projects-moved')).toHaveText(/moved to the end$/);
+  });
+
+  test('switching projects in the sidebar: each shows its own tab, top to bottom and back; one not opened yet its first (ATM-1122)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    tasksServer.addProject('third', 'minimal', 'Third Project');
+    tasksServer.addProject('fourth', 'minimal', 'Fourth Project');
+    const id = tasksServer.projectId;
+    await page.goto('/');
+    const row = (home: string) =>
+      page.locator(`#app-sidebar-projects .app-sidebar-row[data-row="${home}"] [role="tab"]`);
+    const shown = page.locator('[id^="tab-"][aria-selected="true"]');
+    const show = async (home: string, tab: string) => {
+      await row(home).click();
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${home}(/|\\?|$)`));
+      await expect(shown).toHaveAttribute('id', `tab-${tab}`);
+    };
+    // Each opened for the first time on the first tab, whatever the one before was left on, then left on its own
+    const own: Record<string, string> = { [id]: 'list', second: 'inbox', third: 'timeline' };
+    for (const home of [id, 'second', 'third']) {
+      await show(home, 'kanban');
+      await page.locator(`#tab-${own[home]}`).click();
+      await expect(shown).toHaveAttribute('id', `tab-${own[home]}`);
+    }
+    // Top to bottom, then bottom to top: each its own
+    for (const home of [id, 'second', 'third', 'third', 'second', id]) await show(home, own[home]);
+    // Reached from the Inbox of the one before, one not opened yet still opens on the first
+    await show('second', 'inbox');
+    await show('fourth', 'kanban');
   });
 
   test('a narrow sidebar keeps its rows whole: titles cut short, × and badges in view; many pinned tabs scroll in half the height (ATM-807)', async ({
