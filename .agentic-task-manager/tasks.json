@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1111,
+    "next_number": 1117,
     "review": "async"
   },
   "tasks": [
@@ -2985,7 +2985,9 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [],
+      "dependencies": [
+        "01a27ae0-505b-741b-a769-167afd8ba8eb"
+      ],
       "files": [
         "docs/code-review-design.md",
         "crates/atm-review/src/rules.rs",
@@ -2993,7 +2995,7 @@
         "dashboard/src/lib/reviews/ReviewList.svelte"
       ],
       "created_at": "2026-11-18T21:17:14Z",
-      "updated_at": "2026-12-17T06:59:20Z",
+      "updated_at": "2026-12-18T04:00:06Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -3095,12 +3097,12 @@
       "id": "01a20a7f-82f6-7703-ac29-a9467398cf03",
       "name": "Split ReviewPage.svelte and state.svelte.ts by concern (ATM-683's remaining pieces)",
       "type": "refactor",
-      "priority": "P3",
+      "priority": "P1",
       "labels": [
         "audit",
         "ux"
       ],
-      "description": "The rest of ATM-683 (CR-130), from the audit's §7 ([the report](docs/codebase-audit-2026-11.md#repetition-and-abstractions-reported-4)). No behaviour change; the unit tests and the functional e2e are the check, the timed tests too.\n\n## Pieces\n- **`ReviewPage.svelte`** (about 1,850 lines): the file tree, submit, the overview, the comments and the keys, each a component or module of its own under `src/lib/reviews/`.\n- **`state.svelte.ts`** (about 1,150 lines): the saved view, the app update, the project cache and the loader out of the state class.\n- **`request<T>(url, {method, body, since})`** in `api/http.ts` returning `{status, body, etag}` and mapping `{error}` the same way, for the six fetch wrappers; URL building only in `http.ts`. `ipcFetch` honouring `init` (D14) needs a decision first: in the app there are no ETags; ask Hakan what it should mean before changing it.\n- **Styles and controls:** `app.css`'s component styles into their components (`.detail-*` first), `DetailPanel`'s inline styles as classes on tokens, the hand-made popovers (Progress, Activity) and the project selector's listbox as Bits UI pieces, the card's `div role=button` a button; `<SprintBadge>` and `<TaskWaits>` shared by the two cards.\n\nOne piece per commit, in one run.\n\n## Tests\nComponent tests for each new component; the functional e2e; the screenshots once at the release.",
+      "description": "The rest of ATM-683 (CR-130), from the audit's §7 ([the report](docs/codebase-audit-2026-11.md#repetition-and-abstractions-reported-4)). No behaviour change; the unit tests and the functional e2e are the check, the timed tests too.\n\n## Pieces\n- **`ReviewPage.svelte`** (about 1,850 lines): the file tree, submit, the overview, the comments and the keys, each a component or module of its own under `src/lib/reviews/`.\n- **`state.svelte.ts`** (about 1,150 lines): the saved view, the app update, the project cache and the loader out of the state class.\n- **`request<T>(url, {method, body, since})`** in `api/http.ts` returning `{status, body, etag}` and mapping `{error}` the same way, for the six fetch wrappers; URL building only in `http.ts`. `ipcFetch` honouring `init` (D14) needs a decision first: in the app there are no ETags; ask Hakan what it should mean before changing it.\n- **Styles and controls:** `app.css`'s component styles into their components (`.detail-*` first), `DetailPanel`'s inline styles as classes on tokens, the hand-made popovers (Progress, Activity) and the project selector's listbox as Bits UI pieces, the card's `div role=button` a button; `<SprintBadge>` and `<TaskWaits>` shared by the two cards.\n\nOne piece per commit, in one run.\n\n## After the analysis (ATM-1106, CR-440)\n**The review page's split comes first,** before the other pieces: ATM-980 and ATM-981 wait for it ([the analysis](docs/code-reviews-analysis.md) §3.3). `ReviewPage.svelte` is now about 2,430 lines. Split it so that drafts, threads, the file tree and the header each own their state; the other pieces follow, one per commit.\n\n## Tests\nComponent tests for each new component; the functional e2e; the screenshots once at the release.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -3112,7 +3114,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-17T06:59:20Z",
+      "updated_at": "2026-12-18T04:00:05Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -3236,14 +3238,14 @@
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a949c1da298e",
-      "name": "Who is an agent, part 3: a person only on positive evidence (Cursor and Copilot set no marker)",
+      "name": "Who is an agent, part 3: read Cursor and Copilot markers once confirmed",
       "type": "feature",
       "priority": "P3",
       "labels": [
         "audit",
         "security"
       ],
-      "description": "The part of ATM-660 (CR-132) not built, from audit L2 ([the report](docs/codebase-audit-2026-11.md#l2-high-security-the-review-gate-rests-on-the-actors-name-starting-with-claude-checked-in-part)). Since ATM-660 every harness that puts a marker in its commands' environment (Claude Code, Codex, Gemini CLI, OpenCode, `AI_AGENT`) gets an agent identity. Cursor's and Copilot's agents set none, as far as is known, so they still run as the person whose git name they use, and can finish a `blocker` task with no review.\n\n## The decision first (with Hakan)\nTreating as a person only an interactive terminal with no harness markers would catch them, but would also make every run not at a terminal an agent: git hooks, CI steps, scripts, and the CLI suite's hundreds of runs. Options to weigh:\n- strict (a TTY or a person's explicit opt-in, `ATM_PERSON=1`, else an agent), with the suite and hooks setting the opt-in;\n- detect Cursor and Copilot by their process ancestry (signed binaries), as the agent-detection projects do;\n- leave it: the skills never pass `--agent` (I23), and the review mode is a workflow guard, not a boundary (security doc §2).\n\n## Then\nThe chosen rule in `atm_lib::actor`, scenarios for each case, and the security doc's review-modes paragraph.",
+      "description": "The part of ATM-660 (CR-132) not built, from audit L2 ([the report](docs/codebase-audit-2026-11.md#l2-high-security-the-review-gate-rests-on-the-actors-name-starting-with-claude-checked-in-part)). Since ATM-660 every harness that puts a marker in its commands' environment (Claude Code, Codex, Gemini CLI, OpenCode, `AI_AGENT`) gets an agent identity. Cursor's and Copilot's agents were thought to set none.\n\n## Decided (Hakan, 2026-12-18, after CR-440)\nNo new concepts: no marker of atm's, no opt-in, no strict mode, no process ancestry or heuristics. atm detects an agent only where it can do so deterministically and reliably; where it can't, it doesn't try ([the analysis](docs/code-reviews-analysis.md) §3.7).\n\nThe premise is out of date:\n- **Cursor** documents `CURSOR_AGENT` in its agent's terminals ([its terminal docs](https://cursor.com/docs/agent/tools/terminal.md)); a forum report says its CLI once missed it.\n- **Copilot's agent in VS Code** is reported to set `AI_AGENT` (which atm already reads) and `COPILOT_AGENT=1` on the terminals it creates, from VS Code's source as third-party detectors cite it, not from its docs.\n\n## Change\n- Confirm each variable from the harness's own docs or source, and in a real run where one is at hand.\n- Read the confirmed ones in `atm_lib::actor` as the other harnesses' are (`Harness::Cursor`, `Harness::Copilot`), with a session ID where the harness gives one.\n- One that can't be confirmed is left out, and the outcome says so.\n- The security doc's review-modes paragraph names the harnesses detected.\n\n## Tests\n`actor.rs`'s table of environments gets each new variable, alone and beside the others.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -3253,7 +3255,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-17T07:06:55Z",
+      "updated_at": "2026-12-18T04:00:05Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -6850,7 +6852,7 @@
         "ux",
         "reviews"
       ],
-      "description": "The code review page is clunky (Ebru, CR-279): it isn't clear what its buttons do, and most people need few of them. `docs/ui-simplification-design.md` §2.1 leaves the page as it is; this task designs a simpler one.\n\n## To design\n- What a reviewer does most: read the diff, comment, approve or ask for changes. Which of today's buttons and controls serve that, which could go or move behind a menu, and what each one says it does (its label, its tooltip).\n- The page's parts (Overview, Diffs, Comments): still three, or one page.\n- What to learn from other tools' review pages (CRUX, GitHub, Gerrit).\n- The agent's side stays as it is: the review's files and commands don't change.\n\nWrite it as a short design with wireframes (`docs/review-page-design.md`), for review, then split the build into tasks.\n\n## Tests\nThe design's review.\n",
+      "description": "The code review page is clunky (Ebru, CR-279): it isn't clear what its buttons do, and most people need few of them. `docs/ui-simplification-design.md` §2.1 leaves the page as it is; this task designs a simpler one.\n\n## To design\n- What a reviewer does most: read the diff, comment, approve or ask for changes. Which of today's buttons and controls serve that, which could go or move behind a menu, and what each one says it does (its label, its tooltip).\n- The page's parts (Overview, Diffs, Comments): still three, or one page.\n- What to learn from other tools' review pages (CRUX, GitHub, Gerrit).\n- The agent's side stays as it is: the review's files and commands don't change.\n\n## After the analysis (ATM-1106, CR-440)\n[The analysis](docs/code-reviews-analysis.md) §3.8 and its wireframe are the starting point; the design settles them:\n- **The header on every tab:** the round shown and what it's compared with (a menu for both), the task, the state and whose turn it is, the open and resolved counts, the decision buttons (Request changes, Approve, Skip task, Close, Reopen as ATM-1111 has them).\n- **The review's description, then each round's note** (ATM-1115), the shown round's in the header.\n- **Both sidebars close:** the files on the left and the threads on the right, each by a header button and a key, kept per review; a closed threads sidebar still marks each thread in the margin.\n- **Nothing jumps unless asked** (Hakan): a click on a thread reads it. Each thread and comment has a **Jump to its place** button; **follow** (off by default) makes opening a thread jump to its place and keeps the sidebar beside the part being read. A click on a thread's mark in the margin opens it in the sidebar. Next and previous thread (`n`, `p`); an outdated thread says so.\n- **The toast and the banner** of ATM-981: where they sit, and that they move nothing.\n- Collapsing threads (ATM-984), the fixed page (ATM-983) and zoom (ATM-978) as parts of the page.\n\nWrite it as a short design with wireframes (`docs/review-page-design.md`), for review, then split the build into tasks.\n\n## Tests\nThe design's review.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -6859,7 +6861,7 @@
         "docs/review-page-design.md"
       ],
       "created_at": "2026-12-06T22:42:46Z",
-      "updated_at": "2026-12-17T06:59:20Z",
+      "updated_at": "2026-12-18T04:00:05Z",
       "created_by": "claude:04f0ee31",
       "updated_by": "claude:04883633",
       "related": [
@@ -11193,7 +11195,7 @@
         "docs/review-ownership-design.md"
       ],
       "created_at": "2026-12-12T09:52:16Z",
-      "updated_at": "2026-12-15T18:39:31Z",
+      "updated_at": "2026-12-18T04:00:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
@@ -11213,6 +11215,14 @@
       "related": [
         "01a27845-dfbf-71ec-982a-1dbc55fada6b",
         "01a27af1-1017-7519-9139-8e7be6a7a8c5"
+      ],
+      "notes": [
+        {
+          "at": "2026-12-18T04:00:06Z",
+          "kind": "note",
+          "text": "After the analysis (ATM-1106, CR-440): case 3 is built ahead as ATM-1112 (any commit on the task makes an approval stale). Overrides are ATM-1116, a design of their own outside this chain. The build adds the \"no one listening\" signal and the worker that never locks (docs/code-reviews-analysis.md §3.5).",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -11309,13 +11319,20 @@
         "docs/agent/commands.md"
       ],
       "created_at": "2026-12-12T10:05:10Z",
-      "updated_at": "2026-12-12T10:05:10Z",
+      "updated_at": "2026-12-18T04:00:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 976,
       "from": [
         "IN-48"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T04:00:06Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work"
     },
     {
       "id": "01a269b6-b341-738b-8151-98b6847a5b89",
@@ -11368,10 +11385,12 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [],
+      "dependencies": [
+        "01a24d86-2614-7764-b52d-b5e35df38885"
+      ],
       "files": [],
       "created_at": "2026-12-12T10:08:47Z",
-      "updated_at": "2026-12-12T10:21:20Z",
+      "updated_at": "2026-12-18T04:00:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 978,
@@ -11429,14 +11448,17 @@
       "labels": [
         "reviews"
       ],
-      "description": "A comment being typed on a code review is sometimes lost when the page updates (ATM-IN-43).\n\n## Change\nFind each update that can replace or re-render a draft: a new round, another comment or reply, a resolve, a decision, the task changing, the review's files reloading, and the drafts store's own writes. Keep a draft in place through all of them: its text, its caret, and its place on the line it comments.\n\n## Tests\nA table of updates: for each one, type a draft, send the update, and check the draft is untouched. Component tests in jsdom for the page, and unit tests for the drafts store.",
+      "description": "A comment being typed on a code review is sometimes lost when the page updates (ATM-IN-43).\n\n## Change\nFind each update that can replace or re-render a draft: a new round, another comment or reply, a resolve, a decision, the task changing, the review's files reloading, and the drafts store's own writes. Keep a draft in place through all of them: its text, its caret, and its place on the line it comments.\n\n## After the analysis (ATM-1106, CR-440)\n[The analysis](docs/code-reviews-analysis.md) §3.3 and §3.10 found the causes and shape the fix:\n- **A draft is placed by what it comments** (file, side, lines and quote, as a comment's anchor), not by `picked = { block, from, to }`, indices into the diff's current blocks. A new round moves it with its lines, as a comment moves.\n- **A draft is resumed after every re-creation of its box,** not once per file (`resumed === path`).\n- **Others' updates are held** behind the toast (ATM-981), so a draft is never touched by them; Show merges them by ID and leaves the draft, its text and caret alone.\n- Built after ATM-745's review-page split, on ATM-1114's suite, whose typing-while-updating cases it makes pass.\n\n## Tests\nA table of updates: for each one, type a draft, send the update, and check the draft is untouched. Component tests in jsdom for the page, unit tests for the drafts store, and ATM-1114's Playwright cases.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [],
+      "dependencies": [
+        "01a20a7f-82f6-7703-ac29-a9467398cf03",
+        "01a2874d-99ae-7091-aebf-8b093fa4eba3"
+      ],
       "files": [],
       "created_at": "2026-12-12T10:21:15Z",
-      "updated_at": "2026-12-12T10:21:15Z",
+      "updated_at": "2026-12-18T04:00:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11459,14 +11481,17 @@
       "labels": [
         "reviews"
       ],
-      "description": "The code review page flickers when it updates (ATM-IN-43).\n\n## Change\nFind each re-render an update causes: polling, the review's events, a round, a comment. Keep what didn't change in place: the file list, the open diff, the comment threads and the scroll position. Only what changed renders again.\n\n## Tests\nComponent tests: an update that changes nothing leaves the DOM as it was. One that changes a comment replaces that comment only. The scroll position is kept.",
+      "description": "The code review page flickers when it updates (ATM-IN-43).\n\n## Change\nFind each re-render an update causes: polling, the review's events, a round, a comment. Keep what didn't change in place: the file list, the open diff, the comment threads and the scroll position. Only what changed renders again.\n\n## After the analysis (ATM-1106, CR-440)\n[The analysis](docs/code-reviews-analysis.md) §3.10, with Hakan's rule: **while a review is open, nothing moves** (no scroll, no flicker, nothing) except by the reader's hand.\n- **Your own actions show at once** (ATM-982: a write answers with what it changed).\n- **Others' updates are held.** The change feed (ATM-982) tells the page what arrived; the page keeps it aside and shows one **toast** that stays until answered, counting what came (\"2 new replies · 1 comment · round 4 · Show\"). Show applies them; closing it leaves a small mark in the header. Only the header's counts change at once, in place, with no change of size.\n- **One model for every update.** Applying an update at once where it can't move anything (a thread out of view) is done only if a simple viewport abstraction makes it safe; otherwise everything goes through the toast.\n- **Show keeps the place:** it merges by ID (chains by ID, rounds by number, the header by field), with stable keys (a chain's ID; a row's file, side and line, not `${b}-${segment.first}`), and keeps the element at the top of the view where it was.\n- **A new round never switches the view:** the header says \"Round 4 is in · Show round 4\".\n- **A decision by someone else** shows as a banner under the header, and the decision buttons change to what is still possible.\n- **A decision made on a stale view is refused,** with the toast saying why (the review's version, ATM-982).\n- Built after ATM-745's review-page split, on ATM-1114's suite.\n\n## Tests\nComponent tests: an update that changes nothing leaves the DOM as it was; ATM-1114's Playwright cases for nothing moving, the toast, a new round and someone else's decision.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [],
+      "dependencies": [
+        "01a20a7f-82f6-7703-ac29-a9467398cf03",
+        "01a2874d-99ae-7091-aebf-8b093fa4eba3"
+      ],
       "files": [],
       "created_at": "2026-12-12T10:21:15Z",
-      "updated_at": "2026-12-12T10:21:15Z",
+      "updated_at": "2026-12-18T04:00:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11490,7 +11515,7 @@
         "reviews",
         "performance"
       ],
-      "description": "Resolving a comment or approving a review takes a second or two (ATM-IN-43). Sending a comment with ⌘Enter lags too (ATM-IN-40).\n\n## Change\n- First measure where the time goes for each action: the request, atm's work (locks, git, writing the review's files), the page's re-render, and waiting for the next poll.\n- Then fix it: the page shows the result at once and confirms it when atm answers, and atm's side does only what the action needs.\n\n## Tests\n- A timed e2e (`@timed`) for each action against the interaction budget, as `tests/e2e/performance.spec.ts` does.\n- Unit tests for whatever atm's side changes.",
+      "description": "Resolving a comment or approving a review takes a second or two (ATM-IN-43). Sending a comment with ⌘Enter lags too (ATM-IN-40).\n\n## Change\n- First measure where the time goes for each action: the request, atm's work (locks, git, writing the review's files), the page's re-render, and waiting for the next poll.\n- Then fix it: the page shows the result at once and confirms it when atm answers, and atm's side does only what the action needs.\n\n## After the analysis (ATM-1106, CR-440)\n[The analysis](docs/code-reviews-analysis.md) §3.4, in two parts (Hakan, CR-440 c1). The folder lookup is ATM-1113, done first.\n\n**1. The `ReviewStore` API** (`crates/atm-review/src/store.rs`), whatever keeps the reviews:\n- `get_review` is a keyed lookup, its cost independent of the number of reviews.\n- Writes (`add_comment`, `reply`, `resolve`, `set_status`, `add_round`) answer with the changed chain, round or header and the review's new version; the routes answer with them, and the page applies them without reloading.\n- **A change feed** replaces `subscribe` and `stamp`: `changes(since) -> (Vec<ReviewChange>, Cursor)`, each naming its review and what changed (a comment, a reply, a resolve, a round, a status, a decision). ATM-981's toast is built on it; it has sidedb's feed's shape.\n- `round_diff` goes once rounds are recipes (ATM-1071): the diff is computed outside the store, and cached.\n- `reviews()` becomes queries such as `waiting_on(actor)`.\n- A version per review, with every read and write, for the page's `ETag` and to refuse a decision made on a stale view.\n\n**2. The folder store** (`crates/atm-review/src/folder.rs`):\n- summaries cached per folder by its modification time;\n- the change feed fed from its file watcher, by comparing a changed folder with what was read last;\n- one review's folder locked for a write, not every review.\n\n**Then:** a view cached by its two rounds' recipes, never recomputed while they don't change.\n\n## Tests\n- A timed e2e (`@timed`) for each action against the interaction budget, as `tests/e2e/performance.spec.ts` does.\n- Unit tests for each part of the API, on the folder store (`TestDir`) and the memory store; the routes' tests for answers carrying the change.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -11499,7 +11524,7 @@
         "dashboard/tests/e2e/performance.spec.ts"
       ],
       "created_at": "2026-12-12T10:21:15Z",
-      "updated_at": "2026-12-12T10:25:07Z",
+      "updated_at": "2026-12-18T04:00:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11513,6 +11538,9 @@
       "from": [
         "IN-43",
         "IN-40"
+      ],
+      "related": [
+        "01a2874d-99ae-7091-aebf-8b0852159e6d"
       ]
     },
     {
@@ -11529,10 +11557,12 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [],
+      "dependencies": [
+        "01a24d86-2614-7764-b52d-b5e35df38885"
+      ],
       "files": [],
       "created_at": "2026-12-12T10:23:44Z",
-      "updated_at": "2026-12-12T10:23:44Z",
+      "updated_at": "2026-12-18T04:00:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11560,10 +11590,12 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [],
+      "dependencies": [
+        "01a24d86-2614-7764-b52d-b5e35df38885"
+      ],
       "files": [],
       "created_at": "2026-12-12T10:26:25Z",
-      "updated_at": "2026-12-12T10:26:25Z",
+      "updated_at": "2026-12-18T04:00:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14423,7 +14455,7 @@
         "docs/rules-audit.md"
       ],
       "created_at": "2026-12-13T08:21:38Z",
-      "updated_at": "2026-12-16T22:52:41Z",
+      "updated_at": "2026-12-18T04:00:07Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14445,6 +14477,14 @@
       ],
       "from": [
         "IN-54"
+      ],
+      "notes": [
+        {
+          "at": "2026-12-18T04:00:07Z",
+          "kind": "note",
+          "text": "After the analysis (ATM-1106, CR-440): the build cases (comments on what the page shows and on ended reviews, reopening, skip from review, approve with open comments, a review following its task) are ATM-1111. Overrides are ATM-1116. This task stays the audit of every rule.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -18716,7 +18756,7 @@
         "reviews",
         "storage"
       ],
-      "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`, beside `rounds/N.json`). The folder's commit then carries a diff of that diff: CR-422's rounds added 700 lines each. About 600 diffs take 41 MB in this repository.\n\nA round should instead store **how to compute its diff deterministically**: the commits it covers and the options that shape the output. The diff becomes transient data, never committed or stored. It is computed when it's shown and cached locally for speed. Hakan proposed this in CR-422 (c15), for every review store, and before sidedb (`docs/git-ref-store-design.md`) so that sidedb's review store only holds the recipe.\n\n## The recipe\n- **A range round:** the task's own commits, not a plain `BASE..HEAD`, so other tasks' commits interleaved on the branch never show up in it (ATM-IN-43, ATM-979's scenario 2). Also the diff options that change the output, under a recipe version: rename detection, the diff algorithm, context lines, and binary files.\n- **A `--file` round, or `--uncommitted`:** atm makes a commit of those files, on no branch, as `git stash` does, and the round names it. So every round is commits.\n- **The diff between two rounds** is computed from their two recipes, never stored either.\n\n## Commits that must not disappear\nA rebase, a squash or `git gc` can drop the commits a recipe names. atm keeps them reachable under a ref of its own (`refs/atm/rounds/<CR>/<N>`, outside `refs/heads/`, so CI and branch rules ignore it) and pushes it with the review. Decide, and say in the design part of this task:\n- what happens in a clone that hasn't fetched those refs;\n- what a reviewer sees if a commit is gone anyway;\n- whether the refs ride on sidedb's data ref later.\n\n## The cache\nComputed diffs are cached in the clone's common git folder (`.git/atm/`, never the working tree), keyed by the recipe. Deleting the cache only costs time.\n\n## Old reviews\nRounds already stored as `.diff` files keep reading as they are. A round without a recipe falls back to its file. Converting old rounds is optional, and only where their commits still exist.\n\n## Done when\n- ATM-979's scenario tests pass on recipe rounds: one task, interleaved work, binary files, a rebase between rounds.\n- A new round adds no diff to the working tree, and the review folder's commit holds only the recipe.\n- The dashboard's diff and between-rounds views are as fast as now on a warm cache, measured on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the new ref.",
+      "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`, beside `rounds/N.json`). The folder's commit then carries a diff of that diff: CR-422's rounds added 700 lines each. About 600 diffs take 41 MB in this repository.\n\nA round should instead store **how to compute its diff deterministically**: the commits it covers and the options that shape the output. The diff becomes transient data, never committed or stored. It is computed when it's shown and cached locally for speed. Hakan proposed this in CR-422 (c15), for every review store, and before sidedb (`docs/git-ref-store-design.md`) so that sidedb's review store only holds the recipe.\n\n## The recipe\n- **A range round:** the task's own commits, not a plain `BASE..HEAD`, so other tasks' commits interleaved on the branch never show up in it (ATM-IN-43, ATM-979's scenario 2). Also the diff options that change the output, under a recipe version: rename detection, the diff algorithm, context lines, and binary files.\n- **A `--file` round, or `--uncommitted`:** atm makes a commit of those files, on no branch, as `git stash` does, and the round names it. So every round is commits.\n- **The diff between two rounds** is computed from their two recipes, never stored either.\n\n## Commits that must not disappear\nA rebase, a squash or `git gc` can drop the commits a recipe names. atm keeps them reachable under a ref of its own (`refs/atm/rounds/<CR>/<N>`, outside `refs/heads/`, so CI and branch rules ignore it) and pushes it with the review. Decide, and say in the design part of this task:\n- what happens in a clone that hasn't fetched those refs;\n- what a reviewer sees if a commit is gone anyway;\n- whether the refs ride on sidedb's data ref later.\n\n## The cache\nComputed diffs are cached in the clone's common git folder (`.git/atm/`, never the working tree), keyed by the recipe. Deleting the cache only costs time.\n\n## Old reviews\nRounds already stored as `.diff` files keep reading as they are. A round without a recipe falls back to its file. Converting old rounds is optional, and only where their commits still exist.\n\n## After the analysis (ATM-1106, CR-440)\n[The analysis](docs/code-reviews-analysis.md) §3.1 settles what was open above:\n- **The task's own commits are the ones `atm vcs commit` recorded on the task,** never commits picked by their messages (today's `as_increment()`).\n- **A files or working round's snapshot commit is made on top of `HEAD`,** with those files as they are, so its tree is the whole project: images, data files and binary files are all there. ATM-1105's stopgap is then no longer needed; its e2e test stays.\n- **Binary files are files like the others:** a round lists every file its commits change, and the viewer shows a changed image old and new side by side, a file deleted only when the later commit lacks it.\n- **A submodule's changes are listed:** the files changed between its old and new commits, under its path; a clone without it checked out says so.\n- The diff between two rounds is `git diff` of two commits; no tree is rebuilt from patches.\n- A clone without `refs/atm/rounds/*` says so and offers the fetch.\n\n## Done when\n- ATM-979's scenario tests pass on recipe rounds: one task, interleaved work, binary files, a rebase between rounds.\n- A new round adds no diff to the working tree, and the review folder's commit holds only the recipe.\n- The dashboard's diff and between-rounds views are as fast as now on a warm cache, measured on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the new ref.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -18730,7 +18770,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-15T18:04:10Z",
+      "updated_at": "2026-12-18T04:00:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20662,7 +20702,7 @@
         "docs/code-reviews-analysis.md"
       ],
       "created_at": "2026-12-17T07:49:14Z",
-      "updated_at": "2026-12-18T03:25:46Z",
+      "updated_at": "2026-12-18T03:42:07Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20683,7 +20723,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "1d453657bff5ca4a9830d0cbef63f0f83c003694",
+      "commit": "4cb9e5831bfedcaef34a86338f161a90bfdfdb4e",
       "code_reviews": [
         {
           "id": "01a28303-cc0c-71ae-ab3c-e4a84bcfa963",
@@ -20904,6 +20944,203 @@
         "dashboard"
       ],
       "number": 1110
+    },
+    {
+      "id": "01a2874d-99ae-7091-aebf-8b0600fd9836",
+      "name": "Review rules that just work",
+      "type": "feature",
+      "priority": "P0",
+      "labels": [
+        "reviews",
+        "rules"
+      ],
+      "description": "The build part of ATM-1020, as [the analysis](docs/code-reviews-analysis.md) proposes it (§3.2, §3.5), approved in CR-440.\n\n## Change\n- **A comment lands on whatever the page shows.** A new comment's anchor names its view (the round, the start: the base or round M, the side and the lines), and atm accepts any file in that view's diff, placing the comment where the page showed it. Today `Reviews::comment` (`crates/atm-review/src/rules.rs`) accepts only a file round N itself changed, so a file shown in \"round 3 since the base\" is refused.\n- **An ended review still takes comments.** Posting, replying, editing one's own, resolving and poking stay open after a review is approved or closed (`not_ended()` refuses them today). Decisions don't: an ended review can't be approved again.\n- **Reopening.** A new round on an ended review reopens it (whoever works on its task adds it), with its history and comments. A person can also reopen an approved or closed review with no round: Reopen on the page and `atm review reopen CR-7 --reason '…'`. A reopened review is waiting again, its approval no longer counts, and its task goes back to in review if it had left it. A closed review whose task was skipped stays closed unless a person reopens it.\n- **Skip from review in one step.** Skip is a person's decision on the task: the review page offers **Skip task** with a reason, beside Request changes and Approve, and a person's `atm task state X skipped --reason '…'` works from in review. Either skips the task and closes its review with the reason; no rejection first. When a person asks for a skip in a comment, the agent points to the button and never hands them a command (the skills say so).\n- **Approve with open comments.** Approving no longer needs every comment resolved; open ones stay open as notes.\n- **A review follows its task's decision.** A task rejected or done outside its review ends the review the same way, with a note. A decision moves its task in the same write: Request changes puts the task in progress.\n- **Blocking a task in review** is one step for a person, and leaves the review as it is.\n\n## Tests\nUnit tests for each rule in atm-review and atm-lib (each case, each actor); CLI scenarios for reopen and skip; component tests for the page's Skip task and Reopen. ATM-979's scenarios get the cases of a comment on an earlier round's file and on an old side.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/rules.rs",
+        "crates/atm-lib/src/",
+        "dashboard/src/lib/reviews/",
+        "docs/code-review-design.md",
+        "docs/agent/reviews.md"
+      ],
+      "created_at": "2026-12-18T03:58:59Z",
+      "updated_at": "2026-12-18T03:58:59Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T03:58:59Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a26e7e-42b1-714a-a68b-893918c59d57"
+      ],
+      "number": 1111
+    },
+    {
+      "id": "01a2874d-99ae-7091-aebf-8b079b49403a",
+      "name": "An approval counts until a new commit on the task",
+      "type": "feature",
+      "priority": "P0",
+      "labels": [
+        "reviews",
+        "rules"
+      ],
+      "description": "ATM-974's case 3, built ahead of its design, as [the analysis](docs/code-reviews-analysis.md) proposes (§3.5), approved in CR-440.\n\n## Change\n- **An approved review keeps counting** for its task until a commit lands on the task after the approval (any commit recorded on the task, as GitHub's stale-approval rule; Hakan, 2026-12-18). While it counts, `done` is accepted from any status, its note naming the review.\n- **Done straight from approved.** An approved task with nothing left is marked done from where it is, never taken back to in progress first. The skills say so, and say to move leftover work to its own task (ATM-IN-45's second way out).\n- A task taken back to in progress keeps its approval until a new commit; a new commit makes it stale, and the task needs a new round.\n- The CMD-639 and CMD-697 cases become CLI scenarios that pass.\n\n## Tests\nUnit tests of the rule (approved, stale by a commit, no commit, a rejected review after an approved one); CLI scenarios for the two CMD cases; the skills checks for the changed skill text. Skills change, so the agent sandbox runs before the release PR merges.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/",
+        "crates/atm-review/src/",
+        "skills/",
+        "docs/agent/"
+      ],
+      "created_at": "2026-12-18T03:58:59Z",
+      "updated_at": "2026-12-18T03:58:59Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T03:58:59Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a269aa-e40e-7798-a17f-b083e78a5d19"
+      ],
+      "number": 1112
+    },
+    {
+      "id": "01a2874d-99ae-7091-aebf-8b0852159e6d",
+      "name": "Find a review by its folder, not by reading every review",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews",
+        "performance"
+      ],
+      "description": "The first, small part of ATM-982 ([the analysis](docs/code-reviews-analysis.md) §3.4). `FolderStore::find` (`crates/atm-review/src/folder.rs`) calls `read_all()`, reading every review's `review.md`, `comments.md` and rounds (439 folders here) to find one; a resolve does it at least twice, and the page's reload once more.\n\n## Change\n- `find` reads only the folder whose name holds the review's number (`CR-440-…`), and falls back to the full read only for an ID or an unreadable folder.\n- `ReviewStore::get_review`'s doc says it is a keyed lookup whose cost doesn't grow with the number of reviews.\n\n## Tests\nUnit tests in a `TestDir`: found by reference and by ID, two folders with one number (the `Invalid` case), an unreadable folder beside it. The route's time on CR-400 measured before and after (138 ms today).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/folder.rs",
+        "crates/atm-review/src/store.rs"
+      ],
+      "created_at": "2026-12-18T03:58:59Z",
+      "updated_at": "2026-12-18T03:58:59Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T03:58:59Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
+      ],
+      "number": 1113
+    },
+    {
+      "id": "01a2874d-99ae-7091-aebf-8b093fa4eba3",
+      "name": "The review page's Playwright suite: a fake review API, simulated updates",
+      "type": "test",
+      "priority": "P0",
+      "labels": [
+        "reviews"
+      ],
+      "description": "[The analysis](docs/code-reviews-analysis.md) §3.11, settled by Hakan (CR-440 c15): test the page alone, on a fake API, never atm's real routes.\n\n## The fake\n- The e2e suite's `tasksServer` fixture extended with the review routes and the change feed, answering from a review fixture in `tests/fixtures/`. No atm, no store, no git.\n- Its answers are typed from the generated route types (`$generated/…`), so a route whose answer changes fails to compile here.\n- **Simulated events the test drives:** another person's comment, a reply, a resolve, a new round, a decision, the task changing, a refused write, a slow answer, the feed dropping, each at the moment the test chooses (mid-typing, mid-scroll, mid-drag).\n- No waiting in real time: `page.clock` and the fake's own steps, so nothing is flaky.\n\n## The cases (tables where they can be)\n- Typing while each kind of update arrives: the draft keeps its text, caret and lines.\n- Nothing moves: the scroll position, the open file, the open threads and the sidebars, measured before and after each update.\n- The toast (§3.10): what it counts, Show applying them, closing it.\n- A new round while an older one is shown; a decision by someone else while composing.\n- Comments landing on a file in a view across rounds, on the old side, on an ended review.\n- Actions shown at once; a refused one put back with its reason; a slow one confirmed later.\n- Jumps (§3.8): the jump button, follow, a file not open, an outdated thread.\n- Rounds with images, binary files and a submodule.\n- Two tabs on one review; the feed reconnecting.\n\nCases the page doesn't pass yet are written first and marked with the task that fixes them (ATM-980, ATM-981, ATM-982, the review rules task), never skipped silently.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/tests/e2e/",
+        "dashboard/tests/fixtures/"
+      ],
+      "created_at": "2026-12-18T03:58:59Z",
+      "updated_at": "2026-12-18T03:58:59Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T03:58:59Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 1114
+    },
+    {
+      "id": "01a2874d-99ae-7091-aebf-8b0afe198b11",
+      "name": "A round's own note, shown under the review's description",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Hakan, CR-440 c5 ([the analysis](docs/code-reviews-analysis.md) §3.8). Today an author can only rewrite the review's one summary, so each round's note replaces the last (CR-440 lost its round 1 note).\n\n## Change\n- `Round` gains `note` (Markdown); `atm review round CR-7 --note-file F` sets it, and `atm review create` gives the first round's from its summary option.\n- The review page lists every round's note under the review's description, newest first, folded, and the header shows the shown round's.\n- `atm review show` lists them; the skills say to write a round's note instead of rewriting the summary.\n\n## Tests\nUnit tests in the folder store and the rules; a CLI scenario; a component test of the page's list. Skills change, so the agent sandbox runs before the release PR merges.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-common/src/review.rs",
+        "crates/atm-review/src/",
+        "crates/atm-cli/src/commands/review.rs",
+        "dashboard/src/lib/reviews/",
+        "skills/"
+      ],
+      "created_at": "2026-12-18T03:58:59Z",
+      "updated_at": "2026-12-18T03:58:59Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T03:58:59Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 1115
+    },
+    {
+      "id": "01a2874d-99ae-7091-aebf-8b0b6191e449",
+      "name": "Design: a person's override for every rule",
+      "type": "docs",
+      "priority": "P2",
+      "labels": [
+        "rules"
+      ],
+      "description": "Hakan (ATM-IN-46, and after CR-440): every rule atm enforces gets a person's override, for what the rules don't foresee. Designed on its own before any is built, outside Code Reviews That Work's chain ([the analysis](docs/code-reviews-analysis.md) §3.5).\n\n## To design\n- One override per rule, from ATM-1020's audit: what each skips and what it leaves checked.\n- Person-only: refused to agents.\n- Each warns, says what it skips, and runs only with `--dangerous-confirm`; each use is recorded in the history with its reason.\n- The commands' shape (`atm task force`, `atm review force`, or per-rule flags), the dashboard's side if any, and what `docs/agent/` tells agents (that these exist, and are never theirs).\n- `docs/security-architecture.md`'s invariants they touch.\n\n## Done when\nThe design is reviewed and approved with the user, and its build tasks are proposed.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/rules-overrides-design.md"
+      ],
+      "created_at": "2026-12-18T03:58:59Z",
+      "updated_at": "2026-12-18T03:58:59Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "with": "user",
+      "related": [
+        "01a26e7e-42b1-714a-a68b-893918c59d57",
+        "01a269aa-e40e-7798-a17f-b083e78a5d19"
+      ],
+      "number": 1116
     }
   ]
 }
