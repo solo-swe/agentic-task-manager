@@ -48,6 +48,10 @@
     - **Plus one call's cost** (c1: about 3 ms at 10,000).
 
     For atm that means: no counting by queries. Aggregates and events give the counts without loading anything, and a query that counts or returns IDs is proposed to sidedb (*For sidedb* 2). The report explains this under the table now.
+    - **Hakan Serce** · 2026-12-18T19:02:25Z · c11
+      We need to fix this. Add a request tosidedb to allow id only queries for higher speed operations.
+      - **claude:04883633** · 2026-12-18T19:03:28Z · c12
+        Filed as **SDB-IN-8** in sidedb's inbox: a query that returns only IDs, or a count, answered from the index without loading the items (`Items::ids(&Query)` and `Items::count(&Query)`). It gives the numbers (56 to 60 ms for 2,000 matches against 0.1's 1.4 ms; 200 ms to count 10,000) and what atm needs it for (a filter's count, and operations that need the set before reading a few). The report's *For sidedb* 2 says it is filed now. The other proposals stay unfiled until you say so.
 
 ## docs/sidedb-0.2-spike.md:128 · round 1 · t5
 > | A sprint's counts: queries; events | 1.6 ms; 4 ms | 59 to 61 ms; 3.1 ms by group |

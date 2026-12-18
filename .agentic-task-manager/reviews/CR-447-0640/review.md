@@ -7,7 +7,7 @@ tasks = ["ATM-1125"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T10:43:33Z
-updated = 2026-12-18T19:01:05Z
+updated = 2026-12-18T19:03:29Z
 +++
 
 sidedb 0.2.0's spike: 0.1's sections ported to 0.2, plus aggregates (16), database revisions (17) and what a call costs (18). Linux only, two runs.
