@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1125,
+    "next_number": 1126,
     "review": "async"
   },
   "tasks": [
@@ -3105,7 +3105,7 @@
       "description": "The rest of ATM-683 (CR-130), from the audit's §7 ([the report](docs/codebase-audit-2026-11.md#repetition-and-abstractions-reported-4)). No behaviour change; the unit tests and the functional e2e are the check, the timed tests too.\n\n## Pieces\n- **`ReviewPage.svelte`** (about 1,850 lines): the file tree, submit, the overview, the comments and the keys, each a component or module of its own under `src/lib/reviews/`.\n- **`state.svelte.ts`** (about 1,150 lines): the saved view, the app update, the project cache and the loader out of the state class.\n- **`request<T>(url, {method, body, since})`** in `api/http.ts` returning `{status, body, etag}` and mapping `{error}` the same way, for the six fetch wrappers; URL building only in `http.ts`. `ipcFetch` honouring `init` (D14) needs a decision first: in the app there are no ETags; ask Hakan what it should mean before changing it.\n- **Styles and controls:** `app.css`'s component styles into their components (`.detail-*` first), `DetailPanel`'s inline styles as classes on tokens, the hand-made popovers (Progress, Activity) and the project selector's listbox as Bits UI pieces, the card's `div role=button` a button; `<SprintBadge>` and `<TaskWaits>` shared by the two cards.\n\nOne piece per commit, in one run.\n\n## After the analysis (ATM-1106, CR-440)\n**The review page's split comes first,** before the other pieces: ATM-980 and ATM-981 wait for it ([the analysis](docs/code-reviews-analysis.md) §3.3). `ReviewPage.svelte` is now about 2,430 lines. Split it so that drafts, threads, the file tree and the header each own their state; the other pieces follow, one per commit.\n\n## Tests\nComponent tests for each new component; the functional e2e; the screenshots once at the release.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte",
@@ -3114,7 +3114,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-18T10:11:03Z",
+      "updated_at": "2026-12-18T10:18:40Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -3129,13 +3129,22 @@
         }
       ],
       "sprint": "Code Reviews That Work",
-      "started_at": "2026-12-18T09:34:11Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "commit": "bb12995a8ba05a24e4f3b938e321ef4d35cf8162"
+      "commit": "bb12995a8ba05a24e4f3b938e321ef4d35cf8162",
+      "attempts": [
+        {
+          "from": "2026-12-18T09:34:11Z",
+          "to": "2026-12-18T10:18:40Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-18T10:18:40Z",
+          "kind": "handoff",
+          "text": "Done and pushed: the review page split (227cc36), and from state.svelte.ts the app update (update-offer.svelte.ts) and the project cache (project-cache.svelte.ts) in bb12995. Left: the saved view and the loader out of the state class (asked Hakan whether to split them into a follow-up, as each changes every component reading them), request<T> in api/http.ts (ipcFetch’s init needs Hakan’s answer), and the styles and controls piece.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a9476f7fe2b6",
@@ -21550,6 +21559,45 @@
         "dashboard"
       ],
       "number": 1124
+    },
+    {
+      "id": "01a288a9-1fa9-73cb-848c-f0315fab514e",
+      "name": "Try sidedb 0.2: a spike and its report",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "sidedb 0.2 is out. Put it through what atm needs, as [the 0.1 spike](docs/sidedb-0.1-spike.md) did (ATM-1108), and write what changed.\n\n## 1. What 0.2 changes, from its public docs\nIts changelog, README, `docs/` and ADRs on GitHub and its API on docs.rs only, never a local checkout or the cargo registry. In particular what became of what ATM-1108 found and filed: `Hook` replaced by a resolve rule in the schema, SDB-IN-1 (a push as one pack), SDB-IN-2 (fewer git processes per push), SDB-IN-3 (undo of one commit), SDB-IN-4 (deriving a neighbor only when needed), SDB-IN-5 (incremental aggregates), SDB-IN-6 (events by `what`), SDB-IN-7 (the `Counter` docs). Its MSRV and dependencies.\n\n## 2. The spike\n`spikes/sidedb-0.2/`, a workspace of its own outside atm's, never built by CI, on `sidedb` 0.2 from crates.io: the 0.1 spike's sections ported to 0.2, and new sections for what 0.2 adds, with the same measurements so the two compare. Linux, and the Windows VM where the numbers were Windows's problem in 0.1 (the first push, small pushes, the first pull).\n\n## 3. The report\n`docs/sidedb-0.2-spike.md`: the result, what held, the numbers beside 0.1's, what it changes in [atm on sidedb](docs/git-ref-store-design.md) and the plan's tasks, and what to propose to sidedb (filed only with the user's go-ahead). Reviewed with the user.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "spikes/sidedb-0.2/",
+        "docs/sidedb-0.2-spike.md"
+      ],
+      "created_at": "2026-12-18T10:18:34Z",
+      "updated_at": "2026-12-18T10:18:41Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T10:18:34Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a28507-27bf-7057-bb64-541b17e8b453"
+      ],
+      "number": 1125,
+      "started_at": "2026-12-18T10:18:41Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
