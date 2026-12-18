@@ -181,8 +181,12 @@ export interface ReviewPageData {
   can: Record<ReviewAction, { ok: boolean; why?: string }>;
 }
 
-/** The actions a review's page offers, as the server's `can` names them */
-export type ReviewAction = 'approve' | 'request_changes' | 'comment' | 'round' | 'close';
+/** The actions a review's page offers, as the server's `can` names them: `reopen` (ATM-1111) an ended review's,
+ * `skip` (ATM-1111) a person's skip of its tasks in review, which closes it with them */
+export type ReviewAction = 'approve' | 'request_changes' | 'comment' | 'round' | 'close' | 'reopen' | 'skip';
+
+/** The decisions among them: what the page's Submit review offers */
+export const DECISIONS: ReviewAction[] = ['approve', 'request_changes', 'comment', 'round', 'close'];
 
 /** What the reviews page lists by: each one given (not empty) must fit */
 export interface ListQuery {

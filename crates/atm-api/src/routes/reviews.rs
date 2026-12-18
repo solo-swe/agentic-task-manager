@@ -12,6 +12,7 @@
 //! | PATCH | `reviews/<CR>/comments/<c>` | a comment's text or resolved box |
 //! | POST | `reviews/<CR>/comments/<c>/replies` | a reply |
 //! | POST | `reviews/<CR>/pokes` | a poke (ATM-611): a nudge its agent answers |
+//! | POST | `reviews/<CR>/reopenings` | an approved or closed review opened again, with why (ATM-1111) |
 //! | POST | `reviews/<CR>/drafts` | a draft of the user's (ATM-612), sent with their next decision |
 //! | PATCH | `reviews/<CR>/drafts/<d>` | a draft's text |
 //! | DELETE | `reviews/<CR>/drafts/<d>` | a draft thrown away |
@@ -292,6 +293,21 @@ fn post_poke(
     )
 }
 
+/// `POST …/reviews/<CR>/reopenings` (ATM-1111): an approved or closed review opened again, with why; its header.
+fn post_reopening(
+    project: &mut Project,
+    review: &ReviewRef,
+    body: &RequestBody,
+    now: Instant,
+) -> Response {
+    review_answer(
+        now,
+        true,
+        body.request()
+            .and_then(|reopening| review_requests::reopen_review(project, review, &reopening)),
+    )
+}
+
 /// `GET …/reviews/<CR>/drafts` (ATM-612): the user's drafts on the review, read as the user; never cached.
 pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
     let listed = project
@@ -389,6 +405,7 @@ enum Route {
     UpdateComment(ReviewRef, CommentId),
     Reply(ReviewRef, CommentId),
     Poke(ReviewRef),
+    Reopen(ReviewRef),
     AddDraft(ReviewRef),
     UpdateDraft(ReviewRef, DraftId),
     RemoveDraft(ReviewRef, DraftId),
@@ -409,6 +426,7 @@ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'sta
         ("PATCH", [cr, "comments", c]) => Route::UpdateComment(review(cr), comment(c)),
         ("POST", [cr, "comments", c, "replies"]) => Route::Reply(review(cr), comment(c)),
         ("POST", [cr, "pokes"]) => Route::Poke(review(cr)),
+        ("POST", [cr, "reopenings"]) => Route::Reopen(review(cr)),
         ("POST", [cr, "drafts"]) => Route::AddDraft(review(cr)),
         ("PATCH", [cr, "drafts", d]) => Route::UpdateDraft(review(cr), draft(d)),
         ("DELETE", [cr, "drafts", d]) => Route::RemoveDraft(review(cr), draft(d)),
@@ -416,7 +434,10 @@ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'sta
             _,
             []
             | [_]
-            | [_, "tasks" | "decisions" | "comments" | "pokes" | "drafts"]
+            | [
+                _,
+                "tasks" | "decisions" | "comments" | "pokes" | "reopenings" | "drafts",
+            ]
             | [_, "comments" | "drafts", _]
             | [_, "comments", _, "replies"],
         ) => return Err((StatusCode::METHOD_NOT_ALLOWED, "not with this method")),
@@ -472,6 +493,7 @@ pub fn serve_review_change(
         }
         Route::Reply(review, comment) => post_reply(reviews, &review, &comment, body, now),
         Route::Poke(review) => post_poke(reviews, &review, body, now),
+        Route::Reopen(review) => post_reopening(reviews, &review, body, now),
         Route::AddDraft(review) => post_draft(reviews, &review, body, now),
         Route::UpdateDraft(review, draft) => patch_draft(reviews, &review, &draft, body, now),
         Route::RemoveDraft(review, draft) => delete_draft(reviews, &review, &draft, body, now),

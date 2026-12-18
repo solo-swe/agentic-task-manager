@@ -453,23 +453,23 @@ export interface ReviewPageFake {
   can?: Record<string, Answer>;
 }
 
-/** atm's answers on a review's page (ATM-633, ATM-723), as the fixture plays atm: what its reader may do (`can`:
- * nothing on an ended review; Approve not while a comment is open; sent back only while waiting; rounds the author's,
- * whom the fixture's reader never is) and which comments they may edit (`editable`: their own, not a poke, the review
- * not ended). What the page gives is kept: a test's own `can` answers, its own `editable` */
+/** atm's answers on a review's page (ATM-633, ATM-723, ATM-1111), as the fixture plays atm: what its reader may do
+ * (`can`: on an ended review no decision, only reopening, as a person; open comments never in an approval's way; sent
+ * back only while waiting; rounds the author's, whom the fixture's reader never is) and which comments they may edit
+ * (`editable`: their own, not a poke, whatever the review's status). What the page gives is kept: a test's own `can`
+ * answers, its own `editable` */
 function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake {
   const status = page.review.status;
   const ended = status === 'approved' || status === 'closed';
-  const all = (cs: CommentFake[]): CommentFake[] => cs.flatMap((c) => [c, ...all(c.replies ?? [])]);
-  const open = page.chains.flatMap((ch) => all(ch.comments)).filter((c) => c.resolved === false);
   const no = (why: string): Answer => ({ ok: false, why });
-  const actions = ['approve', 'request_changes', 'comment', 'round', 'close'];
+  const decisions = ['approve', 'request_changes', 'comment', 'round', 'close'];
   const can: Record<string, Answer> = ended
-    ? Object.fromEntries(actions.map((a) => [a, no(`${reference} is ${status}: it can’t be changed`)]))
+    ? {
+        ...Object.fromEntries(decisions.map((a) => [a, no(`${reference} is ${status}: it can’t be changed`)])),
+        reopen: { ok: true },
+      }
     : {
-        approve: open.length
-          ? no(`${reference} can’t be approved while comments are open: ${open.map((c) => c.id).join(', ')}`)
-          : { ok: true },
+        approve: { ok: true },
         request_changes:
           status === 'waiting'
             ? { ok: true }
@@ -477,10 +477,11 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
         comment: { ok: true },
         round: no(`only ${reference}’s author adds its rounds`),
         close: { ok: true },
+        reopen: no(`${reference} is ${status.replace('_', ' ')}: it can’t be reopened`),
       };
   const mark = (c: CommentFake): CommentFake => ({
     ...c,
-    editable: c.editable ?? (!ended && !c.poke && c.author === page.you),
+    editable: c.editable ?? (!c.poke && c.author === page.you),
     replies: (c.replies ?? []).map(mark),
   });
   return {

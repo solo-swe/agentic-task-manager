@@ -47,16 +47,25 @@ const REVIEWER: Permissions = {
   comment: yes,
   round: no('rounds are its author’s'),
   close: yes,
+  reopen: no('CR-7 is waiting: it can’t be reopened (only an approved or closed review is)'),
+  skip: no('CR-7 has no task in review to skip'),
 };
+/** The same, its task in review (ATM-1111): a person may skip it */
+const SKIPPABLE: Permissions = { ...REVIEWER, skip: yes };
 /** atm's answer for a reviewer of a review sent back, or a live one: never sent back (again) */
 const SENT_BACK: Permissions = { ...REVIEWER, request_changes: no('CR-7 is changes requested: it can’t be sent back') };
 const LIVE: Permissions = { ...REVIEWER, request_changes: no('CR-7 is live: it can’t be sent back') };
 /** atm's answer while a comment is open */
 const OPEN_WHY = 'CR-7 can’t be approved while comments are open: c-t1';
-/** atm's answer on an ended review: nothing */
+/** atm's answer on an ended review, to someone who can't reopen it (its agent): nothing */
 const ENDED: Permissions = Object.fromEntries(
-  ['approve', 'request_changes', 'comment', 'round', 'close'].map((a) => [a, no('CR-7 is approved: it can’t be')]),
+  ['approve', 'request_changes', 'comment', 'round', 'close', 'reopen', 'skip'].map((a) => [
+    a,
+    no('CR-7 is approved: it can’t be'),
+  ]),
 ) as Permissions;
+/** atm's answer on an ended review to a person (ATM-1111): no decision, but reopening */
+const REOPENABLE: Permissions = { ...ENDED, reopen: yes };
 
 function data(more: Partial<ReviewPageData> = {}, view: Partial<ReviewPageData['view']> = {}): ReviewPageData {
   return {
@@ -1088,6 +1097,73 @@ describe('ReviewPage: submit', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
     expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+  });
+
+  // ATM-1111: a person opens an ended review again, with why; no decision, but the poke goes on
+  it('an ended review a person may reopen: Reopen asks why, then reopens; the poke stays, no decision', async () => {
+    const onreopen = vi.fn().mockResolvedValueOnce('CR-7 is waiting: it can’t be reopened').mockResolvedValueOnce(null);
+    show(
+      { ...data(), review: { ...data().review, status: 'approved' }, can: REOPENABLE },
+      { onreopen, onpoke: vi.fn() },
+    );
+    expect(screen.queryByRole('button', { name: /Submit review|Approve/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Poke/ })).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: /Reopen/ }));
+    const form = screen.getByRole('form', { name: 'Reopen' });
+    const send = within(form).getByRole('button', { name: 'Reopen' });
+    // A reason first
+    expect(send).toBeDisabled();
+    await fireEvent.input(screen.getByLabelText('Why reopen'), { target: { value: ' Missed a case. ' } });
+    // Refused: the box keeps it, with why
+    await fireEvent.click(send);
+    expect(await screen.findByRole('alert')).toHaveTextContent('it can’t be reopened');
+    expect(screen.getByLabelText('Why reopen')).toHaveValue(' Missed a case. ');
+    // Reopened: the box closes
+    await fireEvent.click(send);
+    await vi.waitFor(() => expect(screen.queryByLabelText('Why reopen')).toBeNull());
+    expect(onreopen.mock.calls).toEqual([['Missed a case.'], ['Missed a case.']]);
+  });
+
+  it('no Reopen where atm allows none (its agent, a review not ended) or the host offers none', () => {
+    for (const [can, onreopen] of [
+      [ENDED, vi.fn()],
+      [REVIEWER, vi.fn()],
+      [REOPENABLE, undefined],
+    ] as const) {
+      const { unmount } = show({ ...data(), can }, { onreopen });
+      expect(screen.queryByRole('button', { name: /Reopen/ })).toBeNull();
+      unmount();
+    }
+  });
+
+  // ATM-1111: Skip task, a person's decision on the task in one step, beside the review's decisions; the summary says why
+  it('Skip task: offered where atm allows it, the summary its reason; it sends that and closes the form', async () => {
+    const onskip = vi.fn();
+    show({ ...data(), can: SKIPPABLE }, { onskip });
+    await fireEvent.click(screen.getByRole('button', { name: 'Other decisions' }));
+    const skip = screen.getByRole('button', { name: 'Skip task' });
+    expect(skip).toBeDisabled();
+    await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Not needed after all. ' } });
+    await fireEvent.click(skip);
+    expect(onskip.mock.calls).toEqual([['Not needed after all.']]);
+    await vi.waitFor(() => expect(screen.queryByLabelText('Summary')).toBeNull());
+  });
+
+  it('Skip tasks for a review of several; none where atm allows none or the host offers none', async () => {
+    const several = { ...data(), review: { ...data().review, tasks: ['ATM-1', 'ATM-2'] }, can: SKIPPABLE };
+    let shown = show(several, { onskip: vi.fn() });
+    await fireEvent.click(screen.getByRole('button', { name: 'Other decisions' }));
+    expect(screen.getByRole('button', { name: 'Skip tasks' })).toBeTruthy();
+    shown.unmount();
+    for (const [can, onskip] of [
+      [REVIEWER, vi.fn()],
+      [SKIPPABLE, undefined],
+    ] as const) {
+      shown = show({ ...data(), can }, { onskip });
+      await fireEvent.click(screen.getByRole('button', { name: 'Other decisions' }));
+      expect(screen.queryByRole('button', { name: /Skip task/ })).toBeNull();
+      shown.unmount();
+    }
   });
 
   it('every comment resolved (or none made): Submit review is Approve, one click; the other decisions beside it', async () => {

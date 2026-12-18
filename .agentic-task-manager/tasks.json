@@ -21040,7 +21040,7 @@
         "docs/agent/reviews.md"
       ],
       "created_at": "2026-12-18T03:58:59Z",
-      "updated_at": "2026-12-18T07:25:27Z",
+      "updated_at": "2026-12-18T07:44:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21059,7 +21059,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "3976474e1a14e50b238988e8af33b4e4d6b5b17c"
     },
     {
       "id": "01a2874d-99ae-7091-aebf-8b079b49403a",

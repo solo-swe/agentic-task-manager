@@ -4,6 +4,7 @@ use atm_common::task::NoteText;
 use atm_common::{TaskHandle, TaskId};
 
 use crate::lifecycle::Event;
+use crate::state::SkipResolution;
 
 use super::{
     Error, Kind, NewReview, NewRound, Project, Result, ReviewHeader, ReviewRef, ReviewStore,
@@ -275,6 +276,32 @@ pub fn close(
         for (id, _) in outcome.tasks {
             change_task_status(project, &rejection, &id, None)?;
         }
+    }
+    Ok(())
+}
+
+/// A person skips a review's tasks in review, saying why (ATM-1111, the page's *Skip task*): each in one step, as a
+/// person's `atm task state <key> skipped` does, which closes the review with them, saying so
+/// ([`follow_task_decision`]).
+///
+/// # Errors
+/// An agent skipping, a review that can't be closed now, no task in review, no reason, a task the skip can't reach
+/// (nothing is written then), or a store error.
+pub fn skip_tasks(project: &mut Project, reference: &ReviewRef, reason: &str) -> Result<()> {
+    let by = project.review_actor();
+    let before = store(project)?.get_review(reference)?;
+    let outcome = crate::lifecycle::check(project, &before, &Event::Skip, &by)?;
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err(Error::Invalid("the reason is empty".into()));
+    }
+    let skip = StatusCommand::Skip {
+        resolution: SkipResolution::WontDo,
+        reason: Some(NoteText::try_from(reason.to_owned())?),
+    };
+    // The person's own skip, as `atm task state` makes it: its rules, and the review following it
+    for (id, _) in outcome.tasks {
+        crate::changes::change_task_status(project, &skip, &id, None)?;
     }
     Ok(())
 }

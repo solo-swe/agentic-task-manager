@@ -203,6 +203,16 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
     ))
     .expect("closed");
     assert_eq!(closed.0["status"], "closed");
+    // ATM-1111: reopened, with why
+    let reopened = block_on(reopen_review(
+        app.state(),
+        default(),
+        p1(),
+        "CR-2".into(),
+        "Needed after all.".into(),
+    ))
+    .expect("reopened");
+    assert_eq!(reopened.0["status"], "waiting");
 }
 
 /// The user's drafts: none, then one made, changed and thrown away, each answered as atm-lib has it
@@ -344,6 +354,28 @@ fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
             "a poke of no such review",
             kind(block_on(poke_review(state(), default(), p1(), cr9(), None))),
             "not_found",
+        ),
+        (
+            "a reopening of no such review",
+            kind(block_on(reopen_review(
+                state(),
+                default(),
+                p1(),
+                cr9(),
+                "Again.".into(),
+            ))),
+            "not_found",
+        ),
+        (
+            "a reopening without a reason",
+            kind(block_on(reopen_review(
+                state(),
+                default(),
+                p1(),
+                cr1(),
+                " ".into(),
+            ))),
+            "invalid",
         ),
         (
             "a decision that isn't one",

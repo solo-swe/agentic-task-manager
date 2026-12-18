@@ -11,7 +11,8 @@ mod bodies;
 pub(crate) use bodies::checked_text;
 pub use bodies::{
     ChangeToReview, CommentUpdate, Decision, DecisionKind, MAX_TEXT, NewComment, NewPoke, NewReply,
-    ReviewClosing, ReviewOpening, ReviewStart, ReviewTasks, RulesOverride, request_from,
+    ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart, ReviewTasks, RulesOverride,
+    request_from,
 };
 
 use atm_common::{Error, Result, TaskHandle};
@@ -235,10 +236,12 @@ pub fn submit_decision(
     Ok(reviews::store(project)?.get_review(review)?.header)
 }
 
-/// The review closed without approval (`atm review close`).
+/// The review closed without approval (`atm review close`); with `skip_tasks`, a person's *Skip task* (ATM-1111): its
+/// tasks in review skipped, which closes it with them.
 ///
 /// # Errors
-/// A status other than `closed`, an empty reason, or what the review's rules refuse.
+/// A status other than `closed`, an empty reason, both `reject_tasks` and `skip_tasks`, or what the review's rules
+/// refuse.
 pub fn close_review(
     project: &mut Project,
     review: &ReviewRef,
@@ -249,11 +252,33 @@ pub fn close_review(
             "a review is changed here only to closed".into(),
         ));
     }
-    reviews::close(
+    let reason = checked_text("the reason", &closing.reason)?;
+    match (closing.reject_tasks, closing.skip_tasks) {
+        (true, true) => {
+            return Err(Error::Invalid(
+                "a review's tasks are rejected or skipped, not both".into(),
+            ));
+        }
+        (_, true) => reviews::skip_tasks(project, review, reason)?,
+        (reject, false) => reviews::close(project, review, reason, reject)?,
+    }
+    Ok(reviews::store(project)?.get_review(review)?.header)
+}
+
+/// An approved or closed review opened again (`atm review reopen`, ATM-1111): it waits on its reviewers, its tasks
+/// back in review, the reason a note on each and on the review.
+///
+/// # Errors
+/// An empty reason, or what the review's rules refuse (a review that hasn't ended, an agent).
+pub fn reopen_review(
+    project: &mut Project,
+    review: &ReviewRef,
+    reopening: &ReviewReopening,
+) -> Result<ReviewHeader> {
+    reviews::reopen(
         project,
         review,
-        checked_text("the reason", &closing.reason)?,
-        closing.reject_tasks,
+        checked_text("the reason", &reopening.reason)?,
     )?;
     Ok(reviews::store(project)?.get_review(review)?.header)
 }

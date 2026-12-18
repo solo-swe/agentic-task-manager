@@ -49,9 +49,9 @@
   waiting on it, by the same rules (rejecting closes it); a person's done, skip or rejection of the task outside the
   review ends it the same way, with a note. A person reopens an approved or closed review with
   `atm review reopen CR-7 --reason '…'` (never you: your next `atm review round` reopens it, its tasks back in review,
-  unless its task was skipped). A person who wants a task in review dropped skips it from the page (*Skip task*) or with
-  `atm task state <key> skipped --reason '…'`, which closes its review; point them there rather than skipping it
-  yourself.
+  unless its task was skipped). A person who asks in a comment for a task in review to be dropped skips it themselves:
+  point them to **Skip task** on the review's page (with the reason in its summary), which skips it and closes the
+  review. Never skip it yourself, and never hand them a command for it.
   `atm doctor` names a review still waiting whose tasks were all decided outside it, with the command that ends it.
   `--override-rules '<why>'` lets a person decide a review the rules wouldn't let them (their own, with feedback
   received elsewhere), recorded in the review: the user's call, never yours. Don't use it unless the user asks for it

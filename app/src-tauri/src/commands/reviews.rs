@@ -219,6 +219,29 @@ pub async fn poke_review(
     Ok(Json(json!({ "review": review, "poke": id })))
 }
 
+/// `POST …/reviews/<CR>/reopenings` (ATM-1111): an approved or closed review opened again, with why.
+///
+/// # Errors
+/// As [`create_review`].
+#[tauri::command]
+#[specta::specta]
+pub async fn reopen_review(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    review: String,
+    reason: String,
+) -> Result<Json, AppError> {
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
+    let reopening = review_requests::ReviewReopening { reason };
+    header_json(&review_requests::reopen_review(
+        &mut project,
+        &review_ref(&review),
+        &reopening,
+    )?)
+    .map(Json)
+}
+
 fn draft_json(value: &impl serde::Serialize) -> Result<serde_json::Value, AppError> {
     serde_json::to_value(value)
         .map_err(|e| AppError::from(atm_common::Error::failed(e.to_string())))

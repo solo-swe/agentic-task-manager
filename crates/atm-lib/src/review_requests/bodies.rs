@@ -139,6 +139,17 @@ pub struct ReviewClosing {
     /// Its tasks rejected too
     #[serde(default)]
     pub reject_tasks: bool,
+    /// Its tasks in review skipped, a person's *Skip task* (ATM-1111): the review closes with them, the reason theirs.
+    /// Not with `reject_tasks`
+    #[serde(default)]
+    pub skip_tasks: bool,
+}
+
+/// `POST …/reviews/<CR>/reopenings`: an approved or closed review opened again by a person (ATM-1111), with why.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewReopening {
+    pub reason: String,
 }
 
 /// `PUT …/reviews/<CR>/tasks`: the tasks it reviews, as a whole.

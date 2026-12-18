@@ -51,7 +51,7 @@ describe('atm review', () => {
     }
   });
 
-  test('a task through a review: commented, sent back, a round, approved once its comments are resolved', () => {
+  test('a task through a review: commented, sent back, a round, its comment resolved, approved', () => {
     const root = project();
     try {
       commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'the change');
@@ -139,10 +139,7 @@ describe('atm review', () => {
       const between = ok(['review', 'show', 'CR-1', '--round', '2', '--against', '1'], root, HAKAN).stdout;
       assert.match(between, /-TWO\n\+two, again/);
 
-      // Approving names what is still open; the agent may not resolve the reviewer's comment, nor decide
-      const refused = atm(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
-      assert.equal(refused.code, 1);
-      assert.match(refused.stderr, /comments are open: c1/);
+      // The agent may not resolve the reviewer's comment, nor decide; the reviewer resolves it, and approves
       assert.notEqual(atm(['review', 'resolve', 'CR-1', 'c1'], root, AGENT).code, 0);
       assert.notEqual(atm(['review', 'submit', 'CR-1', '--approve'], root, AGENT).code, 0);
       ok(['review', 'resolve', 'CR-1', 'c1'], root, HAKAN);
@@ -415,7 +412,7 @@ describe('atm review', () => {
     }
   });
 
-  test('close ends a review, its author’s or a reviewer’s to do; --reject-tasks rejects its tasks in review; ended, it takes nothing more', () => {
+  test('close ends a review, its author’s or a reviewer’s to do; --reject-tasks rejects its tasks in review; ended, it takes comments, no decision, and a person reopens it', () => {
     const root = project();
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'changed\n');
@@ -445,19 +442,30 @@ describe('atm review', () => {
       const record = ok(['review', 'comments', 'CR-2', '--json'], root, HAKAN).json()[0].comments[0];
       assert.deepEqual([record.body, record.resolved], ['Not needed', true]);
 
-      // Ended: no comment, reply, round, submit or second close
+      // Ended: no decision and no second close (ATM-1111)
       for (const args of [
-        ['review', 'comment', 'CR-1', '--body', 'Late'],
-        ['review', 'reply', 'CR-1', 'c1', '--body', 'Late'],
         ['review', 'submit', 'CR-1', '--approve'],
         ['review', 'close', 'CR-1', '--reason', 'Again'],
-        ['review', 'tasks', 'CR-1', '--add', 'T-2'],
       ]) {
         const r = atm(args, root, { ATM_AGENT: 'Ana' });
         assert.equal(r.code, 1, args.join(' '));
         assert.match(r.stderr, /CR-1 is closed: it can't/, args.join(' '));
       }
+      // ...but comments and replies go on
+      ok(['review', 'comment', 'CR-1', '--body', 'Late'], root, { ATM_AGENT: 'Ana' });
+      ok(['review', 'reply', 'CR-1', 'c1', '--body', 'Late too'], root, { ATM_AGENT: 'Ana' });
       assert.equal(ok(['review', 'list', '--status', 'closed'], root, HAKAN).stdout.trim().split('\n').length, 2);
+      // A person reopens it with why; its agent can't, and is pointed to a round
+      const byAgent = atm(['review', 'reopen', 'CR-1', '--reason', 'Again'], root, AGENT);
+      assert.equal(byAgent.code, 1, byAgent.stderr);
+      assert.match(byAgent.stderr, /atm review round/);
+      assert.equal(
+        ok(['review', 'reopen', 'CR-1', '--reason', 'One more look'], root, { ATM_AGENT: 'Ana' }).stdout,
+        'CR-1 · waiting · Kept · T-1\n',
+      );
+      assert.deepEqual([task(root, 'T-1').status, task(root, 'T-1').review_state], ['in_review', 'waiting']);
+      const reopened = ok(['review', 'comments', 'CR-1', '--json'], root, HAKAN).json().at(-1).comments[0];
+      assert.deepEqual([reopened.body, reopened.resolved], ['**Reopened**: One more look', true]);
     } finally {
       removeDir(root);
     }
@@ -554,9 +562,8 @@ describe('atm review', () => {
       // The agent answers with a reply; the reviewer approves with the pokes there
       ok(['review', 'reply', 'CR-1', 'c1', '--body', 'Round 2 is coming.'], root, AGENT);
       ok(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
-      const late = atm(['review', 'poke', 'CR-1'], root, HAKAN);
-      assert.equal(late.code, 1);
-      assert.match(late.stderr, /CR-1 is approved: it can't be poked/);
+      // Approved, it is poked all the same (ATM-1111)
+      assert.equal(ok(['review', 'poke', 'CR-1', '--body', 'Merged?'], root, HAKAN).stdout, 'CR-1: poked (c4)\n');
       assert.equal(ok(['review', 'poke', 'CR-1', '-n'], root, HAKAN).stdout, '[dry-run] would poke CR-1\n');
     } finally {
       removeDir(root);
@@ -610,11 +617,6 @@ describe('atm review', () => {
       );
       // Not sent yet: the review has only the agent's comment
       assert.equal(ok(['review', 'comments', 'CR-1', '--json'], root, HAKAN).json().length, 1);
-      // Approving with a drafted comment that would be open: refused, nothing sent
-      const approve = atm(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
-      assert.equal(approve.code, 1);
-      assert.match(approve.stderr, /can't be approved while comments are open: c1, d1 \(your draft\)/);
-      assert.equal(ok(['review', 'draft', 'list', 'CR-1', '--json'], root, HAKAN).json().drafts.length, 2);
       // Sent back, with them
       ok(['review', 'submit', 'CR-1', '--request-changes', '--body', 'Two things.'], root, HAKAN);
       const chains = ok(['review', 'comments', 'CR-1', '--json'], root, HAKAN).json();

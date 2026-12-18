@@ -12,7 +12,7 @@ use atm_review::rules::{ReviewEvent, review_next};
 
 use crate::project::Project;
 use crate::reviews::{self, Actor, Opening, Review, ReviewRef, ReviewStore, Status, Verdict};
-use crate::state::{Command, StatusCommand};
+use crate::state::{Command, SkipResolution, StatusCommand};
 
 /// What a review event asks for, as the commands ask it (ATM-633). The review's own events, and with them what they
 /// do to its tasks.
@@ -31,6 +31,9 @@ pub enum Event<'a> {
     /// An approved or closed review waiting again, with no round (ATM-1111), a person's: each task that left review
     /// goes back in review.
     Reopen,
+    /// A person's skip of the review's tasks in review, in one step (ATM-1111, the page's *Skip task*): the review
+    /// ends closed with them, as it may be closed.
+    Skip,
 }
 
 /// What an event does, decided before anything is written: the review's next status (none: it stays) and each task
@@ -142,6 +145,12 @@ fn into_review(project: &Project, id: &TaskId, take_back: bool) -> Result<Vec<St
 
 /// Into review, as a review's moves are tried (their note is the review's, written when they are made).
 const REVIEW: StatusCommand = StatusCommand::Review { note: None };
+
+/// A person's skip of a task in review, as a review's skip is tried (its reason is the person's, given when it is made).
+const SKIP: StatusCommand = StatusCommand::Skip {
+    resolution: SkipResolution::WontDo,
+    reason: None,
+};
 
 /// What opening a review in `status` with the tasks `ids` does to them (§4.2's create, and tasks added to a review):
 /// an agent's review waiting on its reviewers has every task checked first (ATM-631's openings), and each one's move
@@ -292,6 +301,23 @@ fn reopenings(
     Ok(reopened)
 }
 
+/// A person's own events (ATM-1111), refused to an agent: reopening without a round (an agent reopens with its next
+/// round), and skipping a review's tasks (an agent asks for it on the review).
+fn check_persons_own(event: &Event, reference: &ReviewRef, by: &Actor) -> Result<()> {
+    if !by.is_agent() {
+        return Ok(());
+    }
+    match event {
+        Event::Reopen => Err(Error::Refused(format!(
+            "{reference} is reopened by a person; an agent reopens it with its next round (atm review round)"
+        ))),
+        Event::Skip => Err(Error::Refused(format!(
+            "{reference}'s tasks are skipped by a person; an agent asks for it on the review"
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// What `event` by `by` does to `review` and its tasks (§5.4's `check`): the review table's answer, then every task it
 /// names that the event moves, checked through the task table on a copy. The first refusal, with its words and exit
 /// code, as the commands have always said them; nothing is written.
@@ -310,15 +336,10 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             overriding,
         },
         Event::Round => ReviewEvent::Round,
-        Event::Close { .. } => ReviewEvent::Close,
+        Event::Close { .. } | Event::Skip => ReviewEvent::Close,
         Event::Reopen => ReviewEvent::Reopen,
     };
-    // Reopening without a round is a person's decision (ATM-1111): an agent reopens with its next round
-    if matches!(event, Event::Reopen) && by.is_agent() {
-        return Err(Error::Refused(format!(
-            "{reference} is reopened by a person; an agent reopens it with its next round (atm review round)"
-        )));
-    }
+    check_persons_own(event, reference, by)?;
     // The tasks found first (ATM-594): an event that moves them is never recorded without reaching them. Closing
     // without rejecting moves none, so it needs none found
     let ids = if let Event::Close { reject: false } = event {
@@ -329,6 +350,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             Event::Close { .. } => ("closing", "recorded"),
             Event::Submit { .. } => ("decision", "recorded"),
             Event::Reopen => ("reopening", "recorded"),
+            Event::Skip => ("skip", "recorded"),
         };
         let store = reviews::store(project)?;
         reviews::named(project, &*store, &review.header).map_err(|e| {
@@ -348,6 +370,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             Verdict::Comment => None,
         },
         Event::Close { reject: true } => Some(Command::Reject),
+        Event::Skip => Some(Command::Skip),
         Event::Close { reject: false } | Event::Round | Event::Reopen => None,
     };
     let reopened = reopenings(project, review, event, &ids)?;
@@ -383,6 +406,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
     if let Some(command) = command {
         let change = match event {
             Event::Close { .. } => closing_rejection(review, None)?,
+            Event::Skip => SKIP,
             _ => review_decision(review, command)?,
         };
         // Every task the decision changes checked before the review records it (ATM-670): all or none
@@ -392,6 +416,11 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
                 tasks.push((id.clone(), command));
             }
         }
+    }
+    if matches!(event, Event::Skip) && tasks.is_empty() {
+        return Err(Error::Refused(format!(
+            "{reference} has no task in review to skip"
+        )));
     }
     Ok(Outcome {
         review: next.status,
@@ -479,6 +508,7 @@ pub fn can(
         ("round", Event::Round),
         ("close", Event::Close { reject: false }),
         ("reopen", Event::Reopen),
+        ("skip", Event::Skip),
     ];
     Ok(actions
         .into_iter()

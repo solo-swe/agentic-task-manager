@@ -130,7 +130,7 @@
     }
   },
   {
-    "name": "skip from an undecided review is refused (T-438)",
+    "name": "an agent's skip from an undecided review is refused (T-438)",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -139,12 +139,27 @@
       }
     },
     "args": ["task", "state", "T-003", "skipped", "--reason", "x"],
-    "env": { "ATM_AGENT": "Hakan" },
+    "env": { "ATM_AGENT": "claude:abcd1234" },
     "expect": {
       "exit": 1,
       "stderrIncludes": [
         "atm: can't skip T-003: its review isn't rejected (atm task review reject T-003 --reason … decides it)"
       ]
+    }
+  },
+  {
+    "name": "a person skips a task in review in one step (ATM-1111)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [{ "id": "T-003", "status": "in_review", "review_state": "waiting" }]
+        }
+      }
+    },
+    "args": ["task", "state", "T-003", "skipped", "--reason", "Not needed now"],
+    "env": { "ATM_AGENT": "Hakan" },
+    "expect": {
+      "stdout": "T-003: in_review -> skipped\n"
     }
   }
 ]

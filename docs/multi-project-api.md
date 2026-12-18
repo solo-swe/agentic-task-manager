@@ -480,14 +480,15 @@ that copy (or nobody yet).
 | Method and resource | Body (JSON) | Does | Answers |
 |---|---|---|---|
 | `POST reviews` | `{title, summary?, tasks?, reviewers?, start?: open\|draft\|live, change: {range?: "BASE..HEAD", uncommitted?, base?, files?}}` | opens a review (`atm review create`, `live`) | `201`, its header |
-| `PATCH reviews/<CR>` | `{status: "closed", reason, reject_tasks?}` | closes it (`close`) | `200`, its header |
+| `PATCH reviews/<CR>` | `{status: "closed", reason, reject_tasks?, skip_tasks?}` | closes it (`close`); with `skip_tasks`, the page's *Skip task* (ATM-1111): the user skips its tasks in review with the reason, as their `atm task state <key> skipped` does, and the review closes with them (not with `reject_tasks`) | `200`, its header |
 | `PUT reviews/<CR>/tasks` | `{tasks: [<key>, …]}` | the tasks it reviews, as a whole (`tasks`) | `200`, its header |
-| `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first, an approval refused while a drafted comment would be open); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header |
+| `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first; comments still open stay open through an approval, as notes, ATM-1111); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header |
 | `POST reviews/<CR>/comments` | `{path?, lines?: [a, b], side?: new\|old, quote?, round?, body}` | a new chain (`comment`) | `201`, `{review, comment}` |
 | `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment}` |
 | `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to}` |
-| `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent and on an ended review | `201`, `{review, poke}` |
-| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}`; either with `unfinished?` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent and on an ended review. `unfinished: true` (ATM-883): what a comment or reply box held as it was typed, kept so leaving the page never loses it; never sent with a decision, counted, or in an approval's way; the page opens its box again with it, and removes it once the box is sent, added to the review or canceled | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, unfinished?, …}` |
+| `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent | `201`, `{review, poke}` |
+| `POST reviews/<CR>/reopenings` | `{reason}` | an approved or closed review opened again (`reopen`, ATM-1111): it waits on its reviewers, its tasks back in review, the reason a note on each and a resolved comment on the review; refused for an agent (its round reopens it) and on a review that hasn't ended | `201`, its header |
+| `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}`; either with `unfinished?` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent. `unfinished: true` (ATM-883): what a comment or reply box held as it was typed, kept so leaving the page never loses it; never sent with a decision, counted, or in an approval's way; the page opens its box again with it, and removes it once the box is sent, added to the review or canceled | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, unfinished?, …}` |
 | `PATCH reviews/<CR>/drafts/<d>` | `{body}` | a draft's text (`draft edit`) | `200`, the draft |
 | `DELETE reviews/<CR>/drafts/<d>` | `{}` | a draft thrown away (`draft remove`) | `200`, `{review, draft, removed}` |
 
@@ -505,7 +506,7 @@ page has them as `drafts` too, a draft comment placed in the round shown (`place
   review's rules refuse `403`, `404` or `400`.
 - The app's commands do the same, one each (no session token: the app's own IPC, I25): `create_review`,
   `close_review`, `set_review_tasks`, `submit_review_decision`, `add_review_comment`, `update_review_comment`,
-  `reply_to_review_comment`, `poke_review`, and the drafts' `list_review_drafts`, `add_review_draft`,
+  `reply_to_review_comment`, `poke_review`, `reopen_review` (`{reason}`), and the drafts' `list_review_drafts`, `add_review_draft`,
   `update_review_draft` and `remove_review_draft`.
 
 ### 2.10 A project's inbox (ATM-761)

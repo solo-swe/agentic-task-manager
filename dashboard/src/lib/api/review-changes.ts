@@ -191,6 +191,29 @@ export function closeReview(project: string, review: string, reason: string): Pr
   });
 }
 
+/** A person's *Skip task* (ATM-1111): the review's tasks in review skipped, with why, and the review closed with them */
+export function skipReviewTasks(project: string, review: string, reason: string): Promise<ChangeResult> {
+  const closing = { status: 'closed', reason, skip_tasks: true };
+  return send(project, {
+    method: 'PATCH',
+    resource: ref(review),
+    body: closing,
+    command: 'close_review',
+    args: { review, closing },
+  });
+}
+
+/** An approved or closed review opened again, with why (ATM-1111): it waits on its reviewers, its tasks back in review */
+export function reopenReview(project: string, review: string, reason: string): Promise<ChangeResult> {
+  return send(project, {
+    method: 'POST',
+    resource: `${ref(review)}/reopenings`,
+    body: { reason },
+    command: 'reopen_review',
+    args: { review, reason },
+  });
+}
+
 /** A draft of the user's (ATM-612): a comment (placed as a new comment is) or a reply, only they see until it is sent
  * with their decision (or *Publish comments*) */
 export type Draft = { id: string; at: string; body: string } & (

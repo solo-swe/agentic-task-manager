@@ -1,13 +1,14 @@
 //! What a page does to a review, on the in-memory stores: open one, comment (a live review's checkpointed first),
-//! poke, reply, edit or resolve a comment, decide (with the person's drafts), close, and name its tasks.
+//! poke, reply, edit or resolve a comment, decide (with the person's drafts), close, reopen, and name its tasks.
 
 use atm_vcs::Vcs;
 use std::sync::Arc;
 
 use super::super::{
     ChangeToReview, CommentUpdate, Decision, DecisionKind, NewComment, NewPoke, NewReply,
-    ReviewClosing, ReviewOpening, ReviewStart, ReviewTasks, add_comment, close_review, open_review,
-    poke_review, reply_to_comment, set_review_tasks, submit_decision, update_comment,
+    ReviewClosing, ReviewOpening, ReviewReopening, ReviewStart, ReviewTasks, add_comment,
+    close_review, open_review, poke_review, reopen_review, reply_to_comment, set_review_tasks,
+    submit_decision, update_comment,
 };
 use super::repository;
 use crate::project::Project;
@@ -365,6 +366,7 @@ fn a_page_closes_a_review_and_names_its_tasks_as_a_whole() {
         status: Status::Closed,
         reason: "Not needed.".into(),
         reject_tasks: false,
+        skip_tasks: false,
     };
     assert_eq!(
         close_review(&mut hakan, &cr1(), &closing).unwrap().status,
@@ -373,4 +375,38 @@ fn a_page_closes_a_review_and_names_its_tasks_as_a_whole() {
     // Closed already: the review's rules refuse it, nothing changed
     let again = close_review(&mut hakan, &cr1(), &closing).unwrap_err();
     assert_ne!(again.to_string(), "");
+}
+
+/// ATM-1111: the page reopens an ended review with why; an empty reason or a review that hasn't ended is refused
+#[test]
+fn a_page_reopens_an_ended_review_with_a_reason() {
+    let mut hakan = reviewed();
+    let reopening = |reason: &str| ReviewReopening {
+        reason: reason.into(),
+    };
+    let waiting = reopen_review(&mut hakan, &cr1(), &reopening("Again.")).unwrap_err();
+    assert!(
+        waiting.to_string().contains("can't be reopened"),
+        "{waiting}"
+    );
+    let closing = ReviewClosing {
+        status: Status::Closed,
+        reason: "Not needed.".into(),
+        reject_tasks: false,
+        skip_tasks: false,
+    };
+    close_review(&mut hakan, &cr1(), &closing).unwrap();
+    assert_eq!(
+        reopen_review(&mut hakan, &cr1(), &reopening(" "))
+            .unwrap_err()
+            .to_string(),
+        "the reason is empty"
+    );
+    assert_eq!(review(&hakan, "CR-1").header.status, Status::Closed);
+    assert_eq!(
+        reopen_review(&mut hakan, &cr1(), &reopening("Needed after all."))
+            .unwrap()
+            .status,
+        Status::Waiting
+    );
 }

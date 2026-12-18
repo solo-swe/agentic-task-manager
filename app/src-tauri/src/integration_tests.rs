@@ -796,6 +796,7 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
             add_review_comment,
             update_review_comment,
             reply_to_review_comment,
+            reopen_review,
         ])
         .build(context())
         .expect("the mock app");
@@ -832,6 +833,7 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
             on(json!({"closing": {"status": "closed", "reason": "No."}})),
         ),
         ("set_review_tasks", on(json!({"tasks": []}))),
+        ("reopen_review", on(json!({"reason": "Again."}))),
     ];
     for (command, args) in &calls {
         let missing = tauri::test::get_ipc_response(&window, request(command, args, PLATFORM_PAGE))
@@ -998,6 +1000,14 @@ fn call(
         .map(|answer| answer.deserialize::<Value>().expect("json"))
 }
 
+/// A command's arguments: `args` with `extra`'s fields added, both objects
+fn merged(mut args: Value, extra: &Value) -> Value {
+    args.as_object_mut()
+        .expect("an object")
+        .extend(extra.as_object().expect("an object").clone());
+    args
+}
+
 /// ATM-572: each review command answers what the page reads, after atm-lib did it: a review's header for those that
 /// change the review, the review's and the comment's IDs for those on a comment (a reply's with the comment it
 /// answers)
@@ -1014,17 +1024,12 @@ fn each_review_command_answers_what_the_page_reads() {
             update_review_comment,
             reply_to_review_comment,
             poke_review,
+            reopen_review,
         ],
         &["main"],
     );
     let window = &windows[0];
-    let on = |extra: Value| {
-        let mut args = json!({"workspace": "work", "project": "abcd1234"});
-        args.as_object_mut()
-            .expect("an object")
-            .extend(extra.as_object().expect("an object").clone());
-        args
-    };
+    let on = |extra: Value| merged(json!({"workspace": "work", "project": "abcd1234"}), &extra);
     let opened = call(
         window,
         "create_review",
@@ -1033,13 +1038,7 @@ fn each_review_command_answers_what_the_page_reads() {
     .expect("a review");
     assert_eq!(opened["reference"], json!("CR-1"), "{opened}");
     assert_eq!(opened["title"], json!("The README"), "{opened}");
-    let review = |extra: Value| {
-        let mut args = on(json!({"review": "CR-1"}));
-        args.as_object_mut()
-            .expect("an object")
-            .extend(extra.as_object().expect("an object").clone());
-        args
-    };
+    let review = |extra: Value| merged(on(json!({"review": "CR-1"})), &extra);
     let added = call(
         window,
         "add_review_comment",
@@ -1092,6 +1091,14 @@ fn each_review_command_answers_what_the_page_reads() {
     )
     .expect("closed");
     assert_eq!(closed["status"], json!("closed"), "{closed}");
+    // ATM-1111: reopened, with why
+    let reopened = call(
+        window,
+        "reopen_review",
+        &review(json!({"reason": "Needed after all."})),
+    )
+    .expect("reopened");
+    assert_eq!(reopened["status"], json!("waiting"), "{reopened}");
     // A body of the wrong shape is refused before atm-lib is asked
     let wrong = call(
         window,

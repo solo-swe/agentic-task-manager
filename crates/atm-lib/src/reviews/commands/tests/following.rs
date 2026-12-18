@@ -5,7 +5,7 @@
 use atm_common::task::NoteText;
 
 use super::super::super::test_support::{AGENT, HAKAN, as_actor, notes, review, round, task};
-use super::super::{add_round, close, reopen, submit};
+use super::super::{add_round, close, reopen, skip_tasks, submit};
 use super::{cr1, opened};
 use crate::changes::change_task_status;
 use crate::project::Project;
@@ -135,6 +135,65 @@ fn a_persons_skip_of_a_task_in_review_closes_its_review_with_the_reason() {
             true
         )]
     );
+}
+
+/// The page's *Skip task*: the review's tasks in review skipped in one step, the review closed with them
+#[test]
+fn a_person_skips_a_reviews_tasks_and_it_closes_with_them() {
+    let mut hakan = as_actor(opened(), HAKAN);
+    skip_tasks(&mut hakan, &cr1(), "Not needed.").unwrap();
+    assert_eq!(standing(&hakan, "T-1").0, "skipped");
+    assert_eq!(review(&hakan, "CR-1").header.status, Status::Closed);
+    assert_eq!(
+        said(&hakan),
+        [(
+            "Its task T-1 was skipped: closed with it (Not needed.).".to_string(),
+            true
+        )]
+    );
+}
+
+#[test]
+fn skipping_a_reviews_tasks_is_a_persons_on_an_open_review_with_one_in_review() {
+    // An agent's: refused, pointed to the review, nothing written
+    let mut agent = as_actor(opened(), AGENT);
+    let by_agent = skip_tasks(&mut agent, &cr1(), "Not needed.").unwrap_err();
+    assert!(
+        by_agent.to_string().contains("skipped by a person"),
+        "{by_agent}"
+    );
+    assert_eq!(standing(&agent, "T-1").0, "in_review");
+    // Ended: an approved review can't be closed
+    let mut hakan = as_actor(agent, HAKAN);
+    submit(&mut hakan, &cr1(), Verdict::Approve, None, None).unwrap();
+    let ended = skip_tasks(&mut hakan, &cr1(), "Not needed.").unwrap_err();
+    assert!(ended.to_string().contains("approved"), "{ended}");
+    assert_eq!(standing(&hakan, "T-1"), of("in_review", "approved"));
+    // No task in review: the agent took it back to work on it
+    let mut hakan = as_actor(opened(), HAKAN);
+    submit(
+        &mut hakan,
+        &cr1(),
+        Verdict::RequestChanges,
+        Some("Fix it."),
+        None,
+    )
+    .unwrap();
+    let mut agent = as_actor(hakan, AGENT);
+    let t1 = crate::reviews::test_support::tid("T-1");
+    change_task_status(&mut agent, &StatusCommand::Start, &t1, None).unwrap();
+    let mut hakan = as_actor(agent, HAKAN);
+    let none = skip_tasks(&mut hakan, &cr1(), "Not needed.").unwrap_err();
+    assert_eq!(none.to_string(), "CR-1 has no task in review to skip");
+    assert_eq!(
+        review(&hakan, "CR-1").header.status,
+        Status::ChangesRequested
+    );
+    // No reason: nothing skipped
+    let mut hakan = as_actor(opened(), HAKAN);
+    assert!(skip_tasks(&mut hakan, &cr1(), " ").is_err());
+    assert_eq!(standing(&hakan, "T-1").0, "in_review");
+    assert_eq!(review(&hakan, "CR-1").header.status, Status::Waiting);
 }
 
 #[test]

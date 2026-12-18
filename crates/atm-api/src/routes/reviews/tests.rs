@@ -472,6 +472,17 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
     assert_eq!(closed.unstamped()["status"], "closed");
     assert_eq!(listed_status(&fixture, "CR-1"), Some(json!("approved")));
     assert_eq!(listed_status(&fixture, "CR-2"), Some(json!("closed")));
+
+    // Reopened, with why (ATM-1111): it waits again
+    let reopened = send(
+        &fixture,
+        &Method::POST,
+        "/CR-2/reopenings",
+        json!({"reason": "Needed after all."}),
+    );
+    check(&reopened, StatusCode::CREATED);
+    assert_eq!(reopened.unstamped()["status"], "waiting");
+    assert_eq!(listed_status(&fixture, "CR-2"), Some(json!("waiting")));
 }
 
 /// What atm-lib refuses (the rules, a malformed text, no such review or comment, nothing to review): its status and
@@ -481,7 +492,54 @@ fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
     let dir = TestDir::new();
     let fixture = with_review(&dir);
     let before = written(&fixture);
-    for (method, resource, body, status) in [
+    for (method, resource, body, status) in refused_closings().into_iter().chain(refused_changes())
+    {
+        let got = send(&fixture, &method, resource, body.clone());
+        assert_eq!(
+            got.status,
+            status,
+            "{method} {resource} {body}: {}",
+            got.json()
+        );
+        assert_ne!(got.error(), "", "{method} {resource} {body}");
+        assert_eq!(written(&fixture), before, "{method} {resource} {body}");
+    }
+}
+
+/// The closings atm-lib refuses on [`with_review`]'s project, each with the status it maps to
+fn refused_closings() -> [(Method, &'static str, Value, StatusCode); 4] {
+    [
+        (
+            Method::PATCH,
+            "/CR-1",
+            json!({"status": "closed", "reason": " "}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::PATCH,
+            "/CR-1",
+            json!({"status": "approved", "reason": "x"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        // Skip task (ATM-1111): a review of files has no task in review to skip; rejected or skipped, not both
+        (
+            Method::PATCH,
+            "/CR-1",
+            json!({"status": "closed", "reason": "x", "skip_tasks": true}),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::PATCH,
+            "/CR-1",
+            json!({"status": "closed", "reason": "x", "skip_tasks": true, "reject_tasks": true}),
+            StatusCode::BAD_REQUEST,
+        ),
+    ]
+}
+
+/// The other changes atm-lib refuses on [`with_review`]'s project, each with the status it maps to
+fn refused_changes() -> [(Method, &'static str, Value, StatusCode); 14] {
+    [
         (
             Method::POST,
             "",
@@ -498,18 +556,6 @@ fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
             Method::POST,
             "",
             json!({"title": " ", "change": {"files": ["a.txt"]}}),
-            StatusCode::BAD_REQUEST,
-        ),
-        (
-            Method::PATCH,
-            "/CR-1",
-            json!({"status": "closed", "reason": " "}),
-            StatusCode::BAD_REQUEST,
-        ),
-        (
-            Method::PATCH,
-            "/CR-1",
-            json!({"status": "approved", "reason": "x"}),
             StatusCode::BAD_REQUEST,
         ),
         (
@@ -560,17 +606,27 @@ fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
             json!({"tasks": []}),
             StatusCode::NOT_FOUND,
         ),
-    ] {
-        let got = send(&fixture, &method, resource, body.clone());
-        assert_eq!(
-            got.status,
-            status,
-            "{method} {resource} {body}: {}",
-            got.json()
-        );
-        assert_ne!(got.error(), "", "{method} {resource} {body}");
-        assert_eq!(written(&fixture), before, "{method} {resource} {body}");
-    }
+        // Waiting: nothing to reopen (the review table's "not now", as every route answers it); no reason; no such
+        // review
+        (
+            Method::POST,
+            "/CR-1/reopenings",
+            json!({"reason": "Again."}),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+        (
+            Method::POST,
+            "/CR-1/reopenings",
+            json!({"reason": " "}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::POST,
+            "/CR-9/reopenings",
+            json!({"reason": "Again."}),
+            StatusCode::NOT_FOUND,
+        ),
+    ]
 }
 
 /// A body that isn't its route's request (a field it doesn't take, one missing, a wrong type, not an object) is 400,
@@ -635,6 +691,12 @@ fn a_body_that_isnt_the_routes_request_is_400_and_writes_nothing() {
             json!({"body": "x", "author": "claude:x"}),
         ),
         (Method::POST, "/CR-1/pokes", json!({"body": 3})),
+        (Method::POST, "/CR-1/reopenings", json!({})),
+        (
+            Method::POST,
+            "/CR-1/reopenings",
+            json!({"reason": "x", "by": "claude:x"}),
+        ),
         (Method::POST, "/CR-1/drafts", json!({"path": "a"})),
         (
             Method::POST,
@@ -687,6 +749,7 @@ fn a_method_or_resource_no_route_has_is_405_or_404() {
         (Method::PATCH, "/CR-1/comments/c1/replies"),
         (Method::DELETE, "/CR-1/comments/c1"),
         (Method::GET, "/CR-1/pokes"),
+        (Method::PATCH, "/CR-1/reopenings"),
         (Method::PUT, "/CR-1/drafts"),
         (Method::DELETE, "/CR-1/drafts"),
         (Method::POST, "/CR-1/drafts/d1"),

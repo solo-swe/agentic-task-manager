@@ -62,6 +62,7 @@ const COMMANDS: &[&str] = &[
     "update_review_comment",
     "reply_to_review_comment",
     "poke_review",
+    "reopen_review",
     "list_review_drafts",
     "add_review_draft",
     "update_review_draft",

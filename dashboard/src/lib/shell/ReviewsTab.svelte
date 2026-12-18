@@ -16,8 +16,10 @@
     openReview,
     pokeReview,
     removeDraft,
+    reopenReview,
     replyTo,
     resolveComment,
+    skipReviewTasks,
     submitDecision,
     updateDraft,
     type ChangeResult,
@@ -369,7 +371,9 @@
           onsubmit={(decision, body) =>
             change(submitDecision(project, review, body ? { decision, body } : { decision }))}
           onclose={(reason) => change(closeReview(project, review, reason))}
+          onskip={(reason) => change(skipReviewTasks(project, review, reason))}
           onpoke={(body) => change(pokeReview(project, review, body), true)}
+          onreopen={(reason) => change(reopenReview(project, review, reason), true)}
           ondrafts={{
             comment: (path, picked, body) =>
               change(

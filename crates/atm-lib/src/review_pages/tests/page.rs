@@ -152,9 +152,12 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             }]
         })
     );
-    // What the reader may do: decide it; not add a round, the author's
+    // What the reader may do: decide it, and skip its task in review (ATM-1111); not add a round, the author's; not
+    // reopen it, as it hasn't ended
     assert_eq!(page["can"]["approve"], json!({"ok": true}));
+    assert_eq!(page["can"]["skip"], json!({"ok": true}));
     assert_eq!(page["can"]["round"]["ok"], false);
+    assert_eq!(page["can"]["reopen"]["ok"], false);
     assert_eq!(page["needs_you"], true);
 }
 

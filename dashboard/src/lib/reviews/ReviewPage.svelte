@@ -41,7 +41,14 @@
     TREE_WIDTH,
     type ChainFilter,
   } from './page';
-  import { STATUS_LABELS, type PlacedChain, type LineSelection, type ReviewPageData, type ViewFile } from './types';
+  import {
+    DECISIONS,
+    STATUS_LABELS,
+    type PlacedChain,
+    type LineSelection,
+    type ReviewPageData,
+    type ViewFile,
+  } from './types';
 
   // A review's page (docs/code-review-design.md §3.11, ATM-574), a page of its own: a top bar (the project's short
   // name, the reference and title, its status, *Submit review*, which is *Approve* once no comment is open) and three
@@ -80,6 +87,8 @@
     onsubmit,
     onclose,
     onpoke,
+    onreopen,
+    onskip,
     ondrafts,
     onautosave,
     onedit,
@@ -138,6 +147,11 @@
     onclose?: (reason: string) => void;
     /** A poke sent, with its message (ATM-611); why it wasn't, if it wasn't (its box keeps it) */
     onpoke?: (body: string) => Promise<string | null> | void;
+    /** An approved or closed review opened again, with why (ATM-1111); why it wasn't, if it wasn't (its box keeps it) */
+    onreopen?: (reason: string) => Promise<string | null> | void;
+    /** A person's *Skip task* (ATM-1111): its tasks in review skipped, the summary the reason, the review closed with
+     * them */
+    onskip?: (reason: string) => void;
     /** What writing, changing and removing a draft does (ATM-612): every box that writes a comment or a reply then
      * offers *Add to my review*; without it, they send at once */
     ondrafts?: Omit<DraftActions, 'pending'>;
@@ -159,8 +173,8 @@
 
   const review = $derived(page.review);
   const view = $derived(page.view);
-  // The user's drafts among the chains (ATM-612): placed where the server placed them, marked, counted open (each would
-  // be an open comment once sent, which an approval can't be made with)
+  // The user's drafts among the chains (ATM-612): placed where the server placed them, marked, counted open (each is an
+  // open comment once sent, which an approval leaves open, as a note: ATM-1111)
   const allChains = $derived(withDrafts(page.chains, page.drafts, page.you, view.round));
   // Not the unfinished ones (ATM-883): boxes still being written, never sent with a decision
   const pendingDrafts = $derived(page.drafts?.filter((d) => !d.unfinished).length ?? 0);
@@ -194,8 +208,10 @@
   // In the tree's order (ATM-596): the diffs, moving between files, the round's select and the Viewed count follow it
   const files = $derived(treeOrder(view.files));
   const tree = $derived(fileTree(files));
-  /** Something this reader may do on it (atm's `can`, ATM-723): the decisions' menu and the poke show only then */
-  const actionable = $derived(Object.values(page.can).some((answer) => answer.ok));
+  /** A decision this reader may make on it (atm's `can`, ATM-723): the decisions' menu shows only then */
+  const actionable = $derived(DECISIONS.some((action) => page.can[action]?.ok));
+  /** An ended review this reader may open again (ATM-1111): its Reopen shows then, and the poke goes on */
+  const reopenable = $derived(!!page.can.reopen?.ok && !!onreopen);
   /** A live review: its working copy followed as it is made (ATM-576); how it is shown, not what may be done */
   const live = $derived(review.status === 'live');
   /** Sent back to its author: more words are *Publish comments* (ATM-597, CR-2), the button's name only */
@@ -812,6 +828,20 @@
     }
   }
 
+  // Reopen (ATM-1111): an ended review opened again, with why; the box closes once it is reopened, and keeps it with why
+  // if not
+  let reopening = $state(false);
+  let reopenText = $state('');
+  let reopenRefused = $state<string | null>(null);
+  async function reopen() {
+    if (!reopenText.trim()) return;
+    reopenRefused = (await onreopen?.(reopenText.trim())) ?? null;
+    if (!reopenRefused) {
+      reopening = false;
+      reopenText = '';
+    }
+  }
+
   // Submit: a summary and a decision
   let submitting = $state(false);
   let summary = $state('');
@@ -951,7 +981,7 @@
             title="The change as it is being made; a comment keeps what you saw as a checkpoint"
             >Following the working copy</span
           >{/if}
-        {#if actionable && onpoke}
+        {#if (actionable || reopenable) && onpoke}
           <!-- A poke (ATM-611): a nudge its agent hears and answers, saying where the review stands -->
           <div class="review-submit-anchor">
             <Popover.Root bind:open={poking}>
@@ -970,6 +1000,26 @@
             </Popover.Root>
           </div>
         {/if}
+        {#if reopenable}
+          <!-- Reopen (ATM-1111), where the decision is on a review still open: an approved or closed review waits on
+               its reviewers again, its tasks back in review -->
+          <div class="review-submit-anchor">
+            <Popover.Root bind:open={reopening}>
+              <Popover.Trigger>
+                {#snippet child({ props })}
+                  <button
+                    {...props}
+                    class="review-button"
+                    id="review-reopen"
+                    title="Open it again: it waits on its reviewers, its tasks back in review"
+                    ><Icon name="rotate-ccw" size={15} /> Reopen</button
+                  >
+                {/snippet}
+              </Popover.Trigger>
+              {@render floatingForm(reopenForm)}
+            </Popover.Root>
+          </div>
+        {/if}
         {#if actionable}
           <div class="review-submit-anchor">
             <!-- Its button is Approve's ▾ while Approve may be pressed, else Submit review: a new popover for each
@@ -983,8 +1033,13 @@
                       class="review-button primary approve"
                       id="review-approve"
                       disabled={busy}
-                      title="Every comment is resolved"
-                      onclick={() => submit('approve')}><Icon name="check" size={15} /> Approve</button
+                      title="Approve it; comments still open stay open, as notes"
+                      onclick={() => submit('approve')}
+                      ><Icon name="check" size={15} /> Approve{#if pendingDrafts}<span
+                          class="review-pending"
+                          id="review-pending"
+                          title="Your drafts, sent with your review">{pendingDrafts}</span
+                        >{/if}</button
                     >
                     <Popover.Trigger>
                       {#snippet child({ props })}
@@ -1060,6 +1115,19 @@
                   }}>Close review</button
                 >
               {/if}
+              {#if page.can.skip?.ok && onskip}
+                <!-- Skip task (ATM-1111): a person's decision on the task, in one step; the review closes with it -->
+                <button
+                  class="review-button danger"
+                  data-decision="skip"
+                  disabled={busy || !summary.trim()}
+                  title="Skip it: not to be done. The summary says why, and the review closes with it"
+                  onclick={() => {
+                    onskip(summary.trim());
+                    submitting = false;
+                  }}>{page.review.tasks.length > 1 ? 'Skip tasks' : 'Skip task'}</button
+                >
+              {/if}
               <!-- Disabled, saying why, while the rules would refuse it (ATM-601): the reason on the wrapper, as a
                      disabled button shows no tooltip in every engine, and as its description for screen readers -->
               <span class="review-approve-wrap" title={approveBlocked ?? undefined}>
@@ -1101,6 +1169,30 @@
             <div class="review-actions">
               <button type="button" class="review-button" onclick={() => (poking = false)}>Cancel</button>
               <button type="submit" class="review-button primary" disabled={busy}>Poke</button>
+            </div>
+          </form>
+        {/snippet}
+        {#snippet reopenForm(props: Record<string, unknown>)}
+          <form
+            {...props}
+            class="review-submit review-reopen floating"
+            aria-label="Reopen"
+            onsubmit={(e) => {
+              e.preventDefault();
+              void reopen();
+            }}
+          >
+            <textarea
+              id="review-reopen-body"
+              bind:value={reopenText}
+              rows="2"
+              placeholder="Why it needs another look (needed)"
+              aria-label="Why reopen"
+              {@attach focusOnShow}></textarea>
+            {#if reopenRefused}<p class="review-poke-problem" role="alert">{reopenRefused}</p>{/if}
+            <div class="review-actions">
+              <button type="button" class="review-button" onclick={() => (reopening = false)}>Cancel</button>
+              <button type="submit" class="review-button primary" disabled={busy || !reopenText.trim()}>Reopen</button>
             </div>
           </form>
         {/snippet}

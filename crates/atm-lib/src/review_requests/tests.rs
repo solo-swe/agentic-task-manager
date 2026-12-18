@@ -246,6 +246,7 @@ fn a_page_closes_a_review_and_changes_nothing_else_of_it() {
             status,
             reason: "why".into(),
             reject_tasks: false,
+            skip_tasks: false,
         };
         assert_eq!(
             close_review(&mut project(), &ReviewRef("CR-1".into()), &closing)
@@ -259,12 +260,26 @@ fn a_page_closes_a_review_and_changes_nothing_else_of_it() {
         status: Status::Closed,
         reason: " ".into(),
         reject_tasks: true,
+        skip_tasks: false,
     };
     assert_eq!(
         close_review(&mut project(), &ReviewRef("CR-1".into()), &closing)
             .unwrap_err()
             .to_string(),
         "the reason is empty"
+    );
+    // ATM-1111: rejected or skipped, never both
+    let both = ReviewClosing {
+        status: Status::Closed,
+        reason: "why".into(),
+        reject_tasks: true,
+        skip_tasks: true,
+    };
+    assert_eq!(
+        close_review(&mut project(), &ReviewRef("CR-1".into()), &both)
+            .unwrap_err()
+            .to_string(),
+        "a review's tasks are rejected or skipped, not both"
     );
 }
 

@@ -337,7 +337,7 @@ for (const mode of ['dark', 'light'] as const) {
       });
     await openDashboard(page, tasksServer, 'standard', { tab: 'reviews' });
     await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
-    await page.getByRole('button', { name: 'Submit review' }).click();
+    await page.getByRole('button', { name: 'Other decisions' }).click();
     const popup = page.locator('.review-submit.floating[aria-label="Submit"]');
     await expect(popup.locator('[data-decision="approve"]')).toBeVisible();
     await expect(popup).toHaveScreenshot(`review-submit-popup-${mode}.png`);

@@ -32,6 +32,7 @@
     "allow-update-review-comment",
     "allow-reply-to-review-comment",
     "allow-poke-review",
+    "allow-reopen-review",
     "allow-list-review-drafts",
     "allow-add-review-draft",
     "allow-update-review-draft",
