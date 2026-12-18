@@ -1,5 +1,7 @@
 <script lang="ts">
   import { claimSummary } from '../claims';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { followInPlace } from '../new-tab-clicks';
   import ReviewLink from '../details/ReviewLink.svelte';
   import { scrollToTask } from '../scroll';
@@ -73,7 +75,7 @@
     {#if wait}
       <TaskWaits {wait} name="task-waiting" />
     {/if}
-    {#if codeReview && dashboard.projectId}
+    {#if codeReview && dashboard.projectId && featureOn(customization.value, 'reviews')}
       <div class="card-review">
         <ReviewLink project={dashboard.projectId} reference={codeReview.ref} status={codeReview.status} prominent />
       </div>

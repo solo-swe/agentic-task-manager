@@ -215,11 +215,13 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
     assert_eq!(
         out,
         format!(
-            "Created tasks.json; meta: project\nGave this project an id ({id}) in tasks.json meta, for the dashboard's \
-             saved view.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n\
-             Not in a git repository: there is no merge driver to set up.\n"
+            "Created tasks.json; meta: project, review\nGave this project an id ({id}) in tasks.json meta, for the \
+             dashboard's saved view.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its \
+             skills.\nNot in a git repository: there is no merge driver to set up.\n"
         )
     );
+    // A new user's review mode for new projects (ATM-1119): none, their Review being off
+    assert_eq!(meta_now(&mut f)["review"], "none");
     let listed = f.workspaces().unwrap().default_workspace().entries().len();
     assert_eq!(listed, 1);
     // Again, as JSON: the meta file updates it, the ID is kept
@@ -251,7 +253,7 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
             "fresh, a meta file",
             None,
             true,
-            "[dry-run] would create tasks.json with the meta keys project\n\
+            "[dry-run] would create tasks.json with the meta keys project, review\n\
              [dry-run] would give this project a meta.id in tasks.json\n\
              [dry-run] would write .agentic-task-manager/README.md\n",
         ),

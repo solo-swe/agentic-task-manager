@@ -5,6 +5,7 @@ import {
   BOARD_COLUMNS,
   boardOf,
   cardStatus,
+  shownColumns,
   withoutActiveSprint,
 } from '../../src/lib/allboard';
 import { shortAgent } from '../../src/lib/claims';
@@ -44,6 +45,27 @@ function project(
 
 const ids = (columns: ReturnType<typeof allBoard>, id: BoardColumnId) =>
   columns.find((c) => c.id === id)!.cards.map((c) => `${c.project.id}/${c.card.id}`);
+
+// ATM-1119: Review off hides the Review column, never a task in it
+describe('the columns shown, with Review on or off', () => {
+  const columnIds = (columns: ReturnType<typeof allBoard>) => columns.map((c) => c.id);
+  const quiet = [project('a', null, { todo: [card('a-1')] })];
+  const reviewing = [project('a', null, { todo: [card('a-1')] }), project('b', null, { review: [card('b-1')] })];
+
+  it('on: all five; off: no Review column while no task is in review, its column while one is', () => {
+    expect(columnIds(shownColumns(allBoard(quiet), true))).toContain('review');
+    expect(columnIds(shownColumns(allBoard(quiet), false))).not.toContain('review');
+    expect(columnIds(shownColumns(allBoard(reviewing), false))).toContain('review');
+  });
+
+  it('a lane keeps the column while another lane has a task in review, so the lanes line up', () => {
+    const lanes = allBoardLanes(reviewing);
+    const every = lanes.flatMap((l) => l.columns);
+    const quietLane = lanes.find((l) => l.project.id === 'a')!;
+    expect(columnIds(shownColumns(quietLane.columns, false, every))).toContain('review');
+    expect(columnIds(shownColumns(quietLane.columns, false))).not.toContain('review');
+  });
+});
 
 describe('allBoard', () => {
   it('has the five columns, empty ones saying why', () => {

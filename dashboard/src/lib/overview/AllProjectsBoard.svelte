@@ -2,7 +2,16 @@
   // The All projects board (T-259, docs/all-projects-kanban-proposal.md §3): what's happening now, everywhere. Cards
   // like a project's Kanban cards, each with its project's chip; a card opens the task's details over the board
   // (T-411), the chip the project, "+ N more" the project's Kanban. Grouped by project, a lane per project instead of the chips.
-  import { allBoard, allBoardLanes, cardStatus, type AllBoardCard, type AllBoardColumn } from '../allboard';
+  import {
+    allBoard,
+    allBoardLanes,
+    cardStatus,
+    shownColumns,
+    type AllBoardCard,
+    type AllBoardColumn,
+  } from '../allboard';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { boardSearch } from './board-search.svelte';
   import type { ProjectEntry } from '../load';
   import { dashboard } from '../state.svelte';
@@ -26,8 +35,17 @@
   const scope = $derived(dashboard.boardScope);
 
   // Grouped by project (T-260): a lane per project with something on the board, the most recently active first
-  const columns = $derived(dashboard.boardGroupByProject ? [] : allBoard(projects, undefined, match, scope));
-  const lanes = $derived(dashboard.boardGroupByProject ? allBoardLanes(projects, undefined, match, scope) : []);
+  // With Review off (ATM-1119), the Review column only while a task is in it, on every lane alike
+  const reviewsOn = $derived(featureOn(customization.value, 'reviews'));
+  const columns = $derived(
+    dashboard.boardGroupByProject ? [] : shownColumns(allBoard(projects, undefined, match, scope), reviewsOn),
+  );
+  const lanes = $derived.by(() => {
+    if (!dashboard.boardGroupByProject) return [];
+    const all = allBoardLanes(projects, undefined, match, scope);
+    const every = all.flatMap((l) => l.columns);
+    return all.map((l) => ({ ...l, columns: shownColumns(l.columns, reviewsOn, every) }));
+  });
   // Each project's color (ATM-795): its cards' mark, its chip's monogram and its legend's swatch, one per project on
   // the board, distinct while the palette goes round (lib/project-colors.ts)
   const onBoard = $derived.by(() => {
@@ -111,7 +129,7 @@
               </div>
             {/if}
             <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
-            {#if column.id === 'review' && card.review}
+            {#if column.id === 'review' && card.review && reviewsOn}
               <div class="card-review">
                 <ReviewLink
                   project={item.project.id}

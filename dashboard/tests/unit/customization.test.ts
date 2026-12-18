@@ -25,6 +25,7 @@ import {
   FEATURES,
   featureOn,
   firstProjectTab,
+  newProjectReview,
   resetView,
   shownProjectTabs,
   switchOn,
@@ -102,10 +103,33 @@ describe('the features', () => {
         'progress',
       ],
     });
-    expect(onNames(read)).toEqual(['inbox']);
+    // Reviews, not named, was always on before its switch (ATM-1119)
+    expect(onNames(read)).toEqual(['reviews', 'inbox']);
     expect(read.features.map((f) => f.feature)).toEqual(FEATURES);
     expect(onNames(readCustomization({ pills: 'hidden' }))).toEqual(FEATURES);
     expect(onNames(readCustomization({}))).toEqual([]);
+    expect(onNames(readCustomization({ features: [{ feature: 'reviews', on: false }] }))).toEqual([]);
+  });
+
+  // ATM-1119: the review mode new projects start with
+  it('new projects’ review mode: read by name, else none; the chosen one only while Review is on', () => {
+    // Not chosen: async, as new projects were before; a new user's Review is off, so none
+    expect(defaultCustomization().new_project_review).toBe('async');
+    expect(newProjectReview(defaultCustomization())).toBe('none');
+    for (const mode of ['none', 'async', 'blocker', 'batch'] as const)
+      expect(readCustomization({ new_project_review: mode }).new_project_review).toBe(mode);
+    expect(readCustomization({ new_project_review: 'weekly' }).new_project_review).toBe('async');
+    expect(newProjectReview(readCustomization({ features: [] }))).toBe('async');
+    const chosen = { ...everything(), new_project_review: 'blocker' as const };
+    expect(newProjectReview(chosen)).toBe('blocker');
+    expect(newProjectReview(withFeature(chosen, 'reviews', false))).toBe('none');
+    // Show everything and Back to the defaults keep it, as they keep the features
+    expect(resetView(chosen, defaultCustomization()).new_project_review).toBe('blocker');
+  });
+
+  it('Live reviews is under Review: shown only with both on', () => {
+    expect(featureOn(only('live_reviews'), 'live_reviews')).toBe(false);
+    expect(featureOn(only('live_reviews', 'reviews'), 'live_reviews')).toBe(true);
   });
 
   it('a feature shows with its switch on and its group’s; what is always on has none', () => {

@@ -114,7 +114,11 @@ fn the_features_are_read_by_name_each_as_its_first_entry_says_the_rest_off() {
         7
     ]}))
     .customization();
-    assert_eq!(on(&customization.features), ["live_reviews", "inbox"]);
+    // Reviews, not named, was always on before its switch (ATM-1119)
+    assert_eq!(
+        on(&customization.features),
+        ["reviews", "live_reviews", "inbox"]
+    );
     assert_eq!(customization.features.len(), FEATURES.len());
     // Not a list: not kept, as for a record keeping something else: every feature on
     let customization = record(json!({"features": {"inbox": true}})).customization();
@@ -147,6 +151,7 @@ fn a_saved_customization_reads_back_as_it_was_set() {
         ],
         pills: PillStyle::Hidden,
         features: vec![switch("inbox", true), switch("analysis", false)],
+        new_project_review: ReviewMode::Blocker,
     };
     let mut record = CustomizationRecord::default();
     record.set(&chosen).unwrap();
@@ -173,9 +178,68 @@ fn a_saved_customization_reads_back_as_it_was_set() {
             ("components", false, ChipLook::Text),
         ]
     );
-    // The features it lacked are off
+    // The features it lacked are off, Reviews too: kept by this atm, every feature is named
     assert_eq!(on(&customization.features), ["inbox"]);
     assert_eq!(customization.features.len(), FEATURES.len());
+    assert_eq!(customization.new_project_review, ReviewMode::Blocker);
+}
+
+// ATM-1119: the Review switch, and the review mode new projects start with
+#[test]
+fn reviews_is_off_for_a_new_user_and_on_for_one_whose_features_were_kept_before_it_had_a_switch() {
+    let new = CustomizationRecord::default().customization();
+    assert!(!on(&new.features).contains(&"reviews"));
+    let before = record(json!({"features": [{"feature": "inbox", "on": true}]})).customization();
+    assert_eq!(on(&before.features), ["reviews", "inbox"]);
+    // Named, it is what was kept
+    let off = record(json!({"features": [{"feature": "reviews", "on": false}]})).customization();
+    assert_eq!(on(&off.features), [] as [&str; 0]);
+}
+
+#[test]
+fn a_new_project_starts_with_the_chosen_review_mode_only_while_reviews_is_on() {
+    let with = |reviews: bool, mode: ReviewMode| Customization {
+        features: vec![switch("reviews", reviews)],
+        new_project_review: mode,
+        ..Customization::default()
+    };
+    for mode in ReviewMode::ALL.iter().copied() {
+        assert_eq!(with(true, mode).new_project_review(), mode, "{mode}");
+        assert_eq!(
+            with(false, mode).new_project_review(),
+            ReviewMode::None,
+            "{mode}"
+        );
+    }
+    // A new user's: Review off, none
+    assert_eq!(
+        CustomizationRecord::default()
+            .customization()
+            .new_project_review(),
+        ReviewMode::None
+    );
+    // One who kept features before the switch: Review on, none chosen, async as new projects were
+    let before = record(json!({"features": [{"feature": "inbox", "on": true}]})).customization();
+    assert_eq!(before.new_project_review(), ReviewMode::Async);
+}
+
+#[test]
+fn the_new_projects_review_mode_is_read_by_name_anything_else_or_none_sent_is_async_as_before() {
+    for (kept, expected) in [
+        (json!("none"), ReviewMode::None),
+        (json!("batch"), ReviewMode::Batch),
+        // Not one: not chosen, async
+        (json!("weekly"), ReviewMode::Async),
+        (json!(2), ReviewMode::Async),
+    ] {
+        let customization = record(json!({ "new_project_review": kept })).customization();
+        assert_eq!(customization.new_project_review, expected, "{kept}");
+    }
+    let mut page = serde_json::to_value(Customization::default()).unwrap();
+    assert_eq!(page["new_project_review"], json!("async"));
+    page.as_object_mut().unwrap().remove("new_project_review");
+    let sent: Customization = serde_json::from_value(page).unwrap();
+    assert_eq!(sent.new_project_review, ReviewMode::Async);
 }
 
 #[test]

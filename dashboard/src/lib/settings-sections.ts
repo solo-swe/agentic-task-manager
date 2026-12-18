@@ -2,6 +2,7 @@
 // name and the names of its rows, so typing a row's name finds the section that has it.
 import { OVERVIEW_TABS, SETTINGS_SECTIONS, type SettingsSection } from './address';
 import { ALL_TAB_FEATURE, PROJECT_TAB_FEATURE, type Feature } from './customization';
+import type { ReviewMode } from './review';
 import { tabEntry, VIEWS } from './tabs';
 import type { IconName } from './ui/Icon.svelte';
 
@@ -62,6 +63,7 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
     'Releases',
     'Components',
     'Code reviews',
+    'Review mode for new projects',
     'Live reviews',
     'Inbox',
     'Timeline',
@@ -128,8 +130,25 @@ export interface FeatureGroup {
   rows: readonly FeatureRow[];
   /** Its choices that aren't features: a switch of the customization's own, under the group's switch */
   options?: readonly FeatureOption[];
+  /** The review modes new projects can start with (ATM-1119): Code reviews' choice, under its switch */
+  modes?: readonly ReviewModeChoice[];
   coming?: readonly ComingFeature[];
 }
+
+/** A review mode a project the user creates can start with, and what it means */
+export interface ReviewModeChoice {
+  mode: ReviewMode;
+  label: string;
+  detail: string;
+}
+
+/** The review modes new projects can start with (ATM-1119), in the order Settings lists them */
+export const NEW_PROJECT_REVIEW_MODES: readonly ReviewModeChoice[] = [
+  { mode: 'none', label: 'None', detail: 'A task is done when its work is committed.' },
+  { mode: 'async', label: 'Async', detail: 'Reviewed while agents go on with other tasks.' },
+  { mode: 'blocker', label: 'Blocker', detail: 'Reviewed before anything goes on.' },
+  { mode: 'batch', label: 'Batch', detail: 'Reviewed together in the end-of-sprint review.' },
+];
 
 /** A choice in Features that isn't a feature, kept in the customization as a field of its own (the timeline strip) */
 export interface FeatureOption {
@@ -175,8 +194,9 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     id: 'reviews',
     title: 'Code reviews',
     icon: 'file-diff',
-    note: 'The Review lane and the review links on tasks are always there; the Code Reviews tab is in Tabs.',
-    switch: null,
+    note: 'The Review lane and the review links on tasks; a link to a review still opens it when this is off. The Code Reviews tab is in Tabs.',
+    switch: 'reviews',
+    modes: NEW_PROJECT_REVIEW_MODES,
     rows: [
       {
         feature: 'live_reviews',

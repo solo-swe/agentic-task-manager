@@ -166,6 +166,27 @@ pub struct ProjectSetupPlan {
     pub store: crate::maintenance::StoreSetup,
 }
 
+/// `meta` as a project is set up from it (ATM-1119): for a new one (`exists` false), with the review mode its user
+/// chose for the projects they create (`none` while their Review is off, a new user's), unless `meta` sets one. Written
+/// out whatever it is, as a project naming none is reviewed `async`. An existing project's mode is never changed here.
+fn with_new_project_review(
+    runtime: &AtmRuntime,
+    exists: bool,
+    meta: &Map<String, Value>,
+) -> Map<String, Value> {
+    let mut meta = meta.clone();
+    if !exists && !meta.contains_key("review") {
+        let mode = runtime
+            .customization_store()
+            .customization()
+            .0
+            .customization()
+            .new_project_review();
+        meta.insert("review".into(), json!(mode.name()));
+    }
+    meta
+}
+
 /// [`set_up_project`]'s decisions in the project at or above `cwd`, made without writing anything.
 ///
 /// # Errors
@@ -180,6 +201,7 @@ pub fn plan_project_setup(
     let project = runtime.open_project(&address, false)?;
     let exists = project.store().exists();
     let meta = meta.map(|new| {
+        let new = with_new_project_review(runtime, exists, new);
         let mut keys: Vec<String> = new.keys().filter(|k| *k != "id").cloned().collect();
         keys.sort();
         (!exists, keys)
@@ -218,8 +240,9 @@ pub fn plan_project_setup(
 }
 
 /// `atm db init`'s work in the project at or above `cwd` (the CLI's, and the app's for a folder the user picked,
-/// ATM-840): `meta`'s keys merged in as [`init_meta`] does (making the task data when there is none), a `meta.id`, the
-/// repository's address, and atm's merge driver registered in git. Joining a workspace is the caller's.
+/// ATM-840): `meta`'s keys merged in as [`init_meta`] does (making the task data when there is none, with the review
+/// mode its user chose for new projects: [`with_new_project_review`]), a `meta.id`, the repository's address, and atm's
+/// merge driver registered in git. Joining a workspace is the caller's.
 ///
 /// # Errors
 /// What [`init_meta`] refuses, a task folder that is a symlink or leads outside the project (I6), a project whose store
@@ -233,7 +256,8 @@ pub fn set_up_project(
     let mut project = runtime.open_project(&address, false)?;
     let meta = match meta {
         Some(new) => {
-            let done = init_meta(&mut project, new)?;
+            let new = with_new_project_review(runtime, project.store().exists(), new);
+            let done = init_meta(&mut project, &new)?;
             // The task data as it is now
             project = runtime.open_project(&address, false)?;
             Some(done)

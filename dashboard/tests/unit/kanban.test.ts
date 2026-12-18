@@ -105,6 +105,18 @@ describe('buildBoard', () => {
     expect(boardOf([tasks[2]], tasks, all).map((c) => c.id)).not.toContain('other');
   });
 
+  // ATM-1119: Review off hides the review lane, never a task in it
+  it('with Review off: no In Review column, unless a task (filtered out or not) is in review', () => {
+    const tasks = standard.tasks as Task[];
+    const off = { ...all, reviews: false };
+    expect(boardOf(tasks, tasks, off).map((c) => c.id)).toEqual(['todo', 'in_progress', 'blocked', 'done']);
+    const inReview = [...tasks, t('r', 'in_review')];
+    expect(boardOf(inReview, inReview, off).map((c) => c.id)).toContain('in_review');
+    // Filtered out of the board, it still keeps the column, as a status filter does
+    expect(boardOf(tasks, inReview, off).map((c) => c.id)).toContain('in_review');
+    expect(boardOf(tasks, tasks, all).map((c) => c.id)).toContain('in_review');
+  });
+
   it('keeps every column under a status filter, adding Skipped when the filter names it', () => {
     const tasks = standard.tasks as Task[];
     const done = tasks.filter((x) => x.status === 'done');

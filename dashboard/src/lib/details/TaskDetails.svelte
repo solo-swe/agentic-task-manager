@@ -5,6 +5,8 @@
   // shows at a time
   import { tick } from 'svelte';
   import { dashboard } from '../state.svelte';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { kindStyle, phaseColor, typeStyle } from '../theme';
   import { DEFAULT_REVIEW, effectiveReview, REVIEW_STATE_LABELS } from '../review';
   import { effectiveRelease } from '../sprints';
@@ -104,7 +106,8 @@
   const earlierReviews = $derived(codeReviews.filter((r) => r.id !== latestReview?.id).reverse());
   /** Where a review of the task stands, as its view from atm says (ATM-621) */
   const reviewStatusOf = (id: string) => task.derived?.review_statuses?.[id];
-  const reviewProject = $derived(dashboard.projectId);
+  // With Review off (ATM-1119) its review links aren't shown; why it waits still is
+  const reviewProject = $derived(featureOn(customization.value, 'reviews') ? dashboard.projectId : null);
   const actors = $derived(actorsLine(task));
   const attempts = $derived(earlierAttempts(task));
   // The tasks that depend on it, as atm finds them (ATM-719: `derived.required_by`), those the page has

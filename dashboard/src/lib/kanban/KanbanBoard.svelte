@@ -1,5 +1,7 @@
 <script lang="ts">
   import { BACKLOG } from '../filters';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { buildBoard, buildLanes } from '../kanban';
   import { dashboard } from '../state.svelte';
   import { phaseColor } from '../theme';
@@ -28,6 +30,7 @@
     sprints: dashboard.sprints,
     // Next up is atm's own answer (T-321): the open project's summary, which every poll reloads with the tasks
     nextUp: dashboard.projects.find((p) => p.id === dashboard.projectId)?.summary?.next?.[0]?.id ?? null,
+    reviews: featureOn(customization.value, 'reviews'),
   });
   const board = $derived(groupBySprint ? [] : buildBoard(dashboard.filtered, dashboard.tasks, options));
   const lanes = $derived(groupBySprint ? buildLanes(dashboard.filtered, dashboard.tasks, options) : []);

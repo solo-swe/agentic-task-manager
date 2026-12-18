@@ -114,6 +114,7 @@ const FEATURES = [
   'sprints',
   'releases',
   'components',
+  'reviews',
   'live_reviews',
   'inbox',
   'timeline',

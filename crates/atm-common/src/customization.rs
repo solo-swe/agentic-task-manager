@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::json_record::{Layout, json_record, lenient, lenient_list};
-use crate::{Error, Result};
+use crate::{Error, Result, ReviewMode};
 
 /// A project's tabs, in their default order (§5.1): Kanban first. The names its addresses have (`…/kanban`).
 pub const PROJECT_TABS: [&str; 10] = [
@@ -112,15 +112,16 @@ fn check_card_chips(chips: &[CardChip]) -> Result<()> {
 }
 
 /// The features a user can turn on or off (docs/settings-page-design.md §3.4, ATM-964), in Settings' order: each a
-/// part of atm the dashboard shows, not what atm does. `analysis` is its group's own switch, over the features after
-/// it; the dashboard shows a feature when it and its group's switch are on. What is always on (a project's Kanban,
-/// All Projects' Overview, the basic code reviews) has no switch, and neither does a tab that is only a tab (Task List,
-/// Omniboard, Dependencies, …): Settings ▸ Tabs shows or hides it. A record keeping a feature no longer here reads
-/// without it ([`features_from`]).
-pub const FEATURES: [&str; 11] = [
+/// part of atm the dashboard shows, not what atm does. `reviews` and `analysis` are their groups' own switches, over
+/// `live_reviews` and the features after `analysis`; the dashboard shows a feature when it and its group's switch are
+/// on. What is always on (a project's Kanban, All Projects' Overview) has no switch, and neither does a tab that is
+/// only a tab (Task List, Omniboard, Dependencies, …): Settings ▸ Tabs shows or hides it. A record keeping a feature
+/// no longer here reads without it ([`features_from`]).
+pub const FEATURES: [&str; 12] = [
     "sprints",
     "releases",
     "components",
+    "reviews",
     "live_reviews",
     "inbox",
     "timeline",
@@ -149,8 +150,12 @@ fn features_all(on: bool) -> Vec<FeatureSwitch> {
         .collect()
 }
 
+/// The features that were always on before they had a switch (ATM-1119: the Review lane and the review links): a
+/// record kept before then, which doesn't name them, has them on, so nothing its user saw goes away.
+const SWITCHED_LATER: [&str; 1] = ["reviews"];
+
 /// The switches `entries` give, as a record holds them: every feature in [`FEATURES`]' order, each as the first entry
-/// naming it says, off when none does.
+/// naming it says; one no entry names is off, unless it was always on before it had a switch ([`SWITCHED_LATER`]).
 fn features_from(entries: &[FeatureSwitch]) -> Vec<FeatureSwitch> {
     FEATURES
         .iter()
@@ -159,7 +164,7 @@ fn features_from(entries: &[FeatureSwitch]) -> Vec<FeatureSwitch> {
             on: entries
                 .iter()
                 .find(|entry| entry.feature == *feature)
-                .is_some_and(|entry| entry.on),
+                .map_or(SWITCHED_LATER.contains(feature), |entry| entry.on),
         })
         .collect()
 }
@@ -302,6 +307,19 @@ pub struct Customization {
     pub pills: PillStyle,
     /// The features' switches (ATM-964): every feature this atm has, on or not.
     pub features: Vec<FeatureSwitch>,
+    /// The review mode the user chose for the projects they create (ATM-1119), kept whether or not the `reviews`
+    /// feature is on: [`Self::new_project_review`] is the one a new project starts with. Not chosen (and from a page
+    /// from before it, which sends none), [`UNCHOSEN_REVIEW`].
+    #[serde(default = "unchosen_review")]
+    pub new_project_review: ReviewMode,
+}
+
+/// The review mode of new projects for a user who hasn't chosen one: `async`, a project's own when it names none
+/// (ATM-1097), so a user with Review on gets what new projects got before there was a choice.
+pub const UNCHOSEN_REVIEW: ReviewMode = ReviewMode::Async;
+
+fn unchosen_review() -> ReviewMode {
+    UNCHOSEN_REVIEW
 }
 
 impl Default for Customization {
@@ -315,11 +333,24 @@ impl Default for Customization {
             card_chips: default_card_chips(),
             pills: PillStyle::default(),
             features: features_all(false),
+            new_project_review: UNCHOSEN_REVIEW,
         }
     }
 }
 
 impl Customization {
+    /// The review mode a project this user creates starts with, as its `meta.review` (ATM-1119): the one they chose
+    /// while the `reviews` feature is on, `none` while it is off.
+    #[must_use]
+    pub fn new_project_review(&self) -> ReviewMode {
+        let reviews = self.features.iter().any(|f| f.feature == "reviews" && f.on);
+        if reviews {
+            self.new_project_review
+        } else {
+            ReviewMode::None
+        }
+    }
+
     /// Whether it may be kept: each view's tabs this atm's, each once, one at least shown; the cards' chips and the
     /// features this atm's, each once.
     ///
@@ -374,6 +405,12 @@ pub struct CustomizationRecord {
         skip_serializing_if = "Option::is_none"
     )]
     features: Option<Vec<FeatureSwitch>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    new_project_review: Option<ReviewMode>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -415,6 +452,7 @@ impl CustomizationRecord {
                 .features
                 .as_deref()
                 .map_or_else(|| features_all(self.keeps_any()), features_from),
+            new_project_review: self.new_project_review.unwrap_or(UNCHOSEN_REVIEW),
         }
     }
 
@@ -431,6 +469,7 @@ impl CustomizationRecord {
             "card_chips",
             "pills",
             "features",
+            "new_project_review",
         ] {
             self.layout.forget(name);
         }
@@ -439,7 +478,20 @@ impl CustomizationRecord {
         self.timeline_strip = Some(customization.timeline_strip);
         self.card_chips = Some(customization.card_chips.clone());
         self.pills = Some(customization.pills);
-        self.features = Some(customization.features.clone());
+        // Every feature named, so one switched later reads as kept, not as a record from before it
+        self.features = Some(
+            FEATURES
+                .iter()
+                .map(|feature| FeatureSwitch {
+                    feature: (*feature).to_string(),
+                    on: customization
+                        .features
+                        .iter()
+                        .any(|f| f.feature == *feature && f.on),
+                })
+                .collect(),
+        );
+        self.new_project_review = Some(customization.new_project_review);
         Ok(())
     }
 }

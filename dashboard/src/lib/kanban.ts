@@ -36,6 +36,9 @@ export interface BoardOptions {
   sprints?: SprintModel;
   /** The task the loop takes next, as atm says it: the project summary's `next` from api/projects (T-321) */
   nextUp?: string | null;
+  /** Whether Review is on (ATM-1119; on when absent): off, a review-kind column shows only while a task is in it, so
+   * none is hidden */
+  reviews?: boolean;
 }
 
 // By number with task keys, else by ID (lib/keys.ts)
@@ -73,7 +76,7 @@ const ORDER: Partial<Record<StatusKind, (a: Task, b: Task) => number>> = {
 export function buildBoard(
   tasks: Task[],
   allTasks: Task[],
-  { showSkipped, statusFilter, vocab = DEFAULT_VOCABULARY, nextUp = null }: BoardOptions,
+  { showSkipped, statusFilter, vocab = DEFAULT_VOCABULARY, nextUp = null, reviews = true }: BoardOptions,
   columns?: ColumnId[],
 ): KanbanColumn[] {
   const known = new Map(vocab.statuses.map((s) => [s.id, s]));
@@ -82,10 +85,14 @@ export function buildBoard(
   for (const t of tasks) grouped.set(columnOf(t.status), [...(grouped.get(columnOf(t.status)) ?? []), t]);
 
   // The columns stay put whatever the filters (a status filter empties columns, it doesn't remove them); a
-  // skipped-kind column shows behind its toggle, or when the status filter asks for it
+  // skipped-kind column shows behind its toggle, or when the status filter asks for it; with Review off, a
+  // review-kind column while a task (of all of them, so lanes stay aligned) is in it
+  const inStatus = (id: ColumnId) => allTasks.some((t) => columnOf(t.status) === id);
   const wanted = (id: ColumnId): boolean => {
     if (id === OTHER_COLUMN) return (grouped.get(OTHER_COLUMN) ?? []).length > 0;
-    return known.get(id)!.kind !== 'skipped' || showSkipped || statusFilter.has(id);
+    const kind = known.get(id)!.kind;
+    if (kind === 'review' && !reviews) return inStatus(id);
+    return kind !== 'skipped' || showSkipped || statusFilter.has(id);
   };
 
   const ids = columns ?? [...vocab.statuses.map((s) => s.id), OTHER_COLUMN].filter(wanted);

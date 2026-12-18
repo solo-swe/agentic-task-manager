@@ -18892,9 +18892,9 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-18T21:42:58Z",
+      "updated_at": "2026-12-18T23:17:50Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -18920,15 +18920,22 @@
         }
       ],
       "review_requested_at": "2026-12-18T20:52:45Z",
-      "review_state": "waiting",
+      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-12-18T20:52:45Z",
           "kind": "review",
           "text": "CR-453: Review rounds and task branches: why the branch, and what follows",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-18T23:17:50Z",
+          "kind": "rejection",
+          "text": "CR-453 round 2: 1 open comment",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-18T23:17:50Z"
     },
     {
       "id": "01a27af1-1017-7519-9139-8e7be6a7a8c5",
@@ -21734,14 +21741,14 @@
       "description": "Hakan (ATM-IN-61): Settings ▸ Features lists **Review lane and links** as always on. Make it a switch, and let the user choose the review mode new projects start with.\n\n## Change\n- **A Review switch** in Settings ▸ Features (`FeaturesSection.svelte`, `FEATURE_GROUPS` in `settings-sections.ts`). Off, the dashboard hides the review lane and the review links, as the other feature switches do: what the dashboard shows, never what atm does. A link to a review still opens it.\n- **The review mode new projects start with,** beside the switch: none, async, blocker or batch, each with a line saying what it means (none: a task is done when its work is committed; async: reviewed while agents go on; blocker: reviewed before anything goes on; batch: in the end-of-sprint review). With Review off, it is none, and the choice is disabled.\n- **First run:** Review off, so new projects start with no review.\n- **Where it applies:** a project created from the dashboard or the app gets it as its `meta.review`. Decide in the task whether `atm db init` reads it too (the user's atm settings, not the dashboard's local preferences), so a project an agent creates starts the same way.\n- **Only new projects.** An existing project's review mode isn't changed here: it is changed through an agent today (`atm db init --meta-file` with a `review` key), and the settings page says so in a line. Editing a project's own configuration in atm (vocabularies, task kinds, its review mode) is later work, not this task.\n\n## Tests\nUnit and component tests for the switch, the mode's choice and its disabled state; e2e: Review off hides the lane and links, on brings them back; a project created after choosing a mode has it.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/settings/FeaturesSection.svelte",
         "dashboard/src/lib/settings-sections.ts"
       ],
       "created_at": "2026-12-18T07:10:28Z",
-      "updated_at": "2026-12-18T07:10:28Z",
+      "updated_at": "2026-12-18T23:15:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21757,7 +21764,13 @@
       "number": 1119,
       "from": [
         "IN-61"
-      ]
+      ],
+      "started_at": "2026-12-18T23:15:06Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28803-7bbb-7284-97a1-2d9cede3b1fe",
