@@ -19019,7 +19019,7 @@
         "dashboard/src/lib/navigation.ts"
       ],
       "created_at": "2026-12-15T19:20:47Z",
-      "updated_at": "2026-12-18T22:18:44Z",
+      "updated_at": "2026-12-18T22:27:25Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1074,
@@ -19042,7 +19042,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "14f99e2b382c9bb10150152f7abb2558a3811892",
+      "commit": "0ac617ee6127150b24407eb7a4aeaeabec6183a1",
       "code_reviews": [
         {
           "id": "01a28b3c-7313-7438-b132-19d37901e576",

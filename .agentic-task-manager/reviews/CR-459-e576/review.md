@@ -7,7 +7,7 @@ tasks = ["ATM-1074"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T22:18:44Z
-updated = 2026-12-18T22:18:44Z
+updated = 2026-12-18T22:27:27Z
 +++
 
 Each project now remembers the tab it was last on, kept per project in the dashboard's preferences, so it survives a reload and a restart.
