@@ -18937,7 +18937,7 @@
       "labels": [
         "storage"
       ],
-      "description": "A1 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). Write `docs/adr/ADR-017-atm-on-sidedb.md`, recording [§7, what the ADR records](docs/git-ref-store-design.md#7-what-the-adr-records), with the spike's findings ([its report](docs/item-store-spike.md)) and §6's settled questions: owner, worker and heartbeat instead of claims (ATM-974 case 5), status and where the work is, the signal ref as `json-git`'s own (ATM-1072), rounds as recipes (ATM-1071), the default decided by ATM-1073.\n\nIt replaces what it changes in ADR-012 and ADR-013 §4 (the `CoordinationService`), per `docs/adr/`'s rule.\n\n## Done when\nApproved by the user in its review.",
+      "description": "A1 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). Write `docs/adr/ADR-017-atm-on-sidedb.md`, recording [§7, what the ADR records](docs/git-ref-store-design.md#7-what-the-adr-records), with both spikes' findings ([the Loro spike](docs/item-store-spike.md), [the sidedb 0.1 spike](docs/sidedb-0.1-spike.md)) and §6's settled questions: owner, worker and heartbeat instead of claims (ATM-974 case 5), status and where the work is, the signal ref as `json-git`'s own (ATM-1072), rounds as recipes with snapshot commits (ATM-1071), undo asked of sidedb (SDB-IN-3), the default decided by ATM-1073.\n\nRound 4 and 5's decisions (CR-441) are in it too: sidedb's layout (the database `atm`, `refs/sidedb/db/atm`), sync by sidedb's schedule with no scheduler of atm's, the schema built from atm's JSON Schemas with derived data in CEL and data-model changes as lenses, the change feed in place of file watchers and polling, writes carrying atm's actor as their author, ADR-012 §6's merge classes as resolve rules in the schema (status by kind, worker by time, the rest as `conflicts` entries from the feed), and statuses with fixed ids and a kind on every task's status.\n\nIt replaces what it changes in ADR-012 and ADR-013 §4 (the `CoordinationService`), per `docs/adr/`'s rule.\n\n## Done when\nApproved by the user in its review.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -18945,10 +18945,11 @@
         "01a28507-27bf-7057-bb64-541b17e8b453"
       ],
       "files": [
-        "docs/adr/"
+        "docs/adr/",
+        "docs/sidedb-0.1-spike.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-17T17:22:52Z",
+      "updated_at": "2026-12-18T07:15:55Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19093,7 +19094,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:15Z",
+      "updated_at": "2026-12-18T07:15:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19103,7 +19104,10 @@
         }
       ],
       "sprint": "atm on sidedb",
-      "number": 1080
+      "number": 1080,
+      "related": [
+        "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945e1b6951bb",
@@ -19113,7 +19117,7 @@
       "labels": [
         "storage"
       ],
-      "description": "A3 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). **Waits for sidedb 0.1 on crates.io** (sidedb's S11, in its own repository): start it only once `sidedb` 0.1 is published, and depend on it by version.\n\n- `store = items` in the project's config, with `store.ref` and `store.remote`.\n- The kinds of [§2.1](docs/git-ref-store-design.md#21-the-kinds) registered.\n- The `Store` trait mapped onto sidedb's queries and writes.\n- `ProjectRecord` assembled from the index and the documents a rule touches ([§2.3](docs/git-ref-store-design.md#23-what-the-rules-see)).\n- *Where the work is* (commits, branch, PR, merged, release) derived for each task (§2.1).\n\n## Done when\nThe CLI suite passes on a project with `store = items`, and a task's branch, PR, merge and release come out right before and after its PR merges.",
+      "description": "A3 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). sidedb 0.1.0 is on crates.io and ATM-1108 checked it ([the spike](docs/sidedb-0.1-spike.md)); depend on it by version.\n\n- `store = items` in the project's config, with `store.database` (sidedb's layout: the database `atm`, its ref `refs/sidedb/db/atm`, its local store where sidedb keeps it; [§2.2](docs/git-ref-store-design.md#22-the-parts-adr-013)).\n- **The schema built from atm's JSON Schemas** (`crates/atm-common/schema/`, the one source): the kinds of [§2.1](docs/git-ref-store-design.md#21-the-kinds), the indexed fields (status, sprint, key, type, priority, worker) and the searched ones (names, descriptions, texts, bodies). A data-model change is a lens from the version before, not a rewrite.\n- **Derived data in CEL:** ready, blocked, open comments, and the events counts come from (a sprint's stats from queries or derived events, not an `in` link: §2.1's *Stats*).\n- **Statuses** (§2.1's *Statuses*, round 5): status items with fixed ids, labels and kinds; a task's status holds its id and kind together.\n- **The merge rules as resolve rules in the schema** are ATM-1082's; this task leaves room for them.\n- The `Store` trait mapped onto sidedb's queries and writes; stores opened `with_author` atm's actor.\n- `ProjectRecord` assembled from the index and the documents a rule touches ([§2.3](docs/git-ref-store-design.md#23-what-the-rules-see)).\n- *Where the work is* (commits, branch, PR, merged, release) derived for each task (§2.1).\n- **Search** from sidedb's full-text index (`atm task list --search`, the dashboard's search later in ATM-1087).\n- Unit tests on `Store::in_memory`.\n\n## Done when\nThe CLI suite passes on a project with `store = items`; a task's branch, PR, merge and release come out right before and after its PR merges; ready tasks come from a query; a renamed status label touches no task.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19123,10 +19127,11 @@
       ],
       "files": [
         "crates/atm-db/src/",
-        "Cargo.toml"
+        "Cargo.toml",
+        "crates/atm-common/schema/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:15Z",
+      "updated_at": "2026-12-18T07:15:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19147,7 +19152,7 @@
         "storage",
         "multi-user"
       ],
-      "description": "A4 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§2.2](docs/git-ref-store-design.md#22-the-parts-adr-013), [§2.3](docs/git-ref-store-design.md#23-what-the-rules-see)).\n- `atm service` syncs each project on sidedb in the background: soon after a write, and every `store.sync_interval` (a minute by default).\n- `atm sync` syncs at once, one command for both stores.\n- Concurrent writes the merge hook sees are sorted into ADR-012 §6's classes: resolved by a rule, or a `conflicts` entry for a person.\n- ADR-009's renumbering of clashing keys.\n\n## Done when\n- Two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness.\n- A change made on one machine is seen on the other within the interval, with no command run there.\n- Offline, commands go on, and the change goes out once back online.",
+      "description": "A4 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§2.2](docs/git-ref-store-design.md#22-the-parts-adr-013), [§2.3](docs/git-ref-store-design.md#23-what-the-rules-see)). Smaller than first planned: sidedb owns the schedule.\n\n- **sidedb's schedule, attached:** `sync_through` with `store.sync_interval` as its interval (a minute by default), run by the service's watch and by commands' `sync_if_due` only when no service runs. No scheduler of atm's. A sync blocks, so it runs where no one waits for it; `atm sync` syncs at once, on purpose, one command for both stores.\n- **The merge's rules as resolve rules in the schema** (round 5, sidedb's ADR-005 §5): `Lens::resolve(kind, field, expression)`, written by the sync that finds the clash.\n  - `status`: the further kind along wins (todo, active, review, done), read from the values' kinds; two statuses of one kind, or done against skipped, give null.\n  - `worker`: the earliest `since` wins (the worker is `{who, since}`).\n  - other single-value fields: no rule.\n- **Unsettled clashes become `conflicts` entries:** read as `Update::Clash` from the change feed, wherever atm reads it, keyed by item, field and the commits that wrote each value, so one clash reported twice makes one entry.\n- ADR-009's renumbering of clashing keys after a pull: the task with the higher item ID takes the next free number.\n\n## Done when\n- Two clones' concurrent changes merge as ADR-012 §6 says, in the remote harness.\n- A change made on one machine is seen on the other within the interval, with no command run there.\n- Offline, commands go on, and the change goes out once back online.\n- A clash no rule settles shows once as a conflict on both machines.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19160,7 +19165,7 @@
         "crates/atm-api/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:15Z",
+      "updated_at": "2026-12-18T07:15:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19180,7 +19185,7 @@
       "labels": [
         "storage"
       ],
-      "description": "A5 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). On a project on items, archiving becomes a list filter on done tasks: `atm db archive` and `unarchive` say so (or map to it), the `suggest.archive` hint is gone, and `atm db compact` trims history as sidedb does.\n\n## Done when\nA project on items has no archive file, and `atm db compact` trims as sidedb does.",
+      "description": "A5 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Smaller than first planned: sidedb trims its own history, so there is no `atm db compact`.\n\n- On a project on items, `atm db archive` and `unarchive` say the project needs none: finished tasks stay, and lists come from the index.\n- The `suggest.archive` hint is gone for it.\n\n## Done when\nA project on items has no archive file, and the archive commands say why.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19192,7 +19197,7 @@
         "crates/atm-cli/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:15Z",
+      "updated_at": "2026-12-18T07:15:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19247,7 +19252,7 @@
         "storage",
         "multi-user"
       ],
-      "description": "A7 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§2.2](docs/git-ref-store-design.md#22-the-parts-adr-013), §6 question 4), on ATM-974's model: the task's owner, worker and heartbeat are its own fields, synced. They inform and never refuse: the loop skips a task with a live worker, a session or a person takes a task over in one step, and two takes made apart are kept by time.\n\n## Done when\n- A loop on a second machine skips a task worked on the first, after a sync.\n- A new session or a person takes a task over with one command.\n- Takes made on two machines while offline are resolved at the next sync.",
+      "description": "A7 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§2.2](docs/git-ref-store-design.md#22-the-parts-adr-013), §6 question 4), on ATM-974's model: the task's owner, worker and heartbeat are its own fields, synced. They inform and never refuse: the loop skips a task with a live worker, and a session or a person takes a task over in one step.\n\nTwo takes made apart are settled by ATM-1082's resolve rule on `worker` (the earliest `since` wins, round 5); the other session sees at its next command that the worker isn't itself.\n\n## Done when\n- A loop on a second machine skips a task worked on the first, after a sync.\n- A new session or a person takes a task over with one command.\n- Takes made on two machines while offline are resolved at the next sync, the same on both.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19261,7 +19266,7 @@
         "crates/atm-db/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:16Z",
+      "updated_at": "2026-12-18T07:15:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19281,7 +19286,7 @@
       "labels": [
         "storage"
       ],
-      "description": "A8 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§3.3](docs/git-ref-store-design.md#33-migration)). `atm db convert` moves a project from the JSON store, review folders and live claims (as workers) to items, and back, under the locks. A stale clone meeting a converted project is told what happened and what to run.\n\n## Done when\nA copy of this repository is converted there and back with nothing lost, in a test.",
+      "description": "A8 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§3.3](docs/git-ref-store-design.md#33-migration)). `atm db convert` moves a project from the JSON store, review folders and live claims (as workers) to items, and back, under the locks. A stale clone meeting a converted project is told what happened and what to run.\n\nStatuses (round 5, §2.1's *Statuses*): today's status ids become the fixed ones, each status an item with its label and kind, and each task's status written with its kind. On a project on items, `atm db init --meta-file` refuses a changed status id (a new label is the rename).\n\n## Done when\nA copy of this repository is converted there and back with nothing lost, in a test.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19295,7 +19300,7 @@
         "crates/atm-cli/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:16Z",
+      "updated_at": "2026-12-18T07:15:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19315,7 +19320,7 @@
       "labels": [
         "storage"
       ],
-      "description": "A9 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12).\n- The worktree view without per-copy tasks.\n- A sync line: when the project last synced, and whether it is offline.\n- Conflicts shown, for a person to resolve.\n- No archive view on a project on items ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)).\n- Where each task's work is (commits, branch, PR, merged, release) on its card and in its details ([§2.1](docs/git-ref-store-design.md#21-the-kinds)).\n\n## Done when\nE2e specs cover each, and the app's view is checked by hand, with screenshots in `docs/test-reports/`.",
+      "description": "A9 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12). Larger than first planned: the change feed replaces polling.\n\n- The worktree view without per-copy tasks.\n- A sync line from sidedb's `SyncStatus`: when the project last synced, and whether it is offline.\n- Conflicts shown, for a person to resolve.\n- No archive view on a project on items ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)).\n- Where each task's work is (commits, branch, PR, merged, release) on its card and in its details ([§2.1](docs/git-ref-store-design.md#21-the-kinds)).\n- **The change feed** in place of polling and file `ETag`s: the service reads sidedb's feed and pushes what changed, and the page applies it in place (§2.2). On the review page, others' updates are held behind the toast (ATM-981, [the reviews analysis](docs/code-reviews-analysis.md) §3.10).\n- **Search** from sidedb's index.\n\n## Done when\nE2e specs cover each, an update from another process shows without a reload, and the app's view is checked by hand, with screenshots in `docs/test-reports/`.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19326,7 +19331,7 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:35:16Z",
+      "updated_at": "2026-12-18T07:15:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19384,7 +19389,7 @@
       "labels": [
         "storage"
       ],
-      "description": "A11 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§3.4](docs/git-ref-store-design.md#34-security)). `docs/security-architecture.md` gains the data ref and the local SQLite file as entry points, with their invariants and checks. `sidedb`, `loro` and `rusqlite` pass `cargo deny`. atm's own encoding fixtures check what it reads from the data ref.\n\n## Done when\nThe security checks pass, with the new invariants and their checks.",
+      "description": "A11 of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§3.4](docs/git-ref-store-design.md#34-security)). Larger than first planned: the platforms too.\n\n- `docs/security-architecture.md` gains the data ref and sidedb's local store as entry points, with their invariants and checks (§3.4's additions).\n- `sidedb`, `loro`, `rusqlite` and `cel` pass `cargo deny`.\n- atm's own encoding fixtures check what it reads from the data ref.\n- **The platforms:** the store run on macOS and Windows (the spike ran on Linux and the Windows VM only), and git's cost there measured on a project of this size (the spike's Windows first push of 10,000 took 57 s; SDB-IN-1 and SDB-IN-2 are sidedb's).\n\n## Done when\nThe security checks pass, with the new invariants and their checks; the CLI suite on items passes on the three systems.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -19396,7 +19401,7 @@
         "deny.toml"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-15T23:34:33Z",
+      "updated_at": "2026-12-18T07:15:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20830,7 +20835,7 @@
       "description": "sidedb 0.1.0 is on crates.io, and it does more than [atm on sidedb](docs/git-ref-store-design.md) assumed. Evaluate it, prove the parts atm relies on in a spike, then update the design and the plan before ADR-017 (ATM-1076) records it.\n\n## 1. Evaluate, from its public docs\nsidedb's docs on docs.rs and its GitHub repository only (its README, `docs/`, ADRs), never a local checkout or the cargo registry. Note its MSRV, its dependencies, and what it says about Windows and macOS. Already seen in its API, to confirm and weigh:\n- **Layout:** databases by name in a repository (`Store::open_in_repository`), the ref `refs/sidedb/db/<name>`, the remote from `git config sidedb.<name>.remote`, several databases per repository: against the design's `refs/atm/data` and `.git/atm/items.sqlite`.\n- **Sync owned by sidedb:** `sync_through` with a `SyncPolicy` stored in the database, `sync_if_due`, `SyncStatus`: against the design's own scheduler in `atm service`.\n- **Concurrent writes:** `ConcurrentWrite` and `Hook::resolve`, for ADR-012 §6's rules and ADR-009's renumbering.\n- **Derived data and events:** CEL in the schema (`KindSchema::derived_as`, `event`), `Hook::derive`, `Store::events` and `event_counts`; whether `Query` can filter on a derived field (ready, blocked).\n- **The change feed:** `Store::changes` with its cursor, `watch` and its updates, in place of file watchers, `ETag`s and the dashboard's polling.\n- **History and undo:** `Store::history`, `revert_item`, `revert_to`; tombstones with `restore`.\n- **Trimming** (`SyncLimits::history_bytes`, `replica_ttl`) in place of an archive and `atm db compact`.\n- **Schema versions as lenses**, and how atm's JSON Schemas (`crates/atm-common/schema/`) would produce sidedb's `Schema` as one source.\n- **Search** (`Store::search`), **`Store::in_memory`** for unit tests, **`FolderTransport`** for integration tests or as a user option.\n- **Fit in atm:** synchronous, no threads of its own, `Store` `Send` but not `Sync`, a write waiting up to 5 s for another process; `with_author` for atm's actor (a claim, not proof).\n- **What it lacks** (attachments, leases, access control) and whether atm's plan needs any of it.\n\n## 2. A spike\nIn `spikes/sidedb-0.1/`, a workspace of its own outside atm's, never built by CI (as `spikes/loro-item-store/`), using `sidedb` 0.1 from crates.io. Adding it as a dependency there is the user's to approve first. It proves, with numbers where they apply:\n- atm's kinds (task, sprint, inbox item, review, round, comment) as a sidedb `Schema`, with links, a text description and a list of notes;\n- two clones writing the same task apart and merging through `GitTransport`: concurrent statuses through `Hook::resolve`, a key clash renumbered, two descriptions both kept;\n- \"ready\" as a derived field, and a query of ready tasks;\n- the change feed seeing another process's write, and how long it takes;\n- history and reverting one task;\n- 10,000 tasks: open, query, write, sync, and the size of the ref;\n- a store held behind a mutex in an async server, and `watch` on its own thread;\n- on Linux, and on Windows (the VM) and macOS where it can be run, or said why not.\n\nIts report is `docs/sidedb-0.1-spike.md`.\n\n## 3. Update the design and the plan\n- `docs/git-ref-store-design.md`, a new round: what changes from the evaluation and the spike, what stays, and what sidedb doesn't do that atm must.\n- The plan's tasks (ATM-1076 to ATM-1090) edited to match: those that shrink (sync, archive), those that grow (the task store with its schema, derived data and search; the dashboard with the change feed; security with the platforms), new ones (history and undo), and their dependencies.\n- Anything sidedb would need is proposed as an issue for its repository, filed only with the user's go-ahead.\n\n## Done when\nThe evaluation, the spike's report and the design's new round are reviewed and approved with the user, and the task edits are made.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/git-ref-store-design.md",
@@ -20838,7 +20843,7 @@
         "spikes/sidedb-0.1/"
       ],
       "created_at": "2026-12-17T17:22:48Z",
-      "updated_at": "2026-12-18T00:59:55Z",
+      "updated_at": "2026-12-18T07:14:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20853,7 +20858,7 @@
       "components": [
         "docs"
       ],
-      "started_at": "2026-12-17T17:23:25Z",
+      "started_at": "2026-12-18T07:14:54Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
@@ -20866,14 +20871,25 @@
           "ref": "CR-441"
         }
       ],
-      "review_requested_at": "2026-12-17T17:39:57Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-17T17:39:57Z",
           "kind": "review",
           "text": "CR-441: sidedb 0.1: evaluation, spike, and the design round 4",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-18T07:14:42Z",
+          "kind": "note",
+          "text": "Approved: in CR-441 (round 6)",
+          "by": "Hakan Serce"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-17T17:39:57Z",
+          "to": "2026-12-18T07:14:42Z",
+          "outcome": "approved"
         }
       ]
     },
