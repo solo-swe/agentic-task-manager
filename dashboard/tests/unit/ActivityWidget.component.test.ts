@@ -1,5 +1,5 @@
-import { render } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultCustomization, everything } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
 import ActivityWidget from '../../src/lib/progress/ActivityWidget.svelte';
@@ -67,6 +67,34 @@ describe('the Activity pill', () => {
     const { container } = render(ActivityWidget);
     expect(pill(container).label).toBe('Activity: 2 tasks completed');
     expect(pill(container).title).not.toContain('archived');
+  });
+
+  // A Bits UI popover (ATM-745): it opens and closes from its button, and Escape closes it and gives the button its
+  // focus back (a click outside, which jsdom's events don't make, is widgets.spec.ts's)
+  it('advanced, the button opens the deep dive and closes it; Escape closes it, focus back on the button', async () => {
+    customization.value = { ...customization.value, pills: 'advanced' };
+    loadIntoDashboard({ tasks: live });
+    dashboard.loadedAt = NOW;
+    const { container } = render(ActivityWidget);
+    const card = container.querySelector<HTMLButtonElement>('#activity-card')!;
+    const panel = () => container.querySelector('#activity-panel');
+    expect(card.getAttribute('aria-expanded')).toBe('false');
+    expect(panel()).toBeNull();
+
+    await fireEvent.click(card);
+    expect(card.getAttribute('aria-expanded')).toBe('true');
+    expect(panel()?.getAttribute('role')).toBe('dialog');
+    expect(panel()?.getAttribute('aria-label')).toBe('Activity details');
+    await fireEvent.click(card);
+    await vi.waitFor(() => expect(panel()).toBeNull());
+
+    // A click focuses the button in a browser, not in jsdom
+    card.focus();
+    await fireEvent.click(card);
+    await vi.waitFor(() => expect(document.activeElement).not.toBe(card));
+    await fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await vi.waitFor(() => expect(panel()).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(card));
   });
 
   it('the overview’s: its task files’ tasks by project, not the archives in its charts', () => {

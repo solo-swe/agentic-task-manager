@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Popover } from 'bits-ui';
   import {
     ACTIVITY_PRESET_LABELS,
     ACTIVITY_PRESETS,
@@ -130,7 +131,6 @@
     const next = { ...range, [which]: t };
     if (next.from! < next.to!) view.activityRange = next;
   }
-  let root = $state<HTMLElement>();
 
   const W = 120;
   const H = 18;
@@ -143,11 +143,6 @@
       : '',
   );
 </script>
-
-<svelte:window
-  onclick={(e) => open && !root?.contains(e.target as Node) && (open = false)}
-  onkeydown={(e) => e.key === 'Escape' && (open = false)}
-/>
 
 {#snippet sparkline(shown: ActivitySeries)}
   <span class="widget-body">
@@ -199,112 +194,122 @@
     >
   </div>
 {:else if series && pills === 'advanced'}
-  <div class="widget" bind:this={root}>
-    <button
-      class="widget-card activity-card"
-      id="activity-card"
-      aria-expanded={open}
-      title={sparklineTitle(series, dashboard.loadedAt, archiveLeftOut)}
-      aria-label="Activity: {series.totalCompleted} tasks completed{archiveLeftOut ? ', archived tasks left out' : ''}"
-      onclick={() => (open = !open)}
-    >
-      {@render sparkline(series)}
-      <Icon name="chevron-down" size={14} />
-    </button>
-    {#if open}
-      <div class="insights-panel wide" id="activity-panel" role="dialog" aria-label="Activity details">
-        <div class="panel-heading activity-heading">
-          <!-- Just "Activity" (T-263): the period label beside it names the period, and each chart heading its bar
-               size; "per {unitLabel}" here read as the period ("per 3 hours" on All time) -->
-          <span id="activity-title"
-            >Activity
-            <InfoTip label="activity">
-              <p>
-                {#if source}
-                  Every project shown, together, archived tasks included, in a color each. All times are for the chosen
-                  period.
-                {:else}
-                  The whole project, archived tasks included: the search and filters don't apply here. All times are for
-                  the chosen period.
-                {/if}
-              </p>
-              <p>
-                The pill's chart is the task {source ? 'files’' : 'file’s'} completions, archived tasks left out, so it is
-                the same chart every time.
-              </p>
-              <p>
-                <strong>Agents working</strong>: at least one agent at work on a task, from its start until it asked for
-                a review or was done. <strong>Agent time</strong> adds up agents working in parallel.
-              </p>
-              <p>
-                <strong>Waiting on you</strong>: nobody working while a task waited for your review or answer.
-                <strong>Idle</strong>: nobody working and nothing waiting, for 10 minutes or more, nights included.
-              </p>
-              <p>
-                <strong>Time per task</strong>: its work, every attempt, without its reviews and blocks; tasks done
-                together with you are counted apart, as <em>with you</em>.
-              </p>
-            </InfoTip></span
+  <!-- A Bits UI popover (ATM-745): Escape or a click outside closes it, and focus goes back to the button -->
+  <div class="widget">
+    <Popover.Root bind:open>
+      <Popover.Trigger>
+        {#snippet child({ props })}
+          <button
+            {...props}
+            class="widget-card activity-card"
+            id="activity-card"
+            title={sparklineTitle(series, dashboard.loadedAt, archiveLeftOut)}
+            aria-label="Activity: {series.totalCompleted} tasks completed{archiveLeftOut
+              ? ', archived tasks left out'
+              : ''}"
           >
-          <span class="activity-period">
-            {#if stepped}
-              <button
-                class="period-step"
-                aria-label="Earlier"
-                title="Earlier"
-                id="activity-prev"
-                onclick={() => stepPeriod(-1)}><Icon name="chevron-left" size={14} /></button
-              >
-            {/if}
-            <span class="period-label" id="activity-period" aria-live="polite"
-              >{rangeLabel(range, dashboard.loadedAt)}</span
-            >
-            {#if stepped}
-              <button
-                class="period-step"
-                aria-label="Later"
-                title="Later"
-                id="activity-next"
-                disabled={offset >= 0}
-                onclick={() => stepPeriod(1)}><Icon name="chevron-right" size={14} /></button
-              >
-            {/if}
-          </span>
-          <span class="activity-range" role="group" aria-label="Period">
-            {#each ACTIVITY_PRESETS as preset (preset)}
-              <button
-                class:active={range.preset === preset}
-                aria-pressed={range.preset === preset}
-                data-range={preset}
-                onclick={() => choose(preset)}>{ACTIVITY_PRESET_LABELS[preset]}</button
-              >
-            {/each}
-          </span>
-        </div>
-        {#if range.preset === 'custom' && range.from !== undefined && range.to !== undefined}
-          <div class="activity-custom">
-            <label
-              >From <input
-                type="datetime-local"
-                id="activity-from"
-                value={toInput(range.from)}
-                onchange={(e) => setCustom('from', e.currentTarget.value)}
-              /></label
-            >
-            <label
-              >To <input
-                type="datetime-local"
-                id="activity-to"
-                value={toInput(range.to)}
-                onchange={(e) => setCustom('to', e.currentTarget.value)}
-              /></label
-            >
-          </div>
-        {/if}
-        {#if detail}
-          <ActivityDeepDive series={detail} period={phrase} {use} {workingNow} {onopen} {group} />
-        {/if}
-      </div>
-    {/if}
+            {@render sparkline(series)}
+            <Icon name="chevron-down" size={14} />
+          </button>
+        {/snippet}
+      </Popover.Trigger>
+      <Popover.ContentStatic role="dialog" aria-label="Activity details">
+        {#snippet child({ props })}
+          <div {...props} class="insights-panel wide" id="activity-panel">{@render details()}</div>
+        {/snippet}
+      </Popover.ContentStatic>
+    </Popover.Root>
   </div>
 {/if}
+
+{#snippet details()}
+  <div class="panel-heading activity-heading">
+    <!-- Just "Activity" (T-263): the period label beside it names the period, and each chart heading its bar
+               size; "per {unitLabel}" here read as the period ("per 3 hours" on All time) -->
+    <span id="activity-title"
+      >Activity
+      <InfoTip label="activity">
+        <p>
+          {#if source}
+            Every project shown, together, archived tasks included, in a color each. All times are for the chosen
+            period.
+          {:else}
+            The whole project, archived tasks included: the search and filters don't apply here. All times are for the
+            chosen period.
+          {/if}
+        </p>
+        <p>
+          The pill's chart is the task {source ? 'files’' : 'file’s'} completions, archived tasks left out, so it is the same
+          chart every time.
+        </p>
+        <p>
+          <strong>Agents working</strong>: at least one agent at work on a task, from its start until it asked for a
+          review or was done. <strong>Agent time</strong> adds up agents working in parallel.
+        </p>
+        <p>
+          <strong>Waiting on you</strong>: nobody working while a task waited for your review or answer.
+          <strong>Idle</strong>: nobody working and nothing waiting, for 10 minutes or more, nights included.
+        </p>
+        <p>
+          <strong>Time per task</strong>: its work, every attempt, without its reviews and blocks; tasks done together
+          with you are counted apart, as <em>with you</em>.
+        </p>
+      </InfoTip></span
+    >
+    <span class="activity-period">
+      {#if stepped}
+        <button
+          class="period-step"
+          aria-label="Earlier"
+          title="Earlier"
+          id="activity-prev"
+          onclick={() => stepPeriod(-1)}><Icon name="chevron-left" size={14} /></button
+        >
+      {/if}
+      <span class="period-label" id="activity-period" aria-live="polite">{rangeLabel(range, dashboard.loadedAt)}</span>
+      {#if stepped}
+        <button
+          class="period-step"
+          aria-label="Later"
+          title="Later"
+          id="activity-next"
+          disabled={offset >= 0}
+          onclick={() => stepPeriod(1)}><Icon name="chevron-right" size={14} /></button
+        >
+      {/if}
+    </span>
+    <span class="activity-range" role="group" aria-label="Period">
+      {#each ACTIVITY_PRESETS as preset (preset)}
+        <button
+          class:active={range.preset === preset}
+          aria-pressed={range.preset === preset}
+          data-range={preset}
+          onclick={() => choose(preset)}>{ACTIVITY_PRESET_LABELS[preset]}</button
+        >
+      {/each}
+    </span>
+  </div>
+  {#if range.preset === 'custom' && range.from !== undefined && range.to !== undefined}
+    <div class="activity-custom">
+      <label
+        >From <input
+          type="datetime-local"
+          id="activity-from"
+          value={toInput(range.from)}
+          onchange={(e) => setCustom('from', e.currentTarget.value)}
+        /></label
+      >
+      <label
+        >To <input
+          type="datetime-local"
+          id="activity-to"
+          value={toInput(range.to)}
+          onchange={(e) => setCustom('to', e.currentTarget.value)}
+        /></label
+      >
+    </div>
+  {/if}
+  {#if detail}
+    <ActivityDeepDive series={detail} period={phrase} {use} {workingNow} {onopen} {group} />
+  {/if}
+{/snippet}
