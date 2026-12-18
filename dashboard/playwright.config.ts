@@ -80,6 +80,10 @@ export default defineConfig({
     command: 'node tests/e2e/serve.mjs',
     url: `http://localhost:${PORT}/`,
     env: { PORT: String(PORT) },
-    reuseExistingServer: !process.env.CI,
+    // Never another run's server (ATM-1124): a second run in the same checkout reused the first's, and when the first
+    // ended it stopped that server under the second, whose tests then failed on refused connections from then on. Now
+    // the second run stops at its start, saying the port is in use: run one at a time in a checkout (a worktree has a
+    // port of its own, above)
+    reuseExistingServer: false,
   },
 });
