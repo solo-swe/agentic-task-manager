@@ -13,9 +13,10 @@
   import { statusLabel } from '../vocab';
   import BranchChip from '../ui/BranchChip.svelte';
   import CardChips from '../ui/CardChips.svelte';
-  import SprintMarker from '../progress/SprintMarker.svelte';
+  import SprintBadge from '../ui/SprintBadge.svelte';
   import StageChip from '../ui/StageChip.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
+  import TaskWaits from '../ui/TaskWaits.svelte';
 
   // `showSprint`: the list shows tasks of more than one sprint and doesn't group by them, so the card names its own
   let { task, showSprint = false }: { task: Task; showSprint?: boolean } = $props();
@@ -45,14 +46,7 @@
     {#if excerpt}<div class="task-excerpt">{excerpt}</div>{/if}
     <div class="task-meta">
       {#if showSprint}
-        <span
-          class="badge task-card-sprint"
-          data-sprint={sprint ?? 'backlog'}
-          class:leftover={stranded}
-          title={stranded ? `${sprint} is closed: no loop takes this task until it is moved` : undefined}
-          style="background:color-mix(in srgb, {pc} 12.5%, transparent);color:{pc}"
-          >{#if stranded}<SprintMarker state="closed" />{/if}{sprint ?? 'Backlog'}</span
-        >
+        <SprintBadge {sprint} color={pc} {stranded} name="task-card-sprint" />
       {/if}
       <!-- What describes it, as the user chose (ATM-905); then where it stands -->
       <CardChips {task} />
@@ -77,13 +71,7 @@
       <div class="task-claim" title="Claimed by {claim.agent}">{claimSummary(claim, dashboard.loadedAt)}</div>
     {/if}
     {#if wait}
-      <div
-        class="task-waiting {wait.kind}-wait"
-        class:on-user={wait.onUser}
-        title={wait.note ? markdownPlainText(wait.note.text) : wait.questions.map(markdownPlainText).join('\n')}
-      >
-        {wait.text}
-      </div>
+      <TaskWaits {wait} name="task-waiting" />
     {/if}
     {#if codeReview && dashboard.projectId}
       <div class="card-review">
