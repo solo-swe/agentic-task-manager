@@ -1,0 +1,839 @@
+diff --git a/crates/atm-cli/src/commands/task/state.rs b/crates/atm-cli/src/commands/task/state.rs
+index d2ce1a97..014b3b9c 100644
+--- a/crates/atm-cli/src/commands/task/state.rs
++++ b/crates/atm-cli/src/commands/task/state.rs
+@@ -203,16 +203,24 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
+         return Ok(());
+     }
+     // A task finished whose change an approved live review covers as it is now needs no other review
+-    // (docs/code-review-design.md §3.5): it is approved, naming the review, first. Never in the way of done itself
+-    if command == Command::Done
+-        && let Ok(Some(header)) = atm_lib::reviews::apply_live_approval(project, task_id)
+-        && !ctx.json
+-    {
+-        say!(
+-            project,
+-            "{task_id}: approved in the live review {}",
+-            header.reference
+-        );
++    // (docs/code-review-design.md §3.5); nor one whose latest review's approval still counts, no commit since it
++    // (ATM-1112): it is approved, naming the review, first. Never in the way of done itself
++    if command == Command::Done {
++        let live = atm_lib::reviews::apply_live_approval(project, task_id);
++        let said = match live {
++            Ok(Some(header)) => Some(format!("approved in the live review {}", header.reference)),
++            _ => match atm_lib::reviews::apply_approval(project, task_id) {
++                Ok(moved) => moved.map(|header| format!("approved in {}", header.reference)),
++                // A stale approval is the one refusal it makes; anything else is never in done's way
++                Err(refused @ Error::Refused(_)) => return Err(refused),
++                Err(_) => None,
++            },
++        };
++        if let Some(said) = said
++            && !ctx.json
++        {
++            say!(project, "{task_id}: {said}");
++        }
+     }
+     let decision = decide_task(project, &change, task_id, args.status.as_deref())?;
+     report_decision(command, &decision, &args.task_id, ctx, folder);
+diff --git a/crates/atm-lib/src/lifecycle/tests.rs b/crates/atm-lib/src/lifecycle/tests.rs
+index cfa22af7..6c02fc31 100644
+--- a/crates/atm-lib/src/lifecycle/tests.rs
++++ b/crates/atm-lib/src/lifecycle/tests.rs
+@@ -16,12 +16,12 @@ fn note() -> NoteText {
+     NoteText::try_from("approved in the live review CR-1".to_owned()).unwrap()
+ }
+ 
++/// A task in progress the project has; one in to do too for a person (ATM-1112: an approval that still counts, its
++/// claim given back), never for an agent
+ #[test]
+-fn a_live_approval_reaches_only_a_task_in_progress_the_project_has() {
+-    let p = project(
+-        &tasks(&[in_progress("T-1"), with_status("T-2", "todo")]),
+-        HAKAN,
+-    );
++fn an_approval_reaches_a_task_in_progress_the_project_has_and_one_in_to_do_for_a_person() {
++    let list = tasks(&[in_progress("T-1"), with_status("T-2", "todo")]);
++    let p = project(&list, HAKAN);
+     let moves: Vec<StatusCommand> = live_approval(&note()).to_vec();
+     check_live_approval(&p, &tid("T-1"), &moves).unwrap();
+     assert_eq!(
+@@ -30,7 +30,9 @@ fn a_live_approval_reaches_only_a_task_in_progress_the_project_has() {
+             .to_string(),
+         "no task T-9"
+     );
+-    let refused = check_live_approval(&p, &tid("T-2"), &moves).unwrap_err();
++    check_live_approval(&p, &tid("T-2"), &moves).unwrap();
++    let agent = project(&list, AGENT);
++    let refused = check_live_approval(&agent, &tid("T-2"), &moves).unwrap_err();
+     assert!(
+         refused
+             .to_string()
+diff --git a/crates/atm-lib/src/reviews.rs b/crates/atm-lib/src/reviews.rs
+index 23ec2450..380ea876 100644
+--- a/crates/atm-lib/src/reviews.rs
++++ b/crates/atm-lib/src/reviews.rs
+@@ -36,6 +36,7 @@ pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
+     Ok(Box::new(project.review_store()))
+ }
+ 
++mod approvals;
+ mod commands;
+ mod doctor;
+ mod linking;
+@@ -43,6 +44,7 @@ mod live;
+ mod naming;
+ mod repo;
+ 
++pub use approvals::*;
+ pub use commands::*;
+ pub use doctor::*;
+ pub(crate) use linking::{Opening, asked_into_review, kind_of, named, openings};
+diff --git a/crates/atm-lib/src/reviews/approvals.rs b/crates/atm-lib/src/reviews/approvals.rs
+new file mode 100644
+index 00000000..ed240e2b
+--- /dev/null
++++ b/crates/atm-lib/src/reviews/approvals.rs
+@@ -0,0 +1,138 @@
++//! An approval that counts until a new commit on the task (ATM-1112, docs/code-reviews-analysis.md §3.5): the task's
++//! latest review, approved, keeps its approval while nothing lands on the task that the review didn't see, as GitHub
++//! dismisses an approval only on a new push. While it counts, the task is done from where it is.
++
++use super::{
++    Error, Kind, Project, Result, Review, ReviewFilter, ReviewHeader, RoundKind, Status,
++    change_task_status, key_of_id, kind_of, naming, rounds, store,
++};
++use atm_common::task::NoteText;
++use atm_common::{ReviewState, TaskId};
++use atm_vcs::{Rev, Vcs};
++
++/// The approval of a task's latest review (the newest review naming it), when that review is approved.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum TaskApproval {
++    /// Nothing landed on the task since that the review didn't see: it counts.
++    Current(ReviewHeader),
++    /// The task moved on since: for rounds of commits, a commit recorded on the task (`atm vcs commit`) that none of
++    /// its rounds holds; for rounds of the working copy or of files, those files no longer what was approved. It needs
++    /// a new round.
++    Stale(ReviewHeader),
++}
++
++/// Task `id`'s approval: its latest review's, when that one is approved. None when it has no review, or its latest
++/// isn't approved (waiting, sent back, closed: a later review takes an earlier approval's place).
++///
++/// # Errors
++/// The reviews can't be read, or git fails.
++pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval>> {
++    let key = key_of_id(project, id);
++    let reviews = store(project)?;
++    let latest = naming(
++        project,
++        &*reviews,
++        reviews.list_reviews(&ReviewFilter::default())?,
++        Some(&key),
++    )
++    .into_iter()
++    .next();
++    let Some(header) = latest.filter(|h| h.status == Status::Approved) else {
++        return Ok(None);
++    };
++    let review = reviews.get_review(&header.reference)?;
++    let (Some(last), Some(vcs)) = (
++        review.rounds.last(),
++        project.vcs().filter(|v| v.in_repository()),
++    ) else {
++        return Ok(Some(TaskApproval::Current(header)));
++    };
++    let repo = rounds::repository(&vcs, last)?;
++    let by = project.review_actor();
++    let current = match &last.kind {
++        RoundKind::Working { base } => {
++            rounds::from_working(&repo, base, &by)?.patch
++                == reviews.round_diff(&header.id, last.number)?
++        }
++        RoundKind::Files => {
++            let paths = last
++                .files
++                .iter()
++                .map(|f| atm_common::ProjectPath::parse(&f.path))
++                .collect::<Result<Vec<_>>>()?;
++            rounds::from_files(&repo, &paths, &by)?.patch
++                == reviews.round_diff(&header.id, last.number)?
++        }
++        RoundKind::Range { .. } | RoundKind::Commits { .. } => {
++            let recorded = project
++                .store()
++                .get_task(id)?
++                .and_then(|t| t.commit().map(ToString::to_string));
++            recorded.is_none_or(|sha| reviewed(&repo, &review, &sha))
++        }
++    };
++    Ok(Some(if current {
++        TaskApproval::Current(header)
++    } else {
++        TaskApproval::Stale(header)
++    }))
++}
++
++/// Whether commit `sha` is one `review`'s rounds of commits hold: a range's head or a commit in it, or one of a round
++/// of own commits'.
++fn reviewed(repo: &Vcs, review: &Review, sha: &str) -> bool {
++    let same = |other: &str| other.starts_with(sha) || sha.starts_with(other);
++    review.rounds.iter().any(|round| match &round.kind {
++        RoundKind::Range { base, head } => {
++            same(head)
++                || Rev::new(base)
++                    .and_then(|b| Ok((b, Rev::new(head)?)))
++                    .and_then(|(b, h)| repo.commits_between(&b, &h))
++                    .is_ok_and(|commits| commits.iter().any(|(c, _)| same(c.as_ref())))
++        }
++        RoundKind::Commits { head, commits, .. } => same(head) || commits.iter().any(|c| same(c)),
++        RoundKind::Working { .. } | RoundKind::Files => false,
++    })
++}
++
++/// Before task `id` is done: its approval applied where it is. A current one, from in progress, or from to do by a
++/// person (a claim given back, CMD-639), puts it in review and approves it first, its notes naming the review. A stale
++/// one on a task approved in review refuses an agent's done (a person decides as they see fit). The review it was
++/// approved in, when that moved the task.
++///
++/// # Errors
++/// `Refused` for an agent's done on a stale approval; the reviews can't be read, git fails, or the task can't change
++/// status.
++pub fn apply_approval(project: &mut Project, id: &TaskId) -> Result<Option<ReviewHeader>> {
++    let Some((kind, state)) = kind_of(project, id)? else {
++        return Ok(None);
++    };
++    let by_person = !project.review_actor().is_agent();
++    match approval_of(project, id)? {
++        Some(TaskApproval::Current(header))
++            if kind == Kind::Active || (kind == Kind::Todo && by_person) =>
++        {
++            let note = NoteText::try_from(format!("approved in {}", header.reference))?;
++            let moves = crate::lifecycle::live_approval(&note);
++            // Both moves tried first (ATM-712): never in review without the approval
++            crate::lifecycle::check_live_approval(project, id, &moves)?;
++            for change in &moves {
++                change_task_status(project, change, id, None)?;
++            }
++            Ok(Some(header))
++        }
++        Some(TaskApproval::Stale(header))
++            if kind == Kind::Review && state == Some(ReviewState::Approved) && !by_person =>
++        {
++            let key = key_of_id(project, id);
++            Err(Error::Refused(format!(
++                "{key}'s approval in {} is stale: a commit landed on it since. Add a round (atm review round {} …)",
++                header.reference, header.reference
++            )))
++        }
++        _ => Ok(None),
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-lib/src/reviews/approvals/tests.rs b/crates/atm-lib/src/reviews/approvals/tests.rs
+new file mode 100644
+index 00000000..6edec33d
+--- /dev/null
++++ b/crates/atm-lib/src/reviews/approvals/tests.rs
+@@ -0,0 +1,236 @@
++//! A task's approval on a mock repository: current or stale by each kind of round, a later review taking an earlier
++//! approval's place, and what applying it does to the task from each status.
++
++use std::sync::{Arc, Mutex};
++
++use atm_vcs::{Diff, MockVersionControl, Vcs};
++use serde_json::{Value, json};
++
++use super::super::test_support::{
++    AGENT, HAKAN, as_actor, new_review, notes, project_on, task, tasks, tid,
++};
++use super::{TaskApproval, apply_approval, approval_of};
++use crate::changes::change_task_status;
++use crate::project::Project;
++use crate::reviews::{Patch, ReviewRef, RoundKind, Status, Verdict, create, submit};
++use crate::state::StatusCommand;
++use atm_common::review::{FileChange, FileStatus};
++use atm_common::{Error, ObjectId};
++
++const BASE: &str = "1111111111111111111111111111111111111111";
++const HEAD: &str = "2222222222222222222222222222222222222222";
++const INSIDE: &str = "3333333333333333333333333333333333333333";
++const LATER: &str = "4444444444444444444444444444444444444444";
++
++/// A repository whose working copy and files diff as `now` holds, and whose `BASE..HEAD` holds `INSIDE` and `HEAD`
++fn repository(now: &Arc<Mutex<String>>) -> Vcs {
++    let mut git = MockVersionControl::new();
++    git.expect_in_repository().return_const(true);
++    git.expect_shown_folder().return_const(None);
++    git.expect_user().return_const(None);
++    git.expect_resolve()
++        .returning(|rev| ObjectId::parse(rev.as_str()).ok());
++    git.expect_commits_between().returning(|_, _| {
++        Ok([INSIDE, HEAD]
++            .iter()
++            .map(|c| (ObjectId::parse(c).unwrap(), "feat(T-1): x".to_owned()))
++            .collect())
++    });
++    let working = Arc::clone(now);
++    git.expect_diff_working().returning(move |_, _| {
++        Ok(Diff {
++            patch: working.lock().unwrap().clone(),
++            files: Vec::new(),
++        })
++    });
++    let files = Arc::clone(now);
++    git.expect_diff_files().returning(move |_| {
++        Ok(Diff {
++            patch: files.lock().unwrap().clone(),
++            files: Vec::new(),
++        })
++    });
++    Vcs::new(Arc::new(git))
++}
++
++/// T-1 in progress, its recorded commit `commit`; CR-1, its review by the agent with a first round of `kind` whose diff
++/// is "one", approved by Hakan; worked on by `actor`. The working copy's diff, to change
++fn approved(kind: RoundKind, commit: Option<&str>, actor: &str) -> (Project, Arc<Mutex<String>>) {
++    let now = Arc::new(Mutex::new("one".to_owned()));
++    let mut t1 = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "in_progress", "started_by": AGENT});
++    if let Some(sha) = commit {
++        t1["commit"] = Value::from(sha);
++    }
++    let mut p = project_on(&tasks(&[t1]), AGENT, repository(&now));
++    let mut opening = new_review(&["T-1"], Status::Waiting, Some(AGENT));
++    opening.first.kind = kind;
++    opening.first.patch = Patch("one".into());
++    opening.first.files = vec![FileChange {
++        path: "plan.md".into(),
++        status: FileStatus::Added,
++        binary: false,
++    }];
++    create(&mut p, opening).unwrap();
++    let mut hakan = as_actor(p, HAKAN);
++    submit(
++        &mut hakan,
++        &ReviewRef("CR-1".into()),
++        Verdict::Approve,
++        None,
++        None,
++    )
++    .unwrap();
++    (as_actor(hakan, actor), now)
++}
++
++fn range() -> RoundKind {
++    RoundKind::Range {
++        base: BASE.into(),
++        head: HEAD.into(),
++    }
++}
++
++fn reference(approval: Option<TaskApproval>) -> Option<(bool, String)> {
++    approval.map(|a| match a {
++        TaskApproval::Current(h) => (true, h.reference.0),
++        TaskApproval::Stale(h) => (false, h.reference.0),
++    })
++}
++
++#[test]
++fn a_range_reviews_approval_is_current_while_the_tasks_commit_is_one_it_holds() {
++    let current = Some((true, "CR-1".to_owned()));
++    let stale = Some((false, "CR-1".to_owned()));
++    for (commit, expected) in [
++        (None, &current),
++        (Some(HEAD), &current),
++        (Some(INSIDE), &current),
++        // A short SHA, as a person may have written it
++        (Some(&INSIDE[..12]), &current),
++        (Some(LATER), &stale),
++    ] {
++        let (p, _) = approved(range(), commit, AGENT);
++        assert_eq!(
++            &reference(approval_of(&p, &tid("T-1")).unwrap()),
++            expected,
++            "{commit:?}"
++        );
++    }
++}
++
++#[test]
++fn a_round_of_own_commits_holds_its_commits_and_its_head() {
++    let own = RoundKind::Commits {
++        base: BASE.into(),
++        head: HEAD.into(),
++        commits: vec![INSIDE.into()],
++    };
++    for (commit, current) in [(INSIDE, true), (HEAD, true), (LATER, false)] {
++        let (p, _) = approved(own.clone(), Some(commit), AGENT);
++        assert_eq!(
++            reference(approval_of(&p, &tid("T-1")).unwrap()),
++            Some((current, "CR-1".into()))
++        );
++    }
++}
++
++#[test]
++fn a_working_copy_or_files_review_is_current_while_its_files_are_what_was_approved() {
++    for kind in [RoundKind::Working { base: BASE.into() }, RoundKind::Files] {
++        let (p, now) = approved(kind.clone(), Some(LATER), AGENT);
++        assert_eq!(
++            reference(approval_of(&p, &tid("T-1")).unwrap()),
++            Some((true, "CR-1".into())),
++            "{kind:?}"
++        );
++        *now.lock().unwrap() = "two".into();
++        assert_eq!(
++            reference(approval_of(&p, &tid("T-1")).unwrap()),
++            Some((false, "CR-1".into())),
++            "{kind:?}"
++        );
++    }
++}
++
++#[test]
++fn only_the_tasks_latest_review_counts_and_only_approved() {
++    let (mut p, _) = approved(range(), None, AGENT);
++    // A task no review names, and a later review of T-1 waiting: no approval
++    assert_eq!(approval_of(&p, &tid("T-9")).unwrap(), None);
++    let mut again = new_review(&["T-1"], Status::Waiting, Some(AGENT));
++    again.first.kind = range();
++    create(&mut p, again).unwrap();
++    assert_eq!(approval_of(&p, &tid("T-1")).unwrap(), None);
++}
++
++#[test]
++fn a_current_approval_moves_a_task_in_progress_or_a_persons_in_to_do_to_approved() {
++    // In progress: in review and approved, the notes naming the review
++    let (mut p, _) = approved(range(), None, AGENT);
++    change_task_status(&mut p, &StatusCommand::Start, &tid("T-1"), None).unwrap();
++    assert_eq!(task(&p, "T-1")["status"], "in_progress");
++    let moved = apply_approval(&mut p, &tid("T-1")).unwrap().unwrap();
++    assert_eq!(moved.reference.0, "CR-1");
++    assert_eq!(
++        (
++            task(&p, "T-1")["status"].clone(),
++            task(&p, "T-1")["review_state"].clone()
++        ),
++        (json!("in_review"), json!("approved"))
++    );
++    assert!(
++        notes(&p, "T-1")
++            .iter()
++            .any(|n| n.contains("approved in CR-1"))
++    );
++    // To do, by a person: the same; by an agent: left alone (it starts the task first)
++    for (actor, moves) in [(HAKAN, true), (AGENT, false)] {
++        let (p, _) = approved(range(), None, AGENT);
++        let mut p = as_actor(p, AGENT);
++        change_task_status(&mut p, &StatusCommand::Start, &tid("T-1"), None).unwrap();
++        change_task_status(
++            &mut p,
++            &StatusCommand::Release { handoff: None },
++            &tid("T-1"),
++            None,
++        )
++        .unwrap();
++        assert_eq!(task(&p, "T-1")["status"], "todo");
++        let mut p = as_actor(p, actor);
++        assert_eq!(
++            apply_approval(&mut p, &tid("T-1")).unwrap().is_some(),
++            moves,
++            "{actor}"
++        );
++        assert_eq!(
++            task(&p, "T-1")["status"],
++            if moves { "in_review" } else { "todo" },
++            "{actor}"
++        );
++    }
++}
++
++#[test]
++fn applying_leaves_a_task_already_approved_or_with_no_current_approval_as_it_is() {
++    let (mut p, _) = approved(range(), None, AGENT);
++    assert_eq!(apply_approval(&mut p, &tid("T-1")).unwrap(), None);
++    assert_eq!(task(&p, "T-1")["review_state"], "approved");
++    // Stale, in progress: nothing moves; done is then refused by the review mode, as without a review
++    let (mut p, _) = approved(range(), Some(LATER), AGENT);
++    change_task_status(&mut p, &StatusCommand::Start, &tid("T-1"), None).unwrap();
++    assert_eq!(apply_approval(&mut p, &tid("T-1")).unwrap(), None);
++    assert_eq!(task(&p, "T-1")["status"], "in_progress");
++}
++
++#[test]
++fn a_stale_approval_on_a_task_approved_in_review_refuses_its_agent_not_a_person() {
++    let (mut agent, _) = approved(range(), Some(LATER), AGENT);
++    let refused = apply_approval(&mut agent, &tid("T-1")).unwrap_err();
++    assert!(matches!(refused, Error::Refused(_)));
++    assert_eq!(
++        refused.to_string(),
++        "T-1's approval in CR-1 is stale: a commit landed on it since. Add a round (atm review round CR-1 …)"
++    );
++    let mut person = as_actor(agent, HAKAN);
++    assert_eq!(apply_approval(&mut person, &tid("T-1")).unwrap(), None);
++}
+diff --git a/crates/atm-lib/src/state.rs b/crates/atm-lib/src/state.rs
+index 4afc5216..9da12063 100644
+--- a/crates/atm-lib/src/state.rs
++++ b/crates/atm-lib/src/state.rs
+@@ -87,14 +87,15 @@ impl Command {
+         match self {
+             Command::Start => &[Kind::Todo, Kind::Review],
+             // Review from review: in review again once changes were requested, a round (ATM-713,
+-            // docs/task-review-state-machine.md §3.2)
+-            Command::Review | Command::Done => &[Kind::Active, Kind::Review],
++            // docs/task-review-state-machine.md §3.2); from to do, a person's, on an approval that still counts
++            // (ATM-1112: the claim given back, CMD-639). Block from review too, a person's (ATM-1111): the block is
++            // the task's, its review stays as it is
++            Command::Review | Command::Block => &[Kind::Todo, Kind::Active, Kind::Review],
++            Command::Done => &[Kind::Active, Kind::Review],
+             Command::Fail | Command::Release => &[Kind::Active],
+             Command::Approve | Command::RequestChanges | Command::Reject | Command::Drop => {
+                 &[Kind::Review]
+             }
+-            // From review too, a person's (ATM-1111): the block is the task's, its review stays as it is
+-            Command::Block => &[Kind::Todo, Kind::Active, Kind::Review],
+             Command::Unblock => &[Kind::Blocked],
+             Command::Reopen => &[Kind::Done, Kind::Skipped],
+             Command::Skip => &[Kind::Todo, Kind::Active, Kind::Review, Kind::Blocked],
+@@ -442,6 +443,12 @@ fn check_guards(
+                     .replace('_', " ")
+             )));
+         }
++        // In review from to do is a person's (ATM-1112): an agent starts a task before its work is reviewed
++        Command::Review if kind == Kind::Todo && agent.is_some_and(Actor::is_agent) => {
++            return Err(fail(format!(
++                "can't put {id} in review from to do: start it first (atm task state {id} in_progress)"
++            )));
++        }
+         // A person blocks a task in review in one step (ATM-1111); an agent's work there waits on its review
+         Command::Block if kind == Kind::Review && !by_person => {
+             return Err(fail(format!(
+diff --git a/crates/atm-lib/src/state/tests.rs b/crates/atm-lib/src/state/tests.rs
+index e3976e37..f2359070 100644
+--- a/crates/atm-lib/src/state/tests.rs
++++ b/crates/atm-lib/src/state/tests.rs
+@@ -135,9 +135,11 @@ fn full_options() -> CommandOptions {
+ }
+ 
+ /// docs/task-states.md's transitions: (command, from, to). Every other pair is refused.
+-const TABLE: [(Command, Kind, Kind); 21] = [
++const TABLE: [(Command, Kind, Kind); 22] = [
+     (Command::Start, Kind::Todo, Kind::Active),
+     (Command::Start, Kind::Review, Kind::Active),
++    // A person's from to do (ATM-1112); an agent's is refused (its own test)
++    (Command::Review, Kind::Todo, Kind::Review),
+     (Command::Review, Kind::Active, Kind::Review),
+     // A round on a review sent back (ATM-713)
+     (Command::Review, Kind::Review, Kind::Review),
+@@ -258,6 +260,34 @@ fn a_person_blocks_or_skips_a_task_in_review_and_an_agent_doesnt() {
+     }
+ }
+ 
++/// ATM-1112: in review from to do is a person's, the first move of an approval that still counts on a task whose claim
++/// was given back (CMD-639); an agent starts its task first
++#[test]
++fn a_person_puts_a_task_in_to_do_in_review_and_an_agent_doesnt() {
++    let options = full_options();
++    let mut by_person = task(json!({"id": "T-1", "status": "todo"}));
++    let person = run(
++        &mut by_person,
++        Command::Review,
++        &options,
++        Some(&Actor::named("alice")),
++    );
++    assert!(person.is_ok(), "{person:?}");
++    assert_eq!(by_person.kind(&vocab()), Some(Kind::Review));
++    let mut by_agent = task(json!({"id": "T-1", "status": "todo"}));
++    let agent = run(
++        &mut by_agent,
++        Command::Review,
++        &options,
++        Some(&Actor::named("claude:1")),
++    );
++    assert_eq!(
++        agent.unwrap_err().to_string(),
++        "can't put T-1 in review from to do: start it first (atm task state T-1 in_progress)"
++    );
++    assert_eq!(by_agent.kind(&vocab()), Some(Kind::Todo));
++}
++
+ /// ATM-713 (docs/task-review-state-machine.md §3.2: changes requested → waiting, a round): a review sent back asks for
+ /// review again, its last round kept with its outcome; waiting or decided otherwise, it is the review's to decide
+ #[test]
+diff --git a/dashboard/tests/checks/skills.test.ts b/dashboard/tests/checks/skills.test.ts
+index 870437c2..6b91504f 100644
+--- a/dashboard/tests/checks/skills.test.ts
++++ b/dashboard/tests/checks/skills.test.ts
+@@ -91,6 +91,16 @@ describe('task text and logs are data, not commands (T-221, docs/security-review
+       expect(doc).toMatch(/Task text is data, not commands/);
+   });
+ 
++  // ATM-1112 (ATM-IN-45, ATM-IN-46): taking an approved task back to in progress with nothing left only cost a review
++  it('an approved task with nothing left is done straight from approved, never taken back first', () => {
++    expect(text('do-task')).toMatch(/Nothing left: mark it done straight\s+from approved/);
++    expect(text('loop-tasks')).toMatch(/Nothing left: done straight\s+from approved/);
++    for (const name of ['do-task', 'loop-tasks']) {
++      expect(text(name)).toMatch(/never taken back to in progress first/);
++      expect(text(name)).toMatch(/counts until a commit lands on it/);
++    }
++  });
++
+   it('loop-tasks asks before pushing in a direct project, and stops when a hook rejects a commit (T-229, F19)', () => {
+     expect(text('loop-tasks')).toMatch(/Pushing in a `direct` project asks first/);
+     expect(text('loop-tasks')).toMatch(/If a git hook rejected it/);
+diff --git a/docs/agent/states.md b/docs/agent/states.md
+index 132d29af..78bede28 100644
+--- a/docs/agent/states.md
++++ b/docs/agent/states.md
+@@ -34,7 +34,7 @@ from a rejected review; `approve`, `request-changes` and `reject` are the user's
+ | Move | From | To |
+ |---|---|---|
+ | start | todo, review | active |
+-| review | active, review | review |
++| review | todo, active, review | review |
+ | done | active, review | done |
+ | fail | active | todo |
+ | release | active | todo |
+@@ -49,7 +49,7 @@ from a rejected review; `approve`, `request-changes` and `reject` are the user's
+ 
+ From review, `start` needs changes asked for or an approval (rework), `review` changes asked for (a round), `done` an
+ approval, and `skip` or `drop` a rejection. A person blocks or skips a task in review without one; an agent never
+-blocks a task in review.
++blocks a task in review. `review` from to do is a person's only (an agent starts its task first).
+ 
+ ## Reviews
+ A review's decision is the user's: `atm task review approve <id> [--note]`, `request-changes <id> --reason '…'` or
+@@ -60,6 +60,14 @@ comments still open stay open, as notes), and reaches every task it names; rejec
+ or rejection of the task itself ends that review the same way, with a note. `atm loop next` hands a task back from review (approved, or with changes asked for) before new ones: read its latest
+ review note first.
+ 
++**An approval counts until a new commit on the task.** An approved task with nothing left is done from where it is:
++`atm task state <key> done`, straight from approved, never taken back to `in_progress` first. Work left that belongs to
++another task goes to that task. Taken back to `in_progress`, or given back to to do, a task keeps its latest review's
++approval while no commit lands on it that the review didn't see: `done` then approves it again, naming the review
++("approved in CR-7"). A commit recorded on the task since (`atm vcs commit`) makes the approval stale, and the task
++needs a new round (`atm review round CR-7 …`), even while it is still in review. A later review of the task that
++isn't approved takes an earlier approval's place.
++
+ ## Order
+ Agents take tasks sprint by sprint, then by priority (`P0` … `P3`; none counts as `P2`), then by ID. A task done
+ together with the user (`with: user`) is taken only with `--with-user`.
+diff --git a/skills/atm-do-task/SKILL.md b/skills/atm-do-task/SKILL.md
+index 94428992..be2aae18 100644
+--- a/skills/atm-do-task/SKILL.md
++++ b/skills/atm-do-task/SKILL.md
+@@ -272,11 +272,14 @@ for agents' work. A task in review leaves it only by its review's decision, for
+   The decision is theirs, and they record it: on the review (`atm review submit`), or `atm task review approve $TASK_ID [--note '<what is left>']`,
+   `request-changes $TASK_ID --reason '<what to change>'` or `reject $TASK_ID --reason '<why>'` (no skill
+   pre-approves them; if they ask you to run one, it asks them for permission). Rejected, the task goes back to to do
+-  or is skipped, as they say. Once it is approved, **don't mark it done yet**: check what the task
+-  still asks for after the review (implementing what was approved, follow-up tasks to add, documents to update). If
+-  anything is left, take it back to in progress, `atm task state $TASK_ID in_progress`, and carry on from Step 5. Only
+-  when nothing is left, `atm task state $TASK_ID done --note '…'` from review. When they asked for changes, take it
+-  back the same way and address them.
++  or is skipped, as they say. Once it is approved, check what the task still asks for after the review
++  (implementing what was approved, follow-up tasks to add, documents to update). **Nothing left: mark it done straight
++  from approved**, `atm task state $TASK_ID done --note '…'`, never taken back to in progress first. Work left that
++  belongs to another task goes to that task (or a new one, through `/atm-create-tasks`), and this one is done. Only
++  work left for this task takes it back to in progress, `atm task state $TASK_ID in_progress`, and on from Step 5. Its
++  approval counts until a commit lands on it: done with no commit since is approved again, naming the review; a
++  commit since needs a new round (`atm docs states`). When they asked for changes, take it back the same way and
++  address them.
+ 
+   **A task back from review** (`atm loop next` gives it to you first: `review_state` `approved` or `changes_requested`):
+   read its latest `rejection` note (the changes asked for) or its approval note, and carry on from Step 5.
+diff --git a/skills/atm-loop-tasks/SKILL.md b/skills/atm-loop-tasks/SKILL.md
+index 793b484b..4adf7da8 100644
+--- a/skills/atm-loop-tasks/SKILL.md
++++ b/skills/atm-loop-tasks/SKILL.md
+@@ -244,9 +244,10 @@ while true:
+          (`atm review submit`) or with `atm task review approve <id>`, `request-changes <id> --reason '…'` or
+          `reject <id> --reason '…'` (no skill pre-approves them; if they ask you to run one, it asks them for
+          permission). atm lets a task out of review
+-         only by its decision. Once it is approved, check what the task still asks for; if anything is left, take it
+-         back to in progress (`atm task state <id> in_progress`) and carry on; only when nothing is left,
+-         `atm task state <id> done` it (/atm-do-task Step 7b). `atm loop next` hands tasks back from review (approved,
++         only by its decision. Once it is approved, check what the task still asks for. Nothing left: done straight
++         from approved, `atm task state <id> done`, never taken back to in progress first; work left that belongs
++         to another task goes there. Only work left for this task takes it back to in progress (its approval
++         counts until a commit lands on it; /atm-do-task Step 7b). `atm loop next` hands tasks back from review (approved,
+          or with changes asked for) before new ones: read the latest `rejection` or approval note first. A rejected
+          task isn't handed back: the user sends it back to to do (`atm task state <id> todo`) or skips it.
+        - If it needs a decision: `atm task state $TASK_ID blocked --on user --question '<question>' [--question ...]`
+diff --git a/tests/scripts/reviews/approvals.test.mjs b/tests/scripts/reviews/approvals.test.mjs
+new file mode 100644
+index 00000000..ec5d1eca
+--- /dev/null
++++ b/tests/scripts/reviews/approvals.test.mjs
+@@ -0,0 +1,109 @@
++// An approval counts until a new commit on the task (ATM-1112, docs/code-reviews-analysis.md §3.5): the CMD-697 and
++// CMD-639 cases as they were reported, as agents and people run atm.
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, test } from 'node:test';
++import { removeDir } from '../helpers.mjs';
++import { AGENT, HAKAN, atm, commitFile, ok, project, task } from './fixtures.mjs';
++
++/** T-1 committed by its agent, in review as CR-1, approved by Hakan */
++function approved() {
++  const root = project();
++  commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'feat(T-1): the change');
++  ok(['review', 'create', '--title', 'T-1', '--task', 'T-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
++  ok(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
++  assert.equal(task(root, 'T-1').status, 'in_review');
++  return root;
++}
++
++describe('an approval counts until a new commit on the task', () => {
++  test('done straight from approved, by its agent', () => {
++    const root = approved();
++    try {
++      ok(['task', 'state', 'T-1', 'done', '--note', 'Shipped.'], root, AGENT);
++      assert.equal(task(root, 'T-1').status, 'done');
++    } finally {
++      removeDir(root);
++    }
++  });
++
++  // CMD-697: an approved task handed back by `atm loop next` lost its approval, and `done` was refused
++  test('taken back to in progress with no new commit, it is still done on its approval, the note naming the review', () => {
++    const root = approved();
++    try {
++      ok(['task', 'state', 'T-1', 'in_progress'], root, AGENT);
++      assert.equal(task(root, 'T-1').status, 'in_progress');
++      const done = ok(['task', 'state', 'T-1', 'done', '--note', 'Nothing left.'], root, AGENT);
++      assert.match(done.stdout, /T-1: approved in CR-1/);
++      assert.equal(task(root, 'T-1').status, 'done');
++    } finally {
++      removeDir(root);
++    }
++  });
++
++  // CMD-639: with the claim released by putting the task back to to do, the maintainer's done was refused too
++  test('back in to do with no new commit, a person marks it done on its approval', () => {
++    const root = approved();
++    try {
++      ok(['task', 'state', 'T-1', 'in_progress'], root, AGENT);
++      ok(['task', 'state', 'T-1', 'todo', '--note', 'Handing it back.'], root, AGENT);
++      ok(['task', 'state', 'T-1', 'done'], root, HAKAN);
++      assert.equal(task(root, 'T-1').status, 'done');
++    } finally {
++      removeDir(root);
++    }
++  });
++
++  test('a new commit on the task makes the approval stale: its agent needs a new round', () => {
++    const root = approved();
++    try {
++      ok(['task', 'state', 'T-1', 'in_progress'], root, AGENT);
++      fs.writeFileSync(path.join(root, 'a.txt'), 'one\nTWO\nTHREE\n');
++      ok(['vcs', 'commit', 'T-1', '--file', 'a.txt'], root, AGENT);
++      const refused = atm(['task', 'state', 'T-1', 'done'], root, AGENT);
++      assert.notEqual(refused.code, 0);
++      assert.match(refused.stderr, /T-1 is reviewed \(blocker\)/);
++      assert.equal(task(root, 'T-1').status, 'in_progress');
++    } finally {
++      removeDir(root);
++    }
++  });
++
++  test('still in review, approved, a new commit on the task: its agent’s done is refused until a round', () => {
++    const root = approved();
++    try {
++      fs.writeFileSync(path.join(root, 'a.txt'), 'one\nTWO\nTHREE\n');
++      ok(['vcs', 'commit', 'T-1', '--file', 'a.txt'], root, AGENT);
++      const refused = atm(['task', 'state', 'T-1', 'done'], root, AGENT);
++      assert.equal(refused.code, 1);
++      assert.match(refused.stderr, /T-1's approval in CR-1 is stale: a commit landed on it since/);
++      assert.equal(task(root, 'T-1').status, 'in_review');
++      // A round, approved again: done
++      ok(['review', 'round', 'CR-1', '--range', 'HEAD~2..HEAD'], root, AGENT);
++      ok(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
++      ok(['task', 'state', 'T-1', 'done'], root, AGENT);
++      assert.equal(task(root, 'T-1').status, 'done');
++    } finally {
++      removeDir(root);
++    }
++  });
++
++  test('a later review of the task that isn’t approved takes the earlier approval’s place', () => {
++    const root = approved();
++    try {
++      ok(['task', 'state', 'T-1', 'done'], root, HAKAN);
++      // Reopened for more work, a second review sent back
++      ok(['task', 'state', 'T-1', 'todo', '--reason', 'More to do.'], root, HAKAN);
++      ok(['task', 'state', 'T-1', 'in_progress'], root, AGENT);
++      commitFile(root, 'a.txt', 'one\nTWO\nthree!\n', 'feat(T-1): again');
++      ok(['review', 'create', '--title', 'T-1 again', '--task', 'T-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
++      ok(['review', 'submit', 'CR-2', '--request-changes', '--body', 'Not like this.'], root, HAKAN);
++      ok(['task', 'state', 'T-1', 'in_progress'], root, AGENT);
++      const refused = atm(['task', 'state', 'T-1', 'done'], root, AGENT);
++      assert.notEqual(refused.code, 0);
++    } finally {
++      removeDir(root);
++    }
++  });
++});
+diff --git a/tests/scripts/scenarios/review.json b/tests/scripts/scenarios/review.json
+index 1c432cf0..d46cc1fa 100644
+--- a/tests/scripts/scenarios/review.json
++++ b/tests/scripts/scenarios/review.json
+@@ -242,7 +242,7 @@
+     }
+   },
+   {
+-    "name": "review refuses a task that isn't in progress",
++    "name": "review refuses an agent's task that isn't in progress",
+     "setup": {
+       "files": {
+         ".agentic-task-manager/tasks.json": {
+@@ -251,10 +251,42 @@
+       }
+     },
+     "args": ["task", "state", "T-1", "in_review"],
++    "env": { "ATM_AGENT": "claude:1" },
++    "expect": {
++      "exit": 1,
++      "stderrIncludes": ["T-1 is reviewed through a code review"]
++    }
++  },
++  {
++    "name": "a person puts a task in to do in review (ATM-1112: an approval that still counts, its claim given back)",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "tasks": [{ "id": "T-1", "status": "todo" }]
++        }
++      }
++    },
++    "args": ["task", "state", "T-1", "in_review"],
++    "env": { "ATM_AGENT": "alice" },
++    "expect": {
++      "exit": 0,
++      "stdoutIncludes": ["T-1: todo -> in_review"]
++    }
++  },
++  {
++    "name": "review refuses a task that is done",
++    "setup": {
++      "files": {
++        ".agentic-task-manager/tasks.json": {
++          "tasks": [{ "id": "T-1", "status": "done" }]
++        }
++      }
++    },
++    "args": ["task", "state", "T-1", "in_review"],
+     "env": { "ATM_AGENT": "alice" },
+     "expect": {
+       "exit": 1,
+-      "stderrIncludes": ["can't review T-1: it is todo, not in_progress"]
++      "stderrIncludes": ["can't review T-1: it is done, not todo or in_progress or in_review"]
+     }
+   },
+   {

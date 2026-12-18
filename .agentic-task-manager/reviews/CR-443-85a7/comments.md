@@ -30,6 +30,12 @@
     - The rows about zoom, colors, tabs, skills and rules are other tasks' and get their own tests there, not here.
 
     The e2e fixture gained one helper, `setReviewRound`. It answers an ask that names a round with that round's page, as atm does, so a test can show what really happens when a new round arrives. The ATM-866 test passed only because the fixture never did that.
+    - **Hakan Serce** · 2026-12-18T08:50:50Z · c7
+      Actually we made a change in 0.51.0 that fixed the lost drafts issue, but what happens now is draft disappears from the diff side, you need to go to comments tab to see it orphaned there.
+
+      add fake renames.
+
+      no do not leave any test anywhere it is hard to track separatley, if it is one of the issues we analyzed in the document it's test goes here.
 
 ## (the review) · round 1 · t2
 - [ ] **Hakan Serce** · 2026-12-18T08:30:27Z · c2
