@@ -20835,7 +20835,7 @@
       "description": "sidedb 0.1.0 is on crates.io, and it does more than [atm on sidedb](docs/git-ref-store-design.md) assumed. Evaluate it, prove the parts atm relies on in a spike, then update the design and the plan before ADR-017 (ATM-1076) records it.\n\n## 1. Evaluate, from its public docs\nsidedb's docs on docs.rs and its GitHub repository only (its README, `docs/`, ADRs), never a local checkout or the cargo registry. Note its MSRV, its dependencies, and what it says about Windows and macOS. Already seen in its API, to confirm and weigh:\n- **Layout:** databases by name in a repository (`Store::open_in_repository`), the ref `refs/sidedb/db/<name>`, the remote from `git config sidedb.<name>.remote`, several databases per repository: against the design's `refs/atm/data` and `.git/atm/items.sqlite`.\n- **Sync owned by sidedb:** `sync_through` with a `SyncPolicy` stored in the database, `sync_if_due`, `SyncStatus`: against the design's own scheduler in `atm service`.\n- **Concurrent writes:** `ConcurrentWrite` and `Hook::resolve`, for ADR-012 §6's rules and ADR-009's renumbering.\n- **Derived data and events:** CEL in the schema (`KindSchema::derived_as`, `event`), `Hook::derive`, `Store::events` and `event_counts`; whether `Query` can filter on a derived field (ready, blocked).\n- **The change feed:** `Store::changes` with its cursor, `watch` and its updates, in place of file watchers, `ETag`s and the dashboard's polling.\n- **History and undo:** `Store::history`, `revert_item`, `revert_to`; tombstones with `restore`.\n- **Trimming** (`SyncLimits::history_bytes`, `replica_ttl`) in place of an archive and `atm db compact`.\n- **Schema versions as lenses**, and how atm's JSON Schemas (`crates/atm-common/schema/`) would produce sidedb's `Schema` as one source.\n- **Search** (`Store::search`), **`Store::in_memory`** for unit tests, **`FolderTransport`** for integration tests or as a user option.\n- **Fit in atm:** synchronous, no threads of its own, `Store` `Send` but not `Sync`, a write waiting up to 5 s for another process; `with_author` for atm's actor (a claim, not proof).\n- **What it lacks** (attachments, leases, access control) and whether atm's plan needs any of it.\n\n## 2. A spike\nIn `spikes/sidedb-0.1/`, a workspace of its own outside atm's, never built by CI (as `spikes/loro-item-store/`), using `sidedb` 0.1 from crates.io. Adding it as a dependency there is the user's to approve first. It proves, with numbers where they apply:\n- atm's kinds (task, sprint, inbox item, review, round, comment) as a sidedb `Schema`, with links, a text description and a list of notes;\n- two clones writing the same task apart and merging through `GitTransport`: concurrent statuses through `Hook::resolve`, a key clash renumbered, two descriptions both kept;\n- \"ready\" as a derived field, and a query of ready tasks;\n- the change feed seeing another process's write, and how long it takes;\n- history and reverting one task;\n- 10,000 tasks: open, query, write, sync, and the size of the ref;\n- a store held behind a mutex in an async server, and `watch` on its own thread;\n- on Linux, and on Windows (the VM) and macOS where it can be run, or said why not.\n\nIts report is `docs/sidedb-0.1-spike.md`.\n\n## 3. Update the design and the plan\n- `docs/git-ref-store-design.md`, a new round: what changes from the evaluation and the spike, what stays, and what sidedb doesn't do that atm must.\n- The plan's tasks (ATM-1076 to ATM-1090) edited to match: those that shrink (sync, archive), those that grow (the task store with its schema, derived data and search; the dashboard with the change feed; security with the platforms), new ones (history and undo), and their dependencies.\n- Anything sidedb would need is proposed as an issue for its repository, filed only with the user's go-ahead.\n\n## Done when\nThe evaluation, the spike's report and the design's new round are reviewed and approved with the user, and the task edits are made.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/git-ref-store-design.md",
@@ -20843,9 +20843,9 @@
         "spikes/sidedb-0.1/"
       ],
       "created_at": "2026-12-17T17:22:48Z",
-      "updated_at": "2026-12-18T07:18:02Z",
+      "updated_at": "2026-12-18T07:18:14Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -20899,6 +20899,12 @@
           "kind": "note",
           "text": "Approved: in CR-442 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-18T07:18:14Z",
+          "kind": "outcome",
+          "text": "CR-441 and CR-442 approved: the sidedb 0.1 evaluation and spike, the design rounds 4 and 5, SDB-IN-1 to SDB-IN-7 filed, the plan tasks edited, A13 added as ATM-1120",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -20906,11 +20912,20 @@
           "from": "2026-12-17T17:39:57Z",
           "to": "2026-12-18T07:14:42Z",
           "outcome": "approved"
+        },
+        {
+          "from": "2026-12-18T07:17:56Z",
+          "to": "2026-12-18T07:18:02Z",
+          "outcome": "approved"
         }
       ],
       "review_requested_at": "2026-12-18T07:17:56Z",
-      "review_state": "approved",
-      "reviewed_at": "2026-12-18T07:18:02Z"
+      "completed_at": "2026-12-18T07:18:14Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2850c-1d66-725c-aa05-58d49f3102c5",
