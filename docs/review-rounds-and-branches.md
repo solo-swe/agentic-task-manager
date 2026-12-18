@@ -9,8 +9,17 @@ task branch, missed what the branch is for. This analysis starts from that.
 A round has to be **one state of one change**, so that two rounds compare. On a shared, linear sprint branch, a task's
 change is **not** one state. Its commits sit between other tasks' commits:
 
-```text
-sprint:  b ─ A1 ─ X1 ─ A2 ─ Y1 ─ A3      A = this task, X and Y = others
+A is this task (the square commits), X and Y are other tasks:
+
+```mermaid
+%%{init: {'gitGraph': {'mainBranchName': 'sprint'}}}%%
+gitGraph
+  commit id: "b"
+  commit id: "A1" type: HIGHLIGHT
+  commit id: "X1"
+  commit id: "A2" type: HIGHLIGHT
+  commit id: "Y1"
+  commit id: "A3" type: HIGHLIGHT
 ```
 
 No commit on that branch is "A's change and nothing else". A2's tree has X1 in it, and A3's has X1 and Y1. So every
@@ -28,10 +37,17 @@ leaves all of that in place.
 
 With a branch per task, the change **exists as commits**:
 
-```text
-sprint:  b ─ X1 ─ Y1
-          \
-task A:    A1 ─ A2 ─ A3
+```mermaid
+%%{init: {'gitGraph': {'mainBranchName': 'sprint'}}}%%
+gitGraph
+  commit id: "b"
+  branch task-A
+  commit id: "A1"
+  commit id: "A2"
+  commit id: "A3"
+  checkout sprint
+  commit id: "X1"
+  commit id: "Y1"
 ```
 
 A3's tree is exactly "b plus A's change". git already holds it, so atm has nothing to pick or rebuild. A round is a
@@ -52,10 +68,22 @@ choice is about what the sprint branch means (§6).
 The branch doesn't settle one case. Sometimes the task branch needs newer sprint work: a conflict, a fix it builds on,
 or a long review. Merging the sprint branch into A (or rebasing A) brings X1 and Y1 into A's history:
 
-```text
-sprint:  b ─ X1 ─ Y1
-          \         \
-task A:    A1 ─ A2 ─ M ─ A3      (M merges the sprint branch in)
+M merges the sprint branch into task A. The tags are the rounds of §4's fix: round 1 made at A2, round 2 at A3, each with
+its base, the merge base with the sprint branch then:
+
+```mermaid
+%%{init: {'gitGraph': {'mainBranchName': 'sprint'}}}%%
+gitGraph
+  commit id: "b" tag: "base 1"
+  branch task-A
+  commit id: "A1"
+  commit id: "A2" tag: "round 1"
+  checkout sprint
+  commit id: "X1"
+  commit id: "Y1" tag: "base 2"
+  checkout task-A
+  merge sprint id: "M"
+  commit id: "A3" tag: "round 2"
 ```
 
 A recorded range `b..A3` now holds X1 and Y1. This is ATM-IN-43 again, by another road. How the other tools handle it:

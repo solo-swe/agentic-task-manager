@@ -21794,7 +21794,7 @@
       "description": "No flaky test is acceptable: each one is root-caused and fixed so it passes or fails the same way every run. A longer timeout, a retry or a skip is not a fix.\n\n## Seen so far\n- `tests/e2e/reviews.spec.ts:2014`, *Final on a live review (rendered): a new revision of the same long text redraws nothing* (`svelte` project). On 2026-12-18 it failed once in a full local run (4 workers): `drawn()` waited 5 s for the first `.compmd[data-compmd=\"ready\"]` in `src/long.rs` (300 lines, Rust, rendered view) and found none. It passed in three other full runs, 40 runs on its own and 3 runs of the whole spec under load. The test installs `page.clock`; find what the first draw waits on under load (CompMD's runtime loading, a timer or animation frame the clock holds, the chunked drawing in `DiffView`) and make the wait or the code deterministic.\n- Any other test that fails intermittently, in a local run or in CI (`gh run view <id> --log-failed`, retries in CI's report): add it here with what it showed.\n\n## Done when\nEach test listed has its cause written down in this task's outcome, a fix that removes the race (in the code or the test's waits on real events), and passes 100 runs under load (`--repeat-each`, the whole suite's worker count).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/tests/e2e/reviews.spec.ts",
@@ -21802,7 +21802,7 @@
         "dashboard/src/lib/documents/CompMd.svelte"
       ],
       "created_at": "2026-12-18T10:17:26Z",
-      "updated_at": "2026-12-18T11:03:02Z",
+      "updated_at": "2026-12-18T21:31:52Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21823,7 +21823,13 @@
           "text": "Also: 12 review-page.spec.ts tests (toast, nothing moves, jumps, rounds, your own actions), reviews.spec.ts:2338 (round 4 offered) and a detail.spec Mermaid module test fail on every full functional run (--workers 4) on HEAD f1917db and e8d9350a, and pass when their spec runs alone. Failing deterministically in the full run, so order or shared state, not timing.",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-18T21:31:52Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a288a9-1fa9-73cb-848c-f0315fab514e",
