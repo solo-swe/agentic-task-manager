@@ -21703,14 +21703,14 @@
       "description": "sidedb 0.2 is out. Put it through what atm needs, as [the 0.1 spike](docs/sidedb-0.1-spike.md) did (ATM-1108), and write what changed.\n\n## 1. What 0.2 changes, from its public docs\nIts changelog, README, `docs/` and ADRs on GitHub and its API on docs.rs only, never a local checkout or the cargo registry. In particular what became of what ATM-1108 found and filed: `Hook` replaced by a resolve rule in the schema, SDB-IN-1 (a push as one pack), SDB-IN-2 (fewer git processes per push), SDB-IN-3 (undo of one commit), SDB-IN-4 (deriving a neighbor only when needed), SDB-IN-5 (incremental aggregates), SDB-IN-6 (events by `what`), SDB-IN-7 (the `Counter` docs). Its MSRV and dependencies.\n\n## 2. The spike\n`spikes/sidedb-0.2/`, a workspace of its own outside atm's, never built by CI, on `sidedb` 0.2 from crates.io: the 0.1 spike's sections ported to 0.2, and new sections for what 0.2 adds, with the same measurements so the two compare. Linux, and the Windows VM where the numbers were Windows's problem in 0.1 (the first push, small pushes, the first pull).\n\n## 3. The report\n`docs/sidedb-0.2-spike.md`: the result, what held, the numbers beside 0.1's, what it changes in [atm on sidedb](docs/git-ref-store-design.md) and the plan's tasks, and what to propose to sidedb (filed only with the user's go-ahead). Reviewed with the user.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "spikes/sidedb-0.2/",
         "docs/sidedb-0.2-spike.md"
       ],
       "created_at": "2026-12-18T10:18:34Z",
-      "updated_at": "2026-12-18T19:05:12Z",
+      "updated_at": "2026-12-18T19:06:41Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21738,15 +21738,39 @@
         }
       ],
       "review_requested_at": "2026-12-18T10:43:33Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-18T10:43:33Z",
           "kind": "review",
           "text": "CR-447: sidedb 0.2 spike: the report",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-18T19:06:31Z",
+          "kind": "note",
+          "text": "Approved: in CR-447 (round 4)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-18T19:06:41Z",
+          "kind": "outcome",
+          "text": "sidedb 0.2 spike and report, approved in CR-447: per-call cost traced (deletion check reads every version), Windows measured (first push 1.2 s from 57 s), SDB-IN-8 and SDB-IN-9 filed.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-18T10:43:33Z",
+          "to": "2026-12-18T19:06:31Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-18T19:06:41Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }
