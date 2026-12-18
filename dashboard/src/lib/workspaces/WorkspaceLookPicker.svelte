@@ -130,11 +130,16 @@
   .workspace-swatches {
     grid-template-columns: repeat(9, 1fr);
   }
-  /* Every icon (ATM-885): ten a row, scrolling past about six rows */
+  /* Every icon (ATM-885): ten a row, scrolling past about six rows, down only (ATM-1109). The columns may shrink
+     (`minmax(0, …)`, and no automatic minimum width on the square buttons), so where the scrollbar takes space
+     (Windows, macOS showing scrollbars always) the row narrows instead of scrolling sideways; its gutter is kept
+     either way, so the grid is as wide with an overlay scrollbar as with one that takes space */
   .workspace-icons {
-    grid-template-columns: repeat(10, 1fr);
+    grid-template-columns: repeat(10, minmax(0, 1fr));
     max-height: 200px;
+    overflow-x: hidden;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     padding-right: var(--space-1);
   }
   .workspace-swatch {
@@ -170,6 +175,7 @@
     display: inline-flex;
     justify-content: center;
     line-height: 1;
+    min-width: 0;
     padding: 0;
   }
   .workspace-icon-choice svg {
