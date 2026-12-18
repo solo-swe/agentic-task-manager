@@ -49,9 +49,9 @@ symptom:
    being typed. **Proposal:** a review you are looking at never changes under you. Your own actions show at once;
    everything else is announced in a toast and shown when you choose, with the place you were reading kept (§3.10).
 
-And none of it is tested where it breaks: in the browser, while updates arrive. **Proposal:** Playwright tests against
-atm's real routes on a review store and version control in memory, scripted to send each kind of update at the worst
-moment (§3.11).
+And none of it is tested where it breaks: in the browser, while updates arrive. **Proposal:** Playwright tests of the
+page alone, against a fake of the review routes that the test scripts to send each kind of update at the worst moment
+(§3.11).
 
 §8 traces every issue reported in the sprint's tasks, inbox items and reviews, word for word, to the part of this
 proposal that fixes it.
@@ -84,7 +84,7 @@ sidebars that close, jumps both ways between a thread and its place, and a rende
 | 19 | Agents don't find the skills, and skip them | A resume skill, docs that lead with skills, triggers on situations, and hooks `atm agents install` writes | ATM-976 (pull in), ATM-977 | M |
 | 20 | A submodule's files aren't listed, and a changed picture shows as deleted | Rounds as commits list a submodule's changes and binary files; an image shows old and new side by side | ATM-1071 | M |
 | 21 | Others' updates flicker, scroll and move the page under the reader | Nothing you look at moves: your own actions show at once, others' are announced and shown on your word, your place kept | ATM-981, ATM-980 (reshaped, §3.10) | M |
-| 22 | The page's failures aren't tested where they happen | Playwright on atm's routes over a review store and version control in memory, scripted updates at the worst moments | New (§3.11), before ATM-980 and ATM-981 | M |
+| 22 | The page's failures aren't tested where they happen | Playwright on the page alone, against a fake of the review routes, with simulated updates at the worst moments | New (§3.11), before ATM-980 and ATM-981 | M |
 
 Four of the sprint's tasks are outside its theme: ATM-1076 to ATM-1078 prepare sidedb, which takes the reviews' storage
 too, and ATM-1074 and ATM-1075 are small fixes elsewhere in the dashboard. §5.7 says how they fit.
@@ -738,15 +738,18 @@ sequenceDiagram
 **What happens.** The page's failures (a lost draft, a flicker, a jump, a refused comment) are found by people using
 it. The unit and component tests check pieces, and the e2e specs open a review that never changes while open.
 
-**Proposal.** A Playwright suite for the review page, on **atm's own REST routes over a review store and version
-control in memory**, so the page, the routes and the rules run as shipped, with only storage and git replaced:
-- **The server:** a test-only binary in a crate of its own, never part of `atm` (no new entry point in what users
-  run), serving the routes on atm-lib's `MemoryRuntime` with the memory review store and atm-vcs's `FakeRepository`
-  (`AGENTS.md`'s testing seams), seeded from a fixture.
-- **A script the test drives:** the test tells the server what happens next and when (a comment from another person,
-  a reply, a resolve, a new round, a decision, the task changing, a refused write, a slow answer, the feed
+**Proposal** *(settled by Hakan, CR-440 c15: the UI alone, on a fake API, not atm's real routes)*. A Playwright suite
+for the review page, **the page alone**, against a fake of the review routes:
+- **The fake API:** the e2e suite's `tasksServer` fixture extended with the review routes and the change feed, played
+  in the test from a review fixture (`tests/fixtures/`), as it already plays the task routes. No atm, no store, no git:
+  the rules and the routes have their own tests (§3.4, ADR-013 §5), and this suite tests what the page does with what
+  it is given.
+- **Simulated events the test drives:** the test tells the fake what happens next and when (a comment from another
+  person, a reply, a resolve, a new round, a decision, the task changing, a refused write, a slow answer, the feed
   disconnecting), so each update arrives at the moment the test chooses: mid-typing, mid-scroll, mid-drag.
-- **No waiting in real time:** `page.clock` and the script's own steps, so the suite isn't flaky (ATM-641's rule).
+- **Its answers follow the routes' shapes,** from the generated types (`$generated/…`), so a change to a route's
+  answer that the fake doesn't follow fails to compile.
+- **No waiting in real time:** `page.clock` and the fake's own steps, so the suite isn't flaky (ATM-641's rule).
 
 The cases, each a table where it can be:
 - **Typing while each kind of update arrives** (§3.3's list): the draft keeps its text, caret and lines.
@@ -763,8 +766,8 @@ The cases, each a table where it can be:
 These are written before ATM-980 and ATM-981, as ATM-979's scenarios are before ATM-1071: each problem a failing test
 first.
 
-**Risk.** A test-only server is code to keep. It stays small because the runtime's memory parts already exist and are
-what the routes' own tests use (ADR-013 §5).
+**Risk.** A fake can drift from the real routes. The generated types keep its shapes honest, and the routes' own tests
+keep what they answer honest; the few e2e specs on a real atm stay for the whole path.
 
 ## 4. What atm should take from each tool, and what not
 
@@ -843,7 +846,7 @@ flowchart TB
   subgraph W2["Then: the foundations"]
     B1["ATM-979 scenario tests"] --> B2["ATM-1071 rounds as recipes<br/>+ snapshot commits"]
     B3["ATM-745 split the review page"]
-    B4["The review page's Playwright suite<br/>(memory store and VCS, scripted updates)"]
+    B4["The review page's Playwright suite<br/>(a fake API, simulated updates)"]
   end
   subgraph W3["Then: the page that keeps up"]
     C1["ATM-980 drafts survive"]
@@ -894,8 +897,8 @@ flowchart TB
    - ATM-628 on ATM-1071.
    - ATM-977 on ATM-974 (already there).
 10. **ATM-748:** decided by Hakan at the start, so it is built or skipped early.
-11. *(Round 3)* **New:** "The review page's Playwright suite, on atm's routes over a memory review store and version
-    control, with scripted updates" (§3.11), P0, before ATM-980 and ATM-981.
+11. *(Round 3)* **New:** "The review page's Playwright suite, on a fake of the review routes, with simulated updates"
+    (§3.11), P0, before ATM-980 and ATM-981.
 12. *(Round 3)* **ATM-980 and ATM-981:** reshaped by §3.10: others' updates held behind a toast, shown on the
     reader's word with the place kept; a new round never switches the view.
 13. *(Round 3)* **ATM-982:** split into the `ReviewStore` API's promises and the folder store's changes (§3.4), the
@@ -920,9 +923,8 @@ flowchart TB
    Built now, or only once a case the rules don't foresee comes up?
 7. *(Round 3)* **Held updates** (§3.10): everything from others behind the toast, only the header's counts changing at
    once? Or should a reply in a thread the reader isn't looking at be inserted at once, since it moves nothing in view?
-8. *(Round 3)* **The test server** (§3.11): a test-only binary on atm's routes and memory parts, as proposed? The other
-   option is a Node fixture that plays the review routes, as the e2e suite's `tasksServer` plays the task routes:
-   lighter, but it tests a copy of the routes, not atm's.
+8. *(Round 3)* **The test server** (§3.11): settled (Hakan, CR-440 c15): the page alone, on a fake API with simulated
+   events, not atm's real routes.
 9. *(Round 3)* **Follow** in the threads sidebar (§3.8): off by default, as proposed, or on?
 
 ## 8. Traceability: every reported issue, and what fixes it
@@ -996,4 +998,5 @@ the proposal that fixes it.
 | "also we should have basic info on top all the time, like rounds, and all (not just in diff tab)" (Hakan, CR-440 c4) | §3.8: the header on every tab, with the round, the task, the state, whose turn it is and the decision |
 | "we need a round specific description listed under the description as well" (Hakan, CR-440 c5) | §3.8: each round's own note, under the review's description; a new small task in §6 |
 | "if a review is being viewed right now, upcoming updates should change nothing in terms of what the current user is editing or looking at, so scroll positions and everything should stay stable. Maybe there should be a toast stating there is a new comment/reply, new round, etc, and ask for a refresh? How is this handled by the existing products?" (Hakan, CR-440 c6) | §1 cause 5 and §3.10: others' updates held behind a toast, shown on the reader's word with the place kept; Gerrit, Phabricator, GitHub, Bitbucket, Crit and Google Docs compared |
-| "Another big miss is missing playwright tests (mocking review store and vcs behind) testing the edge cases and catching these issues." (Hakan, CR-440 c7) | §3.11: a Playwright suite on atm's routes over a memory review store and version control, with scripted updates; a new task in §6 |
+| "Another big miss is missing playwright tests (mocking review store and vcs behind) testing the edge cases and catching these issues." (Hakan, CR-440 c7) | §3.11: a Playwright suite on the page alone, with a fake review API and simulated updates; a new task in §6 |
+| "Don't run on real REST API actually. Just focus on UI via a face REST API endpoint and trigger simulated events to test the UI in an out." (Hakan, CR-440 c15) | §3.11: the `tasksServer` fixture extended with the review routes and the feed, the test driving simulated events |
