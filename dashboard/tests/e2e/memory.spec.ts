@@ -76,7 +76,7 @@ function reviewOf(version: number) {
     },
     summary: 'Trims the names.',
     branch: 'dev/1',
-    rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at }],
+    rounds: [{ number: 1, kind: { kind: 'range', base: 'base1', head: 'head1' }, files: [], by: 'claude:a', at }],
     chains: files.map((f, i) => ({
       id: `t${i + 1}`,
       anchor: { round: 1, path: f.path, side: 'new', lines: [10, 10], quote: 'LINE 10' },

@@ -332,7 +332,7 @@
                 comment: null,
               }),
             )}
-          side={(revision) => revisionDocuments(project, revision)}
+          side={(revision, held) => revisionDocuments(project, revision, undefined, held)}
           readText={(path) => projectText(project, path)}
           imageAt={(revision, path) => v1FileUrl(project, path, revision)}
           isViewed={(file: ViewFile) => isViewed(viewed, page.review.id, page.view.round, page.view.against, file)}

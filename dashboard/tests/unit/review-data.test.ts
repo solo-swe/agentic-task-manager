@@ -142,6 +142,22 @@ describe('a round’s side', () => {
     expect(side.repositoryLink({} as never, { path: 'a.md', lines: null } as never)).toBeNull();
   });
 
+  it('of a files round’s tree, loads its own files there and every other file and image from the working copy (ATM-1105)', async () => {
+    const side = revisionDocuments('p1', 'tree1', fetch, ['docs/report.md', 'docs/parts.comp.md']);
+    // Another side than the revision's with no files named
+    expect(side.id).not.toBe(revisionDocuments('p1', 'tree1', fetch).id);
+    await side.load('docs/report.md');
+    await side.load('docs/parts.comp.md');
+    await side.load('docs/data.json');
+    expect(fakes.loads).toEqual([
+      ['p1', 'docs/report.md', fetch, undefined, 'tree1'],
+      ['p1', 'docs/parts.comp.md', fetch, undefined, 'tree1'],
+      ['p1', 'docs/data.json', fetch, undefined, undefined],
+    ]);
+    expect(side.imageUrl('docs/shot.png')).toBe('/api/v1/projects/p1/files?path=docs%2Fshot.png');
+    expect(side.imageUrl('docs/report.md')).toBe('/api/v1/projects/p1/files?path=docs%2Freport.md&at=tree1');
+  });
+
   it('is the same side each time it is asked for, each file loaded once: a refresh loads nothing again', async () => {
     const side = revisionDocuments('p1', 'c1', fetch);
     expect(revisionDocuments('p1', 'c1', fetch)).toBe(side);

@@ -86,9 +86,16 @@ export function sideLoads(): { loading: number; waiting: number } {
 }
 
 /** A round's side: the project's files as commit or tree `revision` has them; never changing, so each file is loaded
- * once (a failed load is asked again next time), LOADS_AT_ONCE at a time */
-export function revisionDocuments(project: string, revision: string, fetchFn: Fetch = browserFetch): DocumentSource {
-  const id = `${project}@${revision}`;
+ * once (a failed load is asked again next time), LOADS_AT_ONCE at a time. `held`: the tree holds only these files (a
+ * files round's, ATM-1105), so a document's other files (its images, data files and imports) are the working copy's */
+export function revisionDocuments(
+  project: string,
+  revision: string,
+  fetchFn: Fetch = browserFetch,
+  held?: readonly string[],
+): DocumentSource {
+  const id = `${project}@${revision}${held ? '+' : ''}`;
+  const at = (path: string) => (!held || held.includes(path) ? revision : undefined);
   let made = sources.get(fetchFn);
   if (!made) sources.set(fetchFn, (made = new Map()));
   const known = made.get(id);
@@ -99,7 +106,7 @@ export function revisionDocuments(project: string, revision: string, fetchFn: Fe
     load: (path) => {
       let loading = files.get(path);
       if (!loading) {
-        loading = inTurn(() => loadDocument(project, path, fetchFn, undefined, revision));
+        loading = inTurn(() => loadDocument(project, path, fetchFn, undefined, at(path)));
         files.set(path, loading);
         loading.then(
           (result) => 'error' in result && files.delete(path),
@@ -109,7 +116,7 @@ export function revisionDocuments(project: string, revision: string, fetchFn: Fe
       return loading;
     },
     // A rendered side's images as the revision has them (ATM-898)
-    imageUrl: (path) => v1FileUrl(project, path, revision),
+    imageUrl: (path) => v1FileUrl(project, path, at(path)),
     repositoryLink: () => null,
   };
   made.set(id, source);

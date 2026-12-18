@@ -6,6 +6,7 @@ import {
   driftedOf,
   elsewhereOf,
   fileTotals,
+  filesRoundTrees,
   fileTree,
   filesIn,
   filterChains,
@@ -29,7 +30,14 @@ import {
   type ChainFilter,
 } from '../../src/lib/reviews/page';
 import type { ChangeResult } from '../../src/lib/api/review-changes';
-import type { PlacedChain, ReviewEntry, ReviewPageData, ReviewStatus, ViewFile } from '../../src/lib/reviews/types';
+import type {
+  PlacedChain,
+  ReviewEntry,
+  ReviewPageData,
+  ReviewStatus,
+  Round,
+  ViewFile,
+} from '../../src/lib/reviews/types';
 
 // ATM-610: the unfiltered reviews list in groups, what waits for you first
 describe('the reviews list in groups', () => {
@@ -181,6 +189,50 @@ const chain = (id: string, path: string | null, placed: [number, number] | null,
     in_view: true,
     ...more,
   }) as PlacedChain;
+
+// ATM-1105: a files round's tree holds only its files, so its side reads a document's others from the working copy
+describe('the sides that are a files round’s tree', () => {
+  const files = (number: number, ...paths: string[]): Round => ({
+    number,
+    kind: { kind: 'files' },
+    files: paths.map((path) => ({ path, binary: false })),
+    by: 'Ana',
+    at: '2026-12-18T10:00:00Z',
+  });
+  const range = (number: number): Round => ({
+    ...files(number, 'src/a.ts'),
+    kind: { kind: 'range', base: 'b0', head: `h${number}` },
+  });
+  const trees = (rounds: Round[], round: number, against: number | null, viewFiles: ViewFile[]) =>
+    Object.fromEntries(filesRoundTrees({ rounds, view: { round, against, files: viewFiles } }));
+
+  it('round N a files round: its side, with its files', () => {
+    expect(trees([files(1, 'r.md', 'p.comp.md')], 1, null, [file('r.md', '', { before: null, after: 't1' })])).toEqual({
+      t1: ['r.md', 'p.comp.md'],
+    });
+  });
+
+  it('since a files round M: its side too, each with its own files; a range round’s side never', () => {
+    const view = [file('r.md', '', { before: 't1', after: 't2' })];
+    expect(trees([files(1, 'r.md'), files(2, 'r.md', 'x.md')], 2, 1, view)).toEqual({
+      t1: ['r.md'],
+      t2: ['r.md', 'x.md'],
+    });
+    expect(trees([files(1, 'r.md'), range(2)], 2, 1, view)).toEqual({ t1: ['r.md'] });
+    expect(trees([range(1), files(2, 'r.md')], 2, 1, view)).toEqual({ t2: ['r.md'] });
+    expect(trees([range(1), range(2)], 2, 1, view)).toEqual({});
+  });
+
+  it('from the base, or a side a file doesn’t have, or a round not among the rounds (a live review now): none', () => {
+    expect(
+      trees([files(1, 'r.md'), files(2, 'r.md')], 2, null, [file('r.md', '', { before: 'empty', after: 't2' })]),
+    ).toEqual({
+      t2: ['r.md'],
+    });
+    expect(trees([files(1, 'r.md')], 1, null, [file('r.md', '', { before: null, after: null })])).toEqual({});
+    expect(trees([files(1, 'r.md')], 2, null, [file('r.md')])).toEqual({});
+  });
+});
 
 describe('the file tree', () => {
   it('is empty with no files, and a file at the root has no folder', () => {

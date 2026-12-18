@@ -24,6 +24,7 @@
     chainsOf,
     driftedOf,
     elsewhereOf,
+    filesRoundTrees,
     fileTotals,
     isOpen,
     isResolved,
@@ -95,8 +96,9 @@
     comment?: string | null;
     /** Another sub-tab chosen: a step in the tab's history; without it, the page keeps its sub-tab itself */
     onsection?: (section: ReviewSection) => void;
-    /** A side's files: the commit or tree a round's side is read from */
-    side: (revision: string) => DocumentSource;
+    /** A side's files: the commit or tree a round's side is read from; `held`, the only files a files round's tree
+     * holds (ATM-1105) */
+    side: (revision: string, held?: readonly string[]) => DocumentSource;
     /** A file of the project's working copy as text: what the summary or a comment names in its own frontmatter (its
      * data, the documents it imports; ATM-1102). Without it, a text has its own only */
     readText?: (path: string) => Promise<string | null>;
@@ -221,7 +223,9 @@
     if (round !== null && tab === 'diffs' && !view.now && view.round === round)
       untrack(() => (seen = { ...seen, round }));
   });
-  const sideOf = (revision: string | null) => (revision ? side(revision) : null);
+  // A files round's tree holds only its files: a document's other files are the working copy's (ATM-1105)
+  const trees = $derived(filesRoundTrees(page));
+  const sideOf = (revision: string | null) => (revision ? side(revision, trees.get(revision)) : null);
   const totals = $derived(fileTotals(files));
 
   // The sub-tab: the address's (ATM-697), followed when it changes (Back, Forward); without one, Diffs when the address

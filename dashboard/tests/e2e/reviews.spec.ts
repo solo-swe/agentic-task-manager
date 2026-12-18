@@ -97,7 +97,14 @@ function reviewPage(more: Record<string, unknown> = {}) {
     review: header(2),
     summary: 'Trims the names.',
     branch: 'dev/1',
-    rounds: [1, 2, 3].map((number) => ({ number, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' })),
+    // Commit ranges, whose commits hold every file (a files round's tree holds only its own: ATM-1105)
+    rounds: [1, 2, 3].map((number) => ({
+      number,
+      kind: { kind: 'range', base: 'base1', head: `head${number}` },
+      files: [],
+      by: 'claude:a',
+      at: '',
+    })),
     chains: [
       {
         id: 't1',
@@ -1327,6 +1334,44 @@ test.describe('a review’s page', () => {
     );
   });
 
+  // ATM-1105 (CR-359 round 3 showed none of its screenshots): a files round's tree holds only the files it names, so a
+  // document's image it doesn't name is the working copy's
+  test('Rendered: a files round’s document shows an image it doesn’t name, from the working copy', async ({
+    page,
+    tasksServer,
+  }) => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      'base64',
+    );
+    const doc = 'docs/report.md';
+    const text = '# Report\n\n![the dashboard](shots/dashboard.png)\n';
+    tasksServer.setRevisionDocument('tree1', projectDocument(doc, text, { kind: 'markdown', line_offset: 1 }));
+    tasksServer.setImage('docs/shots/dashboard.png', 'image/png', png);
+    const patch = `diff --git a/${doc} b/${doc}\nnew file mode 100644\n--- /dev/null\n+++ b/${doc}\n@@ -0,0 +1,3 @@\n+# Report\n+\n+![the dashboard](shots/dashboard.png)\n`;
+    await openReviews(page, tasksServer);
+    tasksServer.setReview(
+      'CR-2',
+      reviewPage({
+        rounds: [{ number: 1, kind: { kind: 'files' }, files: [{ path: doc, binary: false }], by: 'claude:a', at: '' }],
+        chains: [],
+        view: { round: 1, against: null, files: [{ ...file(doc, patch, 'added', null), after: 'tree1' }] },
+      }),
+    );
+    await page.goto(reviewPath(tasksServer, '/CR-2'));
+    await page.getByRole('tab', { name: /^Diffs/ }).click();
+    await page.getByRole('button', { name: 'Rendered', exact: true }).click();
+    await expect
+      .poll(() =>
+        diffOf(page, doc)
+          .locator('.doc-sheet img[alt="the dashboard"]')
+          .evaluate((el) => (el as HTMLImageElement).naturalWidth),
+      )
+      .toBe(1);
+    expect(tasksServer.fileRequests).toContain('docs/shots/dashboard.png');
+    expect(tasksServer.fileRequests).not.toContain('docs/shots/dashboard.png@tree1');
+  });
+
   // ATM-626 (Hakan, the app): the Rendered view of a new Markdown document showed only about its first page
   for (const added of [true, false])
     test(`Rendered: a long ${added ? 'new' : 'changed'} document is drawn to its end`, async ({
@@ -2317,7 +2362,13 @@ test.describe('the diff viewer on a review’s page', () => {
       });
       tasksServer.setReview('CR-2', {
         ...withRound,
-        rounds: [1, 2, 3, 4].map((number) => ({ number, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' })),
+        rounds: [1, 2, 3, 4].map((number) => ({
+          number,
+          kind: { kind: 'range', base: 'base1', head: `head${number}` },
+          files: [],
+          by: 'claude:a',
+          at: '',
+        })),
       });
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(page.locator('#review-new-round')).toHaveText('Round 4 new');
@@ -2346,7 +2397,13 @@ test.describe('the diff viewer on a review’s page', () => {
     },
     async ({ page, tasksServer }) => {
       const view3 = { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] };
-      const round = (number: number) => ({ number, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' });
+      const round = (number: number) => ({
+        number,
+        kind: { kind: 'range', base: 'base1', head: `head${number}` },
+        files: [],
+        by: 'claude:a',
+        at: '',
+      });
       await openReviews(page, tasksServer);
       tasksServer.setReview('CR-2', reviewPage({ chains: [], view: view3 }));
       await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
@@ -2970,7 +3027,10 @@ test.describe('the diff viewer on a review’s page', () => {
     const agent = (id: string, body: string) => ({ ...comment(id, body), author: 'claude:b', resolved: null });
     tasksServer.setReview('CR-2', {
       ...page_,
-      rounds: [...page_.rounds, { number: 4, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+      rounds: [
+        ...page_.rounds,
+        { number: 4, kind: { kind: 'range', base: 'base1', head: 'head4' }, files: [], by: 'claude:a', at: '' },
+      ],
       view: { ...page_.view, round: 4 },
       chains: [
         { ...t1, comments: [{ ...t1.comments[0], replies: [agent('c11', 'Upper case is the style.')] }] },

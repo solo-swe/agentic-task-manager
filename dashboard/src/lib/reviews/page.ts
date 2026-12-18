@@ -182,6 +182,25 @@ export function fileTotals(files: readonly { patch: string }[]): FileTotals {
   );
 }
 
+/** The view's sides that are a files round's tree, each with the files it holds (ATM-1105): round N's side (`after`)
+ * when N is a files round, and round M's (`before`) when the view is since a files round M. A range round's commit
+ * holds every file, so it isn't listed */
+export function filesRoundTrees(page: Pick<ReviewPageData, 'rounds' | 'view'>): Map<string, string[]> {
+  const trees = new Map<string, string[]>();
+  const add = (number: number | null, side: 'before' | 'after') => {
+    const round = page.rounds.find((r) => r.number === number);
+    if (round?.kind.kind !== 'files') return;
+    const paths = round.files.map((f) => f.path);
+    for (const file of page.view.files) {
+      const revision = file[side];
+      if (revision) trees.set(revision, paths);
+    }
+  };
+  add(page.view.round, 'after');
+  add(page.view.against, 'before');
+  return trees;
+}
+
 const onFile = (c: PlacedChain, file: ViewFile) =>
   c.anchor.path === file.path || (file.old_path !== file.path && c.anchor.path === file.old_path);
 
