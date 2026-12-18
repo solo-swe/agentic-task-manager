@@ -28,7 +28,7 @@
 ## docs/sidedb-0.1-spike.md:9 · round 1 · t3
 > - "ready" is computed by sidedb and can be queried;
 
-- [ ] **Hakan Serce** · 2026-12-17T18:32:42Z · c3
+- [x] **Hakan Serce** · 2026-12-17T18:32:42Z · c3
   what about the sprint and project level aggregated stats, can we try if these can be derived as well, or computed in a way that they can just be searched directly?
   - **claude:04883633** · 2026-12-17T18:46:45Z · c11
     Tried both ways, in a new section 10 (10,000 tasks, five sprints of 2,000):
@@ -113,7 +113,7 @@
 ## docs/sidedb-0.1-spike.md:220 · round 4 · t9
 > **Drafted for the user, not filed** (round 3, CR-441 c19: shared with the user first):
 
-- [ ] **Hakan Serce** · 2026-12-17T19:46:10Z · c23
+- [x] **Hakan Serce** · 2026-12-17T19:46:10Z · c23
   file all
   - **claude:04883633** · 2026-12-17T19:47:05Z · c24
     Filed in sidedb's inbox, each with its use case, the spike's figures and the API asked for:

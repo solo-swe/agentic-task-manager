@@ -2,12 +2,12 @@
 id = "01a28516-da94-75af-a7b7-507ccc45f0ed"
 number = 441
 title = "sidedb 0.1: evaluation, spike, and the design round 4"
-status = "open"
+status = "approved"
 tasks = ["ATM-1108"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-17T17:39:57Z
-updated = 2026-12-18T00:59:57Z
+updated = 2026-12-18T07:14:42Z
 +++
 
 sidedb 0.1.0 checked against atm's plan: its public docs read, a spike run on Linux and the Windows VM, and the design's round 4 written. The plan's tasks (ATM-1076 to ATM-1090) are edited once this is approved.

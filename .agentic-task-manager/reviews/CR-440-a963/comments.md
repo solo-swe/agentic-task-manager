@@ -2,7 +2,7 @@
 > - **Find a review by its folder** (the folder name holds the number), and read only that one. The list and the
 >   dashboard's summaries keep their cached full read (ATM-606).
 
-- [ ] **Hakan Serce** · 2026-12-18T03:05:38Z · c1
+- [x] **Hakan Serce** · 2026-12-18T03:05:38Z · c1
   This is Review Store internal detail, we can use a different db for Store (like sidedb very soon) and there might not be any folders to talk about. So, let's clarify this discussion in two perspective: 1- what should the ReviewStore api change into, 2- what should the git/file based (current) ReviewStore implementation do differently
   - **claude:04883633** · 2026-12-18T03:09:36Z · c8
     Agreed: §3.4's proposal is now in two parts.
@@ -15,7 +15,7 @@
 ## docs/code-reviews-analysis.md:413 · round 1 · t2
 > ```wireframe {alt="The review page as proposed: a status bar with the decision on top, the files on the left, the diff or rendered page in the middle, the threads on the right, collapsible"}
 
-- [ ] **Hakan Serce** · 2026-12-18T03:05:38Z · c2
+- [x] **Hakan Serce** · 2026-12-18T03:05:38Z · c2
   make both left and right sidebars closeable with a toggle button, so when needed we can get more space to the document in review
   - **claude:04883633** · 2026-12-18T03:09:37Z · c9
     Added to §3.8 and the wireframe: the files sidebar on the left and the threads sidebar on the right each close by a button in the header (and a key), so the document can take the whole width. Whether each is open is kept per review while the page is open. With the threads closed, each thread keeps its mark in the margin.
@@ -23,7 +23,7 @@
 ## docs/code-reviews-analysis.md:413 · round 1 · t3
 > ```wireframe {alt="The review page as proposed: a status bar with the decision on top, the files on the left, the diff or rendered page in the middle, the threads on the right, collapsible"}
 
-- [ ] **Hakan Serce** · 2026-12-18T03:05:38Z · c3
+- [x] **Hakan Serce** · 2026-12-18T03:05:38Z · c3
   a threads sidebar on the right makes sense, we can scroll or jump from doc to thread or from thread/comment to doc section indifferent way?
   - **claude:04883633** · 2026-12-18T03:09:38Z · c10
     Yes. §3.8 now has jumps both ways:
@@ -36,7 +36,7 @@
 ## docs/code-reviews-analysis.md:413 · round 1 · t4
 > ```wireframe {alt="The review page as proposed: a status bar with the decision on top, the files on the left, the diff or rendered page in the middle, the threads on the right, collapsible"}
 
-- [ ] **Hakan Serce** · 2026-12-18T03:05:38Z · c4
+- [x] **Hakan Serce** · 2026-12-18T03:05:38Z · c4
   also we should have basic info on top all the time, like rounds, and all (not just in diff tab)
   - **claude:04883633** · 2026-12-18T03:09:38Z · c11
     Added to §3.8 and the wireframe: the header is on every tab, not only the diff's. It shows the round shown and what it's compared with (with a menu to change both), the task, the review's state and whose turn it is, the open and resolved counts, and the decision buttons.
@@ -44,7 +44,7 @@
 ## docs/code-reviews-analysis.md:413 · round 1 · t5
 > ```wireframe {alt="The review page as proposed: a status bar with the decision on top, the files on the left, the diff or rendered page in the middle, the threads on the right, collapsible"}
 
-- [ ] **Hakan Serce** · 2026-12-18T03:05:38Z · c5
+- [x] **Hakan Serce** · 2026-12-18T03:05:38Z · c5
   we need a round specific description listed under the description as well
   - **claude:04883633** · 2026-12-18T03:09:39Z · c12
     Added to §3.8: each round gets its own note, listed under the review's description. Today an author can only rewrite the review's one summary, which is how this review's round 1 note was lost when I wrote round 2's.
@@ -54,7 +54,7 @@
 ## docs/code-reviews-analysis.md:21 · round 2 · t6
 > ## 1. Executive summary
 
-- [ ] **Hakan Serce** · 2026-12-18T03:05:38Z · c6
+- [x] **Hakan Serce** · 2026-12-18T03:05:38Z · c6
   I think one of the big ones we are missing here is how updates (new comments, replies, new rounds, state changes) are reflected to the page. 
 
   One of the big issues is upcoming changes are reflected, resulting in a flicker, loss of a comment, or arbitrarily scrolling to a new part of the review, or comments arbitrarily scrolling, which are all really bad in terms of user experience. 
@@ -91,7 +91,7 @@
 ## docs/code-reviews-analysis.md:21 · round 2 · t7
 > ## 1. Executive summary
 
-- [ ] **Hakan Serce** · 2026-12-18T03:05:39Z · c7
+- [x] **Hakan Serce** · 2026-12-18T03:05:39Z · c7
   Another big miss is missing playwright tests (mocking review store and vcs behind) testing the edge cases and catching these issues.
   - **claude:04883633** · 2026-12-18T03:09:40Z · c14
     Agreed. New §3.11 proposes a Playwright suite for the review page.
