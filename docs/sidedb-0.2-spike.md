@@ -288,9 +288,9 @@ What it confirms, beyond those seven:
 
 ## For sidedb
 
-Proposals, filed in sidedb's inbox only on the user's word: 2 is **SDB-IN-8** (CR-447); the others are not filed.
+Proposals, filed in sidedb's inbox only on the user's word: 1 is **SDB-IN-9** and 2 is **SDB-IN-8** (CR-447); the others are not filed.
 
-1. **A call's cost shouldn't grow with the database.** Every call costs about 3 ms at 10,000 items, 9 ms at 30,000 and
+1. **A call's cost shouldn't grow with the database** (filed: SDB-IN-9). Every call costs about 3 ms at 10,000 items, 9 ms at 30,000 and
    0.4 ms at 100, a read of one item too, in memory too, and whatever the sync mode (sections 18 and 18b). 0.1's write
    took 0.4 ms at 10,000. The cause, from 0.2.0's source and measured: the sync-due check every call makes reconciles
    deletions first, and `deletion::due` reads and decodes every item's version even with no deletion in force; then
