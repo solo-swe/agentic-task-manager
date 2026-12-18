@@ -7,7 +7,7 @@ tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:52:45Z
-updated = 2026-12-18T21:43:02Z
+updated = 2026-12-18T22:51:21Z
 +++
 
 The analysis you asked for in the loop: why we wanted a branch per task, before deciding how agents work once every round is a commit range. This round is the document only, `docs/review-rounds-and-branches.md`. No code has changed yet.
