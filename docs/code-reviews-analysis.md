@@ -253,8 +253,10 @@ flowchart TB
   and a new decision needs a new round. A comment after approval doesn't reopen anything. If it asks for a change, the
   author answers with a new round, which makes the approval stale (§3.5).
 - **A new round reopens an ended review.** Whoever works on its task now (§3.5) adds the round, and the review is
-  waiting again, with its history and comments. There is no separate "reopen": the round is the reason to look again.
-  A closed review whose task was skipped stays closed.
+  waiting again, with its history and comments. A closed review whose task was skipped stays closed.
+- *(After the review, Hakan)* **A person can also reopen** an approved or closed review, with no new round: Reopen on
+  the page and `atm review reopen CR-7 --reason '…'`. The review is waiting again, its approval no longer counts, and
+  its task goes back to in review if it had left it.
 
 **Risk.** A comment on an old side, or on an earlier round, must still be placed on later rounds. ATM-979's tests
 should include that case.
@@ -449,6 +451,9 @@ in the task's review state, and every state change that isn't the review's decis
   - each use is recorded in the history with its reason.
 
   Each use is also a sign that a rule is missing.
+
+  *(After the review, Hakan)* Every rule gets its override, and the overrides get **a design of their own** before any
+  is built. It is taken out of this sprint's chain: it can run in parallel or after.
 - **Several people** (ATM-974 case 2):
   - A decision is a write to the review, which travels like the task data: the shared branch's pull today, and
     sidedb's sync later.
@@ -532,9 +537,16 @@ The open questions in ATM-628 (the address, which task, what discard keeps) are 
   open comments) remove the cases that made this come up.
 - **Agents as reviewers** (ATM-577) comment, and may give an advisory verdict. The verdict is shown, the way a
   Critique analyzer chip is, and never counts. A person's decision is always needed (I23).
-- **ATM-748** needs Hakan's decision first: strict, detect by process, or leave it. §3.5's rule (an approval tied to
-  commits and decided only by a person) doesn't help here: an agent taken for a person could still approve its own
-  work. So leaving it keeps that gap open, and the real choice is between strict and detection.
+- **ATM-748** *(decided after the review, Hakan)*: no new concepts (no marker of atm's, no opt-in, no strict mode).
+  atm detects an agent only where it can do so deterministically and reliably, and otherwise doesn't try. Its premise
+  is out of date:
+  - **Cursor** documents `CURSOR_AGENT` in its agent's terminals ([its terminal docs](https://cursor.com/docs/agent/tools/terminal.md));
+  - **Copilot's agent in VS Code** is reported to set `AI_AGENT` (which atm already reads) and `COPILOT_AGENT=1`, from
+    VS Code's source as third-party detectors cite it, not from its docs.
+
+  So ATM-748 becomes: read `CURSOR_AGENT` and `COPILOT_AGENT` as atm reads the other harnesses' variables, after
+  checking each in a real run and in its source or docs. Process ancestry and heuristics (a pager setting, a trace ID)
+  are left out: they change between versions.
 
 ### 3.8 Reading a review (ATM-913, ATM-984, ATM-983, ATM-978)
 
@@ -614,15 +626,18 @@ annotation "A thread collapses to its first line by a click; resolved ones start
 - *(Round 3, CR-440 c2)* **Both sidebars close,** the files on the left and the threads on the right, each by a
   button in the header (and a key), so the document under review can take the whole width. Whether each is open is
   kept per review while the page is open. A closed threads sidebar still shows each thread's mark in the margin.
-- *(Round 3, CR-440 c3)* **The threads sidebar on the right, with jumps both ways:**
-  - a click on a thread, or on one of its comments, scrolls the diff or the rendered page to its place and marks it
-    for a moment; a thread whose lines are in a file not open opens that file first;
+- *(Round 3, CR-440 c3; after the review, Hakan)* **The threads sidebar on the right, with jumps both ways.** Nothing
+  jumps unless asked: a click on a thread reads it, and moves nothing else. Two ways to move:
+  - **Jump to its place,** a button on each thread and comment: scrolls the diff or the rendered page to it and marks
+    it for a moment; a thread whose lines are in a file not open opens that file first. One more click sometimes, but
+    always the same result;
+  - **Follow** (below): once on, opening a thread jumps to its place on its own, for whoever reads that way for long;
   - a click on a thread's mark in the margin, or on its lines, scrolls the threads sidebar to it and opens it;
   - **next and previous thread** (`n` and `p`, and buttons) move through the open threads in the document's order,
     jumping both sides together;
-  - **follow** (a toggle in the sidebar): the sidebar scrolls with the document, keeping the threads of the part being
-    read in view, as comments sit beside their text in Word and Google Docs. Off by default, so the sidebar never
-    moves unless asked;
+  - **follow** (a toggle in the sidebar, off by default): opening a thread jumps to its place, and the sidebar scrolls
+    with the document, keeping the threads of the part being read in view, as comments sit beside their text in Word
+    and Google Docs. Off, nothing moves unless a button is clicked;
   - a thread whose place is gone in the round shown (outdated) says so, and jumps to where it was made.
 - ATM-984 (collapsing threads), ATM-983 (a fixed page) and ATM-978 (zoom) are parts of that page. Build them after
   the design, so they aren't done twice.
@@ -726,6 +741,11 @@ sequenceDiagram
   P->>P: merge by ID, top line kept, draft untouched
   P-->>R: same place, same draft, c12 shown; header "Round 4 is in"
 ```
+
+*(After the review, Hakan)* **The rule is that nothing moves:** no scroll, no flicker, nothing. One model for every
+update: held behind the toast. Applying some updates at once where they can't move anything (a thread out of view,
+say) is done only if a simple viewport abstraction makes it safe; otherwise everything goes through the toast, and
+nothing is made more complicated for it.
 
 **Risks.**
 - A reader who never clicks Show acts on a stale view. A decision is refused when the review changed since the page
@@ -889,14 +909,15 @@ flowchart TB
 5. **ATM-1105:** keep as a stopgap, done first. Its e2e test stays when ATM-1071 replaces its fix.
 6. **ATM-745:** the review page's split first, the rest after it (§3.9).
 7. **Pull in ATM-976**, so the skills ATM-977's refusals point to can be found (§3.7).
-8. **ATM-974's build** adds the person-only override commands, the "no one listening" signal, and the lock-free
-   worker (§3.5).
+8. **ATM-974's build** adds the "no one listening" signal and the lock-free worker (§3.5). *(After the review)* The
+   overrides become a design task of their own, outside this sprint's chain.
 9. **Dependencies:**
    - ATM-980 and ATM-981 on ATM-745.
    - ATM-984, ATM-983 and ATM-978 on ATM-913.
    - ATM-628 on ATM-1071.
    - ATM-977 on ATM-974 (already there).
-10. **ATM-748:** decided by Hakan at the start, so it is built or skipped early.
+10. **ATM-748:** *(decided after the review)* read `CURSOR_AGENT` and `COPILOT_AGENT` once each is confirmed, and
+    nothing that isn't deterministic (§3.7).
 11. *(Round 3)* **New:** "The review page's Playwright suite, on a fake of the review routes, with simulated updates"
     (§3.11), P0, before ATM-980 and ATM-981.
 12. *(Round 3)* **ATM-980 and ATM-981:** reshaped by §3.10: others' updates held behind a toast, shown on the
@@ -926,6 +947,14 @@ flowchart TB
 8. *(Round 3)* **The test server** (§3.11): settled (Hakan, CR-440 c15): the page alone, on a fake API with simulated
    events, not atm's real routes.
 9. *(Round 3)* **Follow** in the threads sidebar (§3.8): off by default, as proposed, or on?
+
+**Answers after the review** (Hakan, 2026-12-18):
+- 2: yes, and a person can also reopen an approved or closed review (§3.2).
+- 3: any commit on the task makes an approval stale.
+- 4: detect agents only deterministically and reliably, with no new concepts; otherwise leave it (§3.7).
+- 6: an override for every rule, designed on its own first, outside this sprint's chain (§3.5).
+- 7: nothing moves; one model, the toast, unless a simple viewport abstraction makes more safe (§3.10).
+- 9: follow off by default, a jump button on each thread and comment, and follow to jump on its own (§3.8).
 
 ## 8. Traceability: every reported issue, and what fixes it
 
