@@ -11,7 +11,7 @@ use atm_common::dashboard::WHOAMI;
 use atm_common::machine::{check_machine_name, unknown_machine};
 use atm_common::{
     Error, Machine, MachineHost, MachineId, MachineOs, MachineUser, Order, ProjectId, RemoteEntry,
-    RemoteEntryKind, Result, WorkspaceId,
+    RemoteEntryKey, Result, WorkspaceId,
 };
 
 use crate::remote::{
@@ -567,8 +567,9 @@ impl<'a> Machines<'a> {
         Ok(added)
     }
 
-    /// `workspace` no longer lists `kind` of the machine's workspace `server_workspace` on `machine`: whether it did.
-    /// Nothing on the machine changes.
+    /// `workspace` no longer lists the entry `key` names in the machine's workspace `server_workspace` on `machine`
+    /// (ATM-1107: a project by its ID there, or all of that workspace's): whether it did. Nothing on the machine
+    /// changes, and the machine stays listed; its group goes with its last entry.
     ///
     /// # Errors
     /// `NotFound` for a workspace that isn't there; the store.
@@ -577,15 +578,13 @@ impl<'a> Machines<'a> {
         workspace: &WorkspaceId,
         machine: &MachineId,
         server_workspace: &WorkspaceId,
-        kind: RemoteEntryKind<'_>,
+        key: RemoteEntryKey<'_>,
     ) -> Result<bool> {
         let mut removed = false;
         self.runtime
             .workspace_store()
             .update(workspace, &mut |record| {
-                let gone = record.take_remote(machine, |e| {
-                    e.workspace() == *server_workspace && e.kind() == Some(kind)
-                });
+                let gone = record.take_remote(machine, |e| e.has_key(server_workspace, key));
                 removed = !gone.is_empty();
                 Ok(removed)
             })?;

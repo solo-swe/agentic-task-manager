@@ -207,6 +207,30 @@ export function moveRemoteProject(id: string, home: RemoteHome, before: string |
   });
 }
 
+/** A remote entry of workspace `id`, as it lists one of a machine's workspaces (ATM-1107) */
+export interface RemoteEntryRef {
+  machine: string;
+  /** The machine's own workspace */
+  workspace: string;
+  /** The project's ID there; null for the entry of all of that workspace's projects */
+  project: string | null;
+}
+
+/** Remote entry `entry` removed from workspace `id` (ATM-1107): a project of a machine's workspace, or all of its. Nothing
+ * on the machine changes, and the machine stays. The app's only: only it lists remote projects */
+export function removeRemoteEntry(id: string, entry: RemoteEntryRef): Promise<ChangeResult> {
+  if (!inApp) return Promise.resolve({ ok: false, message: 'Removing a remote project is the app’s.' });
+  if (dotted(id, entry.machine, entry.workspace) || (entry.project !== null && dotted(entry.project)))
+    return Promise.resolve(refused());
+  return send({
+    command: 'remove_remote_project',
+    args: { workspace: id, machine: entry.machine, serverWorkspace: entry.workspace, project: entry.project },
+    method: 'DELETE',
+    resource: '',
+    body: {},
+  });
+}
+
 /** The projects whose folder is gone, removed from workspace `id`: the app's only (the server has no route for it) */
 export function pruneWorkspace(id: string): Promise<ChangeResult> {
   if (!inApp)

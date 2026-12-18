@@ -234,6 +234,80 @@ fn order(group: &MachineGroup) -> Vec<String> {
         .collect()
 }
 
+/// ATM-1107: a key names one project of one server workspace by its ID, or all of one; never an entry it can't use
+#[test]
+fn a_key_names_a_project_by_its_id_or_all_of_a_workspace() {
+    let a = pid("a");
+    let b = pid("b");
+    let unusable: RemoteEntry =
+        serde_json::from_value(json!({"kind": "later", "id": "a"})).unwrap();
+    let cases: [(&str, RemoteEntry, &str, RemoteEntryKey<'_>, bool); 8] = [
+        (
+            "its project",
+            named("default", "a"),
+            "default",
+            RemoteEntryKey::Project(&a),
+            true,
+        ),
+        (
+            "another project",
+            named("default", "a"),
+            "default",
+            RemoteEntryKey::Project(&b),
+            false,
+        ),
+        (
+            "its project in another workspace",
+            named("default", "a"),
+            "work",
+            RemoteEntryKey::Project(&a),
+            false,
+        ),
+        (
+            "a project as all",
+            named("default", "a"),
+            "default",
+            RemoteEntryKey::All,
+            false,
+        ),
+        (
+            "all of its workspace",
+            RemoteEntry::all(workspace("work"), at()),
+            "work",
+            RemoteEntryKey::All,
+            true,
+        ),
+        (
+            "all of another",
+            RemoteEntry::all(workspace("work"), at()),
+            "default",
+            RemoteEntryKey::All,
+            false,
+        ),
+        (
+            "all as a project",
+            RemoteEntry::all(workspace("work"), at()),
+            "work",
+            RemoteEntryKey::Project(&a),
+            false,
+        ),
+        (
+            "an entry it can't use",
+            unusable,
+            "default",
+            RemoteEntryKey::Project(&a),
+            false,
+        ),
+    ];
+    for (case, entry, server_workspace, key, expected) in cases {
+        assert_eq!(
+            entry.has_key(&workspace(server_workspace), key),
+            expected,
+            "{case}"
+        );
+    }
+}
+
 /// ATM-1092: a project moves among its machine workspace's projects, before one of them or after their last
 #[test]
 fn a_project_moves_among_its_machine_workspaces_projects() {

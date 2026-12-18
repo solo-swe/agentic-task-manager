@@ -43,5 +43,15 @@
     "name": "workspace add-project --all needs --machine",
     "args": ["workspace", "add-project", "--all"],
     "expect": { "exit": 2, "stderrIncludes": ["--machine <MACHINE>"] }
+  },
+  {
+    "name": "workspace remove-project --machine refuses a machine that isn't there",
+    "args": ["workspace", "remove-project", "--machine", "nope", "--all"],
+    "expect": { "exit": 1, "stderrIncludes": ["no machine nope (see `atm machine list`)"] }
+  },
+  {
+    "name": "workspace remove-project --all needs --machine",
+    "args": ["workspace", "remove-project", "--all"],
+    "expect": { "exit": 2, "stderrIncludes": ["--machine <MACHINE>"] }
   }
 ]

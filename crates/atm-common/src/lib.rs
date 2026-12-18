@@ -101,7 +101,7 @@ pub use project_entry::ProjectEntry;
 pub use project_info::ProjectInfo;
 pub use project_record::ProjectRecord;
 pub use release::{PullRequestRef, Release, ReleaseState};
-pub use remote_entry::{MachineGroup, RemoteEntry, RemoteEntryKind};
+pub use remote_entry::{MachineGroup, RemoteEntry, RemoteEntryKey, RemoteEntryKind};
 pub use server_record::{ServerIdentity, ServerRecord};
 pub use sprint::{Sprint, SprintReport, SprintState};
 pub use stamp::{FileStamp, FolderStamp, Revision};

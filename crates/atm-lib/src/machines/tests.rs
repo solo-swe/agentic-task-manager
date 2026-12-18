@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use atm_common::{
     Error, Instant, MachineHost, MachineId, MachineOs, MachineUser, ProjectId, RemoteEntry,
-    RemoteEntryKind, WorkspaceId,
+    RemoteEntryKey, WorkspaceId,
 };
 
 use super::{
@@ -238,56 +238,97 @@ fn remote_entries_are_added_to_a_workspace_for_a_machine_it_has() {
     );
 }
 
+/// ATM-1107: an entry leaves a workspace by its key in its server workspace, the others staying, and the machine stays
 #[test]
-fn a_remote_entry_leaves_a_workspace_by_its_server_workspace_and_kind() {
+fn a_remote_entry_leaves_a_workspace_by_its_key_in_its_server_workspace() {
     let memory = MemoryRuntime::default();
     let runtime = runtime(&memory);
     runtime.machines().keep(&address("box"), None).unwrap();
     let default = WorkspaceId::default_workspace();
-    runtime
-        .machines()
-        .add_to_workspace(&default, &id("box"), &project("/a"))
-        .unwrap();
-    runtime
-        .machines()
-        .add_to_workspace(&default, &id("box"), &all_of("work"))
-        .unwrap();
-
+    let entry = |id: &str| {
+        RemoteEntry::project(
+            WorkspaceId::default_workspace(),
+            project_id(id),
+            id,
+            &format!("/{id}"),
+            MemoryRuntime::NOW,
+        )
+    };
     let machines = runtime.machines();
-    let path_a = RemoteEntryKind::Project { path: "/a" };
+    for added in [entry("a"), entry("b"), all_of("work"), all_of("default")] {
+        machines
+            .add_to_workspace(&default, &id("box"), &added)
+            .unwrap();
+    }
+    let a = project_id("a");
+    let project_a = RemoteEntryKey::Project(&a);
+
+    let cases: [(&str, &WorkspaceId, RemoteEntryKey<'_>, bool, usize); 5] = [
+        (
+            "in another server workspace",
+            &workspace("work"),
+            project_a,
+            false,
+            4,
+        ),
+        ("a project by its ID", &default, project_a, true, 3),
+        ("gone already", &default, project_a, false, 3),
+        (
+            "all of one server workspace's",
+            &workspace("work"),
+            RemoteEntryKey::All,
+            true,
+            2,
+        ),
+        (
+            "all of a workspace not listed",
+            &workspace("home"),
+            RemoteEntryKey::All,
+            false,
+            2,
+        ),
+    ];
+    for (case, server_workspace, key, removed, left) in cases {
+        assert_eq!(
+            machines
+                .remove_from_workspace(&default, &id("box"), server_workspace, key)
+                .unwrap(),
+            removed,
+            "{case}"
+        );
+        assert_eq!(
+            groups(&runtime, &default),
+            [("box".to_string(), left)],
+            "{case}"
+        );
+    }
+    let unknown = project_id("zz");
     assert!(
         !machines
-            .remove_from_workspace(&default, &id("box"), &workspace("work"), path_a)
-            .unwrap(),
-        "another server workspace"
-    );
-    assert!(
-        machines
-            .remove_from_workspace(&default, &id("box"), &default, path_a)
-            .unwrap()
-    );
-    assert!(
-        !machines
-            .remove_from_workspace(&default, &id("box"), &default, path_a)
-            .unwrap(),
-        "gone already"
-    );
-    assert!(
-        machines
             .remove_from_workspace(
                 &default,
-                &id("box"),
-                &workspace("work"),
-                RemoteEntryKind::All
+                &id("gone"),
+                &default,
+                RemoteEntryKey::Project(&unknown)
             )
-            .unwrap()
+            .unwrap(),
+        "a machine the workspace doesn't list"
     );
+
+    let b = project_id("b");
+    machines
+        .remove_from_workspace(&default, &id("box"), &default, RemoteEntryKey::Project(&b))
+        .unwrap();
+    machines
+        .remove_from_workspace(&default, &id("box"), &default, RemoteEntryKey::All)
+        .unwrap();
     assert!(
         groups(&runtime, &default).is_empty(),
         "the group goes with its last entry"
     );
+    assert_eq!(ids(&runtime), ["box"], "the machine stays listed");
     let nowhere = machines
-        .remove_from_workspace(&workspace("nowhere"), &id("box"), &default, path_a)
+        .remove_from_workspace(&workspace("nowhere"), &id("box"), &default, project_a)
         .unwrap_err();
     assert!(matches!(nowhere, Error::NotFound(_)), "{nowhere}");
 }

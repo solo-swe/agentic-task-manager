@@ -45,7 +45,8 @@ use commands::{
 };
 use commands::{
     add_workspace_project, create_workspace, delete_workspace, edit_workspace, move_remote_project,
-    move_workspace_project, prune_workspace, remove_workspace_project, set_up_workspace_project,
+    move_workspace_project, prune_workspace, remove_remote_project, remove_workspace_project,
+    set_up_workspace_project,
 };
 use commands::{customization, customize};
 use commands::{project_timeline, timeline};
@@ -152,6 +153,7 @@ macro_rules! app_commands {
             set_up_workspace_project::<$runtime>,
             move_workspace_project::<$runtime>,
             move_remote_project::<$runtime>,
+            remove_remote_project::<$runtime>,
             remove_workspace_project::<$runtime>,
             prune_workspace::<$runtime>,
             choose_folder::<$runtime>,

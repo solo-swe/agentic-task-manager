@@ -1,6 +1,7 @@
 // The Workspaces screen's rules (ATM-844, docs/workspaces-sidebar-design.md §5.1): what a new workspace is called and
 // suggested to look like, where a dragged one goes, which projects can be added, and which tabs a removal closes.
 import { workspaceOf } from './address';
+import type { RemoteHome } from './api/remote';
 import { tabProject, type AppTab } from './app-tabs.svelte';
 import type { RemoteProject, WorkspaceEntry } from './load';
 import { WORKSPACE_COLORS } from './project-colors';
@@ -89,7 +90,16 @@ export function knownElsewhere(
 export interface MachineEntries {
   machine: string;
   machineName: string;
-  entries: { key: string; label: string; all: boolean }[];
+  entries: MachineEntry[];
+}
+
+/** One remote entry's row: what it lists (its machine workspace, and the project's ID there or null for all of its) */
+export interface MachineEntry {
+  key: string;
+  label: string;
+  all: boolean;
+  workspace: string;
+  project: string | null;
 }
 
 /** What a remote entry's row says: its name there (else its ID), or `All projects of its default workspace` */
@@ -107,10 +117,49 @@ export function byMachine(remote: readonly RemoteProject[]): MachineEntries[] {
       key: r.all ? `${r.workspace} *` : `${r.workspace} ${r.id ?? ''}`,
       label: remoteEntryLabel(r),
       all: r.all,
+      workspace: r.workspace,
+      project: r.all ? null : r.id,
     });
     groups.set(r.machine, group);
   }
   return [...groups.values()];
+}
+
+/** Whether `entry` lists project `project` of its machine workspace `workspace` */
+const lists = (entry: MachineEntry, workspace: string, project: string) =>
+  entry.workspace === workspace && (entry.all || entry.project === project);
+
+/** The entry a removal of page project `home` asks for (ATM-1107: its right-click's *Remove from …*): its own, else
+ * the entry of all of its machine workspace's that lists it; none when the workspace lists neither */
+export function entryAsked(
+  groups: readonly MachineEntries[],
+  home: Pick<RemoteHome, 'machine' | 'workspace' | 'project'>,
+): MachineEntry | null {
+  const entries = groups.find((g) => g.machine === home.machine)?.entries ?? [];
+  return (
+    entries.find((e) => !e.all && lists(e, home.workspace, home.project)) ??
+    entries.find((e) => e.all && e.workspace === home.workspace) ??
+    null
+  );
+}
+
+/** The window's tabs in `workspace` that removing remote entry `entry` of `group` closes (ATM-1107): those of the page
+ * projects it lists (`homeOf` says where each tab's project is) that no other entry of the group still lists */
+export function remoteClosingTabs(
+  tabs: readonly AppTab[],
+  workspace: string,
+  group: MachineEntries,
+  entry: MachineEntry,
+  homeOf: (project: string) => RemoteHome | undefined,
+): { open: AppTab[]; pinned: AppTab[] } {
+  const affected = tabs.filter((t) => {
+    const project = tabProject(t.address);
+    const home = project ? homeOf(project) : undefined;
+    if (workspaceOf(t.address) !== workspace || !home || home.machine !== group.machine) return false;
+    if (!lists(entry, home.workspace, home.project)) return false;
+    return !group.entries.some((other) => other !== entry && lists(other, home.workspace, home.project));
+  });
+  return { open: affected.filter((t) => !t.pinned), pinned: affected.filter((t) => t.pinned) };
 }
 
 /** The window's tabs in `workspace` (of `project` only, when given) that a removal closes: open ones at once, pinned

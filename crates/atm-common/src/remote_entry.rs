@@ -129,6 +129,14 @@ pub enum RemoteEntryKind<'a> {
     All,
 }
 
+/// How a person names an entry of a machine's workspace (ATM-1107): a project by its ID there, as the sidebar and the
+/// CLI show it, or all of the workspace's. An entry is stored by its folder, which the machine may move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteEntryKey<'a> {
+    Project(&'a ProjectId),
+    All,
+}
+
 /// One entry of a machine's group: a project, keyed by its folder there (`path`), with the `id` and `name` the machine
 /// answered, or all of a workspace's (`all: true`). Either is in one of the machine's own workspaces (`workspace`,
 /// `default` when the file gives none), whose routes its requests go to.
@@ -252,6 +260,17 @@ impl RemoteEntry {
     pub fn refresh(&mut self, id: &ProjectId, name: &str) {
         self.id = Some(id.clone());
         self.name = Some(name.to_string());
+    }
+
+    /// Whether it is the entry `key` names in the machine's workspace `workspace` (ATM-1107).
+    #[must_use]
+    pub fn has_key(&self, workspace: &WorkspaceId, key: RemoteEntryKey<'_>) -> bool {
+        match key {
+            RemoteEntryKey::Project(id) => self.is_project_of(workspace, id),
+            RemoteEntryKey::All => {
+                self.workspace() == *workspace && self.kind() == Some(RemoteEntryKind::All)
+            }
+        }
     }
 
     /// Whether it lists the one project `id` of the machine's workspace `workspace`.

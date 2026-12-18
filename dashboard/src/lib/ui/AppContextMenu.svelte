@@ -132,7 +132,7 @@
         </DropdownMenu.SubTrigger>
         <DropdownMenu.SubContent sideOffset={4}>
           {#snippet child({ props: sub, wrapperProps })}
-            <div {...wrapperProps}>
+            <div {...wrapperProps} class="app-context-layer">
               <div {...sub} class="app-context-menu" data-menu={item.id}>{@render list(item.items ?? [])}</div>
             </div>
           {/snippet}
@@ -152,7 +152,7 @@
   <DropdownMenu.Portal>
     <DropdownMenu.Content customAnchor={anchor} side="bottom" align="start" preventScroll={false} aria-label="Menu">
       {#snippet child({ props, wrapperProps })}
-        <div {...wrapperProps}>
+        <div {...wrapperProps} class="app-context-layer">
           <div {...props} class="app-context-menu" id="app-context-menu">
             {@render list(items)}
           </div>
@@ -173,9 +173,12 @@
     flex-direction: column;
     min-width: 200px;
     padding: var(--space-2);
-    /* Above every layer, the details panel's (100) and the sheets' (110) too: it opens over whatever was right-clicked
-       (Bits UI gives its wrapper this z-index) */
-    z-index: 200;
+  }
+  /* Above every layer, the sidebar's (30), the details panel's (100) and the sheets' (110) too: it opens over whatever
+     was right-clicked. On the wrapper Bits UI positions, whose inline z-index it leaves at auto (ATM-1107: the menu was
+     under the sidebar it opened from), so only !important outranks it */
+  .app-context-layer {
+    z-index: 200 !important;
   }
   .app-context-item {
     border-radius: var(--radius-sm);

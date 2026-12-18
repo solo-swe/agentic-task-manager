@@ -3,7 +3,7 @@
 // workspace ▸* and *Move to workspace ▸* (the other workspaces, and *New workspace…*) and *Remove from <workspace>…*
 // (the Workspaces screen's confirmation). A tab of a project the workspace shown doesn't list (a link followed from
 // another workspace's project) offers *Add <project> to <workspace>* instead, from the workspace that lists it. A
-// project on another machine offers *Copy path on <machine>* (ATM-1039).
+// project on another machine offers *Copy path on <machine>* (ATM-1039) and *Remove from <workspace>…* (ATM-1107).
 import type { MenuItem } from '../context-menus';
 import type { WorkspaceEntry } from '../load';
 import { workspaceName } from '../ui/WorkspaceMark.svelte';
@@ -40,15 +40,22 @@ export type ScreenAt = (at: { selected?: string; draft?: boolean; removing?: str
 
 /** The items for project `project` */
 export function projectWorkspaceItems(project: string, deps: ProjectMenuDeps, screen: ScreenAt): MenuItem[] {
-  // On another machine (docs/remote-projects-design.md §5.1): its folder there, to copy, as nothing here opens it
-  const remote = deps.remote(project);
-  if (remote)
-    return remote.path
-      ? [{ id: 'copy-path', label: `Copy path on ${remote.machineName}`, run: () => deps.copy(remote.path) }]
-      : [];
   const here = deps.current();
   const workspaces = deps.workspaces();
   const hereName = workspaceName(workspaces.find((w) => w.id === here) ?? { id: here });
+  const remove: MenuItem = {
+    id: 'remove',
+    label: `Remove from ${hereName}…`,
+    separated: true,
+    run: () => deps.go(screen({ selected: here, removing: project })),
+  };
+  // On another machine (docs/remote-projects-design.md §5.1): its folder there, to copy, as nothing here opens it; and
+  // its removal from the workspace shown, confirmed on the Workspaces screen as a local project's (ATM-1107)
+  const remote = deps.remote(project);
+  if (remote)
+    return remote.path
+      ? [{ id: 'copy-path', label: `Copy path on ${remote.machineName}`, run: () => deps.copy(remote.path) }, remove]
+      : [{ ...remove, separated: false }];
   const name = deps.listed(project);
   const run = (work: () => Promise<{ ok: true } | { ok: false; message: string }>) => () =>
     void work().then(async (result) => {
@@ -99,11 +106,6 @@ export function projectWorkspaceItems(project: string, deps: ProjectMenuDeps, sc
         }),
       ),
     },
-    {
-      id: 'remove',
-      label: `Remove from ${hereName}…`,
-      separated: true,
-      run: () => deps.go(screen({ selected: here, removing: project })),
-    },
+    remove,
   ];
 }

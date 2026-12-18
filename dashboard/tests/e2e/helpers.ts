@@ -2233,6 +2233,27 @@ export class TasksServer {
               },
             };
       }
+      // A remote entry taken off the workspace (ATM-1107), as atm-lib's `remove_from_workspace`: a project by its ID on
+      // the machine, or all of a machine workspace's without one
+      case 'remove_remote_project': {
+        const project = (args.project as string | null | undefined) ?? null;
+        this.workspaceChanges.push({
+          method: command,
+          path: `${args.workspace}/${args.machine}/${args.serverWorkspace}/${project ?? '*'}`,
+          body: {},
+          session: undefined,
+        });
+        const before = this.remote.length;
+        this.remote = this.remote.filter(
+          (e) =>
+            !(
+              e.machine === args.machine &&
+              e.workspace === args.serverWorkspace &&
+              (project === null ? e.all === true : e.all !== true && e.id === project)
+            ),
+        );
+        return { ok: { removed: this.remote.length < before } };
+      }
       case 'remove_workspace_project': {
         const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
         this.workspaceChanges.push({ method: command, path: `${w}/${p}`, body: {}, session: undefined });

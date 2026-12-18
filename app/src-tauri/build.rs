@@ -96,6 +96,7 @@ const COMMANDS: &[&str] = &[
     "set_up_workspace_project",
     "move_workspace_project",
     "move_remote_project",
+    "remove_remote_project",
     "remove_workspace_project",
     "prune_workspace",
     "choose_folder",

@@ -356,3 +356,78 @@ fn a_remote_project_moves_within_its_machines_group() {
     assert!(matches!(unknown, AppError::NotFound(_)), "{unknown:?}");
     assert_eq!(order(), [json!("b"), json!("a")], "nothing moved");
 }
+
+/// ATM-1107: a remote project leaves a workspace by its ID on the machine, all of a workspace's by none; one the
+/// workspace doesn't list is no change, and the machine stays
+#[test]
+fn a_remote_project_is_removed_from_a_workspace() {
+    use crate::commands::workspaces::remove_remote_project;
+    let link = atm_there();
+    let atm = reaching(&link);
+    let app = app_on(&atm);
+    add(&app, form("box"), None).unwrap();
+    let here = WorkspaceId::default_workspace();
+    let picked = |id: &str| PickedProject {
+        id: ProjectId::parse(id).unwrap(),
+        name: id.into(),
+        path: format!("/src/{id}"),
+    };
+    block_on(add_remote_projects(
+        app.state(),
+        here.clone(),
+        box_id(),
+        here.clone(),
+        Some(vec![picked("a"), picked("b")]),
+    ))
+    .unwrap();
+    block_on(add_remote_projects(
+        app.state(),
+        here.clone(),
+        box_id(),
+        here.clone(),
+        None,
+    ))
+    .unwrap();
+    let entries = || {
+        let machines = block_on(list_machines(app.state())).unwrap();
+        machines.0["uses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|u| u["entries"].as_array().unwrap().clone())
+            .map(|e| e["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    let remove = |project: Option<&str>| {
+        block_on(remove_remote_project(
+            app.handle().clone(),
+            app.state(),
+            here.clone(),
+            box_id(),
+            here.clone(),
+            project.map(|id| ProjectId::parse(id).unwrap()),
+        ))
+    };
+    assert_eq!(remove(Some("a")).unwrap().0, json!({"removed": true}));
+    assert_eq!(entries(), [json!("b"), Value::Null]);
+    assert_eq!(remove(Some("z")).unwrap().0, json!({"removed": false}));
+    assert_eq!(
+        remove(None).unwrap().0,
+        json!({"removed": true}),
+        "all of its"
+    );
+    assert_eq!(entries(), [json!("b")]);
+    let machines = block_on(list_machines(app.state())).unwrap();
+    assert_eq!(machines.0["machines"][0]["id"], "box", "the machine stays");
+
+    let nowhere = block_on(remove_remote_project(
+        app.handle().clone(),
+        app.state(),
+        WorkspaceId::parse("nowhere").unwrap(),
+        box_id(),
+        here.clone(),
+        None,
+    ))
+    .unwrap_err();
+    assert!(matches!(nowhere, AppError::NotFound(_)), "{nowhere:?}");
+}

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setRemoteHomes } from '../../src/lib/api/remote';
 import type { WorkspaceMember } from '../../src/lib/api/workspace-changes';
 import type { RemoteProject } from '../../src/lib/load';
 import { machineLinks } from '../../src/lib/machines/links.svelte';
@@ -29,6 +30,7 @@ const api = vi.hoisted(() => ({
   deleteWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
   addKnownProject: vi.fn(async () => ({ ok: true as const, body: {} })),
   removeProject: vi.fn(async () => ({ ok: true as const, body: {} })),
+  removeRemoteEntry: vi.fn(async () => ({ ok: true as const, body: { removed: true } })),
   pruneWorkspace: vi.fn(async () => ({ ok: false as const, message: 'the app’s' })),
   addFolder: vi.fn(async () => ({ ok: false as const, message: 'A folder is added in the atm app.' })),
   setUpFolder: vi.fn(async () => ({ ok: false as const, message: 'A folder is added in the atm app.' })),
@@ -524,6 +526,101 @@ describe('WorkspacesPage', () => {
     expect(container.querySelector('.workspace-sub')).toHaveTextContent('5 projects, 1 missing');
     expect(api.loadRemoteMembers).toHaveBeenCalledWith('work');
     machineLinks.states = {};
+  });
+
+  // ATM-1107: a remote entry removed from its row, or from a remote project's right-click, after the same question
+  describe('a remote entry removed', () => {
+    beforeEach(() => {
+      api.remote.work = [
+        { machine: 'box', machineName: 'Build box', workspace: 'default', all: false, id: 'atm', name: 'ATM' },
+        { machine: 'box', machineName: 'Build box', workspace: 'work', all: true, id: null, name: null },
+      ];
+    });
+    afterEach(() => setRemoteHomes([]));
+    const asking = () => document.querySelector('#workspace-remove-panel');
+
+    it('its row asks in place, saying nothing on the machine changes, then removes it by its ID there', async () => {
+      const { container } = show();
+      await waitFor(() => expect(container.querySelectorAll('.workspace-project.remote')).toHaveLength(2));
+      await fireEvent.click(screen.getByRole('button', { name: 'Remove ATM on Build box from Work' }));
+      expect(
+        container.querySelector('.workspace-project.remote[data-entry="default atm"] #workspace-remove-panel'),
+      ).not.toBeNull();
+      expect(asking()).toHaveTextContent(
+        'Remove ATM on Build box? It leaves Work only. Nothing on Build box changes, and the machine stays in your machines.',
+      );
+      expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      expect(api.removeRemoteEntry).not.toHaveBeenCalled();
+      await fireEvent.click(document.querySelector('#workspace-remove-confirm')!);
+      await waitFor(() =>
+        expect(api.removeRemoteEntry).toHaveBeenCalledWith('work', {
+          machine: 'box',
+          workspace: 'default',
+          project: 'atm',
+        }),
+      );
+      expect(dashboard.reloadWorkspaces).toHaveBeenCalled();
+    });
+
+    it('all of a machine workspace’s is removed as one entry; Escape asks nothing more', async () => {
+      const { container } = show();
+      await waitFor(() => expect(container.querySelectorAll('.workspace-project.remote')).toHaveLength(2));
+      const all = 'Remove All projects of its work workspace on Build box from Work';
+      await fireEvent.click(screen.getByRole('button', { name: all }));
+      expect(asking()).toHaveTextContent('They leave Work only.');
+      await fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+      expect(asking()).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: all }));
+      await fireEvent.click(document.querySelector('#workspace-remove-confirm')!);
+      await waitFor(() =>
+        expect(api.removeRemoteEntry).toHaveBeenCalledWith('work', {
+          machine: 'box',
+          workspace: 'work',
+          project: null,
+        }),
+      );
+    });
+
+    it('one question at a time: a local project’s replaces a remote one’s', async () => {
+      const { container } = show();
+      await waitFor(() => expect(container.querySelectorAll('.workspace-project.remote')).toHaveLength(2));
+      await fireEvent.click(screen.getByRole('button', { name: 'Remove ATM on Build box from Work' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Remove Alpha from Work' }));
+      expect(document.querySelectorAll('#workspace-remove-panel')).toHaveLength(1);
+      expect(asking()).toHaveTextContent('Remove Alpha?');
+    });
+
+    it('a refusal is said on the screen', async () => {
+      api.removeRemoteEntry.mockResolvedValueOnce({ ok: false, message: 'no workspace work' } as never);
+      const { container } = show();
+      await waitFor(() => expect(container.querySelectorAll('.workspace-project.remote')).toHaveLength(2));
+      await fireEvent.click(screen.getByRole('button', { name: 'Remove ATM on Build box from Work' }));
+      await fireEvent.click(document.querySelector('#workspace-remove-confirm')!);
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('no workspace work'));
+    });
+
+    it.each([
+      ['its own entry', 'atm@box', 'default', 'atm', 'default atm'],
+      ['the entry of all of its machine workspace’s, without one of its own', 'ci@box', 'work', 'ci', 'work *'],
+    ])('&remove=<page ID> asks for %s', async (_, page, workspace, project, key) => {
+      setRemoteHomes([[page, { machine: 'box', machineName: 'Build box', workspace, project }]]);
+      history.replaceState(null, '', `/workspaces?w=work&remove=${encodeURIComponent(page)}`);
+      const { container } = show();
+      await waitFor(() =>
+        expect(
+          container.querySelector(`.workspace-project.remote[data-entry="${key}"] #workspace-remove-panel`),
+        ).not.toBeNull(),
+      );
+      expect(api.removeRemoteEntry).not.toHaveBeenCalled();
+    });
+
+    it('&remove=<page ID> of a project no entry lists asks nothing', async () => {
+      setRemoteHomes([['x@box', { machine: 'box', machineName: 'Build box', workspace: 'games', project: 'x' }]]);
+      history.replaceState(null, '', '/workspaces?w=work&remove=x%40box');
+      const { container } = show();
+      await waitFor(() => expect(container.querySelectorAll('.workspace-project.remote')).toHaveLength(2));
+      expect(asking()).toBeNull();
+    });
   });
 
   it('a workspace with only remote projects lists them, without saying it has none', async () => {
