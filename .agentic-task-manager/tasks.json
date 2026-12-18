@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1123,
+    "next_number": 1124,
     "review": "async"
   },
   "tasks": [
@@ -3114,7 +3114,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-18T09:34:11Z",
+      "updated_at": "2026-12-18T09:53:27Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -3134,7 +3134,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "227cc36ed6c83598778c44a3df0f1d6bc3648d32"
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a9476f7fe2b6",
@@ -21484,6 +21485,37 @@
         "dashboard"
       ],
       "number": 1122
+    },
+    {
+      "id": "01a2889b-1aff-766d-9ae3-22114482d03d",
+      "name": "A live review is the working tree's diff, no rounds",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Agreed on CR-443 (t2, c10 to c13): a live review has **no rounds**. It is the live diff of a chosen working tree against a chosen branch or commit, `HEAD` by default. Today it is built from working-copy rounds and checkpoints; this replaces them. Kept apart from ATM-1071, where every review round becomes a commit range.\n\n## Change\n- **What is compared:** the reviewer picks the working tree (the project's own, or one of its worktrees) and the branch or commit it is compared with, `HEAD` by default; the page shows that diff as it is now, and follows the working tree as it changes.\n- **Comments** anchor to that live diff: a file, a side and lines, followed as the working tree changes (moved with the lines, or shown as outdated when their lines are gone), with no round number.\n- **Approving** a live review now that there is no round: say what it approves (the diff as it was when approved, kept as a commit-free fingerprint or a hidden ref) and how a later `atm task state … done` checks that the change it finishes is the one approved (today's live approval checks the round's patch).\n- **Drop** today's working-copy rounds and checkpoints for live reviews; old live reviews stay readable.\n\n## Tests\nUnit tests of the live diff's model (its picks, comment anchoring and following, approval's check), the CLI suite for the commands that change, and e2e for picking the working tree and the commit on the page.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-18T10:03:16Z",
+      "updated_at": "2026-12-18T10:03:16Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T10:03:16Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a27ae0-505b-741b-a769-167afd8ba8eb",
+        "01a269c3-2d6c-71e3-864f-ea51d8a0b63f"
+      ],
+      "number": 1123
     }
   ]
 }

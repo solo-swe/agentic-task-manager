@@ -112,3 +112,7 @@
                 - comments anchored to that live diff;
                 - what approving one means, now that there is no round (today's live approval checks the round's patch);
                 - dropping today's working-copy rounds and checkpoints.
+                - **Hakan Serce** · 2026-12-18T10:02:51Z · c13
+                  let's do that
+                  - **claude:04883633** · 2026-12-18T10:03:20Z · c14
+                    Added as **ATM-1123**, "A live review is the working tree's diff, no rounds", P1 in this sprint, related to ATM-1071 and ATM-979. It covers the four points above: picking the working tree and what it is compared with (`HEAD` by default), comments anchored to the live diff, what approving one means without a round, and dropping the working-copy rounds and checkpoints (old live reviews stay readable).
