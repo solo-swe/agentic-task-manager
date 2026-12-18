@@ -166,7 +166,8 @@ export function itemOfOverviewTab(tab: OverviewTab): Item {
   return (Object.keys(ALL_ITEM_VIEWS) as Item[]).find((item) => ALL_ITEM_VIEWS[item]!.includes(tab))!;
 }
 
-function isView(value: string | null): value is ViewId {
+/** Whether `value` is one of a project's tabs */
+export function isView(value: string | null | undefined): value is ViewId {
   return (VIEWS as readonly string[]).includes(value ?? '');
 }
 

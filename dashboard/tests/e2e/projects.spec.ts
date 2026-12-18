@@ -199,6 +199,41 @@ test.describe('projects', () => {
     await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
   });
 
+  test('each project remembers its own tab: three left on three tabs show theirs, after a reload too; a link names its own (ATM-1074)', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.addProject('second', 'minimal', 'Second Project').addProject('third', 'minimal', 'Third Project');
+    await openDashboard(page, tasksServer, 'standard');
+    const first = tasksServer.projectId;
+    const shown = page.locator('[id^="tab-"][aria-selected="true"]');
+    const choose = async (id: string, tab: string) => {
+      await page.locator('#project-selector').click();
+      await page.locator(`.project-option[data-id="${id}"]`).click();
+      await expect(page).toHaveURL(new RegExp(`/projects/${id}(/|\\?|$)`));
+      await expect(shown).toHaveAttribute('id', `tab-${tab}`);
+    };
+    await page.locator(`.project-card[data-id="${first}"] .project-card-open`).click();
+    // Each opened for the first time on its first tab, not the tab the one before was left on; then left on its own
+    const own: Record<string, string> = { [first]: 'list', second: 'inbox', third: 'timeline' };
+    await expect(shown).toHaveAttribute('id', 'tab-kanban');
+    await page.locator(`#tab-${own[first]}`).click();
+    for (const id of ['second', 'third']) {
+      await choose(id, 'kanban');
+      await page.locator(`#tab-${own[id]}`).click();
+      await expect(shown).toHaveAttribute('id', `tab-${own[id]}`);
+    }
+    for (const id of [first, 'second', 'third', 'second', first]) await choose(id, own[id]);
+    // Kept by the browser: after a reload, still each its own
+    await page.reload();
+    for (const id of ['third', 'second', first]) await choose(id, own[id]);
+    // A link naming a tab opens it, and that tab becomes the project's own
+    await follow(page, '/projects/second/list');
+    await expect(shown).toHaveAttribute('id', 'tab-list');
+    await choose('third', own.third);
+    await choose('second', 'list');
+  });
+
   test('a badge on the selector counts what needs you in the other projects', async ({ page, tasksServer }) => {
     tasksServer.addProject('second', 'minimal', 'Second', summary({ needs_you: { review: 2, blocked_on_user: 1 } }));
     tasksServer.addProject('third', 'minimal', 'Third', summary());

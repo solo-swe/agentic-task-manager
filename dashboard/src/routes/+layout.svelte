@@ -75,7 +75,8 @@
   }
   import { dashboard } from '../lib/state.svelte';
   import { customization } from '../lib/customization.svelte';
-  import { featureOn } from '../lib/customization';
+  import { featureOn, shownProjectTabs } from '../lib/customization';
+  import { rememberedTab } from '../lib/project-tabs';
 
   let { children }: { children: Snippet } = $props();
 
@@ -203,7 +204,8 @@
     const homes = rowHomes(dashboard.projects);
     const to = untrack(() => {
       const upgrade = !rowsUpgraded(workspace);
-      const answer = appTabs.syncRows(workspace, homes, upgrade);
+      const shown = shownProjectTabs(customization.value);
+      const answer = appTabs.syncRows(workspace, homes, upgrade, (home) => rememberedTab(home, shown));
       if (upgrade) markRowsUpgraded(workspace);
       return answer;
     });

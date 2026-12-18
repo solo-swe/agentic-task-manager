@@ -410,6 +410,11 @@ export function firstProjectTab(c: Customization): (typeof c.project_view)[numbe
   return shownOr(availableView(c, 'project', c.project_view), null);
 }
 
+/** The tabs a project's page shows, as the user's view has them (a project's remembered tab is one of them: ATM-1074) */
+export function shownProjectTabs(c: Customization): (typeof c.project_view)[number]['tab'][] {
+  return shownTabs(availableView(c, 'project', c.project_view));
+}
+
 /** A page's row of tabs (§2.3): those its view shows, then `current` when the view hides it (a link to it), marked
  * as visiting */
 export function rowOf<T extends string>(view: readonly ViewTab<T>[], current: T): { tabs: T[]; visiting: T | null } {

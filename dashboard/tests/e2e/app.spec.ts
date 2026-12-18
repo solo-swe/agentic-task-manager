@@ -1516,6 +1516,37 @@ test.describe('the dashboard in the atm app', () => {
     await show('fourth', 'kanban');
   });
 
+  test('after a restart, each project’s row starts on the tab it was last on, one never opened on its first (ATM-1074)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    tasksServer.addProject('third', 'minimal', 'Third Project');
+    const id = tasksServer.projectId;
+    const row = (home: string) =>
+      page.locator(`#app-sidebar-projects .app-sidebar-row[data-row="${home}"] [role="tab"]`);
+    const shown = page.locator('[id^="tab-"][aria-selected="true"]');
+    const show = async (home: string, tab: string) => {
+      await row(home).click();
+      await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${home}(/|\\?|$)`));
+      await expect(shown).toHaveAttribute('id', `tab-${tab}`);
+    };
+    await page.goto('/');
+    await show(id, 'kanban');
+    await page.locator('#tab-list').click();
+    await show('second', 'kanban');
+    await page.locator('#tab-inbox').click();
+    await expect(shown).toHaveAttribute('id', 'tab-inbox');
+    // A restart: the window's tabs gone (its session), the rows made again; what the browser keeps stays
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto('/');
+    await show('second', 'inbox');
+    await show(id, 'list');
+    await show('third', 'kanban');
+  });
+
   test('a narrow sidebar keeps its rows whole: titles cut short, × and badges in view; many pinned tabs scroll in half the height (ATM-807)', async ({
     page,
     tasksServer,

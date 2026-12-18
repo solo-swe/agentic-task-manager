@@ -41,6 +41,12 @@ const f = vi.hoisted(() => ({
   forgetSavedViews: vi.fn(),
   customization: { value: null as unknown },
   pages: [] as string[],
+  /** The tabs remembered as projects' own (project-tabs.ts, ATM-1074): `<project> <tab>` */
+  remembered: [] as string[],
+  /** Each project's own tab, as project-tabs.ts would put it in the address opening it: none unless a test sets it */
+  ownTabs: {} as Record<string, string>,
+  /** The tabs shown, as the state told project-tabs.ts last */
+  shownTold: [] as string[],
 }));
 vi.mock('../../src/lib/api/http', () => ({
   get inApp() {
@@ -69,6 +75,16 @@ vi.mock('../../src/lib/prefs', () => ({
   getPref: (key: string, fallback: unknown) => (key in f.prefs ? f.prefs[key] : fallback),
   setPref: (key: string, value: unknown) => void (f.prefs[key] = value),
   storageAvailable: () => f.storage,
+}));
+// Each project's own tab (project-tabs.ts, ATM-1074): what was remembered, and the address it opens on: the test's
+// `ownTabs` written in, else the address as given
+vi.mock('../../src/lib/project-tabs', () => ({
+  rememberTab: (project: string, tab: string) => void f.remembered.push(`${project} ${tab}`),
+  onOwnTab: (address: string, project: string, shown: string[]) => {
+    f.shownTold = shown;
+    const own = f.ownTabs[project];
+    return own ? address.replace(/^(\/projects\/[^/?]+)(\/[^/?]+)?/, `$1/${own}`) : address;
+  },
 }));
 vi.mock('../../src/lib/release-notes', () => ({
   dashboardVersion: () => f.version,
@@ -215,6 +231,9 @@ beforeEach(() => {
   f.readView.mockReset().mockImplementation(() => defaultView());
   f.writeView.mockReset();
   f.forgetSavedViews.mockReset();
+  f.remembered = [];
+  f.ownTabs = {};
+  f.shownTold = [];
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -966,6 +985,76 @@ describe('the tabs the user’s views show (ATM-903)', () => {
       let step = 0;
       const shown = await visit(order, () => tabs[step++]);
       expect(shown).toEqual({ p1: 'kanban', p2: 'inbox' });
+    });
+  });
+
+  describe('each project remembers its own tab (ATM-1074)', () => {
+    beforeEach(() => {
+      f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2'), project('p3')));
+      f.loadTasks.mockImplementation(async (id: string) => answered(loaded(id, [task(`${id}-1`)])));
+    });
+
+    it('a tab its address names becomes the project’s own: on load, on a link, on a tab chosen', async () => {
+      f.address = '/projects/p1/inbox';
+      const s = new DashboardState();
+      await s.load();
+      f.address = '/projects/p2/timeline';
+      s.onNavigate();
+      await settle();
+      s.selectTab('graph');
+      // In the order shown (a project switch shows it twice: kept, then loaded; the same tab again writes nothing)
+      expect([...new Set(f.remembered)]).toEqual(['p1 inbox', 'p2 timeline', 'p2 graph']);
+    });
+
+    it('an address naming no tab remembers nothing: the first tab shown is not chosen', async () => {
+      f.address = '/projects/p1';
+      const s = new DashboardState();
+      await s.load();
+      expect(s.tab).toBe('kanban');
+      expect(f.remembered).toEqual([]);
+    });
+
+    it('All projects’ tabs are not a project’s', async () => {
+      f.address = '/board';
+      const s = new DashboardState();
+      await s.load();
+      s.selectTab('list');
+      expect(f.remembered).toEqual([]);
+    });
+
+    it('another project opens on its own tab, not the one carried over, with the tabs the user’s view shows', async () => {
+      f.customization.value = readCustomization({
+        project_view: [
+          { tab: 'list', shown: true },
+          { tab: 'graph', shown: false },
+          { tab: 'inbox', shown: true },
+        ],
+      });
+      f.address = '/projects/p1/list';
+      const s = new DashboardState();
+      await s.load();
+      f.ownTabs = { p2: 'inbox' };
+      s.openProject('p2');
+      expect(f.address).toBe('/projects/p2/inbox');
+      expect(f.shownTold).toEqual(expect.arrayContaining(['list', 'inbox']));
+      expect(f.shownTold).not.toContain('graph');
+    });
+
+    it('a tab asked for wins over the project’s own', async () => {
+      f.address = '/projects/p1/list';
+      const s = new DashboardState();
+      await s.load();
+      f.ownTabs = { p2: 'inbox' };
+      s.openProject('p2', { view: 'graph' });
+      expect(f.address).toBe('/projects/p2/graph');
+    });
+
+    it('All projects is not opened on a project’s tab', async () => {
+      f.address = '/projects/p1/list';
+      const s = new DashboardState();
+      await s.load();
+      f.ownTabs = { p1: 'inbox' };
+      expect(s.projectAddress(null)).not.toContain('inbox');
     });
   });
 });

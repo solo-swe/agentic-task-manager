@@ -12,6 +12,7 @@ import type { KeptTabs } from './api/shell';
 import type { HistoryEntry, TabHistory } from './navigation';
 import { getPref, setPref } from './prefs';
 import { withProject } from './routes';
+import { withView, type ViewId } from './tabs';
 
 /** The workspace an address without `/w/<w>` is in */
 const DEFAULT_WORKSPACE = 'default';
@@ -44,12 +45,17 @@ export interface AppTab {
 /** The All Projects row's `home` (no project ID has a `*`) */
 export const ALL_PROJECTS_ROW = '*';
 
-/** Where row `home` of workspace `workspace` starts: the project with no tab named, so it opens on the first one shown
- * (ATM-903), or All Projects */
-export function rowAddress(workspace: string, home: string): string {
+/** Where row `home` of workspace `workspace` starts: the project on `tab`, the one it was last on (ATM-1074), else
+ * with no tab named, so it opens on the first one shown (ATM-903); or All Projects */
+export function rowAddress(workspace: string, home: string, tab: ViewId | null = null): string {
   const all = withWorkspace(ALL_PROJECTS, workspace);
-  return home === ALL_PROJECTS_ROW ? all : withProject(all, home);
+  if (home === ALL_PROJECTS_ROW) return all;
+  const project = withProject(all, home);
+  return tab ? withView(project, tab) : project;
 }
+
+/** The tab a project's new row starts on (`rowAddress`): the one it was last on, or none for its first */
+export type RowStart = (home: string) => ViewId | null;
 
 /** Whether `tab` is a Projects row */
 export const isRow = (tab: AppTab): boolean => tab.home !== undefined;
@@ -570,7 +576,8 @@ export class AppTabs implements TabHistory {
 
   /** Workspace `workspace`'s Projects rows (ATM-904): one for each of `homes` (a project's ID, or
    * `ALL_PROJECTS_ROW`), in that order. A row already there keeps its tab (where it is, its history); a new one starts
-   * at `rowAddress`; one no longer listed goes (its project removed from the workspace).
+   * at `rowAddress`, on the tab `start` gives (ATM-1074); one no longer listed goes (its project removed from the
+   * workspace).
    *
    * `upgrade` (once per workspace, ATM-961, docs/ui-simplification-design.md §7): its tabs from an earlier version
    * become its rows: a tab at one of a project's tabs becomes that project's row, on that tab, the active one if there
@@ -578,23 +585,18 @@ export class AppTabs implements TabHistory {
    * of its own stays where it is.
    *
    * When the tab shown went, the tab taking its place is shown: its address is the answer, to go to; else none */
-  syncRows(workspace: string, homes: readonly string[], upgrade = false): string | null {
+  syncRows(workspace: string, homes: readonly string[], upgrade = false, start: RowStart = () => null): string | null {
     const theirs = (t: AppTab) => isRow(t) && tabWorkspace(t) === workspace;
     const here = this.tabs.filter(theirs);
     const activeBefore = this.active;
     const at = this.shown.findIndex((t) => t.id === this.active);
     const merged: Partial<Record<string, AppTab>> = upgrade ? this.#upgradeTabs(workspace, homes) : {};
     const upgraded = Object.keys(merged).length > 0;
-    const rows = homes.map(
-      (home): AppTab =>
-        here.find((t) => t.home === home) ??
-        merged[home] ?? {
-          id: `t${this.#next++}`,
-          address: rowAddress(workspace, home),
-          history: historyAt(rowAddress(workspace, home)),
-          home,
-        },
-    );
+    const fresh = (home: string): AppTab => {
+      const address = rowAddress(workspace, home, home === ALL_PROJECTS_ROW ? null : start(home));
+      return { id: `t${this.#next++}`, address, history: historyAt(address), home };
+    };
+    const rows = homes.map((home): AppTab => here.find((t) => t.home === home) ?? merged[home] ?? fresh(home));
     const same = !upgraded && rows.length === here.length && rows.every((t, at) => t === here[at]);
     if (same && this.tabs.some((t) => t.id === activeBefore)) return null;
     const others = this.tabs.filter((t) => !theirs(t) && !rows.includes(t));

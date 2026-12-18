@@ -703,6 +703,30 @@ describe('Projects rows (ATM-904)', () => {
     expect(rowAddress('work', ALL_PROJECTS_ROW)).toBe('/w/work/projects');
   });
 
+  it('a row given its project’s own tab starts on it (ATM-1074); All Projects never takes one', () => {
+    expect(rowAddress('default', 'a', 'inbox')).toBe('/projects/a/inbox');
+    expect(rowAddress('work', 'a', 'list')).toBe('/w/work/projects/a/list');
+    expect(rowAddress('default', ALL_PROJECTS_ROW, 'list')).toBe('/projects');
+  });
+
+  it('a new row starts on the tab its project was last on, or its first; a row already there keeps its own', () => {
+    const tabs = new AppTabs();
+    tabs.perWorkspace = true;
+    tabs.start('/x');
+    const asked: string[] = [];
+    const own = (home: string) => (asked.push(home), home === 'a' ? ('inbox' as const) : null);
+    tabs.syncRows('default', ['a', 'b', ALL_PROJECTS_ROW], false, own);
+    expect(tabs.row('a')?.address).toBe('/projects/a/inbox');
+    expect(tabs.row('b')?.address).toBe('/projects/b');
+    expect(tabs.row(ALL_PROJECTS_ROW)?.address).toBe('/projects');
+    expect(asked).toEqual(['a', 'b']);
+    // Already there: kept as they are, nothing asked
+    tabs.syncRows('default', ['a', 'b', 'c', ALL_PROJECTS_ROW], false, () => 'graph');
+    expect(tabs.row('a')?.address).toBe('/projects/a/inbox');
+    expect(tabs.row('b')?.address).toBe('/projects/b');
+    expect(tabs.row('c')?.address).toBe('/projects/c/graph');
+  });
+
   it('the rows come first, in the order given, before the pinned and the open tabs; the tab shown stays', () => {
     const tabs = window_();
     expect(marked(tabs)).toEqual(['/projects/a#', '/projects/b#', '/projects#', '/p*', '/x']);

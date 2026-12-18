@@ -79,8 +79,9 @@ function documentDepth(): number {
   return typeof state.atmDocumentDepth === 'number' && state.atmDocumentDepth > 0 ? state.atmDocumentDepth : 1;
 }
 import { namesView, SPRINT_VIEWS, viewOf, withView, type ViewId } from './tabs';
-import { availableView, firstProjectTab, shownOr } from './customization';
+import { availableView, firstProjectTab, shownOr, shownProjectTabs } from './customization';
 import { customization } from './customization.svelte';
+import { onOwnTab, rememberTab } from './project-tabs';
 import {
   isOverviewTab,
   overviewTabOf,
@@ -761,8 +762,15 @@ export class DashboardState {
       this.showKept(this.route.id);
     }
     // The project page wasn't shown, so nothing followed the tab in the link that opened it; without one, its first
-    this.tab = tabOf(currentAddress());
+    this.#showTab(currentAddress());
     return this.route.id;
+  }
+
+  /** The tab project `address` names, or its first (`tabOf`), shown; a tab it names becomes the project's own, opened
+   * the next time it is (ATM-1074) */
+  #showTab(address: string) {
+    this.tab = tabOf(address);
+    if (this.route.page === 'project' && this.route.id && namesView(address)) rememberTab(this.route.id, this.tab);
   }
 
   /** The key a project is kept under: its workspace's and its own */
@@ -780,7 +788,7 @@ export class DashboardState {
     this.#worktrees = kept.worktrees;
     this.apply(kept.loaded, kept.claims);
     this.restoreView();
-    this.tab = tabOf(currentAddress());
+    this.#showTab(currentAddress());
     this.loaded = true;
     const task = taskOf(currentAddress());
     if (task) this.openAddressed(task);
@@ -865,8 +873,10 @@ export class DashboardState {
   /** Where project `id` (the overview for null) is, from here: what openProject goes to, and the app opens in a new
    * tab (T-515) */
   projectAddress(id: string | null): string {
-    // Another project's filters and sprints are not this one's (ATM-894): it opens on the tab's own, or the defaults
-    return withoutFilterParams(withProject(currentAddress(), id, this.overviewTab));
+    // Another project's filters and sprints are not this one's (ATM-894): it opens on the tab's own, or the defaults.
+    // Nor is its tab: it opens on the one it was last on, or its first (ATM-1074)
+    const address = withoutFilterParams(withProject(currentAddress(), id, this.overviewTab));
+    return id === null ? address : onOwnTab(address, id, shownProjectTabs(customization.value));
   }
 
   /** The address changed (a link, Back, or the dashboard's own move): pick up the dialog, the document, the tab and
@@ -908,7 +918,7 @@ export class DashboardState {
       return;
     }
     if (route.page !== 'project' || !this.loaded) return;
-    this.tab = tabOf(address);
+    this.#showTab(address);
     // Back past a task's details closes them, Forward opens them again. A link to the task already open, written
     // another way (`~ATM-10`, `atm-10`, an alias), still puts its key in the address
     if (!this.peeking) {
@@ -1438,6 +1448,7 @@ export class DashboardState {
   selectTab(tab: ViewId) {
     if (tab !== this.tab) navigate(withView(currentAddress(), tab));
     this.tab = tab;
+    if (this.route.page === 'project' && this.route.id) rememberTab(this.route.id, tab);
   }
 
   /** The current view, as saved per project. */

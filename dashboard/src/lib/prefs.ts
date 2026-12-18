@@ -76,6 +76,8 @@ export interface Prefs {
   frozenTabs: string[];
   /** The workspaces whose tabs from an earlier version became their Projects rows (ATM-961): once each */
   rowsUpgraded: string[];
+  /** The tab each project was last shown on, by project id (lib/project-tabs.ts, ATM-1074) */
+  projectTabs: Record<string, string>;
 }
 
 /** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */
