@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1126,
+    "next_number": 1127,
     "review": "async"
   },
   "tasks": [
@@ -21855,6 +21855,45 @@
       "completed_at": "2026-12-18T19:06:41Z",
       "completed_by": "claude:04883633",
       "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a28aee-fc50-719e-8694-aac9491c74c5",
+      "name": "Try sidedb 0.3: a spike and its report",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "storage"
+      ],
+      "description": "sidedb 0.3 is out. Put it through what atm needs, as [0.2's spike](docs/sidedb-0.2-spike.md) did (ATM-1125), and write what changed.\n\n## 1. What 0.3 changes, from its public docs\nIts changelog and docs.rs only. In particular SDB-IN-8 (`Items::count`, `Items::ids`) and SDB-IN-9 (a call's cost no longer growing with the database), and what became of 0.2's unfiled proposals (a handle that never syncs on its own, `Change` as JSON).\n\n## 2. The spike\n`spikes/sidedb-0.3/`, a workspace of its own outside atm's, never built by CI, on `sidedb` 0.3 from crates.io: 0.2's sections on 0.3, counts and IDs where 0.2 loaded items, and the same measurements so the three versions compare. Linux; the Windows VM for the per-call probe and the pushes.\n\n## 3. The report\n`docs/sidedb-0.3-spike.md`: the result, what held, the numbers beside 0.1's and 0.2's, what it changes in [atm on sidedb](docs/git-ref-store-design.md), and what to propose to sidedb (filed only with the user's go-ahead). Reviewed with the user.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "spikes/sidedb-0.3/",
+        "docs/sidedb-0.3-spike.md"
+      ],
+      "created_at": "2026-12-18T20:54:07Z",
+      "updated_at": "2026-12-18T20:54:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T20:54:07Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a288a9-1fa9-73cb-848c-f0315fab514e"
+      ],
+      "number": 1126,
+      "started_at": "2026-12-18T20:54:09Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }

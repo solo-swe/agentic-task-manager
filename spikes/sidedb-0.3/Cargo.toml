@@ -1,0 +1,22 @@
+# ATM-1126's spike: sidedb 0.3 carries atm's data (docs/sidedb-0.3-spike.md). Not part of atm's workspace: its own
+# workspace, built and run by hand, never by CI
+[package]
+name = "sidedb-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+sidedb = "=0.3.0"
+# The bulk writes' changes, as the JSON lines `Items::import` reads (sidedb's own dependency already)
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+
+[profile.release]
+codegen-units = 4
+
+[profile.dev]
+codegen-units = 4
