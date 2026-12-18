@@ -223,7 +223,7 @@
 {#snippet head()}
   <div class="detail-head">
     <h3>
-      <span style="color:var(--text-muted)" id="detail-key"><TaskKey {task} /></span>
+      <span class="detail-muted" id="detail-key"><TaskKey {task} /></span>
       {task.name}{#if archived}<span class="archived-tag" id="detail-archived"> · archived</span>{/if}
     </h3>
     {#if actions || onclose}
@@ -247,7 +247,7 @@
     {#each task.derived.problems as problem (problem)}<li>{problem}</li>{/each}
   </ul>
 {/if}
-<div class="task-meta" style="margin-bottom:var(--space-6)">
+<div class="task-meta detail-meta">
   <span class="badge" style="background:{ts.bg};color:{ts.color}">{task.type}</span>
   <span class="badge" style="background:{ss.bg};color:{ss.color}">{statusLabel(dashboard.vocab, task.status)}</span>
   <span
@@ -377,9 +377,7 @@
                 <div class="detail-dep-item archived" data-archived={depId} title={old.name}>
                   <span class="detail-dep-arrow">←</span>
                   <strong><TaskKey task={old} /></strong>
-                  <span style="color:var(--text-muted)"
-                    >· archived, {statusLabel(dashboard.vocab, old.status).toLowerCase()}</span
-                  >
+                  <span class="detail-muted">· archived, {statusLabel(dashboard.vocab, old.status).toLowerCase()}</span>
                 </div>
               {:else}
                 {@render depItem('←', depId, dep?.name ?? '', dep?.status)}
@@ -449,20 +447,20 @@
         {@const until = new Date(claim.lease_expires_at).toLocaleTimeString()}
         <div class="detail-section" id="detail-claim">
           <div class="label">Claimed by</div>
-          <div class="value" style="font-size:13px">
+          <div class="value detail-small">
             <div><strong>{claim.agent}</strong>{claim.branch ? ` on ${claim.branch}` : ''}</div>
-            <div style="color:var(--text-muted)">Since {since} · lease until {until}</div>
-            {#if claim.worktree}<div style="color:var(--text-muted)">{claim.worktree}</div>{/if}
+            <div class="detail-muted">Since {since} · lease until {until}</div>
+            {#if claim.worktree}<div class="detail-muted">{claim.worktree}</div>{/if}
           </div>
         </div>
       {/if}
       {#if actors || attempts.length}
         <div class="detail-section" id="detail-actors">
           <div class="label">Who</div>
-          <div class="value" style="font-size:13px">
+          <div class="value detail-small">
             {#if actors}<div>{actors}</div>{/if}
             {#if attempts.length}
-              <div style="color:var(--text-muted)">Earlier attempts: {attempts.join(', ')}</div>
+              <div class="detail-muted">Earlier attempts: {attempts.join(', ')}</div>
             {/if}
           </div>
         </div>
@@ -470,7 +468,7 @@
       {#if times.length}
         <div class="detail-section" id="detail-times">
           <div class="label">Timestamps</div>
-          <div class="value" style="font-size:13px;color:var(--text-muted)">
+          <div class="value detail-small detail-muted">
             {#each times as row, i (row.label)}{#if i}<br />{/if}{row.label}:
               {row.at ? formatDateTime(row.at) : row.text}{/each}
           </div>
@@ -502,7 +500,7 @@
           <div>
             {#if ref}<button class="link-button file-link" onclick={() => dashboard.openDocument(ref)}>{file}</button
               >{:else}{file}{/if}
-          </div>{:else}<span style="color:var(--text-muted)">None specified</span>{/each}
+          </div>{:else}<span class="detail-muted">None specified</span>{/each}
       </div>
     </div>
   </div>
@@ -513,7 +511,7 @@
   {#if wait?.kind === 'review'}
     <div class="detail-section" id="detail-review">
       <div class="label">In review</div>
-      <div class="value" style="font-size:13px">
+      <div class="value detail-small">
         <div><strong>{wait.text}</strong></div>
         {#if latestReview && reviewProject}
           <!-- Its code review, the latest it names, to open (ATM-585); the earlier ones after it -->
@@ -532,7 +530,7 @@
           </div>
         {/if}
         {#if task.derived?.waiting?.since}
-          <div style="color:var(--text-muted)">Since {formatDateTime(task.derived.waiting.since)}</div>
+          <div class="detail-muted">Since {formatDateTime(task.derived.waiting.since)}</div>
         {/if}
         {#if wait.note}<div class="review-note">
             <CompMd text={wait.note.text} {task} {imageUrl} {readText} onopen={openDocument} />
@@ -555,10 +553,10 @@
   {#if wait?.kind === 'block'}
     <div class="detail-section" id="detail-blocked">
       <div class="label">Blocked</div>
-      <div class="value" style="font-size:13px">
+      <div class="value detail-small">
         <div><strong>{wait.text}</strong></div>
         {#if task.derived?.waiting?.since}
-          <div style="color:var(--text-muted)">Since {formatDateTime(task.derived.waiting.since)}</div>
+          <div class="detail-muted">Since {formatDateTime(task.derived.waiting.since)}</div>
         {/if}
         {#if wait.questions.length}
           <ol class="block-questions">
@@ -566,7 +564,7 @@
                 <CompMd text={question} {task} {imageUrl} {readText} inline onopen={openDocument} />
               </li>{/each}
           </ol>
-          <div style="color:var(--text-muted)">
+          <div class="detail-muted">
             Answer with <code>atm task state {taskLabel(task)} todo --answer '…'</code>, one per question.
           </div>
         {/if}
@@ -591,7 +589,7 @@
               inline
               onopen={openDocument}
             />{:else}{item}{/if}
-        </div>{:else}<span style="color:var(--text-muted)">None</span>{/each}
+        </div>{:else}<span class="detail-muted">None</span>{/each}
     </div>
   </div>
 {/snippet}
@@ -609,7 +607,7 @@
     <div class="detail-dep-item archived" data-archived={id} title={old?.name ?? ''}>
       <span class="detail-dep-arrow">{arrow}</span>
       <strong><TaskKey label={ref.label} /></strong>
-      <span style="color:var(--text-muted)">· {old ? 'archived' : 'not found'}</span>
+      <span class="detail-muted">· {old ? 'archived' : 'not found'}</span>
     </div>
   {/if}
 {/snippet}
@@ -640,11 +638,11 @@
         <span class="detail-dep-name">{ref.found.name}</span>
         {@render foreignStatus(ref.found)}
       {:else if ref.missing}
-        <span class="detail-foreign-missing" style="color:var(--text-muted)">· {ref.missing}</span>
+        <span class="detail-foreign-missing detail-muted">· {ref.missing}</span>
       {:else if ref.task}
         <span class="detail-dep-name">{ref.task.name}</span>
       {:else}
-        <span style="color:var(--text-muted)">· another project's, not loaded here</span>
+        <span class="detail-muted">· another project's, not loaded here</span>
       {/if}
     </div>
   {/if}
@@ -653,7 +651,7 @@
 {#snippet foreignStatus(found: NonNullable<RefView['found']>)}
   {#if found.status}
     {@const ds = kindStyle(found.kind)}
-    <span class="badge" style="background:{ds.bg};color:{ds.color};margin-left:auto"
+    <span class="badge detail-dep-status" style="background:{ds.bg};color:{ds.color}"
       >{found.status.replace(/_/g, ' ')}</span
     >
   {/if}
@@ -667,9 +665,304 @@
     <span class="detail-dep-name">{name}</span>
     {#if status !== undefined}
       {@const ds = statusStyle(status)}
-      <span class="badge" style="background:{ds.bg};color:{ds.color};margin-left:auto"
+      <span class="badge detail-dep-status" style="background:{ds.bg};color:{ds.color}"
         >{statusLabel(dashboard.vocab, status)}</span
       >
     {/if}
   </button>
 {/snippet}
+
+<style>
+  /* The title and the close button on one line; a long title wraps beside it */
+  .detail-head {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-6);
+    margin-bottom: var(--space-5);
+  }
+  .detail-head h3 {
+    flex: 1 1 auto;
+    margin-bottom: 0;
+    padding-right: 0;
+    line-height: 1.3;
+  }
+  /* The header's buttons: the task's page (ATM-805), then the × */
+  .detail-head-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .detail-head .detail-close {
+    position: static;
+    flex: none;
+    padding: 0;
+  }
+  /* Tab-focused, a task's page has its header up in the app's title bar (ATM-830): on one line */
+  :global(#app-titlebar-page) .detail-head {
+    flex: 1 1 auto;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+    padding-left: var(--space-3);
+  }
+  :global(#app-titlebar-page) .detail-head h3 {
+    overflow: hidden;
+    font-size: var(--text-md);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* The keys a task had before its number moved at a merge (ATM-637, ADR-009) */
+  .detail-moved {
+    margin: calc(-1 * var(--space-3)) 0 var(--space-5);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  /* T-280: the title and badges stay; below, the section rail and the sections, scrolling without a scrollbar */
+  .detail-main {
+    display: flex;
+    gap: var(--space-5);
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .detail-rail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-right: var(--space-2);
+    border-right: 1px solid var(--border);
+  }
+  .detail-rail-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-5) var(--space-2);
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    font: inherit;
+    font-size: var(--text-xs);
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .detail-rail-item:hover {
+    color: var(--text);
+    background: var(--surface2);
+  }
+  .detail-rail-item.active {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  /* Bottom to top: vertical writing, turned half a circle; the icon below it stays upright */
+  .detail-rail-label {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+  }
+  .detail-scroll {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .detail-body {
+    position: relative;
+    overflow-y: auto;
+    min-height: 0;
+    scrollbar-width: none;
+  }
+  .detail-body::-webkit-scrollbar {
+    display: none;
+  }
+  /* "▲ N more" / "▼ N more", the Kanban columns' hints; the panel's bottom corners aren't the hint's. The top one is
+     28px tall: a rail click puts its group just below it (HINT_HEIGHT above) */
+  .detail-scroll .kanban-more {
+    box-sizing: border-box;
+    height: 28px;
+  }
+  .detail-scroll .kanban-more.bottom {
+    border-radius: 0;
+  }
+
+  .detail-section {
+    margin-bottom: var(--space-7);
+  }
+  .detail-section .label {
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: var(--space-2);
+  }
+  .detail-section .value {
+    font-size: var(--text-lg);
+  }
+  .detail-section .value.detail-small {
+    font-size: var(--text-md);
+  }
+  .detail-muted {
+    color: var(--text-muted);
+  }
+  .detail-meta {
+    margin-bottom: var(--space-6);
+  }
+
+  /* The description: Markdown in a box of its own, so its headings don't read as the panel's sections. The page
+     background sets it apart from the panel and keeps code blocks (surface2) visible inside it */
+  .detail-description {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-6) var(--space-6);
+    min-width: 0;
+  }
+  /* Headings stay below the panel's section labels: smaller, and the lower levels muted */
+  .detail-description :global(.compmd-page h1) {
+    font-size: var(--text-lg);
+    margin-top: var(--space-6);
+  }
+  .detail-description :global(.compmd-page h2) {
+    font-size: var(--text-md);
+    margin-top: var(--space-6);
+  }
+  .detail-description :global(.compmd-page :is(h3, h4, h5, h6)) {
+    font-size: var(--text-sm);
+    margin-top: var(--space-5);
+  }
+
+  /* The sprints a task was in (SR-4.5): flagged once carried over twice */
+  .detail-sprint-history {
+    margin: 0;
+    padding-left: var(--space-7);
+    font-size: var(--text-md);
+  }
+  .detail-sprint-history li {
+    display: flex;
+    gap: var(--space-4);
+  }
+  .detail-carried {
+    color: var(--orange);
+    text-transform: none;
+  }
+
+  .detail-deps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  /* A dependency: a row that looks like one, a button or a link (T-434) */
+  .detail-dep-item {
+    appearance: none;
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: var(--space-4);
+    margin: 0;
+    padding: var(--space-3) var(--space-5);
+    background: var(--surface2);
+    border: 0;
+    border-radius: var(--radius-md);
+    font: inherit;
+    font-size: var(--text-md);
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .detail-dep-item:hover {
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+  }
+  /* Another project's task, a link to it there (T-549): it reads as the other dependencies */
+  a.detail-dep-item {
+    text-decoration: none;
+  }
+  /* A dependency on an archived task (D-5.3) */
+  .detail-dep-item.archived {
+    opacity: 0.7;
+    cursor: default;
+  }
+  .detail-dep-arrow {
+    color: var(--accent);
+  }
+  /* A dependency's status, at the row's end */
+  .detail-dep-status {
+    margin-left: auto;
+  }
+  /* One line per dependency: the ID and the status stay whole, a long name ends in "…" (the full name is the title) */
+  .detail-dep-item > :not(.detail-dep-name) {
+    flex: none;
+    white-space: nowrap;
+  }
+  .detail-dep-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Files, and the use cases and requirements above them (T-403): one entry a line */
+  .detail-files,
+  .detail-refs {
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .detail-files div,
+  .detail-refs .detail-ref {
+    margin-bottom: var(--space-1);
+  }
+  /* A file, or a reference written as a link, opens in the document viewer */
+  .detail-files .file-link,
+  .detail-refs :global(a) {
+    padding: 0;
+    font: inherit;
+    color: var(--accent);
+    text-decoration: none;
+    background: none;
+    border: none;
+    cursor: pointer;
+    text-align: left;
+  }
+  .detail-files .file-link:hover,
+  .detail-refs :global(a:hover) {
+    text-decoration: underline;
+  }
+
+  /* A task's code reviews (ATM-585): the latest first, larger, the earlier ones after it */
+  .detail-review-links {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+    margin-top: var(--space-3);
+  }
+
+  /* Notes (D-4.1), newest first */
+  .detail-notes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .detail-note {
+    border-left: 2px solid var(--border);
+    padding: var(--space-1) 0 var(--space-1) var(--space-5);
+    font-size: var(--text-md);
+  }
+  .detail-note.note-failure,
+  .detail-note.note-rejection {
+    border-left-color: var(--red);
+  }
+  .detail-note.note-outcome {
+    border-left-color: var(--green);
+  }
+  .detail-note.note-review,
+  .detail-note.note-answer {
+    border-left-color: var(--yellow);
+  }
+</style>

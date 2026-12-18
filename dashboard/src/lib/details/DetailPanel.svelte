@@ -71,3 +71,28 @@
     {/if}
   </div>
 </div>
+
+<style>
+  /* T-280: a task's details (not the dialogs sharing .detail-panel): the title and badges stay; below, the section
+     rail and the sections (TaskDetails.svelte) */
+  #detail-panel {
+    padding: var(--space-7) var(--space-8);
+    max-width: 680px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .detail-open-page {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+  }
+  .detail-open-page:hover {
+    color: var(--text);
+    background: var(--surface2);
+  }
+</style>
