@@ -84,7 +84,7 @@ classDiagram
   class CommitOwners {
     task_of(CommitId) Option~TaskKey~
     record(CommitId, TaskKey)
-    rewrite(RewriteMap)
+    follow(Rewrite)
   }
   class Commit {
     id: CommitId
@@ -155,6 +155,23 @@ classDiagram
     Task(TaskKey)
     Unknown(CommitId)
   }
+  class Rewrite {
+    old: CommitRange
+    new: CommitRange
+    source: RewriteSource
+    pairs: Vec~CommitPair~
+    apply(CommitOwners, anchors)
+  }
+  class CommitPair {
+    old: CommitId
+    new: Option~CommitId~
+    line_moves: LineMoves
+  }
+  class RewriteSource {
+    <<enumeration>>
+    Hook
+    Comparison
+  }
   Task "1" --> "*" CodeReview : reviewed in
   Task "1" ..> "*" Commit : made, per CommitOwners
   CodeReview "1" *-- "1..*" Round
@@ -168,6 +185,10 @@ classDiagram
   Round ..> DiffRecipe
   LineOwner --> Owner
   LineOwner --> LineOrigin
+  Rewrite "1" *-- "*" CommitPair
+  Rewrite --> RewriteSource
+  Rewrite ..> LineOrigin : moves
+  Rewrite ..> Task : moves CommitOwners
 ```
 
 What each one is, and what it promises:
@@ -175,7 +196,7 @@ What each one is, and what it promises:
 - **Task:** what atm already has. Its **commits** are the ones `atm vcs commit` recorded on it. Its **reviews** are the
   code reviews about it.
 - **CommitOwners:** the commit → task record, the one source of "whose commit is this". It is written by
-  `atm vcs commit`, and moved by a rewrite map when history is rewritten (§6, C10).
+  `atm vcs commit`, and moved by a **Rewrite** when history is rewritten (§4.6, C10).
 - **Commit** and **SubmoduleState:** the VCS's, read through the `VersionControl` trait (atm-vcs). A submodule's state at a
   commit is the commit its path points to.
 - **CodeReview:** a task, a **baseline** (the commit the task's work starts from, set when the review opens) and its
@@ -192,6 +213,10 @@ What each one is, and what it promises:
   - `File`: a whole file.
   - `Review`: the whole review.
 - **LineOwner** and **Owner:** the answer to "whose is this line", derived and cached, never stored.
+- **Rewrite**, **CommitPair** and **RewriteSource:** one history rewrite (rebase, amend, squash) as atm learned it: the
+  old and new ranges, each old commit and what it became, and whether the VCS's hook said so or atm found it by
+  comparing. Recorded once, keyed by its old and new heads, and applied to `CommitOwners` and the anchors; applying it
+  again changes nothing (§4.6).
 
 The names keep the repository's rule (AGENTS.md, *Naming and types*): concrete nouns, and enums for outcomes.
 
@@ -316,7 +341,7 @@ pub enum Placement {
 }
 
 /// Where a line-anchored chain shows in `head`: blame `head` and find the line whose origin is the anchor.
-fn place(anchor: &LineOrigin, head: &CommitId, vcs: &impl VersionControl, rewrites: &RewriteMap) -> Result<Placement> {
+fn place(anchor: &LineOrigin, head: &CommitId, vcs: &impl VersionControl, rewrites: &Rewrites) -> Result<Placement> {
     let Some(origin) = rewrites.follow(anchor, vcs)? else { return Ok(Placement::Lost) };
     // the path the origin's file has in head: renames followed (`--follow`, the recipe's rename detection)
     let Some(path) = vcs.path_in(head, &origin.commit, &origin.path)? else {
@@ -332,29 +357,83 @@ fn place(anchor: &LineOrigin, head: &CommitId, vcs: &impl VersionControl, rewrit
 
 ### 4.6 Rewritten history
 
+A rewrite is a thing atm records, not only a function it runs: a **Rewrite** says which old commits became which new
+ones, where that came from, and how each line moved. It is recorded once, then applied to `CommitOwners` and to every
+anchor that names an old commit, so each review, and each later view, follows the same answer.
+
 ```rust
-/// Old commit → new commit and how each line moved, from the strongest source available.
-fn rewrite_map(old: &CommitRange, new: &CommitRange, vcs: &impl VersionControl, owners: &CommitOwners) -> Result<RewriteMap> {
-    let mut map = RewriteMap::default();
-    // 1. the range comparison: commits paired by patch similarity, each pair's interdiff giving how lines moved
-    for pair in vcs.compare_ranges(old, new)? {
-        map.insert(pair.old, pair.new, pair.line_moves);
-    }
-    // 2. what the comparison couldn't pair one to one (squashed, split, heavily edited): by the task key in the message,
-    //    then by patch identity; the lines of a squash map through the squashed commit's patch
-    for commit in old.commits().filter(|c| !map.has(c)) {
-        if let Some(new) = vcs.by_patch_id(commit, new)?.or(vcs.by_task_key(commit, new, owners)?) {
-            map.insert(commit.clone(), new, vcs.line_moves(commit, &new)?);
-        }
-    }
-    // 3. what is left maps to nothing: its chains show as Lost, with their snippets, never dropped
-    Ok(map)
+/// One history rewrite (a rebase, an amend, a squash), as atm learned it. Recorded in the clone's VCS folder by its
+/// `id` (the old and new heads), so applying it twice changes nothing.
+struct Rewrite {
+    old: CommitRange,
+    new: CommitRange,
+    source: RewriteSource,
+    /// Each old commit, and what it became: one new commit (rebased, amended), the same new commit as other old ones
+    /// (squashed into it), or none (dropped, or nothing matched: its chains are `Lost`)
+    pairs: Vec<CommitPair>,
+}
+
+enum RewriteSource {
+    /// The VCS said so as it rewrote (its rewrite hook): the exact old → new pairs
+    Hook,
+    /// atm found it afterwards: a round's head no longer on the branch, paired by `rewrite_map`
+    Comparison,
+}
+
+struct CommitPair {
+    old: CommitId,
+    new: Option<CommitId>,
+    /// How the old commit's lines moved into the new one: computed from the two commits' patches, whatever the source
+    line_moves: LineMoves,
+}
+
+impl Rewrite {
+    /// Moves owners and anchors through the pairs: `CommitOwners` gives each new commit its old one's task, and every
+    /// `LineOrigin` on an old commit is rewritten to the new commit and line (or kept, as `Lost`, with its snippet)
+    fn apply(&self, owners: &mut CommitOwners, anchors: &mut impl AnchorStore) -> Result<()>;
 }
 ```
 
-atm records a rewrite when it rewrites history itself (a merge on approval, §5.2), and when it sees a round's head is
-no longer an ancestor of the branch (`atm review round` after a rebase). The map moves `CommitOwners` and the anchors
-together. The exact old → new map a VCS's **rewrite hook** gives is an option, not a requirement (§11, question 2).
+```rust
+/// A rewrite atm found afterwards: old commit → new commit and how each line moved, from the strongest source
+/// available.
+fn rewrite_map(old: &CommitRange, new: &CommitRange, vcs: &impl VersionControl, owners: &CommitOwners) -> Result<Rewrite> {
+    let mut rewrite = Rewrite::found(old, new); // source: Comparison
+    // 1. the range comparison: commits paired by patch similarity, each pair's interdiff giving how lines moved
+    for pair in vcs.compare_ranges(old, new)? {
+        rewrite.pair(pair.old, Some(pair.new), pair.line_moves);
+    }
+    // 2. what the comparison couldn't pair one to one (squashed, split, heavily edited): by the task key in the message,
+    //    then by patch identity; the lines of a squash map through the squashed commit's patch
+    for commit in old.commits().filter(|c| !rewrite.has(c)) {
+        match vcs.by_patch_id(commit, new)?.or(vcs.by_task_key(commit, new, owners)?) {
+            Some(to) => rewrite.pair(commit.clone(), Some(to.clone()), vcs.line_moves(commit, &to)?),
+            // 3. what is left maps to nothing: its chains show as Lost, with their snippets, never dropped
+            None => rewrite.pair(commit.clone(), None, LineMoves::none()),
+        }
+    }
+    Ok(rewrite)
+}
+```
+
+A hook's `Rewrite` (source `Hook`) has its pairs from the VCS; only each pair's `line_moves` are computed, with
+`vcs.line_moves(old, new)`.
+
+**When a Rewrite is recorded:**
+- **atm rewrites history itself:** a squash or rebase on approval (§5.2), when the project merges that way. A plain
+  merge keeps every ID and records nothing.
+- **atm sees one afterwards:** a round's head is no longer an ancestor of the branch. `atm review round` and the review
+  page check this, build the `Rewrite` with `rewrite_map`, and record it before anything else (C10).
+- **The VCS's rewrite hook ran** (if installed, §11 question 2): it hands the `Rewrite` over as it happens, source
+  `Hook`.
+
+**What the hook captures.** In git, `post-rewrite` is called after `git commit --amend` and `git rebase` with which of
+the two it was, and on its input one line per rewritten commit: `<old id> <new id>`. That is the commit pairs only,
+exactly: a squash shows as several old IDs with the same new one, a dropped commit doesn't show. It gives no line
+moves: atm computes those from the two commits' patches, as for any pair. So the hook replaces only the *pairing*
+(steps 1 and 2 of `rewrite_map`), where the comparison can guess wrong on heavily edited commits. It never sees a
+rewrite made elsewhere: in another clone, by the forge (a rebase merge on GitHub), or by a tool that bypasses the hook
+(`filter-repo`). Those are found afterwards, as above, so the hook is an improvement, never something atm depends on.
 
 ### 4.7 Live comments
 
@@ -525,10 +604,14 @@ the round's commits still exist, and by the old way otherwise.
 - **A round keep** for each round's head: a name of atm's the VCS keeps the commit under, outside the branches, so CI
   and branch rules ignore it. It is pushed with the review.
 - **`CommitOwners`** is the task's recorded commits, as today (`commit` and the commits list on the task). It is moved
-  by a rewrite map (§4.6).
+  by a Rewrite (§4.6).
+- **The Rewrites** atm recorded, beside the reviews (`.agentic-task-manager/rewrites/`, or sidedb's, ADR-017), one
+  file each keyed by its old and new heads. They are committed and pushed like the reviews, so another clone applies
+  the same pairs rather than guessing again, and a hook's exact pairs reach everyone.
 - **Security** (`docs/security-architecture.md`): the round keeps are pushed and fetched like the review. Commit IDs
   read from a review file are checked as full object IDs before they reach the VCS, as `RoundKind::check` does today
-  (ATM-659). A snippet is review text: data, shown, never run.
+  (ATM-659), and so are a Rewrite file's. A Rewrite is a new task-folder file, so its task updates the security
+  document. A snippet is review text: data, shown, never run.
 
 ### 7.1 In git
 
@@ -657,7 +740,7 @@ annotation "Anchored to live until committed, then to the new commit" target="li
   (`own_commits_applied()`, `with_binaries`), the `Commits`, `Working` and `Files` round kinds for new rounds, and
   `rounds/N.diff`. About 41 MB of stored diffs stop growing.
 - **What comes:** blame, reverse blame, a line's history and range comparison through the `VersionControl` trait
-  (atm-vcs). The cache in the clone's VCS folder, the round keeps, and a rewrite map that moves owners and anchors
+  (atm-vcs). The cache in the clone's VCS folder, the round keeps, and recorded Rewrites that move owners and anchors
   together.
 - **Cost:** a blame per changed file per view, cached by recipe. Blame is the expensive call. The warm-cache budget is
   ATM-1071's: as fast as today on the largest rounds here (about 290 KB).
@@ -690,8 +773,9 @@ annotation "Anchored to live until committed, then to the new commit" target="li
    owners, annotate, color or hide, and the folded runs (§8.1); `atm review show` too.
 3. **Comments anchored by blame origin:** the anchor (§4.4), each review's own list, `place()` (§4.5), the comment
    states (§8.2), and live comments re-anchored at `atm vcs commit` (§4.7, §8.3).
-4. **Rewritten history:** the rewrite map (§4.6) through the range comparison, the task key and patch identity, recorded at
-   `atm review round` after a rebase.
+4. **Rewritten history:** the `Rewrite` (§4.6), recorded and applied, built by `rewrite_map` through the range
+   comparison, the task key and patch identity at `atm review round` after a rebase (and from the hook, if question 2
+   says so).
 5. **A branch per task, as a project's choice:** the setting (§5.1, §8.4), the loop's branch, merge on approval and
    its conflict round (§5.2). The skills and `docs/agent/` say so, and the agent sandbox runs.
 
