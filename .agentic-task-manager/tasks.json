@@ -6890,13 +6890,13 @@
       "description": "The code review page is clunky (Ebru, CR-279): it isn't clear what its buttons do, and most people need few of them. `docs/ui-simplification-design.md` §2.1 leaves the page as it is; this task designs a simpler one.\n\n## To design\n- What a reviewer does most: read the diff, comment, approve or ask for changes. Which of today's buttons and controls serve that, which could go or move behind a menu, and what each one says it does (its label, its tooltip).\n- The page's parts (Overview, Diffs, Comments): still three, or one page.\n- What to learn from other tools' review pages (CRUX, GitHub, Gerrit).\n- The agent's side stays as it is: the review's files and commands don't change.\n\n## After the analysis (ATM-1106, CR-440)\n[The analysis](docs/code-reviews-analysis.md) §3.8 and its wireframe are the starting point; the design settles them:\n- **The header on every tab:** the round shown and what it's compared with (a menu for both), the task, the state and whose turn it is, the open and resolved counts, the decision buttons (Request changes, Approve, Skip task, Close, Reopen as ATM-1111 has them).\n- **The review's description, then each round's note** (ATM-1115), the shown round's in the header.\n- **Both sidebars close:** the files on the left and the threads on the right, each by a header button and a key, kept per review; a closed threads sidebar still marks each thread in the margin.\n- **Nothing jumps unless asked** (Hakan): a click on a thread reads it. Each thread and comment has a **Jump to its place** button; **follow** (off by default) makes opening a thread jump to its place and keeps the sidebar beside the part being read. A click on a thread's mark in the margin opens it in the sidebar. Next and previous thread (`n`, `p`); an outdated thread says so.\n- **The toast and the banner** of ATM-981: where they sit, and that they move nothing.\n- Collapsing threads (ATM-984), the fixed page (ATM-983) and zoom (ATM-978) as parts of the page.\n\nWrite it as a short design with wireframes (`docs/review-page-design.md`), for review, then split the build into tasks.\n\n## Tests\nThe design's review.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/review-page-design.md"
       ],
       "created_at": "2026-12-06T22:42:46Z",
-      "updated_at": "2026-12-18T04:00:05Z",
+      "updated_at": "2026-12-18T21:59:11Z",
       "created_by": "claude:04f0ee31",
       "updated_by": "claude:04883633",
       "related": [
@@ -6909,7 +6909,13 @@
           "from": "2026-12-17T06:59:20Z"
         }
       ],
-      "sprint": "Code Reviews That Work"
+      "sprint": "Code Reviews That Work",
+      "started_at": "2026-12-18T21:59:11Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a24d86-265b-71f6-9c44-333669e96580",
