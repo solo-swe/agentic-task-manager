@@ -1,0 +1,39 @@
+/* A review page's buttons (`review-button`), as the dashboard's dialogs draw theirs: the header's, which tab-focused
+   is up in the app's title bar, out of the page (ATM-830), the Submit and Poke popups', which Bits UI draws at the
+   document's top level (ATM-863), and the comment boxes' (ComposerActions, ATM-612). Shared, so each part of the page
+   that has them imports this, wherever it is drawn */
+.review-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.review-button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text-muted) 60%, var(--border));
+}
+.review-button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.review-button.primary.approve {
+  background: var(--green);
+  border-color: var(--green);
+}
+.review-button.danger {
+  color: var(--red);
+}
+.review-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

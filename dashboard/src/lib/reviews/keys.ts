@@ -1,0 +1,31 @@
+// A review page's keys on its Diffs tab (ATM-745, from ReviewPage): n / p the next and previous change, c / C the
+// next and previous comment, ] / [ the next and previous file, v the file at the top viewed; and ⌘F (Ctrl+F) its own
+// find (ATM-794). Which key does what is here; what each does is the page's.
+
+/** What a key on the Diffs tab does */
+export type DiffKey =
+  'next-change' | 'previous-change' | 'next-comment' | 'previous-comment' | 'next-file' | 'previous-file' | 'viewed';
+
+const DIFF_KEYS: Record<string, DiffKey> = {
+  n: 'next-change',
+  p: 'previous-change',
+  c: 'next-comment',
+  C: 'previous-comment',
+  ']': 'next-file',
+  '[': 'previous-file',
+  v: 'viewed',
+};
+
+/** The key pressed on the Diffs tab, if it is one of the page's: never with ⌘, Ctrl or Alt, nor typed in a field */
+export function diffKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'target'>): DiffKey | null {
+  if (e.metaKey || e.ctrlKey || e.altKey) return null;
+  const target = e.target as { closest?: (selector: string) => unknown } | null;
+  if (typeof target?.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"]'))
+    return null;
+  return Object.hasOwn(DIFF_KEYS, e.key) ? DIFF_KEYS[e.key] : null;
+}
+
+/** ⌘F, or Ctrl+F: the diffs' own find, taken before the browser's and the menu's (ATM-1024) */
+export function isFindKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>): boolean {
+  return (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
+}

@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1122,
+    "next_number": 1123,
     "review": "async"
   },
   "tasks": [
@@ -3105,7 +3105,7 @@
       "description": "The rest of ATM-683 (CR-130), from the audit's §7 ([the report](docs/codebase-audit-2026-11.md#repetition-and-abstractions-reported-4)). No behaviour change; the unit tests and the functional e2e are the check, the timed tests too.\n\n## Pieces\n- **`ReviewPage.svelte`** (about 1,850 lines): the file tree, submit, the overview, the comments and the keys, each a component or module of its own under `src/lib/reviews/`.\n- **`state.svelte.ts`** (about 1,150 lines): the saved view, the app update, the project cache and the loader out of the state class.\n- **`request<T>(url, {method, body, since})`** in `api/http.ts` returning `{status, body, etag}` and mapping `{error}` the same way, for the six fetch wrappers; URL building only in `http.ts`. `ipcFetch` honouring `init` (D14) needs a decision first: in the app there are no ETags; ask Hakan what it should mean before changing it.\n- **Styles and controls:** `app.css`'s component styles into their components (`.detail-*` first), `DetailPanel`'s inline styles as classes on tokens, the hand-made popovers (Progress, Activity) and the project selector's listbox as Bits UI pieces, the card's `div role=button` a button; `<SprintBadge>` and `<TaskWaits>` shared by the two cards.\n\nOne piece per commit, in one run.\n\n## After the analysis (ATM-1106, CR-440)\n**The review page's split comes first,** before the other pieces: ATM-980 and ATM-981 wait for it ([the analysis](docs/code-reviews-analysis.md) §3.3). `ReviewPage.svelte` is now about 2,430 lines. Split it so that drafts, threads, the file tree and the header each own their state; the other pieces follow, one per commit.\n\n## Tests\nComponent tests for each new component; the functional e2e; the screenshots once at the release.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte",
@@ -3114,7 +3114,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-18T04:00:05Z",
+      "updated_at": "2026-12-18T09:34:11Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -3128,7 +3128,13 @@
           "from": "2026-12-17T06:59:20Z"
         }
       ],
-      "sprint": "Code Reviews That Work"
+      "sprint": "Code Reviews That Work",
+      "started_at": "2026-12-18T09:34:11Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a9476f7fe2b6",
@@ -21444,6 +21450,40 @@
         "01a2874d-99ae-7091-aebf-8b093fa4eba3"
       ],
       "number": 1121
+    },
+    {
+      "id": "01a2888a-ca64-767d-b0a3-227b574349be",
+      "name": "Switching projects in the sidebar shows each project's own tab, and a new project its first tab",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "ux"
+      ],
+      "description": "Clicking the projects in the sidebar one at a time changes the tab shown (Kanban, Inbox, …) differently going top to bottom than bottom to top: the tab a project opens on depends on the order it was reached in, not on the project.\n\n## Expected\n- Each project shows its own state: the tab it was last on (and what was open in it) when it is gone back to.\n- A project not opened yet in the session shows the first tab.\n- The order projects are clicked in changes nothing.\n\n## Find\nWhere the shown tab is carried from one project to the next on a switch (the address, `lib/navigation.ts`, the saved view in `state.svelte.ts`), and why the direction matters.\n\n## Tests\nAn e2e spec: three projects, each left on a different tab, visited top to bottom and bottom to top, each showing its own; a project never opened showing the first tab. Unit tests for the rule that picks the tab.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/navigation.ts",
+        "dashboard/src/lib/state.svelte.ts",
+        "dashboard/src/lib/address.ts"
+      ],
+      "created_at": "2026-12-18T09:45:26Z",
+      "updated_at": "2026-12-18T09:45:26Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-18T09:45:26Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "components": [
+        "dashboard"
+      ],
+      "number": 1122
     }
   ]
 }

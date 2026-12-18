@@ -152,7 +152,7 @@ export function filesIn(rows: TreeRow[], folder: string): ViewFile[] {
 }
 
 /** How many lines a file's patch adds and removes (its hunks' lines, not its headers) */
-export function lineCounts(patch: string): { added: number; removed: number } {
+export function lineCounts(patch: string): FileTotals {
   let added = 0;
   let removed = 0;
   let inHunk = false;
@@ -163,6 +163,23 @@ export function lineCounts(patch: string): { added: number; removed: number } {
     else if (inHunk && line.startsWith('-')) removed++;
   }
   return { added, removed };
+}
+
+/** The lines a patch, or a round's files together, add and remove */
+export interface FileTotals {
+  added: number;
+  removed: number;
+}
+
+/** The lines `files` add and remove together: the Overview's Changes and the tree's head */
+export function fileTotals(files: readonly { patch: string }[]): FileTotals {
+  return files.reduce(
+    (sum, f) => {
+      const c = lineCounts(f.patch);
+      return { added: sum.added + c.added, removed: sum.removed + c.removed };
+    },
+    { added: 0, removed: 0 },
+  );
 }
 
 const onFile = (c: PlacedChain, file: ViewFile) =>

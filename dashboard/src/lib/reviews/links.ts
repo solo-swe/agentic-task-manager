@@ -29,6 +29,14 @@ export function taskLinks(): TaskLinks | undefined {
   return getContext<TaskLinks | undefined>(TASKS);
 }
 
+/** A task's key clicked on the page (the title, the Tasks fact): its details over the review, or with ⌘, Ctrl or a
+ * middle click a tab of its own; without `tasks`, the link's own address is followed */
+export function openTaskLink(tasks: TaskLinks | undefined, e: MouseEvent, key: string): void {
+  if (!tasks) return;
+  e.preventDefault();
+  tasks.open(key, e.metaKey || e.ctrlKey || e.button === 1);
+}
+
 const TEXTS = Symbol('review-file-texts');
 
 /** The review's page: a file of the project as text, what a text with its own frontmatter names (its data, the

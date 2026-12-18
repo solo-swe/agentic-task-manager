@@ -1,0 +1,74 @@
+import type { PlacedChain, ReviewPageData, ViewFile } from '../../src/lib/reviews/types';
+
+// What the review page's parts (ReviewHeader, ReviewTree, ReviewOverview, ReviewComments) are given, for their
+// component tests: CR-7 of ATM-1, waiting on Ana, three rounds, round 3 shown
+
+const PATCH = '@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n';
+
+export const file = (path: string, more: Partial<ViewFile> = {}): ViewFile => ({
+  path,
+  old_path: path,
+  status: 'modified',
+  binary: false,
+  patch: PATCH,
+  before: 'base1',
+  after: 'head2',
+  ...more,
+});
+
+/** A chain of one comment by Ana, on line 2 of `path`, or on the review as a whole (`null`) */
+export const chain = (id: string, path: string | null, resolved = false): PlacedChain => ({
+  id,
+  anchor: { round: 1, path, side: 'new', lines: path ? [2, 2] : null, quote: null },
+  comments: [
+    { id: `c-${id}`, author: 'Ana', at: '2026-11-17T10:00:00Z', body: `Comment ${id}`, resolved, replies: [] },
+  ],
+  placed: path ? [2, 2] : null,
+  drifted: null,
+  in_view: true,
+});
+
+const yes = { ok: true };
+const no = (why: string) => ({ ok: false, why });
+/** atm's answer (`can`) for a reviewer of a waiting review: every decision, and closing */
+export const REVIEWER: ReviewPageData['can'] = {
+  approve: yes,
+  request_changes: yes,
+  comment: yes,
+  round: no('rounds are its author’s'),
+  close: yes,
+  reopen: no('CR-7 is waiting: it can’t be reopened'),
+  skip: no('CR-7 has no task in review to skip'),
+};
+
+export function pageData(more: Partial<ReviewPageData> = {}): ReviewPageData {
+  return {
+    review: {
+      id: 'r1',
+      reference: 'CR-7',
+      number: 7,
+      title: 'Trim the names',
+      status: 'waiting',
+      tasks: ['ATM-1'],
+      author: 'claude:a',
+      reviewers: ['Ana'],
+      created: '2026-11-17T10:00:00Z',
+      updated: '2026-11-17T10:00:00Z',
+    },
+    summary: 'What changed, **in short**.',
+    branch: 'dev/1',
+    rounds: [1, 2, 3].map((number) => ({
+      number,
+      kind: { kind: 'files' },
+      files: [{ path: 'src/a.rs', binary: false }],
+      by: 'claude:a',
+      at: `2026-11-1${number}`,
+    })),
+    chains: [],
+    view: { round: 3, against: null, files: [file('src/a.rs')] },
+    needs_you: true,
+    you: 'Ana',
+    can: REVIEWER,
+    ...more,
+  };
+}

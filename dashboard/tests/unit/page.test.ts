@@ -5,6 +5,7 @@ import {
   chainsOf,
   driftedOf,
   elsewhereOf,
+  fileTotals,
   fileTree,
   filesIn,
   filterChains,
@@ -325,6 +326,22 @@ describe('a file’s line counts', () => {
 
   it('counts a line of +++ or --- in a hunk as content', () => {
     expect(lineCounts('--- a/x\n+++ b/x\n@@ -1 +1 @@\n----\n++++\n')).toEqual({ added: 1, removed: 1 });
+  });
+});
+
+describe('a round’s line counts together', () => {
+  const patch = (added: number, removed: number) =>
+    `@@ -1 +1 @@\n${'-gone\n'.repeat(removed)}${'+new\n'.repeat(added)}`;
+  it.each([
+    { name: 'no files', files: [], totals: { added: 0, removed: 0 } },
+    { name: 'one file', files: [{ patch: patch(2, 1) }], totals: { added: 2, removed: 1 } },
+    {
+      name: 'several, a binary one among them',
+      files: [{ patch: patch(2, 1) }, { patch: 'Binary files a/i.png and b/i.png differ\n' }, { patch: patch(0, 3) }],
+      totals: { added: 2, removed: 4 },
+    },
+  ])('sums $name', ({ files, totals }) => {
+    expect(fileTotals(files)).toEqual(totals);
   });
 });
 
