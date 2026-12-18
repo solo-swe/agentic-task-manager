@@ -21188,14 +21188,14 @@
       "description": "The first, small part of ATM-982 ([the analysis](docs/code-reviews-analysis.md) §3.4). `FolderStore::find` (`crates/atm-review/src/folder.rs`) calls `read_all()`, reading every review's `review.md`, `comments.md` and rounds (439 folders here) to find one; a resolve does it at least twice, and the page's reload once more.\n\n## Change\n- `find` reads only the folder whose name holds the review's number (`CR-440-…`), and falls back to the full read only for an ID or an unreadable folder.\n- `ReviewStore::get_review`'s doc says it is a keyed lookup whose cost doesn't grow with the number of reviews.\n\n## Tests\nUnit tests in a `TestDir`: found by reference and by ID, two folders with one number (the `Invalid` case), an unreadable folder beside it. The route's time on CR-400 measured before and after (138 ms today).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-review/src/folder.rs",
         "crates/atm-review/src/store.rs"
       ],
       "created_at": "2026-12-18T03:58:59Z",
-      "updated_at": "2026-12-18T11:24:34Z",
+      "updated_at": "2026-12-18T11:28:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21214,7 +21214,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "53077f7d782968d364e28a8a8fec80cdef1d5fba",
+      "code_reviews": [
+        {
+          "id": "01a288e8-d0c4-71e7-a96c-5e4854b76975",
+          "ref": "CR-448"
+        }
+      ],
+      "review_requested_at": "2026-12-18T11:28:08Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-18T11:28:08Z",
+          "kind": "review",
+          "text": "CR-448: Find a review by its folder, not by reading every review",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a2874d-99ae-7091-aebf-8b093fa4eba3",
