@@ -12,20 +12,24 @@ spike found:
 - a sprint's counts are **aggregates**: right, queryable and right across clones, for 0.3 ms more per write;
 - events are counted by group, so one sprint's counts come from the index (3.1 ms);
 - the first push of 10,000 takes 0.45 s, not 1.1 s, and pushes and pulls of a few changes are as fast or faster;
+- on Windows the first push of 10,000 takes 1.2 s, not 57 s, Defender scanning or not, and a push of 100 changes 0.7 s,
+  not 2 s;
 - a database is read at a past revision, and reverted to one.
 
 **The cost:** every call now costs about 3 ms in a database of 10,000 tasks, a read of one item included, against
-about 0.4 ms at 100 tasks and 0.4 ms for 0.1's status change at 10,000. It is the same in memory, so it isn't the
-disk or the sync. It grows with the database, so it is something done per call over the whole database. A query
-also returns whole items, with no count and no IDs only, so counting 10,000 matches takes 200 ms (0.1: 1.4 ms for 2,000
-IDs). Neither stops atm: a command makes a few calls. But it changes how atm counts (*What it changes* 1), and it is
-worth a proposal to sidedb (*For sidedb*).
+about 0.4 ms at 100 tasks and 0.4 ms for 0.1's status change at 10,000. **Traced (section 18b, CR-447):** every call
+first checks whether a sync is due. That check reconciles deletions, which reads and decodes every item's version
+(`deletion::due` → `db::versions`: `SELECT id, version FROM items`), and scans the change log since the last push. The
+first grows with the number of items: about 0.3 µs an item, 9.1 ms a call at 30,000. The second goes once the database
+has pushed. A query also returns whole items, with no count and no IDs only, so counting 10,000 matches takes 200 ms
+(0.1: 1.4 ms for 2,000 IDs). Neither stops atm at this project's size: a command makes a few calls. But it changes how
+atm counts (*What it changes* 1), and the first is a regression to report to sidedb (*For sidedb* 1).
 
 - **sidedb:** `sidedb` 0.2.0 from crates.io (`=0.2.0`), which pins `loro` 1.21.1 and `cel` 0.16.1 and bundles SQLite
   through `rusqlite` 0.44. Rust 1.99.0, the toolchain atm pins and 0.2's minimum.
-- **Measured on Linux only:** a developer machine, release build, two runs that agreed within 10%.
-  - **Windows:** not run this time (*What it didn't cover*). 0.1's worst number was Windows' first push: 57 s, for
-    10,000 loose objects. 0.2 writes a push with one `git fast-import`, which is what took 0.17 s in 0.1's trace.
+- **Measured on Linux,** a developer machine, release build, two runs that agreed within 10%.
+  - **Windows** (CR-447): the pushes, the pulls and the per-call probe, in the Windows 11 VM 0.1 ran in (Docker, on the
+    same machine), with MinGit 2.56.1, Defender scanning and then with the folder excluded (*On Windows*, below).
   - **macOS:** not run, as before.
 - **The code:** about 1,900 lines in [`spikes/sidedb-0.2/`](../spikes/sidedb-0.2/), a workspace of its own that CI
   never builds. `cargo run --release --manifest-path spikes/sidedb-0.2/Cargo.toml -- <an empty folder>` runs it all
@@ -127,6 +131,17 @@ flowchart LR
 | The same, the counts as aggregates | | 3.9 to 4.1 ms |
 | A sprint's counts: queries; events | 1.6 ms; 4 ms | 59 to 61 ms; 3.1 ms by group |
 
+**The largest jumps** (CR-447), each from one of the two causes below:
+- **1,000 links, one write each** (0.37 s → 4.5 s): no aggregates there; section 6's tasks derive only `ready`. Each
+  write is one call at 10,000 tasks, so it pays the per-call cost (about 2.7 to 3.1 ms, section 18b) plus deriving
+  `ready` on the task linked to (about 1 ms more than a status change). 1,000 × 4.5 ms.
+- **Query `status = todo`** (1.4 ms → 56 to 60 ms): 0.1's query returned 2,000 IDs; 0.2's returns the 2,000 items,
+  loaded. Loading them took 42 to 46 ms in 0.1 too, so most of the jump is the load a query now always does, plus one
+  call's cost. The same holds for `ready` (0.4 → 26 ms, 1,001 items).
+- **A sprint's counts by queries** (1.6 ms → 59 to 61 ms): the same cause, four queries each loading the sprint's
+  matching tasks. Aggregates (read with the sprint, 0.3 ms more per write) and events by group (3.1 ms) give the same
+  counts without loading anything, which is why *What it changes* 1 counts that way.
+
 **Section 18, what one call costs**, in a database of that many tasks:
 
 | | 100 | 1,000 | 10,000 | 10,000 in memory |
@@ -139,8 +154,8 @@ flowchart LR
 | The same with `limit(10)` | 0.78 to 1.2 ms | 1.0 ms | 4.0 to 4.3 ms | |
 
 - **Git got faster.** The first push is 2.4 times faster, and small pushes and syncs are 25 to 30% faster. That is
-  SDB-IN-1 (one `fast-import`) and part of SDB-IN-2. On Windows, where git was the whole cost, these should count
-  for more, but this run didn't measure it.
+  SDB-IN-1 (one `fast-import`) and part of SDB-IN-2. On Windows, where git was the whole cost, they count for much
+  more: the first push is 47 times faster there (*On Windows*, below).
 - **Everything in the store got slower, by a cost per call.** Each call costs about 3 ms at 10,000 tasks, against
   0.4 ms at 100. The cost:
   - **is the same for a read and a write,** and for a query matching one task;
@@ -148,9 +163,24 @@ flowchart LR
   - **is not the disk:** in memory a read takes 2.3 ms;
   - **is per call:** `limit(10)` costs one call plus 10 items.
 
-  So something is done over the whole database on every call. The spike couldn't trace it: profiling needs a kernel
-  setting this machine doesn't allow, and sidedb's source is read from its public docs only. 0.1's status change took
-  0.4 ms at the same size. This is the regression to raise (*For sidedb* 1).
+  So something is done over the whole database on every call. Profiling needs a kernel setting this machine doesn't
+  allow, so it was traced from sidedb's source at `v0.2.0` on GitHub, then measured (section 18b):
+  - **Every `Items` call checks whether a sync is due** (`LoroSqliteDatabase::store` → `sync_due` →
+    `Store::sync_due_through`), a read too. 0.2's changelog says so: "every method syncs first when one is due". 0.1's
+    reads and writes didn't.
+  - **That check first reconciles deletions,** before it looks at the sync mode. With no deletion in force,
+    `deletion::due` still reads every item's version and decodes it (`db::versions`), to see whether a deleted item is
+    set aside. That is the part that grows with the database:
+
+    | A read of one item, pushed, sync manual | 1,000 tasks | 10,000 | 30,000 |
+    |---|---|---|---|
+    | | 0.43 ms | 2.7 ms | 9.1 ms |
+
+  - **Then it reads when the oldest unpushed write was made** (`db::schedule`), a scan of the change log since the last
+    push, with no index on its `source`. It goes once the database has pushed: at 10,000 tasks a read took 3.1 ms never
+    pushed, 2.7 ms just after a push; at 30,000, 15.8 ms and 9.1 ms.
+
+  0.1's status change took 0.4 ms at 10,000. This is the regression to raise (*For sidedb* 1).
 - **Queries return items, so counting is loading.** There is no count and no IDs-only query: counting 10,000 matches
   takes 200 ms. 0.1's 1.4 ms for 2,000 returned IDs. Counts come from aggregates or events instead (*What it changes*
   1). A count is worth asking for anyway (*For sidedb* 2).
@@ -159,6 +189,29 @@ flowchart LR
   first query, in the first push run, took 2.3 s and found the 9,900 tasks: the read pulled them. So with the default
   schedule, any command can wait for a sync. sidedb said as much for 0.1 (*no background threads*); in 0.2 it is any
   call, reads included.
+- **On Windows** (CR-447): the push section and the probe, run in the Windows VM 0.1 used, against 0.1's run there.
+  Defender made no difference to 0.2 (within 10% either way), so the table gives the run with it scanning:
+
+  | 10,000 tasks, on Windows | 0.1 | 0.2 |
+  |---|---|---|
+  | **First push** | **57 s** (27.5 s with the folder excluded) | **1.2 s** (1.3 s excluded) |
+  | The same, 1,000 tasks | 7.8 s (4.6 s excluded) | 0.67 s |
+  | A push of one change after it | 2.8 s, then 0.84 s | 0.70 s, then 0.68 s |
+  | A push of 100 changes | 2.0 s (1.4 s excluded) | 0.73 s (0.70 s excluded) |
+  | A sync with nothing new | 0.35 s | 0.33 s |
+  | A new clone's first pull | 7.5 s | 7.2 to 7.9 s (open: 0.23 s) |
+  | A pull of one change | | 0.48 s |
+  | A read of one item, pushed, sync manual | | 8.7 ms (1,000: 0.74 ms; 30,000: 27 ms) |
+  | A query matching all 9,900 | | 0.36 s |
+
+  - **The first push is fixed,** the number SDB-IN-1 was filed for: one `fast-import` rather than 10,000 loose
+    objects, so Defender, which scanned each of them, has nothing left to slow.
+  - **What is left is git's start-up:** a push of anything costs 0.6 to 0.7 s and a sync with nothing new 0.3 s,
+    against 0.05 s and 0.03 s on Linux. Starting a git process on Windows is the cost, so the rest of SDB-IN-2 (fewer
+    processes per sync) is where Windows gains next.
+  - **The first pull is unchanged,** at 7.5 s, against 1.8 s on Linux. A new clone does it once.
+  - **The per-call cost is three times Linux's:** 8.7 ms at 10,000 tasks, 27 ms at 30,000. *For sidedb* 1's fix matters
+    more here.
 - **For atm, bearable today.** This project has about 1,100 tasks: about 0.8 ms a call on this machine (section 18's
   1,000), and a command makes a handful. The dashboard's views read many tasks, but in one query each.
 
@@ -229,11 +282,7 @@ What it confirms, beyond those seven:
 
 ## What it didn't cover
 
-- **Windows:** not run. 0.1 ran there in the Windows VM, which runs in Docker; this run kept to the host. The first
-  push, small pushes and the first pull are the numbers worth having there, as SDB-IN-1 and SDB-IN-2 were filed from
-  them.
 - **macOS:** not run, as before.
-- **Where the per-call cost goes:** not traced (section 18).
 - **Trimming, `Lens::convert_field`, `InMemoryRepository`'s replicas syncing,** and many replicas with long histories.
 - **Store format upgrades:** 0.2 upgrades older stores on first open. Each run here started from empty folders.
 
@@ -241,9 +290,12 @@ What it confirms, beyond those seven:
 
 Proposals, **not filed**: they go to sidedb's inbox only on the user's word.
 
-1. **A call's cost shouldn't grow with the database.** Every call costs about 3 ms at 10,000 items and 0.4 ms at 100.
-   That holds for a read of one item and a query matching one, in memory too, and whatever the sync mode (section 18).
-   0.1's write took 0.4 ms at 10,000. Something is done over the whole database on every call.
+1. **A call's cost shouldn't grow with the database.** Every call costs about 3 ms at 10,000 items, 9 ms at 30,000 and
+   0.4 ms at 100, a read of one item too, in memory too, and whatever the sync mode (sections 18 and 18b). 0.1's write
+   took 0.4 ms at 10,000. The cause, from 0.2.0's source and measured: the sync-due check every call makes reconciles
+   deletions first, and `deletion::due` reads and decodes every item's version even with no deletion in force; then
+   `db::schedule` scans the change log since the last push. Proposed: decide deletions from the deletion record alone
+   (or only when it or the head changed), check the sync mode before either, and index the log's `source`.
 2. **A query that counts, or returns IDs.** Counting 10,000 matches loads them all (200 ms). Aggregates and events
    cover a sprint's and a project's counts, but a filter's count (the dashboard's "12 tasks match") still loads every
    match. Either `Items::count(&Query)`, or a list of IDs.
@@ -258,8 +310,8 @@ The issues 0.1's spike filed, as 0.2 answers them:
 
 | Issue | In 0.2 | Seen here |
 |---|---|---|
-| SDB-IN-1, a push writes one pack | done: one `git fast-import` | first push 0.45 s, from 1.1 s, on Linux |
-| SDB-IN-2, small pushes start fewer git processes | partly: a cheaper small sync, git config read once, one `cat-file --batch` | a push of one 0.052 s, from 0.07 s, on Linux |
+| SDB-IN-1, a push writes one pack | done: one `git fast-import` | first push 0.45 s, from 1.1 s, on Linux; 1.2 s, from 57 s, on Windows |
+| SDB-IN-2, small pushes start fewer git processes | partly: a cheaper small sync, git config read once, one `cat-file --batch` | a push of one 0.052 s, from 0.07 s, on Linux; 0.68 s, from 0.84 s, on Windows, where git's start-up is still most of it |
 | SDB-IN-3, undo of one change | declined | *What it changes* 5 |
 | SDB-IN-4, derive a neighbor again only when needed | done | section 14: 3.5 ms, from 132 ms |
 | SDB-IN-5, aggregates | done | section 16 |

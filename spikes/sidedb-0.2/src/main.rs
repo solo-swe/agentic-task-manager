@@ -74,6 +74,7 @@ fn main() -> Res<()> {
             "aggregates" => return aggregates_section(&work),
             "revisions" => return revisions_section(&work),
             "writes" => return write_cost_section(&work),
+            "probe" => return per_call_probe(&work),
             "feeds" => {
                 let n: usize = args.get(3).map_or(Ok(20), |s| s.parse())?;
                 return feeds_section(&work, n);
@@ -2151,6 +2152,32 @@ fn write_cost_section(work: &Path) -> Res<()> {
         "- in memory, a query of 10,000 matches, counted: {n} in {:?}",
         t.elapsed()
     );
+    Ok(())
+}
+
+/// 18b. Where a call's cost comes from (CR-447 c1): every call checks whether a sync is due, which scans the change
+/// log since the last push, and reconciles deletions, which reads every item's version. A push moves the first; only
+/// the number of items moves the second
+fn per_call_probe(work: &Path) -> Res<()> {
+    println!("\n## 18b. Where a call's cost comes from");
+    for n in [1_000, 10_000, 30_000] {
+        let (_remote, c) = remote_and_clone(work, &format!("probe-{n}.git"), &format!("probe-{n}"))?;
+        let s = open(&c, &model::schema_lean())?;
+        let ids = import(&s, &bulk_tasks(n, &["todo"]))?;
+        let reads = |label: &str| -> Res<()> {
+            let t = Instant::now();
+            for id in &ids[..200] {
+                get(&s, *id)?;
+            }
+            println!("- {n} tasks, {label}: a read of one item {:?}", t.elapsed() / 200);
+            Ok(())
+        };
+        reads("never pushed")?;
+        sync(&s)?;
+        reads("just pushed")?;
+        s.update(&Settings::new().sync(sidedb::SyncMode::Manual))?;
+        reads("pushed, sync manual")?;
+    }
     Ok(())
 }
 

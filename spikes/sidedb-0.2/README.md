@@ -8,5 +8,6 @@ its own, outside atm's, never built by CI.
 
 It needs git on the PATH, and makes bare remotes and clones of them in the folder given. One section alone:
 `-- <section> <folder>`, where the section is `stats`, `feeds`, `agents`, `incremental`, `links`, `events`,
-`aggregates`, `revisions` or `writes`; `-- push <folder> <items>` for the pushes and pulls; `-- reads` for one
+`aggregates`, `revisions`, `writes` or `probe` (where a call's cost comes from: reads before and after a push, at
+1,000, 10,000 and 30,000 tasks); `-- push <folder> <items>` for the pushes and pulls; `-- reads` for one
 item's read, in memory.

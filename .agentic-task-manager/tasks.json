@@ -3105,7 +3105,7 @@
       "description": "The rest of ATM-683 (CR-130), from the audit's §7 ([the report](docs/codebase-audit-2026-11.md#repetition-and-abstractions-reported-4)). No behaviour change; the unit tests and the functional e2e are the check, the timed tests too.\n\n## Pieces\n- **`ReviewPage.svelte`** (about 1,850 lines): the file tree, submit, the overview, the comments and the keys, each a component or module of its own under `src/lib/reviews/`.\n- **`state.svelte.ts`** (about 1,150 lines): the saved view, the app update, the project cache and the loader out of the state class.\n- **`request<T>(url, {method, body, since})`** in `api/http.ts` returning `{status, body, etag}` and mapping `{error}` the same way, for the six fetch wrappers; URL building only in `http.ts`. `ipcFetch` honouring `init` (D14) needs a decision first: in the app there are no ETags; ask Hakan what it should mean before changing it.\n- **Styles and controls:** `app.css`'s component styles into their components (`.detail-*` first), `DetailPanel`'s inline styles as classes on tokens, the hand-made popovers (Progress, Activity) and the project selector's listbox as Bits UI pieces, the card's `div role=button` a button; `<SprintBadge>` and `<TaskWaits>` shared by the two cards.\n\nOne piece per commit, in one run.\n\n## After the analysis (ATM-1106, CR-440)\n**The review page's split comes first,** before the other pieces: ATM-980 and ATM-981 wait for it ([the analysis](docs/code-reviews-analysis.md) §3.3). `ReviewPage.svelte` is now about 2,430 lines. Split it so that drafts, threads, the file tree and the header each own their state; the other pieces follow, one per commit.\n\n## Tests\nComponent tests for each new component; the functional e2e; the screenshots once at the release.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte",
@@ -3114,7 +3114,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-18T18:45:53Z",
+      "updated_at": "2026-12-18T18:59:00Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -3155,7 +3155,15 @@
           "kind": "failure",
           "text": "lease expired (claude:04883633)"
         }
-      ]
+      ],
+      "waiting_on": "user",
+      "questions": [
+        "The project selector as a Bits UI Command changes what aria-selected means: today it marks the current project, and projects.spec.ts:164 and ProjectSelector.component.test.ts:54 test that. Make it a Command (aria-selected then follows the keyboard, the current project marked another way), or keep the listbox?",
+        "The saved view and the loader out of the state class change every component that reads them: here, or a follow-up task?",
+        "request<T> in api/http.ts: in the app there are no ETags. What should since mean for ipcFetch (D14): ignored, or a version the app keeps?",
+        "The rest of app.css’s component styles (about 4,500 lines) into their components: here, or a follow-up task?"
+      ],
+      "blocked_at": "2026-12-18T18:59:00Z"
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a9476f7fe2b6",
@@ -20925,7 +20933,7 @@
       "description": "A project of another machine, once added to a workspace, can't be removed from it. The only way out is to remove the whole machine (`atm machine remove`), which drops all its projects from every workspace.\n\n## What is missing\n- **The sidebar:** a remote project's right-click menu offers only *Copy path on <machine>* (`dashboard/src/lib/workspaces/project-menu.ts`), not *Remove from <workspace>…* as a local project does.\n- **The Workspaces screen:** remote projects are listed under their machine (`WorkspaceEditor.svelte`) with no remove button.\n- **The CLI:** `atm workspace remove-project` looks only at the workspace's local projects (`crates/atm-db/src/registry.rs`).\n- atm-lib already has `Machines::remove_from_workspace` (`crates/atm-lib/src/machines.rs`), tested, but no front end calls it.\n\n## Change\n- **CLI:** `atm workspace remove-project --machine <machine> (<project> | --all) [--server-workspace <W>] [<workspace>]`, the reverse of `add-project --machine`.\n- **App:** a command that calls `remove_from_workspace`, with its TypeScript binding.\n- **Dashboard:** *Remove from <workspace>…* in a remote project's right-click menu, and a remove button on its row in the Workspaces screen, with the same confirmation as a local project's. The projects' open tabs close, as for a local one. A remote entry for a machine workspace's projects (*all*) is removed the same way.\n- Nothing on the machine changes, and the machine stays listed.\n\n## Tests\n- Unit: the CLI command (one project, `--all`, not listed, unknown machine), the app command, the menu items for a remote project, and the editor's remove on a remote row.\n- e2e: add a remote project, remove it from the sidebar and from the Workspaces screen.\n- A test report with screenshots in `docs/test-reports/<task>/`, on the app with a remote project.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/commands/workspace.rs",
@@ -20935,7 +20943,7 @@
         "dashboard/src/lib/api/workspace-changes.ts"
       ],
       "created_at": "2026-12-17T17:12:30Z",
-      "updated_at": "2026-12-17T17:12:30Z",
+      "updated_at": "2026-12-18T18:59:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20948,7 +20956,13 @@
       "components": [
         "dashboard"
       ],
-      "number": 1107
+      "number": 1107,
+      "started_at": "2026-12-18T18:59:03Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28507-27bf-7057-bb64-541b17e8b453",
