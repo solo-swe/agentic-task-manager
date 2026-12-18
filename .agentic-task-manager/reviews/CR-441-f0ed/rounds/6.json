@@ -1,0 +1,26 @@
+{
+  "number": 6,
+  "kind": {
+    "kind": "commits",
+    "base": "9f3e8e2e172fd7a004474b9a68d94204455a2fac",
+    "head": "8c4bce6c9cbd732fd0654c0e26d9d5572be58b06",
+    "commits": [
+      "67fb6ed7123d0606227c2ca012658adba3ebb9f5",
+      "8c4bce6c9cbd732fd0654c0e26d9d5572be58b06"
+    ]
+  },
+  "files": [
+    {
+      "path": "docs/git-ref-store-design.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/sidedb-0.1-spike.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-18T00:59:57Z"
+}
