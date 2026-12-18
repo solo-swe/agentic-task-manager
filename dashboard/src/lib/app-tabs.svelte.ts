@@ -7,7 +7,7 @@
 // the app the window shows one workspace's tabs at a time (`perWorkspace`), and switching shows the other's, as it
 // left them, closing nothing. **Pinned tabs belong to the workspace:** the app shares them between its
 // windows (`onPins` reports a change, `syncPins` takes one from another window). **Open tabs belong to the window.**
-import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './address';
+import { addressParams, namesNewTab, sameAddress, withWorkspace, workspaceOf } from './address';
 import type { KeptTabs } from './api/shell';
 import type { HistoryEntry, TabHistory } from './navigation';
 import { getPref, setPref } from './prefs';
@@ -289,6 +289,12 @@ export class AppTabs implements TabHistory {
   /** The tabs the window shows: the workspace's (ATM-842) */
   get shown(): AppTab[] {
     return this.perWorkspace ? this.tabs.filter((t) => tabWorkspace(t) === this.workspace) : this.tabs;
+  }
+
+  /** The first tab of the workspace shown, in the sidebar's order, that shows what `address` does (ATM-1118,
+   * `sameAddress`); none when no tab does */
+  showing(address: string): AppTab | undefined {
+    return this.shown.find((t) => sameAddress(t.address, address));
   }
 
   /** The active tab */

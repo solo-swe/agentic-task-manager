@@ -15,6 +15,7 @@ import {
   reviewListOf,
   reviewOf,
   reviewProjectsOf,
+  sameAddress,
   taskPageAddress,
   taskPageOf,
   withBoardHidden,
@@ -34,6 +35,36 @@ import {
   settingsSectionOf,
   SETTINGS_SECTIONS,
 } from '../../src/lib/address';
+
+// ATM-1118: what a tab shows, for opening something already open to focus its tab
+describe('two addresses showing the same thing', () => {
+  it.each([
+    ['the same page', '/projects/a/list', '/projects/a/list'],
+    ['the same task over it', '/projects/a/list?task=ATM-1', '/projects/a/list?task=ATM-1'],
+    ['the query in another order', '/projects/a/list?task=ATM-1&sprint=S1', '/projects/a/list?sprint=S1&task=ATM-1'],
+    ['a filter or the view’s state aside', '/projects/a/list?status=todo', '/projects/a/list?q=x&group=sprint'],
+    ['a review’s sub-tab aside', '/projects/a/reviews/CR-7', '/projects/a/reviews/CR-7/diffs'],
+    ['the default workspace written or not', '/w/default/projects/a', '/projects/a'],
+    ['a hash aside', '/projects/a/documents/docs/x.md#top', '/projects/a/documents/docs/x.md'],
+  ])('%s: the same', (_, a, b) => {
+    expect(sameAddress(a, b)).toBe(true);
+  });
+
+  it.each([
+    ['another task over it', '/projects/a/list?task=ATM-1', '/projects/a/list?task=ATM-2'],
+    ['a task over one, none over the other', '/projects/a/list?task=ATM-1', '/projects/a/list'],
+    ['another document over it', '/projects/a/list?doc=docs/x.md', '/projects/a/list?doc=docs/y.md'],
+    ['another sprint', '/projects/a/list?sprint=S1', '/projects/a/list?sprint=S2'],
+    ['another view', '/projects/a/list', '/projects/a/kanban'],
+    ['another project', '/projects/a/list', '/projects/b/list'],
+    ['another workspace', '/w/team/projects/a/list', '/projects/a/list'],
+    ['another review', '/projects/a/reviews/CR-7', '/projects/a/reviews/CR-8'],
+    ['a task’s page and its project', '/projects/a/tasks/ATM-1', '/projects/a/tasks'],
+    ['Settings’ sections', '/settings', '/settings/about'],
+  ])('%s: not the same', (_, a, b) => {
+    expect(sameAddress(a, b)).toBe(false);
+  });
+});
 
 // ATM-964 (docs/settings-page-design.md §3, §4): Settings and Help, pages of their own
 describe('the Settings and Help pages’ addresses', () => {

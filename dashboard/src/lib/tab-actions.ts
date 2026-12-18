@@ -27,8 +27,12 @@ export function inBackground(e: MouseEvent): boolean {
 
 export interface TabActions {
   /** A new tab at `address`, right of this one, shown; in the `background`, this one stays shown (ATM-698: ⌘-click and
-   * a middle click; ⇧⌘-click brings it forward) */
+   * a middle click; ⇧⌘-click brings it forward). A tab already showing it is shown instead, the first in the sidebar's
+   * order (ATM-1118), background or not */
   open(address: string, background?: boolean): void;
+  /** A new tab at `address`, right of this one, shown, whatever tab shows it already: a tab's Duplicate, a Projects
+   * row's Open in New Tab (ATM-1118) */
+  duplicate(address: string): void;
   select(id: string): void;
   /** The `n`th Projects row of the workspace shown, from 1 (⌘1 to ⌘9, ATM-961), shown; nothing past the last */
   selectRow(n: number): void;
@@ -75,12 +79,16 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
     win.leave?.();
     return change();
   };
+  const select = (id: string) => go(id === tabs.active ? undefined : (leaving(() => tabs.select(id)) ?? undefined));
   return {
     open: (address, background = false) => {
-      if (background) void tabs.open(address, true);
+      const there = tabs.showing(address);
+      if (there) select(there.id);
+      else if (background) void tabs.open(address, true);
       else go(leaving(() => tabs.open(address)));
     },
-    select: (id) => go(id === tabs.active ? undefined : (leaving(() => tabs.select(id)) ?? undefined)),
+    duplicate: (address) => go(leaving(() => tabs.open(address))),
+    select,
     selectRow: (n) => {
       const row = tabs.shown.filter(isRow)[n - 1];
       if (row && row.id !== tabs.active) go(leaving(() => tabs.select(row.id)) ?? undefined);

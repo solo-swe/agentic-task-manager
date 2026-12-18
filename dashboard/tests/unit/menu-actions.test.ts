@@ -220,6 +220,7 @@ describe('the app’s menu on the page (T-512)', () => {
     const did: string[] = [];
     const tabs = {
       open: () => {},
+      duplicate: () => {},
       select: () => {},
       selectRow: () => {},
       close: () => did.push('close'),

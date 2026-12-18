@@ -452,6 +452,12 @@ test.describe('the dashboard in the atm app', () => {
     await page.locator('#kanban .kanban-card[data-id="T-001"]').click();
     await expect(tabs).toHaveCount(3);
     await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/tasks/T-001`));
+    // The review's link again: its tab, open already, is shown; no second one (ATM-1118)
+    await tabs.nth(0).click();
+    await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${tasksServer.projectId}/reviews/CR-2`));
+    await expect(tabs).toHaveCount(3);
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     // The Progress popup's Progress tab (CR-269): another page, a new tab, shown; the frozen board where it was
     const panel = page.locator('#progress-panel');
     await tabs.nth(0).click();
@@ -810,8 +816,17 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
     await expect(page.getByLabel('Summary')).toHaveValue('Half written');
 
-    // The same review in the other tab is its own page: no form open there
+    // A link to the review, open in a tab already: that tab is shown, its form as it was (ATM-1118)
+    await tabs.nth(1).click();
+    await expect(page.locator('#review-page')).toHaveCount(0);
     await tasksServer.pushLink(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByLabel('Summary')).toHaveValue('Half written');
+
+    // The same review in a copy of its tab (Duplicate) is its own page: no form open there
+    await tabs.nth(0).click({ button: 'right' });
+    await page.locator('#app-context-menu [data-item="duplicate"]').click();
     await expect(tabs).toHaveCount(3);
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
     await expect(page.getByLabel('Summary')).toHaveCount(0);
@@ -1012,22 +1027,27 @@ test.describe('the dashboard in the atm app', () => {
     await card.click({ button: 'middle' });
     await expect(tabs).toHaveCount(2);
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-    await card.click({ modifiers: ['ControlOrMeta', 'Shift'] });
+    const other = page.locator('.kanban-card[data-id="T-003"] .card-link');
+    await other.click({ modifiers: ['ControlOrMeta', 'Shift'] });
     await expect(tabs).toHaveCount(3);
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect.poll(() => addressOf(page)).toContain('T-004');
-    // A list row's name, the same: a real link to its task
+    await expect.poll(() => addressOf(page)).toContain('T-003');
+    // A list row's name, the same: a real link to its task. T-004 is open in a tab already: that tab is shown instead
+    // of a second one (ATM-1118), though the click asked for the background
     await tabs.nth(0).click({ timeout: 5000 });
     await page.locator('#tab-list').click();
     const row = page.locator('.task-card[data-id="T-004"] a.task-name');
     await expect(row).toHaveAttribute('href', /T-004/);
     await row.click({ modifiers: ['ControlOrMeta'] });
-    await expect(tabs).toHaveCount(4);
-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-    // A plain click opens it here
+    await expect(tabs).toHaveCount(3);
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => addressOf(page)).toContain('T-004');
+    // A plain click opens it here, whatever tab shows it already
+    await tabs.nth(0).click({ timeout: 5000 });
     await row.click();
     await expect.poll(() => addressOf(page)).toContain('T-004');
-    await expect(tabs).toHaveCount(4);
+    await expect(tabs).toHaveCount(3);
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
   });
 
   // ATM-699 (docs/tabs-and-navigation-design.md §4.5): atm's own right-click menus, WebKit's turned off
@@ -1100,6 +1120,7 @@ test.describe('the dashboard in the atm app', () => {
       'Close',
       'Close Other Tabs',
     ]);
+    // A copy, though the tab shows its address already (ATM-1118)
     await item('duplicate').click();
     await expect(tabs).toHaveCount(3);
     await tabs.nth(0).click({ button: 'right' });
@@ -1464,6 +1485,22 @@ test.describe('the dashboard in the atm app', () => {
     await expect(open).toHaveCount(2);
     await expect(rows.nth(0)).not.toHaveClass(/current/);
     await expect(rows.nth(0)).toHaveAttribute('data-address', new RegExp(`^/projects/${id}/kanban`));
+    // The same card again from the row: the task's tab, open already, is shown; no second one (ATM-1118)
+    const taskPage = addressOf(page);
+    await rows.nth(0).locator('[role="tab"]').click();
+    await page.locator('#kanban .kanban-card').first().click();
+    await expect.poll(() => addressOf(page)).toBe(taskPage);
+    await expect(open).toHaveCount(2);
+    // A row's Open in New Tab: a copy of the row, though the row shows its address
+    await rows.nth(0).locator('[role="tab"]').click({ button: 'right' });
+    await page.locator('#app-context-menu [data-item="open-tab"]').click();
+    await expect(open).toHaveCount(3);
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^/projects/${id}/kanban`));
+    const copy = page.locator('#app-sidebar-open [role="tab"][aria-selected="true"]');
+    await expect(copy).toHaveCount(1);
+    await copy.click({ button: 'right' });
+    await page.locator('#app-context-menu [data-item="close"]').click();
+    await expect(open).toHaveCount(2);
     // Always there: no ×; its menu has no Close, Pin or Freeze
     await expect(rows.nth(0).locator('.app-sidebar-tab-close')).toHaveCount(0);
     await rows.nth(0).locator('[role="tab"]').click({ button: 'right' });

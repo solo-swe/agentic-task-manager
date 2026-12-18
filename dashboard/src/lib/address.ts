@@ -563,6 +563,22 @@ export function taskPageAddress(address: string, project: string, key: string): 
   return formatAddress(params);
 }
 
+/** What is open over a page, in its query: a task's details, a document, a sprint */
+const OVER_KEYS = ['task', 'doc', 'sprint'];
+
+/** Whether two addresses show the same thing (ATM-1118): the same page (its path; a review's sub-tab, the page's own
+ * view of it, aside) and the same task, document and sprint open over it, whatever the query's order; the rest of the
+ * query (filters, the view's state) aside */
+export function sameAddress(a: string, b: string): boolean {
+  const shows = (address: string) => {
+    const params = addressParams(address);
+    return [...PATH_KEYS.filter((k) => k !== 'section'), ...OVER_KEYS]
+      .map((k) => (params.has(k) ? `${k}=${params.getAll(k).join('\n')}` : ''))
+      .join('\0');
+  };
+  return shows(a) === shows(b);
+}
+
 /** The workspace an address is in: its `/w/<w>`, else `default` */
 export function workspaceOf(address: string): string {
   return addressParams(address).get('workspace') || DEFAULT_WORKSPACE;

@@ -72,8 +72,11 @@ export interface MenuDeps {
   tabs(): readonly AppTab[];
   /** Open `address` here, in the tab shown */
   go(address: string): void;
-  /** A new tab at `address`; in the `background`, right of this one */
+  /** A new tab at `address`; in the `background`, right of this one; a tab already showing it is shown instead
+   * (ATM-1118) */
   openTab(address: string, background?: boolean): void;
+  /** A copy of a tab at `address`, a new tab whatever tab shows it already (ATM-1118) */
+  duplicateTab(address: string): void;
   closeTab(id: string): void;
   /** A new window at `address`; whether it opened */
   openWindow(address: string): Promise<boolean>;
@@ -139,7 +142,7 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
       // copy of it in Open, its link, and its project's workspace items
       if (tab.home !== undefined)
         return [
-          { id: 'open-tab', label: 'Open in New Tab', run: () => deps.openTab(tab.address) },
+          { id: 'open-tab', label: 'Open in New Tab', run: () => deps.duplicateTab(tab.address) },
           { id: 'copy-link', label: 'Copy Link', run: copyLink(deps, tab.address) },
           ...separatedFirst(projectOf(tab.address, deps)),
         ];
@@ -164,7 +167,7 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
       return [
         ...pinning,
         ...freezing,
-        { id: 'duplicate', label: 'Duplicate', run: () => deps.openTab(tab.address) },
+        { id: 'duplicate', label: 'Duplicate', run: () => deps.duplicateTab(tab.address) },
         {
           id: 'to-window',
           label: 'Move to New Window',

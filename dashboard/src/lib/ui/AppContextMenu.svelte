@@ -67,6 +67,7 @@
     tabs: () => appTabs.tabs,
     go: (address) => navigate(address),
     openTab: (address, background) => tabs.open(address, background),
+    duplicateTab: (address) => tabs.duplicate(address),
     closeTab: (id) => tabs.close(id),
     openWindow,
     // Pinning, freezing and duplicating are tab-focused's only (ATM-892)

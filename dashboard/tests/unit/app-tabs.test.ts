@@ -405,6 +405,33 @@ describe('pinned tabs (ATM-807)', () => {
   });
 });
 
+// ATM-1118: opening what a tab already shows focuses that tab
+describe('the tab showing an address', () => {
+  it('the first in the sidebar’s order (the pinned before the open), the same page and what is over it', () => {
+    const tabs = new AppTabs();
+    tabs.start('/projects/a/list?task=ATM-1');
+    tabs.open('/projects/b');
+    tabs.open('/projects/a/list?task=ATM-1&q=x');
+    const [first, , third] = tabs.tabs;
+    expect(tabs.showing('/projects/a/list?task=ATM-1')?.id).toBe(first.id);
+    // Pinned, the third comes first in the sidebar
+    tabs.place(third.id, true);
+    expect(tabs.showing('/projects/a/list?task=ATM-1')?.id).toBe(third.id);
+    expect(tabs.showing('/projects/a/list?task=ATM-2')).toBeUndefined();
+    expect(tabs.showing('/projects/c')).toBeUndefined();
+  });
+
+  it('among the workspace shown’s tabs only', () => {
+    const tabs = new AppTabs();
+    tabs.perWorkspace = true;
+    tabs.start('/projects/a');
+    tabs.switchTo('work');
+    expect(tabs.showing('/projects/a')).toBeUndefined();
+    tabs.switchTo('default');
+    expect(tabs.showing('/projects/a')?.address).toBe('/projects/a');
+  });
+});
+
 describe('tabs per workspace (ATM-842)', () => {
   const shown = (tabs: AppTabs) => tabs.shown.map((t) => `${t.address}${t.pinned ? '*' : ''}`);
   /** A window with tabs in default and work; `pins` as the app shares them */
