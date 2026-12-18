@@ -590,6 +590,51 @@ test.describe('the dashboard in the atm app', () => {
     await expect(tabs).toHaveCount(3);
   });
 
+  // ATM-1117 (inbox IN-63): back to the tab used before, as Firefox, Chrome and VS Code do, not to the one beside it
+  test('closing a review opened from the board goes back to the board, not the tab beside it; then to the one used before', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    const data = loadFixture('standard');
+    Object.assign(
+      data.tasks.find((t) => t.id === 'T-004')!,
+      {
+        status: 'in_review',
+        code_reviews: [{ id: 'r2', ref: 'CR-2' }],
+      },
+    );
+    tasksServer.use(data);
+    const id = tasksServer.projectId;
+    const board = `/projects/${id}/kanban`;
+    tasksServer.restoredTabs = { addresses: [board, `/projects/${id}/list`, `/projects/${id}/timeline`], active: 0 };
+    await page.goto('/');
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]:not(#app-sidebar-projects *)');
+    await expect(tabs).toHaveCount(3);
+    // The board frozen, so its card's review link opens a tab of its own, beside it
+    await tabs.nth(0).click({ button: 'right' });
+    await page.locator('#app-context-menu [data-item="freeze"]').click();
+    await page.locator('.kanban-card[data-id="T-004"] .card-review .review-link').click();
+    await expect(tabs).toHaveCount(4);
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${id}/reviews/CR-2`));
+    // Closed with its ×: the board, not the list beside it
+    const review = page.locator('.app-sidebar-tab:not(.app-sidebar-row)').nth(1);
+    await review.hover();
+    await review.locator('.app-sidebar-tab-close').click();
+    await expect(tabs).toHaveCount(3);
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    // Switching around: the timeline, then the list; closing the list goes back to the timeline, then to the board
+    await tabs.nth(2).click();
+    await tabs.nth(1).click();
+    await tasksServer.chooseMenu({ kind: 'close_tab' });
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`/projects/${id}/timeline`));
+    await tasksServer.chooseMenu({ kind: 'close_tab' });
+    await expect.poll(() => addressOf(page)).toMatch(new RegExp(`^${board}`));
+    await expect(tabs).toHaveCount(1);
+  });
+
   // ATM-887 (inbox IN-26): every page has the status bar, the review's too, at the window's bottom
   test('every page has the status bar at the window’s bottom, a review’s too @webkit', async ({
     page,

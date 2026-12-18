@@ -145,6 +145,92 @@ describe('the app’s tabs (T-514): a tab is an address', () => {
     expect(tabs.close(tabs.tabs[0].id)).toBeNull();
   });
 
+  // ATM-1117: back to the tab used before, as Firefox, Chrome and VS Code do, not to a neighbor
+  describe('closing the active tab goes back to the one used before it', () => {
+    const at = (tabs: AppTabs, address: string) => tabs.tabs.find((t) => t.address === address)!.id;
+    /** a, b, c, d open, a shown */
+    const four = () => {
+      const tabs = new AppTabs();
+      tabs.start('/projects/a/kanban');
+      for (const p of ['b', 'c', 'd']) tabs.open(`/projects/${p}/kanban`);
+      tabs.select(at(tabs, '/projects/a/kanban'));
+      return tabs;
+    };
+
+    it('the board a review was opened from, not the tab beside it', () => {
+      const tabs = four();
+      tabs.open('/projects/a/reviews/CR-7');
+      expect(addresses(tabs)[1]).toBe('/projects/a/reviews/CR-7');
+      expect(tabs.close(tabs.active)).toBe('/projects/a/kanban');
+    });
+
+    it('after switching around, the last used still open, Pinned or Open alike, each time', () => {
+      const tabs = four();
+      tabs.place(at(tabs, '/projects/d/kanban'), true);
+      tabs.select(at(tabs, '/projects/d/kanban'));
+      tabs.select(at(tabs, '/projects/b/kanban'));
+      tabs.select(at(tabs, '/projects/c/kanban'));
+      expect(tabs.close(tabs.active)).toBe('/projects/b/kanban');
+      expect(tabs.close(tabs.active)).toBe('/projects/d/kanban');
+      expect(tabs.close(tabs.active)).toBe('/projects/a/kanban');
+    });
+
+    it('closing another tab changes nothing, and it is never gone back to', () => {
+      const tabs = four();
+      tabs.select(at(tabs, '/projects/c/kanban'));
+      tabs.select(at(tabs, '/projects/b/kanban'));
+      expect(tabs.close(at(tabs, '/projects/c/kanban'))).toBeUndefined();
+      expect(tabs.current?.address).toBe('/projects/b/kanban');
+      expect(tabs.close(tabs.active)).toBe('/projects/a/kanban');
+    });
+
+    it('the one used before reopened is a new tab: the reopened one goes back to where it was reopened from', () => {
+      const tabs = four();
+      tabs.select(at(tabs, '/projects/c/kanban'));
+      tabs.close(tabs.active);
+      tabs.select(at(tabs, '/projects/b/kanban'));
+      expect(tabs.reopen()).toBe('/projects/c/kanban');
+      expect(tabs.close(tabs.active)).toBe('/projects/b/kanban');
+    });
+
+    it('none used yet: a neighbor, the next, else the one before; the last one closed says so', () => {
+      const tabs = new AppTabs();
+      tabs.start('/projects/a');
+      tabs.open('/projects/b', true);
+      tabs.open('/projects/c', true);
+      expect(addresses(tabs)).toEqual(['/projects/a', '/projects/c', '/projects/b']);
+      // a was shown from the start, and only it: the next
+      expect(tabs.close(tabs.active)).toBe('/projects/c');
+      expect(tabs.close(tabs.active)).toBe('/projects/b');
+      expect(tabs.close(tabs.active)).toBeNull();
+    });
+
+    it('not kept over a reload: the first close after one goes to a neighbor', () => {
+      const storage = memory();
+      const before = new AppTabs(storage);
+      before.start('/projects/a/kanban');
+      before.open('/projects/b/kanban');
+      before.select(before.tabs[0].id);
+      before.open('/projects/a/reviews/CR-7');
+      const after = new AppTabs(storage);
+      after.start('/projects/a/reviews/CR-7');
+      expect(addresses(after)).toEqual(['/projects/a/kanban', '/projects/a/reviews/CR-7', '/projects/b/kanban']);
+      expect(after.close(after.active)).toBe('/projects/b/kanban');
+    });
+
+    it('within the workspace shown: one used in another is never gone back to', () => {
+      const tabs = new AppTabs();
+      tabs.perWorkspace = true;
+      tabs.start('/w/work/projects/a');
+      tabs.open('/w/work/projects/b');
+      tabs.switchTo('home');
+      tabs.open('/w/home/projects/x');
+      tabs.switchTo('work');
+      expect(tabs.current?.address).toBe('/w/work/projects/b');
+      expect(tabs.close(tabs.active)).toBe('/w/work/projects/a');
+    });
+  });
+
   it('moves a tab, and IDs are never reused', () => {
     const tabs = new AppTabs();
     tabs.start('/a');

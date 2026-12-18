@@ -109,6 +109,9 @@ const HISTORY_LIMIT = 50;
 /** How many closed tabs each workspace keeps to reopen (ATM-889): the oldest go first */
 export const CLOSED_LIMIT = 25;
 
+/** How many tabs the window remembers using, to go back to when the active one closes (ATM-1117): the oldest go first */
+const USED_LIMIT = 100;
+
 /** A tab closed, to reopen (ATM-889): the tab as it was (its address, its history, pinned or not), and the tab it was
  * before in the list, to go back there */
 interface ClosedTab {
@@ -145,6 +148,10 @@ export class AppTabs implements TabHistory {
   /** The tabs closed in this window, the latest last (ATM-889): each workspace's last CLOSED_LIMIT, kept over a reload,
    * not over a quit */
   closed = $state<ClosedTab[]>([]);
+  /** The tabs shown in this window, the one used last last (ATM-1117: closing the active tab goes back to the one used
+   * before it, as Firefox, Chrome and VS Code do). Not kept over a reload: the first close after one goes to a
+   * neighbor. Nothing drawn reads it: a plain list */
+  #used: string[] = [];
 
   /** Where the frozen tabs' addresses are kept across restarts (ATM-890) */
   #frozenStore: FrozenStore | null;
@@ -415,9 +422,10 @@ export class AppTabs implements TabHistory {
     return this.select(shown[to].id);
   }
 
-  /** Close tab `id`. When it was active, the one taking its place among those shown (the next, else the one before)
-   * is, and its address is the answer, to go to; the workspace's last tab closed opens All Projects in it while other
-   * workspaces have tabs (ATM-842); `null` when it was the window's last tab (the window closes); `undefined`
+  /** Close tab `id`. When it was active, the one taking its place among those shown is, and its address is the
+   * answer, to go to: the one used last of those still open (ATM-1117: back to the board a review was opened from),
+   * else its neighbor (the next, else the one before); the workspace's last tab closed opens All Projects in it while
+   * other workspaces have tabs (ATM-842); `null` when it was the window's last tab (the window closes); `undefined`
    * when nothing else changes */
   close(id: string): string | null | undefined {
     const tab = this.tabs.find((t) => t.id === id);
@@ -427,6 +435,7 @@ export class AppTabs implements TabHistory {
     const place = this.tabs.indexOf(tab);
     this.#keepClosed(tab, this.tabs[place + 1]?.id ?? null);
     this.tabs.splice(place, 1);
+    this.#used = this.#used.filter((u) => u !== id);
     if (tab.frozen) this.#keepFrozen();
     this.#reportPins();
     if (this.tabs.length === 0) {
@@ -439,7 +448,8 @@ export class AppTabs implements TabHistory {
     }
     const shown = this.shown;
     if (shown.length === 0) return this.append(withWorkspace(ALL_PROJECTS, this.workspace));
-    return this.select(shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
+    const before = [...this.#used].reverse().find((u) => shown.some((t) => t.id === u));
+    return this.select(before ?? shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
   }
 
   /** Whether a tab closed in the workspace shown can be reopened (ATM-889) */
@@ -670,10 +680,18 @@ export class AppTabs implements TabHistory {
     this.#save();
   }
 
-  /** Tab `tab` is now shown: its workspace is the window's */
+  /** Tab `tab` is now shown: its workspace is the window's, and it is the one used last (the one shown before it, if
+   * it became active another way, a start, used just before) */
   #show(tab: AppTab) {
+    if (this.active && this.active !== tab.id && !this.#used.includes(this.active)) this.#use(this.active);
+    this.#use(tab.id);
     this.active = tab.id;
     if (this.perWorkspace) this.workspace = tabWorkspace(tab);
+  }
+
+  /** Tab `id`, the one used last */
+  #use(id: string) {
+    this.#used = [...this.#used.filter((u) => u !== id), id].slice(-USED_LIMIT);
   }
 
   /** The active tab moved: a move to another workspace's page takes the window there; a pinned tab's move
