@@ -230,21 +230,20 @@ describe('atm review', () => {
     }
   });
 
-  test('an approved live review covers its task’s done until its change moves', () => {
+  test('a live review is commented on and closed, never approved, and finishes no task (ATM-1123)', () => {
     const root = project();
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\n');
       ok(['review', 'live', '--task', 'T-1'], root, AGENT);
       assert.equal(task(root, 'T-1').status, 'in_progress');
-      ok(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
-      // Changed since the approval: the agent may not be done without another review
-      fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\nfive\n');
-      assert.notEqual(atm(['task', 'state', 'T-1', 'done'], root, AGENT).code, 0);
-      // As approved: done, the approval naming the live review
-      fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\n');
-      const done = ok(['task', 'state', 'T-1', 'done'], root, AGENT);
-      assert.match(done.stdout, /approved in the live review CR-1/);
-      assert.equal(task(root, 'T-1').status, 'done');
+      const refused = atm(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
+      assert.notEqual(refused.code, 0);
+      assert.match(refused.stderr, /never approved/);
+      assert.equal(ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().header.status, 'live');
+      // A comment and a close are its decisions; the task stays in progress
+      ok(['review', 'submit', 'CR-1', '--comment', '--body', 'Looks right.'], root, HAKAN);
+      ok(['review', 'close', 'CR-1', '--reason', 'Seen.'], root, HAKAN);
+      assert.equal(task(root, 'T-1').status, 'in_progress');
     } finally {
       removeDir(root);
     }

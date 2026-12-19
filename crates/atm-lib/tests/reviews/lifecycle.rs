@@ -148,17 +148,17 @@ fn tasks_added_to_a_waiting_review_are_checked_first_and_a_refusal_writes_nothin
     assert_eq!(t["status"], "in_review");
 }
 
-/// ATM-712: a live review's approval reaches its task in two moves, into review then approved, both tried first
+/// ATM-712: a review's approval reaches a task not in review in two moves, into review then approved, both tried first
 #[test]
-fn a_live_approval_that_cant_reach_its_task_writes_nothing() {
+fn an_approval_that_cant_reach_its_task_writes_nothing() {
     let dir = dir();
     let tasks = serde_json::json!([
         { "id": "T-1", "name": "One", "type": "feature", "status": "blocked" },
     ]);
     let project = project_of(&dir.0, "claude:1", &tasks, &serde_json::json!({}));
-    let note = "approved in the live review CR-1".try_into().unwrap();
-    let moves = atm_lib::lifecycle::live_approval(&note);
-    assert!(atm_lib::lifecycle::check_live_approval(&project, &tid("T-1"), &moves).is_err());
+    let note = "approved in CR-1".try_into().unwrap();
+    let moves = atm_lib::lifecycle::standing_approval(&note);
+    assert!(atm_lib::lifecycle::check_standing_approval(&project, &tid("T-1"), &moves).is_err());
     assert_eq!(task(&project, "T-1")["status"], "blocked");
 }
 

@@ -438,9 +438,10 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
 #[cfg(test)]
 mod tests;
 
-/// A live review's approval of a task in progress (§3.5): into review, then approved, each with `note`.
+/// A review's approval that still counts, reaching a task not in review yet (ATM-1112): into review, then approved,
+/// each with `note`.
 #[must_use]
-pub fn live_approval(note: &NoteText) -> [StatusCommand; 2] {
+pub fn standing_approval(note: &NoteText) -> [StatusCommand; 2] {
     [
         StatusCommand::Review {
             note: Some(note.clone()),
@@ -451,14 +452,18 @@ pub fn live_approval(note: &NoteText) -> [StatusCommand; 2] {
     ]
 }
 
-/// Whether a live review's approval (`moves`, [`live_approval`]) can reach task `id` (§3.5): both tried before either
-/// is written, so the task is never left in review without the approval (ATM-712). Writes nothing.
+/// Whether a review's approval (`moves`, [`standing_approval`]) can reach task `id`: both tried before either is
+/// written, so the task is never left in review without the approval (ATM-712). Writes nothing.
 ///
 /// # Errors
 /// The task table refuses one of the two moves.
-pub fn check_live_approval(project: &Project, id: &TaskId, moves: &[StatusCommand]) -> Result<()> {
+pub fn check_standing_approval(
+    project: &Project,
+    id: &TaskId,
+    moves: &[StatusCommand],
+) -> Result<()> {
     check_moves(project, &[(id.clone(), moves.to_vec())], &|key, e| {
-        Error::failed(format!("the live review's approval can't reach {key}: {e}"))
+        Error::failed(format!("the review's approval can't reach {key}: {e}"))
     })
 }
 

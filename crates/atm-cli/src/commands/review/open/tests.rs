@@ -282,21 +282,54 @@ fn a_live_review_is_of_the_working_copy_and_its_next_round_is_too() {
     assert_eq!(header["status"], json!("live"));
 }
 
-/// A task finished whose change an approved live review covers is approved in it, and said so
+/// ATM-1123: a live review is never approved, so a task under one is never approved in it at done
 #[test]
-fn a_task_done_under_an_approved_live_review_is_approved_in_it() {
+fn a_live_review_is_refused_approval_and_done_says_nothing_of_it() {
     let dir = TestDir::new();
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
     review(&mut f, &["live", "--task", "T-1", "--base", "base"], TEXT).unwrap();
     let person = ["submit", "CR-1", "--approve", "--agent", "Hakan Serce"];
-    review(&mut f, &person, TEXT).unwrap();
+    let refused = review(&mut f, &person, TEXT).unwrap_err();
+    assert!(refused.to_string().contains("never approved"), "{refused}");
+    let state = command::<crate::commands::task::TaskCommand>(&["state", "T-1", "done"]);
+    let _ = crate::commands::task::run(state, TEXT, &mut f);
+    let said = printed();
+    assert!(!said.contains("approved in"), "{said}");
+}
+
+/// ATM-1112: a task in progress whose latest review, of a range, is approved with no commit on the task since is
+/// approved in it at done, and said so
+#[test]
+fn a_task_done_under_an_approval_that_still_counts_is_approved_in_it() {
+    use atm_lib::reviews::{self, Actor, NewReview, NewRound, RoundKind, Status};
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    reviews::store(f.project().unwrap())
+        .unwrap()
+        .create_review(NewReview {
+            title: "x".into(),
+            summary: String::new(),
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+            author: Some(Actor::from(AGENT)),
+            reviewers: Vec::new(),
+            status: Status::Approved,
+            first: NewRound {
+                kind: RoundKind::Range {
+                    base: "a".repeat(40),
+                    head: "b".repeat(40),
+                },
+                submodule: None,
+                files: Vec::new(),
+                patch: reviews::Patch(String::new()),
+                by: Actor::from(AGENT),
+                note: None,
+            },
+        })
+        .unwrap();
     let state = command::<crate::commands::task::TaskCommand>(&["state", "T-1", "done"]);
     crate::commands::task::run(state, TEXT, &mut f).unwrap();
     let said = printed();
-    assert!(
-        said.starts_with("T-1: approved in the live review CR-1\n"),
-        "{said}"
-    );
+    assert!(said.starts_with("T-1: approved in CR-1\n"), "{said}");
 }
 
 /// ATM-1112: an agent's done on a task approved in a range's review, a commit recorded on it since that the range

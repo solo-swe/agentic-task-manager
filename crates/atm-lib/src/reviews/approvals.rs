@@ -41,6 +41,10 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
         return Ok(None);
     };
     let review = reviews.get_review(&header.reference)?;
+    // A live review's approval (its last round the working copy's), from an atm before ATM-1123: it finishes no task
+    if let Some(RoundKind::Working { .. }) = review.rounds.last().map(|last| &last.kind) {
+        return Ok(None);
+    }
     let (Some(last), Some(vcs)) = (
         review.rounds.last(),
         project.vcs().filter(|v| v.in_repository()),
@@ -48,28 +52,21 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
         return Ok(Some(TaskApproval::Current(header)));
     };
     let repo = rounds::repository(&vcs, last)?;
-    let by = project.review_actor();
-    let current = match &last.kind {
-        RoundKind::Working { base } => {
-            rounds::from_working(&repo, base, &by)?.patch
-                == reviews.round_diff(&header.id, last.number)?
-        }
-        RoundKind::Files => {
-            let paths = last
-                .files
-                .iter()
-                .map(|f| atm_common::ProjectPath::parse(&f.path))
-                .collect::<Result<Vec<_>>>()?;
-            rounds::from_files(&repo, &paths, &by)?.patch
-                == reviews.round_diff(&header.id, last.number)?
-        }
-        RoundKind::Range { .. } | RoundKind::Commits { .. } | RoundKind::Commit { .. } => {
-            let recorded = project
-                .store()
-                .get_task(id)?
-                .and_then(|t| t.commit().map(ToString::to_string));
-            recorded.is_none_or(|sha| reviewed(&repo, &review, &sha))
-        }
+    // Rounds of files: those files still what was approved; rounds of commits: no commit on the task they don't hold
+    let current = if last.kind == RoundKind::Files {
+        let paths = last
+            .files
+            .iter()
+            .map(|f| atm_common::ProjectPath::parse(&f.path))
+            .collect::<Result<Vec<_>>>()?;
+        rounds::from_files(&repo, &paths, &project.review_actor())?.patch
+            == reviews.round_diff(&header.id, last.number)?
+    } else {
+        let recorded = project
+            .store()
+            .get_task(id)?
+            .and_then(|t| t.commit().map(ToString::to_string));
+        recorded.is_none_or(|sha| reviewed(&repo, &review, &sha))
     };
     Ok(Some(if current {
         TaskApproval::Current(header)
@@ -127,9 +124,9 @@ pub fn apply_approval(project: &mut Project, id: &TaskId) -> Result<Option<Revie
             if kind == Kind::Active || (kind == Kind::Todo && by_person) =>
         {
             let note = NoteText::try_from(format!("approved in {}", header.reference))?;
-            let moves = crate::lifecycle::live_approval(&note);
+            let moves = crate::lifecycle::standing_approval(&note);
             // Both moves tried first (ATM-712): never in review without the approval
-            crate::lifecycle::check_live_approval(project, id, &moves)?;
+            crate::lifecycle::check_standing_approval(project, id, &moves)?;
             for change in &moves {
                 change_task_status(project, change, id, None)?;
             }

@@ -1,9 +1,9 @@
 //! What a review's events do to its tasks, checked on a copy, on the in-memory stores: the tasks a review can't reach,
-//! a live approval the task table refuses, and the author's own task whose claim ran out, still in progress.
+//! an approval the task table refuses, and the author's own task whose claim ran out, still in progress.
 
 use serde_json::json;
 
-use super::{Event, StatusCommand, check, check_live_approval, check_open, live_approval};
+use super::{Event, StatusCommand, check, check_open, check_standing_approval, standing_approval};
 use crate::reviews::test_support::{
     AGENT, HAKAN, LATER, NOW, claim, in_progress, new_review, project, project_at, review, tasks,
     tid, with_status,
@@ -13,7 +13,7 @@ use crate::runtime::MemoryRuntime;
 use atm_common::task::NoteText;
 
 fn note() -> NoteText {
-    NoteText::try_from("approved in the live review CR-1".to_owned()).unwrap()
+    NoteText::try_from("approved in CR-1".to_owned()).unwrap()
 }
 
 /// A task in progress the project has; one in to do too for a person (ATM-1112: an approval that still counts, its
@@ -22,21 +22,21 @@ fn note() -> NoteText {
 fn an_approval_reaches_a_task_in_progress_the_project_has_and_one_in_to_do_for_a_person() {
     let list = tasks(&[in_progress("T-1"), with_status("T-2", "todo")]);
     let p = project(&list, HAKAN);
-    let moves: Vec<StatusCommand> = live_approval(&note()).to_vec();
-    check_live_approval(&p, &tid("T-1"), &moves).unwrap();
+    let moves: Vec<StatusCommand> = standing_approval(&note()).to_vec();
+    check_standing_approval(&p, &tid("T-1"), &moves).unwrap();
     assert_eq!(
-        check_live_approval(&p, &tid("T-9"), &moves)
+        check_standing_approval(&p, &tid("T-9"), &moves)
             .unwrap_err()
             .to_string(),
         "no task T-9"
     );
-    check_live_approval(&p, &tid("T-2"), &moves).unwrap();
+    check_standing_approval(&p, &tid("T-2"), &moves).unwrap();
     let agent = project(&list, AGENT);
-    let refused = check_live_approval(&agent, &tid("T-2"), &moves).unwrap_err();
+    let refused = check_standing_approval(&agent, &tid("T-2"), &moves).unwrap_err();
     assert!(
         refused
             .to_string()
-            .starts_with("the live review's approval can't reach T-2: "),
+            .starts_with("the review's approval can't reach T-2: "),
         "{refused}"
     );
 }

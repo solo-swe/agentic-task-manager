@@ -9,7 +9,7 @@ use crate::state::SkipResolution;
 use super::{
     Error, Kind, NewReview, NewRound, Project, Result, ReviewHeader, ReviewRef, ReviewStore,
     Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work, agent_of_tasks, ask_review,
-    change_task_status, checkpoint_now, key_of_id, link, resolve, review_keys, store,
+    change_task_status, key_of_id, link, resolve, review_keys, store,
 };
 
 /// Open a review, link its tasks, and put them in review (one waiting on its reviewers; a draft or a live one leaves
@@ -160,8 +160,8 @@ pub fn edit_summary(project: &mut Project, reference: &ReviewRef, summary: &str)
 
 /// A reviewer submits (§3.11's *Submit*); approving or sending back is every named task's decision, recorded as the
 /// reviewer: approved, or changes requested with a note linking the review (`atm loop next` then hands the task back).
-/// A task not in review (a live review's, still in progress) waits for [`apply_live_approval`]. `overriding`: a
-/// person's explicit override of who may decide, with why, recorded in the review (the rules' `submit`).
+/// A task not in review is left as it is. `overriding`: a person's explicit override of who may decide, with why,
+/// recorded in the review (the rules' `submit`).
 ///
 /// # Errors
 /// What the review's rules refuse, or a store error.
@@ -183,11 +183,6 @@ pub fn submit(
         also_open: &[],
     };
     let outcome = crate::lifecycle::check(project, &before, &event, &by)?;
-    // A live review is approved as the working copy is now (ATM-576): that is the checkpoint its task's change is
-    // compared with when it is done
-    if verdict == Verdict::Approve && before.header.status == Status::Live {
-        checkpoint_now(project, reference)?;
-    }
     Reviews::new(&mut reviews).submit(reference, verdict, body, overriding, &by)?;
     let after = reviews.get_review(reference)?;
     for (id, command) in outcome.tasks {

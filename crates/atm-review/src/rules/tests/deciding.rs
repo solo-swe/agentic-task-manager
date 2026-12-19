@@ -322,11 +322,12 @@ fn who_isnt_a_decider_is_refused_every_verdict_without_an_override() {
 
 /// Each status and decision: allowed or refused, the status it leaves, and whether the reviewer's words are kept
 #[test]
-fn an_approval_is_for_an_open_live_or_sent_back_review_and_a_send_back_for_an_open_one() {
+fn an_approval_is_for_an_open_or_sent_back_review_and_a_send_back_for_an_open_one() {
     for (status, verdict, after) in [
         (Status::Draft, Verdict::Approve, None),
         (Status::Waiting, Verdict::Approve, Some(Status::Approved)),
-        (Status::Live, Verdict::Approve, Some(Status::Approved)),
+        // A live review is commented on and closed, never approved (ATM-1123)
+        (Status::Live, Verdict::Approve, None),
         // Sent back, then approved after all (ATM-609)
         (
             Status::ChangesRequested,

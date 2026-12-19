@@ -1,20 +1,16 @@
 //! Live reviews on a mock working copy whose diff a test changes: the working copy as the round after the stored ones,
-//! a checkpoint only when it changed, and an approval that covers a task while its change is what was approved.
+//! a checkpoint only when it changed, and no approval (ATM-1123).
 
 use std::sync::{Arc, Mutex};
 
 use atm_vcs::{Diff, MockVersionControl, Vcs};
 
 use super::super::test_support::{
-    AGENT, HAKAN, as_actor, in_progress, new_review, notes, project, project_on, review, task,
-    tasks, tid,
+    HAKAN, in_progress, new_review, project, project_on, review, task, tasks,
 };
-use super::{
-    apply_live_approval, checkpoint_now, live_approval_for, subscribe_working_copy, working_now,
-};
+use super::{checkpoint_now, subscribe_working_copy, working_now};
 use crate::project::Project;
 use crate::reviews::{Actor, Patch, ReviewRef, RoundKind, Status, Verdict, create, submit};
-
 const BASE: &str = "1111111111111111111111111111111111111111";
 
 /// A working copy whose diff against any base is what `diff` holds
@@ -89,51 +85,20 @@ fn a_checkpoint_is_made_only_of_a_working_copy_that_changed() {
     assert_eq!(review(&p, "CR-1").rounds.len(), 2);
 }
 
+/// ATM-1123: a live review is commented on and closed, never approved; the refusal writes nothing, no checkpoint
+/// either, and its task stays in progress
 #[test]
-fn an_approved_live_review_covers_its_task_while_the_change_is_what_was_approved() {
+fn a_live_review_is_never_approved_and_its_refusal_writes_nothing() {
     let (mut p, diff) = live();
-    submit(&mut p, &cr1(), Verdict::Approve, None, None).unwrap();
+    *diff.lock().unwrap() = "two".into();
+    let refused = submit(&mut p, &cr1(), Verdict::Approve, None, None).unwrap_err();
+    assert!(refused.to_string().contains("never approved"), "{refused}");
+    let after = review(&p, "CR-1");
     assert_eq!(
-        live_approval_for(&p, &tid("T-1"))
-            .unwrap()
-            .unwrap()
-            .reference,
-        cr1()
+        (after.header.status, after.rounds.len(), after.chains.len()),
+        (Status::Live, 1, 0)
     );
-    // Changed since: not what was approved
-    *diff.lock().unwrap() = "three".into();
-    assert_eq!(live_approval_for(&p, &tid("T-1")).unwrap(), None);
-}
-
-#[test]
-fn a_review_not_approved_or_without_version_control_covers_nothing() {
-    let (p, _) = live();
-    assert_eq!(
-        live_approval_for(&p, &tid("T-1")).unwrap(),
-        None,
-        "live, not approved yet"
-    );
-    let bare = project(&tasks(&[in_progress("T-1")]), HAKAN);
-    assert_eq!(live_approval_for(&bare, &tid("T-1")).unwrap(), None);
-    // A task no review names: nothing covers it
-    assert_eq!(live_approval_for(&p, &tid("T-9")).unwrap(), None);
-}
-
-/// An approved review of a range, not of the working copy, covers nothing as it is now
-#[test]
-fn an_approved_review_of_a_range_covers_nothing() {
-    let diff = Arc::new(Mutex::new("one".to_owned()));
-    let mut p = project_on(&tasks(&[in_progress("T-1")]), AGENT, working_copy(&diff));
-    let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
-    range.first.kind = RoundKind::Range {
-        base: BASE.into(),
-        head: "2".repeat(40),
-    };
-    range.first.patch = Patch("one".into());
-    create(&mut p, range).unwrap();
-    let mut hakan = as_actor(p, HAKAN);
-    submit(&mut hakan, &cr1(), Verdict::Approve, None, None).unwrap();
-    assert_eq!(live_approval_for(&hakan, &tid("T-1")).unwrap(), None);
+    assert_eq!(task(&p, "T-1")["status"].as_str(), Some("in_progress"));
 }
 
 /// What a change in the working copy's folder a review could show: a path under it, not in `.git/` or atm's folder
@@ -171,37 +136,6 @@ fn a_change_a_review_could_show_is_under_the_copy_outside_git_and_atms_folder() 
             shows
         );
     }
-}
-
-#[test]
-fn a_task_in_progress_covered_by_a_live_approval_is_put_in_review_and_approved() {
-    let (mut p, diff) = live();
-    submit(&mut p, &cr1(), Verdict::Approve, None, None).unwrap();
-    let mut agent = as_actor(p, AGENT);
-    assert_eq!(
-        apply_live_approval(&mut agent, &tid("T-1"))
-            .unwrap()
-            .unwrap()
-            .reference,
-        cr1()
-    );
-    let t = task(&agent, "T-1");
-    assert_eq!(
-        (t["status"].as_str(), t["review_state"].as_str()),
-        (Some("in_review"), Some("approved"))
-    );
-    assert!(notes(&agent, "T-1").contains(&"approved in the live review CR-1".to_string()));
-    // In review already: said, and left as it is
-    assert_eq!(
-        apply_live_approval(&mut agent, &tid("T-1"))
-            .unwrap()
-            .unwrap()
-            .reference,
-        cr1()
-    );
-    // Its change moved on: nothing covers it
-    *diff.lock().unwrap() = "three".into();
-    assert_eq!(apply_live_approval(&mut agent, &tid("T-1")).unwrap(), None);
 }
 
 #[test]

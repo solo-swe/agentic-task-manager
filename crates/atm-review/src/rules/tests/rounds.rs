@@ -21,7 +21,7 @@ fn a_review_without_an_author_yet_takes_the_first_rounds_maker_never_a_reviewer(
 }
 
 #[test]
-fn a_live_review_takes_checkpoints_and_is_approved_or_ended_with_a_round() {
+fn a_live_review_takes_checkpoints_is_never_approved_and_is_ended_with_a_round() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
     reviews.create(new_review(Status::Live)).unwrap();
@@ -38,11 +38,13 @@ fn a_live_review_takes_checkpoints_and_is_approved_or_ended_with_a_round() {
             .is_err()
     );
 
+    // Nor approved: it has no task for an approval to reach (ATM-1123)
     reviews.create(new_review(Status::Live)).unwrap();
-    reviews
+    let refused = reviews
         .submit(&cr(2), Verdict::Approve, None, None, &hakan())
-        .unwrap();
-    assert_eq!(status(reviews.store(), 2), Status::Approved);
+        .unwrap_err();
+    assert!(refused.to_string().contains("never approved"), "{refused}");
+    assert_eq!(status(reviews.store(), 2), Status::Live);
 
     reviews.add_round(&cr(1), round(&agent())).unwrap();
     assert_eq!(status(reviews.store(), 1), Status::Waiting);

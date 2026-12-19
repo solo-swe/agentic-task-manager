@@ -202,19 +202,15 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
     if ctx.dry(&project.labeled(&format!("{} {task_id}", command.name()))) {
         return Ok(());
     }
-    // A task finished whose change an approved live review covers as it is now needs no other review
-    // (docs/code-review-design.md §3.5); nor one whose latest review's approval still counts, no commit since it
-    // (ATM-1112): it is approved, naming the review, first. Never in the way of done itself
+    // A task finished whose latest review's approval still counts, no commit since it (ATM-1112), needs no other
+    // review: it is approved, naming the review, first. A live review's never counts (ATM-1123). Never in the way of
+    // done itself
     if command == Command::Done {
-        let live = atm_lib::reviews::apply_live_approval(project, task_id);
-        let said = match live {
-            Ok(Some(header)) => Some(format!("approved in the live review {}", header.reference)),
-            _ => match atm_lib::reviews::apply_approval(project, task_id) {
-                Ok(moved) => moved.map(|header| format!("approved in {}", header.reference)),
-                // A stale approval is the one refusal it makes; anything else is never in done's way
-                Err(refused @ Error::Refused(_)) => return Err(refused),
-                Err(_) => None,
-            },
+        let said = match atm_lib::reviews::apply_approval(project, task_id) {
+            Ok(moved) => moved.map(|header| format!("approved in {}", header.reference)),
+            // A stale approval is the one refusal it makes; anything else is never in done's way
+            Err(refused @ Error::Refused(_)) => return Err(refused),
+            Err(_) => None,
         };
         if let Some(said) = said
             && !ctx.json

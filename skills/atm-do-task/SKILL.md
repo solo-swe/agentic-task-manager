@@ -231,7 +231,8 @@ project's (`meta.review`), else `async`. Run `atm task state $TASK_ID done --not
 - `batch`: it is done, and waits for the end-of-sprint review (`sprint_review: pending`): write the note as what
   the reviewer should check.
 - `blocker` or `async`: atm refuses (`… is reviewed (blocker): open its code review with atm review create …`), unless
-  an approved live review already covers the change (then it is done, naming that review). Then open a **code
+  its code review approved it and no commit landed on it since (then it is done, naming that review; a live review is
+  never approved and never finishes a task). Then open a **code
   review** of the task's change: write what the reviewer should check to a scratch file outside the repository, and
   run `atm review create --task $TASK_ID --title '<one line>' --range <base>..HEAD --summary-file <file>` (`<base>`:
   the commit before the task's first; `--file <path>` instead of `--range` for a document reviewed whole). It puts

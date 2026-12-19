@@ -62,9 +62,10 @@
   in the session; it is never pre-approved, so they are asked every time.
 - **A live review a person opens** is of your work: they are its reviewer, and the change is yours (the agent
   holding a task in that working copy, or the one whose task it names; nobody's until then). Your first
-  `atm review round` names you its author. The reviewer sees your working copy as you write it; each comment (and an
-  approval) records what they saw as a checkpoint round, so its lines stay anchored as you go on. It ends with their
-  approval, your `atm review round` (it becomes waiting), or their closing it.
+  `atm review round` names you its author. The reviewer sees your working copy as you write it; each comment records
+  what they saw as a checkpoint round, so its lines stay anchored as you go on. It is a place to talk about the work as
+  it is made, never a gate: it is never approved, and an old approved one doesn't finish a task. It ends with your
+  `atm review round` (it becomes waiting) or their closing it. Your task is finished through its own code review.
 - **Listening, two ways** (never a loop of your own):
   - `atm review wait CR-7 [--for decision] [--timeout 2h] --json`, in the background, once your task is in review
     (its claim is released then, so there is none to hold): it ends when the reviewer submits (or decides) with what
@@ -131,7 +132,7 @@ go on after a decision as before.
 | round | waiting | waiting |
 | round | live, changes_requested, approved, closed | waiting |
 | reopen | approved, closed | waiting |
-| approve | waiting, live, changes_requested | approved |
+| approve | waiting, changes_requested | approved |
 | request changes | waiting | changes_requested |
 | comment | draft, waiting, live, changes_requested | stays |
 | close | draft, waiting, live, changes_requested | closed |

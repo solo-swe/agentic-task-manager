@@ -132,7 +132,7 @@ pub fn change_task_status(
 }
 
 /// [`change_task_status`] without the rule that an agent's review is a code review: the reviews' own moves, which
-/// put a task in review as its review asks (a review opened, a round, a live review's approval).
+/// put a task in review as its review asks (a review opened, a round, an approval that still counts).
 ///
 /// # Errors
 /// As [`change_task_status`].

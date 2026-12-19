@@ -159,7 +159,8 @@ fn review_rows() -> Vec<Row> {
         (Closed, "checkpoint", Err("it can't take a checkpoint")),
         (Draft, "approve", Err("it can't be approved")),
         (Waiting, "approve", Ok(Some(Approved))),
-        (Live, "approve", Ok(Some(Approved))),
+        // Commented on and closed, never approved (ATM-1123)
+        (Live, "approve", Err("it can't be approved")),
         (ChangesRequested, "approve", Ok(Some(Approved))),
         (Draft, "request", Err("it can't be sent back")),
         (Waiting, "request", Ok(Some(ChangesRequested))),

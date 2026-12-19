@@ -1,7 +1,8 @@
 //! Code reviews and tasks (docs/code-review-design.md §3.1's link, §3.8, ATM-565): the one place the two meet. A
 //! review names its tasks (by key), each task links its reviews (`code_reviews`, by UUID and reference), and a
 //! reviewer's decision on a review is every named task's review decision, recorded as the reviewer (I23: the user's,
-//! never an agent's). A live review's approval is a task's when the task's change hasn't moved since (§3.5).
+//! never an agent's). A review's approval still counts for its task until a commit lands on it that the review didn't
+//! see (ATM-1112); a live review is never approved (ATM-1123).
 //!
 //! The front ends call these, never `atm-review`'s store directly, so the tasks always follow.
 

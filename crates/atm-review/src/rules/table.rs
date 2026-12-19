@@ -213,6 +213,13 @@ pub(super) fn submit_next<'a>(
     let next = match verdict {
         // Sent back too (ATM-609): a reviewer may change their mind, or settle what they asked for themselves
         Verdict::Approve => {
+            // A live review has no task for an approval to reach: it is commented on and closed (ATM-1123)
+            if status == Status::Live {
+                return Err(not_now(
+                    review,
+                    "be approved (a live review is commented on and closed, never approved)",
+                ));
+            }
             if !status.in_play() {
                 return Err(not_now(review, "be approved"));
             }

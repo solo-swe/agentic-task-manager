@@ -227,7 +227,7 @@ while true:
     6. FINISH the task, once its commit is in:
        - By its review mode (/atm-do-task Step 7b): `atm task state $TASK_ID done --note '...'`. For a `none` or `batch`
          task it is done (`batch`: the note says what the end-of-sprint review should check); completed_count += 1.
-         For a `blocker` or `async` task atm refuses (unless an approved live review covers the change): open its
+         For a `blocker` or `async` task atm refuses (unless its code review's approval still counts): open its
          code review, `atm review create --task $TASK_ID --title '<one line>' --range <base>..HEAD --summary-file
          <file>` (/atm-do-task Step 7b: the base, the summary, a document's `--file`), which puts it in review with
          the review's link (CR-7); atm refuses an agent's `in_review` without a code review, so work with no change

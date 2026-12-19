@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use crate::fixtures::{dir, git, live, project, reopen, review_page, task, tid};
-use atm_lib::reviews::{NewReview, ReviewRef, ReviewStore, Status, Verdict};
+use atm_lib::reviews::{ReviewStore, Status, Verdict};
 
 /// ATM-607: a live review's page is told of the working copy's changes it shows, not of `.git/`, atm's task folder
 /// or the files git ignores
@@ -58,10 +58,16 @@ fn a_live_reviews_page_says_what_its_reader_may_do_and_why_not() {
     let dir = dir();
     let (hakan, cr) = live(&dir.0);
     let can = review_page(&hakan, &cr, None, None).unwrap()["can"].clone();
-    assert_eq!(can["approve"], json!({"ok": true}), "{can}");
+    // Commented on and closed, never approved nor sent back (ATM-1123)
+    assert_eq!(can["approve"]["ok"], json!(false), "{can}");
+    assert!(
+        can["approve"]["why"]
+            .as_str()
+            .is_some_and(|why| why.contains("never approved")),
+        "{can}"
+    );
     assert_eq!(can["comment"]["ok"], json!(true));
     assert_eq!(can["close"]["ok"], json!(true));
-    // A live review isn't sent back: it is approved, or ended with its author's round
     assert_eq!(can["request_changes"]["ok"], json!(false));
     assert_eq!(can["round"]["ok"], json!(false));
     assert!(
@@ -231,108 +237,30 @@ fn a_live_reviews_page_follows_the_working_copy_and_a_comment_makes_it_a_checkpo
     );
 }
 
-/// ATM-576: approving a live review approves the working copy as it is then, a checkpoint, which its task's change
-/// is compared with when it is done
+/// ATM-1123: a live review a person opens on an agent's work, in a real repository, is never approved: the refusal
+/// takes no checkpoint, and its task stays in progress, with no approval for done to find
 #[test]
-fn approving_a_live_review_approves_the_working_copy_as_it_is() {
+fn a_live_review_is_never_approved_and_finishes_no_task() {
     let dir = dir();
     let (mut hakan, cr) = live(&dir.0);
     std::fs::write(dir.0.join("a.txt"), "one\ntwo\nthree\n").unwrap();
-    atm_lib::reviews::submit(&mut hakan, &cr, Verdict::Approve, None, None).unwrap();
+    let refused =
+        atm_lib::reviews::submit(&mut hakan, &cr, Verdict::Approve, None, None).unwrap_err();
+    assert!(refused.to_string().contains("never approved"), "{refused}");
     let review = atm_lib::reviews::store(&hakan)
         .unwrap()
         .get_review(&cr)
         .unwrap();
     assert_eq!(
         (review.header.status, review.rounds.len()),
-        (Status::Approved, 2)
+        (Status::Live, 1)
     );
     let mut agent = reopen(&dir.0, "claude:1");
-    assert!(
-        atm_lib::reviews::apply_live_approval(&mut agent, &tid("T-1"))
-            .unwrap()
-            .is_some()
-    );
-    assert_eq!(task(&agent, "T-1")["review_state"], "approved");
-}
-
-#[test]
-fn an_approved_live_review_covers_a_task_until_its_change_moves() {
-    let dir = dir();
-    git(&["init", "-q"], &dir.0);
-    std::fs::write(dir.0.join("a.txt"), "one\n").unwrap();
-    let project = project(&dir.0, "claude:1");
-    git(&["add", "-A"], &dir.0);
-    git(&["commit", "-q", "-m", "base"], &dir.0);
-    let vcs = project.vcs().unwrap();
-    std::fs::write(dir.0.join("a.txt"), "one\ntwo\n").unwrap();
-    let checkpoint = atm_lib::reviews::rounds::from_working(&vcs, "HEAD", &"Hakan".into()).unwrap();
-    // Hakan opens a live review on the agent's work (§3.5): he reviews it, the change is the agent's who started
-    // T-1, so he decides it
-    let mut hakan = reopen(&dir.0, "Hakan");
-    let header = atm_lib::reviews::create(
-        &mut hakan,
-        NewReview {
-            title: "Live".into(),
-            summary: String::new(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: Some("Hakan".into()),
-            reviewers: Vec::new(),
-            status: Status::Live,
-            first: checkpoint,
-        },
-    )
-    .unwrap();
-    assert_eq!(header.author, Some("claude:1".into()));
     assert_eq!(
-        header.reviewers,
-        vec![atm_lib::reviews::Actor::from("Hakan")]
-    );
-    // Live: the task stays in progress
-    assert_eq!(task(&project, "T-1")["status"], "in_progress");
-    atm_lib::reviews::submit(
-        &mut hakan,
-        &ReviewRef(header.reference.0.clone()),
-        Verdict::Approve,
-        None,
-        None,
-    )
-    .unwrap();
-
-    // Changed since: not covered
-    std::fs::write(dir.0.join("a.txt"), "one\ntwo\nthree\n").unwrap();
-    let mut agent = reopen(&dir.0, "claude:1");
-    assert_eq!(
-        atm_lib::reviews::apply_live_approval(&mut agent, &tid("T-1")).unwrap(),
+        atm_lib::reviews::apply_approval(&mut agent, &tid("T-1")).unwrap(),
         None
     );
-    // As approved: covered, the task approved naming the review
-    std::fs::write(dir.0.join("a.txt"), "one\ntwo\n").unwrap();
-    assert_eq!(
-        atm_lib::reviews::apply_live_approval(&mut agent, &tid("T-1"))
-            .unwrap()
-            .unwrap()
-            .reference
-            .0,
-        "CR-1"
-    );
-    let t1 = task(&agent, "T-1");
-    assert_eq!(t1["review_state"], "approved");
-    assert!(
-        t1["notes"]
-            .to_string()
-            .contains("approved in the live review CR-1")
-    );
-    atm_lib::changes::change_task_status(
-        &mut agent,
-        &atm_lib::state::StatusCommand::Done {
-            note: None,
-            commit: None,
-        },
-        &tid("T-1"),
-        None,
-    )
-    .unwrap();
+    assert_eq!(task(&agent, "T-1")["status"], "in_progress");
 }
 
 // ATM-594: a provisional key (`~ATM-12` as people read it) in reviews

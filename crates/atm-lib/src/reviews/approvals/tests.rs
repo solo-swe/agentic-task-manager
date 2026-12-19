@@ -184,20 +184,30 @@ fn a_round_of_own_commits_holds_its_commits_and_its_head() {
 }
 
 #[test]
-fn a_working_copy_or_files_review_is_current_while_its_files_are_what_was_approved() {
-    for kind in [RoundKind::Working { base: BASE.into() }, RoundKind::Files] {
-        let (p, now) = approved(kind.clone(), Some(LATER), AGENT);
-        assert_eq!(
-            reference(approval_of(&p, &tid("T-1")).unwrap()),
-            Some((true, "CR-1".into())),
-            "{kind:?}"
-        );
-        *now.lock().unwrap() = "two".into();
-        assert_eq!(
-            reference(approval_of(&p, &tid("T-1")).unwrap()),
-            Some((false, "CR-1".into())),
-            "{kind:?}"
-        );
+fn a_files_review_is_current_while_its_files_are_what_was_approved() {
+    let (p, now) = approved(RoundKind::Files, Some(LATER), AGENT);
+    assert_eq!(
+        reference(approval_of(&p, &tid("T-1")).unwrap()),
+        Some((true, "CR-1".into()))
+    );
+    *now.lock().unwrap() = "two".into();
+    assert_eq!(
+        reference(approval_of(&p, &tid("T-1")).unwrap()),
+        Some((false, "CR-1".into()))
+    );
+}
+
+/// ATM-1123: an approval whose last round is the working copy's (a live review's, from an atm before it) finishes no
+/// task, the working copy as approved or not: done finds no approval and changes nothing
+#[test]
+fn an_approval_of_the_working_copy_counts_for_nothing() {
+    for diff in ["one", "two"] {
+        let (mut p, now) = approved(RoundKind::Working { base: BASE.into() }, None, AGENT);
+        *now.lock().unwrap() = diff.into();
+        assert_eq!(approval_of(&p, &tid("T-1")).unwrap(), None, "{diff}");
+        let before = task(&p, "T-1");
+        assert_eq!(apply_approval(&mut p, &tid("T-1")).unwrap(), None, "{diff}");
+        assert_eq!(task(&p, "T-1"), before, "{diff}");
     }
 }
 
