@@ -2,12 +2,12 @@
 id = "01a288ea-d742-74ac-998d-71a3171f676f"
 number = 449
 title = "ADR-017: atm on sidedb"
-status = "open"
+status = "approved"
 tasks = ["ATM-1076"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T11:30:21Z
-updated = 2026-12-19T04:38:44Z
+updated = 2026-12-19T04:40:36Z
 +++
 
 ADR-017 records the design's §7 (atm on sidedb, rounds 1 to 5), with the three spikes' findings: Loro (ATM-1065), sidedb 0.1 (ATM-1108) and sidedb 0.2 (ATM-1125, still in review in CR-447).

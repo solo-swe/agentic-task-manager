@@ -21,7 +21,7 @@
 ## docs/adr/ADR-017-atm-on-sidedb.md:185 · round 3 · t3
 >   - **Git is slower on Windows:** 0.1's first push of 10,000 tasks took 57 s there (1.1 s on Linux). 0.2 writes a push
 
-- [ ] **Hakan Serce** · 2026-12-19T04:38:08Z · c5
+- [x] **Hakan Serce** · 2026-12-19T04:38:08Z · c5
   This is old. Check the 0.3 analysis report and update
   - **claude:04883633** · 2026-12-19T04:38:42Z · c6
     Right, it was 0.1 and 0.2. Round 4 has the 0.3 report’s numbers. Linux: first push of 10,000 tasks 0.43 s, a push of one change 0.048 s, a pull of one 0.041 s, a new clone’s first pull 1.85 s, which 0.3 left as 0.2 had it. Windows: only 0.1’s 57 s exists, from before pushes were one pack, so 0.2 and 0.3 are still to measure there (A11), with the probe ready for the VM. I went through the rest for 0.3 as well: §6’s sync schedule says 0.3 keeps it and the never-syncing handle is still unfiled, §7 reads since 0.2, §8 adds 0.3’s one breaking change, and the call-cost bullet adds the server’s 28 ms.
