@@ -212,9 +212,33 @@ pub enum RoundKind {
     },
     /// Files as they are, reviewed whole (a plan, a design), as if added.
     Files,
+    /// One commit, its diff never stored but derived (ADR-018 §4.1, ATM-1071): from where the round before ended, or
+    /// from the review's baseline for round 1, to `commit`.
+    Commit {
+        /// The head of the work when the round was made.
+        commit: String,
+        /// The version of how atm computes its diff (ADR-018 §3's recipe version): a diff computed another way is a
+        /// new version, so a round made before it is shown as it was.
+        version: std::num::NonZeroU32,
+        /// Round 1's: the commit the review's work starts from. None for every later round, which starts where the
+        /// round before ended.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        baseline: Option<String>,
+    },
 }
 
 impl RoundKind {
+    /// The commit it ends at: a range's or own commits' head, a commit round's commit; none for the working tree or
+    /// files, which end at no commit.
+    #[must_use]
+    pub fn end_commit(&self) -> Option<&str> {
+        match self {
+            Self::Range { head, .. } | Self::Commits { head, .. } => Some(head),
+            Self::Commit { commit, .. } => Some(commit),
+            Self::Working { .. } | Self::Files => None,
+        }
+    }
+
     /// Whether the commits it names are full object IDs, as atm records them: `rounds/N.json` is committed and merged,
     /// so anyone who can push writes it, and these reach git (ATM-659).
     ///
@@ -234,6 +258,13 @@ impl RoundKind {
             }
             Self::Working { base } => vec![("base", base)],
             Self::Files => Vec::new(),
+            Self::Commit {
+                commit, baseline, ..
+            } => {
+                let mut all = vec![("commit", commit)];
+                all.extend(baseline.iter().map(|b| ("baseline", b)));
+                all
+            }
         };
         for (what, id) in commits {
             if !crate::ids::is_object_id(id) {
@@ -544,6 +575,32 @@ mod tests {
         );
     }
 
+    /// Where a round ends in commits: a range's or own commits' head, a commit round's commit; a working copy or files
+    /// none
+    #[test]
+    fn a_round_ends_at_its_head_or_its_commit_or_at_no_commit() {
+        let kinds = [
+            RoundKind::Range {
+                base: "a".into(),
+                head: "b".into(),
+            },
+            RoundKind::Commits {
+                base: "a".into(),
+                head: "c".into(),
+                commits: Vec::new(),
+            },
+            RoundKind::Commit {
+                commit: "d".into(),
+                version: std::num::NonZeroU32::MIN,
+                baseline: Some("a".into()),
+            },
+            RoundKind::Working { base: "a".into() },
+            RoundKind::Files,
+        ];
+        let ends: Vec<Option<&str>> = kinds.iter().map(RoundKind::end_commit).collect();
+        assert_eq!(ends, [Some("b"), Some("c"), Some("d"), None, None]);
+    }
+
     /// ATM-659: a round's commits reach git, and `rounds/N.json` is anyone's to write: full object IDs only
     #[test]
     fn a_rounds_commits_are_full_object_ids_or_it_is_refused() {
@@ -561,6 +618,16 @@ mod tests {
             },
             RoundKind::Working { base: sha.into() },
             RoundKind::Files,
+            RoundKind::Commit {
+                commit: sha.into(),
+                version: std::num::NonZeroU32::MIN,
+                baseline: Some(sha256.clone()),
+            },
+            RoundKind::Commit {
+                commit: sha256.clone(),
+                version: std::num::NonZeroU32::MIN,
+                baseline: None,
+            },
         ] {
             assert!(good.check().is_ok(), "{good:?}");
         }
@@ -607,6 +674,22 @@ mod tests {
                 },
                 "base",
             ),
+            (
+                RoundKind::Commit {
+                    commit: "main".into(),
+                    version: std::num::NonZeroU32::MIN,
+                    baseline: None,
+                },
+                "commit \"main\"",
+            ),
+            (
+                RoundKind::Commit {
+                    commit: sha.into(),
+                    version: std::num::NonZeroU32::MIN,
+                    baseline: Some("-x".into()),
+                },
+                "baseline \"-x\"",
+            ),
         ] {
             let refused = bad.check();
             assert!(
@@ -639,6 +722,23 @@ mod tests {
                 serde_json::json!({"kind": "working", "base": "a"}),
             ),
             (RoundKind::Files, serde_json::json!({"kind": "files"})),
+            (
+                RoundKind::Commit {
+                    commit: "b".into(),
+                    version: std::num::NonZeroU32::MIN,
+                    baseline: Some("a".into()),
+                },
+                serde_json::json!({"kind": "commit", "commit": "b", "version": 1, "baseline": "a"}),
+            ),
+            // A later round's: no baseline
+            (
+                RoundKind::Commit {
+                    commit: "c".into(),
+                    version: std::num::NonZeroU32::MIN,
+                    baseline: None,
+                },
+                serde_json::json!({"kind": "commit", "commit": "c", "version": 1}),
+            ),
         ] {
             assert_eq!(serde_json::to_value(&kind).unwrap(), written);
             assert_eq!(serde_json::from_value::<RoundKind>(written).unwrap(), kind);

@@ -222,7 +222,9 @@ pub fn tree(vcs: &Vcs, round: &Round, patch: &Patch) -> Result<Rev> {
         .map(|f| f.path.clone())
         .collect();
     let tree = match &round.kind {
-        RoundKind::Range { head, .. } => vcs.tree_of(&recorded(head)?),
+        RoundKind::Range { head, .. } | RoundKind::Commit { commit: head, .. } => {
+            vcs.tree_of(&recorded(head)?)
+        }
         RoundKind::Working { base } => vcs.tree_after(Some(&recorded(base)?), &patch.0, &binary),
         RoundKind::Files => vcs.tree_after(None, &patch.0, &binary),
         RoundKind::Commits { .. } => {
@@ -263,10 +265,17 @@ fn rebuilt_tree<S: RoundDiffs + ?Sized>(
     number: u32,
 ) -> Result<Rev> {
     let round = round_of(review, number)?;
-    let patch = store.diff_of(&review.header.id, number)?;
-    let RoundKind::Commits { commits, .. } = &round.kind else {
-        return tree(vcs, round, &patch);
+    let commits = match &round.kind {
+        RoundKind::Commits { commits, .. } => commits,
+        // A commit's tree: its diff isn't read (a commit round has none stored)
+        RoundKind::Range { .. } | RoundKind::Commit { .. } => {
+            return tree(vcs, round, &Patch::default());
+        }
+        RoundKind::Working { .. } | RoundKind::Files => {
+            return tree(vcs, round, &store.diff_of(&review.header.id, number)?);
+        }
     };
+    let patch = store.diff_of(&review.header.id, number)?;
     let before = review
         .rounds
         .iter()
@@ -400,8 +409,18 @@ pub fn between<S: RoundDiffs + ?Sized>(
             RoundStart::Base,
             RoundKind::Range { base, .. }
             | RoundKind::Commits { base, .. }
-            | RoundKind::Working { base },
+            | RoundKind::Working { base }
+            | RoundKind::Commit {
+                baseline: Some(base),
+                ..
+            },
         ) => recorded(base)?,
+        (RoundStart::Base, RoundKind::Commit { baseline: None, .. }) => {
+            return Err(Error::Invalid(format!(
+                "{}'s round {} records no baseline: where the review starts isn't known",
+                review.header.reference, first.number
+            )));
+        }
         (RoundStart::Base, RoundKind::Files) => Rev::of(&repo.empty_tree()?),
         (RoundStart::Round(m), _) => round_tree(vcs, store, review, m)?,
     };
@@ -475,7 +494,9 @@ pub fn as_increment<S: RoundDiffs + ?Sized>(
         return (new, None);
     };
     let (
-        RoundKind::Range { head: last, .. } | RoundKind::Commits { head: last, .. },
+        RoundKind::Range { head: last, .. }
+        | RoundKind::Commits { head: last, .. }
+        | RoundKind::Commit { commit: last, .. },
         RoundKind::Range { base, head },
     ) = (&previous.kind, &new.kind)
     else {

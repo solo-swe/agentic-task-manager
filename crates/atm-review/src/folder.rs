@@ -27,7 +27,7 @@ use crate::files::comments_md::{self, CommentsFile};
 use crate::files::review_md;
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
-    Round, Status,
+    Round, RoundKind, Status,
 };
 use crate::store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
 
@@ -561,14 +561,17 @@ impl FileStore {
     }
 
     /// A round's files: its diff first, then its JSON, which makes it a round (ATM-674, audit R10). Stopped between the
-    /// two, a diff no round names is left, never a round without its diff.
+    /// two, a diff no round names is left, never a round without its diff. A commit round has no diff stored (ADR-018
+    /// §4.1): its JSON alone.
     fn write_round(folder: &Path, round: &Round, patch: &Patch) -> Result<()> {
         let rounds_dir = folder.join(ROUNDS_DIR);
         std::fs::create_dir_all(&rounds_dir).map_err(io(&rounds_dir))?;
         let json =
             serde_json::to_string_pretty(round).map_err(|e| Error::failed(e.to_string()))? + "\n";
-        let diff_path = rounds_dir.join(format!("{}.diff", round.number));
-        write_text_atomic(&diff_path, &patch.0).map_err(io(&diff_path))?;
+        if !matches!(round.kind, RoundKind::Commit { .. }) {
+            let diff_path = rounds_dir.join(format!("{}.diff", round.number));
+            write_text_atomic(&diff_path, &patch.0).map_err(io(&diff_path))?;
+        }
         let json_path = rounds_dir.join(format!("{}.json", round.number));
         write_text_atomic(&json_path, &json).map_err(io(&json_path))
     }

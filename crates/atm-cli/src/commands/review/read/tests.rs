@@ -168,6 +168,23 @@ fn a_round_of_its_own_commits_says_how_many_and_between_which() {
     );
 }
 
+/// ATM-1071: a commit round says its commit, its start being the round before's
+#[test]
+fn a_commit_round_says_its_commit() {
+    let dir = TestDir::new();
+    let mut f = two_reviews(&dir);
+    let kind = RoundKind::Commit {
+        commit: "c".repeat(40),
+        version: std::num::NonZeroU32::MIN,
+        baseline: Some("a".repeat(40)),
+    };
+    let mut store = reviews::store(f.project().unwrap()).unwrap();
+    store.create_review(new_review("Commit", kind)).unwrap();
+    drop(store);
+    let shown = review(&mut f, &["show", "CR-3"], TEXT);
+    assert!(shown.contains("round 1 · at ccccccc · "), "{shown}");
+}
+
 #[test]
 fn a_review_atm_cant_read_is_listed_as_such() {
     let dir = TestDir::new();

@@ -794,6 +794,76 @@ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_tree
     );
 }
 
+/// A commit round (ATM-1071): round 1's with its baseline, a later one's without
+fn commit_round(number: u32, commit: &str, baseline: Option<&str>) -> Round {
+    round(
+        number,
+        RoundKind::Commit {
+            commit: id(commit).to_string(),
+            version: std::num::NonZeroU32::MIN,
+            baseline: baseline.map(|b| id(b).to_string()),
+        },
+    )
+}
+
+/// ATM-1071: a commit round's tree is its commit's, its diff never read (none is stored); a view from the base starts
+/// at round 1's baseline, one since a round at that round's tree; an anchor follows through them
+#[test]
+fn a_commit_rounds_tree_is_its_commits_and_a_view_from_the_base_starts_at_its_baseline() {
+    let vcs = history().handle();
+    let r = review(vec![
+        commit_round(1, "b", Some("a")),
+        commit_round(2, "c", None),
+    ]);
+    assert_eq!(
+        round_tree(&vcs, &no_diffs(), &r, 2).unwrap(),
+        Rev::of(&tree_id(&id("c")))
+    );
+    let whole = between(&vcs, &no_diffs(), &r, RoundStart::Base, 2).unwrap();
+    assert_eq!(whole.before, Rev::of(&id("a")));
+    let paths: Vec<&str> = whole.diff.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["a.rs", "b.rs"]);
+    let since = between(&vcs, &no_diffs(), &r, RoundStart::Round(1), 2).unwrap();
+    assert_eq!(since.before, Rev::of(&tree_id(&id("b"))));
+    let paths: Vec<&str> = since.diff.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["b.rs"]);
+    let anchor = Anchor {
+        round: 1,
+        path: Some("a.rs".into()),
+        lines: Some((1, 1)),
+        quote: Some("one".into()),
+        ..Anchor::default()
+    };
+    assert_eq!(
+        place(&vcs, &no_diffs(), &r, &anchor, 2).unwrap(),
+        Placement::At((1, 1))
+    );
+    // A first round with no baseline (a file edited by hand): where the review starts isn't known
+    let unknown = review(vec![commit_round(1, "b", None)]);
+    let refused = between(&vcs, &no_diffs(), &unknown, RoundStart::Base, 1).unwrap_err();
+    assert!(matches!(refused, Error::Invalid(_)));
+    assert_eq!(
+        refused.to_string(),
+        "CR-1's round 1 records no baseline: where the review starts isn't known"
+    );
+}
+
+/// After a commit round, a new range is recorded from its commit, as after a range
+#[test]
+fn a_range_after_a_commit_round_is_recorded_from_its_commit() {
+    let vcs = history().handle();
+    let r = review(vec![commit_round(1, "b", Some("a"))]);
+    let (made, said) = as_increment(
+        &vcs,
+        &no_diffs(),
+        &r,
+        next_range("x"),
+        &TaskNames::default(),
+    );
+    assert_eq!(made.kind, range("b", "c"));
+    assert!(said.unwrap().contains("not where round 1 ended"));
+}
+
 /// A store's rounds' diffs, faked, counting each round's reads, and keeping the trees it is given as a store kept
 /// across page loads would
 #[derive(Default)]
@@ -871,7 +941,8 @@ fn page_load<S: RoundDiffs + ?Sized>(vcs: &Vcs, rounds: &S, r: &Review) {
 }
 
 /// ATM-1134: a round of own commits is rebuilt from every round before it, and a page asks for the same rounds' trees
-/// for its view and each chain; through `RoundTrees` each round's tree is rebuilt once, its diff read once
+/// for its view and each chain; through `RoundTrees` each round's tree is rebuilt once, its diff read once (a range's,
+/// its head's tree, never)
 #[test]
 fn round_trees_rebuild_each_rounds_tree_once_however_often_it_is_asked_for() {
     let vcs = history().handle();
@@ -895,7 +966,7 @@ fn round_trees_rebuild_each_rounds_tree_once_however_often_it_is_asked_for() {
     let trees = super::super::RoundTrees::new(&counted);
     page_load(&vcs, &trees, &r);
     page_load(&vcs, &trees, &r);
-    assert_eq!(counted.0.reads(), [(1, 1), (2, 1), (3, 1)]);
+    assert_eq!(counted.0.reads(), [(2, 1), (3, 1)]);
 }
 
 /// ATM-1134: a tree its rounds kept is taken as it is, and one rebuilt is passed on to them to keep: a second page load
@@ -909,7 +980,7 @@ fn a_kept_tree_is_taken_as_it_is_and_one_rebuilt_is_kept() {
         ..CountedDiffs::default()
     };
     page_load(&vcs, &super::super::RoundTrees::new(&keeping), &r);
-    assert_eq!(keeping.reads(), [(1, 1), (2, 1), (3, 1)]);
+    assert_eq!(keeping.reads(), [(2, 1), (3, 1)]);
     assert_eq!(
         keeping
             .kept
@@ -921,7 +992,7 @@ fn a_kept_tree_is_taken_as_it_is_and_one_rebuilt_is_kept() {
     );
     // The second load: every tree kept, no diff read
     page_load(&vcs, &super::super::RoundTrees::new(&keeping), &r);
-    assert_eq!(keeping.reads(), [(1, 1), (2, 1), (3, 1)]);
+    assert_eq!(keeping.reads(), [(2, 1), (3, 1)]);
     // A tree kept is what round_tree answers, whatever the round's diff
     let planted = Rev::of(&tree_id(&id("planted")));
     keeping.kept.borrow_mut().insert(3, planted.clone());

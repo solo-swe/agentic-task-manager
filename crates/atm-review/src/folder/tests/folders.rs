@@ -137,6 +137,44 @@ fn a_round_whose_diff_cant_be_written_is_no_round() {
     assert_eq!(again.get_review(&header.reference).unwrap().rounds.len(), 1);
 }
 
+/// ADR-018 §4.1 (ATM-1071): a commit round is its JSON alone, no diff written; read back as written, and its stored
+/// diff none
+#[test]
+fn a_commit_round_is_kept_with_no_diff() {
+    let dir = TestDir::new();
+    let task_dir = dir.path().join(".agentic-task-manager");
+    let mut store = file_store(&task_dir);
+    let mut reviews = Reviews::new(&mut store);
+    let header = reviews.create(new_review("Rounds")).unwrap();
+    let mut commit = new_review("").first;
+    commit.kind = RoundKind::Commit {
+        commit: "c3".repeat(20),
+        version: std::num::NonZeroU32::MIN,
+        baseline: None,
+    };
+    assert_eq!(
+        reviews
+            .add_round(&header.reference, commit.clone())
+            .unwrap(),
+        2
+    );
+    let rounds = task_dir
+        .join("reviews")
+        .join(folder_name(1, &header.id))
+        .join("rounds");
+    assert!(rounds.join("2.json").is_file());
+    assert!(!rounds.join("2.diff").exists(), "no diff stored");
+    let again = FileStore::open(&task_dir).unwrap();
+    let review = again.get_review(&header.reference).unwrap();
+    assert_eq!(review.rounds[1].kind, commit.kind);
+    assert_eq!(review.rounds[1].files, commit.files);
+    assert!(matches!(
+        again.round_diff(&header.id, 2),
+        Err(atm_common::Error::NotFound(_))
+    ));
+    assert_eq!(again.problems().unwrap(), Vec::<String>::new());
+}
+
 #[test]
 fn outside_git_the_counter_is_in_the_reviews_folder() {
     let dir = TestDir::new();

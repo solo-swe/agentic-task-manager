@@ -63,7 +63,7 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
             rounds::from_files(&repo, &paths, &by)?.patch
                 == reviews.round_diff(&header.id, last.number)?
         }
-        RoundKind::Range { .. } | RoundKind::Commits { .. } => {
+        RoundKind::Range { .. } | RoundKind::Commits { .. } | RoundKind::Commit { .. } => {
             let recorded = project
                 .store()
                 .get_task(id)?
@@ -78,20 +78,34 @@ pub fn approval_of(project: &Project, id: &TaskId) -> Result<Option<TaskApproval
     }))
 }
 
-/// Whether commit `sha` is one `review`'s rounds of commits hold: a range's head or a commit in it, or one of a round
-/// of own commits'.
+/// Whether commit `sha` is one `review`'s rounds of commits hold: a range's or a commit round's head or a commit in
+/// it (a commit round's from where the round before ended, or its baseline), or one of a round of own commits'.
 fn reviewed(repo: &Vcs, review: &Review, sha: &str) -> bool {
     let same = |other: &str| other.starts_with(sha) || sha.starts_with(other);
-    review.rounds.iter().any(|round| match &round.kind {
-        RoundKind::Range { base, head } => {
-            same(head)
-                || Rev::new(base)
-                    .and_then(|b| Ok((b, Rev::new(head)?)))
-                    .and_then(|(b, h)| repo.commits_between(&b, &h))
-                    .is_ok_and(|commits| commits.iter().any(|(c, _)| same(c.as_ref())))
-        }
-        RoundKind::Commits { head, commits, .. } => same(head) || commits.iter().any(|c| same(c)),
-        RoundKind::Working { .. } | RoundKind::Files => false,
+    let holds = |base: &str, head: &str| {
+        same(head)
+            || Rev::new(base)
+                .and_then(|b| Ok((b, Rev::new(head)?)))
+                .and_then(|(b, h)| repo.commits_between(&b, &h))
+                .is_ok_and(|commits| commits.iter().any(|(c, _)| same(c.as_ref())))
+    };
+    let mut before: Option<&str> = None;
+    review.rounds.iter().any(|round| {
+        let held = match &round.kind {
+            RoundKind::Range { base, head } => holds(base, head),
+            RoundKind::Commit {
+                commit, baseline, ..
+            } => baseline
+                .as_deref()
+                .or(before)
+                .map_or_else(|| same(commit), |start| holds(start, commit)),
+            RoundKind::Commits { head, commits, .. } => {
+                same(head) || commits.iter().any(|c| same(c))
+            }
+            RoundKind::Working { .. } | RoundKind::Files => false,
+        };
+        before = round.kind.end_commit();
+        held
     })
 }
 

@@ -102,6 +102,8 @@ export type RoundKind =
   /** The review's own commits of base..head, other work made meanwhile left out (ATM-786) */
   | { kind: 'commits'; base: string; head: string; commits: string[] }
   | { kind: 'working'; base: string }
+  /** One commit, its diff derived from where the round before ended, or round 1's baseline (ATM-1071) */
+  | { kind: 'commit'; commit: string; version: number; baseline?: string }
   | { kind: 'files' };
 
 export interface Round {

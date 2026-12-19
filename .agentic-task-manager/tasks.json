@@ -18199,7 +18199,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T10:17:05Z",
+      "updated_at": "2026-12-19T10:22:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18213,7 +18213,7 @@
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
       ],
       "number": 1071,
-      "commit": "7fb9d9a090c7102e7ca6da1b2720ed2fb84eea1e",
+      "commit": "d755876132a3a61175887e6e450dfa8cad854eba",
       "code_reviews": [
         {
           "id": "01a28aed-bbed-71b2-85e3-7f236deacc62",
@@ -18302,6 +18302,12 @@
           "at": "2026-12-19T09:53:33Z",
           "kind": "note",
           "text": "Increment 9: a line’s history (VersionControl::line_history, git log -L, the fake following ranges back through renames), checked against git on 15 ranges. Next: range comparison (range-diff), then attribute().",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T10:22:48Z",
+          "kind": "note",
+          "text": "Increments 10 to 12 (cac4792, 7fb9d9a, d755876): range comparison, then attribute() done ahead for ATM-1129, then round keeps (VersionControl keep and kept, refs/atm/rounds/CR/N, kept as add_round adds the round, surviving branch deletion and gc in every worktree), then the review cache (data_folder, .git/atm/cache, recipe keys that name files). Next: a commit round kind written with no diff, its patch derived from the recipe through the cache.",
           "by": "claude:04883633"
         }
       ],

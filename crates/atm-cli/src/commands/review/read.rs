@@ -234,6 +234,9 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                         format!("uncommitted, on {}", &base[..base.len().min(7)])
                     }
                     RoundKind::Files => "files as they are".into(),
+                    RoundKind::Commit { commit, .. } => {
+                        format!("at {}", &commit[..commit.len().min(7)])
+                    }
                 };
                 say!(
                     project,

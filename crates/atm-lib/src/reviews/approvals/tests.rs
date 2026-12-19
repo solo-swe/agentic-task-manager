@@ -118,6 +118,49 @@ fn a_range_reviews_approval_is_current_while_the_tasks_commit_is_one_it_holds() 
     }
 }
 
+/// ATM-1071: a commit round holds its commit and those from its baseline to it; one with no baseline and no round
+/// before (a file edited by hand) its commit alone; a later one those from where the round before ended
+#[test]
+fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
+    let commit = |baseline: Option<&str>, commit: &str| RoundKind::Commit {
+        commit: commit.into(),
+        version: std::num::NonZeroU32::MIN,
+        baseline: baseline.map(Into::into),
+    };
+    for (kind, sha, current) in [
+        (commit(Some(BASE), HEAD), INSIDE, true),
+        (commit(Some(BASE), HEAD), HEAD, true),
+        (commit(Some(BASE), HEAD), LATER, false),
+        (commit(None, HEAD), HEAD, true),
+        (commit(None, HEAD), INSIDE, false),
+    ] {
+        let (p, _) = approved(kind.clone(), Some(sha), AGENT);
+        assert_eq!(
+            reference(approval_of(&p, &tid("T-1")).unwrap()),
+            Some((current, "CR-1".into())),
+            "{kind:?} {sha}"
+        );
+    }
+    // Round 2 with no baseline: from round 1's head, which the mock's range answers for
+    let (p, now) = approved(range(), None, AGENT);
+    let mut review = crate::reviews::store(&p)
+        .unwrap()
+        .get_review(&ReviewRef("CR-1".into()))
+        .unwrap();
+    let mut second = review.rounds[0].clone();
+    second.number = 2;
+    second.kind = commit(None, LATER);
+    review.rounds.push(second);
+    let repo = repository(&now);
+    assert!(super::reviewed(&repo, &review, LATER));
+    assert!(super::reviewed(&repo, &review, INSIDE));
+    assert!(!super::reviewed(
+        &repo,
+        &review,
+        "5555555555555555555555555555555555555555"
+    ));
+}
+
 #[test]
 fn a_round_of_own_commits_holds_its_commits_and_its_head() {
     let own = RoundKind::Commits {
