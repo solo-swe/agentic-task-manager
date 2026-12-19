@@ -46,14 +46,14 @@ fn request(body: Value) -> ReviewRequest {
     ReviewRequest(body)
 }
 
-/// `fixture`'s app with the review `CR-1` opened, of `a.txt`, as the user
+/// `fixture`'s app with the review `CR-1` opened, of the working copy (its files, as `HEAD` has none), as the user
 fn with_review(fixture: &MemoryRuntime) -> tauri::App<MockRuntime> {
     let app = app_on(fixture);
     let opened = block_on(create_review(
         app.state(),
         default(),
         p1(),
-        request(json!({"title": "Look", "change": {"files": ["a.txt"]}})),
+        request(json!({"title": "Look", "change": {"uncommitted": true}})),
     ))
     .expect("CR-1 opened");
     assert_eq!(opened.0["reference"], "CR-1");
@@ -201,7 +201,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
         app.state(),
         default(),
         p1(),
-        request(json!({"title": "Another", "change": {"files": ["docs/plan.md"]}})),
+        request(json!({"title": "Another", "change": {"uncommitted": true}})),
     ))
     .expect("CR-2 opened");
     assert_eq!(another.0["reference"], "CR-2");

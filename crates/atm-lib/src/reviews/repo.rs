@@ -32,37 +32,6 @@ pub fn repository_here(vcs: &Vcs, cwd: &std::path::Path) -> Result<Vcs> {
     }
 }
 
-/// The repository files reviewed whole are read from (ATM-583): a submodule's when every file is in it, else the
-/// project's (`vcs`).
-///
-/// # Errors
-/// `Invalid` when the files are in different repositories: each repository's are a review of their own.
-pub fn repository_of_files(vcs: &Vcs, paths: &[atm_common::ProjectPath]) -> Result<Vcs> {
-    let mut found: Option<Option<String>> = None;
-    for path in paths {
-        // The outermost folder on the way that is a submodule, if any
-        let parts: Vec<&str> = path.as_str().split('/').collect();
-        let folder = (1..parts.len())
-            .map(|n| parts[..n].join("/"))
-            .find(|f| vcs.submodule_at(f).is_some());
-        match &found {
-            None => found = Some(folder),
-            Some(first) if *first == folder => {}
-            Some(_) => {
-                return Err(Error::Invalid(
-                    "these files are in different repositories (the project's and a submodule's): review each repository's files in a review of their own".into(),
-                ));
-            }
-        }
-    }
-    match found.flatten() {
-        None => Ok(vcs.clone()),
-        Some(folder) => vcs
-            .submodule_at(&folder)
-            .ok_or_else(|| Error::failed(format!("{folder}: not a submodule here"))),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,32 +73,6 @@ mod tests {
             refused
                 .to_string()
                 .starts_with("lib/inner is in a submodule inside another one")
-        );
-    }
-
-    #[test]
-    fn files_reviewed_whole_are_read_from_the_one_repository_they_are_all_in() {
-        let of = |paths: &[&str]| {
-            let paths: Vec<atm_common::ProjectPath> = paths
-                .iter()
-                .map(|p| atm_common::ProjectPath::parse(p).unwrap())
-                .collect();
-            repository_of_files(&project(None), &paths).map(|v| v.shown_folder())
-        };
-        assert_eq!(of(&["a.md", "docs/b.md"]).unwrap(), None);
-        assert_eq!(
-            of(&["lib/a.md", "lib/docs/b.md"]).unwrap().as_deref(),
-            Some("lib")
-        );
-        assert_eq!(of(&[]).unwrap(), None);
-        // A folder named like it, not under it: the project's
-        assert_eq!(of(&["library/a.md"]).unwrap(), None);
-        let mixed = of(&["a.md", "lib/b.md"]).unwrap_err();
-        assert!(matches!(mixed, Error::Invalid(_)));
-        assert!(
-            mixed
-                .to_string()
-                .starts_with("these files are in different repositories")
         );
     }
 }

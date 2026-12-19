@@ -67,7 +67,7 @@ fn a_review_of_a_range_is_opened_and_its_next_round_needs_one_named() {
     assert!(shown.contains("round 1 · "), "{shown}");
     assert_eq!(
         refusal(&mut f, &["round", "CR-1"]),
-        "say what to review: --range BASE..HEAD, --uncommitted, or --file PATH"
+        "say what to review: --range BASE..HEAD or --uncommitted"
     );
     // A range without its end is to HEAD
     let round = review(&mut f, &["round", "CR-1", "--range", "base.."], TEXT).unwrap();
@@ -90,13 +90,13 @@ fn a_range_is_two_commits_named_with_two_dots() {
     assert_eq!(refusal(&mut f, &words), "nope isn't a commit here");
     assert_eq!(
         refusal(&mut f, &["create", "--title", "x"]),
-        "say what to review: --range BASE..HEAD, --uncommitted, or --file PATH"
+        "say what to review: --range BASE..HEAD or --uncommitted"
     );
     assert_eq!(printed(), "");
 }
 
 #[test]
-fn a_review_of_files_is_a_draft_until_said_and_its_next_round_reads_them_again() {
+fn a_draft_is_reviewed_as_the_commit_adding_it_and_stays_a_draft_until_said() {
     let dir = TestDir::new();
     dir.with_file("summary.md", "What to check.\n");
     let mut f = review_folder_in_repository(&dir, tasks(), &repository());
@@ -104,8 +104,8 @@ fn a_review_of_files_is_a_draft_until_said_and_its_next_round_reads_them_again()
         "create",
         "--title",
         "The plan",
-        "--file",
-        "docs/plan.md",
+        "--range",
+        "base..head",
         "--draft",
         "--summary-file",
         "summary.md",
@@ -114,13 +114,6 @@ fn a_review_of_files_is_a_draft_until_said_and_its_next_round_reads_them_again()
     assert_eq!(header["status"], json!("draft"));
     let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
     assert!(shown.contains("What to check."), "{shown}");
-    assert!(shown.contains("files as they are"), "{shown}");
-    let round = review(&mut f, &["round", "CR-1"], JSON).unwrap();
-    let round: Value = serde_json::from_str(&round).unwrap();
-    assert_eq!(
-        (&round["review"], &round["round"]),
-        (&json!("CR-1"), &json!(2))
-    );
 }
 
 /// CR-1, of the range `base..head`, opened with the summary "What the change is."; beside it the note files `note-2.md`
@@ -204,9 +197,10 @@ fn a_rounds_note_is_said_in_a_dry_run_and_one_that_cant_be_read_refuses_the_roun
     assert_eq!(after["rounds"].as_array().map(Vec::len), Some(1));
 }
 
-/// A files round naming one file keeps the files the round before reviewed, but not one gone from the working copy
+/// A review of files as they are, made with `--file` before CR-471, still reads; its next round is a range or the
+/// working copy, named, never files again
 #[test]
-fn a_later_files_round_keeps_the_files_reviewed_before_that_are_still_there() {
+fn a_review_of_files_made_before_still_reads_and_its_next_round_is_named() {
     use atm_common::review::FileChange;
     use atm_lib::reviews::{self, Actor, FileStatus, NewReview, NewRound, Patch, ReviewStore};
     let dir = TestDir::new();
@@ -236,12 +230,18 @@ fn a_later_files_round_keeps_the_files_reviewed_before_that_are_still_there() {
             },
         })
         .unwrap();
-    review(&mut f, &["round", "CR-1", "--file", "src/a.rs"], TEXT).unwrap();
     let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
     assert!(
-        shown.contains("round 2 · files as they are · 2 file(s)"),
+        shown.contains("round 1 · files as they are · 2 file(s)"),
         "{shown}"
     );
+    assert_eq!(
+        refusal(&mut f, &["round", "CR-1"]),
+        "say what to review: --range BASE..HEAD or --uncommitted: files as they are are no longer reviewed; commit \
+         the file and name the commit"
+    );
+    let round = review(&mut f, &["round", "CR-1", "--range", "base..head"], TEXT).unwrap();
+    assert!(round.starts_with("CR-1: round 2\n"), "{round}");
 }
 
 #[test]

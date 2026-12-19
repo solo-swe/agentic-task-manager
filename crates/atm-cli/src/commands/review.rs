@@ -17,21 +17,19 @@ use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
-/// What a round is made of: a commit range, the working tree against a commit, or files as they are.
+/// What a round is made of: a commit range, or the working tree against a commit. A document is reviewed as the
+/// commit that adds or changes it (ADR-018: a round is commits; `--file` is gone, CR-471).
 #[derive(Debug, Args, Default)]
 pub struct Change {
     /// A commit range, BASE..HEAD
-    #[arg(long, value_name = "BASE..HEAD", conflicts_with_all = ["uncommitted", "files"])]
+    #[arg(long, value_name = "BASE..HEAD", conflicts_with = "uncommitted")]
     range: Option<String>,
     /// Uncommitted changes (new files too) against --base (HEAD by default)
-    #[arg(long, conflicts_with = "files")]
+    #[arg(long)]
     uncommitted: bool,
     /// With --uncommitted: the commit they are against
     #[arg(long, value_name = "REV")]
     base: Option<String>,
-    /// Files as they are, reviewed whole (repeatable)
-    #[arg(long = "file", value_name = "PATH")]
-    files: Vec<String>,
 }
 
 /// A comment's text: given, or from a file.
@@ -89,7 +87,6 @@ fn new_round(
     change: &Change,
     cwd: &Path,
     previous: Option<&Round>,
-    previous_files: &[atm_common::ProjectPath],
 ) -> Result<(NewRound, Option<atm_common::ObjectId>)> {
     if let Some(range) = &change.range {
         let (base, head) = range
@@ -104,61 +101,42 @@ fn new_round(
         )?;
         return Ok((made.round, Some(made.base)));
     }
-    Ok((
-        uncommitted_round(project, change, cwd, previous, previous_files)?,
-        None,
-    ))
+    Ok((uncommitted_round(project, change, cwd, previous)?, None))
 }
 
-/// A round of files or of the working copy, as [`new_round`] makes it.
+/// What to say when a command names no change it can review.
+const SAY_WHAT: &str = "say what to review: --range BASE..HEAD or --uncommitted";
+
+/// A round of the working copy, as [`new_round`] makes it. A review of files as they are (made with `--file` before
+/// CR-471) still reads, but takes no new round of files: its next round is a range or the working copy, named.
 fn uncommitted_round(
     project: &Project,
     change: &Change,
     cwd: &Path,
     previous: Option<&Round>,
-    previous_files: &[atm_common::ProjectPath],
 ) -> Result<NewRound> {
     let vcs = vcs_of(project)?;
     let by = project.review_actor();
-    if !change.files.is_empty() {
-        let mut paths = vcs.paths(&change.files, Some(cwd))?;
-        // A later files round keeps the files the last one reviewed (ATM-622): naming only the file that changed made
-        // a round of that file alone, whose whole change was that file and since which every other one looked deleted.
-        // A file gone since isn't kept
-        if previous.is_some_and(|last| last.kind == RoundKind::Files) {
-            for kept in previous_files {
-                // Still a file of the working copy, as its version control says
-                if !paths.contains(kept) && vcs.file_stamp(kept).is_some() {
-                    paths.push(kept.clone());
-                }
-            }
-        }
-        return rounds::from_files(&reviews::repository_of_files(&vcs, &paths)?, &paths, &by);
-    }
     match (change.uncommitted, previous) {
         (true, _) => rounds::from_working(
             &reviews::repository_here(&vcs, cwd)?,
             change.base.as_deref().unwrap_or("HEAD"),
             &by,
         ),
-        (false, Some(last)) => {
-            let same = rounds::repository(&vcs, last)?;
-            match &last.kind {
-                RoundKind::Working { base } => {
-                    rounds::from_working(&same, change.base.as_deref().unwrap_or(base), &by)
-                }
-                RoundKind::Files => rounds::from_files(&same, previous_files, &by),
-                RoundKind::Range { .. } | RoundKind::Commits { .. } | RoundKind::Commit { .. } => {
-                    Err(Error::Invalid(
-                        "say what to review: --range BASE..HEAD, --uncommitted, or --file PATH"
-                            .into(),
-                    ))
-                }
+        (false, Some(last)) => match &last.kind {
+            RoundKind::Working { base } => rounds::from_working(
+                &rounds::repository(&vcs, last)?,
+                change.base.as_deref().unwrap_or(base),
+                &by,
+            ),
+            RoundKind::Files => Err(Error::Invalid(format!(
+                "{SAY_WHAT}: files as they are are no longer reviewed; commit the file and name the commit"
+            ))),
+            RoundKind::Range { .. } | RoundKind::Commits { .. } | RoundKind::Commit { .. } => {
+                Err(Error::Invalid(SAY_WHAT.into()))
             }
-        }
-        _ => Err(Error::Invalid(
-            "say what to review: --range BASE..HEAD, --uncommitted, or --file PATH".into(),
-        )),
+        },
+        (false, None) => Err(Error::Invalid(SAY_WHAT.into())),
     }
 }
 

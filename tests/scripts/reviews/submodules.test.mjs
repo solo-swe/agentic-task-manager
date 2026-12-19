@@ -89,7 +89,7 @@ describe('reviews in a project with submodules (ATM-583)', () => {
     }
   });
 
-  test('uncommitted changes in a submodule, and its files reviewed whole', () => {
+  test('uncommitted changes in a submodule, and the project’s own', () => {
     const { root, sub } = projectWithSubmodule();
     try {
       const lib = path.join(root, 'lib');
@@ -104,19 +104,6 @@ describe('reviews in a project with submodules (ATM-583)', () => {
       fs.writeFileSync(path.join(root, 'a.txt'), 'one\nchanged\n');
       ok(['review', 'create', '--title', 'Project', '--task', 'T-2', '--uncommitted'], root, AGENT);
       assert.equal(roundOf(root, 'CR-2', 1).submodule, null);
-      // Files reviewed whole: a submodule's from its repository; with the project's, refused
-      ok(['review', 'create', '--title', 'A file', '--file', 'lib/b.txt', '--draft'], root, AGENT);
-      assert.deepEqual(roundOf(root, 'CR-3', 1), {
-        submodule: 'lib',
-        files: ['lib/b.txt'],
-      });
-      const mixed = atm(
-        ['review', 'create', '--title', 'Both', '--file', 'lib/b.txt', '--file', 'a.txt', '--draft'],
-        root,
-        AGENT,
-      );
-      assert.equal(mixed.code, 2, mixed.stderr);
-      assert.match(mixed.stderr, /in different repositories/);
     } finally {
       removeDir(root);
       removeDir(sub);

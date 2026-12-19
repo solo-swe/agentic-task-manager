@@ -33,8 +33,8 @@ fn each_request_is_its_own_body_and_takes_nothing_else() {
     .unwrap();
     assert_eq!(overriding.override_rules.unwrap().reason, "mine");
     let opening: ReviewOpening =
-        request_from(json!({"title": "Look", "change": {"files": ["a.rs"]}})).unwrap();
-    assert_eq!(opening.change.files, ["a.rs"]);
+        request_from(json!({"title": "Look", "change": {"range": "main..HEAD"}})).unwrap();
+    assert_eq!(opening.change.range.as_deref(), Some("main..HEAD"));
     let tasks: ReviewTasks = request_from(json!({"tasks": ["T-1"]})).unwrap();
     assert_eq!(tasks.tasks, ["T-1"]);
     let poke: NewPoke = request_from(json!({"body": "ping"})).unwrap();
@@ -52,6 +52,14 @@ fn each_request_is_its_own_body_and_takes_nothing_else() {
         (
             request_from::<Decision, _>(json!({"decision": "merge"})).err(),
             "an unknown decision",
+        ),
+        (
+            // Files as they are are no longer reviewed (CR-471): a document is reviewed as the commit adding it
+            request_from::<ReviewOpening, _>(
+                json!({"title": "Look", "change": {"files": ["a.rs"]}}),
+            )
+            .err(),
+            "files to review",
         ),
         (
             request_from::<ReviewTasks, _>(json!({"tasks": "T-1"})).err(),

@@ -56,13 +56,13 @@ fn decision(decision: DecisionKind, body: Option<&str>) -> Decision {
 fn a_page_opens_a_review_of_the_change_it_names_as_the_project_s_actor() {
     let mut agent = as_actor(reviewed(), AGENT);
     let opening = ReviewOpening {
-        title: "Files".into(),
+        title: "Changes".into(),
         summary: "Read these.".into(),
         tasks: vec!["T-2".into()],
         reviewers: vec![HAKAN.into()],
         start: ReviewStart::Open,
         change: ChangeToReview {
-            files: vec!["docs/plan.md".into()],
+            uncommitted: true,
             ..ChangeToReview::default()
         },
     };
@@ -73,10 +73,8 @@ fn a_page_opens_a_review_of_the_change_it_names_as_the_project_s_actor() {
     );
     assert_eq!(header.author.unwrap(), AGENT);
     let opened = review(&agent, "CR-2");
-    assert_eq!(
-        (opened.summary.as_str(), &opened.rounds[0].kind),
-        ("Read these.", &RoundKind::Files)
-    );
+    assert_eq!(opened.summary.as_str(), "Read these.");
+    assert!(matches!(opened.rounds[0].kind, RoundKind::Working { .. }));
     // A draft, and a live review of the working copy
     for (start, status) in [
         (ReviewStart::Draft, Status::Draft),

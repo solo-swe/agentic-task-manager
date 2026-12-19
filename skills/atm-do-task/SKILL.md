@@ -235,7 +235,7 @@ project's (`meta.review`), else `async`. Run `atm task state $TASK_ID done --not
   never approved and never finishes a task). Then open a **code
   review** of the task's change: write what the reviewer should check to a scratch file outside the repository, and
   run `atm review create --task $TASK_ID --title '<one line>' --range <base>..HEAD --summary-file <file>` (`<base>`:
-  the commit before the task's first; `--file <path>` instead of `--range` for a document reviewed whole). It puts
+  the commit before the task's first; a document is reviewed the same way, as the commit adding it). It puts
   the task in review with the review's link in its note (CR-7), and your claim is released; the tasks that depend on
   it keep waiting until the review passes. An agent's review is always a code review: atm refuses
   `atm task state $TASK_ID in_review` without one, as the dashboard decides a task only through its review. Work with
@@ -268,8 +268,9 @@ for agents' work. A task in review leaves it only by its review's decision, for 
 `in_progress`); changes requested, `in_progress`; rejected, `todo` or `skipped`.
 
   **A review you hold with the user** (the task says to review a draft or proposal with them): commit the draft, then
-  open its review, `atm review create --task $TASK_ID --title '<one line>' --file <the draft>`, which puts the task in
-  review, so the dashboard shows it waiting on them. Wait with `atm review wait CR-7 --json` and answer their comments
+  open its review of that commit, `atm review create --task $TASK_ID --title '<one line>' --range <before>..<the
+  draft's commit>`, which puts the task in review, so the dashboard shows it waiting on them. Each later version of
+  the draft is a commit too, and its round names it (`atm review round CR-7 --range <before>..<its commit>`). Wait with `atm review wait CR-7 --json` and answer their comments
   as above while it stays in review. A check in the preview is a review of the change it shows: open it with
   `--range` as above before you show it.
   The decision is theirs, and they record it: on the review (`atm review submit`), or `atm task review approve $TASK_ID [--note '<what is left>']`,

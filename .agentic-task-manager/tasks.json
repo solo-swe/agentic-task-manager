@@ -18291,7 +18291,7 @@
       "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`): about 600 diffs take 41 MB in this repository, and every round's commit carries a diff of a diff. Hakan proposed in CR-422 (c15) that a round store how to compute its diff, never the diff. The design is [ADR-018, the reviews redesign](docs/adr/ADR-018-reviews-redesign.md), reviewed in CR-453. This task is its §11 task 1; ATM-1129 to ATM-1133 are tasks 2 to 6.\n\n## Change (task 1)\n- **A round is one commit and its note** (ADR-018 §4.1): `Round { number: RoundNumber, commit: CommitId, note: Markdown, at: Instant }`. Its start is derived: the round before's commit, or the review's baseline for round 1. `rounds/N.json` holds `{commit, note, version}`, no diff.\n- **Recipes derived, never stored:** `recipe(n)`, `span(n, m)` and `whole()` give a `DiffRecipe { from, to, options, version }`, the views compute the diff from it.\n- **Submodules:** a round's changes walk the submodule pointers moved between from and to (§4.2).\n- **The round keeps** (§7): each round's commit kept reachable under a ref of atm's own, pushed with the review; a clone without them says so and offers the fetch; a commit gone anyway is said, never a broken page.\n- **The cache** in the clone's VCS folder, keyed by recipe; deleting it costs only time.\n- **`--file` becomes a view** on a round (a document shown whole), not a round kind.\n- **Blame and reverse blame, a line's history and range comparison** in atm-vcs's `VersionControl` (§7.1), for tasks 2 to 6.\n- **Old reviews** read as they are: `.diff` rounds and working rounds stay readable, no migration.\n- Strongly typed throughout (the Rust guide): newtypes and `Instant`, no bare strings or numbers.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBuild the model before wiring it in: `RoundNumber`, `CodeReview`, `Round`, `DiffRecipe` and the submodule pointers, as a layer with no I/O. Their unit tests run with no git, no files and no UI: atm-vcs's `FakeRepository` (taught blame, reverse blame, a line's history, range comparison and submodule pointers here, its answers checked against git in atm-vcs's integration tests), mockall's `MockVersionControl` for exact calls and failures, `FixedClock`. 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Done when\n- ATM-979's scenario tests pass on commit rounds (one task, interleaved work, binary files, renames, submodules); scenarios of round kinds that are gone are rewritten or removed.\n- A new round adds no diff: the review folder's commit holds only the round's record.\n- The diff and between-rounds views are as fast as today on a warm cache, on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the round keeps' ref; `docs/agent/reviews.md` and the skills say a round is a commit (the agent sandbox runs).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "in_progress",
       "dependencies": [
         "01a269c3-2d6c-71e3-864f-ea51d8a0b63f"
       ],
@@ -18302,7 +18302,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T19:19:09Z",
+      "updated_at": "2026-12-19T20:38:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18428,6 +18428,12 @@
           "kind": "review",
           "text": "CR-471: ATM-1071: rounds are commits, their diffs derived, never stored",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T20:38:33Z",
+          "kind": "note",
+          "text": "Approved: in CR-471 (round 2)",
+          "by": "Hakan Serce"
         }
       ],
       "reviews": [
@@ -18440,6 +18446,11 @@
           "from": "2026-12-18T23:41:54Z",
           "to": "2026-12-19T01:33:35Z",
           "outcome": "approved"
+        },
+        {
+          "from": "2026-12-19T10:43:04Z",
+          "to": "2026-12-19T20:38:33Z",
+          "outcome": "approved"
         }
       ],
       "attempts": [
@@ -18450,14 +18461,12 @@
           "by": "claude:04883633"
         }
       ],
-      "started_at": "2026-12-19T09:17:28Z",
+      "started_at": "2026-12-19T20:38:56Z",
       "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      },
-      "review_requested_at": "2026-12-19T10:43:04Z",
-      "review_state": "waiting"
+      }
     },
     {
       "id": "01a27af1-1017-7519-9139-8e7be6a7a8c5",
@@ -23031,7 +23040,7 @@
       "description": "Split from ATM-745 (Hakan's answer): ATM-745 moves the `.detail-*` styles; the rest of `dashboard/src/app.css`'s component styles (about 4,500 lines) move into the components they style, on the tokens (`var(--space-N)`, `var(--radius-…)`, `var(--text-…)`), one area per commit. No visual change.\n\n## Tests\nThe functional e2e; the screenshots at the release show nothing moved.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a20a7f-82f6-7703-ac29-a9467398cf03"
       ],
@@ -23039,7 +23048,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-19T07:34:27Z",
-      "updated_at": "2026-12-19T20:31:19Z",
+      "updated_at": "2026-12-19T20:39:59Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23067,15 +23076,39 @@
         }
       ],
       "review_requested_at": "2026-12-19T20:31:19Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-19T20:31:19Z",
           "kind": "review",
           "text": "CR-478: Component styles out of app.css",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T20:39:39Z",
+          "kind": "note",
+          "text": "Approved: in CR-478 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T20:39:59Z",
+          "kind": "outcome",
+          "text": "Approved in CR-478: component styles moved out of app.css, shared kits left there with their users named.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-19T20:31:19Z",
+          "to": "2026-12-19T20:39:39Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T20:39:59Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d3c-58de-738a-aae8-559324ba8f06",

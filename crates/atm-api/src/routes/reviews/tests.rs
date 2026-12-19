@@ -39,14 +39,14 @@ fn fixture(dir: &TestDir) -> MemoryRuntime {
     reviewed(&repository()).with_state_dir(dir.path())
 }
 
-/// `fixture`'s project with the review `CR-1` opened, of `a.txt`, as the user.
+/// `fixture`'s project with the review `CR-1` opened, of the working copy (its files, as `HEAD` has none), as the user.
 fn with_review(dir: &TestDir) -> MemoryRuntime {
     let fixture = fixture(dir);
     let opened = send(
         &fixture,
         &Method::POST,
         "",
-        json!({"title": "Look", "change": {"files": ["a.txt"]}}),
+        json!({"title": "Look", "change": {"uncommitted": true}}),
     );
     assert_eq!(opened.status, StatusCode::CREATED, "{}", opened.json());
     assert_eq!(opened.unstamped()["reference"], "CR-1");
@@ -474,7 +474,7 @@ fn a_decision_and_closing_answer_the_status_they_leave() {
         &fixture,
         &Method::POST,
         "",
-        json!({"title": "Another", "change": {"files": ["docs/plan.md"]}}),
+        json!({"title": "Another", "change": {"uncommitted": true}}),
     );
     check(&opened, StatusCode::CREATED);
     assert_eq!(opened.unstamped()["reference"], "CR-2");
@@ -565,13 +565,13 @@ fn refused_changes() -> [(Method, &'static str, Value, StatusCode); 14] {
         (
             Method::POST,
             "",
-            json!({"title": "x", "change": {"files": ["../x"]}}),
+            json!({"title": "x", "change": {"range": "nope..HEAD"}}),
             StatusCode::BAD_REQUEST,
         ),
         (
             Method::POST,
             "",
-            json!({"title": " ", "change": {"files": ["a.txt"]}}),
+            json!({"title": " ", "change": {"uncommitted": true}}),
             StatusCode::BAD_REQUEST,
         ),
         (
@@ -653,7 +653,13 @@ fn a_body_that_isnt_the_routes_request_is_400_and_writes_nothing() {
     let fixture = with_review(&dir);
     let before = written(&fixture);
     for (method, resource, body) in [
-        (Method::POST, "", json!({"change": {"files": ["a"]}})),
+        (Method::POST, "", json!({"change": {"uncommitted": true}})),
+        // Files as they are are no longer reviewed (CR-471)
+        (
+            Method::POST,
+            "",
+            json!({"title": "x", "change": {"files": ["a.txt"]}}),
+        ),
         (
             Method::POST,
             "",
@@ -809,7 +815,7 @@ fn a_path_outside_a_projects_reviews_is_not_found() {
             &Projects::of(fixture.workspaces()),
             &Method::POST,
             path,
-            &super::super::tests::body(json!({"title": "x", "change": {"files": ["a.txt"]}})),
+            &super::super::tests::body(json!({"title": "x", "change": {"uncommitted": true}})),
         ));
         assert_eq!(got.status, StatusCode::NOT_FOUND, "{path}");
     }
@@ -830,7 +836,7 @@ fn an_unknown_workspace_or_project_or_one_outside_git_is_refused() {
             &Projects::of(fixture.workspaces()),
             &Method::POST,
             path,
-            &super::super::tests::body(json!({"title": "x", "change": {"files": ["a.txt"]}})),
+            &super::super::tests::body(json!({"title": "x", "change": {"uncommitted": true}})),
         ))
     };
     let unknown = open("/api/v2/workspaces/nope/projects/p1/reviews");

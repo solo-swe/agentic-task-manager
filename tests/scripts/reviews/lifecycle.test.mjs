@@ -308,31 +308,29 @@ describe('atm review', () => {
     }
   });
 
-  test('a later files round keeps the files the last one reviewed, and since round 1 is only what changed', () => {
+  // CR-471: a review is always of commits or the working copy; files as they are are no longer reviewed
+  test('files as they are are no longer reviewed: --file is refused, and nothing is written', () => {
     const root = project();
     try {
-      fs.writeFileSync(path.join(root, 'b.txt'), 'bee\n');
-      ok(['review', 'create', '--title', 'Two files', '--file', 'a.txt', '--file', 'b.txt'], root, AGENT);
-      const a = fs.readFileSync(path.join(root, 'a.txt'), 'utf8');
-      fs.writeFileSync(path.join(root, 'a.txt'), a.replace(/\n$/, ' changed\n'));
-      assert.equal(ok(['review', 'round', 'CR-1', '--file', 'a.txt'], root, AGENT).stdout, 'CR-1: round 2\n');
-      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /round 2 · files as they are · 2 file\(s\)/);
-      const since = ok(['review', 'show', 'CR-1', '--round', '2', '--against', '1'], root, HAKAN).stdout;
-      assert.match(since, /^\+.* changed$/m);
-      assert.doesNotMatch(since, /b\.txt/);
-      // A file gone since isn't kept
-      fs.rmSync(path.join(root, 'b.txt'));
-      assert.equal(ok(['review', 'round', 'CR-1', '--file', 'a.txt'], root, AGENT).stdout, 'CR-1: round 3\n');
-      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /round 3 · files as they are · 1 file\(s\)/);
+      for (const words of [
+        ['review', 'create', '--title', 'A file', '--file', 'a.txt'],
+        ['review', 'round', 'CR-1', '--file', 'a.txt'],
+      ]) {
+        const refused = atm(words, root, AGENT);
+        assert.equal(refused.code, 2, refused.stderr);
+        assert.match(refused.stderr, /unexpected argument '--file'/);
+      }
+      assert.equal(ok(['review', 'list', '--json'], root, HAKAN).json().length, 0);
     } finally {
       removeDir(root);
     }
   });
 
-  test('a draft of files as they are, with a summary: nothing in review yet; show prints its header and rounds', () => {
+  test('a draft is reviewed as the commit adding it, with a summary: nothing in review yet; show prints its header and rounds', () => {
     const root = project();
     try {
       fs.writeFileSync(path.join(root, 'summary.md'), 'What it does.\nAnd why.\n');
+      commitFile(root, 'draft.md', 'A first draft.\n', 'docs(T-1): the draft');
       const draft = ok(
         [
           'review',
@@ -341,8 +339,8 @@ describe('atm review', () => {
           'Early look',
           '--task',
           'T-1',
-          '--file',
-          'a.txt',
+          '--range',
+          'HEAD~1..HEAD',
           '--summary-file',
           'summary.md',
           '--reviewer',
@@ -358,19 +356,21 @@ describe('atm review', () => {
       const shown = ok(['review', 'show', 'CR-1'], root, HAKAN).stdout;
       assert.match(
         shown,
-        /^CR-1 · draft · Early look · T-1\n {2}by claude:0f56a916 · decided by Ana · opened .+\n\n {2}What it does\.\n {2}And why\.\n\n {2}round 1 · files as they are · 1 file\(s\) · claude:0f56a916 · .+\n {2}0 chain\(s\), 0 open\n$/,
+        /^CR-1 · draft · Early look · T-1\n {2}by claude:0f56a916 · decided by Ana · opened .+\n\n {2}What it does\.\n {2}And why\.\n\n {2}round 1 · at [0-9a-f]{7} · 1 file\(s\) · claude:0f56a916 · .+\n {2}0 chain\(s\), 0 open\n$/,
       );
-      // The next round is files again, unless named
-      fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\nfour\n');
-      assert.equal(ok(['review', 'round', 'CR-1'], root, AGENT).stdout, 'CR-1: round 2\n');
-      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /round 2 · files as they are · 1 file\(s\)/);
+      // The next round is the commit of the draft's next version, named
+      commitFile(root, 'draft.md', 'A second draft.\n', 'docs(T-1): the draft, again');
+      assert.equal(ok(['review', 'round', 'CR-1', '--range', 'HEAD~1..HEAD'], root, AGENT).stdout, 'CR-1: round 2\n');
+      assert.match(ok(['review', 'show', 'CR-1'], root, HAKAN).stdout, /round 2 · at [0-9a-f]{7} · 1 file\(s\)/);
       // A round with a new summary (its Description): the author's; read before anything is written
       fs.writeFileSync(path.join(root, 'next.md'), '1. Check the fourth line.\n');
+      commitFile(root, 'draft.md', 'A second draft.\nWith a fourth line.\n', 'docs(T-1): the fourth line');
+      const next = ['review', 'round', 'CR-1', '--range', 'HEAD~1..HEAD', '--summary-file', 'next.md'];
       assert.equal(
-        ok(['review', 'round', 'CR-1', '--summary-file', 'next.md', '--dry-run'], root, AGENT).stdout,
+        ok([...next, '--dry-run'], root, AGENT).stdout,
         '[dry-run] would add a round to CR-1, with a new summary\n',
       );
-      ok(['review', 'round', 'CR-1', '--summary-file', 'next.md'], root, AGENT);
+      ok(next, root, AGENT);
       assert.equal(ok(['review', 'show', 'CR-1', '--json'], root, HAKAN).json().summary, '1. Check the fourth line.');
       const missing = atm(['review', 'round', 'CR-1', '--summary-file', 'none.md'], root, AGENT);
       assert.equal(missing.code, 2);
@@ -652,7 +652,7 @@ describe('atm review', () => {
     try {
       fs.writeFileSync(path.join(root, 'a.txt'), 'changed\n');
       ok(['review', 'create', '--title', 'Both', '--task', 'T-1', '--task', 'T-2', '--uncommitted'], root, AGENT);
-      ok(['review', 'create', '--title', 'Other', '--file', 'a.txt', '--reviewer', 'Ana'], root, HAKAN);
+      ok(['review', 'create', '--title', 'Other', '--uncommitted', '--reviewer', 'Ana'], root, HAKAN);
       assert.equal(ok(['review', 'tasks', 'CR-1', '--remove', 'T-2'], root, AGENT).stdout, 'CR-1: T-1\n');
       assert.equal(ok(['review', 'tasks', 'CR-1', '--remove', 'T-1'], root, AGENT).stdout, 'CR-1: no tasks\n');
       ok(['review', 'tasks', 'CR-1', '--add', 'T-2'], root, AGENT);

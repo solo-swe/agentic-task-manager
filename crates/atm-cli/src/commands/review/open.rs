@@ -13,7 +13,8 @@ use super::{
 /// The commands that open a review and add to it (in `atm review`'s list, ATM-711).
 #[derive(Debug, Subcommand)]
 pub enum OpenCommand {
-    /// Open a review of a change: a commit range, uncommitted changes, or files as they are.
+    /// Open a review of a change: a commit range, or uncommitted changes. A document is reviewed as the commit adding
+    /// it.
     Create {
         /// One line saying what it is
         #[arg(long)]
@@ -109,7 +110,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 Some(file) => crate::option_file::read_option_file(cwd, "summary-file", &file)?,
                 None => String::new(),
             };
-            let (mut first, baseline) = new_round(project, &change, cwd, None, &[])?;
+            let (mut first, baseline) = new_round(project, &change, cwd, None)?;
             // The first round's note is the summary it opens with (ATM-1115)
             first.note = note_text(&summary);
             if ctx.dry_run {
@@ -157,7 +158,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 base,
                 ..Change::default()
             };
-            let (first, baseline) = new_round(project, &change, cwd, None, &[])?;
+            let (first, baseline) = new_round(project, &change, cwd, None)?;
             if ctx.dry_run {
                 say!(project, "[dry-run] would open a live review “{title}”");
                 return Ok(0);
@@ -194,15 +195,6 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             let store = reviews::store(project)?;
             let found = store.get_review(&reference(&review))?;
             let last = found.rounds.last();
-            // As the round recorded them: one that names no path in the project is not kept
-            let files: Vec<atm_common::ProjectPath> = last
-                .map(|r| {
-                    r.files
-                        .iter()
-                        .filter_map(|f| atm_common::ProjectPath::parse(&f.path).ok())
-                        .collect()
-                })
-                .unwrap_or_default();
             // The note and the new summary read before anything is written
             let summary = summary_file
                 .map(|file| crate::option_file::read_option_file(cwd, "summary-file", &file))
@@ -210,7 +202,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             let note = note_file
                 .map(|file| crate::option_file::read_option_file(cwd, "note-file", &file))
                 .transpose()?;
-            let (mut round, base) = new_round(project, &change, cwd, last, &files)?;
+            let (mut round, base) = new_round(project, &change, cwd, last)?;
             round.note = note.as_deref().and_then(note_text);
             if ctx.dry_run {
                 let with = match (round.note.is_some(), summary.is_some()) {

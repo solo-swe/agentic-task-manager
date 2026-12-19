@@ -9,7 +9,8 @@ use crate::reviews::{Side, Status};
 /// The longest text a request takes (a comment, a summary, a reason): a page's, not a file's.
 pub const MAX_TEXT: usize = 100_000;
 
-/// What a new review's first round is made from.
+/// What a new review's first round is made from: a range or the working copy (files as they are are no longer
+/// reviewed, CR-471: a document is reviewed as the commit adding it).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ChangeToReview {
@@ -21,9 +22,6 @@ pub struct ChangeToReview {
     pub uncommitted: bool,
     #[serde(default)]
     pub base: Option<String>,
-    /// Files as they are, from the project's root.
-    #[serde(default)]
-    pub files: Vec<String>,
 }
 
 /// How a new review starts.

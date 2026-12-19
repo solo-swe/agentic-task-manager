@@ -1079,10 +1079,16 @@ fn each_review_command_answers_what_the_page_reads() {
     );
     let window = &windows[0];
     let on = |extra: Value| merged(json!({"workspace": "work", "project": "abcd1234"}), &extra);
+    // A change to review: the README, edited in the working copy
+    std::fs::write(
+        home.join("project").join("README.md"),
+        "# App\n\nTwo needles.\n",
+    )
+    .expect("README.md");
     let opened = call(
         window,
         "create_review",
-        &on(json!({"opening": {"title": "The README", "change": {"files": ["README.md"]}}})),
+        &on(json!({"opening": {"title": "The README", "change": {"uncommitted": true}}})),
     )
     .expect("a review");
     assert_eq!(opened["reference"], json!("CR-1"), "{opened}");
@@ -1156,10 +1162,16 @@ fn the_draft_commands_answer_as_atm_lib_does() {
             .extend(extra.as_object().expect("an object").clone());
         args
     };
+    // A change to review: the README, edited in the working copy
+    std::fs::write(
+        home.join("project").join("README.md"),
+        "# App\n\nTwo needles.\n",
+    )
+    .expect("README.md");
     call(
         window,
         "create_review",
-        &on(json!({"opening": {"title": "The README", "change": {"files": ["README.md"]}}})),
+        &on(json!({"opening": {"title": "The README", "change": {"uncommitted": true}}})),
     )
     .expect("a review");
     assert_eq!(

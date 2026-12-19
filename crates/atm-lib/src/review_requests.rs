@@ -4,7 +4,7 @@
 //! decisions stay the user's (I23): these are the user's own actions in their page.
 //!
 //! The request bodies are [`bodies`]', checked as the CLI checks its arguments: texts not empty and at most
-//! [`MAX_TEXT`] characters, files inside the repository (`GitVcs::paths`), revisions only as commits (atm-vcs).
+//! [`MAX_TEXT`] characters, revisions only as commits (atm-vcs).
 
 mod bodies;
 
@@ -24,8 +24,7 @@ use crate::reviews::{
 };
 
 /// The first round of a review of `change`, made by `by`, and the commit its work starts from when it is a commit
-/// round: a range (`BASE..`, its head `HEAD`), files from the project's root (never outside the repository), or the
-/// working copy's changes against `base` (else `HEAD`).
+/// round: a range (`BASE..`, its head `HEAD`), or the working copy's changes against `base` (else `HEAD`).
 fn first_round(
     project: &Project,
     change: &ChangeToReview,
@@ -40,16 +39,12 @@ fn first_round(
             rounds::from_range(&vcs, base, if head.is_empty() { "HEAD" } else { head }, by)?;
         return Ok((range.round, Some(range.base)));
     }
-    if !change.files.is_empty() {
-        let paths = vcs.paths(&change.files, None)?;
-        return Ok((rounds::from_files(&vcs, &paths, by)?, None));
-    }
     if change.uncommitted {
         let base = change.base.as_deref().unwrap_or("HEAD");
         return Ok((rounds::from_working(&vcs, base, by)?, None));
     }
     Err(Error::Invalid(
-        "say what to review: a range, the uncommitted changes, or files".into(),
+        "say what to review: a range or the uncommitted changes".into(),
     ))
 }
 

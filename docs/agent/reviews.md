@@ -1,9 +1,9 @@
 # Reviews: code reviews recorded in the project (CR-1, CR-2, …), and how an agent takes part
 
 - **A review (a CR)** is a change, the comments on it, and a decision, kept in `.agentic-task-manager/reviews/` and
-  committed with the code. The change is a commit range (`--range BASE..HEAD`), uncommitted changes (`--uncommitted`,
-  against `HEAD` or `--base`), or files as they are (`--file PATH`, repeatable). atm's own task folder is never part of
-  it.
+  committed with the code. The change is a commit range (`--range BASE..HEAD`) or uncommitted changes
+  (`--uncommitted`, against `HEAD` or `--base`). A document (a draft, a plan) is reviewed as the commit adding it:
+  commit it, then `--range <before>..<that commit>`. atm's own task folder is never part of it.
 - **Opening one for your task:** `atm review create --title '<one line>' --task <key> --range <base>..HEAD
 [--summary-file <file>]`. It puts its tasks in review, with the review's link in their note; you don't also run
   `atm task state <key> in_review`, which atm refuses an agent with no review the task waits on (ATM-770: the

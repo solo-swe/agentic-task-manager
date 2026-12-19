@@ -1,5 +1,5 @@
-//! What a page asks of reviews, before any review is read or written: the change a new review is of (a range, files,
-//! the working copy, a live review's), and each request's own checks. The reviews' rules are `reviews`' tests.
+//! What a page asks of reviews, before any review is read or written: the change a new review is of (a range, the
+//! working copy, a live review's), and each request's own checks. The reviews' rules are `reviews`' tests.
 
 use std::sync::Arc;
 
@@ -37,20 +37,6 @@ fn repository() -> MockVersionControl {
         .returning(move |base, head, _| Ok(diff(&format!("range {base}..{head}"))));
     git.expect_diff_working()
         .returning(move |base, _| Ok(diff(&format!("working {base}"))));
-    git.expect_diff_files().returning(move |paths| {
-        let paths: Vec<&str> = paths.iter().map(atm_common::ProjectPath::as_str).collect();
-        Ok(diff(&format!("files {}", paths.join(","))))
-    });
-    git.expect_paths().returning(|files, _| {
-        if files.iter().any(|f| f.starts_with("../")) {
-            Err(Error::Invalid("../x is outside the repository".into()))
-        } else {
-            files
-                .iter()
-                .map(|f| atm_common::ProjectPath::parse(f.trim_start_matches("./")))
-                .collect()
-        }
-    });
     git
 }
 
@@ -103,22 +89,6 @@ fn a_range_is_reviewed_between_its_commits_its_head_head_when_left_out() {
 }
 
 #[test]
-fn files_are_reviewed_whole_from_the_projects_root_never_outside_it() {
-    let files = |list: &[&str]| ChangeToReview {
-        files: list.iter().map(|f| (*f).to_owned()).collect(),
-        ..ChangeToReview::default()
-    };
-    assert_eq!(
-        round_of(&files(&["./docs/plan.md", "a.rs"])).unwrap(),
-        (RoundKind::Files, "files docs/plan.md,a.rs".into())
-    );
-    assert_eq!(
-        round_of(&files(&["../x"])).unwrap_err().to_string(),
-        "../x is outside the repository"
-    );
-}
-
-#[test]
 fn the_uncommitted_changes_are_reviewed_against_their_base_else_head() {
     let working = |base: Option<&str>| ChangeToReview {
         uncommitted: true,
@@ -139,19 +109,16 @@ fn the_uncommitted_changes_are_reviewed_against_their_base_else_head() {
 }
 
 #[test]
-fn a_range_comes_before_files_and_files_before_the_working_copy() {
-    let all = ChangeToReview {
+fn a_range_comes_before_the_working_copy() {
+    let both = ChangeToReview {
         range: Some("main..HEAD".into()),
         uncommitted: true,
         base: None,
-        files: vec!["a.rs".into()],
     };
     assert!(matches!(
-        round_of(&all).unwrap().0,
+        round_of(&both).unwrap().0,
         RoundKind::Commit { .. }
     ));
-    let files_and_working = ChangeToReview { range: None, ..all };
-    assert_eq!(round_of(&files_and_working).unwrap().0, RoundKind::Files);
 }
 
 #[test]
@@ -160,7 +127,7 @@ fn nothing_to_review_or_no_repository_is_refused() {
         round_of(&ChangeToReview::default())
             .unwrap_err()
             .to_string(),
-        "say what to review: a range, the uncommitted changes, or files"
+        "say what to review: a range or the uncommitted changes"
     );
     let mut outside = MockVersionControl::new();
     outside.expect_in_repository().return_const(false);
