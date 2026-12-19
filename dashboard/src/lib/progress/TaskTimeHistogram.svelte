@@ -146,3 +146,55 @@
     <p class="kpi-label">No finished task has both a start and an end time yet.</p>
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css. Time per task (T-254): one hue, agents alone solid, with you hatched like the bars */
+  .time-histogram {
+    margin-top: var(--space-7);
+  }
+  .time-histogram-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    margin-bottom: var(--space-3);
+  }
+  .time-histogram-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
+    margin-left: auto;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .hist-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: var(--space-2);
+    vertical-align: -1px;
+    border-radius: var(--radius-sm);
+  }
+  .hist-swatch.alone {
+    background: var(--accent);
+  }
+  .hist-swatch.with-you {
+    border: 1px solid var(--accent);
+    background: repeating-linear-gradient(
+      45deg,
+      var(--accent) 0 2px,
+      color-mix(in srgb, var(--accent) 18%, transparent) 2px 4px
+    );
+  }
+  .hist-bin:hover rect:first-of-type {
+    fill: color-mix(in srgb, var(--text) 6%, transparent);
+  }
+  .time-histogram-slowest {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-6);
+    margin-top: var(--space-3);
+    font-size: var(--text-sm);
+  }
+</style>

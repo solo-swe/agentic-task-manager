@@ -3958,38 +3958,8 @@ svg.graph-minimap.hidden {
   background: var(--green);
 }
 
-/* Progress tab: where the time went, for the burndown's range (T-242) */
-.progress-time-use {
-  margin-top: var(--space-9);
-  max-width: 640px;
-}
-
-/* Project tab (T-252): the logo and name, then Information and Stats side by side, stacked when narrow */
-.project-view {
-  padding: var(--space-2) var(--space-2) var(--space-6);
-}
-.project-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  margin-bottom: var(--space-7);
-}
-.project-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  font-size: var(--text-2xl);
-}
-.project-view .muted {
-  color: var(--text-muted);
-}
-/* Side by side, the two panels end at the same height (T-268); stacked, each row is as tall as its panel */
-.project-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  gap: var(--space-7);
-  align-items: stretch;
-}
+/* A card (ProjectTab's Information and Stats, RecentStrip's last two weeks, and ProjectCard's, which adds its own frame
+   further down): its heading's row, and a heading inside it (TaskTimeHistogram's) */
 .project-card {
   background: var(--surface2);
   border-radius: var(--radius-lg);
@@ -4002,113 +3972,6 @@ svg.graph-minimap.hidden {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-}
-/* Stats (T-253): the numbers in a grid, each with its label under it */
-.project-numbers {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: var(--space-6) var(--space-7);
-  margin-top: var(--space-6);
-}
-.project-number {
-  display: flex;
-  flex-direction: column;
-}
-.project-parallelism {
-  margin-top: var(--space-6);
-  font-size: var(--text-md);
-  color: var(--text-muted);
-}
-/* Time per task (T-254): one hue, agents alone solid, with you hatched like the bars */
-.time-histogram {
-  margin-top: var(--space-7);
-}
-.time-histogram-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  margin-bottom: var(--space-3);
-}
-.time-histogram-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-  margin-left: auto;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.hist-swatch {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: var(--space-2);
-  vertical-align: -1px;
-  border-radius: var(--radius-sm);
-}
-.hist-swatch.alone {
-  background: var(--accent);
-}
-.hist-swatch.with-you {
-  border: 1px solid var(--accent);
-  background: repeating-linear-gradient(
-    45deg,
-    var(--accent) 0 2px,
-    color-mix(in srgb, var(--accent) 18%, transparent) 2px 4px
-  );
-}
-.hist-bin:hover rect:first-of-type {
-  fill: color-mix(in srgb, var(--text) 6%, transparent);
-}
-.time-histogram-slowest {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-6);
-  margin-top: var(--space-3);
-  font-size: var(--text-sm);
-}
-.project-facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-4) var(--space-7);
-  margin-top: var(--space-5);
-  font-size: var(--text-md);
-}
-.project-facts dt {
-  color: var(--text-muted);
-}
-.project-facts dd {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.project-vocab dd {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-}
-.vocab-item strong {
-  font-variant-numeric: tabular-nums;
-}
-/* A sprint or a status that opens the Board or the List (ATM-756): the text's own color, a link on hover */
-.vocab-link {
-  color: inherit;
-  text-decoration: none;
-}
-.vocab-link:hover {
-  color: var(--accent);
-  text-decoration: underline;
-}
-.project-view .link-button {
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
 }
 
 /* Activity panel: the period picker */

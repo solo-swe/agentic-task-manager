@@ -187,3 +187,11 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css. Where the time went, for the burndown's range (T-242) */
+  .progress-time-use {
+    margin-top: var(--space-9);
+    max-width: 640px;
+  }
+</style>
