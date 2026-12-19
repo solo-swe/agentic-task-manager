@@ -7,6 +7,7 @@
   import Icon from '../ui/Icon.svelte';
   import FindBar from '../ui/FindBar.svelte';
   import { findAll, markMatches, normalized, stepped } from '../find';
+  import { clampZoom, storedZoom, storeZoom, zoomIn, zoomKey, zoomOut, ZOOM_MAX, ZOOM_MIN } from '../zoom';
   import { Autosaver, type AutosaveStore } from './autosave';
   import { setDraftActions, unfinishedBoxes, withDrafts, type DraftActions } from './drafts';
   import { diffKey, isFindKey, type DiffKey } from './keys';
@@ -310,6 +311,16 @@
   let wrap = $state(stored.wrap === true);
   $effect(() => writeStored(LAYOUT_KEY, { mode, view: rendered, tree: width, wrap }));
   const hasMarkdown = $derived(files.some((f) => /\.(md|markdown|mdx)$/i.test(f.path)));
+
+  // Zoom (ATM-978): a level for each view, kept in this browser (lib/zoom.ts). Every diff's code text at it; in the
+  // rendered view, a Markdown file's page scaled to it too
+  let zooms = $state({ source: storedZoom('diff-source'), rendered: storedZoom('diff-rendered') });
+  const zoom = $derived(zooms[rendered]);
+  function setZoom(level: number) {
+    const next = clampZoom(level);
+    zooms = { ...zooms, [rendered]: next };
+    storeZoom(rendered === 'source' ? 'diff-source' : 'diff-rendered', next);
+  }
 
   // A file folds once viewed; its fold button opens or folds it again whatever its tick
   let folds = $state<Record<string, boolean>>({});
@@ -648,8 +659,17 @@
   /** The diffs' find, taken before the page's other keys: never the browser's, nor the menu's Find, which the page
    * runs from its keys on Windows and Linux (ATM-1024). A document open over the review keeps its own. */
   function findKey(e: KeyboardEvent) {
-    if (tab !== 'diffs' || !isFindKey(e)) return;
-    if (document.getElementById('doc-viewer')) return;
+    if (tab !== 'diffs' || document.getElementById('doc-viewer')) return;
+    // The diffs' zoom (ATM-978), not the browser's, which would grow the whole dashboard; a box being typed in keeps
+    // its keys
+    const zoomed = zoomKey(e, zoom);
+    if (zoomed !== null && !(e.target as Element | null)?.closest?.('input, textarea, [contenteditable="true"]')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setZoom(zoomed);
+      return;
+    }
+    if (!isFindKey(e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
@@ -914,6 +934,30 @@
               >
             </div>
           {/if}
+          <!-- Zoom (ATM-978): smaller, the level (a click resets it), larger; the view's own level -->
+          <div class="review-segmented review-zoom" id="review-zoom" role="group" aria-label="Zoom">
+            <button
+              id="review-zoom-out"
+              aria-label="Zoom out"
+              title="Zoom out"
+              disabled={zoom <= ZOOM_MIN}
+              onclick={() => setZoom(zoomOut(zoom))}><Icon name="minus" size={13} /></button
+            >
+            <button
+              class="review-zoom-level"
+              id="review-zoom-level"
+              aria-label="Zoom {zoom}%, reset"
+              title="Reset the zoom"
+              onclick={() => setZoom(100)}>{zoom}%</button
+            >
+            <button
+              id="review-zoom-in"
+              aria-label="Zoom in"
+              title="Zoom in"
+              disabled={zoom >= ZOOM_MAX}
+              onclick={() => setZoom(zoomIn(zoom))}><Icon name="plus" size={13} /></button
+            >
+          </div>
         </div>
       {/if}
     </div>
@@ -990,7 +1034,14 @@
         onpointerdown={drag}
         onkeydown={nudge}
       ></div>
-      <div class="review-diffs" class:live class:held={pinned !== null} bind:this={list} {onscroll}>
+      <div
+        class="review-diffs"
+        class:live
+        class:held={pinned !== null}
+        bind:this={list}
+        {onscroll}
+        style:--diff-zoom={zoom === 100 ? null : zoom / 100}
+      >
         {#if finding}
           <!-- The find bar (ATM-794): at the diffs' top right as they scroll, taking no room -->
           <div class="review-find">
@@ -1018,6 +1069,7 @@
             {mode}
             view={rendered}
             {wrap}
+            zoom={rendered === 'rendered' ? zoom : 100}
             {busy}
             {docStyle}
             root={list}

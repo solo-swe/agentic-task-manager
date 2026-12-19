@@ -311,7 +311,10 @@
 
 <style>
   .diff-code {
-    --gutter: var(--space-10);
+    /* The diffs' zoom (ATM-978): the code's text size, and its gutter with it, so the numbers keep their room. The rows
+       follow, as they are measured from the text drawn */
+    --zoom: var(--diff-zoom, 1);
+    --gutter: calc(var(--space-10) * var(--zoom));
     --plus: var(--space-8);
     position: relative;
     padding-left: calc(var(--gutter) + var(--plus));
@@ -324,7 +327,11 @@
     overflow-anchor: none;
   }
   .diff-code.both {
-    --gutter: calc(var(--space-10) * 2);
+    --gutter: calc(var(--space-10) * 2 * var(--zoom));
+  }
+  .diff-code :global(.compmd-page code),
+  .diff-code :global(.compmd-plain) {
+    font-size: calc(var(--text-sm) * var(--zoom));
   }
   .diff-code :global(.compmd-page pre) {
     margin: 0;
@@ -421,7 +428,7 @@
     color: var(--text-muted);
     font: inherit;
     font-family: 'SF Mono', Menlo, Consolas, monospace;
-    font-size: var(--text-xs);
+    font-size: calc(var(--text-xs) * var(--zoom));
     user-select: none;
     /* Its text centered in one line of the code, as the code's text is in its line (ATM-652): level with it, and on a
        wrapped line's first visual line, so Wrap moves no number */

@@ -76,6 +76,7 @@
     mode,
     view,
     wrap = false,
+    zoom = 100,
     busy = false,
     docStyle = null,
     root = null,
@@ -102,6 +103,8 @@
     view: 'source' | 'rendered';
     /** Long lines wrap, in Unified (ATM-588) */
     wrap?: boolean;
+    /** The rendered view's zoom, in percent (ATM-978): a Markdown file's page scaled to it */
+    zoom?: number;
     busy?: boolean;
     /** The document style picked in Settings, for a Markdown file's rendered view */
     docStyle?: string | null;
@@ -372,6 +375,7 @@
           {mode}
           {view}
           {wrap}
+          {zoom}
           {viewed}
           {busy}
           header={false}

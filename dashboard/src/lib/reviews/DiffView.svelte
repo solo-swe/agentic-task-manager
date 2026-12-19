@@ -51,6 +51,7 @@
     mode = $bindable('split'),
     view = $bindable('source'),
     wrap = false,
+    zoom = 100,
     viewed = false,
     header = true,
     keyboard = true,
@@ -74,6 +75,8 @@
     /** Long lines wrap (ATM-588); in Split each line as tall as the taller of its two sides, so they stay level
      * (ATM-616, CompMD 0.8.0's line heights) */
     wrap?: boolean;
+    /** The rendered view's zoom, in percent (ATM-978): each side's page scaled to it */
+    zoom?: number;
     viewed?: boolean;
     /** Its own header (the path, the layout and view switches, Viewed); the review's page has its own */
     header?: boolean;
@@ -654,6 +657,7 @@
             selectedChain={selectedId}
             picking={renderedPick?.side === s ? renderedPick.lines : null}
             {docStyle}
+            {zoom}
             whole={mode === 'final'}
             chains={chains.filter((c) => c.anchor.side === s && c.anchor.lines)}
             {chainBox}

@@ -2220,6 +2220,89 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(view.locator('.diff-pane')).toHaveClass(/diff-new/);
   });
 
+  // ATM-978: zoom where people read. The source view's code text grows, its rows with it; the rendered view's page is
+  // drawn larger as a whole, laid out as at 100% (as a PDF zooms), and the side scrolls sideways. ⌘ or Ctrl with + − 0,
+  // and the bar's buttons; a level per view, kept for the next page; the keys left alone off the Diffs tab and in a box
+  test(
+    'zoom: the code’s text in the source view, the page whole in the rendered view; keys and buttons, a level per view',
+    WEBKIT_TOO,
+    async ({ page, tasksServer }) => {
+      await openReviews(page, tasksServer);
+      tasksServer.setReview(
+        'CR-2',
+        reviewPage({ view: { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] } }),
+      );
+      await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
+      const view = diffOf(page, 'docs/plan.md');
+      await expect(view.locator('.diff-line').first()).toBeVisible();
+      const level = page.locator('#review-zoom-level');
+      await expect(level).toHaveText('100%');
+
+      // Source: the code's text size, and the rows measured from it
+      const code = view.locator('.diff-code .compmd-page code').first();
+      const codeSize = () => code.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      const row = view.locator('.diff-line').first();
+      const rowHeight = async () => (await row.boundingBox())!.height;
+      const [size100, row100] = [await codeSize(), await rowHeight()];
+      await page.keyboard.press('ControlOrMeta+Equal');
+      await expect(level).toHaveText('110%');
+      await page.locator('#review-zoom-in').click();
+      await expect(level).toHaveText('125%');
+      await expect.poll(codeSize).toBeCloseTo(size100 * 1.25, 0);
+      await expect.poll(rowHeight).toBeGreaterThan(row100 * 1.15);
+      await page.keyboard.press('ControlOrMeta+Minus');
+      await expect(level).toHaveText('110%');
+
+      // Rendered: its own level, from 100%; the page drawn larger as a whole, the same lines in it
+      await page.getByRole('button', { name: 'Rendered' }).click();
+      await expect(view).toHaveAttribute('data-view', 'rendered');
+      await expect(level).toHaveText('100%');
+      const newSide = view.locator('.diff-pane.diff-new');
+      await newSide.getByRole('button', { name: 'Show 2 unchanged lines' }).click();
+      await drawn(newSide);
+      const sheet = newSide.locator('.doc-page');
+      const heading = newSide.locator('.compmd-page h1');
+      const [sheet100, heading100] = [(await sheet.boundingBox())!, (await heading.boundingBox())!];
+      for (let i = 0; i < 3; i += 1) await page.locator('#review-zoom-in').click();
+      await expect(level).toHaveText('150%');
+      await expect(newSide).toHaveAttribute('data-zoom', '150');
+      await expect.poll(async () => (await sheet.boundingBox())!.width / sheet100.width).toBeCloseTo(1.5, 1);
+      const heading150 = (await heading.boundingBox())!;
+      expect(heading150.height / heading100.height).toBeCloseTo(1.5, 1);
+      // Wider than its side: the side scrolls sideways
+      expect(await newSide.evaluate((el) => el.scrollWidth > el.clientWidth + 10)).toBe(true);
+      // The margin's numbers drawn with the page, level with their text
+      const number = (await newSide.locator('.doc-gutter-lines [data-line="1"]').boundingBox())!;
+      expect(Math.abs(number.y + number.height / 2 - (heading150.y + heading150.height / 2))).toBeLessThan(8);
+      // A comment picked on the zoomed page lands on its line, its box level with it in the margin
+      await page.mouse.move(heading150.x + 30, heading150.y + heading150.height / 2);
+      await newSide.getByRole('button', { name: 'Comment on line 1' }).click();
+      const composer = view.locator('.diff-composer');
+      await expect(composer).toContainText('Line 1'); // In a box, the keys are the box's
+      await page.getByRole('textbox', { name: 'Comment on line 1' }).press('ControlOrMeta+Equal');
+      await expect(level).toHaveText('150%');
+      await composer.getByRole('button', { name: 'Cancel' }).click();
+
+      // Each view keeps its own level, and both are kept for the next page
+      await page.getByRole('button', { name: 'Source' }).click();
+      await expect(level).toHaveText('110%');
+      await page.reload();
+      await expect(diffOf(page, 'docs/plan.md').locator('.diff-line').first()).toBeVisible();
+      await expect(level).toHaveText('110%');
+      await page.getByRole('button', { name: 'Rendered' }).click();
+      await expect(level).toHaveText('150%');
+      await level.click();
+      await expect(level).toHaveText('100%');
+      await expect(diffOf(page, 'docs/plan.md').locator('.diff-pane.diff-new')).toHaveAttribute('data-zoom', '100');
+
+      // Off the Diffs tab, the keys aren't the review's
+      await page.getByRole('tab', { name: /^Overview/ }).click();
+      await page.keyboard.press('ControlOrMeta+Equal');
+      await page.getByRole('tab', { name: /^Diffs/ }).click();
+      await expect(level).toHaveText('100%');
+    },
+  );
+
   // ATM-651 (Hakan): a comment on rendered Markdown shows beside the page, "like a callout from the line, like MS Word":
   // each chain in a balloon in a margin right of the page, level with its text, a line from the text to it; the page
   // whole (cut under each block, it drew its footnotes in every piece). Open and resolved ones, in Split and Unified; a
