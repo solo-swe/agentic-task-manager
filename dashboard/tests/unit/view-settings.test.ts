@@ -45,9 +45,10 @@ beforeEach(() => {
 describe('ViewSettings', () => {
   it('starts with no filter, until a view is restored, the default view’s other settings, and nothing saved yet', () => {
     const v = settings();
-    const { tab: _tab, ...defaults } = defaultView();
+    const { tab: defaultTab, ...defaults } = defaultView();
     const { tab: shown, ...view } = v.snapshot();
     expect(view).toEqual({ ...defaults, filters: { ...defaults.filters, sprint: [] } });
+    expect(shown).toBe(defaultTab);
     expect(shown).toBe('kanban');
     expect(v.key).toBeNull();
     expect(v.narrowed).toBe(false);
