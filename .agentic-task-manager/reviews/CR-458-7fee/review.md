@@ -2,12 +2,12 @@
 id = "01a28b2d-2397-7498-8a2f-3b50968f7fee"
 number = 458
 title = "Design: a simpler code review page"
-status = "open"
+status = "approved"
 tasks = ["ATM-913"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T22:02:00Z
-updated = 2026-12-19T07:14:27Z
+updated = 2026-12-19T07:19:05Z
 +++
 
 The design of a simpler review page, from the analysis's §3.8 and its wireframe, with three wireframes. I checked they draw in the dashboard.
