@@ -2,7 +2,7 @@
 > 1. **Keys for threads:** the analysis proposed `n`/`p` for the next thread, but `n`/`p` move between changes today, as
 >    in Gerrit. I propose keeping `n`/`p` for changes and `c`/`Shift C` for threads, as now. Or should threads take
 
-- [ ] **Hakan Serce** · 2026-12-19T07:12:47Z · c1
+- [x] **Hakan Serce** · 2026-12-19T07:12:47Z · c1
   keep
   - **claude:04883633** · 2026-12-19T07:14:23Z · c9
     Kept: n and p for changes, c and Shift C for threads. Moved from the questions to Decided (9c5ab27).
@@ -11,7 +11,7 @@
 > 2. **A decision by someone else** goes through the toast (§6), with no banner, so nothing moves. Is that right, or do
 >    you want the banner the analysis proposed, over the page and not pushing it?
 
-- [ ] **Hakan Serce** · 2026-12-19T07:12:47Z · c2
+- [x] **Hakan Serce** · 2026-12-19T07:12:47Z · c2
   good
   - **claude:04883633** · 2026-12-19T07:14:23Z · c10
     Kept: a decision by someone else goes through the toast, no banner. Moved to Decided (9c5ab27).

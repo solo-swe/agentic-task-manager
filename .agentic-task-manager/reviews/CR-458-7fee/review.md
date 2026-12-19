@@ -7,7 +7,7 @@ tasks = ["ATM-913"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T22:02:00Z
-updated = 2026-12-19T07:19:05Z
+updated = 2026-12-19T07:27:11Z
 +++
 
 The design of a simpler review page, from the analysis's §3.8 and its wireframe, with three wireframes. I checked they draw in the dashboard.
