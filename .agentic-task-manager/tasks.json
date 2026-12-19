@@ -21093,13 +21093,13 @@
       "description": "Agreed on CR-443 (t2, c10 to c13): a live review has **no rounds**. Settled further on CR-453 (d30 to d45, 2026-12-19): it looks at the current working tree only, has no task, is never approved, and ends by being closed. [The live reviews design](docs/live-reviews-design.md) is the design (reviewed in CR-456 and CR-453). Today it is built from working-copy rounds and checkpoints; this replaces them.\n\n## Change\n- **What is compared:** the current working tree (the folder the review was opened from) against a **baseline commit**: `HEAD` when opened, resolved and kept; the reviewer can change it on the page or with `atm review live --baseline <commit>` (a branch picked is resolved to its commit). No choice of worktree, no merge base.\n- **Comments** anchored as every review's ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §4.4, §4.7; ATM-1130): a committed line by its blame origin, an uncommitted one `Live` (path, line, text), moved onto the commit at `atm vcs commit`; outdated with its snippet when the text is gone.\n- **No approval:** decisions are Comment and Close only. `done` no longer looks for an approved live review (`live_approval_for`, `approval_of` go).\n- **The page** follows the working tree behind the toast (ATM-981): nothing moves until the reader applies it. Its header has the baseline picker and Close; no round picker, no Approve.\n- **Drop** checkpoints and working-copy rounds; old live reviews, approved ones too, stay readable.\n- The skills and `docs/agent/` say an approved live review no longer finishes a task: the agent sandbox runs.\n\n## Tests\nAs [the design](docs/live-reviews-design.md) §7 lists: unit tests of the baseline, each anchor, the decisions and `done`; the CLI suite for `atm review live`, `show` and `comments`; e2e for the baseline picker, a change held behind the toast, a comment following an edit, and Close.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "docs/live-reviews-design.md"
       ],
       "created_at": "2026-12-18T10:03:16Z",
-      "updated_at": "2026-12-19T01:22:06Z",
+      "updated_at": "2026-12-19T02:58:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21115,12 +21115,6 @@
         "01a28be3-9d01-7582-b632-5b0604af3ee5"
       ],
       "number": 1123,
-      "started_at": "2026-12-18T21:29:24Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
       "commit": "b2740298c19596af2c68e5c00149bf60da38fe6e",
       "code_reviews": [
         {
@@ -21128,13 +21122,37 @@
           "ref": "CR-456"
         }
       ],
-      "review_requested_at": "2026-12-18T21:31:44Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-18T21:31:44Z",
           "kind": "review",
           "text": "CR-456: Design: live reviews without rounds",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T02:57:51Z",
+          "kind": "note",
+          "text": "Approved: in CR-456 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T02:58:06Z",
+          "kind": "handoff",
+          "text": "Design approved in CR-456. The build is left: baseline, Comment and Close only, no live approval in done, the toast, old live reviews readable. Its comments use ADR-018 anchors, so it comes after ATM-1071 and ATM-1130.",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-18T21:31:44Z",
+          "to": "2026-12-19T02:57:51Z",
+          "outcome": "approved"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-19T02:58:05Z",
+          "to": "2026-12-19T02:58:06Z",
           "by": "claude:04883633"
         }
       ]

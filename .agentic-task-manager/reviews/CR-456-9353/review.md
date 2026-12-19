@@ -2,12 +2,12 @@
 id = "01a28b11-6d21-7516-8460-9c4af1a79353"
 number = 456
 title = "Design: live reviews without rounds"
-status = "open"
+status = "approved"
 tasks = ["ATM-1123"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T21:31:44Z
-updated = 2026-12-18T21:31:44Z
+updated = 2026-12-19T02:57:51Z
 +++
 
 The design for ATM-1123, before building it. A live review with no rounds touches the review record, comment placement, approvals, `done`, the CLI and the page. Four things the task leaves open decide that build, so here they are first.
