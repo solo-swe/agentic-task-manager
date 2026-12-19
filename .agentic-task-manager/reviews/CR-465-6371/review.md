@@ -2,12 +2,12 @@
 id = "01a28b8d-fec9-735e-becf-664453d86371"
 number = 465
 title = "Close a waiting review from its page, its tasks rejected if asked"
-status = "open"
+status = "approved"
 tasks = ["ATM-747"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T23:47:48Z
-updated = 2026-12-18T23:47:48Z
+updated = 2026-12-19T03:31:19Z
 +++
 
 Close review now shows on a waiting review, not only a live one, whenever atm's `can` says the reader may close it: its author or a reviewer.
