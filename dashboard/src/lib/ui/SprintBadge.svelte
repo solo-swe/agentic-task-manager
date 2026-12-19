@@ -19,3 +19,10 @@
   style="background:color-mix(in srgb, {color} 12.5%, transparent);color:{color}"
   >{#if stranded}<SprintMarker state="closed" />{/if}{sprint ?? 'Backlog'}</span
 >
+
+<style>
+  /* ATM-1144: from app.css. Its sprint closed with the task open (T-323): outlined in the leftovers' orange */
+  .badge.leftover {
+    outline: 1px dashed var(--orange);
+  }
+</style>

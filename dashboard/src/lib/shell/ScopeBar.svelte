@@ -328,3 +328,154 @@
     </div>
   </section>
 {/if}
+
+<style>
+  /* ATM-1144: from app.css. The scope bar (T-323, SR-7.2): at the top of the Kanban, List and Graph panels, which
+     sprint they show. One row that wraps when it must: the sprint and its goal, its facts, then the board's options at
+     the end. Its facts' muted color and the leftovers note (TaskGrid's too) stay in app.css */
+  .scope-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-6);
+    padding: var(--space-3) var(--space-7);
+    border-bottom: 1px solid var(--border);
+    font-size: var(--text-md);
+    line-height: 20px;
+  }
+  .scope-head,
+  .scope-facts {
+    display: contents;
+  }
+  /* The goal takes the room left on the row, cut short (in full on hover), so the facts and options stay on it */
+  .scope-bar .sprint-goal {
+    flex: 1 1 0;
+    min-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .scope-options {
+    order: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-7);
+    margin-left: auto;
+    /* Whole pixels (as the trigger): the bar's height adds to the page's, and the footer sits at its very bottom */
+    height: 28px;
+  }
+  .scope-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    height: 28px;
+    margin-left: calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+    border: 1px solid transparent;
+    border-radius: var(--radius-lg);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .scope-trigger:hover,
+  .scope-trigger[aria-expanded='true'] {
+    border-color: var(--border);
+    background: var(--surface2);
+  }
+  .scope-menu {
+    left: 0;
+    min-width: 260px;
+    max-height: 60vh;
+    overflow-y: auto;
+    gap: var(--space-1);
+  }
+  .scope-menu .menu-label {
+    margin-top: var(--space-3);
+    padding: 0 var(--space-4);
+  }
+  .scope-choice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    padding: var(--space-2) var(--space-4);
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-md);
+    text-align: left;
+    cursor: pointer;
+  }
+  .scope-choice:hover,
+  .scope-choice:focus-visible {
+    background: var(--surface2);
+    outline: none;
+  }
+  .scope-choice[aria-checked='true'] {
+    font-weight: 600;
+  }
+  .scope-choice-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .scope-choice-note {
+    font-size: var(--text-sm);
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+  .scope-menu .menu-note {
+    margin-top: var(--space-3);
+    padding: 0 var(--space-4);
+  }
+  .scope-filtered {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--accent);
+  }
+  .scope-done {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--green);
+    font-weight: 600;
+  }
+  .scope-hint {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
+  }
+  .scope-leftovers .link-button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .scope-hint .link-button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+  .scope-hint code {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: var(--text-sm);
+  }
+</style>

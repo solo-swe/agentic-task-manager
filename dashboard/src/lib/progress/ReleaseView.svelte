@@ -78,3 +78,47 @@
     {/if}
   </section>
 {/if}
+
+<style>
+  /* ATM-1144: from app.css. The releases on the Progress tab (SR-7.5) */
+  .release-view {
+    margin-top: var(--space-8);
+  }
+  .release-row {
+    padding: var(--space-5) 0;
+    border-top: 1px solid var(--border);
+    font-size: var(--text-md);
+  }
+  .release-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-5);
+  }
+  .release-counts {
+    margin-top: var(--space-2);
+    color: var(--text-muted);
+  }
+  .release-notes summary {
+    margin-top: var(--space-3);
+    cursor: pointer;
+    color: var(--text-muted);
+  }
+  .release-notes .link-button {
+    margin-left: var(--space-3);
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .release-notes pre {
+    margin: var(--space-3) 0 0;
+    padding: var(--space-4) var(--space-5);
+    border-radius: var(--radius-md);
+    background: var(--surface2);
+    white-space: pre-wrap;
+    font-size: var(--text-sm);
+  }
+</style>
