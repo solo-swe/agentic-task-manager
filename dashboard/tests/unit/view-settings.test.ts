@@ -30,7 +30,9 @@ const settings = () =>
     () => sprints,
     () => tab,
   );
-const filtering = (values: Partial<Record<FilterGroup, string[]>>): Filters => filtersFrom(values);
+// A group left out is an empty one (filtersFrom makes an empty set of a missing list)
+const filtering = (values: Partial<Record<FilterGroup, string[]>>): Filters =>
+  filtersFrom(values as Record<FilterGroup, string[]>);
 
 beforeEach(() => {
   sprints = NO_SPRINTS;
@@ -131,7 +133,7 @@ describe('ViewSettings', () => {
       graphAutoFit: false,
       graphFitTarget: 'all',
       graph: { k: 2, x: 3, y: 4 },
-      agents: { start: 1, end: 2 },
+      agents: { start: 1, end: 2, followEnd: false },
       agentsLive: true,
       activity: { preset: 'week' },
     };
