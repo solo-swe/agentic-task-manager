@@ -7,7 +7,7 @@ tasks = ["ATM-1111"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T08:30:47Z
-updated = 2026-12-18T08:30:47Z
+updated = 2026-12-19T04:16:59Z
 +++
 
 ATM-1111, the build half of ATM-1020 (the analysis's §3.2 and §3.5, approved in CR-440). It comes in two commits: the rules, CLI and agent docs (3976474), then the page, the API, the app and the tests (22d1a35). The UI test report, with screenshots against a real atm, is [docs/test-reports/ATM-1111/report.md](docs/test-reports/ATM-1111/report.md).
