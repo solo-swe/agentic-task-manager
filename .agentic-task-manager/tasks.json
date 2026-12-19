@@ -18140,7 +18140,7 @@
       "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`): about 600 diffs take 41 MB in this repository, and every round's commit carries a diff of a diff. Hakan proposed in CR-422 (c15) that a round store how to compute its diff, never the diff. The design is [ADR-018, the reviews redesign](docs/adr/ADR-018-reviews-redesign.md), reviewed in CR-453. This task is its §11 task 1; ATM-1129 to ATM-1133 are tasks 2 to 6.\n\n## Change (task 1)\n- **A round is one commit and its note** (ADR-018 §4.1): `Round { number: RoundNumber, commit: CommitId, note: Markdown, at: Instant }`. Its start is derived: the round before's commit, or the review's baseline for round 1. `rounds/N.json` holds `{commit, note, version}`, no diff.\n- **Recipes derived, never stored:** `recipe(n)`, `span(n, m)` and `whole()` give a `DiffRecipe { from, to, options, version }`, the views compute the diff from it.\n- **Submodules:** a round's changes walk the submodule pointers moved between from and to (§4.2).\n- **The round keeps** (§7): each round's commit kept reachable under a ref of atm's own, pushed with the review; a clone without them says so and offers the fetch; a commit gone anyway is said, never a broken page.\n- **The cache** in the clone's VCS folder, keyed by recipe; deleting it costs only time.\n- **`--file` becomes a view** on a round (a document shown whole), not a round kind.\n- **Blame and reverse blame, a line's history and range comparison** in atm-vcs's `VersionControl` (§7.1), for tasks 2 to 6.\n- **Old reviews** read as they are: `.diff` rounds and working rounds stay readable, no migration.\n- Strongly typed throughout (the Rust guide): newtypes and `Instant`, no bare strings or numbers.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBuild the model before wiring it in: `RoundNumber`, `CodeReview`, `Round`, `DiffRecipe` and the submodule pointers, as a layer with no I/O. Their unit tests run with no git, no files and no UI: atm-vcs's `FakeRepository` (taught blame, reverse blame, a line's history, range comparison and submodule pointers here, its answers checked against git in atm-vcs's integration tests), mockall's `MockVersionControl` for exact calls and failures, `FixedClock`. 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Done when\n- ATM-979's scenario tests pass on commit rounds (one task, interleaved work, binary files, renames, submodules); scenarios of round kinds that are gone are rewritten or removed.\n- A new round adds no diff: the review folder's commit holds only the round's record.\n- The diff and between-rounds views are as fast as today on a warm cache, on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the round keeps' ref; `docs/agent/reviews.md` and the skills say a round is a commit (the agent sandbox runs).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a269c3-2d6c-71e3-864f-ea51d8a0b63f"
       ],
@@ -18151,7 +18151,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T07:25:15Z",
+      "updated_at": "2026-12-19T09:17:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18252,7 +18252,13 @@
           "outcome": "lapsed",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-19T09:17:28Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27af1-1017-7519-9139-8e7be6a7a8c5",

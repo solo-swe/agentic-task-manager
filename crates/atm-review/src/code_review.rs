@@ -15,6 +15,8 @@ use atm_common::{Error, Instant, ObjectId, Result, TaskKey};
 use atm_vcs::{DiffOptions, Rev, VersionControl};
 use serde::{Deserialize, Serialize};
 
+mod changes;
+pub use changes::{RoundChange, changes};
 mod recipe;
 pub use recipe::{DiffRecipe, RecipeKey, RecipeVersion};
 mod submodules;
