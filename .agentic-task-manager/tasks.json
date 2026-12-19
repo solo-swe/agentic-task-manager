@@ -18339,9 +18339,9 @@
         "docs/sidedb-0.1-spike.md"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-19T04:38:41Z",
+      "updated_at": "2026-12-19T04:40:36Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "atm on sidedb",
@@ -18369,15 +18369,22 @@
         }
       ],
       "review_requested_at": "2026-12-18T11:30:21Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-18T11:30:21Z",
           "kind": "review",
           "text": "CR-449: ADR-017: atm on sidedb",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T04:40:36Z",
+          "kind": "note",
+          "text": "Approved: in CR-449 (round 4)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-19T04:40:36Z"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945a8190370d",
