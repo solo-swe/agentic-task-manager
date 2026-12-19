@@ -205,22 +205,29 @@ pub(super) fn look(
     seen: &mut HashSet<String>,
     statuses: &mut HashMap<String, Status>,
 ) -> Result<Vec<ReviewEvent>> {
+    let reading = atm_common::timings::phase("review look: read the reviews");
     let reviews: Vec<Review> = all_reviews(store)?
         .into_iter()
         .filter(|r| changed_since.is_none_or(|since| r.header.updated >= since))
         .collect();
+    drop(reading);
     if reviews.is_empty() {
         return Ok(Vec::new());
     }
     // The tasks as they are now: the agent may have taken another meanwhile
+    let opening = atm_common::timings::phase("review look: open the project again");
     let fresh = root.and_then(|r| {
         project
             .runtime()
             .open_project(&atm_common::ProjectAddress::of_folder(r), false)
             .ok()
     });
+    drop(opening);
     let now = fresh.as_ref().unwrap_or(project);
+    let working = atm_common::timings::phase("review look: the agent's work");
     let work = work_of(now, me);
+    drop(working);
+    let _judging = atm_common::timings::phase("review look: judge the comments");
     // Told in the order they were written, oldest first, whichever review they are in
     let mut news: Vec<(atm_common::Instant, u32, HeardComment)> = Vec::new();
     for review in &reviews {

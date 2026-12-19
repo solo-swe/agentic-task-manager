@@ -431,6 +431,32 @@ fn a_working_copy_answers_whether_a_burst_counts_and_which_base_a_branch_has() {
     .handle();
     assert_eq!(outside.working_state(), None);
     assert_eq!(outside.listed_files(), None);
+    assert_eq!(outside.uncommitted_files(), None);
+}
+
+#[test]
+fn the_uncommitted_files_are_those_that_differ_from_heads_outside_the_task_folder() {
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("a", "a", &[("a.md", Some(b"a\n"))]);
+    repo.file("a.md").data = b"a\n".to_vec();
+    let uncommitted = |repo: &FakeRepository| -> Vec<String> {
+        repo.handle()
+            .uncommitted_files()
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(
+        uncommitted(&repo),
+        Vec::<String>::new(),
+        "the working copy is HEAD's"
+    );
+    repo.file("new.md").data = b"new\n".to_vec();
+    repo.file(".agentic-task-manager/tasks.json").data = b"{}\n".to_vec();
+    assert_eq!(uncommitted(&repo), ["new.md"]);
+    repo.file("a.md").data = b"changed\n".to_vec();
+    assert_eq!(uncommitted(&repo), ["a.md", "new.md"]);
 }
 
 #[test]

@@ -31,6 +31,46 @@ fn gitlink_entry(entry: &str) -> Option<Gitlink> {
     })
 }
 
+/// One file `git status --porcelain -z` lists as changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StatusLine {
+    /// Its status and path, `XY path`, as git wrote them.
+    entry: String,
+    /// A rename's or a copy's old path.
+    from: Option<String>,
+    /// Its path now, relative to the repository.
+    path: String,
+}
+
+/// The files `status`, `git status --porcelain -z`'s output, lists as changed outside atm's task folder, in its order.
+fn status_lines_of(status: &str) -> Vec<StatusLine> {
+    let task_folder = format!("{}/", atm_common::TASK_DIR);
+    let mut lines = Vec::new();
+    let mut records = status.split('\0');
+    while let Some(entry) = records.next() {
+        // `XY path`; a rename or a copy (R or C in either column) has its old path as the next field, with no status
+        // before it (ATM-670, audit H1: three bytes were cut off it too, `README.md` read as `DME.md`, and a multibyte
+        // first character panicked)
+        let (Some(status), Some(path)) = (entry.get(..2), entry.get(3..)) else {
+            continue;
+        };
+        let from = if status.contains(['R', 'C']) {
+            records.next().map(str::to_string)
+        } else {
+            None
+        };
+        if path.is_empty() || path.starts_with(&task_folder) {
+            continue;
+        }
+        lines.push(StatusLine {
+            entry: entry.to_string(),
+            from,
+            path: path.to_string(),
+        });
+    }
+    lines
+}
+
 impl GitVcs {
     /// Every submodule's entry in `commit`'s tree, in the order git lists them (by path), however deep.
     ///
@@ -218,33 +258,13 @@ impl GitVcs {
         let head = self
             .ask(&["rev-parse", "--verify", "-q", "HEAD"])
             .unwrap_or_default();
-        let status = self
-            .run(&["status", "--porcelain", "-z", "--untracked-files=all"])
-            .filter(GitAnswer::success)?;
-        let status = String::from_utf8_lossy(&status.stdout).into_owned();
-        let task_folder = format!("{}/", atm_common::TASK_DIR);
         let mut state = vec![head];
-        let mut records = status.split('\0');
-        while let Some(entry) = records.next() {
-            // `XY path`; a rename or a copy (R or C in either column) has its old path as the next field, with no
-            // status before it (ATM-670, audit H1: three bytes were cut off it too, `README.md` read as `DME.md`, and a
-            // multibyte first character panicked)
-            let (Some(status), Some(path)) = (entry.get(..2), entry.get(3..)) else {
-                continue;
+        for line in self.status_lines()? {
+            let entry = match &line.from {
+                Some(from) => format!("{}\0{from}", line.entry),
+                None => line.entry.clone(),
             };
-            let from = if status.contains(['R', 'C']) {
-                records.next()
-            } else {
-                None
-            };
-            if path.is_empty() || path.starts_with(&task_folder) {
-                continue;
-            }
-            let entry = match from {
-                Some(from) => format!("{entry}\0{from}"),
-                None => entry.to_string(),
-            };
-            let version = std::fs::metadata(self.root.join(path)).ok().map(|m| {
+            let version = std::fs::metadata(self.root.join(&line.path)).ok().map(|m| {
                 let modified = m
                     .modified()
                     .ok()
@@ -255,6 +275,28 @@ impl GitVcs {
             state.push(format!("{entry}\t{}", version.unwrap_or_default()));
         }
         Some(state.join("\n"))
+    }
+
+    /// The files changed in the working copy and not committed, outside atm's task folder: each path `git status`
+    /// lists (a rename's new name, untracked files too, ignored ones never). One `git status`, which reads the index's
+    /// cached file times, so it costs milliseconds where a diff against a fresh index hashes every file (ATM-982).
+    /// None outside a repository, or when git can't say.
+    #[must_use]
+    pub fn uncommitted_files(&self) -> Option<Vec<ProjectPath>> {
+        Some(
+            self.status_lines()?
+                .into_iter()
+                .filter_map(|line| ProjectPath::parse(&line.path).ok())
+                .collect(),
+        )
+    }
+
+    /// `git status`'s lines for the files changed outside atm's task folder, in its order.
+    fn status_lines(&self) -> Option<Vec<StatusLine>> {
+        let status = self
+            .run(&["status", "--porcelain", "-z", "--untracked-files=all"])
+            .filter(GitAnswer::success)?;
+        Some(status_lines_of(&String::from_utf8_lossy(&status.stdout)))
     }
 
     /// Whether any of `relative` is a file git doesn't ignore, in one git run for them all (`check-ignore --stdin`): a

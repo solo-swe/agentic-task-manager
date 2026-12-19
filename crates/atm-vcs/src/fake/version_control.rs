@@ -195,6 +195,21 @@ impl VersionControl for FakeGit {
         files.sort();
         Some(format!("{:?}\n{}", repo.head, files.join("\n")))
     }
+    /// The files that differ from `HEAD`'s, outside the task folder, as its working-copy diff has them.
+    fn uncommitted_files(&self) -> Option<Vec<ProjectPath>> {
+        if self.repo().not_a_repository {
+            return None;
+        }
+        let diff = self
+            .diff_working(&Rev::head(), &[atm_common::TASK_DIR])
+            .ok()?;
+        Some(
+            diff.files
+                .into_iter()
+                .filter_map(|f| ProjectPath::parse(&f.path).ok())
+                .collect(),
+        )
+    }
     fn listed_files(&self) -> Option<Listing> {
         let repo = self.repo();
         if repo.not_a_repository {

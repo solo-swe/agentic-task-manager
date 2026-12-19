@@ -78,10 +78,10 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
     if learned {
         watches(project).keep_commit_files(project.root(), &known);
     }
-    if let Some(vcs) = &vcs
-        && let Ok(diff) = vcs.diff_working(&atm_vcs::Rev::head(), &[atm_common::TASK_DIR])
-    {
-        work.uncommitted = diff.files.into_iter().map(|f| f.path).collect();
+    // Their paths only, from `git status` (ATM-982: a diff of the working copy took most of a second here, on every
+    // command an agent ran once a review had changed)
+    if let Some(files) = vcs.as_ref().and_then(|v| v.uncommitted_files()) {
+        work.uncommitted = files.iter().map(ToString::to_string).collect();
     }
     work
 }

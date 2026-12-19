@@ -254,6 +254,26 @@ fn the_working_state_is_head_and_each_change_outside_the_task_folder() {
 }
 
 #[test]
+fn the_uncommitted_files_are_each_path_git_status_lists_outside_the_task_folder() {
+    let status = ["status", "--porcelain", "-z", "--untracked-files=all"];
+    // A change, a rename (its new name; the old one is no line of its own), the task folder, a multibyte name, a
+    // record too short to be one
+    let listed = " M a.md\0R  new.md\0old.md\0?? .agentic-task-manager/tasks.json\0?? é.md\0x\0";
+    let git = Arc::new(ScriptedGit::new().answers(&status, listed));
+    let paths: Vec<String> = vcs(&git)
+        .uncommitted_files()
+        .unwrap()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(paths, ["a.md", "new.md", "é.md"]);
+    let clean = Arc::new(ScriptedGit::new().answers(&status, ""));
+    assert_eq!(vcs(&clean).uncommitted_files(), Some(Vec::new()));
+    let failing = Arc::new(ScriptedGit::new().fails(&status, 128, ""));
+    assert_eq!(vcs(&failing).uncommitted_files(), None, "not a repository");
+}
+
+#[test]
 fn whether_git_tracks_a_file_and_none_outside_a_repository() {
     let git = Arc::new(ScriptedGit::new().answers(&IN_REPO, ".git").answers(
         &[
