@@ -144,3 +144,66 @@
     </DropdownMenu.Root>
   </span>
 {/if}
+
+<style>
+  /* ATM-1144: from app.css. Several tasks need you: the chip (.attention-chip, app.css) opens a list of them */
+  .needs-you-menu {
+    left: 8px;
+    width: 340px;
+    max-width: calc(100vw - 32px);
+    padding: var(--space-3);
+    gap: var(--space-1);
+  }
+  .needs-you-menu.align-right {
+    left: auto;
+    right: 0;
+  }
+  /* A long list scrolls, the popup kept small (ATM-640): about eight rows, less on a short window. HintScroll draws
+     both */
+  .needs-you-menu :global(.needs-you-scroll) {
+    max-height: min(320px, 60vh);
+  }
+  .needs-you-menu :global(.needs-you-list) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .needs-you-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-4);
+    width: 100%;
+    padding: var(--space-3) var(--space-4);
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-md);
+    text-align: left;
+    cursor: pointer;
+  }
+  .needs-you-row:hover,
+  .needs-you-row:focus-visible {
+    background: var(--surface2);
+    outline: none;
+  }
+  .needs-you-id {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+  .needs-you-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .needs-you-reason {
+    color: var(--yellow);
+    font-size: var(--text-sm);
+    flex-shrink: 0;
+  }
+</style>

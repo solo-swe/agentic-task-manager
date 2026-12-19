@@ -2914,7 +2914,7 @@ html[data-layout='tab'] .document-page {
   font-size: inherit;
   line-height: 1.5;
 }
-/* The header's "need you" count (D-3.3) */
+/* The "need you" count (D-3.3): NeedsYouMenu's, and a project card's (ProjectCard) */
 .attention-chip {
   font-size: var(--text-sm);
   font-weight: 600;
@@ -2925,65 +2925,6 @@ html[data-layout='tab'] .document-page {
   background: color-mix(in srgb, var(--yellow) 12%, transparent);
   color: var(--yellow);
   cursor: pointer;
-}
-/* Several tasks need you: the chip opens a list of them (NeedsYouMenu.svelte) */
-.needs-you-menu {
-  left: 8px;
-  width: 340px;
-  max-width: calc(100vw - 32px);
-  padding: var(--space-3);
-  gap: var(--space-1);
-}
-/* A long list scrolls, the popup kept small (ATM-640): about eight rows, less on a short window */
-.needs-you-scroll {
-  max-height: min(320px, 60vh);
-}
-.needs-you-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.needs-you-menu.align-right {
-  left: auto;
-  right: 0;
-}
-.needs-you-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
-  width: 100%;
-  padding: var(--space-3) var(--space-4);
-  border: none;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-md);
-  text-align: left;
-  cursor: pointer;
-}
-.needs-you-row:hover,
-.needs-you-row:focus-visible {
-  background: var(--surface2);
-  outline: none;
-}
-.needs-you-id {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-.needs-you-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.needs-you-reason {
-  color: var(--yellow);
-  font-size: var(--text-sm);
-  flex-shrink: 0;
 }
 .kanban-empty {
   font-size: var(--text-sm);
