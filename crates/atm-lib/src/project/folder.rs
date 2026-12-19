@@ -1,11 +1,12 @@
 //! What only a project in a folder has: the default workspace it joins, and what only its store has.
 
+use std::sync::Arc;
+
 use atm_common::Result;
-use atm_db::StoreKind;
 use atm_db::folder::ProjectFolder;
+use atm_db::{StoreKind, StoreMaintenance};
 
 use super::Project;
-use crate::maintenance::StoreMaintenance;
 
 impl Project {
     /// List it in the `default` workspace, which every project atm meets joins (refreshing its entry), and say the ID
@@ -39,8 +40,15 @@ impl Project {
     #[must_use]
     pub fn store_maintenance(&self) -> Option<StoreMaintenance> {
         let root = self.root()?;
-        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit))
-            .then(|| StoreMaintenance::of(root, self.runtime()))
+        let runtime = self.runtime();
+        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit)).then(|| {
+            StoreMaintenance::new(
+                root,
+                Arc::clone(runtime.clock()),
+                Arc::clone(runtime.processes()),
+                runtime.git().clone(),
+            )
+        })
     }
 }
 

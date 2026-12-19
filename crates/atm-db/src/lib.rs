@@ -29,6 +29,10 @@ pub use customization_store::{
 pub use draft_store::{DraftKey, DraftStore, FileDraftStore, MemoryDraftStore};
 pub use interface::Store;
 pub use jsongit::JsonGitStore;
+pub use jsongit::maintenance::{
+    KeysMigration, LegacyTaskFile, Migration, RenumberedTask, StoreMaintenance, StoreSetup,
+    TaskPaths, merge_store_file,
+};
 pub use machine_store::{FileMachineStore, MachineStore, MemoryMachineStore};
 pub use memory::{MemoryStore, SharedMemoryStore};
 pub use open::{StoreKind, folder_config, open_store};

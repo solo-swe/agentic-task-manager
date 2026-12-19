@@ -52,12 +52,6 @@ impl ProjectFolder {
         &self.root
     }
 
-    /// The git its working copy runs: the machine's, or a test's script.
-    #[must_use]
-    pub fn git(&self) -> &Git {
-        &self.git
-    }
-
     /// Its main worktree's folder: its root, unless that is a linked git worktree.
     #[must_use]
     pub fn main_worktree(&self) -> PathBuf {

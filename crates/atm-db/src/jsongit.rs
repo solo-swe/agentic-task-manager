@@ -6,6 +6,7 @@ pub mod files;
 pub mod inbox_merge;
 // atm-fs's, shared with the review store (ATM-563)
 pub use atm_fs::lock;
+pub mod maintenance;
 pub mod merge;
 pub mod migrate;
 pub mod paths;
