@@ -404,6 +404,7 @@ fn a_heading_names_a_line_a_range_a_whole_file_or_the_review_on_either_side() {
                 side,
                 lines,
                 quote: None,
+                origin: None,
             },
             comments: Vec::new(),
         };
@@ -460,6 +461,51 @@ fn a_quote_keeps_its_blank_lines_and_ends_at_the_first_comment() {
     assert_eq!(file.unread.len(), 1);
     assert_eq!(file.unread[0].line, 8);
     assert_eq!(comments_md::write(&file), text);
+}
+
+/// ATM-1130: a chain's blame origin is the line under its heading, read back whole; one atm can't read, or one after
+/// the quote, is kept as the line it is and the chain has none, as an older file's chains have none
+#[test]
+fn a_chains_blame_origin_is_written_under_its_heading_and_read_back() {
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let text = format!(
+        "\
+## b.rs:3-4 · round 2 · t1
+<!-- origin {sha} src/old name.rs:12 -->
+> three
+> four
+
+- [ ] **Hakan Serce** · 2026-11-17T03:31:00Z · c1
+  Why?
+"
+    );
+    let file = comments_md::read(&text);
+    let origin = file.chains[0].anchor.origin.as_ref().unwrap();
+    assert_eq!(origin.commit.to_string(), sha);
+    assert_eq!(origin.path.as_str(), "src/old name.rs");
+    assert_eq!(origin.line.get(), 12);
+    assert_eq!(file.chains[0].anchor.quote.as_deref(), Some("three\nfour"));
+    assert_eq!(file.unread, Vec::new());
+    assert_eq!(comments_md::write(&file), text);
+
+    for odd in [
+        "<!-- origin nothex src/a.rs:12 -->",
+        &format!("<!-- origin {sha} src/a.rs:0 -->"),
+        &format!("<!-- origin {sha} src/a.rs -->"),
+        &format!("<!-- origin {sha} -->"),
+        &format!("<!-- origin {sha} src/a.rs:12"),
+    ] {
+        let text = format!("## b.rs:3 · round 2 · t1\n{odd}\n");
+        let file = comments_md::read(&text);
+        assert_eq!(file.chains[0].anchor.origin, None, "{odd}");
+        assert_eq!(file.unread.len(), 1, "{odd}");
+        assert_eq!(comments_md::write(&file), text, "{odd}");
+    }
+    // After the quote: not the chain's origin
+    let late = format!("## b.rs:3 · round 2 · t1\n> three\n<!-- origin {sha} b.rs:3 -->\n");
+    let file = comments_md::read(&late);
+    assert_eq!(file.chains[0].anchor.origin, None);
+    assert_eq!(file.unread.len(), 1);
 }
 
 #[test]

@@ -48,6 +48,7 @@ mod doctor;
 mod linking;
 mod live;
 mod naming;
+mod origins;
 mod repo;
 
 pub use approvals::*;
@@ -58,6 +59,7 @@ use linking::{agent_at_work, agent_of_tasks, ask_review, id_of, link, resolve};
 pub use linking::{task_handle, task_handles};
 pub use live::*;
 pub use naming::*;
+pub use origins::blame_origin;
 pub use repo::*;
 
 #[cfg(test)]

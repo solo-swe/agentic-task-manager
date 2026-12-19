@@ -345,6 +345,7 @@ pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
                         side: *side,
                         lines: *lines,
                         quote: quote.clone(),
+                        origin: None,
                     };
                     Some(placement(vcs, diffs, review, &anchor, (shown, against)))
                 }

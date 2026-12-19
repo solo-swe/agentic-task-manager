@@ -175,9 +175,9 @@ pub mod review_md {
 /// nested list: a top-level comment starts with its resolved box (`[ ]`, `[x]`), a reply has none; then the author,
 /// the time and the ID in bold and `·`s, and the text indented under it.
 pub mod comments_md {
-    use atm_common::Instant;
+    use atm_common::{Instant, ObjectId, ProjectPath};
 
-    use crate::model::{Actor, Anchor, Chain, ChainId, Comment, CommentId, Side};
+    use crate::model::{Actor, Anchor, BlameOrigin, Chain, ChainId, Comment, CommentId, Side};
 
     /// A line atm couldn't read, kept where it was: after the chain it followed (or at the top).
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,6 +313,9 @@ pub mod comments_md {
                 out.push(String::new());
             }
             out.push(heading(chain));
+            if let Some(origin) = &chain.anchor.origin {
+                out.push(origin_line(origin));
+            }
             if let Some(quote) = &chain.anchor.quote {
                 for line in quote.lines() {
                     out.push(if line.is_empty() {
@@ -332,6 +335,31 @@ pub mod comments_md {
             return String::new();
         }
         out.join("\n") + "\n"
+    }
+
+    const ORIGIN_START: &str = "<!-- origin ";
+    const ORIGIN_END: &str = " -->";
+
+    /// A chain's blame origin as the line under its heading has it (ATM-1130), hidden where the file is rendered:
+    /// `<!-- origin <commit> <path>:<line> -->`.
+    fn origin_line(origin: &BlameOrigin) -> String {
+        format!(
+            "{ORIGIN_START}{} {}:{}{ORIGIN_END}",
+            origin.commit, origin.path, origin.line
+        )
+    }
+
+    /// The blame origin a line under a heading names, if it is one atm wrote: one it can't read is kept as the line
+    /// it is, and the chain is placed as a chain with none.
+    fn read_origin(line: &str) -> Option<BlameOrigin> {
+        let inner = line.strip_prefix(ORIGIN_START)?.strip_suffix(ORIGIN_END)?;
+        let (commit, rest) = inner.split_once(' ')?;
+        let (path, number) = rest.rsplit_once(':')?;
+        Some(BlameOrigin {
+            commit: ObjectId::parse(commit).ok()?,
+            path: ProjectPath::parse(path).ok()?,
+            line: number.parse().ok()?,
+        })
     }
 
     /// A heading's anchor and chain ID, if it is one atm wrote.
@@ -381,6 +409,7 @@ pub mod comments_md {
                 side,
                 lines,
                 quote: None,
+                origin: None,
             },
             ChainId(id.to_string()),
         ))
@@ -528,6 +557,14 @@ pub mod comments_md {
                 }
                 continue;
             };
+            if chain.items.is_empty()
+                && chain.quote.is_empty()
+                && chain.anchor.origin.is_none()
+                && let Some(origin) = read_origin(line)
+            {
+                chain.anchor.origin = Some(origin);
+                continue;
+            }
             if chain.items.is_empty() && (line == ">" || line.starts_with("> ")) {
                 chain
                     .quote

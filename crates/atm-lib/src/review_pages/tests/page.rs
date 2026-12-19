@@ -77,6 +77,16 @@ fn repository_changing(
     });
     git.expect_working_state()
         .returning(|| Some("clean".into()));
+    // a.rs after the patch, its one line made by the commit asked about (ATM-1130: a comment's blame origin)
+    git.expect_file_in()
+        .returning(|_, _| Some("b\n".to_owned()));
+    git.expect_line_origins().returning(|rev, path| {
+        Ok(vec![atm_vcs::LineOrigin {
+            commit: ObjectId::parse(rev.as_str())?,
+            path: path.clone(),
+            line: atm_vcs::LineNumber(1),
+        }])
+    });
     Vcs::new(Arc::new(git))
 }
 

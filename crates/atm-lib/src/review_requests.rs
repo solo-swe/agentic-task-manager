@@ -104,13 +104,25 @@ pub fn add_comment(
     } else {
         comment.round.unwrap_or(last)
     };
-    let anchor = Anchor {
+    let mut anchor = Anchor {
         round,
         path: comment.path,
         side: comment.side,
         lines: comment.lines,
         quote: comment.quote,
+        origin: None,
     };
+    // Its first line's blame origin, what finds it again in every later round (ATM-1130); the review read again when a
+    // checkpoint was just made, so its round is there
+    if let Some(vcs) = project.vcs() {
+        let read = if round > last {
+            store.get_review(review)?
+        } else {
+            found.clone()
+        };
+        reviews::check_anchor(&read, &anchor)?;
+        anchor.origin = reviews::blame_origin(&read, &anchor, &*vcs)?;
+    }
     Reviews::new(&mut store)
         .comment(
             &found.header.reference,

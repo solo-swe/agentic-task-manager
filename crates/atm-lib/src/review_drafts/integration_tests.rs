@@ -505,16 +505,16 @@ fn an_unfinished_draft_is_kept_and_listed_but_never_sent_nor_in_an_approvals_way
 fn a_draft_atm_refuses_is_refused_when_written_or_kept_with_its_reason_while_the_rest_are_sent() {
     let s = setup(Status::Waiting);
     let hakan = open(&s.repo, "Hakan");
-    // On a file no view of its round shows: refused at once, nothing kept (ATM-1127)
-    let elsewhere = NewDraft {
-        path: Some("nowhere.rs".into()),
+    // What the review's rule refuses: refused at once, nothing kept (ATM-1127)
+    let odd = NewDraft {
+        path: Some("a\tb.rs".into()),
         ..on_lines("First.")
     };
     assert_eq!(
-        super::add_draft(&hakan, &cr(), elsewhere)
+        super::add_draft(&hakan, &cr(), odd)
             .unwrap_err()
             .to_string(),
-        "nowhere.rs isn't one of the files round 1 shows in CR-1"
+        "a comment's file can't have a control character (a newline, a tab, …) in its path"
     );
     assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 0);
     // A reply whose comment is gone by the time it is sent is refused then: kept, in the file, with its reason, and the

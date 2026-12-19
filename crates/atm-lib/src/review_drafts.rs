@@ -123,17 +123,19 @@ pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result
                 )));
             }
             // Checked now as sending will check it, so a draft atm won't take is refused while it is being written
-            // (ATM-1127), never found out at Submit
-            reviews::check_anchor(
-                &found,
-                &reviews::Anchor {
-                    round,
-                    path: new.path.clone(),
-                    side: new.side,
-                    lines: new.lines,
-                    quote: new.quote.clone(),
-                },
-            )?;
+            // (ATM-1127), never found out at Submit: the review's rule, then its commit's file and lines (ATM-1130)
+            let anchor = reviews::Anchor {
+                round,
+                path: new.path.clone(),
+                side: new.side,
+                lines: new.lines,
+                quote: new.quote.clone(),
+                origin: None,
+            };
+            reviews::check_anchor(&found, &anchor)?;
+            if let Some(vcs) = project.vcs() {
+                reviews::blame_origin(&found, &anchor, &*vcs)?;
+            }
             Some(round)
         };
         Place::Comment {

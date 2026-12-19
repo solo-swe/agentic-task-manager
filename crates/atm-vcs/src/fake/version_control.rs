@@ -750,9 +750,15 @@ impl VersionControl for FakeGit {
         repo.log().trees.insert(id.clone(), files);
         Ok(id)
     }
+    /// As git's: the path as the project shows it, none in a submodule's when it isn't under its folder.
     fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {
-        let files = self.repo().files_of(tree.as_str())?;
-        String::from_utf8(files.get(path)?.clone()).ok()
+        let repo = self.repo();
+        let inside = match &repo.shown_folder {
+            Some(folder) => path.strip_prefix(folder.as_str())?.strip_prefix('/')?,
+            None => path,
+        };
+        let files = repo.files_of(tree.as_str())?;
+        String::from_utf8(files.get(inside)?.clone()).ok()
     }
 }
 

@@ -71,11 +71,13 @@ fn a_poke_is_a_review_level_nudge_never_open_and_never_in_the_way_of_an_approval
 }
 
 #[test]
-/// ATM-658: comments.md's heading carries the path, so it is one of the round's files and has no control character
+/// ATM-658: comments.md's heading carries the path, so it has no control character; on a round that ends at no commit
+/// (files as they are, here), it is one of the round's files
 fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
     let mut first = round(&agent());
+    first.kind = RoundKind::Files;
     first.files.push(FileChange {
         path: "src/new.rs".into(),
         status: FileStatus::Renamed {
@@ -134,17 +136,27 @@ fn a_comment_is_on_one_of_its_rounds_files_whose_path_has_no_control_character()
     }
 }
 
-/// ATM-1111: a comment lands on whatever the page shows. A view of round N since the base holds the files earlier
-/// rounds changed, so a comment on one is placed on round N; a file only a later round changes isn't in round N's
+/// ATM-1111: a comment lands on whatever the page shows. On rounds that end at no commit, a view of round N since the
+/// base holds the files earlier rounds changed, so a comment on one is placed on round N; a file only a later round
+/// changes isn't in round N's
 #[test]
 fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
     let mut store = MemoryStore::new();
     let mut reviews = Reviews::new(&mut store);
-    reviews.create(new_review(Status::Waiting)).unwrap();
+    let mut first = round(&agent());
+    first.kind = RoundKind::Files;
+    reviews
+        .create(NewReview {
+            first,
+            ..new_review(Status::Waiting)
+        })
+        .unwrap();
     let mut second = round(&agent());
+    second.kind = RoundKind::Files;
     second.files = vec![changed("b.rs")];
     reviews.add_round(&cr(1), second).unwrap();
     let mut third = round(&agent());
+    third.kind = RoundKind::Files;
     third.files = vec![changed("c.rs")];
     reviews.add_round(&cr(1), third).unwrap();
     // Round 2 since the base: a.rs, from round 1, and b.rs, its own
@@ -164,6 +176,32 @@ fn a_comment_is_on_any_file_a_view_of_its_round_shows() {
     let review = reviews.store().get_review(&cr(1)).unwrap();
     assert_eq!(review.chains.len(), 2);
     assert!(review.chains.iter().all(|c| c.anchor.round == 2));
+}
+
+/// ATM-1130: on rounds that end at a commit, a comment is taken on any file the page shows: one a later round changes,
+/// or one no round changed, as the page shows a whole tree. Whether the commit has it is version control's to say.
+#[test]
+fn on_a_round_ending_at_a_commit_a_comment_is_taken_on_any_file() {
+    let mut store = MemoryStore::new();
+    let mut reviews = Reviews::new(&mut store);
+    reviews.create(new_review(Status::Waiting)).unwrap();
+    let mut second = round(&agent());
+    second.files = vec![changed("c.rs")];
+    reviews.add_round(&cr(1), second).unwrap();
+    for path in ["a.rs", "c.rs", "src/untouched.rs"] {
+        reviews
+            .comment(&cr(1), on(path, 1), "Taken.", &hakan())
+            .unwrap_or_else(|e| panic!("{path}: {e}"));
+    }
+    // Still no control character in its path
+    let refused = reviews
+        .comment(&cr(1), on("a\nb.rs", 1), "Hm.", &hakan())
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("control character"),
+        "{refused}"
+    );
+    assert_eq!(reviews.store().get_review(&cr(1)).unwrap().chains.len(), 3);
 }
 
 #[test]

@@ -354,6 +354,51 @@ pub struct Anchor {
     pub lines: Option<(u32, u32)>,
     /// The text it was made on: the lines, or the selection in the rendered view.
     pub quote: Option<String>,
+    /// Its first line's blame origin (ADR-018 §4.4, ATM-1130): where the commit that last changed the line put it.
+    /// What finds the chain again in any later round. None for a chain about a whole file or the review, one made
+    /// before 0.52.0 (placed by its round, lines and quote, as it always was), and a live review's line not committed
+    /// yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<BlameOrigin>,
+}
+
+/// A line where a commit put it: the commit, the file's path there and the line's number in it. A fact of one commit,
+/// the same whichever round, review or branch shows the line.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BlameOrigin {
+    pub commit: crate::ObjectId,
+    pub path: crate::ProjectPath,
+    pub line: std::num::NonZeroU32,
+}
+
+/// [`BlameOrigin`] as JSON has it: its parts as text and a number.
+#[derive(Serialize, Deserialize)]
+struct BlameOriginJson {
+    commit: String,
+    path: String,
+    line: std::num::NonZeroU32,
+}
+
+impl Serialize for BlameOrigin {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        BlameOriginJson {
+            commit: self.commit.to_string(),
+            path: self.path.as_str().to_owned(),
+            line: self.line,
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for BlameOrigin {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let json = BlameOriginJson::deserialize(deserializer)?;
+        Ok(Self {
+            commit: crate::ObjectId::parse(&json.commit).map_err(serde::de::Error::custom)?,
+            path: crate::ProjectPath::parse(&json.path).map_err(serde::de::Error::custom)?,
+            line: json.line,
+        })
+    }
 }
 
 /// A chain's ID in its review: `t4`.

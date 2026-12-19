@@ -75,18 +75,21 @@ pub fn may_edit(comment: &Comment, by: &Actor) -> Result<()> {
 }
 
 /// Whether a comment can land on `anchor` in `review` (the one rule a comment and a reviewer's draft are both checked
-/// by, ATM-1127): a round the review has, lines running forwards from line 1, and a file some view of that round
-/// shows (one of the files rounds up to it changed, a renamed file's old path too), with no control character in it.
+/// by, ATM-1127): a round the review has, lines running forwards from line 1, and a file with no control character in
+/// its path. On a round that ends at a commit, any file the page shows (ATM-1130): whether the commit has it is
+/// version control's to say, where the comment is anchored to its line's blame origin. On one that doesn't (the
+/// working copy, files as they are), a file some view of that round shows: one of the files rounds up to it changed,
+/// a renamed file's old path too.
 ///
 /// # Errors
 /// Which of those it isn't, in the words the page shows.
 pub fn check_anchor(review: &Review, anchor: &Anchor) -> Result<()> {
-    if !review.rounds.iter().any(|r| r.number == anchor.round) {
+    let Some(on) = review.rounds.iter().find(|r| r.number == anchor.round) else {
         return Err(Error::Invalid(format!(
             "{} has no round {}",
             review.header.reference, anchor.round
         )));
-    }
+    };
     // Lines run forwards from line 1 (ATM-670, audit R4: (5, 3) panicked the page that placed the comment)
     if let Some((first, last)) = anchor.lines
         && (first == 0 || last < first)
@@ -103,6 +106,9 @@ pub fn check_anchor(review: &Review, anchor: &Anchor) -> Result<()> {
                 "a comment's file can't have a control character (a newline, a tab, …) in its path"
                     .into(),
             ));
+        }
+        if on.kind.end_commit().is_some() {
+            return Ok(());
         }
         // A view of round N holds the files rounds up to N changed (a renamed file's old path too: its old side)
         let shown = review
@@ -212,11 +218,10 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     }
 
     /// Start a chain with a comment, open. Anyone, on an ended review too (ATM-1111). It lands on whatever the page
-    /// shows: a file of any view of its round (that round's, or since the base or an earlier round: one of the files
-    /// rounds up to it changed), placed on that round.
+    /// shows ([`check_anchor`]), placed on that round.
     ///
     /// # Errors
-    /// An anchor on a round it hasn't, or on a file no view of that round shows, an empty comment, or the store's.
+    /// What [`check_anchor`] refuses, an empty comment, or the store's.
     pub fn comment(
         &mut self,
         reference: &ReviewRef,

@@ -216,6 +216,7 @@ fn anchor(round: u32, path: &str, side: Side, line: u32, quote: &str) -> Anchor 
         side,
         lines: Some((line, line)),
         quote: Some(quote.into()),
+        origin: None,
     }
 }
 

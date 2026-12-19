@@ -325,6 +325,19 @@ fn a_submodule_is_a_repository_of_its_own_where_checked_out() {
         (sub.read_file(&path(&inside)).unwrap(), inside),
         (b"in lib\n".to_vec(), "a.md".to_string())
     );
+    // A file in a commit, as git reads it: by the project's path, none outside the submodule's folder
+    let mut committed = FakeRepository::default();
+    committed.commit_on_head("s1", "s1", &[("b.md", Some(b"b\n"))]);
+    let mut outer = FakeRepository::default();
+    outer.submodules.push(("lib".into(), Some(committed)));
+    let in_lib = outer.handle().submodule_at("lib").unwrap();
+    assert_eq!(
+        in_lib.file_in(&rev("s1"), "lib/b.md").as_deref(),
+        Some("b\n")
+    );
+    for outside in ["b.md", "library/b.md", "lib"] {
+        assert_eq!(in_lib.file_in(&rev("s1"), outside), None, "{outside}");
+    }
     assert_eq!(vcs.gitlink_in(&rev("HEAD"), "lib"), Some(id("lib")));
     assert_eq!(vcs.gitlink_in(&rev("HEAD"), "src"), None);
     assert_eq!(vcs.listed_files().unwrap().submodules.len(), 2);

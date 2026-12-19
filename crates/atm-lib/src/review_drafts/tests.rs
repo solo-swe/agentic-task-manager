@@ -256,14 +256,12 @@ fn drafts_are_sent_in_the_order_written_each_as_its_comment_or_reply_and_unfinis
     assert_eq!(bodies, ["Why?", "Because.", "On it."]);
 }
 
+/// What the review's rule refuses is refused as the draft is written (ATM-1127). On a round that ends at a commit, a
+/// file no round changed is taken (ATM-1130): whether the commit has it is version control's, and this one isn't held
 #[test]
-fn a_draft_on_a_file_no_view_of_its_round_shows_is_refused_when_written() {
+fn a_draft_the_reviews_rule_refuses_is_refused_when_written() {
     let hakan = reviewed();
-    let cases: [(NewDraft, &str); 3] = [
-        (
-            on_file("nowhere.rs", (1, 2)),
-            "nowhere.rs isn't one of the files round 1 shows in CR-1",
-        ),
+    let cases: [(NewDraft, &str); 2] = [
         (
             on_file("a.rs", (5, 3)),
             "a comment's lines run from the first to the last, from line 1: not 5-3",
@@ -284,8 +282,9 @@ fn a_draft_on_a_file_no_view_of_its_round_shows_is_refused_when_written() {
         Vec::new(),
         "nothing kept"
     );
-    // The file the round shows, and the review as a whole, are taken
+    // The file the round shows, one no round changed, and the review as a whole, are taken
     add_draft(&hakan, &cr1(), on_file("a.rs", (1, 2))).unwrap();
+    add_draft(&hakan, &cr1(), on_file("nowhere.rs", (1, 2))).unwrap();
     add_draft(&hakan, &cr1(), draft("Overall.")).unwrap();
 }
 

@@ -112,6 +112,55 @@ fn a_comment_goes_on_the_round_named_else_the_latest() {
     assert!(add_comment(&hakan, &ReviewRef("CR-9".into()), comment("x", None)).is_err());
 }
 
+/// ATM-1130: a comment on lines of a round ending at a commit keeps its first line's blame origin, the comment taken on
+/// any file the commit has (not only the round's) and refused on one it hasn't
+#[test]
+fn a_comment_on_lines_keeps_its_first_lines_blame_origin() {
+    use atm_vcs::fake::{FakeRepository, id};
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head(
+        "base",
+        "base",
+        &[("a.md", Some(b"1\n2\n")), ("u.md", Some(b"u\n"))],
+    );
+    repo.commit_on_head("c1", "c1", &[("a.md", Some(b"1\ntwo\n"))]);
+    let mut agent = project_on(&tasks(&[in_progress("T-1")]), AGENT, repo.handle());
+    let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    range.first.kind = RoundKind::Range {
+        base: id("base").to_string(),
+        head: id("c1").to_string(),
+    };
+    create(&mut agent, range).unwrap();
+    let hakan = as_actor(agent, HAKAN);
+    let on = |path: &str, line: u32| NewComment {
+        path: Some(path.into()),
+        lines: Some((line, line)),
+        ..comment("Here.", None)
+    };
+    add_comment(&hakan, &cr1(), on("a.md", 2)).unwrap();
+    // A file no round changed, the commit has
+    add_comment(&hakan, &cr1(), on("u.md", 1)).unwrap();
+    let origins: Vec<String> = review(&hakan, "CR-1")
+        .chains
+        .iter()
+        .map(|c| {
+            let o = c.anchor.origin.as_ref().unwrap();
+            let name = ["base", "c1"]
+                .into_iter()
+                .find(|n| id(n) == o.commit)
+                .unwrap();
+            format!("{name}:{}:{}", o.path, o.line)
+        })
+        .collect();
+    assert_eq!(origins, ["c1:a.md:2", "base:u.md:1"]);
+    let refused = add_comment(&hakan, &cr1(), on("gone.md", 1)).unwrap_err();
+    assert!(
+        refused.to_string().contains("gone.md isn't in"),
+        "{refused}"
+    );
+    assert_eq!(review(&hakan, "CR-1").chains.len(), 2, "nothing added");
+}
+
 #[test]
 fn a_comment_on_a_live_review_about_what_is_there_now_makes_it_a_checkpoint_first() {
     let mut hakan = project_on(
