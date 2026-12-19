@@ -138,7 +138,62 @@ fn a_round_with_nothing_in_it_or_not_after_its_start_is_refused_and_nothing_adde
         assert!(matches!(error, Error::Refused(_)), "{before:?} then {next}");
         assert_eq!(error.to_string(), refusal);
         assert_eq!(review.rounds().len(), before.len(), "nothing added");
+        let number = n(u32::try_from(before.len()).unwrap() + 1);
+        assert_eq!(
+            vcs.kept(&review.keep_name(number).unwrap()),
+            None,
+            "nothing kept"
+        );
     }
+}
+
+/// Each round's commit kept under `rounds/<review>/<n>` as it is added (C13)
+#[test]
+fn each_rounds_commit_is_kept_under_the_reviews_name_for_the_round() {
+    let vcs = history().handle();
+    let mut review = review();
+    for name in ["a", "c"] {
+        review
+            .add_round(commit(name), Markdown::new(name), at(), &*vcs)
+            .unwrap();
+    }
+    assert_eq!(
+        review.keep_name(n(2)).unwrap().git_ref(),
+        "refs/atm/rounds/CR-7/2"
+    );
+    for (number, name) in [(1, "a"), (2, "c")] {
+        let kept = vcs.kept(&review.keep_name(n(number)).unwrap());
+        assert_eq!(kept, Some(id(name)), "round {number}");
+    }
+}
+
+/// The round's keep holding another commit (a review folder copied from another clone's), or a reference no keep can
+/// be named by: the round is refused, nothing added
+#[test]
+fn a_round_whose_commit_cant_be_kept_is_refused_and_nothing_added() {
+    let mut repo = history();
+    let taken = review().keep_name(n(1)).unwrap();
+    repo.keeps.insert(taken, id("b"));
+    let vcs = repo.handle();
+    let mut held = review();
+    let error = held
+        .add_round(commit("a"), Markdown::new("n"), at(), &*vcs)
+        .unwrap_err();
+    assert!(matches!(error, Error::Conflict(_)), "{error}");
+    assert_eq!(held.rounds(), []);
+    let mut odd = CodeReview::new(
+        ReviewRef("CR 7".into()),
+        TaskKey::parse("ATM-1071").unwrap(),
+        commit("base"),
+    );
+    let error = odd
+        .add_round(commit("a"), Markdown::new("n"), at(), &*history().handle())
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "CR 7 can't name a keep: only letters, digits, - and _ can"
+    );
+    assert_eq!(odd.rounds(), []);
 }
 
 /// A commit version control hasn't (gone, or never fetched) is its error, not a refusal; asked exactly where the round
@@ -294,7 +349,7 @@ fn a_recipes_key_is_the_same_for_the_same_inputs_and_changes_with_each_part() {
     assert_eq!(
         recipe.key().to_string(),
         format!(
-            "v1 {}..{} renames=50% algorithm=histogram context=3 binary=listed",
+            "v1-{}-{}-renames50-histogram-context3-binarylisted",
             id("a"),
             id("b")
         )
@@ -327,6 +382,13 @@ fn a_recipes_key_is_the_same_for_the_same_inputs_and_changes_with_each_part() {
         others.len(),
         "every part changes the key: {keys:#?}"
     );
+    // Each names a file anywhere
+    for key in &keys {
+        assert!(
+            key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
+            "{key}"
+        );
+    }
 }
 
 #[test]

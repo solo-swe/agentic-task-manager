@@ -488,3 +488,30 @@ fn a_diffs_file_changes_are_of_the_commits_or_trees_named_and_refused_for_others
             .is_err()
     );
 }
+
+/// As git's, which `integration_tests::keep` checks: kept once for good, a commit it hasn't refused
+#[test]
+fn a_commit_is_kept_under_a_name_once_another_under_it_is_refused() {
+    let round = |n: &str| crate::KeepName::new(&["rounds", "CR-1", n]).unwrap();
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("base", "base", &[("a.md", Some(b"a\n"))]);
+    repo.commit_on_head("work", "work", &[("a.md", Some(b"b\n"))]);
+    let fake = repo.handle();
+    assert_eq!(fake.kept(&round("1")), None);
+    for _ in 0..2 {
+        assert_eq!(
+            fake.keep(&round("1"), &Rev::of(&id("work"))).unwrap(),
+            id("work")
+        );
+    }
+    assert_eq!(fake.kept(&round("1")), Some(id("work")));
+    assert!(matches!(
+        fake.keep(&round("1"), &Rev::of(&id("base"))),
+        Err(atm_common::Error::Conflict(_))
+    ));
+    assert!(matches!(
+        fake.keep(&round("2"), &Rev::of(&id("gone"))),
+        Err(atm_common::Error::NotFound(_))
+    ));
+    assert_eq!(fake.kept(&round("2")), None);
+}

@@ -11,8 +11,9 @@ use super::patch::{self, Files};
 use super::range_comparison;
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
-    BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink, LineRange,
-    ListedFile, ListedSubmodule, Listing, Rev, ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
+    BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink, KeepName,
+    LineRange, ListedFile, ListedSubmodule, Listing, Rev, ReverseBlameLine, Vcs, VersionControl,
+    WHOLE_TREE,
 };
 
 /// The version control of a [`FakeRepository`].
@@ -582,6 +583,28 @@ impl VersionControl for FakeGit {
                 .collect()
         };
         Ok(crate::range_comparison::pair(&read(&old), &read(&new)))
+    }
+    /// As git's: a commit it hasn't is refused, and so is a name keeping another commit
+    fn keep(&self, name: &KeepName, commit: &Rev) -> Result<ObjectId> {
+        let sha = self
+            .resolve(commit)
+            .ok_or_else(|| Error::NotFound(format!("{commit} isn't a commit this clone has")))?;
+        let mut repo = self.repo();
+        let kept = repo
+            .keeps
+            .entry(name.clone())
+            .or_insert_with(|| sha.clone());
+        if *kept == sha {
+            Ok(sha)
+        } else {
+            Err(Error::Conflict(format!(
+                "{} keeps {kept}, not {sha}",
+                name.git_ref()
+            )))
+        }
+    }
+    fn kept(&self, name: &KeepName) -> Option<ObjectId> {
+        self.repo().keeps.get(name).cloned()
     }
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         let repo = self.repo();

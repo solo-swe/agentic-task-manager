@@ -13,7 +13,7 @@ use atm_fs::git::Git;
 
 use crate::{
     BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, GitVcs, Gitlink,
-    LineRange, Listing, Rev, ReverseBlameLine,
+    KeepName, LineRange, Listing, Rev, ReverseBlameLine,
 };
 
 /// What atm asks of a project's version control.
@@ -76,6 +76,8 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
         lines: LineRange,
     ) -> Result<Vec<ObjectId>>;
     fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>>;
+    fn keep(&self, name: &KeepName, commit: &Rev) -> Result<ObjectId>;
+    fn kept(&self, name: &KeepName) -> Option<ObjectId>;
     // Diffs and trees
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>>;
     fn diff_range<'a>(&self, base: &Rev, head: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
@@ -262,6 +264,12 @@ impl VersionControl for GitVcs {
     }
     fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>> {
         GitVcs::compare_ranges(self, old, new)
+    }
+    fn keep(&self, name: &KeepName, commit: &Rev) -> Result<ObjectId> {
+        GitVcs::keep(self, name, commit)
+    }
+    fn kept(&self, name: &KeepName) -> Option<ObjectId> {
+        GitVcs::kept(self, name)
     }
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         GitVcs::file_changes(self, from, to, options)

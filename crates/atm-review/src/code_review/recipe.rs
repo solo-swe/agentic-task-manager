@@ -58,14 +58,14 @@ impl DiffRecipe {
         } = self.options;
         let renames = match renames {
             RenameDetection::Off => "off".to_string(),
-            RenameDetection::Similar(similarity) => format!("{}%", similarity.as_percent()),
+            RenameDetection::Similar(similarity) => similarity.as_percent().to_string(),
         };
         let binary = match binary {
             BinaryFiles::Listed => "listed",
             BinaryFiles::Patched => "patched",
         };
         RecipeKey(format!(
-            "v{} {}..{} renames={renames} algorithm={} context={} binary={binary}",
+            "v{}-{}-{}-renames{renames}-{}-context{}-binary{binary}",
             self.version.0,
             self.from,
             self.to,
@@ -75,7 +75,8 @@ impl DiffRecipe {
     }
 }
 
-/// A recipe's key in a cache: the same for two recipes alike in every part, different otherwise.
+/// A recipe's key in a cache: the same for two recipes alike in every part, different otherwise; only letters, digits
+/// and `-`, so it names a file on every system.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RecipeKey(String);
 

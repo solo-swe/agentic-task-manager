@@ -99,6 +99,8 @@ pub struct FakeRepository {
     /// The working copy's files that are there, with their size and time, but whose bytes can't be read (no
     /// permission)
     pub unreadable: Vec<String>,
+    /// The commits kept under atm's names
+    pub keeps: HashMap<crate::KeepName, ObjectId>,
     log: Arc<Mutex<HandleLog>>,
 }
 

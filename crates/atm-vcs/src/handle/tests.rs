@@ -82,6 +82,9 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
         head: rev.clone(),
     };
     assert!(handle.compare_ranges(&range, &range).is_err());
+    let keep = crate::KeepName::new(&["rounds", "CR-1", "1"]).unwrap();
+    assert!(handle.keep(&keep, &rev).is_err());
+    assert_eq!(handle.kept(&keep), None);
     assert!(
         handle
             .file_changes(&rev, &rev, &crate::DiffOptions::default())

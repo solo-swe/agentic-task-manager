@@ -12,7 +12,7 @@ use std::num::NonZeroU32;
 
 use atm_common::review::ReviewRef;
 use atm_common::{Error, Instant, ObjectId, Result, TaskKey};
-use atm_vcs::{DiffOptions, Rev, VersionControl};
+use atm_vcs::{DiffOptions, KeepName, Rev, VersionControl};
 use serde::{Deserialize, Serialize};
 
 mod attribution;
@@ -170,12 +170,14 @@ impl CodeReview {
         &self.rounds
     }
 
-    /// Adds the next round, at `commit`, with its author's note, made at `at`.
+    /// Adds the next round, at `commit`, with its author's note, made at `at`, its commit kept under the round's
+    /// [`keep`](Self::keep_name) so a deleted branch or garbage collection never drops it (C13).
     ///
     /// # Errors
     /// `Refused` when `commit` is where the round starts (nothing in it), or doesn't descend from it (rewritten
     /// history is recorded first, ADR-018 §4.6), so every round is a range of real history with something in it;
-    /// version control's error when it can't tell (a commit it hasn't).
+    /// version control's error when it can't tell (a commit it hasn't) or can't keep the commit (the round's keep
+    /// holds another: a review folder copied from another clone's). A refused round keeps nothing.
     pub fn add_round(
         &mut self,
         commit: CommitId,
@@ -197,6 +199,7 @@ impl CodeReview {
                 self.reference
             )));
         }
+        vcs.keep(&self.keep_name(number)?, &commit.rev())?;
         self.rounds.push(Round {
             number,
             commit,
@@ -271,6 +274,19 @@ impl CodeReview {
             .last()
             .ok_or_else(|| Error::NotFound(format!("{} has no round yet", self.reference)))?;
         Ok(DiffRecipe::new(&self.baseline, &last.commit, options))
+    }
+
+    /// The name round `n`'s commit is kept under: `rounds/<review>/<n>` (in git, `refs/atm/rounds/CR-7/2`).
+    ///
+    /// # Errors
+    /// `Invalid` for a review whose reference can't be part of a name (only letters, digits, `-` and `_` can).
+    pub fn keep_name(&self, n: RoundNumber) -> Result<KeepName> {
+        KeepName::new(&["rounds", &self.reference.0, &n.to_string()]).ok_or_else(|| {
+            Error::Invalid(format!(
+                "{} can't name a keep: only letters, digits, - and _ can",
+                self.reference
+            ))
+        })
     }
 
     fn next_round(&self) -> RoundNumber {
