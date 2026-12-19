@@ -2,12 +2,12 @@
 id = "01a28b0f-2c4d-754b-a079-463ee45aaba3"
 number = 455
 title = "Each project shows its own tab, a new one its first, titled as shown"
-status = "open"
+status = "approved"
 tasks = ["ATM-1122"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T21:29:17Z
-updated = 2026-12-18T21:29:17Z
+updated = 2026-12-19T02:58:25Z
 +++
 
 A bug fix: clicking projects in the sidebar one at a time left them on different tabs depending on the order.
