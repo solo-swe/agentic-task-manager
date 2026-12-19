@@ -151,3 +151,30 @@
     {/if}
   </section>
 </form>
+
+<style>
+  /* A new workspace's projects: a card is picked by a click. ATM-1144: from app.css */
+  .workspace-project.pickable {
+    padding: 0;
+  }
+  .workspace-pick {
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    font: inherit;
+    gap: var(--space-2);
+    padding: var(--space-5) var(--space-6);
+    text-align: left;
+    width: 100%;
+  }
+  .workspace-project.picked {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    border-color: var(--accent);
+  }
+  .workspace-project.picked .workspace-project-top {
+    color: var(--accent);
+  }
+</style>

@@ -252,4 +252,25 @@
     margin: 0;
     overflow-wrap: anywhere;
   }
+  /* A project atm knows, a row of the list. ATM-1144: from app.css */
+  .workspace-known-project {
+    align-items: center;
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    color: var(--text);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    text-align: left;
+    width: 100%;
+  }
+  .workspace-known-project:hover {
+    background: var(--surface2);
+  }
+  .workspace-known-project .workspace-project-path {
+    flex: 1;
+  }
 </style>

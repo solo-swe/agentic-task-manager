@@ -1033,45 +1033,10 @@ button.menu-trigger:hover,
   position: static;
 }
 
-/* A workspace in the sidebar switcher's `⋯` (WorkspaceSwitcher.svelte) */
-.workspace-option {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border: none;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.workspace-option:hover,
-.workspace-option[data-highlighted] {
-  background: var(--surface2);
-}
-/* Its workspaces are none the current one's: their marks dimmed, as the row's others (ATM-885); at full strength when
-   highlighted */
-.sidebar-workspace-menu .workspace-option .workspace-mark {
-  opacity: 0.55;
-}
-.sidebar-workspace-menu .workspace-option[data-highlighted] .workspace-mark {
-  opacity: 1;
-}
-/* The sidebar switcher's `⋯` menu (ATM-843): placed by Bits UI's wrapper, above the sidebar's layers. Its right-click
-   menu is the app's own (ATM-884) */
-.sidebar-workspace-menu {
-  gap: var(--space-1);
-  min-width: 200px;
-  padding: var(--space-2);
-  position: static;
-  z-index: 200;
-}
 /* The Workspaces screen's right side (ATM-844): a workspace, or a new one. Its head (the mark, the name, the actions),
-   then its projects as cards across the width */
+   then its projects as cards across the width. Shared by the workspace screens and the machines' (WorkspaceEditor,
+   WorkspaceDraft, WorkspaceAddProject, MachineDetail, MachineProjects, AddMachineDialog, RemoteStatus); what one of
+   them alone uses is in its own styles */
 .workspace-head {
   align-items: center;
   display: flex;
@@ -1105,25 +1070,6 @@ button.menu-trigger:hover,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The pen: faint until the title is pointed at */
-.workspace-icon-button {
-  background: none;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  cursor: pointer;
-  display: inline-flex;
-  opacity: 0.5;
-  padding: var(--space-2);
-}
-.workspace-title:hover .workspace-icon-button,
-.workspace-icon-button:focus-visible {
-  opacity: 1;
-}
-.workspace-icon-button:hover {
-  background: var(--surface2);
-  color: var(--text);
-}
 /* The name being edited, in the title's place and size */
 .workspace-title-input {
   background: none;
@@ -1149,14 +1095,6 @@ button.menu-trigger:hover,
   font-size: var(--text-sm);
   gap: var(--space-4);
   margin: 0;
-}
-.workspace-active-badge {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border-radius: var(--radius-pill);
-  color: var(--accent);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  padding: 0 var(--space-4);
 }
 .workspace-section {
   padding: var(--space-7) 0;
@@ -1237,62 +1175,6 @@ button.menu-trigger:hover,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.workspace-missing {
-  color: var(--orange);
-  font-size: var(--text-xs);
-}
-/* Remove: shown on hover or focus, as the design has it */
-.workspace-remove {
-  background: none;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  cursor: pointer;
-  display: inline-flex;
-  opacity: 0;
-  padding: var(--space-1);
-}
-.workspace-project:hover .workspace-remove,
-.workspace-remove:focus-visible {
-  opacity: 1;
-}
-.workspace-remove:hover {
-  color: var(--red);
-}
-/* A new workspace's projects: a card is picked by a click */
-.workspace-project.pickable {
-  padding: 0;
-}
-.workspace-pick {
-  background: none;
-  border: none;
-  color: inherit;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  font: inherit;
-  gap: var(--space-2);
-  padding: var(--space-5) var(--space-6);
-  text-align: left;
-  width: 100%;
-}
-.workspace-project.picked {
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  border-color: var(--accent);
-}
-.workspace-project.picked .workspace-project-top {
-  color: var(--accent);
-}
-/* A machine's projects in the workspace, after its own (ATM-1053) */
-.workspace-machine-group {
-  margin-top: var(--space-7);
-}
-.workspace-machine-heading {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  margin: 0 0 var(--space-4);
-}
 .workspace-empty {
   border: 1px dashed var(--border);
   border-radius: var(--radius-lg);
@@ -1301,26 +1183,6 @@ button.menu-trigger:hover,
   margin: 0;
   padding: var(--space-8);
   text-align: center;
-}
-.workspace-known-project {
-  align-items: center;
-  background: none;
-  border: none;
-  border-radius: var(--radius-md);
-  color: var(--text);
-  cursor: pointer;
-  display: flex;
-  font: inherit;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  text-align: left;
-  width: 100%;
-}
-.workspace-known-project:hover {
-  background: var(--surface2);
-}
-.workspace-known-project .workspace-project-path {
-  flex: 1;
 }
 .workspace-actions {
   display: flex;
@@ -1364,21 +1226,6 @@ button.menu-trigger:hover,
 }
 .workspace-button.danger.quiet:hover {
   border-color: var(--red);
-}
-/* Remove and Delete asked in place (ATM-844): under the project's card, under the workspace's head */
-.workspace-confirm {
-  background: var(--surface2);
-  border: 1px solid var(--red);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  margin-top: var(--space-3);
-  padding: var(--space-4) var(--space-5);
-}
-.workspace-confirm p {
-  margin: 0;
-}
-.workspace-confirm .workspace-actions {
-  margin-top: var(--space-3);
 }
 .workspace-problem {
   color: var(--red);
@@ -1630,15 +1477,6 @@ button.menu-trigger:hover,
   color: var(--on-accent);
 }
 
-/* Its mark first, then its name, taking the room before the count (ATM-846) */
-.workspace-option-name {
-  flex: 1;
-  text-align: left;
-}
-.workspace-option-count {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
 .project-filter {
   width: 100%;
   padding: var(--space-3) var(--space-4);

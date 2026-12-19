@@ -404,3 +404,81 @@
     </div>
   </div>
 {/snippet}
+
+<style>
+  /* ATM-1144: from app.css; what the Workspaces screens share (the head, the project cards, the buttons) stays there.
+     The pen: faint until the title is pointed at */
+  .workspace-icon-button {
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    opacity: 0.5;
+    padding: var(--space-2);
+  }
+  .workspace-title:hover .workspace-icon-button,
+  .workspace-icon-button:focus-visible {
+    opacity: 1;
+  }
+  .workspace-icon-button:hover {
+    background: var(--surface2);
+    color: var(--text);
+  }
+  .workspace-active-badge {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-radius: var(--radius-pill);
+    color: var(--accent);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    padding: 0 var(--space-4);
+  }
+  .workspace-missing {
+    color: var(--orange);
+    font-size: var(--text-xs);
+  }
+  /* Remove: shown on hover or focus, as the design has it */
+  .workspace-remove {
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    opacity: 0;
+    padding: var(--space-1);
+  }
+  .workspace-project:hover .workspace-remove,
+  .workspace-remove:focus-visible {
+    opacity: 1;
+  }
+  .workspace-remove:hover {
+    color: var(--red);
+  }
+  /* A machine's projects in the workspace, after its own (ATM-1053) */
+  .workspace-machine-group {
+    margin-top: var(--space-7);
+  }
+  .workspace-machine-heading {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    margin: 0 0 var(--space-4);
+  }
+  /* Remove and Delete asked in place (ATM-844): under the project's card, under the workspace's head */
+  .workspace-confirm {
+    background: var(--surface2);
+    border: 1px solid var(--red);
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+    margin-top: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+  }
+  .workspace-confirm p {
+    margin: 0;
+  }
+  .workspace-confirm .workspace-actions {
+    margin-top: var(--space-3);
+  }
+</style>
