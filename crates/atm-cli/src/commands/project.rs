@@ -810,7 +810,7 @@ fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<Stri
             )
         })
         .collect();
-    let mut file = format!("file: {} KB", r.file_bytes / 1024);
+    let mut file = format!("file: {} KB", r.file_bytes.kilobytes());
     if !largest.is_empty() {
         let _ = write!(file, " (largest {})", largest.join(", "));
     }
@@ -819,7 +819,7 @@ fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<Stri
             file,
             " · archive: {} tasks, {} KB",
             r.archived,
-            r.archive_bytes / 1024
+            r.archive_bytes.kilobytes()
         );
     }
     lines.push(paint(DIM, &file));

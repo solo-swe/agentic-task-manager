@@ -177,10 +177,10 @@ impl ChangeData {
         &self.here
     }
 
-    /// How big the task data was when it was read, in bytes (the archive hint).
+    /// How big the working task data was when it was read (the archive hint).
     #[must_use]
-    pub fn size(&self) -> u64 {
-        self.size
+    pub fn size(&self) -> atm_common::archive::ByteCount {
+        atm_common::archive::ByteCount::new(self.size)
     }
 
     /// The archive (its settings and the archived tasks), to read and change in place; read on first use.
@@ -341,6 +341,9 @@ mod tests {
         assert_eq!(w.record.tasks().len(), 2);
         w.defer(Error::failed("later"));
         assert_eq!(w.take_deferred(), Some(Error::failed("later")));
-        assert_eq!((w.size(), w.here().branch.clone()), (10, None));
+        assert_eq!(
+            (w.size(), w.here().branch.clone()),
+            (atm_common::archive::ByteCount::new(10), None)
+        );
     }
 }

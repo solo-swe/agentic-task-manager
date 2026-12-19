@@ -118,23 +118,46 @@ pub fn archivable_by<'a>(
         .collect()
 }
 
+/// How much room data takes where it is kept, served as a plain number of bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(transparent)]
+pub struct ByteCount(u64);
+
+impl ByteCount {
+    #[must_use]
+    pub const fn new(bytes: u64) -> Self {
+        Self(bytes)
+    }
+
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+
+    /// Whole kilobytes, rounded down, as atm's reports show a size.
+    #[must_use]
+    pub const fn kilobytes(self) -> u64 {
+        self.0 / 1024
+    }
+}
+
 /// A size as atm says it: `1.2 MB`, or `512 KB` below a megabyte.
 #[must_use]
-pub fn format_size(size: u64) -> String {
-    if size >= 1_048_576 {
+pub fn format_size(size: ByteCount) -> String {
+    if size.get() >= 1_048_576 {
         #[allow(clippy::cast_precision_loss)] // reason: one decimal of megabytes
-        let mb = size as f64 / 1_048_576.0;
+        let mb = size.get() as f64 / 1_048_576.0;
         format!("{mb:.1} MB")
     } else {
-        format!("{} KB", size / 1024)
+        format!("{} KB", size.kilobytes())
     }
 }
 
 /// The suggestion to archive (CLI-5.1), served as `suggest.archive` (and a snapshot's `archive_hint`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ArchiveHint {
-    /// The task file's size.
-    pub bytes: u64,
+    /// The working task data's size.
+    pub bytes: ByteCount,
     /// Its finished tasks.
     pub finished: usize,
     /// Those `atm db archive` would move.
@@ -155,20 +178,20 @@ pub struct StrandedTask {
     pub sprint: SprintId,
 }
 
-/// The suggestion to archive (CLI-5.1), or None: when the task data (`size` bytes) is over `threshold_kb`, or has
+/// The suggestion to archive (CLI-5.1), or None: when the working task data (`size`) is over `threshold_kb`, or has
 /// more archivable tasks than `threshold_tasks`, and there is something to move.
 #[must_use]
 pub fn archive_hint(
     record: &ProjectRecord,
     vocab: &Vocabulary,
-    size: u64,
+    size: ByteCount,
     now: Instant,
 ) -> Option<ArchiveHint> {
     let settings = archive_settings(record);
     let movable = archivable(record, vocab, now).len();
     #[allow(clippy::cast_precision_loss)] // reason: sizes and counts far below 2^52
     let (over_size, over_count) = (
-        size as f64 > settings.threshold_kb * 1024.0,
+        size.get() as f64 > settings.threshold_kb * 1024.0,
         movable as f64 > settings.threshold_tasks,
     );
     if movable == 0 || !(over_size || over_count) {
@@ -298,11 +321,11 @@ mod tests {
         let record = record_from(
             json!({"meta": {"archive": {"threshold_tasks": 0}}, "tasks": [{"id": "T-1", "status": "done"}]}),
         );
-        let hint = archive_hint(&record, &vocab(&record), 2048, NOW).unwrap();
+        let hint = archive_hint(&record, &vocab(&record), ByteCount::new(2048), NOW).unwrap();
         assert_eq!(
             hint,
             ArchiveHint {
-                bytes: 2048,
+                bytes: ByteCount::new(2048),
                 finished: 1,
                 archivable: 1,
                 // By default the skills archive on their own
@@ -320,8 +343,13 @@ mod tests {
             )
         );
         let small = record_from(json!({"tasks": [{"id": "T-1", "status": "done"}]}));
-        assert_eq!(archive_hint(&small, &vocab(&small), 2048, NOW), None);
-        assert_eq!(format_size(3 * 1_048_576 / 2), "1.5 MB");
+        assert_eq!(
+            archive_hint(&small, &vocab(&small), ByteCount::new(2048), NOW),
+            None
+        );
+        assert_eq!(format_size(ByteCount::new(3 * 1_048_576 / 2)), "1.5 MB");
+        assert_eq!(format_size(ByteCount::new(1_048_575)), "1023 KB");
+        assert_eq!(ByteCount::new(2047).kilobytes(), 1);
     }
 
     #[test]

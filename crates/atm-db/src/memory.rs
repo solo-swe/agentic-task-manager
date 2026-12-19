@@ -303,8 +303,8 @@ impl Store for MemoryStore {
             .ok_or_else(|| atm_common::Error::failed(format!("no working copy in {folder}")))
     }
 
-    fn sizes(&self) -> (u64, u64) {
-        (0, 0)
+    fn stored_size(&self) -> crate::interface::StoredSize {
+        crate::interface::StoredSize::default()
     }
 
     fn inbox(&self, archived: bool) -> Result<Inbox> {
@@ -392,12 +392,12 @@ mod tests {
         serde_json::from_value(v).expect("a task")
     }
 
-    /// A memory store has no files: no sizes (what every store promises is `interface::tests`)
+    /// A memory store keeps nothing measurable: no size (what every store promises is `interface::tests`)
     #[test]
-    fn a_memory_store_has_no_file_sizes() {
+    fn a_memory_store_has_no_stored_size() {
         let store =
             MemoryStore::new(vec![task(json!({"id": "T-2"}))], Vec::new(), &Map::new()).unwrap();
-        assert_eq!(store.sizes(), (0, 0));
+        assert_eq!(store.stored_size(), crate::interface::StoredSize::default());
     }
 
     /// Each part's revision moves with that part's writes only, so what depends on one part (the claims' `ETag`) isn't

@@ -88,7 +88,10 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let record = store.record()?;
     let all = store.list_tasks()?;
     let claims = store.read_coordination();
-    let (file_bytes, archive_bytes) = store.sizes();
+    let atm_db::StoredSize {
+        working: file_bytes,
+        archive: archive_bytes,
+    } = store.stored_size();
     let archived = |id: &TaskId| crate::query::archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);

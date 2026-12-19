@@ -57,8 +57,9 @@ pub trait Store {
     /// atomically).
     fn read_coordination(&self) -> CoordinationRecord;
 
-    /// The task data's sizes in bytes: (`tasks.json`, the archive).
-    fn sizes(&self) -> (u64, u64);
+    /// How much room the task data takes where this store keeps it: what the archive hint weighs and the reports
+    /// show. Each store measures its own storage; one that keeps nothing measurable answers none.
+    fn stored_size(&self) -> StoredSize;
 
     /// The inbox (ATM-759), or its archive with `archived`, as stored now: an empty one when there is none. A change
     /// reads and writes it through [`ChangeData::inbox`] instead.
@@ -145,6 +146,14 @@ pub struct Problems {
     pub file: Vec<String>,
     /// About single tasks, by ID: each one's, in the order found.
     pub tasks: HashMap<String, Vec<String>>,
+}
+
+/// [`Store::stored_size`]: the working tasks' part and the archive's, apart, as archiving moves tasks from one to the
+/// other.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StoredSize {
+    pub working: atm_common::archive::ByteCount,
+    pub archive: atm_common::archive::ByteCount,
 }
 
 /// The task data as stored ([`Store::raw`]).

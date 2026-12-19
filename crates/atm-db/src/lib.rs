@@ -27,7 +27,7 @@ pub use customization_store::{
     CustomizationStore, FileCustomizationStore, MemoryCustomizationStore,
 };
 pub use draft_store::{DraftKey, DraftStore, FileDraftStore, MemoryDraftStore};
-pub use interface::Store;
+pub use interface::{Store, StoredSize};
 pub use jsongit::JsonGitStore;
 pub use jsongit::maintenance::{
     KeysMigration, LegacyTaskFile, Migration, RenumberedTask, StoreMaintenance, StoreSetup,

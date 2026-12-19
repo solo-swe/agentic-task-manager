@@ -18827,7 +18827,7 @@
       "description": "A2a of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Take two of the methods that only make sense for files off atm-db's `Store` trait.\n\n## Change (narrowed with Hakan, 2026-12-19)\n- `sizes` becomes a store-neutral archive hint: a question any store can answer, whether archiving would help and by how much.\n- `raw` goes into `problems()`: what its callers read raw becomes part of the problems the store reports.\n\n## Out of scope\n- `stamp` and `subscribe` already suit any store. sidedb's change feed replaces them in A3 and A9.\n- `working_copies` and `read_coordination` belong to ATM-1079's split.\n- Moving methods to the JSON store's own type is ruled out, because it would need a way back to the concrete type (AGENTS.md).\n\nNo behavior change.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -18836,7 +18836,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-19T20:49:39Z",
+      "updated_at": "2026-12-19T21:10:12Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18872,8 +18872,20 @@
           "kind": "answer",
           "text": "Narrow ATM-1077? stamp and subscribe already suit any store, and sidedb's change feed replaces them in A3 and A9. The coordination and working-copy methods are ATM-1079's split. Moving sizes and raw to the JSON store's type needs a way back to the concrete type, which AGENTS.md rules out. Proposal: here, sizes becomes a store-neutral archive hint and raw goes into problems(). stamp and subscribe wait for A3 and A9, the coordination methods for ATM-1079. Agree? → Narrow as proposed: sizes becomes a store-neutral archive hint and raw goes into problems(). stamp and subscribe wait for A3 and A9, the coordination methods for ATM-1079 (Hakan, 2026-12-19).",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T21:10:12Z",
+          "kind": "note",
+          "text": "raw stays as it is (Hakan, 2026-12-19): its trait default already suits any store, and routing doctor through problems() would change doctor’s output. This task is the typed stored size only.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-19T20:49:49Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945b362d4414",

@@ -137,7 +137,10 @@ fn archive(
         Vec::new()
     };
     let (ids, dropped, kept) = (&result.moved, &result.duplicates_dropped, &result.kept);
-    let (tasks_kb, archive_kb) = (result.sizes.0 / 1024, result.sizes.1 / 1024);
+    let (tasks_kb, archive_kb) = (
+        result.sizes.working.kilobytes(),
+        result.sizes.archive.kilobytes(),
+    );
     if ctx.json {
         print_json(&ArchiveAnswer {
             moved: ids,

@@ -93,6 +93,30 @@ fn the_stored_data_is_read_as_it_is() {
     );
 }
 
+/// Its stored size is its two files', each apart: no archive is none, and an archive that is a folder is none too
+#[test]
+fn the_stored_size_is_its_two_files() {
+    use crate::StoredSize;
+    use atm_common::archive::ByteCount;
+    let tasks = r#"{"tasks": [{"id": "T-2"}]}"#;
+    let (dir, store) = project_with(tasks);
+    let working = ByteCount::new(tasks.len() as u64);
+    assert_eq!(
+        store.stored_size(),
+        StoredSize {
+            working,
+            archive: ByteCount::new(0)
+        }
+    );
+    let archive = dir.path().join(TASK_DIR).join("tasks-archive.json");
+    std::fs::write(&archive, "{\"tasks\": []}\n").unwrap();
+    assert_eq!(store.stored_size().archive, ByteCount::new(14));
+    std::fs::remove_file(&archive).unwrap();
+    std::fs::create_dir(&archive).unwrap();
+    assert_eq!(store.stored_size().archive, ByteCount::new(0));
+    assert_eq!(store.stored_size().working, working);
+}
+
 /// The folders watched: the task folder and the claims store's, each once and only when it is there
 #[test]
 fn the_folders_watched_are_the_task_folders_there() {

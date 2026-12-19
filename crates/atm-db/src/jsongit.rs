@@ -25,7 +25,7 @@ use atm_common::{Error, FileStamp, ProjectRecord, Result, Revision, Task, Vocabu
 use serde_json::Value;
 
 use crate::git::checked_out_branch;
-use crate::interface::{Problems, Store, StoredData};
+use crate::interface::{Problems, Store, StoredData, StoredSize};
 use crate::stamp::{CopyStamp, StoreStamp};
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation, WorkingCopy};
@@ -294,14 +294,20 @@ impl Store for JsonGitStore {
         read_store(&self.paths)
     }
 
-    fn sizes(&self) -> (u64, u64) {
+    /// Its two files' sizes: `tasks.json` and the archive (a missing one, nothing).
+    fn stored_size(&self) -> StoredSize {
         let size = |p: &std::path::Path| {
-            std::fs::metadata(p)
-                .ok()
-                .filter(std::fs::Metadata::is_file)
-                .map_or(0, |m| m.len())
+            atm_common::archive::ByteCount::new(
+                std::fs::metadata(p)
+                    .ok()
+                    .filter(std::fs::Metadata::is_file)
+                    .map_or(0, |m| m.len()),
+            )
         };
-        (size(&self.paths.tasks), size(&self.paths.archive()))
+        StoredSize {
+            working: size(&self.paths.tasks),
+            archive: size(&self.paths.archive()),
+        }
     }
 
     fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
