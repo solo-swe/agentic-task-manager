@@ -3108,7 +3108,7 @@
       "description": "The rest of ATM-683 (CR-130), from the audit's §7 ([the report](docs/codebase-audit-2026-11.md#repetition-and-abstractions-reported-4)). No behaviour change; the unit tests and the functional e2e are the check, the timed tests too.\n\n## Pieces\n- **`ReviewPage.svelte`** (about 1,850 lines): the file tree, submit, the overview, the comments and the keys, each a component or module of its own under `src/lib/reviews/`.\n- **`state.svelte.ts`** (about 1,150 lines): the saved view, the app update, the project cache and the loader out of the state class.\n- **`request<T>(url, {method, body, since})`** in `api/http.ts` returning `{status, body, etag}` and mapping `{error}` the same way, for the six fetch wrappers; URL building only in `http.ts`. `ipcFetch` honouring `init` (D14) needs a decision first: in the app there are no ETags; ask Hakan what it should mean before changing it.\n- **Styles and controls:** `app.css`'s component styles into their components (`.detail-*` first), `DetailPanel`'s inline styles as classes on tokens, the hand-made popovers (Progress, Activity) and the project selector's listbox as Bits UI pieces, the card's `div role=button` a button; `<SprintBadge>` and `<TaskWaits>` shared by the two cards.\n\nOne piece per commit, in one run.\n\n## After the analysis (ATM-1106, CR-440)\n**The review page's split comes first,** before the other pieces: ATM-980 and ATM-981 wait for it ([the analysis](docs/code-reviews-analysis.md) §3.3). `ReviewPage.svelte` is now about 2,430 lines. Split it so that drafts, threads, the file tree and the header each own their state; the other pieces follow, one per commit.\n\n## Tests\nComponent tests for each new component; the functional e2e; the screenshots once at the release.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte",
@@ -3117,7 +3117,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-19T07:34:19Z",
+      "updated_at": "2026-12-19T08:03:31Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -3171,7 +3171,13 @@
           "to": "2026-12-19T07:34:19Z",
           "on": "user"
         }
-      ]
+      ],
+      "started_at": "2026-12-19T08:03:31Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a9476f7fe2b6",

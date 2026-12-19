@@ -1,7 +1,7 @@
 // The task manager's side of the review tool (ATM-574): the reviews' reads through the client layer (the REST API, or
 // the app's commands), a round's sides as the document viewer's sources, and the files' *viewed* ticks, kept in this
 // browser by review, round and file content (docs/code-review-design.md §3.11).
-import { type Fetch, browserFetch, reviewUrl, reviewsUrl, v1FileUrl } from './api/http';
+import { type Fetch, browserFetch, request, reviewUrl, reviewsUrl, v1FileUrl } from './api/http';
 import { loadDocument } from './documents';
 import type { DocumentSource } from './documents/source';
 import { readStored, writeStored } from './prefs';
@@ -9,10 +9,10 @@ import { viewedKey } from './reviews/page';
 import type { ListQuery, ReviewList, ReviewPageData, ViewFile } from './reviews/types';
 
 async function getJson<T>(url: string, fetchFn: Fetch): Promise<T> {
-  const resp = await fetchFn(url, { cache: 'no-store' });
-  const body = (await resp.json().catch(() => ({}))) as { error?: unknown };
-  if (!resp.ok) throw new Error(typeof body.error === 'string' ? body.error : `HTTP ${resp.status}`);
-  return body as T;
+  const answer = await request<T>(url, { cache: 'no-store' }, fetchFn);
+  if (!answer.ok) throw new Error(answer.message);
+  if (answer.unchanged) throw new Error('HTTP 304');
+  return answer.body;
 }
 
 /** Project `project`'s reviews the query keeps */
@@ -38,16 +38,15 @@ export async function loadReview(
 ): Promise<ReviewPageData> {
   const url = reviewUrl(project, review, round, against);
   const kept = tagged?.url === url ? tagged : null;
-  const resp = await fetchFn(url, {
-    cache: 'no-store',
-    ...(kept ? { headers: { 'If-None-Match': kept.tag } } : {}),
-  });
-  if (resp.status === 304 && kept) return kept.page;
-  const body = (await resp.json().catch(() => ({}))) as ReviewPageData & { error?: unknown };
-  if (!resp.ok) throw new Error(typeof body.error === 'string' ? body.error : `HTTP ${resp.status}`);
-  const tag = resp.headers?.get('ETag');
-  tagged = tag ? { url, tag, page: body } : tagged?.url === url ? null : tagged;
-  return body;
+  const answer = await request<ReviewPageData>(url, { cache: 'no-store', since: kept?.tag }, fetchFn);
+  if (!answer.ok) throw new Error(answer.message);
+  if (answer.unchanged) {
+    if (kept) return kept.page;
+    throw new Error('HTTP 304');
+  }
+  const tag = answer.etag;
+  tagged = tag ? { url, tag, page: answer.body } : tagged?.url === url ? null : tagged;
+  return answer.body;
 }
 
 /** The sides made, by client and `project@revision`: the same source each time, so a page asked for again (its

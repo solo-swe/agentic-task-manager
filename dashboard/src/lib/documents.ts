@@ -1,7 +1,7 @@
 // The document viewer (docs/compmd-viewer-design.md): which file a reference names, the address parameter that says
 // what is open (?doc=<path>:L<n>), and loading a file through the documents route (T-392). atm renders nothing itself:
 // the route gives the CompMD document atm wrapped the file in, and CompMd.svelte renders it.
-import { type Fetch, v1DocumentAtUrl, v1DocumentUrl, type Validators } from './api/http';
+import { type Fetch, request, v1DocumentAtUrl, v1DocumentUrl, type Validators } from './api/http';
 import { addressParams, formatAddress } from './address';
 import { normalized, rangeOf, textIndex } from './find';
 import { markdownPlainText } from './plain-text';
@@ -282,16 +282,6 @@ export function documentTitle(doc: Pick<ProjectDocument, 'path' | 'kind' | 'text
   return name;
 }
 
-/** The server's reason, from an error answer's {"error": …} */
-async function reason(resp: Response): Promise<string> {
-  try {
-    const body = (await resp.json()) as { error?: unknown };
-    return typeof body.error === 'string' ? body.error : `HTTP ${resp.status}`;
-  } catch {
-    return `HTTP ${resp.status}`;
-  }
-}
-
 /** A project's file through the documents route (`at` a commit or tree: a review round's side, ATM-574); conditional
  * with the last load's ETag (a 304 is `unchanged`). A missing file (404) and one atm won't show (400, 403, 413) are
  * results, not failures: the viewer says which. */
@@ -302,27 +292,20 @@ export async function loadDocument(
   since?: Validators,
   at?: string,
 ): Promise<DocumentResult> {
-  const headers: Record<string, string> = {};
-  if (since?.etag) headers['If-None-Match'] = since.etag;
-  let resp: Response;
-  try {
-    const url = at ? v1DocumentAtUrl(project, path, at) : v1DocumentUrl(project, path);
-    // A side at a revision may come from the browser's cache: atm says how long it keeps (a year at a full object
-    // ID, never at a name that can move; ATM-587). The working copy's file is always asked for
-    resp = await fetchFn(url, { cache: at ? 'default' : 'no-store', headers });
-  } catch (e) {
-    return { unchanged: false, error: 'failed', message: (e as Error).message };
+  const url = at ? v1DocumentAtUrl(project, path, at) : v1DocumentUrl(project, path);
+  // A side at a revision may come from the browser's cache: atm says how long it keeps (a year at a full object ID,
+  // never at a name that can move; ATM-587). The working copy's file is always asked for
+  const answer = await request<ProjectDocument>(
+    url,
+    { cache: at ? 'default' : 'no-store', since: since?.etag },
+    fetchFn,
+  );
+  if (answer.ok && answer.unchanged) return { unchanged: true };
+  if (!answer.ok) {
+    const error = answer.status === 404 ? 'missing' : [400, 403, 413].includes(answer.status) ? 'refused' : 'failed';
+    return { unchanged: false, error, message: answer.message };
   }
-  if (resp.status === 304 && since) return { unchanged: true };
-  if (resp.status === 404) return { unchanged: false, error: 'missing', message: await reason(resp) };
-  if ([400, 403, 413].includes(resp.status)) return { unchanged: false, error: 'refused', message: await reason(resp) };
-  if (!resp.ok) return { unchanged: false, error: 'failed', message: await reason(resp) };
-  const etag = resp.headers.get('ETag');
-  return {
-    unchanged: false,
-    document: (await resp.json()) as ProjectDocument,
-    validators: etag ? { etag } : {},
-  };
+  return { unchanged: false, document: answer.body, validators: answer.etag ? { etag: answer.etag } : {} };
 }
 
 /** Where the viewer is and how big, kept per browser */

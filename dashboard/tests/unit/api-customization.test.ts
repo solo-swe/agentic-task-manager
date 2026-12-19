@@ -8,14 +8,16 @@ const app = vi.hoisted(() => ({
   invoke: vi.fn(),
   token: 'tok' as string | null,
 }));
-vi.mock('../../src/lib/api/http', () => ({
+// The client's own request and URLs stay real (ATM-745): what reaches the fetch given is what is checked
+vi.mock('../../src/lib/api/http', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/api/http')>()),
   get inApp() {
     return app.inApp;
   },
   browserFetch: vi.fn(),
 }));
 vi.mock('../../src/lib/api/review-changes', () => ({ token: async () => app.token }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke, isTauri: () => false }));
 
 const { CUSTOMIZATION_URL, loadCustomization, saveCustomization } = await import('../../src/lib/api/customization');
 

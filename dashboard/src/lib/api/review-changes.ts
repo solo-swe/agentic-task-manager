@@ -2,7 +2,7 @@
 // change something, from atm's own page with its session token (the `atm-session` meta tag the server puts in it), as
 // JSON; in the app the app's commands of the same names. Either acts as the user; only ever on the user's action.
 import { invoke } from '@tauri-apps/api/core';
-import { inApp } from './http';
+import { type Answer, inApp, projectChangeUrl, request } from './http';
 import { remoteFetch, remoteRoute } from './remote';
 import { apiWorkspace } from './workspace';
 
@@ -43,11 +43,13 @@ export interface Change {
 const DOTTED = new Set(['.', '..']);
 const dotted = (segments: string[]) => segments.some((s) => DOTTED.has(s));
 
-/** What a change's route answered: its body, or the error it says */
-async function answerOf(resp: Response): Promise<ChangeResult> {
-  const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!resp.ok) return { ok: false, message: String(body.error ?? `HTTP ${resp.status}`) };
-  return { ok: true, body };
+/** A change's answer as the change's result: its body, or the error it says. A success that isn't JSON (a 204) is
+ * done, with an empty body: the change was made (`request` rejects only for that) */
+export async function changeResult(asked: Promise<Answer<Record<string, unknown>>>): Promise<ChangeResult> {
+  const answer = await asked.catch(() => null);
+  if (!answer) return { ok: true, body: {} };
+  if (!answer.ok) return { ok: false, message: answer.message };
+  return { ok: true, body: answer.unchanged ? {} : answer.body };
 }
 
 /** A change of the project's, from the page, as the user: the app's command, or the REST route with the page's token.
@@ -58,15 +60,11 @@ export async function send(project: string, change: Change): Promise<ChangeResul
   if (dotted([workspace, project, ...change.resource.split('/').map((s) => decodeURIComponent(s))]))
     return { ok: false, message: 'A review, project or workspace ID can’t be . or ..' };
   const area = change.area ?? 'reviews';
-  const url = `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/${area}${change.resource}`;
+  const url = projectChangeUrl(workspace, project, area, change.resource);
   const remote = inApp ? remoteRoute(url) : null;
   if (remote) {
-    const init = {
-      method: change.method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(change.body),
-    };
-    return answerOf(await remoteFetch(remote, init));
+    const sent = (_: RequestInfo | URL, init?: RequestInit) => remoteFetch(remote, init);
+    return changeResult(request(url, { method: change.method, body: change.body }, sent));
   }
   if (inApp) {
     try {
@@ -82,17 +80,13 @@ export async function send(project: string, change: Change): Promise<ChangeResul
       ok: false,
       message: `This page wasn’t served by atm, so it can’t change ${area === 'inbox' ? 'the inbox' : 'a review'}.`,
     };
-  try {
-    const resp = await fetch(url, {
-      method: change.method,
-      headers: { 'Content-Type': 'application/json', 'X-Atm-Session': session },
-      body: JSON.stringify(change.body),
-      cache: 'no-store',
-    });
-    return await answerOf(resp);
-  } catch (e) {
-    return { ok: false, message: (e as Error).message };
-  }
+  const options = {
+    method: change.method,
+    body: change.body,
+    headers: { 'X-Atm-Session': session },
+    cache: 'no-store' as const,
+  };
+  return changeResult(request(url, options, fetch));
 }
 
 const ref = (review: string) => `/${encodeURIComponent(review)}`;
@@ -279,11 +273,10 @@ export async function listDrafts(
     const body = inApp
       ? await invoke<{ drafts: Draft[] }>('list_review_drafts', { workspace, project, review })
       : await (async () => {
-          const url = `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/reviews${ref(review)}/drafts`;
-          const resp = await fetch(url, { cache: 'no-store' });
-          const json = (await resp.json().catch(() => ({}))) as { drafts?: Draft[]; error?: string };
-          if (!resp.ok) throw new Error(json.error ?? `HTTP ${resp.status}`);
-          return { drafts: json.drafts ?? [] };
+          const url = projectChangeUrl(workspace, project, 'reviews', `${ref(review)}/drafts`);
+          const answer = await request<{ drafts?: Draft[] }>(url, { cache: 'no-store' }, fetch);
+          if (!answer.ok) throw new Error(answer.message);
+          return { drafts: (!answer.unchanged && answer.body.drafts) || [] };
         })();
     return { ok: true, drafts: body.drafts };
   } catch (e) {

@@ -3,9 +3,9 @@
 // JSON. Each acts as the user, only ever on the user's action. A folder is the app's alone (by its path, and setting up
 // a project there); the webapp adds projects atm knows, by their ID.
 import { invoke } from '@tauri-apps/api/core';
-import { browserFetch, inApp } from './http';
+import { browserFetch, inApp, request, workspacesUrl } from './http';
 import { remoteFrom, type RemoteProject } from '../load';
-import { token, type ChangeResult } from './review-changes';
+import { changeResult, token, type ChangeResult } from './review-changes';
 import type { RemoteHome } from './remote';
 
 /** How a workspace looks: each given is set, an empty one cleared */
@@ -47,19 +47,13 @@ async function send(change: Change): Promise<ChangeResult> {
   }
   const session = await token();
   if (!session) return { ok: false, message: 'This page wasn’t served by atm, so it can’t change the workspaces.' };
-  try {
-    const resp = await fetch(`/api/v2/workspaces${change.resource}`, {
-      method: change.method,
-      headers: { 'Content-Type': 'application/json', 'X-Atm-Session': session },
-      body: JSON.stringify(change.body),
-      cache: 'no-store',
-    });
-    const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!resp.ok) return { ok: false, message: String(body.error ?? `HTTP ${resp.status}`) };
-    return { ok: true, body };
-  } catch (e) {
-    return { ok: false, message: (e as Error).message };
-  }
+  const options = {
+    method: change.method,
+    body: change.body,
+    headers: { 'X-Atm-Session': session },
+    cache: 'no-store' as const,
+  };
+  return changeResult(request(workspacesUrl(change.resource), options, fetch));
 }
 
 const at = (id: string) => `/${encodeURIComponent(id)}`;
@@ -242,34 +236,33 @@ export function pruneWorkspace(id: string): Promise<ChangeResult> {
 /** Workspace `id`'s members, as its file lists them (its ID, name, folder and whether it is missing); none when it
  * can't be read. Reading them doesn't open the workspace */
 export async function loadMembers(id: string, fetchFn = browserFetch): Promise<WorkspaceMember[]> {
-  if (dotted(id)) return [];
-  try {
-    const resp = await fetchFn(`/api/v2/workspaces${at(id)}/members`, { cache: 'no-store' });
-    if (!resp.ok) return [];
-    const data = (await resp.json()) as { members?: unknown };
-    return (Array.isArray(data.members) ? data.members : [])
-      .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object' && typeof m.id === 'string')
-      .map((m) => ({
-        id: m.id as string,
-        name: typeof m.name === 'string' && m.name ? m.name : (m.id as string),
-        path: typeof m.path === 'string' ? m.path : '',
-        missing: m.missing === true,
-      }));
-  } catch {
-    return [];
-  }
+  const data = await membersOf(id, fetchFn);
+  return (Array.isArray(data?.members) ? data.members : [])
+    .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object' && typeof m.id === 'string')
+    .map((m) => ({
+      id: m.id as string,
+      name: typeof m.name === 'string' && m.name ? m.name : (m.id as string),
+      path: typeof m.path === 'string' ? m.path : '',
+      missing: m.missing === true,
+    }));
+}
+
+/** Workspace `id`'s members' answer as it came, or none when it can't be read */
+async function membersOf(
+  id: string,
+  fetchFn: typeof browserFetch,
+): Promise<{ members?: unknown; remote?: unknown } | null> {
+  if (dotted(id)) return null;
+  const answer = await request<{ members?: unknown; remote?: unknown } | null>(
+    workspacesUrl(`${at(id)}/members`),
+    { cache: 'no-store' },
+    fetchFn,
+  ).catch(() => null);
+  return answer?.ok && !answer.unchanged ? answer.body : null;
 }
 
 /** Workspace `id`'s remote projects, as its members list them (ATM-1053): read from its file, reaching no machine;
  * none when it can't be read */
 export async function loadRemoteMembers(id: string, fetchFn = browserFetch): Promise<RemoteProject[]> {
-  if (dotted(id)) return [];
-  try {
-    const resp = await fetchFn(`/api/v2/workspaces${at(id)}/members`, { cache: 'no-store' });
-    if (!resp.ok) return [];
-    const data = (await resp.json()) as { remote?: unknown } | null;
-    return remoteFrom(data?.remote);
-  } catch {
-    return [];
-  }
+  return remoteFrom((await membersOf(id, fetchFn))?.remote);
 }

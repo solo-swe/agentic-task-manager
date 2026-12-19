@@ -9,7 +9,10 @@ const app = vi.hoisted(() => ({
   token: 'tok' as string | null,
   browserFetch: vi.fn(),
 }));
-vi.mock('../../src/lib/api/http', () => ({
+// The client's own request, URLs and change results stay real (ATM-745): what reaches the fetch given is what is
+// checked
+vi.mock('../../src/lib/api/http', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/api/http')>()),
   get inApp() {
     return app.inApp;
   },
@@ -17,8 +20,11 @@ vi.mock('../../src/lib/api/http', () => ({
     return app.browserFetch;
   },
 }));
-vi.mock('../../src/lib/api/review-changes', () => ({ token: async () => app.token }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke }));
+vi.mock('../../src/lib/api/review-changes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/api/review-changes')>()),
+  token: async () => app.token,
+}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: app.invoke, isTauri: () => false }));
 
 const {
   addFolder,

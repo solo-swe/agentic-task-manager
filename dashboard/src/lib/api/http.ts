@@ -191,6 +191,89 @@ export function searchUrl(): string {
 /** The workspaces, and the one opened last (docs/multi-project-api.md §2.8) */
 export const WORKSPACES_URL = '/api/v2/workspaces';
 
+/** What a request answered (ATM-745): its JSON body and its tags; unchanged since the version it asked about (a 304
+ * to a conditional request); or why not: the server's `{"error": …}`, else "HTTP <status>", and status 0 when no
+ * answer came (the request itself failed) */
+export type Answer<T> =
+  | { ok: true; unchanged: false; status: number; body: T; etag: string | null; lastModified: string | null }
+  | { ok: true; unchanged: true; status: 304 }
+  | { ok: false; status: number; message: string };
+
+/** A request: its method (GET when none), its body (sent as JSON), its headers, the tag of the version already had
+ * (sent as If-None-Match: a 304 is then `unchanged`), and the browser's cache mode (not used when none). In the app
+ * every request is answered in full: `since` only matters over HTTP (D14, Hakan) */
+export interface RequestOptions {
+  method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  body?: unknown;
+  headers?: Record<string, string>;
+  since?: string;
+  cache?: RequestCache;
+}
+
+/** What `resp` answered, as `Answer`: `conditional` when the request asked whether its version had changed. An error
+ * answer's body is read for its `{"error": …}` if it has one; a success's must be JSON: one that isn't rejects, with
+ * the parser's error */
+export async function answerOf<T>(resp: Response, conditional = false): Promise<Answer<T>> {
+  if (resp.status === 304 && conditional) return { ok: true, unchanged: true, status: 304 };
+  if (!resp.ok) {
+    const body: unknown = await resp.json().catch(() => null);
+    const error = (body as { error?: unknown } | null)?.error;
+    return { ok: false, status: resp.status, message: typeof error === 'string' ? error : `HTTP ${resp.status}` };
+  }
+  return {
+    ok: true,
+    unchanged: false,
+    status: resp.status,
+    body: (await resp.json()) as T,
+    etag: resp.headers?.get('ETag') ?? null,
+    lastModified: resp.headers?.get('Last-Modified') ?? null,
+  };
+}
+
+/** One request to atm's API through `fetchFn`, its answer as `Answer`: the one way the dashboard asks atm (ATM-745).
+ * A request that fails (no answer) is status 0 with its message; a success that isn't JSON rejects (`answerOf`) */
+export async function request<T>(
+  url: string,
+  options: RequestOptions = {},
+  fetchFn: Fetch = browserFetch,
+): Promise<Answer<T>> {
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  Object.assign(headers, options.headers);
+  if (options.since) headers['If-None-Match'] = options.since;
+  const init: RequestInit = {};
+  if (options.method) init.method = options.method;
+  if (options.headers || Object.keys(headers).length) init.headers = headers;
+  if (options.body !== undefined) init.body = JSON.stringify(options.body);
+  if (options.cache) init.cache = options.cache;
+  const conditional = 'If-None-Match' in headers || 'If-Modified-Since' in headers;
+  let resp: Response;
+  try {
+    resp = await fetchFn(url, init);
+  } catch (e) {
+    return { ok: false, status: 0, message: (e as Error).message };
+  }
+  return answerOf<T>(resp, conditional);
+}
+
+/** Where the page changes something of a project's (its reviews, or its inbox, ATM-762), in a workspace */
+export function projectChangeUrl(
+  workspace: string,
+  project: string,
+  area: 'reviews' | 'inbox',
+  resource: string,
+): string {
+  return `/api/v2/workspaces/${encodeURIComponent(workspace)}/projects/${encodeURIComponent(project)}/${area}${resource}`;
+}
+
+/** A route of the workspaces': `resource` past `/api/v2/workspaces` (a workspace, its members, its projects) */
+export function workspacesUrl(resource: string): string {
+  return `${WORKSPACES_URL}${resource}`;
+}
+
+/** Where the user's preferences for every project are kept (ATM-903) */
+export const CUSTOMIZATION_URL = '/api/v1/customization';
+
 /** What the server said identifies this version of a file, sent back to ask "has it changed?" */
 export interface Validators {
   etag?: string;
@@ -214,18 +297,17 @@ export async function fetchFile(
   missing?: unknown,
 ): Promise<FileResult> {
   const headers: Record<string, string> = {};
-  if (since?.etag) headers['If-None-Match'] = since.etag;
   if (since?.lastModified) headers['If-Modified-Since'] = since.lastModified;
-  const resp = await fetchFn(url, { cache: 'no-store', headers });
-  if (resp.status === 304 && since) return { unchanged: true };
-  if (resp.status === 404 && missing !== undefined) return { unchanged: false, data: missing, validators: {} };
-  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  const answer = await request<unknown>(url, { since: since?.etag, headers, cache: 'no-store' }, fetchFn);
+  if (answer.ok && answer.unchanged) return { unchanged: true };
+  if (!answer.ok) {
+    if (answer.status === 404 && missing !== undefined) return { unchanged: false, data: missing, validators: {} };
+    throw new Error(answer.status ? 'HTTP ' + answer.status : answer.message);
+  }
   const validators: Validators = {};
-  const etag = resp.headers.get('ETag');
-  const lastModified = resp.headers.get('Last-Modified');
-  if (etag) validators.etag = etag;
-  if (lastModified) validators.lastModified = lastModified;
-  return { unchanged: false, data: await resp.json(), validators };
+  if (answer.etag) validators.etag = answer.etag;
+  if (answer.lastModified) validators.lastModified = answer.lastModified;
+  return { unchanged: false, data: answer.body, validators };
 }
 
 /** fetchFile for a project's file (p/<id>/<file>) */

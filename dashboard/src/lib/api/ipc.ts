@@ -215,7 +215,9 @@ interface ReloadAnswer {
   body: unknown;
 }
 
-/** `fetch`'s shape, answered by the app's commands: of a request's options, only its `If-None-Match` applies */
+/** `fetch`'s shape, answered by the app's commands, which only read: of a request's options, only a reload's
+ * `If-None-Match` applies (ATM-768); every other request is answered in full, its options ignored (D14, Hakan on
+ * ATM-745: a version asked about only matters over HTTP). The app's changes are its commands, never this */
 export async function ipcFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const call = callFor(url);
