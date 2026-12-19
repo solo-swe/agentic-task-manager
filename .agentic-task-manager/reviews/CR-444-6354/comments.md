@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-19T04:16:36Z · c1
+- [x] **Hakan Serce** · 2026-12-19T04:16:36Z · c1
   Is this following the new adr?
   - **claude:04883633** · 2026-12-19T04:16:59Z · c2
     Mostly yes. I built it on 2026-12-18, before ADR-018 was approved, so one part is a stopgap that ADR-018's tasks replace. The rest stands as it is.

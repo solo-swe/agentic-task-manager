@@ -20621,7 +20621,7 @@
       "description": "The build part of ATM-1020, as [the analysis](docs/code-reviews-analysis.md) proposes it (§3.2, §3.5), approved in CR-440.\n\n## Change\n- **A comment lands on whatever the page shows.** A new comment's anchor names its view (the round, the start: the base or round M, the side and the lines), and atm accepts any file in that view's diff, placing the comment where the page showed it. Today `Reviews::comment` (`crates/atm-review/src/rules.rs`) accepts only a file round N itself changed, so a file shown in \"round 3 since the base\" is refused.\n- **An ended review still takes comments.** Posting, replying, editing one's own, resolving and poking stay open after a review is approved or closed (`not_ended()` refuses them today). Decisions don't: an ended review can't be approved again.\n- **Reopening.** A new round on an ended review reopens it (whoever works on its task adds it), with its history and comments. A person can also reopen an approved or closed review with no round: Reopen on the page and `atm review reopen CR-7 --reason '…'`. A reopened review is waiting again, its approval no longer counts, and its task goes back to in review if it had left it. A closed review whose task was skipped stays closed unless a person reopens it.\n- **Skip from review in one step.** Skip is a person's decision on the task: the review page offers **Skip task** with a reason, beside Request changes and Approve, and a person's `atm task state X skipped --reason '…'` works from in review. Either skips the task and closes its review with the reason; no rejection first. When a person asks for a skip in a comment, the agent points to the button and never hands them a command (the skills say so).\n- **Approve with open comments.** Approving no longer needs every comment resolved; open ones stay open as notes.\n- **A review follows its task's decision.** A task rejected or done outside its review ends the review the same way, with a note. A decision moves its task in the same write: Request changes puts the task in progress.\n- **Blocking a task in review** is one step for a person, and leaves the review as it is.\n\n## Tests\nUnit tests for each rule in atm-review and atm-lib (each case, each actor); CLI scenarios for reopen and skip; component tests for the page's Skip task and Reopen. ATM-979's scenarios get the cases of a comment on an earlier round's file and on an old side.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-review/src/rules.rs",
@@ -20631,7 +20631,7 @@
         "docs/agent/reviews.md"
       ],
       "created_at": "2026-12-18T03:58:59Z",
-      "updated_at": "2026-12-18T08:30:47Z",
+      "updated_at": "2026-12-19T04:19:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20659,15 +20659,39 @@
         }
       ],
       "review_requested_at": "2026-12-18T08:30:47Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-18T08:30:47Z",
           "kind": "review",
           "text": "CR-444: Review rules that just work: comments on ended reviews, approve with open comments, reopen, skip task",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T04:19:22Z",
+          "kind": "note",
+          "text": "Approved: in CR-444 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T04:19:33Z",
+          "kind": "outcome",
+          "text": "Approved in CR-444: comments on ended reviews, approve with open comments, reopen, skip and block from review, a review following its task. Left as before, with no answer asked for: Request changes keeps the task in review, and a refused reopen answers 500. The skill changed, so the agent sandbox runs before the release PR.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-18T08:30:47Z",
+          "to": "2026-12-19T04:19:22Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T04:19:33Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2874d-99ae-7091-aebf-8b079b49403a",
