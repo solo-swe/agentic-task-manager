@@ -2,7 +2,8 @@
 //! goes once sent, their numbers, what is refused, and sending them in order, a failure keeping it and those after.
 
 use atm_common::Error;
-use atm_common::review_draft::{Draft, DraftId, Place};
+use atm_common::review::{FileChange, FileStatus};
+use atm_common::review_draft::{Draft, DraftId, Place, Refusal};
 
 use super::{
     DraftUpdate, NewDraft, add_draft, list_drafts, remove_draft, send_drafts, update_draft,
@@ -18,10 +19,16 @@ fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
 }
 
-/// CR-1 of T-1, by the agent, open; Hakan's turn, with a comment c1 of his on it
+/// CR-1 of T-1, by the agent, open, its round 1 changing a.rs; Hakan's turn, with a comment c1 of his on it
 fn reviewed() -> Project {
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
-    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    let mut opened = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    opened.first.files = vec![FileChange {
+        path: "a.rs".into(),
+        status: FileStatus::Modified,
+        binary: false,
+    }];
+    create(&mut p, opened).unwrap();
     let hakan = as_actor(p, HAKAN);
     add_comment(&hakan, &cr1(), comment("Why?")).unwrap();
     hakan
@@ -71,6 +78,7 @@ fn a_draft_comment_is_placed_on_the_latest_round_unless_one_is_named() {
                 round: Some(1),
             },
             unfinished: false,
+            refusal: None,
         }
     );
     assert!(first.is_top_level());
@@ -236,8 +244,8 @@ fn drafts_are_sent_in_the_order_written_each_as_its_comment_or_reply_and_unfinis
         ..draft("Half a")
     };
     add_draft(&p, &cr1(), typing).unwrap();
-    let sent = send_drafts(&p, &cr1()).unwrap();
-    assert_eq!(sent.len(), 2);
+    let delivery = send_drafts(&p, &cr1()).unwrap();
+    assert_eq!((delivery.sent.len(), delivery.kept.len()), (2, 0));
     let left = list_drafts(&p, &cr1()).unwrap();
     assert_eq!(
         (left.len(), left[0].id.0.as_str(), left[0].unfinished),
@@ -249,20 +257,89 @@ fn drafts_are_sent_in_the_order_written_each_as_its_comment_or_reply_and_unfinis
 }
 
 #[test]
-fn a_draft_that_cant_be_sent_is_kept_with_those_after_it_and_named() {
+fn a_draft_on_a_file_no_view_of_its_round_shows_is_refused_when_written() {
     let hakan = reviewed();
-    // On a file its round doesn't show: the first isn't sent, nor those after it
-    add_draft(&hakan, &cr1(), on_file("nowhere.rs", (1, 2))).unwrap();
-    add_draft(&hakan, &cr1(), draft("Two.")).unwrap();
-    let refused = send_drafts(&hakan, &cr1()).unwrap_err().to_string();
-    assert!(
-        refused.starts_with("your draft d1 wasn't sent (0 sent before it): "),
-        "{refused}"
+    let cases: [(NewDraft, &str); 3] = [
+        (
+            on_file("nowhere.rs", (1, 2)),
+            "nowhere.rs isn't one of the files round 1 shows in CR-1",
+        ),
+        (
+            on_file("a.rs", (5, 3)),
+            "a comment's lines run from the first to the last, from line 1: not 5-3",
+        ),
+        (
+            on_file("a\nb.rs", (1, 1)),
+            "a comment's file can't have a control character (a newline, a tab, …) in its path",
+        ),
+    ];
+    for (new, message) in cases {
+        assert_eq!(
+            add_draft(&hakan, &cr1(), new).unwrap_err().to_string(),
+            message
+        );
+    }
+    assert_eq!(
+        list_drafts(&hakan, &cr1()).unwrap(),
+        Vec::new(),
+        "nothing kept"
     );
-    let left: Vec<String> = list_drafts(&hakan, &cr1())
-        .unwrap()
-        .into_iter()
-        .map(|d| d.id.0)
+    // The file the round shows, and the review as a whole, are taken
+    add_draft(&hakan, &cr1(), on_file("a.rs", (1, 2))).unwrap();
+    add_draft(&hakan, &cr1(), draft("Overall.")).unwrap();
+}
+
+#[test]
+fn a_draft_atm_refuses_when_sent_is_kept_with_its_reason_and_the_rest_are_sent() {
+    let hakan = reviewed();
+    add_draft(&hakan, &cr1(), draft("One.")).unwrap();
+    let reply = NewDraft {
+        reply_to: Some(atm_common::review::CommentId("c1".to_string())),
+        ..draft("Two.")
+    };
+    add_draft(&hakan, &cr1(), reply).unwrap();
+    add_draft(&hakan, &cr1(), draft("Three.")).unwrap();
+    // The comment d2 answers is gone by the time it is sent (another's change): refused then, not when written
+    hakan
+        .runtime()
+        .draft_store()
+        .update(&super::opened(&hakan, &cr1()).unwrap().1, &mut |kept| {
+            kept.drafts[1].place = Place::Reply {
+                to: atm_common::review::CommentId("c9".to_string()),
+            };
+            Ok(())
+        })
+        .unwrap();
+    let delivery = send_drafts(&hakan, &cr1()).unwrap();
+    assert_eq!(delivery.sent.len(), 2, "d1 and d3 sent, past the refusal");
+    assert_eq!(delivery.kept.len(), 1);
+    assert_eq!(delivery.kept[0].id, DraftId("d2".into()));
+    let left = list_drafts(&hakan, &cr1()).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, DraftId("d2".into()));
+    assert_eq!(left[0].refusal, Some(delivery.kept[0].refusal.clone()));
+    assert_eq!(
+        delivery.kept_message(),
+        format!(
+            "2 sent, 1 kept as drafts, each with its reason: d2: {}",
+            delivery.kept[0].refusal
+        )
+    );
+    let bodies: Vec<String> = review(&hakan, "CR-1")
+        .comments()
+        .map(|c| c.body.clone())
         .collect();
-    assert_eq!(left, ["d1", "d2"]);
+    assert_eq!(bodies, ["Why?", "One.", "Three."]);
+    // Sent again unchanged, it is refused again; changed, its refusal goes until the next send
+    assert_eq!(send_drafts(&hakan, &cr1()).unwrap().kept.len(), 1);
+    let changed = update_draft(
+        &hakan,
+        &cr1(),
+        &DraftId("d2".into()),
+        &DraftUpdate {
+            body: "Two, again.".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(changed.refusal, None::<Refusal>);
 }

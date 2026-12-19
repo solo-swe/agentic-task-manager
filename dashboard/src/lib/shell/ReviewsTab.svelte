@@ -228,6 +228,18 @@
     return null;
   }
 
+  /** A decision sent with the drafts (ATM-612). Refused, it may still have sent some of them (ATM-1127: a draft atm
+   * refuses is kept with its reason, the rest sent): the page is read again, so the sent ones show as comments and the
+   * kept one with its reason, and then it says why */
+  async function decide(made: Promise<ChangeResult>): Promise<string | null> {
+    const refused = await change(made);
+    if (refused) {
+      await load();
+      problem = refused;
+    }
+    return refused;
+  }
+
   /** A comment resolved or reopened (ATM-787): shown so at once, then atm asked and the page reloaded; refused, put
    * back as it was, saying why. Not `busy`: nothing waits on it */
   async function resolve(comment: string, resolved: boolean): Promise<string | null> {
@@ -369,7 +381,7 @@
           onresolve={(comment, resolved) => resolve(comment, resolved)}
           onedit={(comment, body) => change(editComment(project, review, comment, body), true)}
           onsubmit={(decision, body) =>
-            change(submitDecision(project, review, body ? { decision, body } : { decision }))}
+            decide(submitDecision(project, review, body ? { decision, body } : { decision }))}
           onclose={(reason, rejectTasks) => change(closeReview(project, review, reason, rejectTasks))}
           onskip={(reason) => change(skipReviewTasks(project, review, reason))}
           onpoke={(body) => change(pokeReview(project, review, body), true)}

@@ -77,6 +77,21 @@ describe('withDrafts', () => {
     expect(elsewhere.in_view).toBe(false);
   });
 
+  it('a draft atm refused when last sent (ATM-1127) carries its reason, a comment or a reply; one with none carries none', () => {
+    const refused = 'CR-1 has no comment c9';
+    const [own] = withDrafts([], [onLines('d1', { refusal: refused })], 'Hakan', 2);
+    expect(own.comments[0].refusal).toBe(refused);
+    const [answered] = withDrafts(
+      [chain('t1', [comment('c1')])],
+      [{ ...reply('d2', 'c1'), refusal: refused }],
+      'Hakan',
+      2,
+    );
+    expect(answered.comments[0].replies[0].refusal).toBe(refused);
+    const [plain] = withDrafts([], [onLines('d3')], 'Hakan', 2);
+    expect('refusal' in plain.comments[0]).toBe(false);
+  });
+
   it('one on what a live review is now is on the round shown; on the review, no file; drifted as the server says', () => {
     const drifted = { round: 1, lines: [2, 2] as [number, number] };
     const chains = withDrafts(

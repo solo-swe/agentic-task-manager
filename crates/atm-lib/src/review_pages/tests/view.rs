@@ -97,6 +97,7 @@ fn a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it() {
             round: Some(1),
         },
         unfinished: false,
+        refusal: None,
     };
     let me = Actor::from("Hakan");
     let (_, _, drafts) = shown_with(

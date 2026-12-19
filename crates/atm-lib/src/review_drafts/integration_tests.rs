@@ -280,7 +280,7 @@ fn a_draft_refuses_what_a_comment_would_and_a_reply_with_a_place_of_its_own() {
         let hakan = open(&s.repo, "Hakan");
         super::add_draft(&hakan, &cr(), on_lines("Later.")).unwrap();
         assert_eq!(
-            super::send_drafts(&hakan, &cr()).unwrap().len(),
+            super::send_drafts(&hakan, &cr()).unwrap().sent.len(),
             1,
             "{ended:?}"
         );
@@ -499,20 +499,83 @@ fn an_unfinished_draft_is_kept_and_listed_but_never_sent_nor_in_an_approvals_way
 }
 
 #[test]
-fn a_draft_that_cant_be_sent_stays_with_those_after_it() {
+fn a_draft_atm_refuses_is_refused_when_written_or_kept_with_its_reason_while_the_rest_are_sent() {
     let s = setup(Status::Waiting);
     let hakan = open(&s.repo, "Hakan");
-    // On a file its round doesn't show: it can't be sent, nor those after it
+    // On a file no view of its round shows: refused at once, nothing kept (ATM-1127)
     let elsewhere = NewDraft {
         path: Some("nowhere.rs".into()),
         ..on_lines("First.")
     };
-    super::add_draft(&hakan, &cr(), elsewhere).unwrap();
+    assert_eq!(
+        super::add_draft(&hakan, &cr(), elsewhere)
+            .unwrap_err()
+            .to_string(),
+        "nowhere.rs isn't one of the files round 1 shows in CR-1"
+    );
+    assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 0);
+    // A reply whose comment is gone by the time it is sent is refused then: kept, in the file, with its reason, and the
+    // drafts after it still sent
+    super::add_draft(&hakan, &cr(), reply("c9", "Gone.")).unwrap_err();
+    let c = comment(&s, "Hakan");
+    super::add_draft(&hakan, &cr(), reply(&c.0, "To it.")).unwrap();
     super::add_draft(&hakan, &cr(), on_lines("Second.")).unwrap();
-    let message = super::send_drafts(&hakan, &cr()).unwrap_err().to_string();
+    let key = super::opened(&hakan, &cr()).unwrap().1;
+    hakan
+        .runtime()
+        .draft_store()
+        .update(&key, &mut |kept| {
+            kept.drafts[0].place = atm_common::review_draft::Place::Reply {
+                to: CommentId("c9".into()),
+            };
+            Ok(())
+        })
+        .unwrap();
+    let delivery = super::send_drafts(&hakan, &cr()).unwrap();
+    assert_eq!((delivery.sent.len(), delivery.kept.len()), (1, 1));
+    // Read again from the files: the refusal is kept on the draft
+    let left = super::list_drafts(&open(&s.repo, "Hakan"), &cr()).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].refusal, Some(delivery.kept[0].refusal.clone()));
+}
+
+#[test]
+fn a_decision_waits_while_a_draft_is_refused_and_the_rest_are_sent() {
+    let s = setup(Status::Waiting);
+    let hakan = open(&s.repo, "Hakan");
+    let c = comment(&s, "Hakan");
+    super::add_draft(&hakan, &cr(), reply(&c.0, "To it.")).unwrap();
+    super::add_draft(&hakan, &cr(), on_lines("Sent anyway.")).unwrap();
+    let key = super::opened(&hakan, &cr()).unwrap().1;
+    hakan
+        .runtime()
+        .draft_store()
+        .update(&key, &mut |kept| {
+            kept.drafts[0].place = atm_common::review_draft::Place::Reply {
+                to: CommentId("c9".into()),
+            };
+            Ok(())
+        })
+        .unwrap();
+    let message = decide(&s, DecisionKind::RequestChanges, Some("Fix it."))
+        .unwrap_err()
+        .to_string();
     assert!(
-        message.starts_with("your draft d1 wasn't sent (0 sent before it): "),
+        message.starts_with("1 sent, 1 kept as drafts, each with its reason: d1: "),
         "{message}"
     );
-    assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 2);
+    assert!(
+        message
+            .ends_with(" Your decision wasn't sent: it goes once every draft is sent or removed."),
+        "{message}"
+    );
+    assert_eq!(review(&s).header.status, Status::Waiting, "no decision");
+    let bodies: Vec<String> = review(&s).comments().map(|c| c.body.clone()).collect();
+    assert!(bodies.contains(&"Sent anyway.".to_string()), "{bodies:?}");
+    // Publish comments alone says the same, with nothing about a decision
+    let only = decide(&s, DecisionKind::Comment, None)
+        .unwrap_err()
+        .to_string();
+    assert!(only.starts_with("0 sent, 1 kept as drafts"), "{only}");
+    assert!(!only.contains("decision"), "{only}");
 }

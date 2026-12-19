@@ -100,6 +100,12 @@ fn opened_in(mut p: Project) -> Project {
         base: BASE.into(),
         head: "2".repeat(40),
     };
+    // The file its range changes, as a round made by atm records it
+    range.first.files = vec![atm_common::review::FileChange {
+        path: "a.rs".into(),
+        status: crate::reviews::FileStatus::Modified,
+        binary: false,
+    }];
     create(&mut p, range).unwrap();
     as_actor(p, HAKAN)
 }

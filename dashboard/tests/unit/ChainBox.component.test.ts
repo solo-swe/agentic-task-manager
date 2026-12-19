@@ -276,6 +276,18 @@ describe('ChainBox: drafts (ATM-612)', () => {
     await vi.waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
   });
 
+  it('a draft atm refused when last sent (ATM-1127) says why under its text, until it is being edited', async () => {
+    drafting(1);
+    const refused = comment('d1', { resolved: null, draft: true, body: 'On it.', refusal: 'CR-1 has no comment c9' });
+    const { container } = show(chain([refused]));
+    expect(container.querySelector('.chain-draft-refused')).toHaveTextContent('Not sent: CR-1 has no comment c9');
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }));
+    expect(container.querySelector('.chain-draft-refused')).toBeNull();
+    // A draft never refused, and a sent comment, say nothing of it
+    const fine = show(chain([comment('d2', { resolved: null, draft: true })]));
+    expect(fine.container.querySelector('.chain-draft-refused')).toBeNull();
+  });
+
   it('a draft reply under a comment is marked; the comment keeps its Reply', () => {
     drafting(1);
     show(chain([comment('c1', { replies: [comment('d2', { resolved: null, draft: true })] })]));

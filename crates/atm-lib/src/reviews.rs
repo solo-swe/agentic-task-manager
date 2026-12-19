@@ -16,7 +16,7 @@ pub use atm_review::{
     model::{FileStatus, Round},
 };
 
-pub use atm_review::rules::Verdict;
+pub use atm_review::rules::{Verdict, check_anchor};
 pub use atm_review::{
     Actor, Anchor, Chain, Comment, CommentFilter, CommentId, NewReview, NewRound, Patch, Review,
     ReviewFilter, ReviewHeader, ReviewId, ReviewRef, ReviewStore, Reviews, RoundKind, Status,

@@ -185,7 +185,7 @@ pub fn update_comment(
 ///
 /// # Errors
 /// A comment with neither its text nor drafts, what the review's rules refuse (the author deciding, an ended review),
-/// or a draft that can't be sent (it and those after it kept).
+/// or a draft atm refused: the others are sent, it is kept with its reason, and the decision isn't sent.
 pub fn submit_decision(
     project: &mut Project,
     review: &ReviewRef,
@@ -228,7 +228,18 @@ pub fn submit_decision(
             .check_submit(review, verdict, overriding, &by)?;
     }
     if !pending.is_empty() {
-        crate::review_drafts::send_drafts(project, review)?;
+        // Every draft atm takes is sent; one it refuses stays a draft with its reason (ATM-1127). The decision then
+        // waits: it never goes out without the comments written for it
+        let delivery = crate::review_drafts::send_drafts(project, review)?;
+        if !delivery.kept.is_empty() {
+            let held = if publish_only {
+                String::new()
+            } else {
+                " Your decision wasn't sent: it goes once every draft is sent or removed."
+                    .to_string()
+            };
+            return Err(Error::failed(format!("{}.{held}", delivery.kept_message())));
+        }
     }
     if !publish_only {
         reviews::submit(project, review, verdict, body, overriding)?;

@@ -35,6 +35,18 @@ impl std::fmt::Display for DraftId {
     }
 }
 
+/// Why atm didn't send a draft the last time it was sent (ATM-1127): what sending it refused, kept on the draft so the
+/// page shows it there; gone once it is changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Refusal(pub String);
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// A draft, as a person wrote it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
@@ -47,6 +59,8 @@ pub struct Draft {
     /// Kept as it was typed, its box not done with (ATM-883): never sent
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unfinished: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<Refusal>,
 }
 
 impl Draft {
@@ -76,6 +90,7 @@ impl DraftList {
             body,
             place,
             unfinished,
+            refusal: None,
         };
         self.drafts.push(draft.clone());
         draft

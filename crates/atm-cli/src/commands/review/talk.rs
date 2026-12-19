@@ -339,8 +339,13 @@ pub(super) fn draft_line(draft: &atm_common::review_draft::Draft) -> String {
     };
     // Kept as it was typed on the page (ATM-883): never sent with a decision
     let unfinished = if draft.unfinished { ", unfinished" } else { "" };
+    // Refused the last time it was sent (ATM-1127): why, so it can be changed or removed
+    let refused = draft
+        .refusal
+        .as_ref()
+        .map_or_else(String::new, |r| format!(" (not sent: {r})"));
     format!(
-        "{} ({place}{unfinished}): {}",
+        "{} ({place}{unfinished}): {}{refused}",
         draft.id,
         draft.body.replace('\n', " ")
     )

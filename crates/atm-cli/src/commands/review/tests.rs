@@ -31,7 +31,7 @@ fn a_review_shows_its_header_summary_rounds_and_chains() {
         review(&mut f, &["show", "CR-1"], TEXT).unwrap(),
         format!(
             "CR-1 · waiting · The change · T-1\n  by {AGENT} · decided by {PERSON} · opened {NOW}\n\n  What it \
-             does.\n\n  round 1 · aaaaaaa..bbbbbbb · 0 file(s) · {AGENT} · {NOW}\n  0 chain(s), 0 open\n",
+             does.\n\n  round 1 · aaaaaaa..bbbbbbb · 1 file(s) · {AGENT} · {NOW}\n  0 chain(s), 0 open\n",
             NOW = super::super::test_project::NOW
         )
     );

@@ -3219,6 +3219,74 @@ test.describe('the diff viewer on a review’s page', () => {
       .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'comment' } });
   });
 
+  // ATM-1127: one draft atm refuses never strands the rest. Submit sends the others; the refused one stays, its reason on
+  // it; the page is read again to show both, and says why the decision wasn't sent
+  test('a refused draft stays with its reason while the others are sent; the page reads again and says why', async ({
+    page,
+    tasksServer,
+  }) => {
+    const draft = (id: string, line: number, more: Record<string, unknown> = {}) => ({
+      id,
+      at: '2026-11-19T10:00:00Z',
+      body: `Draft ${id}.`,
+      kind: 'comment',
+      path: 'src/a.rs',
+      lines: [line, line],
+      side: 'new',
+      quote: `line ${line}`,
+      round: 3,
+      placed: [line, line],
+      drifted: null,
+      ...more,
+    });
+    await openReviews(page, tasksServer);
+    tasksServer.setReview('CR-2', reviewPage({ drafts: [draft('d1', 2), draft('d2', 4)] }));
+    await page.goto(reviewPath(tasksServer, '/CR-2?file=src/a.rs'));
+    const view = diffOf(page, 'src/a.rs');
+    await expect(page.locator('#review-pending')).toHaveText('2');
+    // atm sends d2, keeps d1 with its reason, and holds the decision
+    const refusal = 'src/a.rs isn’t one of the files round 3 shows in CR-2';
+    const message = `1 sent, 1 kept as drafts, each with its reason: d1: ${refusal}. Your decision wasn't sent: it goes once every draft is sent or removed.`;
+    tasksServer.answerReviewChanges(409, { error: message });
+    const sent = reviewPage().chains as object[];
+    tasksServer.setReview(
+      'CR-2',
+      reviewPage({
+        chains: [
+          ...sent,
+          {
+            id: 't9',
+            anchor: { round: 3, path: 'src/a.rs', side: 'new', lines: [4, 4], quote: 'line 4' },
+            comments: [
+              {
+                id: 'c9',
+                author: 'Hakan',
+                at: '2026-11-19T10:05:00Z',
+                body: 'Draft d2.',
+                resolved: false,
+                replies: [],
+              },
+            ],
+            placed: [4, 4],
+            drifted: null,
+            in_view: true,
+          },
+        ],
+        drafts: [draft('d1', 2, { refusal })],
+      }),
+    );
+    await page.getByRole('button', { name: 'Other decisions' }).click();
+    await page.locator('[data-decision="comment"]').click();
+    await expect
+      .poll(() => tasksServer.reviewChanges.at(-1))
+      .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'comment' } });
+    // Read again: d2 a comment now, d1 still a draft saying why, and the message kept
+    await expect(view.locator('[data-chain="t9"]')).toContainText('Draft d2.');
+    await expect(view.locator('[data-chain="draft-d1"] .chain-draft-refused')).toHaveText(`Not sent: ${refusal}`);
+    await expect(page.locator('#review-pending')).toHaveText('1');
+    await expect(page.getByText(message)).toBeVisible();
+  });
+
   // ATM-1047: a comment written and not sent isn't lost when other lines are picked: it becomes a draft at its lines
   test('a comment being written becomes a draft when other lines are picked; the box opens empty there', async ({
     page,

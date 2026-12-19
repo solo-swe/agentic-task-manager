@@ -74,6 +74,55 @@ pub fn may_edit(comment: &Comment, by: &Actor) -> Result<()> {
     Ok(())
 }
 
+/// Whether a comment can land on `anchor` in `review` (the one rule a comment and a reviewer's draft are both checked
+/// by, ATM-1127): a round the review has, lines running forwards from line 1, and a file some view of that round
+/// shows (one of the files rounds up to it changed, a renamed file's old path too), with no control character in it.
+///
+/// # Errors
+/// Which of those it isn't, in the words the page shows.
+pub fn check_anchor(review: &Review, anchor: &Anchor) -> Result<()> {
+    if !review.rounds.iter().any(|r| r.number == anchor.round) {
+        return Err(Error::Invalid(format!(
+            "{} has no round {}",
+            review.header.reference, anchor.round
+        )));
+    }
+    // Lines run forwards from line 1 (ATM-670, audit R4: (5, 3) panicked the page that placed the comment)
+    if let Some((first, last)) = anchor.lines
+        && (first == 0 || last < first)
+    {
+        return Err(Error::Invalid(format!(
+            "a comment's lines run from the first to the last, from line 1: not {first}-{last}"
+        )));
+    }
+    // A path has no control character: comments.md's heading carries it, so a newline in it could add a heading or a
+    // comment of its own (ATM-658, I31)
+    if let Some(path) = &anchor.path {
+        if path.chars().any(char::is_control) {
+            return Err(Error::Invalid(
+                "a comment's file can't have a control character (a newline, a tab, …) in its path"
+                    .into(),
+            ));
+        }
+        // A view of round N holds the files rounds up to N changed (a renamed file's old path too: its old side)
+        let shown = review
+            .rounds
+            .iter()
+            .filter(|r| r.number <= anchor.round)
+            .flat_map(|r| &r.files)
+            .any(|f| {
+                &f.path == path || matches!(&f.status, FileStatus::Renamed { from } if from == path)
+            });
+        if !shown {
+            return Err(Error::Invalid(format!(
+                "{} isn't one of the files round {} shows in {}",
+                path, anchor.round, review.header.reference
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     /// The reviews in `store`.
     pub fn new(store: &'a mut S) -> Self {
@@ -169,45 +218,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         by: &Actor,
     ) -> Result<CommentId> {
         let review = self.open(reference)?;
-        if !review.rounds.iter().any(|r| r.number == anchor.round) {
-            return Err(Error::Invalid(format!(
-                "{} has no round {}",
-                review.header.reference, anchor.round
-            )));
-        }
-        // Lines run forwards from line 1 (ATM-670, audit R4: (5, 3) panicked the page that placed the comment)
-        if let Some((first, last)) = anchor.lines
-            && (first == 0 || last < first)
-        {
-            return Err(Error::Invalid(format!(
-                "a comment's lines run from the first to the last, from line 1: not {first}-{last}"
-            )));
-        }
-        // A path is one of the round's files, and has no control character: comments.md's heading carries it, so a
-        // newline in it could add a heading or a comment of its own (ATM-658, I31)
-        if let Some(path) = &anchor.path {
-            if path.chars().any(char::is_control) {
-                return Err(Error::Invalid(
-                    "a comment's file can't have a control character (a newline, a tab, …) in its path".into(),
-                ));
-            }
-            // A view of round N holds the files rounds up to N changed (a renamed file's old path too: its old side)
-            let shown = review
-                .rounds
-                .iter()
-                .filter(|r| r.number <= anchor.round)
-                .flat_map(|r| &r.files)
-                .any(|f| {
-                    &f.path == path
-                        || matches!(&f.status, FileStatus::Renamed { from } if from == path)
-                });
-            if !shown {
-                return Err(Error::Invalid(format!(
-                    "{} isn't one of the files round {} shows in {}",
-                    path, anchor.round, review.header.reference
-                )));
-            }
-        }
+        check_anchor(&review, &anchor)?;
         if body.trim().is_empty() {
             return Err(Error::Invalid("a comment needs some text".into()));
         }

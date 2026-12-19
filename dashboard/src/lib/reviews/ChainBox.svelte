@@ -232,6 +232,10 @@
     {:else if c.poke}
       <div class="chain-body chain-poke-empty">Poked</div>
     {/if}
+    {#if c.draft && c.refusal && editing !== c.id}
+      <!-- Refused the last time it was sent (ATM-1127): kept, the others sent; edit or remove it to send the rest -->
+      <p class="chain-problem chain-draft-refused" role="status">Not sent: {c.refusal}</p>
+    {/if}
     {#if onreply && !c.draft}
       {#if replyingTo === c.id}
         <form
