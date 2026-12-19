@@ -19,3 +19,14 @@
     - It was built model first, unit-tested on the fake (§11.1).
 
     Shall I fix 1 and 2 now?
+    - **Hakan Serce** · 2026-12-19T18:34:52Z · c3
+      Make it adr compliant
+      - **claude:04883633** · 2026-12-19T18:35:14Z · c4
+        Will do, all four, as the next round of this review:
+
+        1. The baseline moves onto the review, out of round 1's record.
+        2. A commit round stores only `{ commit, note, version }`. Its files are derived, from the cache.
+        3. The round keeps are pushed and fetched with the review. I'll do it in `/atm-push`, which pushes and fetches `refs/atm/rounds/*` explicitly, so nothing in the clone's git config changes. If you'd rather have a refspec in git config, say so before the round.
+        4. `--file` becomes a view of a commit round.
+
+        I'll finish the task I'm on first (ATM-1143), then do this round.
