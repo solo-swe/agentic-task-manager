@@ -726,7 +726,7 @@ rewrite made elsewhere: in another clone, by the forge (a rebase merge on GitHub
    recorded commit) is no longer an ancestor of the branch.
 4. **It is paired** by `rewrite_map` (§4.6), comparing the two sides of the fork: the old range is the fork point to
    the old commit, the new range the fork point to the branch's head. The fork point is the newest commit both still
-   share (in git, `git range-diff old...new`).
+   share (in git, `git merge-base`; the pairing is §7.1's range comparison).
 5. **Then it is recorded and applied.** The two commands record it at once, before their own write: `atm review round`
    needs the round before's commit mapped, or `add_round` refuses (§4.1). The review page and `atm code annotate` only
    read, so they use the derived `Rewrite` in memory, cached like any recipe, until a command records it.
@@ -1119,8 +1119,8 @@ git is the only `VersionControl` today (atm-vcs). The operations this document n
 | a line's history | `git log -L <line>,<line>:<path> from..to` (a range: `-L <first>,<last>:<path>`) |
 | a file's history | `git log --follow -- <path>` |
 | the commits of a range | `git rev-list from..to` |
-| range comparison | `git range-diff old-base..old-head new-base..new-head` |
-| patch identity | `git patch-id --stable` |
+| range comparison | atm's own pairing over the two ranges' commits (`git log`) and their patch IDs: the same patch ID is the same commit (changed when its message differs), then the same subject is the same commit, changed; the rest dropped or added (ATM-1071: `git range-diff` marks a commit changed when only its hunk header's function moved, and pairs an amended commit or not by patch sizes and `--creation-factor`, too loose to follow a comment by) |
+| patch identity | `git log -p` fed to `git patch-id --stable` |
 | a round keep | `refs/atm/rounds/<CR>/<N>`, outside `refs/heads/` (Gerrit's `refs/changes/…`) |
 | the clone's VCS folder | the common git directory: `.git/atm/cache/` |
 | garbage collection | `git gc` |

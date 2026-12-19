@@ -304,7 +304,7 @@ fn a_task_done_under_an_approved_live_review_is_approved_in_it() {
 #[test]
 fn an_agents_done_on_a_stale_approval_is_refused_and_an_unreadable_review_isnt_in_the_way() {
     use atm_lib::reviews::{self, Actor, NewReview, NewRound, RoundKind, Status};
-    let state =|| command::<crate::commands::task::TaskCommand>(&["state", "T-1", "done"]);
+    let state = || command::<crate::commands::task::TaskCommand>(&["state", "T-1", "done"]);
     let moved_on = json!([{"id": "T-1", "name": "One", "type": "feature", "status": "in_progress",
         "started_by": AGENT, "commit": "9999999999999999999999999999999999999999"}]);
     let dir = TestDir::new();

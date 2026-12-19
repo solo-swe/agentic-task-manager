@@ -8,10 +8,11 @@ use atm_common::document::DocumentSubmodule;
 use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
 
 use super::patch::{self, Files};
+use super::range_comparison;
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
-    BlameLine, Diff, DiffOptions, FileChange, Gitlink, LineRange, ListedFile, ListedSubmodule,
-    Listing, Rev, ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
+    BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink, LineRange,
+    ListedFile, ListedSubmodule, Listing, Rev, ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
 };
 
 /// The version control of a [`FakeRepository`].
@@ -569,6 +570,18 @@ impl VersionControl for FakeGit {
         let repo = self.repo();
         let ends = repo.blame_ends(from, to, path)?;
         blame::line_history(&repo.commits, &ends.from, &ends.to, &ends.path, lines)
+    }
+    fn compare_ranges(&self, old: &CommitRange, new: &CommitRange) -> Result<Vec<CommitPairing>> {
+        let old = self.commits_between(&old.base, &old.head)?;
+        let new = self.commits_between(&new.base, &new.head)?;
+        let repo = self.repo();
+        let read = |range: &[(ObjectId, String)]| -> Vec<crate::range_comparison::RangeCommit> {
+            range
+                .iter()
+                .map(|(sha, _)| range_comparison::range_commit(&repo.commits, sha))
+                .collect()
+        };
+        Ok(crate::range_comparison::pair(&read(&old), &read(&new)))
     }
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         let repo = self.repo();

@@ -37,6 +37,8 @@ pub use handle::{Vcs, VersionControl};
 mod history;
 mod line_history;
 pub use line_history::LineRange;
+mod range_comparison;
+pub use range_comparison::{CommitPairing, CommitRange};
 mod paths;
 use paths::{real_path, relative_to};
 mod remote;

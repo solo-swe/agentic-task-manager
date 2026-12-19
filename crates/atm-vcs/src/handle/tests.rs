@@ -77,6 +77,11 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
             )
             .is_err()
     );
+    let range = crate::CommitRange {
+        base: rev.clone(),
+        head: rev.clone(),
+    };
+    assert!(handle.compare_ranges(&range, &range).is_err());
     assert!(
         handle
             .file_changes(&rev, &rev, &crate::DiffOptions::default())

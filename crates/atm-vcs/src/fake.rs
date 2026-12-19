@@ -8,6 +8,7 @@
 mod blame;
 mod changes;
 pub mod patch;
+mod range_comparison;
 mod version_control;
 
 use std::collections::{BTreeMap, HashMap};
