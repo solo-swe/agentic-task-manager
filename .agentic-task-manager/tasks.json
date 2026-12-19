@@ -18151,7 +18151,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T09:20:48Z",
+      "updated_at": "2026-12-19T09:25:11Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18165,7 +18165,7 @@
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
       ],
       "number": 1071,
-      "commit": "a019f9e5045c229a461732496faf71cf3ffd44c4",
+      "commit": "679b4eb61252c389c5caae63507801bdc0459498",
       "code_reviews": [
         {
           "id": "01a28aed-bbed-71b2-85e3-7f236deacc62",

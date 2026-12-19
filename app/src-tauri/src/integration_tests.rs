@@ -1008,6 +1008,55 @@ fn merged(mut args: Value, extra: &Value) -> Value {
     args
 }
 
+/// A comment added on CR-1, replied to and edited: each answer the review's and the comment's IDs (a reply's with the
+/// comment it answers), and the chain the change is in, for the page to apply it (ATM-982)
+fn the_comment_commands_answer_with_the_chain_they_changed(
+    window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+    review: &dyn Fn(Value) -> Value,
+) {
+    let added = call(
+        window,
+        "add_review_comment",
+        &review(json!({"comment": {"body": "Why?"}})),
+    )
+    .expect("a comment");
+    let comment = added["comment"].as_str().expect("its ID").to_owned();
+    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
+    let without_change = |mut answer: Value| {
+        answer.as_object_mut().expect("an object").remove("change");
+        answer
+    };
+    assert_eq!(top(&added)["body"], json!("Why?"), "{added}");
+    assert_eq!(
+        without_change(added),
+        json!({"review": "CR-1", "comment": comment})
+    );
+    let replied = call(
+        window,
+        "reply_to_review_comment",
+        &review(json!({"comment": comment, "body": "Because."})),
+    )
+    .expect("a reply");
+    let reply = replied["comment"].as_str().expect("its ID").to_owned();
+    assert_ne!(reply, comment);
+    assert_eq!(top(&replied)["replies"][0]["body"], json!("Because."));
+    assert_eq!(
+        without_change(replied),
+        json!({"review": "CR-1", "comment": reply, "reply_to": comment})
+    );
+    let edited = call(
+        window,
+        "update_review_comment",
+        &review(json!({"comment": comment, "update": {"body": "Why so?"}})),
+    )
+    .expect("edited");
+    assert_eq!(top(&edited)["body"], json!("Why so?"));
+    assert_eq!(
+        without_change(edited),
+        json!({"review": "CR-1", "comment": comment})
+    );
+}
+
 /// ATM-572: each review command answers what the page reads, after atm-lib did it: a review's header for those that
 /// change the review, the review's and the comment's IDs for those on a comment (a reply's with the comment it
 /// answers)
@@ -1039,37 +1088,7 @@ fn each_review_command_answers_what_the_page_reads() {
     assert_eq!(opened["reference"], json!("CR-1"), "{opened}");
     assert_eq!(opened["title"], json!("The README"), "{opened}");
     let review = |extra: Value| merged(on(json!({"review": "CR-1"})), &extra);
-    let added = call(
-        window,
-        "add_review_comment",
-        &review(json!({"comment": {"body": "Why?"}})),
-    )
-    .expect("a comment");
-    let comment = added["comment"].as_str().expect("its ID").to_owned();
-    // Each answer carries the chain the change is in, for the page to apply it (ATM-982), and what it made
-    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
-    let without_change = |mut answer: Value| {
-        answer.as_object_mut().expect("an object").remove("change");
-        answer
-    };
-    assert_eq!(top(&added)["body"], json!("Why?"), "{added}");
-    assert_eq!(
-        without_change(added),
-        json!({"review": "CR-1", "comment": comment})
-    );
-    let replied = call(
-        window,
-        "reply_to_review_comment",
-        &review(json!({"comment": comment, "body": "Because."})),
-    )
-    .expect("a reply");
-    let reply = replied["comment"].as_str().expect("its ID").to_owned();
-    assert_ne!(reply, comment);
-    assert_eq!(top(&replied)["replies"][0]["body"], json!("Because."));
-    assert_eq!(
-        without_change(replied),
-        json!({"review": "CR-1", "comment": reply, "reply_to": comment})
-    );
+    the_comment_commands_answer_with_the_chain_they_changed(window, &review);
     // ATM-611: a poke, as the user at the machine
     let poked = call(
         window,
@@ -1079,17 +1098,6 @@ fn each_review_command_answers_what_the_page_reads() {
     .expect("a poke");
     assert_eq!(poked["review"], json!("CR-1"), "{poked}");
     assert!(poked["poke"].is_string(), "{poked}");
-    let edited = call(
-        window,
-        "update_review_comment",
-        &review(json!({"comment": comment, "update": {"body": "Why so?"}})),
-    )
-    .expect("edited");
-    assert_eq!(top(&edited)["body"], json!("Why so?"));
-    assert_eq!(
-        without_change(edited),
-        json!({"review": "CR-1", "comment": comment})
-    );
     let tasks = call(
         window,
         "set_review_tasks",
