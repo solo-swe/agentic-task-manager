@@ -59,11 +59,11 @@ fn two_commits(dir: &Path) -> (GitVcs, crate::Vcs, ObjectId, ObjectId) {
     write(&vcs, "new.md", &renamed);
     write(&vcs, "c.md", "c\n");
     std::fs::write(dir.join("logo.bin"), binary_after).unwrap();
-    git(dir,&["add", "-A"]);
+    git(dir, &["add", "-A"]);
     let link = format!("160000,{},lib", crate::fake::id("s1"));
-    git(dir,&["update-index", "--add", "--cacheinfo", &link]);
-    git(dir,&["commit", "-q", "-m", "next"]);
-    let next = object(&git(dir,&["rev-parse", "HEAD"]));
+    git(dir, &["update-index", "--add", "--cacheinfo", &link]);
+    git(dir, &["commit", "-q", "-m", "next"]);
+    let next = object(&git(dir, &["rev-parse", "HEAD"]));
     fake.commit_on_head(
         "next",
         "next",
