@@ -7,7 +7,7 @@ tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T10:43:04Z
-updated = 2026-12-19T19:19:52Z
+updated = 2026-12-19T20:25:13Z
 +++
 
 ADR-018 §11 task 1: a review round is a commit, its diff derived and never stored. Built model first (no I/O, unit-tested on atm-vcs's fake and mocks), then wired in.

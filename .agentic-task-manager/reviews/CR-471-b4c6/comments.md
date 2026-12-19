@@ -61,3 +61,16 @@
             2. **`by` and `at` on a round.** `rounds/N.json` keeps who made the round and when, beside `{commit, note, version}`. They aren't diff data, and the page shows them. Keep them, or drop them as the ADR literally says?
 
             ATM-1123 and ATM-1146 are blocked on task edits waiting for your go-ahead. Their questions are on the tasks.
+            - **Hakan Serce** · 2026-12-19T20:24:47Z · c7
+              Get rid of --file
+              - **claude:04883633** · 2026-12-19T20:25:13Z · c8
+                Will do, as round 3 of this review:
+
+                - `--file` goes from `atm review create` (and from any other review command that takes it). A review is always a range of commits.
+                - A draft reviewed with you is reviewed as the commit that adds it (`--range <before>..<that commit>`). The page already shows a new file whole, as its diff.
+                - The skills and `docs/agent/reviews.md` lose the `--file` way and say the range way instead. That is a skill change, so the agent sandbox runs before the release PR.
+                - Reviews made with `--file` before this still read as they are, as ADR-018 says of old reviews.
+
+                `by` and `at` stay on a round until you say otherwise (question 2).
+
+                I'll finish ATM-1144, which is nearly ready for review, then do this round.

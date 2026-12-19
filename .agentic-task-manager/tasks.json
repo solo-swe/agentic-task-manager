@@ -23031,7 +23031,7 @@
       "description": "Split from ATM-745 (Hakan's answer): ATM-745 moves the `.detail-*` styles; the rest of `dashboard/src/app.css`'s component styles (about 4,500 lines) move into the components they style, on the tokens (`var(--space-N)`, `var(--radius-…)`, `var(--text-…)`), one area per commit. No visual change.\n\n## Tests\nThe functional e2e; the screenshots at the release show nothing moved.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a20a7f-82f6-7703-ac29-a9467398cf03"
       ],
@@ -23039,7 +23039,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-19T07:34:27Z",
-      "updated_at": "2026-12-19T20:22:50Z",
+      "updated_at": "2026-12-19T20:31:19Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23059,7 +23059,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "623ebd009298f5d228ea55fbb7c54dc0fa7e3ce3"
+      "commit": "7ca1b29bb67cc40588718cc62a80dcf87da9db5b",
+      "code_reviews": [
+        {
+          "id": "01a29000-7652-764e-9ebf-c25aefd76fb2",
+          "ref": "CR-478"
+        }
+      ],
+      "review_requested_at": "2026-12-19T20:31:19Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-19T20:31:19Z",
+          "kind": "review",
+          "text": "CR-478: Component styles out of app.css",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28d3c-58de-738a-aae8-559324ba8f06",
