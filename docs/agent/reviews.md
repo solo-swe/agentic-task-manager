@@ -22,7 +22,8 @@
   made), changes_requested (sent back), approved, closed. In a filter, `open` is every review not decided yet
   (`atm review list --status open`: draft, waiting, live or changes_requested).
 - **Reading it:** `atm review show CR-7` (the header, rounds and counts), `atm review comments CR-7 [--open]` (every
-  chain, as `comments.md` has them), `atm review show CR-7 --round 2 [--against 1]` (round 2's whole change, from the
+  chain, as `comments.md` has them, then where each stands in the latest round: on its lines, which atm follows from
+  the line it was made on through later commits, or outdated, naming the commit that changed its line), `atm review show CR-7 --round 2 [--against 1]` (round 2's whole change, from the
   review's base, or what changed since round 1: each round is an increment, what it changed since the round before,
   and a view adds them up). `atm review list [--status open] [--task <key>] [--mine] [--search '<words>']`. A review
   atm can't read (a status a newer atm wrote, a broken header) is listed after the others as *can't be read*, with
