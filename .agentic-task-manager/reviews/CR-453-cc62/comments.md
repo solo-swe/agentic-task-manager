@@ -244,3 +244,47 @@
     - **`FileHistory`** is a file's versions back through its renames, derived from the VCS's history with renames followed.
     - **`path_in(head, &FileVersion) -> FileFate`** walks that history forward, moving the path at each `Renamed`. It stops with `Deleted { by }` at a deletion, so a path deleted and added again is another file. `place()` uses it, and C6 says so.
     - **The threshold** is in `DiffOptions`, so readers with different thresholds may see a rename differently. Anchors don't depend on it: an anchor is a fact of one commit, and only the way to it in another commit is the VCS's judgment.
+
+## docs/adr/ADR-018-reviews-redesign.md:1053 · round 12 · t9
+> ## 8. The UI
+
+- [ ] **Hakan Serce** · 2026-12-19T00:32:31Z · c21
+  Separate this section into it's own document, this is not part of the ADR
+  - **claude:04883633** · 2026-12-19T00:35:09Z · c23
+    Done in round 13. The UI is now `docs/reviews-redesign-ui.md`, with five sections:
+    1. the review page;
+    2. comments that moved or went;
+    3. live reviews;
+    4. settings and the project;
+    5. the code viewer.
+
+    ADR-018 §8 is now a short pointer to it, and every §8.x reference in the ADR points there.
+
+    While moving it, I brought the wireframes up to date with the model:
+    - a round as one commit with a note (`add_round(commit, note)`);
+    - the range picker's choices (one round, a span of rounds, the whole review);
+    - renamed files showing both paths.
+
+## docs/adr/ADR-018-reviews-redesign.md:1049 · round 12 · t10
+> | a rewrite hook | the `post-rewrite` hook, called after `git rebase` and `git commit --amend` with old → new IDs |
+
+- [ ] **Hakan Serce** · 2026-12-19T00:33:02Z · c22
+  where/when do we set this? what happens if it is not set, and we have a rebase?
+  - **claude:04883633** · 2026-12-19T00:35:09Z · c24
+    Both are now in §4.6 (round 13).
+
+    **Where and when it is set** (proposed, still §11 question 2). Never by default, never silently:
+    - **Per clone, on request.** Hooks aren't cloned. `atm vcs hooks install rewrite` installs it, and `atm db init` offers it once, as a question.
+    - **Into the hooks the clone already uses** (`core.hooksPath` if set). An existing `post-rewrite` is kept and called first. Where the hooks folder is committed (our `.githooks/`), installing it is a commit like any other change.
+    - **It only records.** It runs `atm vcs rewritten <amend|rebase>` with git's pairs, which records and applies the `Rewrite`. It can't fail the rebase.
+    - **`atm doctor` reports whether it is installed.** The security document lists it.
+
+    **Not set, and a rebase happens.** Nothing is lost:
+    1. The round keeps still hold every round's old commit, so past rounds and their comments show exactly as before.
+    2. The new commits' task is already right: no `CommitOwners` entry yet, so `task_of` falls back to the task key in the message, which `atm vcs commit` always writes.
+    3. The rewrite is noticed the next time atm looks at the task's history (`atm review round`, `atm vcs commit`, the review page, the code viewer): the last round's commit is no longer an ancestor of the branch.
+    4. `rewrite_map` pairs the commits by comparing both sides of the fork (`git range-diff old...new`, the fork point being their merge base).
+    5. The commands record the `Rewrite` before their own write; `add_round` refuses until it exists. The page and viewer only read, so they use it in memory until a command records it.
+    6. Once recorded, it is committed beside the reviews, so other clones apply the same pairs.
+
+    The hook only improves step 4: git's own pairs, where the comparison can guess wrong on a commit heavily edited during the rebase. Anything still unmapped is `Lost`, shown with its snippet.

@@ -7,7 +7,7 @@ tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:52:45Z
-updated = 2026-12-19T00:32:03Z
+updated = 2026-12-19T00:35:11Z
 +++
 
-c19: renames. `RepoPath` is only a path. A file is a `FileVersion` (commit, path), a rename is a `FileChange` of kind `Renamed`, and `FileHistory` with `path_in` follows a file across renames (§4.5.1). The code sketches and the diagram use them.
+c21: the UI moves into its own document, `docs/reviews-redesign-ui.md`, and ADR-018 §8 points to it. c22: §4.6 says where and when the rewrite hook is set (per clone, on request, it only records), and what happens after a rebase without it.
