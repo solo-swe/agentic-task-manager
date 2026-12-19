@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-19T21:33:53Z · c1
+- [x] **Hakan Serce** · 2026-12-19T21:33:53Z · c1
   make sure we are using type safety properly, check rust guide
   - **claude:04883633** · 2026-12-19T21:39:24Z · c2
     Done in 610a548, by the Rust guide's *Strongly typed* rule:

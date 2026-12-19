@@ -2,12 +2,12 @@
 id = "01a29046-b72b-76b4-8d1c-75f662940ef5"
 number = 481
 title = "The review store answers what waits on someone"
-status = "open"
+status = "approved"
 tasks = ["ATM-1147"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T21:48:03Z
-updated = 2026-12-19T21:48:03Z
+updated = 2026-12-19T21:53:44Z
 +++
 
 ATM-1147, finished as you decided: no change feed (that's for sidedb's review store), and `waiting_on(actor)` as the one query, with `reviews()` kept for the readers that need every review whole. The version per review, and writes answering with what they changed, came in ca84a30 earlier.
