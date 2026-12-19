@@ -177,7 +177,7 @@
 ## docs/adr/ADR-018-reviews-redesign.md:76 · round 5 · t5
 > ```mermaid
 
-- [ ] **Hakan Serce** · 2026-12-19T00:02:41Z · c13
+- [x] **Hakan Serce** · 2026-12-19T00:02:41Z · c13
   there is no from/to in a round, just round commit#, the other comes from the previous round or baseline if it is the first round.
   - **claude:04883633** · 2026-12-19T00:04:45Z · c14
     Agreed, and done in round 6. A round is now its number and its **commit**, nothing else:
@@ -206,7 +206,7 @@
 ## docs/adr/ADR-018-reviews-redesign.md:263 · round 10 · t7
 > ## 4. The critical code
 
-- [ ] **Hakan Serce** · 2026-12-19T00:25:20Z · c17
+- [x] **Hakan Serce** · 2026-12-19T00:25:20Z · c17
   A new usecase and a new set of critical code comes with it: code annotation.
   So, the idea is, with what we have with this design, we can actually build a code viewer, where we can see all tasks, CRs, and comments associated with a line.  So, show how we get each for a given line or file or line range
   - **claude:04883633** · 2026-12-19T00:27:17Z · c18
@@ -229,3 +229,18 @@
     - another task's line in a reviewed range shows both who wrote it and which review saw it.
 
     Task 6 in §11 adds it, after tasks 2 and 3. **New question 4:** should agents get it too (`atm code annotate <path>[:<first>-<last>]`), so an agent sees a line's tasks, reviews and comments before changing it?
+
+## docs/adr/ADR-018-reviews-redesign.md:793-794 · round 11 · t8
+> **C6. Renames.** The recipe's rename detection pairs the old and new paths. `place()` follows the origin's file into
+> the head (`path_in`), so a chain follows its file through a rename (the gap CR-443 c7 found).
+
+- [ ] **Hakan Serce** · 2026-12-19T00:29:25Z · c19
+  how do we represent this? RepoPath can keep track of Renames? Clarify this and update the diagram
+  - **claude:04883633** · 2026-12-19T00:32:02Z · c20
+    No: a `RepoPath` stays only a path, and can't track renames. A rename happens in a commit, and a path has no time. The same path can name different files in different commits (deleted, then added again). Whether a change is a rename is the VCS's judgment of how alike two files are, at a threshold. Round 12 makes that explicit (new §4.5.1, and the diagram):
+
+    - **`FileVersion { commit, path }`** is a file as it is in one commit. Every path in the model is now one of these: `LineOrigin { file: FileVersion, line }`, `Anchor::File(FileVersion)`, `ChainIndex` keyed by it, and `blame`, `anchor_at` and `annotate` take one.
+    - **`FileChange { kind: ChangeKind, hunks }`** is what a diff says happened to a file: `Added`, `Deleted`, `Modified`, `Renamed { from, to, similarity }` or `Copied`. It is derived, never stored. `attribute()` blames the file at the round's end and reverse-blames it at the start, which for a rename are two paths.
+    - **`FileHistory`** is a file's versions back through its renames, derived from the VCS's history with renames followed.
+    - **`path_in(head, &FileVersion) -> FileFate`** walks that history forward, moving the path at each `Renamed`. It stops with `Deleted { by }` at a deletion, so a path deleted and added again is another file. `place()` uses it, and C6 says so.
+    - **The threshold** is in `DiffOptions`, so readers with different thresholds may see a rename differently. Anchors don't depend on it: an anchor is a fact of one commit, and only the way to it in another commit is the VCS's judgment.
