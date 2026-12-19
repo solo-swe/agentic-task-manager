@@ -491,6 +491,13 @@ describe('a file’s chains', () => {
     expect(chainsOf(followed, file('old.md'))).toEqual([]);
   });
 
+  // ATM-1130: outdated (atm names the commit) or lost, a drifted chain has no place in the round shown
+  it('a drifted one with no place isn’t a whole file’s: only listed as drifted', () => {
+    const outdated = [chain('o1', 'a.md', null, { drifted: { round: 1, lines: [2, 2] }, outdated_by: 'abc' })];
+    expect(chainsOf(outdated, file('a.md'))).toEqual([]);
+    expect(driftedOf(outdated, file('a.md')).map((c) => c.id)).toEqual(['o1']);
+  });
+
   it('none for a file no chain is on', () => {
     expect(chainsOf(chains, file('c.md'))).toEqual([]);
     expect(driftedOf(chains, file('c.md'))).toEqual([]);

@@ -40,7 +40,7 @@ pub enum ReadCommand {
         #[arg(long, value_name = "M", requires = "round")]
         against: Option<u32>,
     },
-    /// A review's comments, as comments.md has them.
+    /// A review's comments, as comments.md has them, then where each stands in the latest round.
     Comments {
         /// The review (CR-7)
         review: String,
@@ -285,11 +285,19 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                         standing(&chain.id.0, chain.anchor.path.as_deref(), found)
                     })
                     .collect();
+                // As comments.md has them, but for each one's blame origin: where it stands says it for a reader
+                let shown = chains
+                    .into_iter()
+                    .map(|mut chain| {
+                        chain.anchor.origin = None;
+                        chain
+                    })
+                    .collect();
                 put!(
                     project,
                     "{}",
                     comments_md::write(&CommentsFile {
-                        chains,
+                        chains: shown,
                         unread: Vec::new()
                     })
                 );

@@ -250,10 +250,11 @@ const onFile = (c: PlacedChain, file: ViewFile) => {
 };
 
 /** A file's chains as the diff viewer places them: those the view holds (ATM-725, atm's `in_view`), at their lines in
- * the round shown (a drifted one at its last place), a whole file's anywhere */
+ * the round shown (a drifted one at its last place), a whole file's anywhere. A drifted one with no place there
+ * (outdated, or lost: ATM-1130) isn't a whole file's: it is listed by `driftedOf`, linking to where it was made */
 export function chainsOf(chains: PlacedChain[], file: ViewFile): Chain[] {
   return chains
-    .filter((c) => c.in_view && onFile(c, file))
+    .filter((c) => c.in_view && onFile(c, file) && !(c.drifted && !c.placed))
     .map((c) => ({ id: c.id, comments: c.comments, anchor: { ...c.anchor, path: file.path, lines: c.placed } }));
 }
 

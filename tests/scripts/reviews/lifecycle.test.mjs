@@ -59,6 +59,52 @@ describe('atm review', () => {
     }
   });
 
+  // ADR-018 §4.4–4.5 (ATM-1130): a comment is taken on any file a commit round shows, kept with its line's blame
+  // origin, and found again in every later round: moved by a line added above it, then outdated by the commit that
+  // changed it
+  test('a comment on a file an earlier round changed follows its line in later rounds, outdated once changed', () => {
+    const root = project();
+    try {
+      commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'feat(T-1): the change');
+      ok(['review', 'create', '--title', 'T-1', '--task', 'T-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
+      // The next round: the commit just made, from where the round before ended
+      const round = () => {
+        const before = git(['rev-parse', 'HEAD~1'], root);
+        ok(['review', 'round', 'CR-1', '--range', `${before}..HEAD`], root, AGENT);
+      };
+      // Round 2 changes b.txt only
+      commitFile(root, 'b.txt', 'other work\n', 'feat(T-1): other work');
+      round();
+      // a.txt isn't one of round 2's files: taken, at its line there
+      ok(
+        ['review', 'comment', 'CR-1', '--file', 'a.txt', '--lines', '2', '--quote', 'TWO', '--body', 'Why upper case?'],
+        root,
+        HAKAN,
+      );
+      const reviews = path.join(root, '.agentic-task-manager/reviews');
+      const folder = fs.readdirSync(reviews).find((f) => f.startsWith('CR-1-'));
+      const comments = fs.readFileSync(path.join(reviews, folder, 'comments.md'), 'utf8');
+      const made = git(['rev-parse', 'HEAD~1'], root);
+      assert.match(comments, new RegExp(`<!-- origin ${made} a\\.txt:2 -->`));
+      // A line added above it: one down
+      commitFile(root, 'a.txt', 'zero\none\nTWO\nthree\n', 'fix(T-1): a line above');
+      round();
+      assert.match(ok(['review', 'comments', 'CR-1'], root, HAKAN).stdout, /t1: on a\.txt, line 3 in round 3/);
+      // Its line changed: outdated, naming the commit, linked to where it was made
+      commitFile(root, 'a.txt', 'zero\none\ntwo\nthree\n', 'fix(T-1): lower case');
+      const changed = git(['rev-parse', 'HEAD'], root);
+      round();
+      assert.match(
+        ok(['review', 'comments', 'CR-1'], root, HAKAN).stdout,
+        new RegExp(
+          `t1: outdated in round 4: commit ${changed.slice(0, 12)} changed its line \\(made on round 2, line 2\\)`,
+        ),
+      );
+    } finally {
+      removeDir(root);
+    }
+  });
+
   test('a task through a review: commented, sent back, a round, approved once its comments are resolved', () => {
     const root = project();
     try {

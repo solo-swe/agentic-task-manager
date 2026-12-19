@@ -1973,6 +1973,32 @@ test.describe('a review’s page', () => {
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=1');
   });
 
+  // ATM-1130: atm follows a comment's line from its blame origin; the page shows it where atm found it
+  test('a comment follows its line to the file a rename moved it to; an outdated one names the commit, with its snippet', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDiffs(page, tasksServer);
+    const chains: Record<string, unknown>[] = reviewPage().chains;
+    // Made on src/old.rs in round 1, found on src/a.rs's line 3 in round 3
+    chains[0] = {
+      ...chains[0],
+      anchor: { ...reviewPage().chains[0].anchor, round: 1, path: 'src/old.rs', lines: [2, 2] },
+      path: 'src/a.rs',
+    };
+    // Its line changed by a later commit: outdated, its lines as they were kept
+    chains[1] = { ...chains[1], placed: null, outdated_by: 'abcdef0123456789abcdef0123456789abcdef01' };
+    tasksServer.setReview('CR-2', reviewPage({ chains }));
+    await page.reload();
+    const a = card(page, 'src/a.rs');
+    await expect(a.locator('[data-comment="c1"]')).toBeVisible();
+    const outdated = a.locator('.review-drifted.review-outdated[data-chain="t2"]');
+    await expect(outdated).toContainText("Commit abcdef0 changed a comment's line");
+    await expect(a.locator('.review-snippet[data-chain="t2"]')).toHaveText('gone');
+    await outdated.getByRole('button', { name: /see it where it was made, round 1, lines 7–8/ }).click();
+    await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=1');
+  });
+
   test('a refresh that changed nothing changes nothing on the page: no diff made again, nothing read again', async ({
     page,
     tasksServer,
