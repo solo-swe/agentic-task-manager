@@ -12,7 +12,8 @@ use atm_common::{FileStamp, ObjectId, ProjectPath, Result};
 use atm_fs::git::Git;
 
 use crate::{
-    BlameLine, Diff, DiffOptions, FileChange, GitVcs, Gitlink, Listing, Rev, ReverseBlameLine,
+    BlameLine, Diff, DiffOptions, FileChange, GitVcs, Gitlink, LineRange, Listing, Rev,
+    ReverseBlameLine,
 };
 
 /// What atm asks of a project's version control.
@@ -67,6 +68,13 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
         to: &Rev,
         path: &ProjectPath,
     ) -> Result<Vec<ReverseBlameLine>>;
+    fn line_history(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        path: &ProjectPath,
+        lines: LineRange,
+    ) -> Result<Vec<ObjectId>>;
     // Diffs and trees
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>>;
     fn diff_range<'a>(&self, base: &Rev, head: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
@@ -241,6 +249,15 @@ impl VersionControl for GitVcs {
         path: &ProjectPath,
     ) -> Result<Vec<ReverseBlameLine>> {
         GitVcs::blame_reverse(self, from, to, path)
+    }
+    fn line_history(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        path: &ProjectPath,
+        lines: LineRange,
+    ) -> Result<Vec<ObjectId>> {
+        GitVcs::line_history(self, from, to, path, lines)
     }
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         GitVcs::file_changes(self, from, to, options)

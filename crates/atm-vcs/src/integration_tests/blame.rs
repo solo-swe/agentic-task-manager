@@ -42,6 +42,11 @@ const HISTORY: &[FixtureCommit] = &[
         name: "removed",
         files: &[("c.md", None)],
     },
+    // two lines deleted from between `1` and `4`
+    FixtureCommit {
+        name: "trim",
+        files: &[("b.md", Some("0\n1\n4\n"))],
+    },
 ];
 
 /// The history in git at `vcs` and in `fake`: git's commits' IDs by name.
@@ -264,4 +269,81 @@ fn a_submodules_blame_names_its_paths_from_the_projects_root_in_git_and_the_fake
     };
     assert_eq!(paths(&by_git), [None, Some("lib/a.md".to_owned()), None]);
     assert_eq!(paths(&by_fake), paths(&by_git));
+}
+
+/// ADR-018 §4.8: a line's history as `git log -L` lists it, and the fake listing the same: lines changed and kept,
+/// one line and many, followed through a rename and a line put on top, lines deleted from inside a range and beside
+/// one line, a file added in the range, the range's ends one commit
+#[test]
+fn a_lines_history_is_gits_and_the_fake_says_the_same() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    let mut fake = crate::fake::FakeRepository::default();
+    let ids = build(&vcs, &mut fake);
+    let fake = fake.handle();
+    let by_git_id = |id: &ObjectId| ids.iter().find(|(_, sha)| *sha == id).unwrap().0.clone();
+    let by_fake_id = |id: &ObjectId| {
+        HISTORY
+            .iter()
+            .find(|commit| crate::fake::id(commit.name) == *id)
+            .unwrap()
+            .name
+            .to_owned()
+    };
+    let cases = [
+        ("base", "three", "a.md", 1, 1),
+        ("base", "three", "a.md", 2, 2),
+        ("base", "three", "a.md", 1, 4),
+        ("base", "three", "a.md", 4, 4),
+        ("two", "three", "a.md", 2, 3),
+        ("base", "four", "b.md", 1, 1),
+        ("base", "four", "b.md", 3, 3),
+        ("base", "four", "b.md", 2, 5),
+        ("base", "trim", "b.md", 2, 3),
+        ("base", "trim", "b.md", 2, 2),
+        ("base", "trim", "b.md", 3, 3),
+        ("base", "trim", "b.md", 1, 3),
+        ("base", "added", "c.md", 1, 1),
+        ("four", "four", "b.md", 1, 5),
+        ("base", "three", "e.md", 1, 1),
+    ];
+    for (from, to, file, first, last) in cases {
+        let file = atm_common::ProjectPath::parse(file).unwrap();
+        let range =
+            crate::LineRange::new(crate::LineNumber(first), crate::LineNumber(last)).unwrap();
+        let by_git = vcs
+            .line_history(&Rev::of(&ids[from]), &Rev::of(&ids[to]), &file, range)
+            .unwrap();
+        let by_fake = fake.line_history(&r(from), &r(to), &file, range).unwrap();
+        let git_names: Vec<String> = by_git.iter().map(by_git_id).collect();
+        let fake_names: Vec<String> = by_fake.iter().map(by_fake_id).collect();
+        assert_eq!(fake_names, git_names, "{from}..{to} {file} {first},{last}");
+    }
+    // What both said, for two: the lines put on top and changed, newest first; the deletions inside the range
+    let named = |from: &str, to: &str, file: &str, first: u32, last: u32| -> Vec<String> {
+        let file = atm_common::ProjectPath::parse(file).unwrap();
+        let range =
+            crate::LineRange::new(crate::LineNumber(first), crate::LineNumber(last)).unwrap();
+        vcs.line_history(&Rev::of(&ids[from]), &Rev::of(&ids[to]), &file, range)
+            .unwrap()
+            .iter()
+            .map(by_git_id)
+            .collect()
+    };
+    assert_eq!(
+        named("base", "four", "b.md", 1, 3),
+        ["four", "three", "two"]
+    );
+    assert_eq!(
+        named("base", "trim", "b.md", 2, 3),
+        ["trim", "three", "two"]
+    );
+    // Past the file's end, or a file not there: refused by both
+    let past = crate::LineRange::new(crate::LineNumber(9), crate::LineNumber(9)).unwrap();
+    let b = atm_common::ProjectPath::parse("b.md").unwrap();
+    assert!(
+        vcs.line_history(&Rev::of(&ids["base"]), &Rev::of(&ids["four"]), &b, past)
+            .is_err()
+    );
+    assert!(fake.line_history(&r("base"), &r("four"), &b, past).is_err());
 }

@@ -35,6 +35,8 @@ mod handle;
 pub use handle::MockVersionControl;
 pub use handle::{Vcs, VersionControl};
 mod history;
+mod line_history;
+pub use line_history::LineRange;
 mod paths;
 use paths::{real_path, relative_to};
 mod remote;

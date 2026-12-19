@@ -1,6 +1,6 @@
 //! The fake's patches: what a diff of two sets of files is, and that applying it to the first makes the second.
 
-use super::{Files, apply, diff, left_out};
+use super::{Files, apply, diff, left_out, renames};
 
 fn files(of: &[(&str, &str)]) -> Files {
     of.iter()
@@ -211,4 +211,26 @@ fn a_path_is_left_out_when_it_is_a_folder_named_or_under_one() {
     ] {
         assert_eq!(left_out(path, &[".agentic-task-manager"]), out, "{path}");
     }
+}
+
+/// Each path in one pair at most, the most alike first: two files gone and one new, the closer wins and the other is
+/// gone; a binary file that differs at all is not alike, the same bytes moved are
+#[test]
+fn a_rename_pairs_each_path_once_the_most_alike_first_a_changed_binary_never() {
+    let before = files(&[
+        ("close.md", "1\n2\n3\n4\n"),
+        ("far.md", "1\n2\n3\nx\n"),
+        ("bin.dat", "a\0b"),
+        ("same.dat", "s\0s"),
+    ]);
+    let after = files(&[
+        ("new.md", "1\n2\n3\n4\n"),
+        ("moved.dat", "s\0s"),
+        ("changed.dat", "a\0c"),
+    ]);
+    let found = renames(&before, &after, 50);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found["new.md"], ("close.md".to_owned(), 100));
+    assert_eq!(found["moved.dat"], ("same.dat".to_owned(), 100));
+    assert!(!found.contains_key("changed.dat"));
 }

@@ -295,6 +295,24 @@ fn a_reverse_blame_with_no_commit_after_a_lines_last_is_refused() {
         .blame_reverse(&rev("base"), &rev("head"), &path("a.md"))
         .unwrap_err();
     assert!(refused.to_string().contains("no commit after"), "{refused}");
+    // git failing to list the commits after it: its refusal, as it gave it
+    let failing = Arc::new(
+        ScriptedGit::new()
+            .answers(&resolves("head^{commit}"), &format!("{END}\n"))
+            .answers(
+                &asked(&["--reverse"], "base..head", "a.md"),
+                &record(C2, 1, 1, Mark::Neither, "a.md", "x"),
+            )
+            .fails(
+                &next_after(&format!("{C2}..head")),
+                128,
+                "fatal: bad object",
+            ),
+    );
+    let refused = vcs(&failing)
+        .blame_reverse(&rev("base"), &rev("head"), &path("a.md"))
+        .unwrap_err();
+    assert!(refused.to_string().contains("bad object"), "{refused}");
 }
 
 /// `c..c` has no commit in it: git would blame `HEAD` (forward) or refuse (reverse), so `c` is blamed alone. Forward,

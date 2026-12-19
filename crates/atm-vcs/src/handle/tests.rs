@@ -42,6 +42,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     );
     assert_eq!(handle.tracked(&file), None);
     assert_eq!(handle.working_state(), None);
+    assert_eq!(handle.uncommitted_files(), None);
     assert_eq!(handle.listed_files(), None);
     assert!(handle.paths(&names, None).is_err());
     assert!(handle.changes_under(&["build".into()], None).is_err());
@@ -63,6 +64,17 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert!(
         handle
             .blame_reverse(&rev, &rev, &ProjectPath::parse("a.md").unwrap())
+            .is_err()
+    );
+    let first = crate::LineNumber(1);
+    assert!(
+        handle
+            .line_history(
+                &rev,
+                &rev,
+                &ProjectPath::parse("a.md").unwrap(),
+                crate::LineRange::new(first, first).unwrap()
+            )
             .is_err()
     );
     assert!(

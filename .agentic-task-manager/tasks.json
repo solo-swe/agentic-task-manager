@@ -18151,7 +18151,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T09:32:17Z",
+      "updated_at": "2026-12-19T09:39:00Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18165,7 +18165,7 @@
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
       ],
       "number": 1071,
-      "commit": "1c7f157f0d685f09bf6e9821e903af86a52f56d6",
+      "commit": "84ff355e91f09fb1ad2fa7f64f79ea792f467f81",
       "code_reviews": [
         {
           "id": "01a28aed-bbed-71b2-85e3-7f236deacc62",
@@ -18242,6 +18242,12 @@
           "at": "2026-12-19T09:32:17Z",
           "kind": "note",
           "text": "Increment 7 (679b4eb, 1c7f157): the fake’s submodule handle shows paths from the project’s root as git’s does, so the walk takes them as given. VersionControl::blame(from, to, path) is git blame --line-porcelain of from..to (a range with both ends one commit: every line a boundary line), and the fake walks its commits back, following renames at 50%. Checked against git on 8 ranges and a submodule. Next: reverse blame, a line’s history, range comparison.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T09:39:00Z",
+          "kind": "note",
+          "text": "Increment 8 (84ff355): VersionControl::blame_reverse(from, to, path): each line at from, the last commit that had it (path, line) and the one that deleted it. git’s --reverse names no next commit for a file deleted whole, so atm asks rev-list --ancestry-path once per such commit. The fake walks forward. Checked against git on 7 ranges. Next: a line’s history (log -L), then range comparison.",
           "by": "claude:04883633"
         }
       ],

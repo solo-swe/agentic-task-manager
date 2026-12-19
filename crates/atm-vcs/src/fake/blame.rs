@@ -13,7 +13,7 @@ use atm_common::{Error, ObjectId, ProjectPath, Result};
 
 use super::RepositoryCommit;
 use super::patch::{self, Files};
-use crate::{BlameLine, LineNumber, LineOrigin, ReverseBlameLine};
+use crate::{BlameLine, LineNumber, LineOrigin, LineRange, ReverseBlameLine};
 
 /// git's default similarity for a rename blame follows, in percent.
 const RENAME_SIMILARITY: usize = 50;
@@ -204,6 +204,91 @@ pub(super) fn blame(
             origin,
         })
         .collect())
+}
+
+/// The commits of `from..to` that changed `lines` of `path` at `to`, newest first, as git's line log follows them: a
+/// commit counts when its diff puts lines into the range or takes lines out from strictly inside it; the range is then
+/// carried to the parent, widened to the whole of a change that crosses its edges, until nothing older is left in it.
+///
+/// # Errors
+/// `to` hasn't the file or the lines, as git refuses them.
+pub(super) fn line_history(
+    commits: &HashMap<ObjectId, RepositoryCommit>,
+    from: &ObjectId,
+    to: &ObjectId,
+    path: &ProjectPath,
+    lines: LineRange,
+) -> Result<Vec<ObjectId>> {
+    let data = commits
+        .get(to)
+        .and_then(|commit| commit.files.get(path.as_str()))
+        .ok_or_else(|| {
+            Error::failed(format!(
+                "git log failed: fatal: There is no path {path} in the commit"
+            ))
+        })?;
+    let mut current = lines_of(data);
+    let last = lines.last().0 as usize;
+    if last > current.len() {
+        return Err(Error::failed(format!(
+            "git log failed: fatal: file {path} has only {} lines",
+            current.len()
+        )));
+    }
+    let boundary = history(commits, from);
+    // The range in the version looked at, from 0, both ends included
+    let (mut first, mut end) = (lines.first().0 as usize - 1, last - 1);
+    let mut changed = Vec::new();
+    let (mut sha, mut at_path) = (to.clone(), path.as_str().to_owned());
+    while !boundary.contains(&sha) {
+        let commit = &commits[&sha];
+        let before = commit
+            .parent
+            .as_ref()
+            .and_then(|p| commits.get_key_value(p))
+            .and_then(|(parent_sha, parent)| {
+                let old_path = path_before(&parent.files, &commit.files, &at_path)?;
+                let old = lines_of(&parent.files[&old_path]);
+                Some((parent_sha.clone(), old_path, old))
+            });
+        let Some((parent_sha, old_path, old)) = before else {
+            // Added here, or the root: it made the lines
+            changed.push(sha);
+            break;
+        };
+        let stretches = patch::alignment(&old, &current);
+        let touched = stretches.iter().any(|(_, put)| {
+            if put.is_empty() {
+                first < put.start && put.start <= end
+            } else {
+                put.start <= end && put.end > first
+            }
+        });
+        if touched {
+            changed.push(sha.clone());
+        }
+        // Each end in the parent: its own line, or the edge of the change it is in
+        let map = old_lines(&old, &current);
+        let back = |n: usize, start: bool| -> Option<usize> {
+            map[n].or_else(|| {
+                let (gone, _) = stretches.iter().find(|(_, put)| put.contains(&n))?;
+                if start {
+                    Some(gone.start)
+                } else {
+                    gone.end.checked_sub(1)
+                }
+            })
+        };
+        match (back(first, true), back(end, false)) {
+            (Some(older_first), Some(older_end)) if older_first <= older_end => {
+                (first, end) = (older_first, older_end);
+            }
+            // Every line of it new here: nothing older to follow
+            _ => break,
+        }
+        (sha, at_path, current) = (parent_sha, old_path, old);
+    }
+    Ok(changed)
 }
 
 /// The reverse blame of `path` at `from` over `from..to`.

@@ -278,3 +278,119 @@ fn a_reverse_blame_refuses_a_file_not_at_from_an_end_not_held_and_a_from_not_bef
         );
     }
 }
+
+fn range(first: u32, last: u32) -> crate::LineRange {
+    crate::LineRange::new(crate::LineNumber(first), crate::LineNumber(last)).unwrap()
+}
+
+/// `vcs`'s history of `file`'s lines `first` to `last` over `from..to`, each commit by its name, newest first
+fn history_row(
+    vcs: &dyn VersionControl,
+    (from, to): (&str, &str),
+    file: &str,
+    (first, last): (u32, u32),
+) -> Vec<&'static str> {
+    vcs.line_history(&r(from), &r(to), &path(file), range(first, last))
+        .unwrap()
+        .iter()
+        .map(|commit| *NAMES.iter().find(|name| id(name) == *commit).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_lines_history_is_each_commit_of_the_range_that_changed_them_newest_first() {
+    let vcs = history().handle();
+    let cases: &[(&str, &str, u32, u32, &[&str])] = &[
+        // changed twice: both
+        ("three", "a.md", 2, 2, &["three", "two"]),
+        // kept since before the range: none
+        ("three", "a.md", 1, 1, &[]),
+        // added in the range: the commit that added it, and nothing older
+        ("three", "a.md", 4, 4, &["three"]),
+        // one line added, one kept: the range shrinks to the kept one, which nothing changed
+        ("three", "a.md", 3, 4, &["three"]),
+        ("three", "a.md", 1, 4, &["three", "two"]),
+        // a line put on top: only the range's lines count; through the rename, which changed none
+        ("four", "b.md", 1, 1, &["four"]),
+        ("four", "b.md", 2, 5, &["three", "two"]),
+        ("four", "b.md", 1, 3, &["four", "three", "two"]),
+        // a file added in the range
+        ("added", "c.md", 1, 1, &["added"]),
+    ];
+    for (to, file, first, last, expected) in cases {
+        assert_eq!(
+            history_row(&*vcs, ("base", to), file, (*first, *last)),
+            *expected,
+            "base..{to} {file} {first},{last}"
+        );
+    }
+    // the range starting later: what came before it isn't in it
+    assert_eq!(
+        history_row(&*vcs, ("two", "three"), "a.md", (2, 2)),
+        ["three"]
+    );
+    // the range's ends one commit: nothing in it
+    assert_eq!(
+        history_row(&*vcs, ("four", "four"), "b.md", (1, 5)),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn lines_deleted_from_inside_a_range_count_for_it_and_beside_one_line_dont() {
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n2\n3\n4\n"))]);
+    repo.commit_on_head("two", "two", &[("a.md", Some(b"1\n4\n"))]);
+    let vcs = repo.handle();
+    assert_eq!(history_row(&*vcs, ("base", "two"), "a.md", (1, 2)), ["two"]);
+    assert_eq!(
+        history_row(&*vcs, ("base", "two"), "a.md", (1, 1)),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        history_row(&*vcs, ("base", "two"), "a.md", (2, 2)),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn a_lines_history_reaching_the_root_ends_with_it() {
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("root", "root", &[("a.md", Some(b"1\n2\n"))]);
+    repo.commit_on_head("two", "two", &[("a.md", Some(b"1\ntwo\n"))]);
+    repo.commit("elsewhere", &[("x.md", b"x\n")]);
+    let vcs = repo.handle();
+    assert_eq!(
+        history_row(&*vcs, ("elsewhere", "two"), "a.md", (1, 2)),
+        ["two", "root"]
+    );
+}
+
+#[test]
+fn a_lines_history_refuses_a_file_not_at_to_lines_past_its_end_and_an_end_not_held() {
+    let vcs = history().handle();
+    let cases = [
+        ("base", "two", "b.md", (1, 1), "There is no path b.md"),
+        ("base", "two", "a.md", (3, 4), "has only 3 lines"),
+        ("gone", "two", "a.md", (1, 1), "bad revision 'gone'"),
+    ];
+    for (from, to, file, (first, last), says) in cases {
+        let refused = vcs
+            .line_history(&r(from), &r(to), &path(file), range(first, last))
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains(says),
+            "{from}..{to} {file}: {refused}"
+        );
+    }
+    // in a submodule, by its path from the project's root
+    let project = FakeRepository {
+        submodules: vec![("vendor/lib".to_owned(), Some(history()))],
+        ..FakeRepository::default()
+    };
+    let lib = project.handle().submodule_at("vendor/lib").unwrap();
+    assert_eq!(
+        history_row(&*lib, ("base", "three"), "vendor/lib/a.md", (2, 2)),
+        ["three", "two"]
+    );
+}

@@ -10,8 +10,8 @@ use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
 use super::patch::{self, Files};
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
-    BlameLine, Diff, DiffOptions, FileChange, Gitlink, ListedFile, ListedSubmodule, Listing, Rev,
-    ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
+    BlameLine, Diff, DiffOptions, FileChange, Gitlink, LineRange, ListedFile, ListedSubmodule,
+    Listing, Rev, ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
 };
 
 /// The version control of a [`FakeRepository`].
@@ -559,21 +559,34 @@ impl VersionControl for FakeGit {
         }
         Ok(lines)
     }
+    fn line_history(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        path: &ProjectPath,
+        lines: LineRange,
+    ) -> Result<Vec<ObjectId>> {
+        let repo = self.repo();
+        let ends = repo.blame_ends(from, to, path)?;
+        blame::line_history(&repo.commits, &ends.from, &ends.to, &ends.path, lines)
+    }
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         let repo = self.repo();
-        let changes = changes::file_changes(
+        // A submodule's, as git's: shown from the project's root
+        let folder = repo
+            .shown_folder
+            .as_deref()
+            .map(ProjectPath::parse)
+            .transpose()?;
+        changes::file_changes(
             &repo.files_or_refuse(from)?,
             &repo.files_or_refuse(to)?,
             *options,
-        )?;
-        // A submodule's, as git's: shown from the project's root
-        match &repo.shown_folder {
-            Some(folder) => {
-                let folder = ProjectPath::parse(folder)?;
-                Ok(changes.into_iter().map(|c| c.under(&folder)).collect())
-            }
-            None => Ok(changes),
-        }
+        )
+        .map(|changes| match &folder {
+            Some(folder) => changes.into_iter().map(|c| c.under(folder)).collect(),
+            None => changes,
+        })
     }
     fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
         let repo = self.repo();
