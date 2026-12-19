@@ -7,7 +7,7 @@ tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:52:45Z
-updated = 2026-12-19T00:35:11Z
+updated = 2026-12-19T00:59:30Z
 +++
 
-c21: the UI moves into its own document, `docs/reviews-redesign-ui.md`, and ADR-018 §8 points to it. c22: §4.6 says where and when the rewrite hook is set (per clone, on request, it only records), and what happens after a rebase without it.
+c25 to c28: the §11 questions are now decisions. Shared is the default. `atm db init` installs the rewrite hook and `atm doctor` warns without it. All six tasks go in this sprint. Agents get `atm code annotate`. §11 lists the sprint's other tasks this changes, and ADR-017 says ADR-018 amends its §2.

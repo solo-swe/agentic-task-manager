@@ -234,7 +234,7 @@
 > **C6. Renames.** The recipe's rename detection pairs the old and new paths. `place()` follows the origin's file into
 > the head (`path_in`), so a chain follows its file through a rename (the gap CR-443 c7 found).
 
-- [ ] **Hakan Serce** · 2026-12-19T00:29:25Z · c19
+- [x] **Hakan Serce** · 2026-12-19T00:29:25Z · c19
   how do we represent this? RepoPath can keep track of Renames? Clarify this and update the diagram
   - **claude:04883633** · 2026-12-19T00:32:02Z · c20
     No: a `RepoPath` stays only a path, and can't track renames. A rename happens in a commit, and a path has no time. The same path can name different files in different commits (deleted, then added again). Whether a change is a rename is the VCS's judgment of how alike two files are, at a threshold. Round 12 makes that explicit (new §4.5.1, and the diagram):
@@ -248,7 +248,7 @@
 ## docs/adr/ADR-018-reviews-redesign.md:1053 · round 12 · t9
 > ## 8. The UI
 
-- [ ] **Hakan Serce** · 2026-12-19T00:32:31Z · c21
+- [x] **Hakan Serce** · 2026-12-19T00:32:31Z · c21
   Separate this section into it's own document, this is not part of the ADR
   - **claude:04883633** · 2026-12-19T00:35:09Z · c23
     Done in round 13. The UI is now `docs/reviews-redesign-ui.md`, with five sections:
@@ -268,7 +268,7 @@
 ## docs/adr/ADR-018-reviews-redesign.md:1049 · round 12 · t10
 > | a rewrite hook | the `post-rewrite` hook, called after `git rebase` and `git commit --amend` with old → new IDs |
 
-- [ ] **Hakan Serce** · 2026-12-19T00:33:02Z · c22
+- [x] **Hakan Serce** · 2026-12-19T00:33:02Z · c22
   where/when do we set this? what happens if it is not set, and we have a rebase?
   - **claude:04883633** · 2026-12-19T00:35:09Z · c24
     Both are now in §4.6 (round 13).
@@ -288,3 +288,63 @@
     6. Once recorded, it is committed beside the reviews, so other clones apply the same pairs.
 
     The hook only improves step 4: git's own pairs, where the comparison can guess wrong on a commit heavily edited during the rebase. Anything still unmapped is `Lost`, shown with its snippet.
+
+## docs/adr/ADR-018-reviews-redesign.md:1143 · round 13 · t11
+> 1. **The branches setting:** `meta.workflow.branches` (`shared`, the default, or `task`), with any review mode allowed?
+
+- [ ] **Hakan Serce** · 2026-12-19T00:57:39Z · c25
+  shared is the default
+  - **claude:04883633** · 2026-12-19T00:59:26Z · c29
+    Recorded as decision 1 in §11 (round 14): `meta.workflow.branches`, with `shared` as the default and `task` as the other choice, under any review mode.
+
+## docs/adr/ADR-018-reviews-redesign.md:1144-1145 · round 13 · t12
+> 2. **The VCS's rewrite hook** for the exact old → new map after a rebase: per clone, on request, as §4.6 proposes
+>    (`atm vcs hooks install rewrite`, offered once by `atm db init`), or left out, with the range comparison and its
+
+- [ ] **Hakan Serce** · 2026-12-19T00:57:39Z · c26
+  automatically installed on atm db init, doctor warns if it is not installed
+  - **claude:04883633** · 2026-12-19T00:59:27Z · c30
+    Done in §4.6 and as decision 2 (round 14):
+    - **`atm db init` installs the hook** in every clone, as it registers the merge driver.
+    - **It goes where the clone reads hooks** (`core.hooksPath` if set). An existing `post-rewrite` is kept and called first.
+    - **A committed hooks folder** (our `.githooks/`) gets the hook written there, and atm says so. atm never commits it, so it goes in through a normal commit.
+    - **`atm doctor` warns when the hook is missing**, or when it doesn't call atm, and names `atm db init` as the fix. It is a warning, not an error: without the hook, the comparison still follows rebases.
+
+    Task 4 also updates the security document (a hook that runs on a git event), and the agent sandbox runs before the release, since `atm db init` changes what agents' clones do.
+
+## docs/adr/ADR-018-reviews-redesign.md:1147 · round 13 · t13
+> 3. **The split and the order:** the six tasks above in this sprint, or 1 to 3 now and 4 to 6 in the next?
+
+- [ ] **Hakan Serce** · 2026-12-19T00:57:39Z · c27
+  all in this sprint, also check the existing tasks in thsi sprint and find out if anything needs to be updated.
+  - **claude:04883633** · 2026-12-19T00:59:28Z · c32
+    Recorded as decision 3, and §11 now lists the sprint's other tasks this changes. I'll add the tasks once you confirm this draft, since tasks are added only on your word.
+
+    **New tasks**, all in *Code Reviews That Work*, label `reviews`:
+
+    | | Name | Type | Priority | Depends on |
+    |---|---|---|---|---|
+    | T2 | Each line of a review is owned by the task that wrote it: annotate, color or hide the others | feature | P1 | ATM-1071 |
+    | T3 | A comment is anchored to its line's blame origin, found again in every round, kept with its snippet when gone | feature | P0 | ATM-1071 |
+    | T4 | Rewritten history is followed: rebases and squashes recorded as a Rewrite, the rewrite hook installed by `atm db init` | feature | P1 | T3 |
+    | T5 | A branch per task, as a project's choice beside the shared branch (the default) | feature | P2 | T2 |
+    | T6 | Code annotation: a line's tasks, reviews and comments, in a code viewer and with `atm code annotate` | feature | P1 | T2, T3 |
+
+    Each description points to its ADR-018 sections (§11's list), with the tests §6's cases call for. T4, T5 and T6 update the security document. T5 and T6 change the skills and `docs/agent/`, so the agent sandbox runs.
+
+    **Existing tasks to change:**
+    - **ATM-1071** (this one): its description narrowed to task 1 (a round as one commit and its note, recipes derived, round keeps, the cache, old reviews read as they are, blame in atm-vcs). It stays in review on CR-453 until you approve the ADR. Then it goes back to in progress to build task 1.
+    - **ATM-628** (live review flow): depends on T3 as well. A note says a live comment moves onto the commit at `atm vcs commit` (§4.7), which answers one of its questions.
+    - **ATM-980** (a draft survives updates): depends on T3. Its description says a draft is placed by its line's blame origin, as a comment is, not by file, side and lines.
+    - **ATM-1020**: a note that "isn't one of the round's files" refusals go with T3. **ATM-1111** is in review, so I won't touch it; T3 covers the rest.
+    - **ATM-913** (in review) and **ATM-1076** (in review) stay as they are. The UI document builds on ATM-913's design, and ADR-017 now says ADR-018 amends its §2.
+
+    Shall I add T2 to T6 and make these edits?
+
+## docs/adr/ADR-018-reviews-redesign.md:1148 · round 13 · t14
+> 4. **Code annotation for agents too:** an `atm` command (`atm code annotate <path>[:<first>-<last>] [--at <commit>]`)
+
+- [ ] **Hakan Serce** · 2026-12-19T00:57:39Z · c28
+  I think this is great. Yes. agents should be able to use this as well, that would help with decisions they take.
+  - **claude:04883633** · 2026-12-19T00:59:28Z · c31
+    Decision 4 in §11 (round 14): `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` prints what the viewer shows, for agents. Task 6 builds it with the viewer. It is a new entry point, so the security document covers it. The skills say to use it before changing a line whose history matters, and the agent sandbox runs.
