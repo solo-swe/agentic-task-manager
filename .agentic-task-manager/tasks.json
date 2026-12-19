@@ -23234,7 +23234,7 @@
       "description": "The review page has two designs, and neither names the other:\n\n- [the reviews redesign's UI](docs/reviews-redesign-ui.md), ADR-018's screens (CR-453 d47): the file tree's *This review* / *Everything in the range*, the diff, the comments, the Annotations toggle, comments that moved or went (§2), live reviews (§3), settings (§4). ATM-1129, ATM-1130, ATM-1123 and ATM-1133 build from it.\n- [the review page design](docs/review-page-design.md), ATM-913's: one page without tabs, the header and its decisions, the threads sidebar, the document bar, both sidebars closing, the toast, a fixed page and zoom, the keys. ATM-1136 to ATM-1142 build from it.\n\nTwo sets of tasks would change one page from two specs.\n\n## Change\n- Merge them into **one document**, `docs/review-page-design.md`: every screen of the page in it, where the two agree said once, where they differ settled with Hakan in the review.\n- `docs/reviews-redesign-ui.md` goes; [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §8 and every task that links it point to the merged document and its sections.\n- The tasks that build the page (ATM-1129, ATM-1130, ATM-1123, ATM-1133, ATM-1136 to ATM-1142) are checked against it, and edited where a section or a piece moved.\n\n## Done when\nThe merged document is reviewed and approved with Hakan, the old one is gone, and no task or document links it.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "docs/review-page-design.md",
@@ -23242,7 +23242,7 @@
         "docs/adr/ADR-018-reviews-redesign.md"
       ],
       "created_at": "2026-12-19T08:29:03Z",
-      "updated_at": "2026-12-19T21:41:53Z",
+      "updated_at": "2026-12-19T21:43:52Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23306,7 +23306,12 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "waiting_on": "user",
+      "questions": [
+        "The task edits CR-474 listed are made and committed (52ac035): ATM-1129, 1130, 1132 and 1133 point at the merged design, ATM-1136 to 1142 have its new section numbers. atm wants a new review for done, as CR-474’s approval was used when the task left review. Finish it as done? (atm task state ATM-1146 done)"
+      ],
+      "blocked_at": "2026-12-19T21:43:52Z"
     },
     {
       "id": "01a28d96-f3f2-7368-a1bd-6058e270a5e6",
