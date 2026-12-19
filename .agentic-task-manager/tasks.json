@@ -18925,7 +18925,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T02:01:26Z",
+      "updated_at": "2026-12-19T02:01:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18976,6 +18976,12 @@
           "kind": "note",
           "text": "Approved: in CR-453 (round 15)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T02:01:50Z",
+          "kind": "note",
+          "text": "Model, increment 1 (307ce41): code_review in atm-review, with CommitId, Markdown, RoundNumber, Round, CodeReview (add_round, start_of, recipe, span, whole) and DiffRecipe with its options, version and key. VersionControl gains is_ancestor (git and the fake, the fake checked against git). Next: submodule pointers (§4.2), then blame, reverse blame, a line’s history and range comparison in the fake and git.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
