@@ -280,3 +280,295 @@
     </span>
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css. The search (.task-search, its clear and its key) is shared with the other pages' searches
+     and stays there; so do the title bars' rules that place the popup and hide the button's label */
+  .filters {
+    display: flex;
+    gap: var(--space-4);
+    align-items: center;
+  }
+  .filter-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: var(--space-3) var(--space-6);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-md);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .filter-btn:hover {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  /* Shows or hides the finished sprints in the Sprint group: a link-like button after the options */
+  .filter-more {
+    background: none;
+    border: 1px dashed var(--border);
+    color: var(--accent);
+    padding: var(--space-3) var(--space-6);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+  .filter-more:hover {
+    border-color: var(--accent);
+  }
+  .filter-btn.active {
+    background: var(--accent);
+    color: var(--on-accent);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  /* Tints of the text color rather than --border: high-contrast themes use a near-black border in light mode */
+  .filter-count {
+    display: inline-block;
+    min-width: 18px;
+    margin-left: var(--space-3);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--text) 15%, transparent);
+    color: var(--text);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+  }
+  .filter-btn.active .filter-count {
+    background: color-mix(in srgb, var(--on-accent) 20%, transparent);
+    color: var(--on-accent);
+  }
+  /* A value with no tasks under the other filters: still clickable, but visibly empty */
+  .filter-btn.empty {
+    opacity: 0.45;
+  }
+
+  /* In the title bar (T-323), a compact search and a Filters button; the groups in a popup under it */
+  .filters-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    height: 32px;
+    padding: 0 var(--space-5);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-md);
+    cursor: pointer;
+  }
+  .filters-toggle:hover,
+  .filters-toggle[aria-expanded='true'] {
+    color: var(--text);
+    border-color: var(--accent);
+  }
+  .filters-toggle.filtered {
+    color: var(--text);
+  }
+  .filters-badge {
+    min-width: 18px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-lg);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+  }
+  .active-filters {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 26px;
+    padding: 0 var(--space-2) 0 var(--space-5);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    color: var(--text);
+    font-size: var(--text-sm);
+  }
+  .chip-group {
+    color: var(--text-muted);
+  }
+  .filter-none {
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .filter-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 50;
+    width: min(680px, calc(100vw - 48px));
+    max-height: min(70vh, 640px);
+    overflow-y: auto;
+    padding: var(--space-6) var(--space-6);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--overlay) 60%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    text-align: left;
+  }
+  .filter-panel[hidden] {
+    display: none;
+  }
+  .filter-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-6);
+    padding-bottom: var(--space-4);
+    border-bottom: 1px solid var(--border);
+  }
+  .filter-panel-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-4);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
+  }
+  .filter-panel-foot .include-archived {
+    margin-right: auto;
+  }
+  .filter-group {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-6);
+  }
+  /* The group's name, and "clear" once something in it is selected */
+  .filter-group-label {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    width: 104px;
+    flex-shrink: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .filter-group-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    min-width: 0;
+  }
+  /* Quiet chips, like the menus' rows: text until hovered or selected, a muted count after the name */
+  .filter-panel .filter-btn {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-4);
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-md);
+    font-weight: 400;
+  }
+  .filter-panel .filter-btn:hover {
+    background: var(--surface2);
+  }
+  .filter-panel .filter-btn.active {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .filter-panel .filter-count,
+  .filter-panel .filter-btn.active .filter-count {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 400;
+    line-height: inherit;
+  }
+  /* A value no task has under the other filters: still clickable, its name muted */
+  .filter-panel .filter-btn.empty {
+    opacity: 1;
+    color: var(--text-muted);
+  }
+  .filter-panel .filter-btn.filter-all {
+    padding: 0;
+    font-size: var(--text-xs);
+    color: var(--accent);
+  }
+  .filter-panel .filter-btn.filter-all:hover {
+    background: none;
+    text-decoration: underline;
+  }
+  .filter-panel .filter-more {
+    padding: var(--space-1) var(--space-4);
+    border: none;
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+  }
+  .filter-panel .filter-more:hover {
+    background: var(--surface2);
+  }
+  /* The foot's buttons: small and bordered, like the title bar's triggers */
+  .panel-button {
+    padding: var(--space-2) var(--space-6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+  .panel-button:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--accent);
+  }
+  .panel-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .filter-find {
+    width: 120px;
+    height: 22px;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface2);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-sm);
+  }
+  .match-count {
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .match-count strong {
+    color: var(--text);
+  }
+  /* "Include archived" (D-5.2) */
+  .include-archived {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+</style>
