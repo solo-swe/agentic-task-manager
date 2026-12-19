@@ -71,7 +71,7 @@ Two answers were weighed and both fall short:
    A comment that can't be followed is shown outdated with its snippet. It is never dropped (§6, C10).
 8. **Code annotation comes with it** (CR-453 c17). For any line, range or file at any commit, atm answers which tasks
    wrote it, which reviews it went through and which comments were made on it, from what is already there: blame, the
-   line's history, `CommitOwners`, the rounds and the anchors. A code viewer shows it (§4.8, §8.5).
+   line's history, `CommitOwners`, the rounds and the anchors. A code viewer shows it (§4.8; [UI](../reviews-redesign-ui.md) §5).
 
 Everything here goes through atm's `VersionControl` trait (atm-vcs), never a VCS directly. Where this document names
 an operation (blame, reverse blame, a line's history, range comparison, patch identity, a round keep, a rewrite hook),
@@ -270,7 +270,7 @@ What each one is, and what it promises:
   rounds. It is append-only: a round, once added, never changes.
 - **Round:** a number, a **commit** (the head of the task's work when the round was made) and its author's **note**
   (Markdown: what this round changed and what to look at, ATM-1115). Round 1's note is the review's description, the
-  summary it was opened with. Each later round's note shows in the description part with it, newest first (§8.1).
+  summary it was opened with. Each later round's note shows in the description part with it, newest first ([UI](../reviews-redesign-ui.md) §1).
   Nothing about its diff is stored: no `from`, no `to`. Where it starts is the round before's commit, or the baseline
   for round 1, so what it shows is its own change (§4.1).
 - **DiffRecipe:** derived, never stored: the deterministic description of a diff a view asks for (a round, the whole
@@ -411,7 +411,7 @@ there:
 Who made the move is still known. A pointer is not a line, so blame can't own it. Attribution (§4.3) takes the last
 commit in `from..to` that changed the submodule's path (the path's history in the superproject), and the move is that
 commit's task's. The lines inside the submodule go with it, as C8 says. A reviewer who wants each step picks the
-rounds in between (§8.1).
+rounds in between ([UI](../reviews-redesign-ui.md) §1).
 
 ### 4.3 Whose each line is
 
@@ -661,6 +661,39 @@ moves: atm computes those from the two commits' patches, as for any pair. So the
 rewrite made elsewhere: in another clone, by the forge (a rebase merge on GitHub), or by a tool that bypasses the hook
 (`filter-repo`). Those are found afterwards, as above, so the hook is an improvement, never something atm depends on.
 
+**Where and when the hook is set** (proposed; §11, question 2). Never by default, and never silently:
+- **Per clone, on request.** A hook isn't cloned, so each clone chooses. `atm vcs hooks install rewrite` installs it,
+  and `atm db init` offers it once, as a question.
+- **Into the hooks the clone already uses.** It goes where the VCS reads hooks (in git, `core.hooksPath` if set, else
+  the clone's hooks folder). An existing `post-rewrite` is kept and called first, never replaced. Where the hooks
+  folder is committed (this repository's `.githooks/`), installing changes a committed file, so it goes through a
+  commit like any other change.
+- **It only records.** The hook runs `atm vcs rewritten <amend|rebase>` with the VCS's pairs on its input. That command
+  records the `Rewrite` (source `Hook`) beside the reviews and applies it. It fetches nothing, runs nothing else, and
+  can't fail the rebase: an error is printed and the rebase stands.
+- **atm says whether it is there.** `atm doctor` reports it as installed or not, without counting either as a problem.
+  The security document lists the hook and its command, since it runs on a VCS event.
+
+**Without the hook, after a rebase.** Nothing is lost, and nothing is wrong for long:
+1. **Right after the rebase**, the old commits are still there: the round keeps hold every round's commit (§7). So
+   every round already taken shows exactly as before, with its comments where they were.
+2. **Whose the new commits are** is already right: they have no `CommitOwners` entry yet, so `task_of` falls back to
+   the task key in their messages (C14), which every `atm vcs commit` writes.
+3. **The rewrite is found** the next time atm looks at the task's history: `atm review round`, `atm vcs commit` on
+   the task, the review page or the code viewer. Each one notices that the last round's commit (or the task's last
+   recorded commit) is no longer an ancestor of the branch.
+4. **It is paired** by `rewrite_map` (§4.6), comparing the two sides of the fork: the old range is the fork point to
+   the old commit, the new range the fork point to the branch's head. The fork point is the newest commit both still
+   share (in git, `git range-diff old...new`).
+5. **Then it is recorded and applied.** The two commands record it at once, before their own write: `atm review round`
+   needs the round before's commit mapped, or `add_round` refuses (§4.1). The review page and the code viewer only
+   read, so they use the derived `Rewrite` in memory, cached like any recipe, until a command records it.
+6. **Once recorded**, it is committed beside the reviews (§7), so every other clone applies the same pairs rather than
+   comparing again.
+
+The difference the hook makes is only in step 4: its pairs are the VCS's own, where the comparison can guess wrong on
+a commit edited heavily during the rebase. A chain that no pair maps is `Lost`, shown with its snippet (C10).
+
 ### 4.7 Live comments
 
 ```rust
@@ -771,7 +804,7 @@ struct LineChain {
 enum LineVersion {
     /// Anchored to the line's origin: made on it as it is now
     Current,
-    /// Anchored to an earlier version, which `changed_by` changed since (shown as in §8.2's outdated comments)
+    /// Anchored to an earlier version, which `changed_by` changed since (shown as the UI's outdated comments, its §2)
     Earlier { changed_by: CommitId },
 }
 
@@ -826,7 +859,7 @@ fn annotate_file(shown: &FileVersion, ctx: &Annotator) -> Result<FileAnnotation>
     Ok(FileAnnotation {
         tasks: commits().map(|commit| ctx.owners.owner_of(commit)).collect::<OwnerSet>(),
         reviews: commits().flat_map(|commit| ctx.reviews.rounds_of(commit)).cloned().collect(),
-        // chains on the file as a whole, and chains whose lines were deleted (shown as in §8.2, with their snippets),
+        // chains on the file as a whole, and chains whose lines were deleted (shown as in the UI's §2, with their snippets),
         // under every path the file had
         file_chains: ctx.chains.on_file(&history),
         lines,
@@ -1046,153 +1079,16 @@ git is the only `VersionControl` today (atm-vcs). The operations this document n
 | a round keep | `refs/atm/rounds/<CR>/<N>`, outside `refs/heads/` (Gerrit's `refs/changes/…`) |
 | the clone's VCS folder | the common git directory: `.git/atm/cache/` |
 | garbage collection | `git gc` |
-| a rewrite hook | the `post-rewrite` hook, called after `git rebase` and `git commit --amend` with old → new IDs |
+| a rewrite hook | the `post-rewrite` hook, called after `git rebase` and `git commit --amend` with old → new IDs; set per clone, on request (§4.6) |
+| the fork point of a rewrite | `git merge-base <old commit> <new head>` |
 
 The diagrams in this document are Mermaid's `gitGraph`: that is the diagram's name in Mermaid, not a choice of VCS.
 
 ## 8. The UI
 
-### 8.1 The review page
-
-A round's diff, every line marked with its owner. A choice in the toolbar says how other tasks' lines show: annotate
-(the default), color, or hide. The range picker chooses one round (what it changed since the round before), several rounds together, or the whole
-review (from the baseline).
-
-The Overview's description part is as ATM-1115 made it: round 1's note (the review's description) first, then each
-later round's note under it, newest first, folded. The Diffs tab shows the note of the round picked, beside its diff.
-
-```wireframe {alt="The review page: rounds picker and the annotate, color or hide choice in the toolbar; the diff with a gutter naming each line's task, other tasks' lines dimmed, a fold for hidden lines, and an outdated comment with its snippet"}
-window "CR-453 · Review rounds and task branches" device=desktop:
-  header:
-    row justify=between:
-      text "CR-453 · ATM-1071 · waiting" bold
-      row:
-        combo "Show" value="Round 3" options="Round 1, Round 2, Round 3, Round 2 → 3" id=range
-        combo "Other tasks' lines" value="Annotate" options="Annotate, Color, Hide" id=others
-        button "Approve" primary
-  row:
-    col 260:
-      panel:
-        tree:
-          node "crates/atm-review/src" icon="folder":
-            node "rounds.rs · 42 lines" selected
-            node "store.rs · 8 lines"
-          node "docs" icon="folder":
-            node "adr/ADR-018-reviews-redesign.md"
-        text "2 files changed only by other tasks, not listed" muted size=small id=hidden
-    col fill:
-      panel:
-        text "rounds.rs" bold
-        row:
-          text "ATM-1071" size=small
-          text "+  pub fn add_round(&mut self, head: CommitId) …"
-        row:
-          text "ATM-1080" muted size=small id=other
-          text "+  let options = DiffOptions::default();" muted
-        row:
-          text "ATM-1071" size=small
-          text "+  self.rounds.push(Round { number, head });"
-        text "··· 12 lines of ATM-1080 ···" muted id=fold
-        section "Outdated: changed by X1 (ATM-1080)" badge="c9":
-          text "> let head = picked.last()" muted
-          text "Hakan Serce: is this still needed once rounds are heads?"
-          button "Reply"
-annotation "One round, a span of rounds, or the whole review" target="range" position=bottom
-annotation "How other tasks' lines show: a mark, a color per task, or folded away" target="others" position=bottom
-annotation "Each line's owner: its blame origin's task" target="other" position=left
-annotation "Hide folds other tasks' lines into one line that opens" target="fold" position=left
-annotation "Files changed only by other tasks are left out, and counted" target="hidden" position=right
-```
-
-- **Owners** are named in a gutter (annotate), or shown as a color per task with a legend (color). With hide, a run
-  of other tasks' lines folds into one line that opens on a click.
-- **"Also changed by"**: a line both tasks changed (C3) shows the task that changed it last, with a mark that opens
-  "also changed by ATM-1071 in A1".
-- **Unknown lines** (C14) show the commit's short ID and author in place of a task.
-- **Deleted lines** show their deleter's task the same way.
-
-### 8.2 Comments that moved or went
-
-```wireframe {alt="A review's comment list: a comment on its line, an outdated one with what changed it and its snippet, one on a deleted line, and one lost after a squash"}
-window "CR-453 · Comments" device=desktop:
-  panel:
-    tabs:
-      tab "Open" active badge="4"
-      tab "Resolved"
-    list:
-      item "rounds.rs:88 · c3 · on its line" chevron
-      item "rounds.rs · c9 · outdated: changed by X1 (ATM-1080)" chevron
-      item "store.rs · c11 · on a deleted line (deleted by A3)" chevron
-      item "ADR-018:12 · c5 · lost after a rewrite: shown with its snippet" chevron id=lost
-annotation "Never dropped: its snippet and the round it was made in are kept" target="lost" position=right
-```
-
-Each chain says where it stands: on its line; outdated, naming the commit and task that changed it; on a deleted line;
-or lost after a rewrite. Each one opens at the round it was made in, where it shows as it was made.
-
-### 8.3 Live reviews
-
-```wireframe {alt="A live review: the baseline picker, the working tree's changes, and a comment on an uncommitted line marked live"}
-window "Live review · my worktree" device=desktop:
-  header:
-    row justify=between:
-      text "Live review · agentic-task-manager" bold
-      combo "Against" value="HEAD" options="HEAD, code-reviews-that-work, main, a commit…" id=baseline
-  panel:
-    text "crates/atm-review/src/rounds.rs · not committed" bold
-    text "+  fn reanchor_live(review: &mut LiveReview, commit: &CommitId)"
-    section "Live comment" badge="live" id=live:
-      text "Hakan Serce: name the commit in the error"
-      text "Moves onto the commit when atm vcs commit commits this line" muted size=small
-annotation "Any branch or commit: changes what shows, never the anchors" target="baseline" position=bottom
-annotation "Anchored to live until committed, then to the new commit" target="live" position=right
-```
-
-### 8.4 Settings and the project
-
-- **Project settings ▸ Workflow:** *Branches*, with *One shared branch* or *A branch per task, merged on approval*, each
-  with a line on what it means and what it suits (§5.1). It is shown beside the review mode, since the two are chosen
-  together.
-- **The task's details:** with a branch per task, the task's branch and whether it is merged. With either model, the
-  task's reviews and how many of its lines each round holds.
-- **The Code Reviews list:** unchanged, but a review whose chains went outdated since the last visit says how many.
-
-### 8.5 The code viewer
-
-A file of the project at a commit (`HEAD` by default) or in the working copy, read-only, with a gutter naming each
-line's task (from one blame, §4.8). Selecting a line or a range opens its panel: the tasks that changed it, newest
-first, the review rounds it went through, and its comments, those on an earlier version marked as such. The file's
-header lists its tasks and reviews, and the comments on the file or on lines since deleted. Every task, review and
-comment links to its own page. It opens from a file in the document viewer, from a line of a diff, and from a task's
-files.
-
-```wireframe {alt="The code viewer: a file with a gutter naming each line's task; a selected range's panel listing its tasks, its review rounds and its comments, one on an earlier version"}
-window "Code · crates/atm-review/src/rounds.rs" device=desktop:
-  header:
-    row justify=between:
-      text "crates/atm-review/src/rounds.rs" bold
-      combo "At" value="HEAD" options="HEAD, the working copy, a branch, a commit…" id=at
-    text "Tasks: ATM-1071, ATM-1080, ATM-786 · Reviews: CR-453, CR-443 · 2 comments on deleted lines" muted size=small
-  row:
-    panel:
-      text "ATM-1071  41  pub fn add_round(&mut self, commit: CommitId, note: Markdown)"
-      text "ATM-1071  42      let number = self.next_round();" id=selected
-      text "ATM-1080  43      let start = self.start_of(number);"
-      text "ATM-786   44      if !vcs.is_ancestor(start, &commit)? {" muted
-    panel:
-      text "Lines 42–43" bold
-      section "Tasks":
-        text "ATM-1080 · 43 · 2026-12-17"
-        text "ATM-1071 · 42 · 2026-12-15"
-      section "Reviews":
-        text "CR-453 round 6 · CR-443 round 2"
-      section "Comments" badge="2":
-        text "Hakan Serce: should the number come from the store?"
-        text "On an earlier version, changed by ATM-1080's commit" muted size=small
-        button "Open in CR-443"
-annotation "Any commit, or the working copy" target="at" position=bottom
-annotation "One line or a range: its tasks, reviews and comments" target="selected" position=right
-```
+The screens are designed in [their own document](../reviews-redesign-ui.md): the review page (§1 there), comments
+that moved or went (§2), live reviews (§3), settings and the project (§4), and the code viewer (§5). This ADR decides
+the model they show; that document can change without a new ADR.
 
 ## 9. Consequences
 
@@ -1231,22 +1127,23 @@ annotation "One line or a range: its tasks, reviews and comments" target="select
    round keeps, the cache, `--file` as a view, old reviews read as they are, and blame and reverse blame
    in atm-vcs.
 2. **Lines attributed to tasks:** `attribute()` (§4.3), cached, with deleted lines and the lines' history; the review page's
-   owners, annotate, color or hide, and the folded runs (§8.1); `atm review show` too.
+   owners, annotate, color or hide, and the folded runs (UI §1); `atm review show` too.
 3. **Comments anchored by blame origin:** the anchor (§4.4), each review's own list, `place()` (§4.5), the comment
-   states (§8.2), and live comments re-anchored at `atm vcs commit` (§4.7, §8.3).
+   states (UI §2), and live comments re-anchored at `atm vcs commit` (§4.7, UI §3).
 4. **Rewritten history:** the `Rewrite` (§4.6), recorded and applied, built by `rewrite_map` through the range
    comparison, the task key and patch identity at `atm review round` after a rebase (and from the hook, if question 2
    says so).
-5. **A branch per task, as a project's choice:** the setting (§5.1, §8.4), the loop's branch, merge on approval and
+5. **A branch per task, as a project's choice:** the setting (§5.1, UI §4), the loop's branch, merge on approval and
    its conflict round (§5.2). The skills and `docs/agent/` say so, and the agent sandbox runs.
 6. **Code annotation and the code viewer:** `ReviewIndex`, `ChainIndex` and `annotate()` (§4.8), a route for a line,
-   a range and a file, and the viewer (§8.5). After 2 and 3, which it reads. The route is a new entry point, so the
+   a range and a file, and the viewer (UI §5). After 2 and 3, which it reads. The route is a new entry point, so the
    security document is updated with it.
 
 **Questions for you:**
 1. **The branches setting:** `meta.workflow.branches` (`shared`, the default, or `task`), with any review mode allowed?
-2. **The VCS's rewrite hook** for the exact old → new map after a rebase (§7.1): offered by `atm db init` as an
-   option, or left out, with the range comparison and its fallbacks only? Installing a hook is your call.
+2. **The VCS's rewrite hook** for the exact old → new map after a rebase: per clone, on request, as §4.6 proposes
+   (`atm vcs hooks install rewrite`, offered once by `atm db init`), or left out, with the range comparison and its
+   fallbacks only (§4.6, *Without the hook*)? Installing a hook is your call.
 3. **The split and the order:** the six tasks above in this sprint, or 1 to 3 now and 4 to 6 in the next?
 4. **Code annotation for agents too:** an `atm` command (`atm code annotate <path>[:<first>-<last>] [--at <commit>]`)
    printing the same answer, so an agent sees a line's tasks, reviews and comments before changing it? Or the viewer
