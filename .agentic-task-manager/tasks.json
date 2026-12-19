@@ -18714,7 +18714,7 @@
         "crates/atm-db/src/jsongit/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-19T11:02:08Z",
+      "updated_at": "2026-12-19T11:28:10Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18736,7 +18736,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "5df95b4230fe13c47d951884953d61880d2a2d0c",
+      "commit": "b2e6c172393e2cd1731d17b983b53c07597d5893",
       "code_reviews": [
         {
           "id": "01a28df7-5c13-70af-b97e-a517aaf91474",
@@ -22926,7 +22926,7 @@
       "description": "Split from ATM-982 (2026-12-19, Hakan): ATM-982 made the actions answer at once (the routes answer a comment, reply, resolve or edit with its chain, and the page applies it, `review_pages::review_change`); this is the store's API it asked for, from [the analysis](docs/code-reviews-analysis.md) §3.4 (CR-440 c1), in `crates/atm-review/src/store.rs`. It is the API sidedb's review store implements too ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1, §6), so it is shaped for both.\n\n## Change\n- **Writes answer with what they changed:** `add_comment`, `reply`, `resolve`, `set_status`, `add_round` return the changed chain, round or header and the review's new version, so `review_change` no longer reads the review again after the write.\n- **A change feed** replaces `subscribe` and `stamp`: `changes(since) -> (Vec<ReviewChange>, Cursor)`, each naming its review and what changed (a comment, a reply, a resolve, a round, a status, a decision). ATM-1140's toast is built on it; it has sidedb's feed's shape. The folder store makes it from the file watcher it has.\n- **`reviews()` becomes queries** such as `waiting_on(actor)`.\n- **A version per review,** with every read and write: the page's `ETag`, and a decision made on a stale view refused.\n\nNot here: the folder store's own speed-ups (summaries cached per folder, a lock per folder), as sidedb's store replaces them; the diff cache, ATM-1071's (`round_diff` goes with it).\n\n## Tests\nUnit tests for each part of the API, on the folder store (`TestDir`) and the memory store; the routes' tests for answers carrying the version; the feed's order and cursor (none, one, many changes; a cursor from before a restart).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "blocked",
       "dependencies": [
         "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
       ],
@@ -22936,7 +22936,7 @@
         "docs/adr/ADR-017-atm-on-sidedb.md"
       ],
       "created_at": "2026-12-19T09:16:49Z",
-      "updated_at": "2026-12-19T11:27:25Z",
+      "updated_at": "2026-12-19T11:28:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22953,7 +22953,13 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "ca84a3091bf3299c1628f127732609b30bb89a0f"
+      "commit": "ca84a3091bf3299c1628f127732609b30bb89a0f",
+      "waiting_on": "user",
+      "questions": [
+        "Done in ca84a30: a version per review, a hash of the review, and every store write answering with what it changed and that version. Left: the change feed replacing subscribe and stamp, which overlaps ATM-1077’s open question. Build the feed now in the folder store from its file watcher, kept in memory, a cursor from before a restart answering reset? Or leave the feed to sidedb’s review store and finish this task without it?",
+        "Queries: move the waiting-on-you rule into the store as waiting_on of an actor, and keep reviews for the listen cursor, the reviews list and the timeline, which need every review whole, until sidedb indexes them. OK, or a query for each now?"
+      ],
+      "blocked_at": "2026-12-19T11:28:28Z"
     }
   ]
 }
