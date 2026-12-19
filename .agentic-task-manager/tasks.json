@@ -22131,14 +22131,14 @@
       "description": "Hakan, 2026-12-19: CR-453 doesn't load any more. The page sits on \"Loading CR-453…\".\n\n## Measured (the dashboard server, `GET /api/v1/projects/<id>/reviews/CR-453`)\n| View | Time | Body |\n|---|---|---|\n| round 13 | 8.3 s | 149 KB |\n| round 14 | 13.2 s | 152 KB |\n| round 15 (the latest, the page's default) | 14.3 s | 152 KB |\n| CR-459, two rounds, for comparison | 0.2 s | |\n\nThe review's data is fine (`atm review show CR-453` reads it). The cost grows with each round, faster than the body does, so every round makes it worse: CR-453 has 15 rounds and about 50 comments.\n\n## To find and fix\n- **Where the time goes**, measured (`ATM_TIMINGS=1` phases, or a profile of the route): the suspect is placing each chain through every round after the one it was made in, each step a diff between two rounds' rebuilt trees (ADR-018 §1's rebuilding), repeated on every load with nothing cached.\n- **Fix the cause, not the symptom:** what is computed once per round (a round's files, a diff between two rounds) is cached by what it is computed from, so a load does the work only for what changed. ADR-018 replaces placement with anchors by blame origin (ATM-1130); this fix must not wait for it, and its cache should be the one ATM-1071's recipes use.\n- **Budget:** a review's page, any round, under 500 ms on a warm cache for CR-453 as it stands, measured, and a test that a review with many rounds and comments stays within it (the bench, `cargo make bench`, or a route test with a fake store that counts the diffs computed).\n- **The page** shows progress, not a bare \"Loading…\", when a load takes long, and says so if it fails.\n\n## Tests\nA unit test that a page load computes each round's diff at most once, and none on a second load; the benchmark on a review of 15 rounds and 50 chains.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/review_pages/page.rs",
         "crates/atm-lib/src/review_pages/view.rs"
       ],
       "created_at": "2026-12-19T01:29:28Z",
-      "updated_at": "2026-12-19T07:51:58Z",
+      "updated_at": "2026-12-19T08:03:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22160,7 +22160,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "11044ff7d10da22b5f06eea84c4cae9caa35d515",
+      "code_reviews": [
+        {
+          "id": "01a28d53-9016-76d2-b1be-19ec631670a3",
+          "ref": "CR-468"
+        }
+      ],
+      "review_requested_at": "2026-12-19T08:03:13Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-19T08:03:13Z",
+          "kind": "review",
+          "text": "CR-468: A review page loads in a fraction of a second",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e95b56e33d8",
