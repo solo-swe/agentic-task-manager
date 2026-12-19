@@ -48,3 +48,31 @@
     <img {src} alt="" width={size} height={size} onerror={() => (failed = project.logo ?? null)} />
   {/if}
 </span>
+
+<style>
+  /* A fixed box, so nothing moves while the image loads. ATM-1144: from app.css */
+  .project-logo {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    line-height: 1;
+  }
+  .project-logo img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .project-logo.monogram {
+    background: color-mix(in srgb, var(--monogram-color) 22%, var(--surface));
+    color: color-mix(in srgb, var(--monogram-color) 60%, var(--text));
+    /* Larger and heavier than a label's letters (ATM-964): at 16 px, two initials still read */
+    font-weight: 800;
+    letter-spacing: -0.04em;
+  }
+  .project-logo.monogram::before {
+    content: attr(data-initials);
+  }
+</style>

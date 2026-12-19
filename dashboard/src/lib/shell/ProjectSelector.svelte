@@ -160,3 +160,135 @@
     </Combobox.ContentStatic>
   </Combobox.Root>
 {/snippet}
+
+<style>
+  /* ATM-1144: from app.css */
+  .project-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .project-switch:hover,
+  .project-switch[aria-expanded='true'] {
+    color: var(--text);
+    border-color: var(--accent);
+  }
+  .project-switch-badge {
+    position: absolute;
+    top: -6px;
+    right: -8px;
+    min-width: 16px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--yellow);
+    color: var(--bg);
+    font-size: var(--text-2xs);
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+  }
+  .project-menu {
+    left: 0;
+    width: 300px;
+  }
+  /* Placed by Bits UI's wrapper beside its button (a tab's chooser, ATM-684): not by its own offset */
+  .project-menu.floating {
+    position: static;
+  }
+  /* Bits UI's Combobox.Input draws it, so the class it is given isn't this component's */
+  .project-menu :global(.project-filter) {
+    width: 100%;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface2);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-md);
+  }
+  .project-options {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 50vh;
+    overflow-y: auto;
+  }
+  .project-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    font-size: var(--text-md);
+    color: var(--text);
+    cursor: pointer;
+  }
+  /* The keyboard's or the pointer's row (Bits UI's Combobox marks it); the current project is aria-selected */
+  .project-option[data-highlighted] {
+    background: var(--surface2);
+  }
+  .project-option[aria-selected='true'] .project-option-name {
+    font-weight: 600;
+  }
+  .project-option.missing {
+    color: var(--text-muted);
+    cursor: default;
+  }
+  /* All Projects, set apart under the projects (ATM-904, CR-279), as the app's sidebar row is */
+  .project-option.all {
+    margin-top: var(--space-1);
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
+  }
+  .project-option-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Projects Overview's icon, in the box a project's logo takes (T-348) */
+  .project-option-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    color: var(--accent);
+  }
+  .project-option-note,
+  .project-option-empty {
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .project-option-empty {
+    padding: var(--space-3) var(--space-4);
+  }
+  .project-option-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-round);
+    background: var(--yellow);
+    flex-shrink: 0;
+  }
+  .project-option-bar {
+    width: 48px;
+    height: 6px;
+    border-radius: var(--radius-sm);
+    background: var(--surface2);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .project-option-fill {
+    display: block;
+    height: 100%;
+    background: var(--green);
+  }
+</style>
