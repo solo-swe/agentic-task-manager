@@ -1,4 +1,4 @@
-# ADR-017: atm keeps a project's tasks and reviews in sidedb, as a choice beside today's stores
+# ADR-017: atm keeps a project's tasks, inbox and reviews in sidedb, as a choice beside today's stores
 
 - **Status:** proposed, 2026-12-18 (ATM-1076, A1 of [atm on sidedb](../git-ref-store-design.md))
 - **Amended by:** [ADR-018](ADR-018-reviews-redesign.md) (the reviews redesign) in §2's *review rounds are recipes*:
@@ -25,8 +25,8 @@
 
 ## Problem
 
-A project's tasks live in `tasks.json`, its reviews in folders of files, both in the working tree, and its claims in
-the clone's git folder:
+A project's tasks live in `tasks.json`, its inbox in `inbox.json`, its reviews in folders of files, all in the working
+tree, and its claims in the clone's git folder:
 - **Task data rides on code branches.** A status changes in a commit, travels through a PR, and differs between
   worktrees and branches until they merge. A second machine learns who is on what only after a merge, so ADR-012 needed
   a signal ref beside the record, and ADR-013 a coordination service beside both.
@@ -44,6 +44,9 @@ the clone's git folder:
 - A project's **task store** and **review store** (ADR-013's parts) each get a new kind, `items`, implemented over
   sidedb: `store = items` and `reviews = items` in the project's config, set separately. Both in one database when both
   are on sidedb, as a review's `about` link to its task needs them together.
+- **The inbox goes with the task store,** as ADR-013 §1.1 has it: on a project whose `store` is `items`, its items
+  and their threads are `inbox_item`s in the same database (§3), linked to the tasks they became, and `inbox.json`
+  and `inbox-archive.json` go. The `InboxStore` trait stays as it is, its rules apart from the tasks'.
 - **Today's stores stay** supported: `json-git` for tasks and the review folders. Nothing is retired by this ADR.
 - **The default for new projects** is decided after the integration, by ATM-1073's analysis (A12's benchmark, real
   concurrent merges, a sprint of dogfooding, the three platforms, hosts that refuse custom refs). If it finds no issues,
@@ -52,7 +55,8 @@ the clone's git folder:
   sidedb's items, queries and writes, and assembles what the rules read (`ProjectRecord`, `ChangeData`) from the index
   and the documents a rule touches. The JSON store's leaks are closed first (A2a to A2d), so nothing above the store
   knows files.
-- **`atm db convert --to items`** and **`--to json-git`** move a project both ways with nothing lost (A8).
+- **`atm db convert --to items`** and **`--to json-git`** move a project both ways with nothing lost (A8), its inbox
+  with its tasks.
 
 ### 2. Where the data lives
 
