@@ -18816,7 +18816,7 @@
       "description": "A2b of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Eleven atm-lib files reach into `atm_db::jsongit`: the project folder, model rules kept there, and the merge driver. Move the rules into the model atm-lib owns, and put what is the JSON store's (its folder, its merge driver, the files `atm vcs commit` names) behind the store, so atm-lib names no file.\n\nNo behavior change.\n\n## Done when\nNo atm-lib file uses `atm_db::jsongit`, every suite is green, and nothing a user sees has changed.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -18825,7 +18825,7 @@
         "crates/atm-db/src/jsongit/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-19T11:28:10Z",
+      "updated_at": "2026-12-19T19:07:15Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18855,15 +18855,39 @@
         }
       ],
       "review_requested_at": "2026-12-19T11:02:08Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-19T11:02:08Z",
           "kind": "review",
           "text": "CR-472: ATM-1078: atm-lib off the JSON store's internals",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T19:06:46Z",
+          "kind": "note",
+          "text": "Approved: in CR-472 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T19:07:15Z",
+          "kind": "outcome",
+          "text": "atm-lib names no jsongit internals, approved in CR-472.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-19T11:02:08Z",
+          "to": "2026-12-19T19:06:46Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T19:07:15Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945cd135f3b9",
