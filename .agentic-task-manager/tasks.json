@@ -23460,11 +23460,11 @@
       "description": "Reported by Hakan (2026-12-19): with more open tabs than the sidebar has room for, the tabs fill it and the project groups' labels start being clipped.\n\n## Change\n- Find why: the groups' labels shrink (a flex child without `flex-shrink: 0`, or a fixed height) instead of the tab list scrolling.\n- The labels keep their full height whatever the number of tabs; the tabs scroll within the sidebar.\n- Both sidebar styles (minimal and card tabs, ATM-1110), light and dark.\n\n## Tests\n- A component or e2e test with many projects and tabs, checking every group label keeps its height.\n- A test report with screenshots in `docs/test-reports/<task>/`, before and after.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-19T21:59:23Z",
-      "updated_at": "2026-12-19T22:25:04Z",
+      "updated_at": "2026-12-19T22:36:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23489,15 +23489,39 @@
         }
       ],
       "review_requested_at": "2026-12-19T22:25:04Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-19T22:25:04Z",
           "kind": "review",
           "text": "CR-482: The sidebar's project headers keep their height when the tabs fill it",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T22:36:02Z",
+          "kind": "note",
+          "text": "Approved: in CR-482 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T22:36:13Z",
+          "kind": "outcome",
+          "text": "The sidebar sections’ rows and project headers no longer shrink, the section scrolls instead. Approved in CR-482.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-19T22:25:04Z",
+          "to": "2026-12-19T22:36:02Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T22:36:13Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

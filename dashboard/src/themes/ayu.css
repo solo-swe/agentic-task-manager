@@ -7,6 +7,14 @@
    - text-muted: #5a6673 -> #76808b (muted text contrast)
    - burndown series #3987e5/#d95926 (the Default dark pair), which passes the chart validator on this surface */
 :root[data-theme='ayu'] {
+  --project-1: #75b24c;
+  --project-2: #3caff2;
+  --project-3: #bd89ee;
+  --project-4: #ea9f2b;
+  --project-5: #feb2c1;
+  --project-6: #4adfc6;
+  --project-7: #a46e0b;
+  --project-8: #e56d7a;
   color-scheme: dark;
   --bg: #0b0e14;
   --surface: #10141c;
@@ -47,6 +55,14 @@
    - on-accent: #fcfcfc -> #03050a (text on accent)
    - burndown series #1a5ad8/#e0580a (the Catppuccin light pair), which passes the chart validator on this surface */
 :root[data-theme='ayu'][data-mode='light'] {
+  --project-1: #005210;
+  --project-2: #2687c7;
+  --project-3: #7c52a3;
+  --project-4: #c86909;
+  --project-5: #b42f52;
+  --project-6: #02844d;
+  --project-7: #7b5518;
+  --project-8: #721118;
   color-scheme: light;
   --bg: #f3f4f5;
   --surface: #fcfcfc;

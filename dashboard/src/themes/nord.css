@@ -11,6 +11,14 @@
    - orange: #d08770 -> #d38e79 (label contrast)
    - burndown series #5b9bd5/#e06c3c: WCAG 3:1 against the surface (SC 1.4.11) wins over the chart validator's lightness band, which the blue exceeds slightly (0.671); all other validator checks pass */
 :root[data-theme='nord'] {
+  --project-1: #8dbb61;
+  --project-2: #70adfb;
+  --project-3: #cf78fc;
+  --project-4: #e58136;
+  --project-5: #fe68a2;
+  --project-6: #36dedd;
+  --project-7: #fbc031;
+  --project-8: #ffb2bf;
   color-scheme: dark;
   --bg: #2e3440;
   --surface: #3b4252;
@@ -51,6 +59,14 @@
    - on-accent: #eceff4 -> #040405 (text on accent)
    - burndown series #3d6fb0/#c0582f: Frost/Aurora read as gray to the chart validator (chroma floor) */
 :root[data-theme='nord'][data-mode='light'] {
+  --project-1: #2f5a01;
+  --project-2: #3262ac;
+  --project-3: #7a3272;
+  --project-4: #652801;
+  --project-5: #c53d8f;
+  --project-6: #108774;
+  --project-7: #92650a;
+  --project-8: #b00c15;
   color-scheme: light;
   --bg: #eceff4;
   --surface: #e5e9f0;

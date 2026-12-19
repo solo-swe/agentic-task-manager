@@ -372,7 +372,7 @@ describe('WorkspacesPage', () => {
     expect(choices.slice(1).every((c) => c.querySelector('svg'))).toBe(true);
     expect(menu.querySelector('.workspace-icon-choice[data-icon="building-2"]')).toHaveAttribute('title', 'Building 2');
     expect(menu.querySelector<HTMLElement>('.workspace-icons')!.style.getPropertyValue('--icon-color')).toBe(
-      'var(--accent)',
+      'var(--project-2)',
     );
     await fireEvent.click(menu.querySelector('.workspace-swatch[data-color=""]')!);
     await fireEvent.click(menu.querySelector('.workspace-icon-choice[data-icon="rocket"]')!);

@@ -7,6 +7,14 @@
    - text-muted: #5b858b -> #688f94 (muted text contrast)
    - burndown series #3987e5/#d95926 (the Default dark pair), which passes the chart validator on this surface */
 :root[data-theme='noctis'] {
+  --project-1: #33b982;
+  --project-2: #209cde;
+  --project-3: #ab77fb;
+  --project-4: #d0a508;
+  --project-5: #ec86a9;
+  --project-6: #42d9fa;
+  --project-7: #fdccac;
+  --project-8: #be6339;
   color-scheme: dark;
   --bg: #031e22;
   --surface: #052529;
@@ -46,6 +54,14 @@
    - on-accent: #fef8ec -> #03050a (text on accent)
    - burndown series #1a5ad8/#e0580a (the Catppuccin light pair), which passes the chart validator on this surface */
 :root[data-theme='noctis'][data-mode='light'] {
+  --project-1: #1e7634;
+  --project-2: #164781;
+  --project-3: #6461bd;
+  --project-4: #73470f;
+  --project-5: #912963;
+  --project-6: #1690a2;
+  --project-7: #a07a0c;
+  --project-8: #ce4f5d;
   color-scheme: light;
   --bg: #f6edda;
   --surface: #fef8ec;

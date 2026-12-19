@@ -4,8 +4,8 @@
   // gives way to the monogram. Decorative: the project's name is always next to it.
   import { inApp } from '../api/http';
   import { imageSource } from '../api/images';
-  import { idHash, monogram } from '../projects';
-  import { PHASE_PALETTE } from '../theme';
+  import { ownProjectColor } from '../project-colors';
+  import { monogram } from '../projects';
 
   let {
     project,
@@ -30,7 +30,7 @@
     !project.logo ? null : !inApp ? project.logo : loaded?.logo === project.logo ? loaded.source : null,
   );
   const src = $derived(failed !== project.logo ? source : null);
-  const color = $derived(given ?? PHASE_PALETTE[idHash(project.id) % PHASE_PALETTE.length]);
+  const color = $derived(given ?? ownProjectColor(project.id));
 </script>
 
 <span

@@ -7,6 +7,14 @@
    - purple: #b16286 -> #b36588 (label contrast)
    - burndown series #3987e5/#d95926 (the Default dark pair), which passes the chart validator on this surface */
 :root[data-theme='gruvbox'] {
+  --project-1: #9bb94c;
+  --project-2: #209ae6;
+  --project-3: #bd95ed;
+  --project-4: #fdc589;
+  --project-5: #d24b9e;
+  --project-6: #2ad7d7;
+  --project-7: #a3780d;
+  --project-8: #f47d6a;
   color-scheme: dark;
   --bg: #1d2021;
   --surface: #282828;
@@ -40,6 +48,14 @@
    - yellow: #b57614 -> #ae7113 (label contrast)
    - burndown series #1a5ad8/#e0580a (the Catppuccin light pair), which passes the chart validator on this surface */
 :root[data-theme='gruvbox'][data-mode='light'] {
+  --project-1: #445504;
+  --project-2: #2b7fc2;
+  --project-3: #6b46a0;
+  --project-4: #913715;
+  --project-5: #bc549d;
+  --project-6: #0e8d1a;
+  --project-7: #8d7848;
+  --project-8: #da452b;
   color-scheme: light;
   --bg: #f9f5d7;
   --surface: #fbf1c7;

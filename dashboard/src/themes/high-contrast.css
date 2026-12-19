@@ -6,6 +6,14 @@
 /* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - burndown series #3987e5/#d95926 (the Default dark pair): brighter lines fail the chart validator's lightness band */
 :root[data-theme='high-contrast'] {
+  --project-1: #69bb6a;
+  --project-2: #70adfb;
+  --project-3: #a068f2;
+  --project-4: #ce871a;
+  --project-5: #dd6da0;
+  --project-6: #4fece1;
+  --project-7: #ebc831;
+  --project-8: #ffb2bc;
   color-scheme: dark;
   --bg: #000000;
   --surface: #0a0a0a;
@@ -37,6 +45,14 @@
 /* Adjusted for contrast (nearest passing color, see docs/theme-validation.md):
    - burndown series #064cad/#b24f06: lightened slightly for the chart validator's lightness band */
 :root[data-theme='high-contrast'][data-mode='light'] {
+  --project-1: #115106;
+  --project-2: #0e3e86;
+  --project-3: #6359b5;
+  --project-4: #c21a15;
+  --project-5: #a83188;
+  --project-6: #147176;
+  --project-7: #846313;
+  --project-8: #7a2437;
   color-scheme: light;
   --bg: #ffffff;
   --surface: #ffffff;
