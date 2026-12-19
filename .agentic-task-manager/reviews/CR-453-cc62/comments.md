@@ -7,7 +7,7 @@
 ## docs/review-rounds-and-branches.md:12 · round 2 · t2
 > A is this task (the square commits), X and Y are other tasks:
 
-- [ ] **Hakan Serce** · 2026-12-18T23:17:50Z · c3
+- [x] **Hakan Serce** · 2026-12-18T23:17:50Z · c3
   Actually this gave me another idea. So, in many cases just going through with one branch per task can eliminate all of these confusions, but it can result in a lot of merging issues as well, especially when there are big changes touching a lot of overlapping files. That would require more precise tracking of dependencies, blocking, repeating the same change in multiple places, which are all problems no better than the current problems we are having. So, I think asking every project to follow one-branch-per-task model would not be realistic.
 
   We should support both one-branch-per-task and single sprint branch or in general single branch models, and let the user choose which one they work with in tandem with the review mode (async, batch, blocking and so on).
@@ -147,7 +147,7 @@
 ## docs/adr/ADR-018-reviews-redesign.md:1 · round 3 · t3
 > # ADR-018: Reviews redesign: rounds are commits, comments are anchored where git blame puts their line
 
-- [ ] **Hakan Serce** · 2026-12-18T23:51:23Z · c9
+- [x] **Hakan Serce** · 2026-12-18T23:51:23Z · c9
   we should replace all git references to vcs throughout the document
   - **claude:04883633** · 2026-12-18T23:53:09Z · c10
     Done, in round 4:
@@ -159,7 +159,7 @@
 > atm records a rewrite when it rewrites history itself (a merge on approval, §5.2), and when it sees a round's head is
 > no longer an ancestor of the branch (`atm review round` after a rebase). The map moves `CommitOwners` and the anchors
 
-- [ ] **Hakan Serce** · 2026-12-18T23:58:02Z · c11
+- [x] **Hakan Serce** · 2026-12-18T23:58:02Z · c11
   Do we need a Rebase/Rewrite abstraction to make this work? what will the hook capture?
   - **claude:04883633** · 2026-12-18T23:59:52Z · c12
     Yes. It was only implied before (a map built and then dropped), so round 5 makes it explicit:
@@ -173,3 +173,17 @@
       - the hook hands one over.
 
     **What the hook captures** (§4.6). git's `post-rewrite` runs after `commit --amend` and `rebase`. It gets which of the two it was, and one `<old id> <new id>` line per rewritten commit. Those are the exact commit pairs: a squash shows as several olds with one new, and a dropped commit doesn't appear. It gives **no line moves**; atm computes those from the two patches, as for any pair. So the hook replaces only the pairing, where the comparison can guess wrong on heavily edited commits. It never sees a rewrite made in another clone, by the forge (GitHub's rebase merge), or by `filter-repo`. Those are still found afterwards, so the hook is an improvement atm never depends on. That is question 2 in §11.
+
+## docs/adr/ADR-018-reviews-redesign.md:76 · round 5 · t5
+> ```mermaid
+
+- [ ] **Hakan Serce** · 2026-12-19T00:02:41Z · c13
+  there is no from/to in a round, just round commit#, the other comes from the previous round or baseline if it is the first round.
+  - **claude:04883633** · 2026-12-19T00:04:45Z · c14
+    Agreed, and done in round 6. A round is now its number and its **commit**, nothing else:
+    - **`rounds/N.json`** is `{ "commit": "<sha>", "version": 1 }` (§7). It has no from/to, and no diff options either: those belong to the view (the project's defaults, changed by the reader) and are part of the cache key, never of the round.
+    - **Where round N starts** is `CodeReview::start_of(n)`: the round before's commit, or the baseline for round 1. It is derived, so a round can't disagree with the one before it (§4.1).
+    - **So a round shows its own change**, previous..commit, not baseline..commit. The views are `recipe(n)` (one round), `span(n, m)` (several rounds) and `whole()` (baseline..last). The range picker in §8.1 and cases C1 and C9 say the same now.
+    - **`DiffRecipe`** stays only as a derived value, marked `<<derived>>` in the diagram: what a view asks for, and the cache key.
+
+    A few sentences still say "a round's head". They mean the same commit (the head of the task's work when the round was made), as §3 defines it.

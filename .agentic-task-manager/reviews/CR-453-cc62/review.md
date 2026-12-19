@@ -7,7 +7,7 @@ tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:52:45Z
-updated = 2026-12-18T23:59:53Z
+updated = 2026-12-19T00:04:46Z
 +++
 
-c11: ADR-018 gains the `Rewrite` abstraction (recorded, applied to owners and anchors, stored beside the reviews), and says what the VCS's rewrite hook captures: commit pairs only, never line moves.
+c13: a round stores only its commit. Where it starts is derived (the round before's commit, or the baseline), so a round shows its own change. Recipes are derived by the views.
