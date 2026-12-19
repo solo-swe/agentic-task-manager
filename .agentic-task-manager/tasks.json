@@ -18291,7 +18291,7 @@
       "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`): about 600 diffs take 41 MB in this repository, and every round's commit carries a diff of a diff. Hakan proposed in CR-422 (c15) that a round store how to compute its diff, never the diff. The design is [ADR-018, the reviews redesign](docs/adr/ADR-018-reviews-redesign.md), reviewed in CR-453. This task is its §11 task 1; ATM-1129 to ATM-1133 are tasks 2 to 6.\n\n## Change (task 1)\n- **A round is one commit and its note** (ADR-018 §4.1): `Round { number: RoundNumber, commit: CommitId, note: Markdown, at: Instant }`. Its start is derived: the round before's commit, or the review's baseline for round 1. `rounds/N.json` holds `{commit, note, version}`, no diff.\n- **Recipes derived, never stored:** `recipe(n)`, `span(n, m)` and `whole()` give a `DiffRecipe { from, to, options, version }`, the views compute the diff from it.\n- **Submodules:** a round's changes walk the submodule pointers moved between from and to (§4.2).\n- **The round keeps** (§7): each round's commit kept reachable under a ref of atm's own, pushed with the review; a clone without them says so and offers the fetch; a commit gone anyway is said, never a broken page.\n- **The cache** in the clone's VCS folder, keyed by recipe; deleting it costs only time.\n- **`--file` becomes a view** on a round (a document shown whole), not a round kind.\n- **Blame and reverse blame, a line's history and range comparison** in atm-vcs's `VersionControl` (§7.1), for tasks 2 to 6.\n- **Old reviews** read as they are: `.diff` rounds and working rounds stay readable, no migration.\n- Strongly typed throughout (the Rust guide): newtypes and `Instant`, no bare strings or numbers.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBuild the model before wiring it in: `RoundNumber`, `CodeReview`, `Round`, `DiffRecipe` and the submodule pointers, as a layer with no I/O. Their unit tests run with no git, no files and no UI: atm-vcs's `FakeRepository` (taught blame, reverse blame, a line's history, range comparison and submodule pointers here, its answers checked against git in atm-vcs's integration tests), mockall's `MockVersionControl` for exact calls and failures, `FixedClock`. 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Done when\n- ATM-979's scenario tests pass on commit rounds (one task, interleaved work, binary files, renames, submodules); scenarios of round kinds that are gone are rewritten or removed.\n- A new round adds no diff: the review folder's commit holds only the round's record.\n- The diff and between-rounds views are as fast as today on a warm cache, on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the round keeps' ref; `docs/agent/reviews.md` and the skills say a round is a commit (the agent sandbox runs).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a269c3-2d6c-71e3-864f-ea51d8a0b63f"
       ],
@@ -18302,7 +18302,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T20:44:06Z",
+      "updated_at": "2026-12-19T20:49:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18444,6 +18444,18 @@
           "kind": "review",
           "text": "CR-479: Reviews without --file",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T20:46:23Z",
+          "kind": "note",
+          "text": "Approved: in CR-479 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T20:49:28Z",
+          "kind": "outcome",
+          "text": "Approved in CR-471 and CR-479 (the --file removal). The agent sandbox is to run before the release PR.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -18460,6 +18472,11 @@
         {
           "from": "2026-12-19T10:43:04Z",
           "to": "2026-12-19T20:38:33Z",
+          "outcome": "approved"
+        },
+        {
+          "from": "2026-12-19T20:44:06Z",
+          "to": "2026-12-19T20:46:23Z",
           "outcome": "approved"
         }
       ],
@@ -18478,7 +18495,12 @@
         "email": "hakanserce@gmail.com"
       },
       "review_requested_at": "2026-12-19T20:44:06Z",
-      "review_state": "waiting"
+      "completed_at": "2026-12-19T20:49:28Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27af1-1017-7519-9139-8e7be6a7a8c5",
@@ -18645,7 +18667,7 @@
       "description": "From ATM-IN-59. The project color picker offers colors that look alike: three of one and two of another. The palette (`PHASE_PALETTE` in `src/lib/theme.ts`: green, accent, purple, orange, pink, cyan, yellow, red) has eight named tokens, but in some themes several resolve to nearly the same color (accent, cyan and purple; orange, yellow and red). The same palette colors sprints, labels, components and workspaces, so they suffer too.\n\n## Change\n- Measure the palette in every theme (`src/tokens.css`): the pairs too close to tell apart (a perceptual distance, such as OKLab ΔE).\n- Make the tokens distinct in every theme, and widen the palette if needed, so 8 to 12 colors can be told apart, readable in light and dark. `WORKSPACE_COLORS` (atm-db's too) follows if the count changes.\n\n## Tests\n- A check (`tests/checks/`) that fails when two palette colors in any theme come closer than the threshold.\n- Screenshots of the picker in each theme.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/theme.ts",
@@ -18653,7 +18675,7 @@
         "dashboard/src/lib/project-colors.ts"
       ],
       "created_at": "2026-12-15T19:20:47Z",
-      "updated_at": "2026-12-19T12:05:28Z",
+      "updated_at": "2026-12-19T20:49:30Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1075,
@@ -18676,6 +18698,11 @@
           "to": "2026-12-18T22:18:51Z",
           "outcome": "lapsed",
           "by": "claude:04883633"
+        },
+        {
+          "from": "2026-12-19T12:04:27Z",
+          "to": "2026-12-19T12:05:28Z",
+          "by": "claude:04883633"
         }
       ],
       "notes": [
@@ -18689,19 +18716,21 @@
           "kind": "note",
           "text": "Measured (OKLab ΔE×100, the dataviz floor is 15 for full color vision): every theme and mode has pairs under 15, the Default theme too (orange-yellow 4.6 dark). Worst: Nord dark 2.5 (pink-red), Nord light 26 of 28 pairs under 15, Ayu light 1.9 (accent-yellow). The palette is the themes’ own semantic tokens (statuses, badges), so fixing it in place recolors every theme.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T20:49:30Z",
+          "kind": "answer",
+          "text": "Every theme has palette pairs too close (ΔE under 15, even Default). Which fix? (a) Recommended: a project palette of its own per theme and mode (new tokens, 8 to 10 colors validated 15 apart), the themes’ status colors untouched. (b) Retune each theme’s own colors, which changes how every theme looks. (c) Fewer project colors, or a lower bar than 15. → A project palette of its own per theme and mode: new tokens, 8 to 10 colors validated at least 15 apart, the themes’ status colors untouched (Hakan, 2026-12-19).",
+          "by": "claude:04883633"
         }
       ],
-      "started_at": "2026-12-19T12:04:27Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Every theme has palette pairs too close (ΔE under 15, even Default). Which fix? (a) Recommended: a project palette of its own per theme and mode (new tokens, 8 to 10 colors validated 15 apart), the themes’ status colors untouched. (b) Retune each theme’s own colors, which changes how every theme looks. (c) Fewer project colors, or a lower bar than 15."
-      ],
-      "blocked_at": "2026-12-19T12:05:28Z"
+      "blocks": [
+        {
+          "from": "2026-12-19T12:05:28Z",
+          "to": "2026-12-19T20:49:30Z",
+          "on": "user"
+        }
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-94598e4e228f",
@@ -18795,10 +18824,10 @@
       "labels": [
         "storage"
       ],
-      "description": "A2a of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Take the methods that only make sense for files off atm-db's `Store` trait: `sizes`, `stamp`, `subscribe`, `working_copies`, `read_coordination`, `raw`. What their callers need becomes a store-neutral question (a change notification, a version for `ETag`s), or moves to the JSON store's own type.\n\nNo behavior change.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.",
+      "description": "A2a of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Take two of the methods that only make sense for files off atm-db's `Store` trait.\n\n## Change (narrowed with Hakan, 2026-12-19)\n- `sizes` becomes a store-neutral archive hint: a question any store can answer, whether archiving would help and by how much.\n- `raw` goes into `problems()`: what its callers read raw becomes part of the problems the store reports.\n\n## Out of scope\n- `stamp` and `subscribe` already suit any store. sidedb's change feed replaces them in A3 and A9.\n- `working_copies` and `read_coordination` belong to ATM-1079's split.\n- Moving methods to the JSON store's own type is ruled out, because it would need a way back to the concrete type (AGENTS.md).\n\nNo behavior change.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -18807,7 +18836,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-19T10:44:01Z",
+      "updated_at": "2026-12-19T20:49:39Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18823,17 +18852,28 @@
       ],
       "sprint": "Code Reviews That Work",
       "number": 1077,
-      "started_at": "2026-12-19T10:43:23Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Narrow ATM-1077? stamp and subscribe already suit any store, and sidedb's change feed replaces them in A3 and A9. The coordination and working-copy methods are ATM-1079's split. Moving sizes and raw to the JSON store's type needs a way back to the concrete type, which AGENTS.md rules out. Proposal: here, sizes becomes a store-neutral archive hint and raw goes into problems(). stamp and subscribe wait for A3 and A9, the coordination methods for ATM-1079. Agree?"
+      "blocks": [
+        {
+          "from": "2026-12-19T10:44:01Z",
+          "to": "2026-12-19T20:49:30Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-19T10:44:01Z"
+      "attempts": [
+        {
+          "from": "2026-12-19T10:43:23Z",
+          "to": "2026-12-19T10:44:01Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-19T20:49:30Z",
+          "kind": "answer",
+          "text": "Narrow ATM-1077? stamp and subscribe already suit any store, and sidedb's change feed replaces them in A3 and A9. The coordination and working-copy methods are ATM-1079's split. Moving sizes and raw to the JSON store's type needs a way back to the concrete type, which AGENTS.md rules out. Proposal: here, sizes becomes a store-neutral archive hint and raw goes into problems(). stamp and subscribe wait for A3 and A9, the coordination methods for ATM-1079. Agree? → Narrow as proposed: sizes becomes a store-neutral archive hint and raw goes into problems(). stamp and subscribe wait for A3 and A9, the coordination methods for ATM-1079 (Hakan, 2026-12-19).",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945b362d4414",
@@ -21901,13 +21941,16 @@
       "description": "Agreed on CR-443 (t2, c10 to c13): a live review has **no rounds**. Settled further on CR-453 (d30 to d45, 2026-12-19): it looks at the current working tree only, has no task, is never approved, and ends by being closed. [The live reviews design](docs/live-reviews-design.md) is the design (reviewed in CR-456 and CR-453). Today it is built from working-copy rounds and checkpoints; this replaces them.\n\n## Change\n- **What is compared:** the current working tree (the folder the review was opened from) against a **baseline commit**: `HEAD` when opened, resolved and kept; the reviewer can change it on the page or with `atm review live --baseline <commit>` (a branch picked is resolved to its commit). No choice of worktree, no merge base.\n- **Comments** anchored as every review's ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §4.4, §4.7; ATM-1130): a committed line by its blame origin, an uncommitted one `Live` (path, line, text), moved onto the commit at `atm vcs commit`; outdated with its snippet when the text is gone.\n- **No approval:** decisions are Comment and Close only. `done` no longer looks for an approved live review (`live_approval_for`, `approval_of` go).\n- **The page** follows the working tree behind the toast (ATM-981): nothing moves until the reader applies it. Its header has the baseline picker and Close; no round picker, no Approve.\n- **Drop** checkpoints and working-copy rounds; old live reviews, approved ones too, stay readable.\n- The skills and `docs/agent/` say an approved live review no longer finishes a task: the agent sandbox runs.\n\n## Tests\nAs [the design](docs/live-reviews-design.md) §7 lists: unit tests of the baseline, each anchor, the decisions and `done`; the CLI suite for `atm review live`, `show` and `comments`; e2e for the baseline picker, a change held behind the toast, a comment following an edit, and Close.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
-      "dependencies": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28be3-9d01-7582-b632-5b0604af3ee5",
+        "01a27ae0-505b-741b-a769-167afd8ba8eb"
+      ],
       "files": [
         "docs/live-reviews-design.md"
       ],
       "created_at": "2026-12-18T10:03:16Z",
-      "updated_at": "2026-12-19T19:10:05Z",
+      "updated_at": "2026-12-19T20:49:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21964,6 +22007,12 @@
           "kind": "note",
           "text": "Approved: in CR-473 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T20:49:29Z",
+          "kind": "answer",
+          "text": "CR-473 approved the first increment (no live approval, done looks for none). The rest (the baseline, Live anchors, the page and its toast) builds on ATM-1130 anchors and ATM-1071 commit rounds. May I add ATM-1130 and ATM-1071 as its dependencies, so it waits for them? → Yes: ATM-1130 and ATM-1071 become its dependencies (Hakan, 2026-12-19).",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -21983,19 +22032,20 @@
           "from": "2026-12-19T02:58:05Z",
           "to": "2026-12-19T02:58:06Z",
           "by": "claude:04883633"
+        },
+        {
+          "from": "2026-12-19T19:09:59Z",
+          "to": "2026-12-19T19:10:05Z",
+          "by": "claude:04883633"
         }
       ],
-      "started_at": "2026-12-19T19:09:59Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "CR-473 approved the first increment (no live approval, done looks for none). The rest (the baseline, Live anchors, the page and its toast) builds on ATM-1130 anchors and ATM-1071 commit rounds. May I add ATM-1130 and ATM-1071 as its dependencies, so it waits for them?"
-      ],
-      "blocked_at": "2026-12-19T19:10:05Z"
+      "blocks": [
+        {
+          "from": "2026-12-19T19:10:05Z",
+          "to": "2026-12-19T20:49:29Z",
+          "on": "user"
+        }
+      ]
     },
     {
       "id": "01a288a8-1560-7387-bea5-080bdf39f2e9",
@@ -23157,7 +23207,7 @@
       "description": "The review page has two designs, and neither names the other:\n\n- [the reviews redesign's UI](docs/reviews-redesign-ui.md), ADR-018's screens (CR-453 d47): the file tree's *This review* / *Everything in the range*, the diff, the comments, the Annotations toggle, comments that moved or went (§2), live reviews (§3), settings (§4). ATM-1129, ATM-1130, ATM-1123 and ATM-1133 build from it.\n- [the review page design](docs/review-page-design.md), ATM-913's: one page without tabs, the header and its decisions, the threads sidebar, the document bar, both sidebars closing, the toast, a fixed page and zoom, the keys. ATM-1136 to ATM-1142 build from it.\n\nTwo sets of tasks would change one page from two specs.\n\n## Change\n- Merge them into **one document**, `docs/review-page-design.md`: every screen of the page in it, where the two agree said once, where they differ settled with Hakan in the review.\n- `docs/reviews-redesign-ui.md` goes; [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §8 and every task that links it point to the merged document and its sections.\n- The tasks that build the page (ATM-1129, ATM-1130, ATM-1123, ATM-1133, ATM-1136 to ATM-1142) are checked against it, and edited where a section or a piece moved.\n\n## Done when\nThe merged document is reviewed and approved with Hakan, the old one is gone, and no task or document links it.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "docs/review-page-design.md",
@@ -23165,7 +23215,7 @@
         "docs/adr/ADR-018-reviews-redesign.md"
       ],
       "created_at": "2026-12-19T08:29:03Z",
-      "updated_at": "2026-12-19T19:10:04Z",
+      "updated_at": "2026-12-19T20:49:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23176,12 +23226,6 @@
       ],
       "sprint": "Code Reviews That Work",
       "number": 1146,
-      "started_at": "2026-12-19T19:10:00Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
       "commit": "d1e8989d7ae7ee79fa147d91642c8ff3b31aae71",
       "code_reviews": [
         {
@@ -23201,6 +23245,12 @@
           "kind": "note",
           "text": "Approved: in CR-474 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T20:49:29Z",
+          "kind": "answer",
+          "text": "CR-474 is approved. What is left is the task edits its summary lists: ATM-1129, 1130, 1132, 1133 and 1136 to 1142 get their links to the old UI doc pointed at the merged sections. May I make those edits? → Yes: repoint the tasks’ links to the merged sections (Hakan, 2026-12-19).",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -23210,11 +23260,20 @@
           "outcome": "approved"
         }
       ],
-      "waiting_on": "user",
-      "questions": [
-        "CR-474 is approved. What is left is the task edits its summary lists: ATM-1129, 1130, 1132, 1133 and 1136 to 1142 get their links to the old UI doc pointed at the merged sections. May I make those edits?"
+      "blocks": [
+        {
+          "from": "2026-12-19T19:10:04Z",
+          "to": "2026-12-19T20:49:29Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-19T19:10:04Z"
+      "attempts": [
+        {
+          "from": "2026-12-19T19:10:00Z",
+          "to": "2026-12-19T19:10:04Z",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28d96-f3f2-7368-a1bd-6058e270a5e6",
@@ -23228,7 +23287,7 @@
       "description": "Split from ATM-982 (2026-12-19, Hakan): ATM-982 made the actions answer at once (the routes answer a comment, reply, resolve or edit with its chain, and the page applies it, `review_pages::review_change`); this is the store's API it asked for, from [the analysis](docs/code-reviews-analysis.md) §3.4 (CR-440 c1), in `crates/atm-review/src/store.rs`. It is the API sidedb's review store implements too ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1, §6), so it is shaped for both.\n\n## Change\n- **Writes answer with what they changed:** `add_comment`, `reply`, `resolve`, `set_status`, `add_round` return the changed chain, round or header and the review's new version, so `review_change` no longer reads the review again after the write.\n- **A change feed** replaces `subscribe` and `stamp`: `changes(since) -> (Vec<ReviewChange>, Cursor)`, each naming its review and what changed (a comment, a reply, a resolve, a round, a status, a decision). ATM-1140's toast is built on it; it has sidedb's feed's shape. The folder store makes it from the file watcher it has.\n- **`reviews()` becomes queries** such as `waiting_on(actor)`.\n- **A version per review,** with every read and write: the page's `ETag`, and a decision made on a stale view refused.\n\nNot here: the folder store's own speed-ups (summaries cached per folder, a lock per folder), as sidedb's store replaces them; the diff cache, ATM-1071's (`round_diff` goes with it).\n\n## Tests\nUnit tests for each part of the API, on the folder store (`TestDir`) and the memory store; the routes' tests for answers carrying the version; the feed's order and cursor (none, one, many changes; a cursor from before a restart).",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [
         "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
       ],
@@ -23238,7 +23297,7 @@
         "docs/adr/ADR-017-atm-on-sidedb.md"
       ],
       "created_at": "2026-12-19T09:16:49Z",
-      "updated_at": "2026-12-19T11:28:28Z",
+      "updated_at": "2026-12-19T20:49:31Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23249,19 +23308,29 @@
       ],
       "sprint": "Code Reviews That Work",
       "number": 1147,
-      "started_at": "2026-12-19T11:15:01Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
       "commit": "ca84a3091bf3299c1628f127732609b30bb89a0f",
-      "waiting_on": "user",
-      "questions": [
-        "Done in ca84a30: a version per review, a hash of the review, and every store write answering with what it changed and that version. Left: the change feed replacing subscribe and stamp, which overlaps ATM-1077’s open question. Build the feed now in the folder store from its file watcher, kept in memory, a cursor from before a restart answering reset? Or leave the feed to sidedb’s review store and finish this task without it?",
-        "Queries: move the waiting-on-you rule into the store as waiting_on of an actor, and keep reviews for the listen cursor, the reviews list and the timeline, which need every review whole, until sidedb indexes them. OK, or a query for each now?"
+      "blocks": [
+        {
+          "from": "2026-12-19T11:28:28Z",
+          "to": "2026-12-19T20:49:31Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-19T11:28:28Z"
+      "attempts": [
+        {
+          "from": "2026-12-19T11:15:01Z",
+          "to": "2026-12-19T11:28:28Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-19T20:49:31Z",
+          "kind": "answer",
+          "text": "Done in ca84a30: a version per review, a hash of the review, and every store write answering with what it changed and that version. Left: the change feed replacing subscribe and stamp, which overlaps ATM-1077’s open question. Build the feed now in the folder store from its file watcher, kept in memory, a cursor from before a restart answering reset? Or leave the feed to sidedb’s review store and finish this task without it? → Leave the change feed to sidedb’s review store, finish without it (Hakan, 2026-12-19).; Queries: move the waiting-on-you rule into the store as waiting_on of an actor, and keep reviews for the listen cursor, the reviews list and the timeline, which need every review whole, until sidedb indexes them. OK, or a query for each now? → waiting_on(actor) only, reviews() kept for the readers that need every review whole (Hakan, 2026-12-19).",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
