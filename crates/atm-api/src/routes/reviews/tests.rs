@@ -267,6 +267,75 @@ fn a_live_pages_poll_gets_a_304_while_its_working_copy_is_the_same() {
     assert_ne!(after.tag(), tag);
 }
 
+/// ATM-1130: the page places a comment by its line's blame origin; one whose line a later round's commit changed is
+/// answered outdated, naming that commit, where it was made kept
+#[test]
+fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_commit() {
+    use atm_lib::reviews::{
+        FileStatus, NewReview, NewRound, Patch, ReviewStore, RoundKind, Status,
+    };
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("base", "base", &[("a.txt", Some(b"one\ntwo\n"))]);
+    repo.commit_on_head("c1", "c1", &[("a.txt", Some(b"one\nTWO\n"))]);
+    repo.commit_on_head("c2", "c2", &[("a.txt", Some(b"one\nzwei\n"))]);
+    let dir = TestDir::new();
+    let fixture = reviewed(&repo).with_state_dir(dir.path());
+    let member = fixture.member("p1");
+    // The fake repository's commit named `name`: its name's SHA-1
+    let id = |name: &str| atm_common::sha1::sha1_hex(name.as_bytes());
+    let range = |base: &str, head: &str| NewRound {
+        kind: RoundKind::Range {
+            base: id(base),
+            head: id(head),
+        },
+        submodule: None,
+        files: vec![atm_common::review::FileChange {
+            path: "a.txt".into(),
+            status: FileStatus::Modified,
+            binary: false,
+        }],
+        patch: Patch(String::new()),
+        by: "claude:a".into(),
+        note: None,
+    };
+    let mut user = member.project_as_user().unwrap();
+    let opened = atm_lib::reviews::create(
+        &mut user,
+        NewReview {
+            title: "Upper case".into(),
+            summary: String::new(),
+            tasks: Vec::new(),
+            author: Some("claude:a".into()),
+            reviewers: Vec::new(),
+            baseline: None,
+            status: Status::Waiting,
+            first: range("base", "c1"),
+        },
+    )
+    .unwrap();
+    let on_two = atm_lib::review_requests::NewComment {
+        path: Some("a.txt".into()),
+        lines: Some((2, 2)),
+        side: atm_lib::reviews::Side::New,
+        quote: Some("TWO".into()),
+        round: None,
+        body: "Why upper case?".into(),
+    };
+    atm_lib::review_requests::add_comment(&user, &opened.reference, on_two).unwrap();
+    atm_lib::reviews::store(&user)
+        .unwrap()
+        .add_round(&opened.id, range("c1", "c2"))
+        .unwrap();
+    let page = answer(get_review(&member, &opened.reference, &query(""), &plain()));
+    assert_eq!(page.status, StatusCode::OK, "{}", page.json());
+    let chain = &page.unstamped()["chains"][0];
+    assert_eq!(chain["outdated_by"], id("c2"));
+    assert_eq!(
+        (&chain["placed"], &chain["drifted"]),
+        (&Value::Null, &json!({"round": 1, "lines": [2, 2]}))
+    );
+}
+
 /// ATM-612: the user's drafts, read as the user, never cached: none, then each one made, changed, thrown away
 #[test]
 fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {
