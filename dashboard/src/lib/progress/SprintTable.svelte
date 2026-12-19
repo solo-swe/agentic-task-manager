@@ -190,3 +190,22 @@
     </td>
   </tr>
 {/snippet}
+
+<style>
+  /* ATM-1144: from app.css (the table itself is ComponentTable's too, in app.css). T-241: not-started sprints muted */
+  .phase-table tr.not-started td {
+    color: var(--text-muted);
+  }
+  .phase-table tr.not-started .phase-badge,
+  .phase-table tr.not-started .phase-name {
+    opacity: 0.7;
+  }
+  .estimate-calendar {
+    margin-top: var(--space-1);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .estimate-none {
+    color: var(--text-muted);
+  }
+</style>

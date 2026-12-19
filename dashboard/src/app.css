@@ -3416,10 +3416,7 @@ svg.graph-minimap.hidden {
   cursor: pointer;
 }
 
-/* Progress tab */
-.progress-view {
-  padding: 0 var(--space-2);
-}
+/* Progress tab: what its tables share. A table's basis line (SprintTable, ComponentTable) */
 .progress-basis {
   font-size: var(--text-md);
   color: var(--text-muted);
@@ -3429,92 +3426,14 @@ svg.graph-minimap.hidden {
   font-family: 'SF Mono', Menlo, Consolas, monospace;
   font-size: var(--text-sm);
 }
-/* An ⓘ that explains a section (InfoTip.svelte, T-240) */
-.infotip {
-  position: relative;
-  display: inline-flex;
-  vertical-align: middle;
-}
-.infotip-button {
-  display: inline-flex;
-  padding: var(--space-1);
-  border: none;
-  border-radius: var(--radius-round);
-  background: none;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.infotip-button:hover,
-.infotip-button[aria-expanded='true'] {
-  color: var(--accent);
-}
-.infotip-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: -8px;
-  z-index: 70;
-  display: block;
-  width: 340px;
-  max-width: calc(100vw - 48px);
-  padding: var(--space-6) var(--space-6);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--overlay) 45%, transparent);
-  font-size: var(--text-md);
-  font-weight: normal;
-  line-height: 1.45;
-  color: var(--text);
-  text-transform: none;
-  letter-spacing: normal;
-  white-space: normal;
-}
-.infotip-popover p {
-  margin: 0 0 var(--space-4);
-}
-.infotip-popover p:last-child {
-  margin-bottom: 0;
-}
-.infotip-popover strong {
-  color: var(--text);
-}
 
-/* Which tasks the Progress tab shows when the search or filters pick a slice (ProgressTab.svelte, T-239) */
-.progress-filter-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-6);
-  margin-bottom: var(--space-6);
-  padding: var(--space-4) var(--space-6);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  font-size: var(--text-md);
-  color: var(--text-muted);
-}
-.progress-filter-banner strong {
-  color: var(--text);
-}
-.progress-filter-banner .link-button {
-  margin-left: auto;
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  color: var(--accent);
-  cursor: pointer;
-}
-.progress-filter-banner .link-button:hover {
-  text-decoration: underline;
-}
-
+/* Nothing to show (ProgressTab, OverviewProgress) */
 .progress-empty {
   color: var(--text-muted);
   font-size: var(--text-lg);
   padding: var(--space-6) 0;
 }
+/* The sprints' and the components' tables (SprintTable, ComponentTable) */
 .phase-table {
   width: 100%;
   border-collapse: collapse;
@@ -3556,139 +3475,9 @@ svg.graph-minimap.hidden {
 .phase-in-review {
   color: var(--yellow);
 }
-.estimate-calendar {
-  margin-top: var(--space-1);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.estimate-none {
-  color: var(--text-muted);
-}
 
-/* Burndown chart. Its series colors are tokens (tokens.css), which the themes set per mode (src/themes/). */
-.burndown {
-  position: relative;
-  margin-bottom: var(--space-7);
-}
-.burndown-legend {
-  display: flex;
-  gap: var(--space-7);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  margin-bottom: var(--space-2);
-}
-.burndown-legend .swatch {
-  display: inline-block;
-  width: 14px;
-  height: 0;
-  border-top: 2px solid;
-  vertical-align: middle;
-  margin-right: var(--space-3);
-}
-.burndown-legend .swatch.remaining {
-  border-color: var(--series-remaining);
-}
-.burndown-legend .swatch.scope {
-  border-color: var(--series-scope);
-}
-.burndown-legend .swatch.forecast {
-  border-color: var(--series-remaining);
-  border-top-style: dashed;
-}
-.burndown svg {
-  display: block;
-  overflow: visible;
-}
-.burndown-grid {
-  stroke: var(--border);
-  stroke-width: 1;
-}
-.burndown-axis {
-  fill: var(--text-muted);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-.burndown-now {
-  stroke: var(--text-muted);
-  stroke-width: 1;
-  opacity: 0.6;
-}
-/* The focused (or current) sprint's due date (SR-7.4) */
-.burndown-due {
-  stroke: var(--red);
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
-  opacity: 0.7;
-}
-.burndown-due-label {
-  fill: var(--red);
-}
-.burndown-scope,
-.burndown-remaining {
-  fill: none;
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-.burndown-scope {
-  stroke: var(--series-scope);
-}
-.burndown-remaining {
-  stroke: var(--series-remaining);
-}
-.burndown-forecast {
-  stroke: var(--series-remaining);
-  stroke-width: 2;
-  stroke-dasharray: 5 4;
-}
-.burndown-fan {
-  fill: var(--series-remaining);
-  opacity: 0.12;
-}
-.burndown-dot {
-  stroke: var(--surface);
-  stroke-width: 2;
-}
-.burndown-dot.scope {
-  fill: var(--series-scope);
-}
-.burndown-dot.remaining {
-  fill: var(--series-remaining);
-}
-.burndown-label {
-  fill: var(--text);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-.burndown-forecast-label,
-.burndown-waiting-label {
-  fill: var(--text-muted);
-  font-weight: 400;
-}
-.burndown-crosshair {
-  stroke: var(--text-muted);
-  stroke-width: 1;
-  pointer-events: none;
-}
-.burndown-hit {
-  fill: transparent;
-  cursor: crosshair;
-}
-.burndown-tooltip {
-  position: absolute;
-  min-width: 150px;
-  padding: var(--space-3) var(--space-5);
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  color: var(--text);
-  pointer-events: none;
-}
-.burndown-tooltip .title {
-  color: var(--text-muted);
-  margin-bottom: var(--space-1);
-}
-
+/* A Progress section's heading row: its title with an ⓘ, the focus, and a range picker at its end (ProgressTab,
+   OverviewProgress; the title alone: ComponentTable, ReleaseView, VelocityChart) */
 .burndown-scope-row {
   display: flex;
   align-items: center;
@@ -3711,15 +3500,6 @@ svg.graph-minimap.hidden {
 .burndown-range {
   margin-left: auto;
 }
-.burndown-all {
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--accent);
-  cursor: pointer;
-}
 .phase-table tr.selectable {
   cursor: pointer;
 }
@@ -3738,13 +3518,7 @@ svg.graph-minimap.hidden {
   font-size: var(--text-md);
   color: var(--text);
 }
-.phase-table tr.not-started td {
-  color: var(--text-muted);
-}
-.phase-table tr.not-started .phase-badge,
-.phase-table tr.not-started .phase-name {
-  opacity: 0.7;
-}
+/* The finished rows folded into one (SprintTable, and ReleaseView's released ones) */
 .phase-finished-toggle {
   display: flex;
   align-items: center;

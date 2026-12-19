@@ -189,7 +189,50 @@
 </div>
 
 <style>
-  /* ATM-1144: from app.css. Where the time went, for the burndown's range (T-242) */
+  /* ATM-1144: from app.css */
+  .progress-view {
+    padding: 0 var(--space-2);
+  }
+  /* Which tasks the tab shows when the search or filters pick a slice (T-239) */
+  .progress-filter-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-6);
+    margin-bottom: var(--space-6);
+    padding: var(--space-4) var(--space-6);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    font-size: var(--text-md);
+    color: var(--text-muted);
+  }
+  .progress-filter-banner strong {
+    color: var(--text);
+  }
+  .progress-filter-banner .link-button {
+    margin-left: auto;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .progress-filter-banner .link-button:hover {
+    text-decoration: underline;
+  }
+  .burndown-all {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    font-size: var(--text-sm);
+    color: var(--accent);
+    cursor: pointer;
+  }
+  /* Where the time went, for the burndown's range (T-242) */
   .progress-time-use {
     margin-top: var(--space-9);
     max-width: 640px;

@@ -63,3 +63,56 @@
     </Popover.ContentStatic>
   </Popover.Root>
 </span>
+
+<style>
+  /* ATM-1144: from app.css (T-240). A caller may place the popover elsewhere (MachineProjects opens it upward) */
+  .infotip {
+    position: relative;
+    display: inline-flex;
+    vertical-align: middle;
+  }
+  .infotip-button {
+    display: inline-flex;
+    padding: var(--space-1);
+    border: none;
+    border-radius: var(--radius-round);
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .infotip-button:hover,
+  .infotip-button[aria-expanded='true'] {
+    color: var(--accent);
+  }
+  .infotip-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: -8px;
+    z-index: 70;
+    display: block;
+    width: 340px;
+    max-width: calc(100vw - 48px);
+    padding: var(--space-6) var(--space-6);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--overlay) 45%, transparent);
+    font-size: var(--text-md);
+    font-weight: normal;
+    line-height: 1.45;
+    color: var(--text);
+    text-transform: none;
+    letter-spacing: normal;
+    white-space: normal;
+  }
+  /* Its text is the caller's */
+  .infotip-popover :global(p) {
+    margin: 0 0 var(--space-4);
+  }
+  .infotip-popover :global(p:last-child) {
+    margin-bottom: 0;
+  }
+  .infotip-popover :global(strong) {
+    color: var(--text);
+  }
+</style>
