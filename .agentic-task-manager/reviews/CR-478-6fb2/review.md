@@ -2,12 +2,12 @@
 id = "01a29000-7652-764e-9ebf-c25aefd76fb2"
 number = 478
 title = "Component styles out of app.css"
-status = "open"
+status = "approved"
 tasks = ["ATM-1144"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T20:31:19Z
-updated = 2026-12-19T20:31:19Z
+updated = 2026-12-19T20:39:39Z
 +++
 
 Component styles out of `app.css` (ATM-1144). A rule moved into a component's `<style>` only where that component alone writes the class. A class two or more components use stays in `app.css`, under a comment naming its users.

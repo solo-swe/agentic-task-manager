@@ -2,12 +2,12 @@
 id = "01a28de5-ea2f-73c7-9c70-aca6c60cb4c6"
 number = 471
 title = "ATM-1071: rounds are commits, their diffs derived, never stored"
-status = "open"
+status = "approved"
 tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T10:43:04Z
-updated = 2026-12-19T20:25:13Z
+updated = 2026-12-19T20:38:33Z
 +++
 
 ADR-018 §11 task 1: a review round is a commit, its diff derived and never stored. Built model first (no I/O, unit-tested on atm-vcs's fake and mocks), then wired in.

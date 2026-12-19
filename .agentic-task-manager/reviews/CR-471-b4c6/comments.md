@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-19T18:29:47Z · c1
+- [x] **Hakan Serce** · 2026-12-19T18:29:47Z · c1
   Are we following the adr?
   - **claude:04883633** · 2026-12-19T18:34:06Z · c2
     Mostly, with four differences from ADR-018, two of them choices I made that you may want undone:
