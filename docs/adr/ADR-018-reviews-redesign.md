@@ -56,7 +56,8 @@ Two answers were weighed and both fall short:
    has.
 2. **Every changed line has an owner**, deterministically: its blame origin (the commit that last changed it) mapped to
    a task by atm's commit → task record. Other tasks' lines in a range are **told apart**, never taken out.
-3. **A comment's anchor is its line's blame origin**: (origin commit, path, line in that commit). It doesn't move when
+3. **A comment's anchor is its line's blame origin**: the file as it was in the origin commit (a `FileVersion`: that
+   commit and the path the file had there) and the line in it. It doesn't move when
    later commits shift the line. Each review keeps **its own list** of comments.
 4. **Live reviews** have a baseline and no rounds. A comment on a line not committed yet is anchored to *live*, and
    re-anchored when `atm vcs commit` commits that line.
@@ -156,13 +157,39 @@ classDiagram
     <<enumeration>>
     Line(LineOrigin)
     Live(LivePosition)
-    File(RepoPath)
+    File(FileVersion)
     Review
   }
   class LineOrigin {
+    file: FileVersion
+    line: LineNumber
+  }
+
+  %% Files: a path is only a path; a file is a path in a commit, and renames are what a diff or a history says
+  class RepoPath {
+    <<newtype>>
+  }
+  class FileVersion {
     commit: CommitId
     path: RepoPath
-    line: LineNumber
+  }
+  class FileChange {
+    <<derived>>
+    kind: ChangeKind
+    hunks: Vec~Hunk~
+  }
+  class ChangeKind {
+    <<enumeration>>
+    Added(RepoPath)
+    Deleted(RepoPath)
+    Modified(RepoPath)
+    Renamed(from, to, Similarity)
+    Copied(from, to, Similarity)
+  }
+  class FileHistory {
+    <<derived>>
+    versions: Vec~FileVersionChange~
+    path_in(CommitId) FileFate
   }
 
   %% Whose line is it: derived, never stored
@@ -213,7 +240,13 @@ classDiagram
   Chain "1" *-- "0..1" Resolution
   Chain --> Anchor
   Anchor --> LineOrigin
-  LineOrigin --> Commit : origin
+  Anchor --> FileVersion
+  LineOrigin --> FileVersion : in
+  FileVersion --> Commit : at
+  FileVersion --> RepoPath : path
+  DiffRecipe ..> FileChange : yields
+  FileChange --> ChangeKind
+  FileHistory "1" *-- "*" FileVersion : renames followed
 
   LineOwner --> LineOrigin
   LineOwner --> Owner
@@ -250,7 +283,12 @@ What each one is, and what it promises:
 - **Anchor:** where a chain points.
   - `Line`: a blame origin.
   - `Live`: a position in an uncommitted file.
-  - `File`: a whole file.
+  - `File`: a whole file, as a `FileVersion`.
+- **RepoPath**, **FileVersion**, **FileChange** and **FileHistory:** a `RepoPath` is only a path, with no knowledge of
+  renames. A `FileVersion` is a file as it is in one commit (the commit and the path it has there); every path in the
+  model is one of these. A `FileChange` is what a diff says happened to a file, a rename included (`Renamed`, from and
+  to, with how alike). A `FileHistory` is a file's versions back through its renames. The last two are derived from
+  the VCS, never stored (§4.5.1).
   - `Review`: the whole review.
 - **LineOwner** and **Owner:** the answer to "whose is this line", derived and cached, never stored.
 - **LineAnnotation**, **ReviewIndex** and **ChainIndex:** the code viewer's answer for a line (its owner, its history
@@ -382,23 +420,32 @@ rounds in between (§8.1).
 fn attribute(recipe: &DiffRecipe, vcs: &impl VersionControl, owners: &CommitOwners) -> Result<Vec<FileOwners>> {
     let mut files = Vec::new();
     for file in changes(recipe, vcs)? {
-        let blame = vcs.blame(&recipe.to, &file.path, &recipe.from)?; // the blame of the range from..to
-        let lines = blame
-            .lines_in(&file.hunks)
-            .map(|line| LineOwner {
-                line: line.number,
-                owner: match &line.origin {
-                    None => Owner::Baseline,
-                    Some(origin) => owners
-                        .task_of(&origin.commit)
-                        .map_or_else(|| Owner::Unknown(origin.commit.clone()), Owner::Task),
-                },
-                origin: line.origin.unwrap_or_else(|| LineOrigin::boundary(&file.path, line.number)),
-            })
-            .collect();
+        // the file at each end: none at `to` when deleted, none at `from` when added; a rename has both, at two paths
+        let after = file.kind.path_after().map(|path| FileVersion { commit: recipe.to.clone(), path });
+        let before = file.kind.path_before().map(|path| FileVersion { commit: recipe.from.clone(), path });
+        let lines = match &after {
+            Some(after) => vcs
+                .blame(after, &recipe.from)? // the blame of the range from..to, renames followed
+                .lines_in(&file.hunks)
+                .map(|line| LineOwner {
+                    line: line.number,
+                    owner: match &line.origin {
+                        None => Owner::Baseline,
+                        Some(origin) => owners
+                            .task_of(&origin.file.commit)
+                            .map_or_else(|| Owner::Unknown(origin.file.commit.clone()), Owner::Task),
+                    },
+                    origin: line.origin.unwrap_or_else(|| LineOrigin::boundary(after, line.number)),
+                })
+                .collect(),
+            None => Vec::new(),
+        };
         // deleted lines: the last commit that still had each, then the next commit on the path deleted it (C5)
-        let deleted = vcs.blame_reverse(&recipe.from, &recipe.to, &file.path)?.deleted_by(vcs, owners)?;
-        files.push(FileOwners { path: file.path, lines, deleted });
+        let deleted = match &before {
+            Some(before) => vcs.blame_reverse(before, &recipe.to)?.deleted_by(vcs, owners)?,
+            None => Vec::new(),
+        };
+        files.push(FileOwners { change: file.kind, lines, deleted });
     }
     Ok(files)
 }
@@ -411,12 +458,15 @@ commit message (`feat(ATM-1071): …`), as atm does today. With neither, the own
 ### 4.4 A comment's anchor
 
 ```rust
-/// The anchor of a comment made on `lines` of `path`, as shown in `head`: the first line's blame origin.
+/// The anchor of a comment made on `lines` of a file as shown (a round's commit, its path there): the first line's
+/// blame origin.
 /// The snippet is kept with it, to show when the lines are gone.
-fn anchor_at(head: &CommitId, path: &RepoPath, lines: LineRange, vcs: &impl VersionControl) -> Result<(Anchor, Snippet)> {
-    let line = vcs.blame_line(head, path, lines.first())?; // origin of that one line, whatever commit last changed it
-    let snippet = Snippet::from(vcs.lines(head, path, lines)?);
-    Ok((Anchor::Line(LineOrigin { commit: line.commit, path: line.path, line: line.number }), snippet))
+fn anchor_at(shown: &FileVersion, lines: LineRange, vcs: &impl VersionControl) -> Result<(Anchor, Snippet)> {
+    // the origin of the first line, whatever commit last changed it: a FileVersion (that commit, the path the file had
+    // there, renames followed back) and the line's number in it
+    let origin: LineOrigin = vcs.blame_line(shown, lines.first())?;
+    let snippet = Snippet::from(vcs.lines(shown, lines)?);
+    Ok((Anchor::Line(origin), snippet))
 }
 ```
 
@@ -439,17 +489,97 @@ pub enum Placement {
 /// Where a line-anchored chain shows in `head`: blame `head` and find the line whose origin is the anchor.
 fn place(anchor: &LineOrigin, head: &CommitId, vcs: &impl VersionControl, rewrites: &Rewrites) -> Result<Placement> {
     let Some(origin) = rewrites.follow(anchor, vcs)? else { return Ok(Placement::Lost) };
-    // the path the origin's file has in head: renames followed (`--follow`, the recipe's rename detection)
-    let Some(path) = vcs.path_in(head, &origin.commit, &origin.path)? else {
-        return Ok(Placement::Outdated { by: vcs.deleted_by(&origin.commit, head, &origin.path)? });
+    // the origin's file as it is in head, renames followed (§4.5.1)
+    let file = match path_in(head, &origin.file, vcs)? {
+        FileFate::At(file) => file,
+        FileFate::Deleted { by } => return Ok(Placement::Outdated { by }),
     };
-    let blame = vcs.blame(head, &path, &origin.commit)?;
+    let blame = vcs.blame(&file, &origin.file.commit)?;
     Ok(match blame.line_with_origin(&origin) {
-        Some(line) => Placement::On { path, line },
+        Some(line) => Placement::On { path: file.path, line },
         None => Placement::Outdated { by: vcs.changed_by(&origin, head)? }, // the line's history: the first commit after it
     })
 }
 ```
+
+#### 4.5.1 Files across renames
+
+A `RepoPath` is a path and nothing more: `src/a.rs`. It doesn't know about renames, and can't. A rename happens in a
+commit, and a path has no time: the same path can name one file in one commit, and another file in a later commit
+(deleted, then added again). And whether a change is a rename is the VCS's judgment, made from how alike the two
+files are, with a threshold the diff options set. So it isn't a fact a path could carry. Three types say what is
+there instead:
+
+- **`FileVersion`**: a file as it is in one commit, `(commit, path)`. Paths in the model are always paired with the
+  commit they are true in. A `LineOrigin` is a `FileVersion` and a line.
+- **`FileChange`**: what a diff says happened to a file between two commits: added, deleted, modified, or **renamed**
+  (or copied) from an old path, with how alike the two were. It is derived from the diff, never stored.
+- **`FileHistory`**: a file's versions back through time, renames followed: each `FileVersion` it had, newest first.
+  It is derived from the VCS's history of the path (`--follow`), and cached by commit and path.
+
+```rust
+/// A file as it is in one commit. A path alone says nothing about which file it is.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct FileVersion {
+    pub commit: CommitId,
+    pub path: RepoPath,
+}
+
+/// What a diff between two commits did to one file.
+pub struct FileChange {
+    pub kind: ChangeKind,
+    /// Its own changes (hunks), empty for a binary file or a pure rename
+    pub hunks: Vec<Hunk>,
+}
+
+pub enum ChangeKind {
+    Added { path: RepoPath },
+    Deleted { path: RepoPath },
+    Modified { path: RepoPath },
+    /// The VCS paired a deleted path with an added one, `similarity` alike, at or above the recipe's threshold
+    Renamed { from: RepoPath, to: RepoPath, similarity: Similarity },
+    Copied { from: RepoPath, to: RepoPath, similarity: Similarity },
+}
+
+/// How alike two files are, as the VCS's rename detection measures it: 0 to 100 percent.
+pub struct Similarity(Percent);
+
+/// A file's versions, newest first, renames followed: what `path_in` and the code viewer (§4.8) walk.
+pub struct FileHistory {
+    pub versions: Vec<FileVersionChange>,
+}
+
+/// One version of the file, and how the commit that made it changed it (`Renamed` where its path changed).
+pub struct FileVersionChange {
+    pub version: FileVersion,
+    pub kind: ChangeKind,
+}
+
+/// What became of a file version by `head`: still there, at the path it has now, or deleted by a commit.
+pub enum FileFate {
+    At(FileVersion),
+    Deleted { by: CommitId },
+}
+
+/// Where `file` is in `head`: its history walked forward from `file.commit` to `head`, each `Renamed` change moving
+/// the path. A path deleted and later added again is another file: its history stops at the deletion.
+fn path_in(head: &CommitId, file: &FileVersion, vcs: &impl VersionControl) -> Result<FileFate> {
+    let mut path = file.path.clone();
+    for change in vcs.changes_to(&path, &file.commit, head)? {
+        // the commits after `file.commit` up to `head` that changed the file, oldest first, renames followed
+        match change.kind {
+            ChangeKind::Renamed { to, .. } => path = to,
+            ChangeKind::Deleted { .. } => return Ok(FileFate::Deleted { by: change.version.commit }),
+            _ => {}
+        }
+    }
+    Ok(FileFate::At(FileVersion { commit: head.clone(), path }))
+}
+```
+
+The rename threshold is in `DiffOptions` (the recipe's, so the cache knows it). Two readers with different thresholds
+can see a rename differently. The anchors don't depend on it: an anchor is a `FileVersion` and a line, both facts of
+one commit, and only the way to it in another commit is the VCS's judgment.
 
 ### 4.6 Rewritten history
 
@@ -540,7 +670,8 @@ fn reanchor_live(review: &mut LiveReview, commit: &CommitId, vcs: &impl VersionC
     for chain in review.chains.iter_mut() {
         if let Anchor::Live(at) = &chain.anchor {
             if let Some(line) = vcs.line_in_commit(commit, &at.path, at.line, &at.content)? {
-                chain.anchor = Anchor::Line(LineOrigin { commit: commit.clone(), path: at.path.clone(), line });
+                let file = FileVersion { commit: commit.clone(), path: at.path.clone() };
+                chain.anchor = Anchor::Line(LineOrigin { file, line });
             }
         }
     }
@@ -597,7 +728,7 @@ impl ReviewIndex {
 
 /// Which chains are anchored to a version of a file: by the anchor's commit and path. Live chains by their path.
 struct ChainIndex {
-    anchored_at: HashMap<(CommitId, RepoPath), Vec<ChainRef>>,
+    anchored_at: HashMap<FileVersion, Vec<ChainRef>>,
     live: HashMap<RepoPath, Vec<ChainRef>>,
 }
 
@@ -644,24 +775,30 @@ enum LineVersion {
     Earlier { changed_by: CommitId },
 }
 
-/// The annotation of `lines` of `path` as it is in `at`. A range is one blame and one history walk: the VCS follows
-/// a range of lines as easily as one.
-fn annotate(at: &CommitId, path: &RepoPath, lines: LineRange, ctx: &Annotator) -> Result<Vec<LineAnnotation>> {
-    let blame = ctx.vcs.blame_range(at, path, lines)?;
+/// The annotation of `lines` of a file as it is in one commit. A range is one blame and one history walk: the VCS
+/// follows a range of lines as easily as one.
+fn annotate(shown: &FileVersion, lines: LineRange, ctx: &Annotator) -> Result<Vec<LineAnnotation>> {
+    let at = &shown.commit;
+    let blame = ctx.vcs.blame_range(shown, lines)?;
     let mut annotations = Vec::new();
     for line in blame.lines() {
-        // the line's history: its origin, then each earlier version, back to the commit that added it; rewrites
-        // followed (§4.6), so a rebased commit still finds its task and its review
-        let history = ctx.vcs.line_history(at, path, line.number)?;
+        // the line's history: its origin, then each earlier version, back to the commit that added it, each a
+        // FileVersion (renames followed: the path it had then) and a line; rewrites followed (§4.6), so a rebased
+        // commit still finds its task and its review
+        let history = ctx.vcs.line_history(shown, line.number)?;
         let changes: Vec<LineChange> = history
             .iter()
-            .map(|version| LineChange { commit: version.commit.clone(), owner: ctx.owners.owner_of(&version.commit), at: version.at })
+            .map(|version| LineChange {
+                commit: version.file.commit.clone(),
+                owner: ctx.owners.owner_of(&version.file.commit),
+                at: version.at,
+            })
             .collect();
         let reviews = changes.iter().flat_map(|change| ctx.reviews.rounds_of(&change.commit)).cloned().collect();
         // chains anchored to any version of the line, each placed in `at` to say whether it is on the line as it is
         let mut chains = Vec::new();
         for version in &history {
-            for chain in ctx.chains.anchored_at(&version.commit, &version.path) {
+            for chain in ctx.chains.anchored_at(&version.file) {
                 let anchor = ctx.anchor_of(chain);
                 if !version.holds(&anchor) {
                     continue; // anchored to another line of that version of the file
@@ -675,21 +812,23 @@ fn annotate(at: &CommitId, path: &RepoPath, lines: LineRange, ctx: &Annotator) -
                 });
             }
         }
-        annotations.push(LineAnnotation { line: line.number, owner: ctx.owners.owner_of(&line.origin.commit), history: changes, reviews, chains });
+        annotations.push(LineAnnotation { line: line.number, owner: ctx.owners.owner_of(&line.origin.file.commit), history: changes, reviews, chains });
     }
     Ok(annotations)
 }
 
 /// A whole file: the range of all its lines, plus what is on the file and not on a line of it now.
-fn annotate_file(at: &CommitId, path: &RepoPath, ctx: &Annotator) -> Result<FileAnnotation> {
-    let lines = annotate(at, path, ctx.vcs.all_lines(at, path)?, ctx)?;
-    // the file's own history (renames followed): its tasks and reviews, also those whose lines are all gone
-    let history = ctx.vcs.file_history(at, path)?;
+fn annotate_file(shown: &FileVersion, ctx: &Annotator) -> Result<FileAnnotation> {
+    let lines = annotate(shown, ctx.vcs.all_lines(shown)?, ctx)?;
+    // the file's own history (§4.5.1, renames followed): its tasks and reviews, also those whose lines are all gone
+    let history: FileHistory = ctx.vcs.file_history(shown)?;
+    let commits = || history.versions.iter().map(|v| &v.version.commit);
     Ok(FileAnnotation {
-        tasks: history.iter().map(|commit| ctx.owners.owner_of(commit)).collect::<OwnerSet>(),
-        reviews: history.iter().flat_map(|commit| ctx.reviews.rounds_of(commit)).cloned().collect(),
-        // chains on the file as a whole, and chains whose lines were deleted (shown as in §8.2, with their snippets)
-        file_chains: ctx.chains.on_file(path, &history),
+        tasks: commits().map(|commit| ctx.owners.owner_of(commit)).collect::<OwnerSet>(),
+        reviews: commits().flat_map(|commit| ctx.reviews.rounds_of(commit)).cloned().collect(),
+        // chains on the file as a whole, and chains whose lines were deleted (shown as in §8.2, with their snippets),
+        // under every path the file had
+        file_chains: ctx.chains.on_file(&history),
         lines,
     })
 }
@@ -790,8 +929,11 @@ that still had each deleted line. The next commit on that path deleted it, and t
 A chain on a line later deleted still shows in its review, as **on a deleted line**, with its snippet. It is found
 from the review's own list, not from the lines.
 
-**C6. Renames.** The recipe's rename detection pairs the old and new paths. `place()` follows the origin's file into
-the head (`path_in`), so a chain follows its file through a rename (the gap CR-443 c7 found).
+**C6. Renames.** A path never tracks renames: a `RepoPath` is only a path, and a path is always paired with its commit
+as a `FileVersion` (§4.5.1). A round's diff reports a rename as a `FileChange` of kind `Renamed`, from the recipe's
+rename detection. `place()` follows the anchor's file into the head with `path_in`, walking the file's history
+forward one rename at a time. So a chain follows its file through a rename (the gap CR-443 c7 found), and a path
+deleted and added again is another file, whose chains show as outdated, deleted by that commit.
 
 **C7. Binary files.** They are files like the others. A round lists every file its range changes, and the viewer
 shows an image old and new side by side. There is nothing to attribute line by line, so the file's owner is the task
