@@ -53,3 +53,10 @@
                     Shall I add those to ADR-018?
                     - **Hakan Serce** · 2026-12-19T08:20:17Z · c11
                       add
+                      - **claude:04883633** · 2026-12-19T08:22:14Z · c12
+                        Added in 9e35e8f ([ADR-018](docs/adr/ADR-018-reviews-redesign.md)):
+
+                        - §3: `Comment` has a `state: CommentState { Draft, Published }`. A draft is a comment like any other, kept in the review with the rest and shown to its author only until it is published. There is no separate store of drafts.
+                        - §4.1: `CodeReview::approval(reader)` is refused while a chain the reader can see is open, one begun by their own draft included. The page, the CLI and the route all ask it.
+                        - §7: the review's chains hold their drafts among their comments.
+                        - §11: task 3 (comments anchored by blame origin) moves the drafts into the review, and `approval` replaces what ATM-1135 joins in today. The cases for `approval` are in §11.1's table.
