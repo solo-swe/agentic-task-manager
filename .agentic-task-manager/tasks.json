@@ -3382,14 +3382,14 @@
       "description": "The part of ATM-660 (CR-132) not built, from audit L2 ([the report](docs/codebase-audit-2026-11.md#l2-high-security-the-review-gate-rests-on-the-actors-name-starting-with-claude-checked-in-part)). Since ATM-660 every harness that puts a marker in its commands' environment (Claude Code, Codex, Gemini CLI, OpenCode, `AI_AGENT`) gets an agent identity. Cursor's and Copilot's agents were thought to set none.\n\n## Decided (Hakan, 2026-12-18, after CR-440)\nNo new concepts: no marker of atm's, no opt-in, no strict mode, no process ancestry or heuristics. atm detects an agent only where it can do so deterministically and reliably; where it can't, it doesn't try ([the analysis](docs/code-reviews-analysis.md) §3.7).\n\nThe premise is out of date:\n- **Cursor** documents `CURSOR_AGENT` in its agent's terminals ([its terminal docs](https://cursor.com/docs/agent/tools/terminal.md)); a forum report says its CLI once missed it.\n- **Copilot's agent in VS Code** is reported to set `AI_AGENT` (which atm already reads) and `COPILOT_AGENT=1` on the terminals it creates, from VS Code's source as third-party detectors cite it, not from its docs.\n\n## Change\n- Confirm each variable from the harness's own docs or source, and in a real run where one is at hand.\n- Read the confirmed ones in `atm_lib::actor` as the other harnesses' are (`Harness::Cursor`, `Harness::Copilot`), with a session ID where the harness gives one.\n- One that can't be confirmed is left out, and the outcome says so.\n- The security doc's review-modes paragraph names the harnesses detected.\n\n## Tests\n`actor.rs`'s table of environments gets each new variable, alone and beside the others.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/actor.rs",
         "docs/security-architecture.md"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-18T04:00:05Z",
+      "updated_at": "2026-12-19T20:30:05Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -3401,7 +3401,16 @@
           "from": "2026-12-17T07:06:55Z"
         }
       ],
-      "sprint": "Code Reviews That Work"
+      "sprint": "Code Reviews That Work",
+      "skipped_at": "2026-12-19T20:30:05Z",
+      "notes": [
+        {
+          "at": "2026-12-19T20:30:05Z",
+          "kind": "note",
+          "text": "Skipped: Skipped on Hakan’s word (2026-12-19).",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a21f71-8b52-7370-aadb-53952c2cecf8",
@@ -23030,7 +23039,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-19T07:34:27Z",
-      "updated_at": "2026-12-19T20:21:21Z",
+      "updated_at": "2026-12-19T20:22:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23050,7 +23059,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "98637dc6e0794c908f47d9cba68b472f1f870eed"
+      "commit": "623ebd009298f5d228ea55fbb7c54dc0fa7e3ce3"
     },
     {
       "id": "01a28d3c-58de-738a-aae8-559324ba8f06",
