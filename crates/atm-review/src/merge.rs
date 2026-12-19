@@ -404,6 +404,7 @@ mod tests {
             tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
             author: Some(Actor::from("claude:A")),
             reviewers: Vec::new(),
+            baseline: None,
             created: at_time(T1),
             updated: at_time(updated),
         }

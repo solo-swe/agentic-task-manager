@@ -36,7 +36,8 @@
   give, and atm says so when it moved it (the first round's base is where the review starts). Every commit in that
   range is in the round, another task's made on the same branch meanwhile too: commit your fixes with
   `atm vcs commit <key>`, whose message names the task, so its lines are told apart as yours. atm keeps each round's
-  commit, so a deleted branch doesn't lose it. A files round keeps the files the last one reviewed (naming more adds
+  commit (under `refs/atm/rounds/`, which `/atm-push` fetches and pushes), so a deleted branch doesn't lose it, here
+  or in another clone. A files round keeps the files the last one reviewed (naming more adds
   them). The reviewer sees the
   fix as *Round N only*, everything since an earlier round as *since round M*, and the whole change from the review's
   base. **Say what the round changed in its own note:** `atm review round CR-7 --note-file <file>` (Markdown: what

@@ -86,16 +86,18 @@ fn reviewed(repo: &Vcs, review: &Review, sha: &str) -> bool {
                 .and_then(|(b, h)| repo.commits_between(&b, &h))
                 .is_ok_and(|commits| commits.iter().any(|(c, _)| same(c.as_ref())))
     };
-    let mut before: Option<&str> = None;
+    // Where the next commit round starts: the review's baseline for its first, then where the round before ended
+    let mut before: Option<&str> = review
+        .header
+        .baseline
+        .as_ref()
+        .map(atm_common::ObjectId::as_str);
     review.rounds.iter().any(|round| {
         let held = match &round.kind {
             RoundKind::Range { base, head } => holds(base, head),
-            RoundKind::Commit {
-                commit, baseline, ..
-            } => baseline
-                .as_deref()
-                .or(before)
-                .map_or_else(|| same(commit), |start| holds(start, commit)),
+            RoundKind::Commit { commit, .. } => {
+                before.map_or_else(|| same(commit), |start| holds(start, commit))
+            }
             RoundKind::Commits { head, commits, .. } => {
                 same(head) || commits.iter().any(|c| same(c))
             }

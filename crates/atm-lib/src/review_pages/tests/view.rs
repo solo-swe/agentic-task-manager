@@ -51,6 +51,7 @@ fn reviewed() -> (FakeRepository, Review) {
             tasks: Vec::new(),
             author: None,
             reviewers: Vec::new(),
+            baseline: None,
             created: atm_common::Instant::EPOCH,
             updated: atm_common::Instant::EPOCH,
         },

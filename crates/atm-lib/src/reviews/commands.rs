@@ -1,7 +1,9 @@
 //! The review commands: open, round, summary, submit, close, the tasks named.
 
 use atm_common::task::NoteText;
-use atm_common::{TaskHandle, TaskId};
+use atm_common::{ObjectId, TaskHandle, TaskId};
+
+use atm_review::rounds::RangeRound;
 
 use crate::lifecycle::Event;
 use crate::state::SkipResolution;
@@ -75,8 +77,8 @@ pub struct AddedRound {
     pub recorded: Option<String>,
 }
 
-/// The author's next round, recorded as its increment (ATM-725, [`atm_review::rounds::as_increment`]): the review is open again,
-/// and its tasks in progress go back in review.
+/// The author's next round, recorded as its increment (ATM-725, [`atm_review::rounds::as_increment`]): the review is
+/// open again, and its tasks in progress go back in review.
 ///
 /// # Errors
 /// What the review's rules refuse, or a store error.
@@ -85,6 +87,29 @@ pub fn add_round(
     reference: &ReviewRef,
     round: NewRound,
 ) -> Result<AddedRound> {
+    round_added(project, reference, round, None)
+}
+
+/// The author's next round made of a commit range, as [`add_round`]: recorded from where the round before ended, and
+/// saying so when the range started elsewhere.
+///
+/// # Errors
+/// As [`add_round`]'s.
+pub fn add_range_round(
+    project: &mut Project,
+    reference: &ReviewRef,
+    range: RangeRound,
+) -> Result<AddedRound> {
+    round_added(project, reference, range.round, Some(&range.base))
+}
+
+/// [`add_round`], `base` where the range the round was made of starts.
+fn round_added(
+    project: &mut Project,
+    reference: &ReviewRef,
+    round: NewRound,
+    base: Option<&ObjectId>,
+) -> Result<AddedRound> {
     let mut reviews = store(project)?;
     // Checked whole first (ATM-633, ATM-594): a round is never kept without its tasks going back in review
     let before = reviews.get_review(reference)?;
@@ -92,7 +117,7 @@ pub fn add_round(
     // Its note is the author's, whatever atm records its range as (ATM-1115)
     let note = round.note.clone();
     let (mut round, recorded) = match project.vcs() {
-        Some(vcs) => atm_review::rounds::as_increment(&vcs, &before, round),
+        Some(vcs) => atm_review::rounds::as_increment(&vcs, &before, round, base),
         None => (round, None),
     };
     round.note = note;

@@ -28,6 +28,7 @@ pub(super) fn new_review(title: &str) -> NewReview {
         tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(agent()),
         reviewers: vec![hakan()],
+        baseline: None,
         status: Status::Waiting,
         first: NewRound {
             kind: RoundKind::Range {
@@ -153,7 +154,6 @@ fn a_commit_round_is_kept_with_no_diff() {
     commit.kind = RoundKind::Commit {
         commit: "c3".repeat(20),
         version: std::num::NonZeroU32::MIN,
-        baseline: None,
     };
     assert_eq!(
         reviews
@@ -169,10 +169,19 @@ fn a_commit_round_is_kept_with_no_diff() {
         .join("rounds");
     assert!(rounds.join("2.json").is_file());
     assert!(!rounds.join("2.diff").exists(), "no diff stored");
+    // Nor the files it changed: derived from its commits when read (ADR-018 §7)
+    assert_eq!(commit.files.len(), 1, "a round with files given");
+    let stored = std::fs::read_to_string(rounds.join("2.json")).unwrap();
+    assert!(!stored.contains("\"files\""), "{stored}");
     let again = FileStore::open(&task_dir).unwrap();
     let review = again.get_review(&header.reference).unwrap();
     assert_eq!(review.rounds[1].kind, commit.kind);
-    assert_eq!(review.rounds[1].files, commit.files);
+    assert_eq!(review.rounds[1].files, Vec::new());
+    assert_eq!(
+        review.rounds[0].files,
+        new_review("").first.files,
+        "another kind's kept"
+    );
     assert!(matches!(
         again.round_diff(&header.id, 2),
         Err(atm_common::Error::NotFound(_))
@@ -257,6 +266,7 @@ fn plant(task_dir: &Path, number: u32, title: &str, created: &str) -> ReviewHead
         tasks: Vec::new(),
         author: Some(agent()),
         reviewers: Vec::new(),
+        baseline: None,
         created: atm_common::Instant::parse(created).unwrap(),
         updated: atm_common::Instant::parse(created).unwrap(),
     };

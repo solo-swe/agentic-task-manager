@@ -151,6 +151,7 @@ fn header() -> ReviewHeader {
         tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(Actor::from("claude:0f56a916")),
         reviewers: vec![Actor::from("Hakan Serce")],
+        baseline: None,
         created: at("2026-11-17T03:20:00Z"),
         updated: at("2026-11-17T04:02:00Z"),
     }
@@ -224,6 +225,44 @@ fn review_md_is_the_header_in_toml_then_the_summary_and_reads_back() {
     let text = review_md::write(&unknown, "").unwrap();
     assert!(!text.contains("author"), "{text}");
     assert_eq!(review_md::read(&text).unwrap().0.author, None);
+    assert!(!text.contains("baseline"), "none: left out\n{text}");
+}
+
+/// ADR-018 §7: a review of commit rounds keeps its baseline, written after its reviewers and read back
+#[test]
+fn a_reviews_baseline_is_written_in_its_header_and_read_back() {
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let based = ReviewHeader {
+        baseline: Some(atm_common::ObjectId::parse(sha).unwrap()),
+        ..header()
+    };
+    let text = review_md::write(&based, "").unwrap();
+    assert!(
+        text.contains(&format!(
+            "reviewers = [\"Hakan Serce\"]\nbaseline = \"{sha}\"\n"
+        )),
+        "{text}"
+    );
+    assert_eq!(review_md::read(&text).unwrap().0, based);
+}
+
+/// ATM-659: the baseline reaches git, and review.md is anyone's to write: a full object ID only
+#[test]
+fn a_baseline_that_isnt_a_full_object_id_cant_be_read() {
+    for baseline in ["main", "-p", "abc1234", "--output=x"] {
+        let text = format!(
+            "+++\nid = \"u\"\nnumber = 1\ntitle = \"T\"\nstatus = \"open\"\nbaseline = \"{baseline}\"\n\
+             created = 2026-11-17T03:20:00Z\nupdated = 2026-11-17T03:20:00Z\n+++\n"
+        );
+        let read = review_md::read(&text);
+        assert!(
+            read.as_ref()
+                .is_err_and(|e| e.to_string().contains(&format!(
+                    "its baseline {baseline:?} isn't a commit's full ID"
+                ))),
+            "{baseline}: {read:?}"
+        );
+    }
 }
 
 #[test]

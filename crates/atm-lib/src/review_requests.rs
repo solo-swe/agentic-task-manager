@@ -15,7 +15,7 @@ pub use bodies::{
     request_from,
 };
 
-use atm_common::{Error, Result, TaskHandle};
+use atm_common::{Error, ObjectId, Result, TaskHandle};
 
 use crate::project::Project;
 use crate::reviews::{
@@ -23,22 +23,30 @@ use crate::reviews::{
     Reviews, Status, Verdict, rounds,
 };
 
-/// The first round of a review of `change`, made by `by`: a range (`BASE..`, its head `HEAD`), files from the
-/// project's root (never outside the repository), or the working copy's changes against `base` (else `HEAD`).
-fn first_round(project: &Project, change: &ChangeToReview, by: &Actor) -> Result<NewRound> {
+/// The first round of a review of `change`, made by `by`, and the commit its work starts from when it is a commit
+/// round: a range (`BASE..`, its head `HEAD`), files from the project's root (never outside the repository), or the
+/// working copy's changes against `base` (else `HEAD`).
+fn first_round(
+    project: &Project,
+    change: &ChangeToReview,
+    by: &Actor,
+) -> Result<(NewRound, Option<ObjectId>)> {
     let vcs = reviews::vcs(project)?;
     if let Some(range) = &change.range {
         let (base, head) = range
             .split_once("..")
             .ok_or_else(|| Error::Invalid(format!("a range is BASE..HEAD, not {range}")))?;
-        return rounds::from_range(&vcs, base, if head.is_empty() { "HEAD" } else { head }, by);
+        let range =
+            rounds::from_range(&vcs, base, if head.is_empty() { "HEAD" } else { head }, by)?;
+        return Ok((range.round, Some(range.base)));
     }
     if !change.files.is_empty() {
         let paths = vcs.paths(&change.files, None)?;
-        return rounds::from_files(&vcs, &paths, by);
+        return Ok((rounds::from_files(&vcs, &paths, by)?, None));
     }
     if change.uncommitted {
-        return rounds::from_working(&vcs, change.base.as_deref().unwrap_or("HEAD"), by);
+        let base = change.base.as_deref().unwrap_or("HEAD");
+        return Ok((rounds::from_working(&vcs, base, by)?, None));
     }
     Err(Error::Invalid(
         "say what to review: a range, the uncommitted changes, or files".into(),
@@ -60,7 +68,7 @@ pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<Revi
     } else {
         opening.change
     };
-    let first = first_round(project, &change, &by)?;
+    let (first, baseline) = first_round(project, &change, &by)?;
     reviews::create(
         project,
         NewReview {
@@ -69,6 +77,7 @@ pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<Revi
             tasks: reviews::task_handles(&opening.tasks)?,
             author: Some(by),
             reviewers: opening.reviewers.into_iter().map(Actor::from).collect(),
+            baseline,
             status: match opening.start {
                 ReviewStart::Open => Status::Waiting,
                 ReviewStart::Draft => Status::Draft,

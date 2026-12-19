@@ -227,6 +227,7 @@ fn build(scene: Scene, root: &std::path::Path) -> ReviewRef {
                 tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
                 author: Some("claude:1".into()),
                 reviewers: vec!["Hakan".into()],
+                baseline: None,
                 status: Status::Draft,
                 first: round(),
             },

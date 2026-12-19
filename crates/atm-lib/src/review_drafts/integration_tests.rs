@@ -86,6 +86,7 @@ fn setup(status: Status) -> Setup {
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
+            baseline: None,
             status: if status == Status::Draft {
                 Status::Draft
             } else {

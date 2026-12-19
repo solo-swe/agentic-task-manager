@@ -44,6 +44,7 @@ fn new_review(title: &str, kind: RoundKind) -> NewReview {
         tasks: vec![atm_common::TaskHandle::parse("T-2").unwrap()],
         author: None,
         reviewers: Vec::new(),
+        baseline: None,
         status: Status::Draft,
         first: NewRound {
             kind,
@@ -176,7 +177,6 @@ fn a_commit_round_says_its_commit() {
     let kind = RoundKind::Commit {
         commit: "c".repeat(40),
         version: std::num::NonZeroU32::MIN,
-        baseline: Some("a".repeat(40)),
     };
     let mut store = reviews::store(f.project().unwrap()).unwrap();
     store.create_review(new_review("Commit", kind)).unwrap();

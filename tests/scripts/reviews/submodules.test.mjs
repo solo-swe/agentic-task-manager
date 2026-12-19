@@ -27,9 +27,10 @@ describe('reviews in a project with submodules (ATM-583)', () => {
       git(['add', 'lib'], root);
       commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'move lib');
       ok(['review', 'create', '--title', 'Move lib', '--task', 'T-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
+      // Its files derived from its commit (ADR-018 §4.2, §7): the submodule's entry, and the files it changed in it
       assert.deepEqual(roundOf(root, 'CR-1', 1), {
         submodule: null,
-        files: ['a.txt', 'lib'],
+        files: ['a.txt', 'lib', 'lib/b.txt'],
       });
       assert.match(ok(['review', 'show', 'CR-1', '--round', '1'], root, HAKAN).stdout, /\+Subproject commit [0-9a-f]+/);
       // A comment on the move as a whole

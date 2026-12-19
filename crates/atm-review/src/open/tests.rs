@@ -20,6 +20,7 @@ fn new_review() -> NewReview {
         tasks: Vec::new(),
         author: Some(Actor::from("Ann")),
         reviewers: Vec::new(),
+        baseline: None,
         status: Status::Waiting,
         first: NewRound {
             kind: RoundKind::Range {

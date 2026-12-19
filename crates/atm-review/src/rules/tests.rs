@@ -45,6 +45,7 @@ fn new_review(status: Status) -> NewReview {
         tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(agent()),
         reviewers: vec![hakan()],
+        baseline: None,
         status,
         first: round(&agent()),
     }

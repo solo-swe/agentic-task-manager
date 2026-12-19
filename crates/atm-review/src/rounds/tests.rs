@@ -284,6 +284,7 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
             tasks: Vec::new(),
             author: Some(by.clone()),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first: NewRound {
                 kind: RoundKind::Files,

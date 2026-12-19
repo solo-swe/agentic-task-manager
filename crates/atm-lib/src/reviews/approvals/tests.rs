@@ -42,6 +42,11 @@ fn repository(now: &Arc<Mutex<String>>) -> Vcs {
             .map(|c| (ObjectId::parse(c).unwrap(), "feat(T-1): x".to_owned()))
             .collect())
     });
+    // A commit round's files, derived as it is read (ADR-018 §7): none here, no cache
+    git.expect_data_folder().return_const(None);
+    git.expect_file_changes()
+        .returning(|_, _, _| Ok(Vec::new()));
+    git.expect_submodules_at().returning(|_| Ok(Vec::new()));
     let working = Arc::clone(now);
     git.expect_diff_working().returning(move |_, _| {
         Ok(Diff {
@@ -62,6 +67,16 @@ fn repository(now: &Arc<Mutex<String>>) -> Vcs {
 /// T-1 in progress, its recorded commit `commit`; CR-1, its review by the agent with a first round of `kind` whose diff
 /// is "one", approved by Hakan; worked on by `actor`. The working copy's diff, to change
 fn approved(kind: RoundKind, commit: Option<&str>, actor: &str) -> (Project, Arc<Mutex<String>>) {
+    approved_from(None, kind, commit, actor)
+}
+
+/// [`approved`], of a review whose work starts at `baseline`.
+fn approved_from(
+    baseline: Option<&str>,
+    kind: RoundKind,
+    commit: Option<&str>,
+    actor: &str,
+) -> (Project, Arc<Mutex<String>>) {
     let now = Arc::new(Mutex::new("one".to_owned()));
     let mut t1 = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "in_progress", "started_by": AGENT});
     if let Some(sha) = commit {
@@ -69,6 +84,7 @@ fn approved(kind: RoundKind, commit: Option<&str>, actor: &str) -> (Project, Arc
     }
     let mut p = project_on(&tasks(&[t1]), AGENT, repository(&now));
     let mut opening = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    opening.baseline = baseline.map(|b| atm_common::ObjectId::parse(b).unwrap());
     opening.first.kind = kind;
     opening.first.patch = Patch("one".into());
     opening.first.files = vec![FileChange {
@@ -124,30 +140,29 @@ fn a_range_reviews_approval_is_current_while_the_tasks_commit_is_one_it_holds() 
     }
 }
 
-/// ATM-1071: a commit round holds its commit and those from its baseline to it; one with no baseline and no round
-/// before (a file edited by hand) its commit alone; a later one those from where the round before ended
+/// ATM-1071: a first commit round holds its commit and those from the review's baseline to it; with no baseline (a
+/// file edited by hand) its commit alone; a later one those from where the round before ended
 #[test]
 fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
-    let commit = |baseline: Option<&str>, commit: &str| RoundKind::Commit {
+    let commit = |commit: &str| RoundKind::Commit {
         commit: commit.into(),
         version: std::num::NonZeroU32::MIN,
-        baseline: baseline.map(Into::into),
     };
-    for (kind, sha, current) in [
-        (commit(Some(BASE), HEAD), INSIDE, true),
-        (commit(Some(BASE), HEAD), HEAD, true),
-        (commit(Some(BASE), HEAD), LATER, false),
-        (commit(None, HEAD), HEAD, true),
-        (commit(None, HEAD), INSIDE, false),
+    for (baseline, sha, current) in [
+        (Some(BASE), INSIDE, true),
+        (Some(BASE), HEAD, true),
+        (Some(BASE), LATER, false),
+        (None, HEAD, true),
+        (None, INSIDE, false),
     ] {
-        let (p, _) = approved(kind.clone(), Some(sha), AGENT);
+        let (p, _) = approved_from(baseline, commit(HEAD), Some(sha), AGENT);
         assert_eq!(
             reference(approval_of(&p, &tid("T-1")).unwrap()),
             Some((current, "CR-1".into())),
-            "{kind:?} {sha}"
+            "{baseline:?} {sha}"
         );
     }
-    // Round 2 with no baseline: from round 1's head, which the mock's range answers for
+    // Round 2: from round 1's head, which the mock's range answers for
     let (p, now) = approved(range(), None, AGENT);
     let mut review = crate::reviews::store(&p)
         .unwrap()
@@ -155,7 +170,7 @@ fn a_commit_round_holds_its_commit_and_those_from_where_it_starts() {
         .unwrap();
     let mut second = review.rounds[0].clone();
     second.number = 2;
-    second.kind = commit(None, LATER);
+    second.kind = commit(LATER);
     review.rounds.push(second);
     let repo = repository(&now);
     assert!(super::reviewed(&repo, &review, LATER));

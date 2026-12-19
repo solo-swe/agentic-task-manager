@@ -75,6 +75,18 @@ and no PR was opened.
 
 `git push` (with `-u origin <branch>` when the branch has no upstream yet). Never force-push.
 
+Then the **round keeps**, which go with the reviews (`atm docs reviews`): each commit round's commit, kept under
+`refs/atm/rounds/`, outside the branches, so a rebase or a deleted branch never loses what a review showed. Fetch the
+others' first, then push yours, both plain (never forced):
+
+```bash
+git fetch origin 'refs/atm/rounds/*:refs/atm/rounds/*'
+git push origin 'refs/atm/rounds/*:refs/atm/rounds/*'
+```
+
+A keep that is refused, either way, names a round two clones kept with different commits: leave both as they are and
+say which in your report. A project without reviews has none, and both do nothing.
+
 ## Step 4: The pull request (pull-request only)
 
 `gh pr view --json number,url,state` says whether the branch has one.

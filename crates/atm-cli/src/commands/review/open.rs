@@ -2,6 +2,8 @@
 
 use clap::Subcommand;
 
+use atm_lib::reviews::rounds::RangeRound;
+
 use super::RoundRecord;
 use super::{
     Actor, Change, Context, NewReview, Result, ReviewStore, Status, WorkingFolder, new_round,
@@ -107,7 +109,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 Some(file) => crate::option_file::read_option_file(cwd, "summary-file", &file)?,
                 None => String::new(),
             };
-            let mut first = new_round(project, change, cwd, None, &[])?;
+            let (mut first, baseline) = new_round(project, &change, cwd, None, &[])?;
             // The first round's note is the summary it opens with (ATM-1115)
             first.note = note_text(&summary);
             if ctx.dry_run {
@@ -127,6 +129,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                     tasks: reviews::task_handles(&tasks)?,
                     author: Some(author),
                     reviewers: reviewers.into_iter().map(Actor::from).collect(),
+                    baseline,
                     status: if draft {
                         Status::Draft
                     } else {
@@ -154,7 +157,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 base,
                 ..Change::default()
             };
-            let first = new_round(project, change, cwd, None, &[])?;
+            let (first, baseline) = new_round(project, &change, cwd, None, &[])?;
             if ctx.dry_run {
                 say!(project, "[dry-run] would open a live review “{title}”");
                 return Ok(0);
@@ -167,6 +170,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 // A person opening it reviews an agent's work: atm-lib names the author (§3.5)
                 author: Some(author),
                 reviewers: reviewers.into_iter().map(Actor::from).collect(),
+                baseline,
                 status: Status::Live,
                 first,
             };
@@ -206,7 +210,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             let note = note_file
                 .map(|file| crate::option_file::read_option_file(cwd, "note-file", &file))
                 .transpose()?;
-            let mut round = new_round(project, change, cwd, last, &files)?;
+            let (mut round, base) = new_round(project, &change, cwd, last, &files)?;
             round.note = note.as_deref().and_then(note_text);
             if ctx.dry_run {
                 let with = match (round.note.is_some(), summary.is_some()) {
@@ -222,7 +226,13 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 );
                 return Ok(0);
             }
-            let added = reviews::add_round(project, &found.header.reference, round)?;
+            let reference = &found.header.reference;
+            let added = match base {
+                Some(base) => {
+                    reviews::add_range_round(project, reference, RangeRound { round, base })?
+                }
+                None => reviews::add_round(project, reference, round)?,
+            };
             let number = added.number;
             if let Some(summary) = summary {
                 reviews::edit_summary(project, &found.header.reference, summary.trim_end())?;

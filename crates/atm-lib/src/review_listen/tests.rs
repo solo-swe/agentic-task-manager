@@ -45,6 +45,7 @@ fn review(status: Status, tasks: &[&str]) -> Review {
                 .collect(),
             author: Some(Actor::from("claude:me")),
             reviewers: Vec::new(),
+            baseline: None,
             created: Instant::EPOCH,
             updated: Instant::EPOCH,
         },

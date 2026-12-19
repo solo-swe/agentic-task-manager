@@ -82,29 +82,44 @@ fn text_of(body: Body, cwd: &Path) -> Result<String> {
     Ok(text)
 }
 
-/// A round from what the command names; with nothing named, the same kind as `previous` (a range needs naming), in
-/// the same repository.
+/// A round from what the command names, and where the range it was made of starts (a commit round's); with nothing
+/// named, the same kind as `previous` (a range needs naming), in the same repository.
 fn new_round(
     project: &Project,
-    change: Change,
+    change: &Change,
+    cwd: &Path,
+    previous: Option<&Round>,
+    previous_files: &[atm_common::ProjectPath],
+) -> Result<(NewRound, Option<atm_common::ObjectId>)> {
+    if let Some(range) = &change.range {
+        let (base, head) = range
+            .split_once("..")
+            .ok_or_else(|| Error::Invalid(format!("--range takes BASE..HEAD, not {range}")))?;
+        let here = reviews::repository_here(&vcs_of(project)?, cwd)?;
+        let made = rounds::from_range(
+            &here,
+            base,
+            if head.is_empty() { "HEAD" } else { head },
+            &project.review_actor(),
+        )?;
+        return Ok((made.round, Some(made.base)));
+    }
+    Ok((
+        uncommitted_round(project, change, cwd, previous, previous_files)?,
+        None,
+    ))
+}
+
+/// A round of files or of the working copy, as [`new_round`] makes it.
+fn uncommitted_round(
+    project: &Project,
+    change: &Change,
     cwd: &Path,
     previous: Option<&Round>,
     previous_files: &[atm_common::ProjectPath],
 ) -> Result<NewRound> {
     let vcs = vcs_of(project)?;
     let by = project.review_actor();
-    if let Some(range) = change.range {
-        let (base, head) = range
-            .split_once("..")
-            .ok_or_else(|| Error::Invalid(format!("--range takes BASE..HEAD, not {range}")))?;
-        let here = reviews::repository_here(&vcs, cwd)?;
-        return rounds::from_range(
-            &here,
-            base,
-            if head.is_empty() { "HEAD" } else { head },
-            &by,
-        );
-    }
     if !change.files.is_empty() {
         let mut paths = vcs.paths(&change.files, Some(cwd))?;
         // A later files round keeps the files the last one reviewed (ATM-622): naming only the file that changed made

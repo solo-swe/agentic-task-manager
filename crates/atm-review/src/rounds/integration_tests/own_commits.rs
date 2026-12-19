@@ -2,7 +2,9 @@
 //! range, another task's too (ADR-018 §2: attribution shows those lines as that task's, §4.3), and a round of own
 //! commits an older atm recorded (ATM-786) is read as it is, its binary files from its commits (ATM-1027).
 
-use super::super::{RoundStart, as_increment, between, file_changes, from_range, round_tree};
+use super::super::{
+    RangeRound, RoundStart, as_increment, between, file_changes, from_range, round_tree,
+};
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Patch, Review, ReviewRef, RoundKind, Status};
 use crate::rules::Reviews;
@@ -49,7 +51,7 @@ impl Repo {
         }
     }
 
-    fn range(&self, from: usize, to: usize) -> NewRound {
+    fn range(&self, from: usize, to: usize) -> RangeRound {
         from_range(
             &self.vcs,
             &self.commits[from],
@@ -66,6 +68,7 @@ impl Repo {
     /// A review of task ATM-1 whose first round is `first`
     fn review(&self, first: (usize, usize)) -> MemoryStore {
         let mut store = MemoryStore::new();
+        let first = self.range(first.0, first.1);
         Reviews::new(&mut store)
             .create(NewReview {
                 title: "ATM-1".into(),
@@ -73,8 +76,9 @@ impl Repo {
                 tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
                 author: Some(Actor::from("claude:1")),
                 reviewers: Vec::new(),
+                baseline: Some(first.base),
                 status: Status::Waiting,
-                first: self.range(first.0, first.1),
+                first: first.round,
             })
             .unwrap();
         store
@@ -83,7 +87,8 @@ impl Repo {
     /// The next round of `range`, as the author adds it (atm-lib's `add_round`): recorded by `as_increment`, then
     /// stored. What it said
     fn add(&self, store: &mut MemoryStore, range: (usize, usize)) -> Option<String> {
-        let (round, said) = as_increment(&self.vcs, &current(store), self.range(range.0, range.1));
+        let made = self.range(range.0, range.1);
+        let (round, said) = as_increment(&self.vcs, &current(store), made.round, Some(&made.base));
         Reviews::new(store)
             .add_round(&ReviewRef::numbered(1), round)
             .unwrap();
@@ -177,7 +182,6 @@ fn a_round_after_another_tasks_commit_holds_every_commit_from_where_the_round_be
         RoundKind::Commit {
             commit: repo.commits[3].clone(),
             version: super::super::COMMIT_ROUND_FORMAT,
-            baseline: None,
         }
     );
     // B's commit is in it: its file listed, its line in the view

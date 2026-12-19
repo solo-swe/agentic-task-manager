@@ -272,6 +272,7 @@ pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
             tasks: vec![atm_common::TaskHandle::parse("T-1").expect("a task")],
             author: Some(Actor::from(AGENT)),
             reviewers: vec![Actor::from(PERSON)],
+            baseline: None,
             status: Status::Waiting,
             first: NewRound {
                 kind: RoundKind::Range {

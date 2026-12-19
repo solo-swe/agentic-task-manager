@@ -42,6 +42,7 @@ fn new_review(title: &str, status: Status, tasks: &[&str]) -> NewReview {
             .collect(),
         author: Some(agent()),
         reviewers: vec![hakan()],
+        baseline: Some(atm_common::ObjectId::parse(&base()).unwrap()),
         status,
         first: NewRound {
             note: Some("Why and what.".into()),
@@ -106,6 +107,14 @@ pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn
     );
     assert_eq!(review.header.author, Some(agent()));
     assert_eq!(review.header.reviewers, [hakan()]);
+    assert_eq!(
+        review
+            .header
+            .baseline
+            .as_ref()
+            .map(atm_common::ObjectId::as_str),
+        Some(base().as_str())
+    );
     assert_eq!(review.chains, Vec::<Chain>::new());
     assert_eq!(review.rounds.len(), 1);
     let round = &review.rounds[0];

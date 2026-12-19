@@ -283,4 +283,6 @@ pub trait ReviewStore {
     }
 }
 
+mod repository;
+pub use repository::RepositoryReviews;
 mod shared;

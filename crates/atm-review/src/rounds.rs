@@ -7,7 +7,7 @@
 //! moves to a later round through the change between the two: the lines around it move it; inside a changed part its
 //! quote finds it again; else it has **drifted**, shown at its last place, with the round and lines it was made on.
 
-use atm_common::{Error, Instant, ProjectPath, Result, TASK_DIR};
+use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
 use crate::code_review::{RoundNumber, round_keep};
@@ -165,23 +165,29 @@ fn shared_repository(vcs: &Vcs, a: &Round, b: &Round) -> Result<Vcs> {
 /// The format a commit round is written in (ADR-018 §7: `rounds/N.json`'s `version`).
 pub const COMMIT_ROUND_FORMAT: std::num::NonZeroU32 = std::num::NonZeroU32::MIN;
 
+/// A round made of a commit range, and the commit the range starts at: a new review's baseline (ADR-018 §7), which a
+/// later round doesn't start from ([`as_increment`] starts it where the round before ended).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangeRound {
+    /// The commit round at the range's head.
+    pub round: NewRound,
+    /// The commit the range starts at.
+    pub base: ObjectId,
+}
+
 /// A round of a commit range (both resolved to their commits first, so the round names them for good): a commit
-/// round at `head` (ADR-018 §2), with `base` as where the review starts, which round 1 alone reads ([`as_increment`]
-/// starts a later one where the round before ended). Nothing of its diff is stored, only the files it changes, so a
-/// list of rounds is read without a diff.
+/// round at `head` (ADR-018 §2), and `base`, where a new review's work starts. Nothing of its diff is stored, only the
+/// files it changes, so a list of rounds is read without a diff.
 ///
 /// # Errors
 /// Either isn't a commit, or git fails.
-pub fn from_range(vcs: &Vcs, base: &str, head: &str, by: &Actor) -> Result<NewRound> {
+pub fn from_range(vcs: &Vcs, base: &str, head: &str, by: &Actor) -> Result<RangeRound> {
     let (base, head) = (commit(vcs, base)?, commit(vcs, head)?);
     let diff = vcs.diff_range(&base, &head, &[TASK_DIR])?;
-    Ok(commit_round(
-        vcs,
-        head.to_string(),
-        Some(base.to_string()),
-        diff,
-        by,
-    ))
+    Ok(RangeRound {
+        round: commit_round(vcs, head.to_string(), diff, by),
+        base: ObjectId::parse(&base.to_string())?,
+    })
 }
 
 /// A stored round of review `reference` kept (ADR-018 §7): a commit round's commit, in its repository, under the
@@ -202,17 +208,10 @@ pub fn keep(vcs: &Vcs, reference: &ReviewRef, round: &Round) -> Result<()> {
 }
 
 /// A commit round at `commit`, listing the files `diff` changes and storing none of it.
-fn commit_round(
-    vcs: &Vcs,
-    commit: String,
-    baseline: Option<String>,
-    diff: Diff,
-    by: &Actor,
-) -> NewRound {
+fn commit_round(vcs: &Vcs, commit: String, diff: Diff, by: &Actor) -> NewRound {
     let kind = RoundKind::Commit {
         commit,
         version: COMMIT_ROUND_FORMAT,
-        baseline,
     };
     NewRound {
         patch: Patch::default(),
@@ -457,18 +456,17 @@ pub fn between<S: RoundDiffs + ?Sized>(
             RoundStart::Base,
             RoundKind::Range { base, .. }
             | RoundKind::Commits { base, .. }
-            | RoundKind::Working { base }
-            | RoundKind::Commit {
-                baseline: Some(base),
-                ..
-            },
+            | RoundKind::Working { base },
         ) => recorded(base)?,
-        (RoundStart::Base, RoundKind::Commit { baseline: None, .. }) => {
-            return Err(Error::Invalid(format!(
-                "{}'s round {} records no baseline: where the review starts isn't known",
-                review.header.reference, first.number
-            )));
-        }
+        (RoundStart::Base, RoundKind::Commit { .. }) => match &review.header.baseline {
+            Some(base) => recorded(base.as_str())?,
+            None => {
+                return Err(Error::Invalid(format!(
+                    "{} records no baseline: where its work starts isn't known",
+                    review.header.reference
+                )));
+            }
+        },
         (RoundStart::Base, RoundKind::Files) => Rev::of(&repo.empty_tree()?),
         (RoundStart::Round(m), _) => round_tree(vcs, store, review, m)?,
     };
@@ -517,28 +515,27 @@ pub fn in_view(since: RoundStart, to: u32, made_on: u32) -> bool {
 }
 
 /// A new round as its increment (ATM-725, ADR-018 §2): a commit round after a round that ended at a commit starts
-/// where that round ended, whatever base its range named (one from the review's base, or from anywhere else), so each
-/// round's own change is what it changed; with the words saying so when the range named another base. Its files are
-/// listed from there, and it records no baseline: where the review starts is round 1's. Every commit of the range is
-/// in it: another task's commit made meanwhile shows as that task's lines (ADR-018 §4.3), never left out. Anything
-/// else as it is: a working or files round, a range after one of those (no commit to start from), and a range whose
-/// previous round isn't in this clone.
+/// where that round ended, whatever base its range named (`base`: one from the review's baseline, or from anywhere
+/// else), so each round's own change is what it changed; with the words saying so when the range named another base.
+/// Its files are listed from there. Every commit of the range is in it: another task's commit made meanwhile shows as
+/// that task's lines (ADR-018 §4.3), never left out. Anything else as it is: a working or files round, a range after
+/// one of those (no commit to start from), and a range whose previous round isn't in this clone.
 #[must_use]
-pub fn as_increment(vcs: &Vcs, review: &Review, new: NewRound) -> (NewRound, Option<String>) {
+pub fn as_increment(
+    vcs: &Vcs,
+    review: &Review,
+    new: NewRound,
+    base: Option<&ObjectId>,
+) -> (NewRound, Option<String>) {
     let Some(previous) = review.rounds.iter().max_by_key(|r| r.number) else {
         return (new, None);
     };
-    let (
-        Some(last),
-        RoundKind::Commit {
-            commit: head,
-            baseline: Some(base),
-            ..
-        },
-    ) = (previous.kind.end_commit(), &new.kind)
+    let (Some(last), RoundKind::Commit { commit: head, .. }, Some(base)) =
+        (previous.kind.end_commit(), &new.kind, base)
     else {
         return (new, None);
     };
+    let base = base.as_str();
     if previous.submodule != new.submodule {
         return (new, None);
     }
@@ -562,10 +559,7 @@ pub fn as_increment(vcs: &Vcs, review: &Review, new: NewRound) -> (NewRound, Opt
     else {
         return (new, None);
     };
-    (
-        commit_round(&repo, head.clone(), None, diff, &new.by),
-        moved,
-    )
+    (commit_round(&repo, head.clone(), diff, &new.by), moved)
 }
 
 /// What changed from round `from` to round `to` of a review (§3.6's "between two rounds"): [`between`] since round
@@ -811,6 +805,9 @@ pub fn place<S: RoundDiffs + ?Sized>(
         anchor.round,
     ))
 }
+
+mod commit_files;
+pub use commit_files::with_commit_files;
 
 #[cfg(test)]
 mod tests;

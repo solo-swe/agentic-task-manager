@@ -184,6 +184,7 @@ fn a_draft_review_leaves_its_tasks_as_they_are_whatever_their_state() {
         tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
         author: Some("claude:1".into()),
         reviewers: Vec::new(),
+        baseline: None,
         status: Status::Draft,
         first: round(),
     };
@@ -203,6 +204,7 @@ fn tasks_named_later_are_linked_and_removed_ones_unlinked_with_a_note() {
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("claude:1".into()),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Draft,
             first: round(),
         },

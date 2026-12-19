@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use atm_common::Error;
+use atm_common::{Error, ObjectId};
 use atm_vcs::{Diff, MockVersionControl, Rev, Vcs};
 use serde_json::Map;
 
@@ -71,7 +71,7 @@ fn by() -> Actor {
 }
 
 fn round_of(change: &ChangeToReview) -> atm_common::Result<(RoundKind, String)> {
-    first_round(&project(), change, &by()).map(|r| (r.kind, r.patch.0))
+    first_round(&project(), change, &by()).map(|(r, _)| (r.kind, r.patch.0))
 }
 
 #[test]
@@ -80,16 +80,17 @@ fn a_range_is_reviewed_between_its_commits_its_head_head_when_left_out() {
         range: Some(r.into()),
         ..ChangeToReview::default()
     };
-    // A commit round at its head, its base where the review starts; no diff stored (ADR-018 §7)
+    // A commit round at its head, its base where the review's work starts; no diff stored (ADR-018 §7)
     let kind = RoundKind::Commit {
         commit: HEAD.into(),
         version: atm_review::rounds::COMMIT_ROUND_FORMAT,
-        baseline: Some(BASE.into()),
     };
     assert_eq!(
         round_of(&range("main..feature")).unwrap(),
         (kind.clone(), String::new())
     );
+    let (_, baseline) = first_round(&project(), &range("main..feature"), &by()).unwrap();
+    assert_eq!(baseline.as_ref().map(ObjectId::as_str), Some(BASE));
     assert_eq!(round_of(&range("main..")).unwrap().0, kind);
     assert_eq!(
         round_of(&range("main")).unwrap_err().to_string(),

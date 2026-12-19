@@ -20,6 +20,7 @@ fn a_tasks_code_reviews_stand_as_the_reviews_say() {
         tasks: Vec::new(),
         author: None,
         reviewers: Vec::new(),
+        baseline: None,
         created: atm_common::Instant::EPOCH,
         updated: atm_common::Instant::EPOCH,
     };

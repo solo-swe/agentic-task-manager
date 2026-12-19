@@ -224,6 +224,7 @@ fn a_later_files_round_keeps_the_files_reviewed_before_that_are_still_there() {
             tasks: Vec::new(),
             author: Some(Actor::from(AGENT)),
             reviewers: Vec::new(),
+            baseline: None,
             status: atm_lib::reviews::Status::Waiting,
             first: NewRound {
                 kind: atm_lib::reviews::RoundKind::Files,
@@ -312,6 +313,7 @@ fn a_task_done_under_an_approval_that_still_counts_is_approved_in_it() {
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some(Actor::from(AGENT)),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Approved,
             first: NewRound {
                 kind: RoundKind::Range {
@@ -372,6 +374,7 @@ fn an_agents_done_on_a_stale_approval_is_refused_and_an_unreadable_review_isnt_i
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some(Actor::from(AGENT)),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Approved,
             first: NewRound {
                 kind: RoundKind::Range {

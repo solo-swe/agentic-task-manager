@@ -210,6 +210,7 @@ mod tests {
                 tasks: Vec::new(),
                 author: None,
                 reviewers: Vec::new(),
+                baseline: None,
                 created: AT,
                 updated: AT,
             },

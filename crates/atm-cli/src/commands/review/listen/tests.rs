@@ -31,6 +31,7 @@ fn reviewed(dir: &TestDir) -> (WorkingFolder<'_>, std::sync::Arc<FixedClock>) {
             tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some(Actor::from(AGENT)),
             reviewers: vec![Actor::from(PERSON)],
+            baseline: None,
             status: Status::Waiting,
             first: NewRound {
                 kind: RoundKind::Files,

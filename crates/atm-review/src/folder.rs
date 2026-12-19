@@ -564,14 +564,19 @@ impl FileStore {
     }
 
     /// A round's files: its diff first, then its JSON, which makes it a round (ATM-674, audit R10). Stopped between the
-    /// two, a diff no round names is left, never a round without its diff. A commit round has no diff stored (ADR-018
-    /// §4.1): its JSON alone.
+    /// two, a diff no round names is left, never a round without its diff. A commit round has nothing of its diff
+    /// stored (ADR-018 §7), neither the diff nor the files it changed: its JSON alone, without its files.
     fn write_round(folder: &Path, round: &Round, patch: &Patch) -> Result<()> {
         let rounds_dir = folder.join(ROUNDS_DIR);
         std::fs::create_dir_all(&rounds_dir).map_err(io(&rounds_dir))?;
-        let json =
-            serde_json::to_string_pretty(round).map_err(|e| Error::failed(e.to_string()))? + "\n";
-        if !matches!(round.kind, RoundKind::Commit { .. }) {
+        let failed = |e: serde_json::Error| Error::failed(e.to_string());
+        let mut value = serde_json::to_value(round).map_err(failed)?;
+        let commit = matches!(round.kind, RoundKind::Commit { .. });
+        if commit && let Some(fields) = value.as_object_mut() {
+            fields.remove("files");
+        }
+        let json = serde_json::to_string_pretty(&value).map_err(failed)? + "\n";
+        if !commit {
             let diff_path = rounds_dir.join(format!("{}.diff", round.number));
             write_text_atomic(&diff_path, &patch.0).map_err(io(&diff_path))?;
         }
@@ -718,6 +723,7 @@ impl ReviewStore for FileStore {
             tasks: new.tasks,
             author: new.author,
             reviewers: new.reviewers,
+            baseline: new.baseline,
             created: now,
             updated: now,
         };

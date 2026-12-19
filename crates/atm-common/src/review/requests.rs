@@ -17,6 +17,8 @@ pub struct NewReview {
     pub author: Option<Actor>,
     /// Who decides it; empty: anyone but the author.
     pub reviewers: Vec<Actor>,
+    /// The commit its work starts from, when its first round is a commit round: the start of the range it was made of.
+    pub baseline: Option<crate::ObjectId>,
     /// Draft, open or live.
     pub status: Status,
     /// Its first round.

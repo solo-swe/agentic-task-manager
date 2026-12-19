@@ -184,6 +184,7 @@ pub(crate) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -
             .collect(),
         author: author.map(Actor::from),
         reviewers: vec![Actor::from(HAKAN)],
+        baseline: None,
         status,
         first: round(author.unwrap_or(HAKAN)),
     }

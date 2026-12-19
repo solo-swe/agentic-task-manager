@@ -5,7 +5,7 @@
 
 /// `review.md`: the header between `+++` lines, then the author's summary.
 pub mod review_md {
-    use atm_common::{Error, Instant, Result, TaskHandle};
+    use atm_common::{Error, Instant, ObjectId, Result, TaskHandle};
     use serde::{Deserialize, Serialize};
     use toml::value::Datetime;
 
@@ -26,6 +26,9 @@ pub mod review_md {
         author: Option<String>,
         #[serde(default)]
         reviewers: Vec<String>,
+        /// None (left out) for a review whose first round isn't a commit round
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        baseline: Option<String>,
         created: Datetime,
         updated: Datetime,
     }
@@ -94,6 +97,7 @@ pub mod review_md {
             tasks: header.tasks.iter().map(ToString::to_string).collect(),
             author: header.author.as_ref().map(ToString::to_string),
             reviewers: header.reviewers.iter().map(ToString::to_string).collect(),
+            baseline: header.baseline.as_ref().map(ToString::to_string),
             created: date(header.created, "creation time")?,
             updated: date(header.updated, "update time")?,
         })
@@ -148,6 +152,17 @@ pub mod review_md {
                     .collect::<Result<_>>()?,
                 author: header.author.map(Actor::from),
                 reviewers: header.reviewers.into_iter().map(Actor::from).collect(),
+                // It reaches the VCS: a full object ID only, never a name git could read as an option (ATM-659)
+                baseline: header
+                    .baseline
+                    .map(|b| {
+                        ObjectId::parse(&b).map_err(|_| {
+                            Error::Invalid(format!(
+                                "review.md's header can't be read: its baseline {b:?} isn't a commit's full ID"
+                            ))
+                        })
+                    })
+                    .transpose()?,
                 created: instant(&header.created, "creation time")?,
                 updated: instant(&header.updated, "update time")?,
             },

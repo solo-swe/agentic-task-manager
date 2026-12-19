@@ -162,6 +162,10 @@ pub struct ReviewHeader {
     pub author: Option<Actor>,
     /// Who decides it; empty: anyone but the author.
     pub reviewers: Vec<Actor>,
+    /// The commit its work starts from (ADR-018 §7), where its first commit round starts; none for a review whose
+    /// first round is of another kind, each of which records its own start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<crate::ObjectId>,
     /// When it was opened.
     pub created: Instant,
     /// When it last changed.
@@ -220,10 +224,6 @@ pub enum RoundKind {
         /// The version of how atm computes its diff (ADR-018 §3's recipe version): a diff computed another way is a
         /// new version, so a round made before it is shown as it was.
         version: std::num::NonZeroU32,
-        /// Round 1's: the commit the review's work starts from. None for every later round, which starts where the
-        /// round before ended.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        baseline: Option<String>,
     },
 }
 
@@ -258,13 +258,7 @@ impl RoundKind {
             }
             Self::Working { base } => vec![("base", base)],
             Self::Files => Vec::new(),
-            Self::Commit {
-                commit, baseline, ..
-            } => {
-                let mut all = vec![("commit", commit)];
-                all.extend(baseline.iter().map(|b| ("baseline", b)));
-                all
-            }
+            Self::Commit { commit, .. } => vec![("commit", commit)],
         };
         for (what, id) in commits {
             if !crate::ids::is_object_id(id) {
@@ -316,7 +310,9 @@ pub struct Round {
     /// (ATM-583); its files are named as the project has them (`lib/b.txt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submodule: Option<String>,
-    /// Its files.
+    /// Its files. A commit round's aren't stored (ADR-018 §7: its file holds its commit, nothing about its diff): read
+    /// from its folder it has none, until they are derived from its commits (atm-review's `with_commit_files`).
+    #[serde(default)]
     pub files: Vec<FileChange>,
     /// Who made it.
     pub by: Actor,
@@ -650,7 +646,6 @@ mod tests {
             RoundKind::Commit {
                 commit: "d".into(),
                 version: std::num::NonZeroU32::MIN,
-                baseline: Some("a".into()),
             },
             RoundKind::Working { base: "a".into() },
             RoundKind::Files,
@@ -679,12 +674,10 @@ mod tests {
             RoundKind::Commit {
                 commit: sha.into(),
                 version: std::num::NonZeroU32::MIN,
-                baseline: Some(sha256.clone()),
             },
             RoundKind::Commit {
                 commit: sha256.clone(),
                 version: std::num::NonZeroU32::MIN,
-                baseline: None,
             },
         ] {
             assert!(good.check().is_ok(), "{good:?}");
@@ -736,17 +729,8 @@ mod tests {
                 RoundKind::Commit {
                     commit: "main".into(),
                     version: std::num::NonZeroU32::MIN,
-                    baseline: None,
                 },
                 "commit \"main\"",
-            ),
-            (
-                RoundKind::Commit {
-                    commit: sha.into(),
-                    version: std::num::NonZeroU32::MIN,
-                    baseline: Some("-x".into()),
-                },
-                "baseline \"-x\"",
             ),
         ] {
             let refused = bad.check();
@@ -782,18 +766,8 @@ mod tests {
             (RoundKind::Files, serde_json::json!({"kind": "files"})),
             (
                 RoundKind::Commit {
-                    commit: "b".into(),
-                    version: std::num::NonZeroU32::MIN,
-                    baseline: Some("a".into()),
-                },
-                serde_json::json!({"kind": "commit", "commit": "b", "version": 1, "baseline": "a"}),
-            ),
-            // A later round's: no baseline
-            (
-                RoundKind::Commit {
                     commit: "c".into(),
                     version: std::num::NonZeroU32::MIN,
-                    baseline: None,
                 },
                 serde_json::json!({"kind": "commit", "commit": "c", "version": 1}),
             ),
@@ -841,6 +815,7 @@ mod tests {
                 tasks: Vec::new(),
                 author: None,
                 reviewers: Vec::new(),
+                baseline: None,
                 created: crate::Instant::parse("2026-11-17T03:00:00Z").unwrap(),
                 updated: crate::Instant::parse("2026-11-17T03:00:00Z").unwrap(),
             },

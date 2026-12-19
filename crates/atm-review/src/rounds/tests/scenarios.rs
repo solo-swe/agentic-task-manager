@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use atm_common::{ProjectPath, Result};
+use atm_common::{ObjectId, ProjectPath, Result};
 use atm_vcs::fake::{FakeRepository, WorkingCopyFile, id};
 
 use super::super::{
@@ -23,9 +23,11 @@ const OTHER: &str = "ATM-2";
 const PNG_ONE: &[u8] = b"PNG\0one";
 const PNG_TWO: &[u8] = b"PNG\0two";
 
-/// A review of ATM-1 being lived: the repository, the rounds added so far with their diffs, and what atm said of each.
+/// A review of ATM-1 being lived: the repository, its baseline (its first round's range's start), the rounds added so
+/// far with their diffs, and what atm said of each.
 struct Scenario {
     repo: FakeRepository,
+    baseline: Option<ObjectId>,
     rounds: Vec<Round>,
     diffs: HashMap<u32, Patch>,
     said: HashMap<u32, Option<String>>,
@@ -50,6 +52,7 @@ impl Scenario {
         repo.commit_on_head("base", "base", files);
         Self {
             repo,
+            baseline: None,
             rounds: Vec::new(),
             diffs: HashMap::new(),
             said: HashMap::new(),
@@ -100,6 +103,7 @@ impl Scenario {
                 tasks: Vec::new(),
                 author: None,
                 reviewers: Vec::new(),
+                baseline: self.baseline.clone(),
                 created: atm_common::Instant::EPOCH,
                 updated: atm_common::Instant::EPOCH,
             },
@@ -109,10 +113,14 @@ impl Scenario {
         }
     }
 
-    /// The round atm records for `new`, as `atm review round` adds it: its increment, numbered after the others.
-    fn add(&mut self, new: NewRound) -> u32 {
+    /// The round atm records for `new` (`base`, where the range it was made of starts), as `atm review round` adds it:
+    /// its increment, numbered after the others. The first one's `base` is the review's baseline.
+    fn add(&mut self, new: NewRound, base: Option<&ObjectId>) -> u32 {
         let vcs = self.repo.handle();
-        let (made, said) = as_increment(&vcs, &self.review(), new);
+        if self.rounds.is_empty() {
+            self.baseline = base.cloned();
+        }
+        let (made, said) = as_increment(&vcs, &self.review(), new, base);
         let number = u32::try_from(self.rounds.len()).unwrap() + 1;
         self.diffs.insert(number, made.patch);
         self.said.insert(number, said);
@@ -130,8 +138,8 @@ impl Scenario {
 
     /// `atm review round --range base..head`.
     fn range(&mut self, base: &str, head: &str) -> u32 {
-        let new = from_range(&self.repo.handle(), base, head, &by()).unwrap();
-        self.add(new)
+        let made = from_range(&self.repo.handle(), base, head, &by()).unwrap();
+        self.add(made.round, Some(&made.base))
     }
 
     /// `atm review round --file …`, of the working copy as it is.
@@ -141,13 +149,13 @@ impl Scenario {
             .map(|p| ProjectPath::parse(p).unwrap())
             .collect();
         let new = from_files(&self.repo.handle(), &paths, &by()).unwrap();
-        self.add(new)
+        self.add(new, None)
     }
 
     /// A live review's checkpoint: the working copy against `HEAD`.
     fn working(&mut self) -> u32 {
         let new = from_working(&self.repo.handle(), "HEAD", &by()).unwrap();
-        self.add(new)
+        self.add(new, None)
     }
 
     /// File `path` as round `n` has it.

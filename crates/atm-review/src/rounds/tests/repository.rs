@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use atm_common::{Error, Result, TASK_DIR};
+use atm_common::{Error, ObjectId, Result, TASK_DIR};
 use atm_vcs::fake::{FakeRepository, id, tree_id};
 use atm_vcs::{Rev, Vcs};
 
@@ -128,6 +128,7 @@ fn review(rounds: Vec<Round>) -> Review {
             tasks: Vec::new(),
             author: None,
             reviewers: Vec::new(),
+            baseline: None,
             created: atm_common::Instant::EPOCH,
             updated: atm_common::Instant::EPOCH,
         },
@@ -135,6 +136,13 @@ fn review(rounds: Vec<Round>) -> Review {
         chains: Vec::new(),
         rounds,
     }
+}
+
+/// A review of commit rounds whose work starts at the commit `baseline` names.
+fn based_review(baseline: &str, rounds: Vec<Round>) -> Review {
+    let mut review = review(rounds);
+    review.header.baseline = Some(ObjectId::parse(id(baseline).as_ref()).unwrap());
+    review
 }
 
 fn text(vcs: &Vcs, tree: &Rev, path: &str) -> Option<String> {
@@ -178,12 +186,16 @@ fn a_round_is_in_the_projects_repository_or_the_submodule_it_names() {
 fn a_range_round_is_a_commit_round_listing_its_files_without_atms_folder() {
     let vcs = history().handle();
     let made = from_range(&vcs, "a", "b", &by()).unwrap();
-    // At its head, by SHA, its base as where the review starts; no diff stored (ADR-018 §7)
-    assert_eq!(made.kind, commit_kind("b", Some("a")));
-    assert_eq!(made.submodule, None);
-    assert_eq!(made.patch, Patch::default());
+    // At its head, by SHA, its base as where a new review starts; no diff stored (ADR-018 §7)
+    assert_eq!(made.round.kind, commit_kind("b"));
+    assert_eq!(made.base.as_str(), id("a").to_string());
+    assert_eq!(made.round.submodule, None);
+    assert_eq!(made.round.patch, Patch::default());
     // The task file changed too, and is left out
-    assert_eq!(made.files, [file("a.rs", FileStatus::Modified, false)]);
+    assert_eq!(
+        made.round.files,
+        [file("a.rs", FileStatus::Modified, false)]
+    );
     // A revision that isn't a commit here
     let refused = from_range(&vcs, "a", "nope", &by()).unwrap_err();
     assert_eq!(refused.to_string(), "nope isn't a commit here");
@@ -470,19 +482,23 @@ fn a_view_since_a_round_needs_an_earlier_round_of_the_same_repository() {
     ));
 }
 
-/// A commit round's kind as a range makes it: at `commit`, the range's base as its baseline
-fn commit_kind(commit: &str, baseline: Option<&str>) -> RoundKind {
+/// A commit round's kind as a range makes it: at `commit`
+fn commit_kind(commit: &str) -> RoundKind {
     RoundKind::Commit {
         commit: id(commit).to_string(),
         version: COMMIT_ROUND_FORMAT,
-        baseline: baseline.map(|b| id(b).to_string()),
     }
 }
 
-/// The new round of a review whose round 1 is `a..b`: a range from `base` to `c`, as `from_range` makes it
-fn next_range(base: &str) -> NewRound {
+/// The commit `name` names, as a range's base is recorded
+fn object(name: &str) -> ObjectId {
+    ObjectId::parse(id(name).as_ref()).unwrap()
+}
+
+/// The new round of a review whose round 1 is `a..b`: a range to `c`, as `from_range` makes it (its base given apart)
+fn next_range() -> NewRound {
     NewRound {
-        kind: commit_kind("c", Some(base)),
+        kind: commit_kind("c"),
         submodule: None,
         files: Vec::new(),
         patch: Patch("as given".into()),
@@ -494,9 +510,10 @@ fn next_range(base: &str) -> NewRound {
 #[test]
 fn a_new_round_that_doesnt_follow_on_is_kept_as_it_is() {
     let vcs = history().handle();
-    // No round before, a working round before, a files round now, another repository
+    // No round before, a working round before, a files round now, another repository, a range's base not given
+    let b = object("b");
     let cases = [
-        (review(Vec::new()), next_range("b")),
+        (review(Vec::new()), next_range(), Some(&b)),
         (
             review(vec![round(
                 1,
@@ -504,25 +521,29 @@ fn a_new_round_that_doesnt_follow_on_is_kept_as_it_is() {
                     base: id("a").to_string(),
                 },
             )]),
-            next_range("b"),
+            next_range(),
+            Some(&b),
         ),
         (
             review(vec![round(1, range("a", "b"))]),
             NewRound {
                 kind: RoundKind::Files,
-                ..next_range("b")
+                ..next_range()
             },
+            None,
         ),
         (
             review(vec![round(1, range("a", "b"))]),
             NewRound {
                 submodule: Some("lib".into()),
-                ..next_range("b")
+                ..next_range()
             },
+            Some(&b),
         ),
+        (review(vec![round(1, range("a", "b"))]), next_range(), None),
     ];
-    for (r, new) in cases {
-        let (kept, said) = as_increment(&vcs, &r, new.clone());
+    for (r, new, base) in cases {
+        let (kept, said) = as_increment(&vcs, &r, new.clone(), base);
         assert_eq!((kept, said), (new, None));
     }
 }
@@ -531,9 +552,9 @@ fn a_new_round_that_doesnt_follow_on_is_kept_as_it_is() {
 fn a_range_from_elsewhere_is_recorded_from_where_the_round_before_ended() {
     let vcs = history().handle();
     let r = review(vec![round(1, range("a", "b"))]);
-    let (made, said) = as_increment(&vcs, &r, next_range("x"));
-    // A commit round at c, from where round 1 ended: no baseline of its own, its files from b, no diff stored
-    assert_eq!(made.kind, commit_kind("c", None));
+    let (made, said) = as_increment(&vcs, &r, next_range(), Some(&object("x")));
+    // A commit round at c, from where round 1 ended: its files from b, no diff stored
+    assert_eq!(made.kind, commit_kind("c"));
     assert_eq!(made.files, [file("b.rs", FileStatus::Added, false)]);
     assert_eq!(made.patch, Patch::default());
     assert_eq!(
@@ -545,12 +566,12 @@ fn a_range_from_elsewhere_is_recorded_from_where_the_round_before_ended() {
         )
     );
     // Following on: no words
-    let (made, said) = as_increment(&vcs, &r, next_range("b"));
-    assert_eq!((made.kind, said), (commit_kind("c", None), None));
+    let (made, said) = as_increment(&vcs, &r, next_range(), Some(&object("b")));
+    assert_eq!((made.kind, said), (commit_kind("c"), None));
     // The round before's head not here: kept as given
     let elsewhere = review(vec![round(1, range("a", "gone"))]);
-    let (made, said) = as_increment(&vcs, &elsewhere, next_range("x"));
-    assert_eq!((made, said), (next_range("x"), None));
+    let (made, said) = as_increment(&vcs, &elsewhere, next_range(), Some(&object("x")));
+    assert_eq!((made, said), (next_range(), None));
 }
 
 /// ADR-018 §2, §4.3: every commit of the range is in the round, another task's made meanwhile too (attribution shows
@@ -572,8 +593,8 @@ fn other_work_in_the_range_is_in_the_round_and_a_round_after_own_commits_starts_
     );
     let vcs = repo.handle();
     let r = review(vec![round(1, range("a", "b"))]);
-    let (made, said) = as_increment(&vcs, &r, next_range("b"));
-    assert_eq!((made.kind, said), (commit_kind("c", None), None));
+    let (made, said) = as_increment(&vcs, &r, next_range(), Some(&object("b")));
+    assert_eq!((made.kind, said), (commit_kind("c"), None));
     assert_eq!(
         made.files,
         [
@@ -587,8 +608,8 @@ fn other_work_in_the_range_is_in_the_round_and_a_round_after_own_commits_starts_
         commits: vec![id("mine").to_string()],
     };
     let after_own = review(vec![round(1, range("a", "b")), round(2, own)]);
-    let (made, said) = as_increment(&vcs, &after_own, next_range("mine"));
-    assert_eq!((made.kind, said), (commit_kind("c", None), None));
+    let (made, said) = as_increment(&vcs, &after_own, next_range(), Some(&object("mine")));
+    assert_eq!((made.kind, said), (commit_kind("c"), None));
 }
 
 #[test]
@@ -600,9 +621,14 @@ fn a_range_whose_previous_repository_cant_be_had_is_kept_as_given() {
     };
     let new = NewRound {
         submodule: Some("lib".into()),
-        ..next_range("b")
+        ..next_range()
     };
-    let (made, said) = as_increment(&history().handle(), &review(vec![in_lib]), new.clone());
+    let (made, said) = as_increment(
+        &history().handle(),
+        &review(vec![in_lib]),
+        new.clone(),
+        Some(&object("b")),
+    );
     assert_eq!((made, said), (new, None));
 }
 
@@ -679,27 +705,17 @@ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_tree
     );
 }
 
-/// A commit round (ATM-1071): round 1's with its baseline, a later one's without
-fn commit_round(number: u32, commit: &str, baseline: Option<&str>) -> Round {
-    round(
-        number,
-        RoundKind::Commit {
-            commit: id(commit).to_string(),
-            version: std::num::NonZeroU32::MIN,
-            baseline: baseline.map(|b| id(b).to_string()),
-        },
-    )
+/// A commit round (ATM-1071)
+fn commit_round(number: u32, commit: &str) -> Round {
+    round(number, commit_kind(commit))
 }
 
 /// ATM-1071: a commit round's tree is its commit's, its diff never read (none is stored); a view from the base starts
-/// at round 1's baseline, one since a round at that round's tree; an anchor follows through them
+/// at the review's baseline (ADR-018 §7), one since a round at that round's tree; an anchor follows through them
 #[test]
 fn a_commit_rounds_tree_is_its_commits_and_a_view_from_the_base_starts_at_its_baseline() {
     let vcs = history().handle();
-    let r = review(vec![
-        commit_round(1, "b", Some("a")),
-        commit_round(2, "c", None),
-    ]);
+    let r = based_review("a", vec![commit_round(1, "b"), commit_round(2, "c")]);
     assert_eq!(
         round_tree(&vcs, &no_diffs(), &r, 2).unwrap(),
         Rev::of(&tree_id(&id("c")))
@@ -723,13 +739,13 @@ fn a_commit_rounds_tree_is_its_commits_and_a_view_from_the_base_starts_at_its_ba
         place(&vcs, &no_diffs(), &r, &anchor, 2).unwrap(),
         Placement::At((1, 1))
     );
-    // A first round with no baseline (a file edited by hand): where the review starts isn't known
-    let unknown = review(vec![commit_round(1, "b", None)]);
+    // A review with no baseline (its file edited by hand): where its work starts isn't known
+    let unknown = review(vec![commit_round(1, "b")]);
     let refused = between(&vcs, &no_diffs(), &unknown, RoundStart::Base, 1).unwrap_err();
     assert!(matches!(refused, Error::Invalid(_)));
     assert_eq!(
         refused.to_string(),
-        "CR-1's round 1 records no baseline: where the review starts isn't known"
+        "CR-1 records no baseline: where its work starts isn't known"
     );
 }
 
@@ -737,9 +753,9 @@ fn a_commit_rounds_tree_is_its_commits_and_a_view_from_the_base_starts_at_its_ba
 #[test]
 fn a_range_after_a_commit_round_is_recorded_from_its_commit() {
     let vcs = history().handle();
-    let r = review(vec![commit_round(1, "b", Some("a"))]);
-    let (made, said) = as_increment(&vcs, &r, next_range("x"));
-    assert_eq!(made.kind, commit_kind("c", None));
+    let r = based_review("a", vec![commit_round(1, "b")]);
+    let (made, said) = as_increment(&vcs, &r, next_range(), Some(&object("x")));
+    assert_eq!(made.kind, commit_kind("c"));
     assert!(said.unwrap().contains("not where round 1 ended"));
 }
 

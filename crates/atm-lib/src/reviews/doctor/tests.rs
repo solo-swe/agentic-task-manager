@@ -31,6 +31,7 @@ fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> Revie
             .collect(),
         author: None,
         reviewers: Vec::new(),
+        baseline: None,
         created: atm_common::Instant::EPOCH,
         updated: atm_common::Instant::EPOCH,
     }

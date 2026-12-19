@@ -29,12 +29,17 @@ use crate::project::Project;
 use crate::review_keys;
 use crate::state::StatusCommand;
 
-/// Where the project's reviews are kept: its review store ([`Project::review_store`]).
+/// Where the project's reviews are kept: its review store ([`Project::review_store`]), read beside its version control
+/// when it has one, so each review read has its commit rounds' files (ADR-018 §7: they aren't stored).
 ///
 /// # Errors
 /// None since every project has its review store (ATM-929): the callers' `?` goes with ATM-925's audit.
 pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
-    Ok(Box::new(project.review_store()))
+    let held = project.review_store();
+    Ok(match project.vcs() {
+        Some(vcs) => Box::new(atm_review::store::RepositoryReviews::new(held, vcs)),
+        None => Box::new(held),
+    })
 }
 
 mod approvals;

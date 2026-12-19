@@ -248,19 +248,24 @@ fn a_round_in_git_is_recorded_as_its_increment() {
     }
     let mut p =
         super::super::test_support::project_on(&tasks(&[in_progress("T-1")]), AGENT, repo.handle());
-    // A commit round, as a range makes it (ADR-018 §2)
-    let range = |base: Option<&str>, head: &str| crate::reviews::RoundKind::Commit {
+    // A commit round, as a range makes it (ADR-018 §2), the range's base given apart
+    let at = |head: &str| crate::reviews::RoundKind::Commit {
         commit: id(head).to_string(),
         version: atm_review::rounds::COMMIT_ROUND_FORMAT,
-        baseline: base.map(|b| id(b).to_string()),
     };
+    let a = atm_common::ObjectId::parse(id("a").as_ref()).unwrap();
     let mut first = new_review(&["T-1"], Status::Draft, Some(AGENT));
-    first.first.kind = range(Some("a"), "b");
+    first.baseline = Some(a.clone());
+    first.first.kind = at("b");
     create(&mut p, first).unwrap();
     let mut next = round(AGENT);
-    next.kind = range(Some("a"), "c");
+    next.kind = at("c");
     next.note = Some("Fixed c1.".into());
-    let added = add_round(&mut p, &cr1(), next).unwrap();
+    let range = atm_review::rounds::RangeRound {
+        round: next,
+        base: a,
+    };
+    let added = super::add_range_round(&mut p, &cr1(), range).unwrap();
     let recorded = added.recorded.unwrap();
     let (a, b) = (id("a").to_string(), id("b").to_string());
     assert!(
@@ -275,7 +280,12 @@ fn a_round_in_git_is_recorded_as_its_increment() {
     let second = &review(&p, "CR-1").rounds[1];
     assert_eq!(
         (&second.kind, second.note.as_deref()),
-        (&range(None, "c"), Some("Fixed c1."))
+        (&at("c"), Some("Fixed c1."))
+    );
+    assert_eq!(
+        review(&p, "CR-1").header.baseline.map(|b| b.to_string()),
+        Some(id("a").to_string()),
+        "the review's baseline, as it opened"
     );
 }
 
@@ -294,18 +304,17 @@ fn a_commit_rounds_commit_is_kept_and_a_refused_keep_says_so_with_the_round_reco
     let vcs = repo.handle();
     let mut p =
         super::super::test_support::project_on(&tasks(&[in_progress("T-1")]), AGENT, vcs.clone());
-    let at = |base: Option<&str>, head: &str| crate::reviews::RoundKind::Commit {
+    let at = |head: &str| crate::reviews::RoundKind::Commit {
         commit: id(head).to_string(),
         version: atm_review::rounds::COMMIT_ROUND_FORMAT,
-        baseline: base.map(|b| id(b).to_string()),
     };
     let mut first = new_review(&["T-1"], Status::Waiting, Some(AGENT));
-    first.first.kind = at(Some("a"), "b");
+    first.first.kind = at("b");
     create(&mut p, first).unwrap();
     let first_keep = atm_vcs::KeepName::new(&["rounds", "CR-1", "1"]).unwrap();
     assert_eq!(vcs.kept(&first_keep), Some(id("b")));
     let mut next = round(AGENT);
-    next.kind = at(Some("b"), "c");
+    next.kind = at("c");
     let refused = add_round(&mut p, &cr1(), next).unwrap_err().to_string();
     assert!(
         refused.starts_with("CR-1 round 2 is recorded, but its commit isn't kept"),

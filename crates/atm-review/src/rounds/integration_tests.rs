@@ -52,6 +52,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
             tasks: Vec::new(),
             author: Some(agent.clone()),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first: from_working(&vcs, "HEAD", &agent).unwrap(),
         })
@@ -176,14 +177,20 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
     git(root, &["add", "-A"]);
     git(root, &["commit", "-q", "-m", "head"]);
     let by = Actor::from("claude:A");
-    let round = from_range(&vcs, "HEAD~1", "HEAD", &by).unwrap();
+    let made = from_range(&vcs, "HEAD~1", "HEAD", &by).unwrap();
+    let round = made.round;
     assert_eq!(
         round.kind,
         RoundKind::Commit {
             commit: vcs.resolve(&Rev::head()).unwrap().to_string(),
             version: super::COMMIT_ROUND_FORMAT,
-            baseline: Some((vcs.resolve(&Rev::new("HEAD~1").unwrap()).unwrap()).to_string()),
         }
+    );
+    assert_eq!(
+        made.base.as_str(),
+        vcs.resolve(&Rev::new("HEAD~1").unwrap())
+            .unwrap()
+            .to_string()
     );
     assert_eq!(round.by, by);
     assert_eq!(
@@ -317,6 +324,7 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
             tasks: Vec::new(),
             author: Some(by.clone()),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first: from_files(
                 &vcs,
@@ -403,6 +411,7 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
             tasks: Vec::new(),
             author: Some(by.clone()),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first,
         })

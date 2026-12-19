@@ -16,6 +16,7 @@ fn header(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewHea
         tasks: Vec::new(),
         author: author.map(Actor::from),
         reviewers: reviewers.iter().map(|r| Actor::from(*r)).collect(),
+        baseline: None,
         created: at("2026-11-17T10:00:00Z"),
         updated: at("2026-11-17T10:00:00Z"),
     }

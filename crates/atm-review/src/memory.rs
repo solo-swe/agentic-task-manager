@@ -169,6 +169,7 @@ impl ReviewStore for MemoryStore {
             tasks: new.tasks,
             author: new.author,
             reviewers: new.reviewers,
+            baseline: new.baseline,
             created: now,
             updated: now,
         };
@@ -378,6 +379,7 @@ mod tests {
                 tasks: Vec::new(),
                 author: Some(by.clone()),
                 reviewers: Vec::new(),
+                baseline: None,
                 status: Status::Waiting,
                 first: NewRound {
                     kind: RoundKind::Files,
@@ -440,6 +442,7 @@ mod tests {
                 tasks: Vec::new(),
                 author: Some(by.clone()),
                 reviewers: Vec::new(),
+                baseline: None,
                 status: Status::Waiting,
                 first: round(),
             })

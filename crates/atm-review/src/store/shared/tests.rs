@@ -35,6 +35,7 @@ fn create(store: &mut dyn ReviewStore, title: &str) -> ReviewHeader {
             tasks: Vec::new(),
             author: Some(Actor::from("claude:A")),
             reviewers: Vec::new(),
+            baseline: None,
             status: Status::Waiting,
             first: round(RoundKind::Files),
         })
