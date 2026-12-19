@@ -10,7 +10,48 @@ use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
 use crate::git::GitAnswer;
 use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev};
 
+/// A submodule's entry in a commit's tree (mode 160000): its folder, as the repository names it, and the commit it
+/// points to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gitlink {
+    pub path: ProjectPath,
+    pub commit: ObjectId,
+}
+
+/// The gitlink one entry of `git ls-tree -z` lists; none for a file, a folder or a line that isn't an entry.
+fn gitlink_entry(entry: &str) -> Option<Gitlink> {
+    let (meta, path) = entry.split_once('\t')?;
+    let parts: Vec<&str> = meta.split_whitespace().collect();
+    let ["160000", "commit", sha] = parts.as_slice() else {
+        return None;
+    };
+    Some(Gitlink {
+        path: ProjectPath::parse(path).ok()?,
+        commit: ObjectId::parse(sha).ok()?,
+    })
+}
+
 impl GitVcs {
+    /// Every submodule's entry in `commit`'s tree, in the order git lists them (by path), however deep.
+    ///
+    /// # Errors
+    /// When git can't list it: not a commit it has, or git can't be run.
+    pub fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>> {
+        let object = format!("{commit}^{{commit}}");
+        let listing = self.step(
+            &[
+                "ls-tree",
+                "-r",
+                "-z",
+                "--full-tree",
+                END_OF_OPTIONS,
+                &object,
+            ],
+            true,
+        )?;
+        Ok(listing.split('\0').filter_map(gitlink_entry).collect())
+    }
+
     // The working copy's files, for the document viewer (docs/compmd-viewer-design.md §4). atm-docs checks the path
     // first; these read only below the root, through no symbolic link
 

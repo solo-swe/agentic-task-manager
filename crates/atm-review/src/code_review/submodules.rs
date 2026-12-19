@@ -4,9 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use atm_common::ProjectPath;
+use atm_common::{ProjectPath, Result};
+use atm_vcs::VersionControl;
 
-use super::CommitId;
+use super::{CommitId, DiffRecipe};
 
 /// A submodule at a commit: the commit its path points to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +79,24 @@ impl SubmodulePointers {
                 })
                 .collect(),
         )
+    }
+
+    /// The submodules at `recipe`'s two ends, as version control lists each commit's.
+    ///
+    /// # Errors
+    /// Version control's, when it can't list either end (a commit the clone hasn't).
+    pub fn of(recipe: &DiffRecipe, vcs: &dyn VersionControl) -> Result<Self> {
+        let at = |commit: &CommitId| -> Result<Vec<SubmoduleState>> {
+            Ok(vcs
+                .submodules_at(&commit.rev())?
+                .into_iter()
+                .map(|link| SubmoduleState {
+                    path: link.path,
+                    commit: CommitId::new(link.commit),
+                })
+                .collect())
+        };
+        Ok(Self::between(at(&recipe.from)?, at(&recipe.to)?))
     }
 
     /// Every submodule, unchanged ones too, in path order.

@@ -9,7 +9,9 @@ use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
 
 use super::patch::{self, Files};
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, id, tree_id};
-use crate::{Diff, ListedFile, ListedSubmodule, Listing, Rev, Vcs, VersionControl, WHOLE_TREE};
+use crate::{
+    Diff, Gitlink, ListedFile, ListedSubmodule, Listing, Rev, Vcs, VersionControl, WHOLE_TREE,
+};
 
 /// The version control of a [`FakeRepository`].
 #[derive(Debug)]
@@ -324,10 +326,12 @@ impl VersionControl for FakeGit {
             }
         }
         let sha = id(&format!("commit {parent:?} {message} {tree:?}"));
+        let submodules = repo.head_submodules();
         repo.commits.insert(
             sha.clone(),
             RepositoryCommit {
                 files: tree,
+                submodules,
                 message: message.to_owned(),
                 parent,
             },
@@ -453,6 +457,27 @@ impl VersionControl for FakeGit {
             .iter()
             .any(|(folder, _)| folder == relative)
             .then(|| id(relative))
+    }
+    /// As git's `ls-tree -r`: the commit's submodule entries, by path; not a commit held is git's failure.
+    fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>> {
+        let repo = self.repo();
+        let held = repo
+            .resolve_commit(commit.as_str())
+            .and_then(|sha| repo.commits.get(&sha))
+            .ok_or_else(|| {
+                Error::failed(format!(
+                    "git ls-tree failed: fatal: Not a valid object name {commit}^{{commit}}"
+                ))
+            })?;
+        held.submodules
+            .iter()
+            .map(|(folder, sha)| {
+                Ok(Gitlink {
+                    path: ProjectPath::parse(folder)?,
+                    commit: sha.clone(),
+                })
+            })
+            .collect()
     }
     fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
         let repo = self.repo();

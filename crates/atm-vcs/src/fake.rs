@@ -44,10 +44,12 @@ pub struct WorkingCopyFile {
     pub not_regular: bool,
 }
 
-/// A commit the repository holds: its files, its message and the commit before it.
+/// A commit the repository holds: its files, its submodules' pointers, its message and the commit before it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RepositoryCommit {
     pub files: Files,
+    /// Its tree's submodule entries: each folder and the commit it points to
+    pub submodules: BTreeMap<String, ObjectId>,
     pub message: String,
     pub parent: Option<ObjectId>,
 }
@@ -133,7 +135,7 @@ impl FakeRepository {
             RepositoryCommit {
                 files: as_files(files),
                 message: name.to_owned(),
-                parent: None,
+                ..RepositoryCommit::default()
             },
         );
         self.names.insert(name.to_owned(), id(name));
@@ -160,12 +162,28 @@ impl FakeRepository {
             sha.clone(),
             RepositoryCommit {
                 files: tree,
+                submodules: self.head_submodules(),
                 message: message.to_owned(),
                 parent,
             },
         );
         self.names.insert(name.to_owned(), sha.clone());
         self.head = Some(sha.clone());
+        sha
+    }
+
+    /// A commit named `name` on `HEAD`, which moves to it, pointing the submodule at `folder` to `to` (none: the
+    /// submodule removed), its files and other submodules as `HEAD`'s. Its ID.
+    pub fn point_submodule(&mut self, name: &str, folder: &str, to: Option<ObjectId>) -> ObjectId {
+        let mut pointers = self.head_submodules();
+        match to {
+            Some(commit) => pointers.insert(folder.to_owned(), commit),
+            None => pointers.remove(folder),
+        };
+        let sha = self.commit_on_head(name, name, &[]);
+        if let Some(commit) = self.commits.get_mut(&sha) {
+            commit.submodules = pointers;
+        }
         sha
     }
 
@@ -196,6 +214,13 @@ impl FakeRepository {
     fn head_files(&self) -> Files {
         self.head_commit()
             .map(|sha| self.commits[sha].files.clone())
+            .unwrap_or_default()
+    }
+
+    /// `HEAD`'s submodule pointers: none without its commit.
+    fn head_submodules(&self) -> BTreeMap<String, ObjectId> {
+        self.head_commit()
+            .map(|sha| self.commits[sha].submodules.clone())
             .unwrap_or_default()
     }
 

@@ -19,7 +19,7 @@ pub mod diff;
 pub mod fake;
 pub use diff::{ChangedFile, Diff};
 mod files;
-pub use files::{ListedFile, ListedSubmodule, Listing};
+pub use files::{Gitlink, ListedFile, ListedSubmodule, Listing};
 mod git;
 use atm_fs::git::Git;
 #[allow(clippy::needless_lifetimes, clippy::ref_option_ref)]

@@ -11,7 +11,7 @@ use atm_common::document::DocumentSubmodule;
 use atm_common::{FileStamp, ObjectId, ProjectPath, Result};
 use atm_fs::git::Git;
 
-use crate::{Diff, GitVcs, Listing, Rev};
+use crate::{Diff, GitVcs, Gitlink, Listing, Rev};
 
 /// What atm asks of a project's version control.
 #[allow(missing_docs, clippy::missing_errors_doc)] // reason: each is GitVcs's method of the same name, documented there
@@ -56,6 +56,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn blob_in(&self, object: &Rev, relative: &str) -> Option<(u64, ObjectId)>;
     fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>>;
     fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<ObjectId>;
+    fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>>;
     // Diffs and trees
     fn diff_range<'a>(&self, base: &Rev, head: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
     fn diff_working<'a>(&self, base: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
@@ -212,6 +213,9 @@ impl VersionControl for GitVcs {
     }
     fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<ObjectId> {
         GitVcs::gitlink_in(self, object, relative)
+    }
+    fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>> {
+        GitVcs::submodules_at(self, commit)
     }
     fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
         GitVcs::diff_range(self, base, head, leave_out)

@@ -1,7 +1,7 @@
 //! The fake repository answers as git would of what it holds: its history, commits made through it, the diffs and
 //! trees worked out from its files, and its working copy's changes.
 
-use atm_common::{ProjectPath, TASK_DIR};
+use atm_common::{ObjectId, ProjectPath, TASK_DIR};
 
 use super::{CommitLogEntry, FakeRepository, id, tree_id};
 use crate::Rev;
@@ -335,15 +335,60 @@ fn a_submodule_is_a_repository_of_its_own_where_checked_out() {
     );
 }
 
+/// ADR-018 §4.2: each commit holds its submodules' pointers, carried on by the commits after it (made on `HEAD` or
+/// through a handle) until one moves, adds or removes one; a commit not held is git's failure
+#[test]
+fn a_commits_submodules_are_its_own_pointers_carried_on_until_moved() {
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("base", "base", &[("a.rs", Some(b"a"))]);
+    repo.point_submodule("add", "lib", Some(id("s1")));
+    repo.point_submodule("add-deep", "vendor/x", Some(id("v1")));
+    repo.commit_on_head("edit", "edit", &[("a.rs", Some(b"b"))]);
+    repo.point_submodule("move", "lib", Some(id("s2")));
+    repo.point_submodule("remove", "vendor/x", None);
+    repo.commit("loose", &[("a.rs", b"a")]);
+    let vcs = repo.handle();
+    let made = vcs.commit(&[], "through the handle").unwrap();
+    let at = |rev: &Rev| -> Vec<(String, ObjectId)> {
+        vcs.submodules_at(rev)
+            .unwrap()
+            .into_iter()
+            .map(|link| (link.path.to_string(), link.commit))
+            .collect()
+    };
+    let link = |path: &str, name: &str| (path.to_owned(), id(name));
+    let cases = [
+        ("base", vec![]),
+        ("add", vec![link("lib", "s1")]),
+        ("add-deep", vec![link("lib", "s1"), link("vendor/x", "v1")]),
+        ("edit", vec![link("lib", "s1"), link("vendor/x", "v1")]),
+        ("move", vec![link("lib", "s2"), link("vendor/x", "v1")]),
+        ("remove", vec![link("lib", "s2")]),
+        ("loose", vec![]),
+    ];
+    for (name, links) in cases {
+        assert_eq!(at(&rev(name)), links, "{name}");
+    }
+    assert_eq!(
+        at(&Rev::of(&made)),
+        [link("lib", "s2")],
+        "a handle's commit"
+    );
+    assert_eq!(
+        vcs.submodules_at(&rev("gone")).unwrap_err().to_string(),
+        "git ls-tree failed: fatal: Not a valid object name gone^{commit}"
+    );
+}
+
 #[test]
 fn a_history_ends_at_a_commit_the_repository_doesnt_hold() {
     let mut repo = FakeRepository::default();
     repo.commits.insert(
         id("orphan"),
         super::RepositoryCommit {
-            files: super::Files::default(),
             message: "orphan".into(),
             parent: Some(id("gone")),
+            ..super::RepositoryCommit::default()
         },
     );
     repo.head = Some(id("orphan"));
