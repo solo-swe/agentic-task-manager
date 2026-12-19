@@ -59,7 +59,7 @@ Two answers were weighed and both fall short:
 3. **A comment's anchor is its line's blame origin**: the file as it was in the origin commit (a `FileVersion`: that
    commit and the path the file had there) and the line in it. It doesn't move when
    later commits shift the line. Each review keeps **its own list** of comments.
-4. **Live reviews** have a baseline and no rounds. A comment on a line not committed yet is anchored to *live*, and
+4. **Live reviews** have a baseline commit and no rounds, no task and no approval; they end by being closed. A comment on a line not committed yet is anchored to *live*, and
    re-anchored when `atm vcs commit` commits that line.
 5. **Both ways of working are supported**: one shared branch, or a branch per task. The project chooses, beside its
    review mode (§5).
@@ -71,7 +71,8 @@ Two answers were weighed and both fall short:
    A comment that can't be followed is shown outdated with its snippet. It is never dropped (§6, C10).
 8. **Code annotation comes with it** (CR-453 c17). For any line, range or file at any commit, atm answers which tasks
    wrote it, which reviews it went through and which comments were made on it, from what is already there: blame, the
-   line's history, `CommitOwners`, the rounds and the anchors. A code viewer shows it (§4.8; [UI](../reviews-redesign-ui.md) §5).
+   line's history, `CommitOwners`, the rounds and the anchors. The review page shows it behind a toggle, and agents
+   read it with `atm code annotate` (§4.8; [UI](../reviews-redesign-ui.md) §1).
 
 Everything here goes through atm's `VersionControl` trait (atm-vcs), never a VCS directly. Where this document names
 an operation (blame, reverse blame, a line's history, range comparison, patch identity, a round keep, a rewrite hook),
@@ -129,9 +130,9 @@ classDiagram
     version: RecipeVersion
   }
   class LiveReview {
-    worktree: WorktreePath
-    baseline: Revision
+    baseline: CommitId
     chains: Vec~Chain~
+    close(note)
   }
 
   %% Comments and where they point
@@ -276,7 +277,8 @@ What each one is, and what it promises:
 - **DiffRecipe:** derived, never stored: the deterministic description of a diff a view asks for (a round, the whole
   review, a span of rounds). Two commits, the options that change the output (rename detection, the algorithm, context
   lines, binary files) and a version. It is the cache key.
-- **LiveReview:** a worktree and a baseline the user may change. It has no rounds.
+- **LiveReview:** the current working tree against a baseline commit the reviewer may change. It has no rounds, no
+  task and no approval: it ends by being closed ([live reviews](../live-reviews-design.md), CR-453 d30 to d45).
 - **Chain:** a thread of comments at one **Anchor**. It also keeps the round it was made in and the **snippet** of the
   lines it was made on, so it can still be shown when its lines are gone. Its **Resolution**, once it has one, says
   who resolved it and when; an open chain has none (not a `resolved: bool`).
@@ -291,7 +293,7 @@ What each one is, and what it promises:
   the VCS, never stored (§4.5.1).
   - `Review`: the whole review.
 - **LineOwner** and **Owner:** the answer to "whose is this line", derived and cached, never stored.
-- **LineAnnotation**, **ReviewIndex** and **ChainIndex:** the code viewer's answer for a line (its owner, its history
+- **LineAnnotation**, **ReviewIndex** and **ChainIndex:** the annotations' answer for a line (its owner, its history
   of changes and their tasks, its review rounds, its comments) and the two derived indexes that find its rounds and
   comments, never stored (§4.8).
 - **Rewrite**, **CommitPair** and **RewriteSource:** one history rewrite (rebase, amend, squash) as atm learned it: the
@@ -544,7 +546,7 @@ pub enum ChangeKind {
 /// How alike two files are, as the VCS's rename detection measures it: 0 to 100 percent.
 pub struct Similarity(Percent);
 
-/// A file's versions, newest first, renames followed: what `path_in` and the code viewer (§4.8) walk.
+/// A file's versions, newest first, renames followed: what `path_in` and the annotations (§4.8) walk.
 pub struct FileHistory {
     pub versions: Vec<FileVersionChange>,
 }
@@ -683,13 +685,13 @@ rewrite made elsewhere: in another clone, by the forge (a rebase merge on GitHub
 2. **Whose the new commits are** is already right: they have no `CommitOwners` entry yet, so `task_of` falls back to
    the task key in their messages (C14), which every `atm vcs commit` writes.
 3. **The rewrite is found** the next time atm looks at the task's history: `atm review round`, `atm vcs commit` on
-   the task, the review page or the code viewer. Each one notices that the last round's commit (or the task's last
+   the task, the review page or `atm code annotate`. Each one notices that the last round's commit (or the task's last
    recorded commit) is no longer an ancestor of the branch.
 4. **It is paired** by `rewrite_map` (§4.6), comparing the two sides of the fork: the old range is the fork point to
    the old commit, the new range the fork point to the branch's head. The fork point is the newest commit both still
    share (in git, `git range-diff old...new`).
 5. **Then it is recorded and applied.** The two commands record it at once, before their own write: `atm review round`
-   needs the round before's commit mapped, or `add_round` refuses (§4.1). The review page and the code viewer only
+   needs the round before's commit mapped, or `add_round` refuses (§4.1). The review page and `atm code annotate` only
    read, so they use the derived `Rewrite` in memory, cached like any recipe, until a command records it.
 6. **Once recorded**, it is committed beside the reviews (§7), so every other clone applies the same pairs rather than
    comparing again.
@@ -717,9 +719,11 @@ fn reanchor_live(review: &mut LiveReview, commit: &CommitId, vcs: &impl VersionC
 
 ### 4.8 Code annotation: what is behind a line
 
-The model gives a use case of its own (CR-453 c17): a **code viewer**. Open any file at any commit (or the working
-copy), and every line, range of lines, or the whole file shows the tasks that wrote it, the reviews it went through,
-and the comments made on it. Nothing new is stored. Each answer is a lookup on what the design already has: the
+The model gives a use case of its own (CR-453 c17): **line annotations**. For any line, range of lines or whole file,
+at any commit (or the working copy): the tasks that wrote it, the reviews it went through, and the comments made on
+it. The review page shows them when asked (a toggle, then per-line buttons: [UI](../reviews-redesign-ui.md) §1), and
+agents read them with `atm code annotate` (§11, decision 4). A repository view built on them, a file browser beside the
+tasks, is a capability of its own, designed later (CR-453 d49). Nothing new is stored. Each answer is a lookup on what the design already has: the
 VCS's blame and line history, `CommitOwners`, the reviews' rounds, and the chains' anchors.
 
 | Asked for a line | Answered by | From |
@@ -778,7 +782,7 @@ struct ChainRef {
 The answer for one line, then for a range and for a file:
 
 ```rust
-/// Everything behind one line, as the code viewer shows it.
+/// Everything behind one line, as the review page's annotations and `atm code annotate` show it.
 struct LineAnnotation {
     line: LineNumber,
     /// The task that wrote the line as it is now (its blame origin's owner)
@@ -1018,8 +1022,9 @@ On a conflict, nothing is merged. The task goes back to the agent with the confl
 the shared branch in, resolves, commits, and opens a round, which shows the resolution as A's (C9). The reviewer
 approves again.
 
-**C12. A live review.** The baseline is `HEAD` by default, and the user may change it to any branch or commit; changing
-it changes what's shown, never the anchors. A comment on a committed line is anchored by origin. A comment on an
+**C12. A live review.** The current working tree against a baseline commit: `HEAD` by default, which the user may
+change to any commit (a branch picked is resolved to its commit). Changing it changes what's shown, never the anchors.
+It has no task and is never approved; it ends by being closed. A comment on a committed line is anchored by origin. A comment on an
 uncommitted line is `Live`: its path, line and the line's content. At `atm vcs commit`, `reanchor_live` (§4.7) gives it
 the new commit's origin. A live comment whose line is discarded, never committed, stays in the live review's list,
 outdated, with its snippet.
@@ -1090,7 +1095,7 @@ The diagrams in this document are Mermaid's `gitGraph`: that is the diagram's na
 ## 8. The UI
 
 The screens are designed in [their own document](../reviews-redesign-ui.md): the review page (§1 there), comments
-that moved or went (§2), live reviews (§3), settings and the project (§4), and the code viewer (§5). This ADR decides
+that moved or went (§2), live reviews (§3), and settings and the project (§4). This ADR decides
 the model they show; that document can change without a new ADR.
 
 ## 9. Consequences
@@ -1129,8 +1134,9 @@ the model they show; that document can change without a new ADR.
    1), recipes derived by the views instead of `.diff` files, the
    round keeps, the cache, `--file` as a view, old reviews read as they are, and blame and reverse blame
    in atm-vcs.
-2. **Lines attributed to tasks:** `attribute()` (§4.3), cached, with deleted lines and the lines' history; the review page's
-   owners, annotate, color or hide, and the folded runs (UI §1); `atm review show` too.
+2. **Lines attributed to tasks:** `attribute()` (§4.3), cached, with deleted lines and the lines' history; the review
+   page's file tree toggle (this review, or everything in the range) and its optional coloring of this review's lines
+   (UI §1); `atm review show` too.
 3. **Comments anchored by blame origin:** the anchor (§4.4), each review's own list, `place()` (§4.5), the comment
    states (UI §2), and live comments re-anchored at `atm vcs commit` (§4.7, UI §3).
 4. **Rewritten history:** the `Rewrite` (§4.6), recorded and applied, built by `rewrite_map` through the range
@@ -1138,8 +1144,9 @@ the model they show; that document can change without a new ADR.
    `atm db init` installs and `atm doctor` warns about when missing (§4.6).
 5. **A branch per task, as a project's choice:** the setting (§5.1, UI §4), the loop's branch, merge on approval and
    its conflict round (§5.2). The skills and `docs/agent/` say so, and the agent sandbox runs.
-6. **Code annotation, the code viewer and `atm code annotate`:** `ReviewIndex`, `ChainIndex` and `annotate()` (§4.8), a
-   route for a line, a range and a file, the viewer (UI §5), and the command agents use. After 2 and 3, which it reads.
+6. **Line annotations and `atm code annotate`:** `ReviewIndex`, `ChainIndex` and `annotate()` (§4.8), a route for a
+   line, a range and a file, the review page's Annotations toggle with its per-line CR, Task and Comment buttons and
+   popups (UI §1), and the command agents use. After 2 and 3, which it reads.
    The route and the command are new entry points, so the security document is updated with them; the skills say when
    an agent asks before changing a line, and the agent sandbox runs.
 
@@ -1149,12 +1156,18 @@ the model they show; that document can change without a new ADR.
    `atm doctor` warns when it is missing (§4.6).
 3. **The split:** all six tasks in this sprint.
 4. **Code annotation for agents:** yes. `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` prints
-   the same answer as the viewer, so an agent sees a line's tasks, reviews and comments before it decides to change
-   it. The skills point to it.
+   the same answer as the review page's annotations, so an agent sees a line's tasks, reviews and comments before it
+   decides to change it. The skills point to it.
+5. **The review page stays simple** (CR-453 d47): files, diff and comments; annotations only when toggled on.
+6. **A live review** (CR-453 d30 to d45) is the current working tree against a baseline commit, with no task and no
+   approval, and ends by being closed ([live reviews](../live-reviews-design.md)).
+7. **The repository view** (a file browser beside the tasks, CR-453 d49) is not part of this redesign: a backlog task.
 
 **The sprint's other tasks this changes:**
-- **ATM-628** (the live review flow): live comments are anchored to their line in the working copy and move onto the
-  commit when `atm vcs commit` commits it (§4.7). That answers its question of what a commit does to a live review.
+- **ATM-628** (the live review flow): settled differently on CR-453 (d36 to d45). A live review has no task and no
+  approval, and ends by being closed ([live reviews](../live-reviews-design.md) §4, §5), so tying one to a task and
+  approving it go. What is left of it is saving a live view once commented on, and the build of the updated design.
+- **ATM-1127** (drafts stranded by one refusal): with anchors by origin, a draft on any line the page shows is taken.
 - **ATM-980** (a draft survives updates): a draft is placed as a comment is, by its line's blame origin (§4.4), so a
   new round moves it with its line.
 - **ATM-1020 and ATM-1111** (commenting on any file the page shows): with anchors by origin, a comment is taken on any
