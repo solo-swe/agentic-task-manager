@@ -236,16 +236,17 @@
      the Timeline, the sprints as thin bars and the releases as markers, then the tasks started and done per day as
      paired columns on a baseline, with a tick a day and the Mondays dated. The bar label, the diamond and the columns'
      colors are the Timeline's (app.css). */
+  /* A project's is a .project-card (app.css: its height and gap); app.css had a min-height and a gap here too, which
+     the card's later rules always overrode, so the card keeps those */
   .tl-recent-card {
-    min-height: 0;
     margin-bottom: var(--space-6);
-    gap: var(--space-4);
   }
   /* All projects' (ATM-829, AllTimelineStrip's cardClass): a card of its own above the projects' cards, as a
      project's Overview draws its */
   .tl-all-recent-card {
     display: flex;
     flex-direction: column;
+    gap: var(--space-4);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     padding: var(--space-7) var(--space-8);
