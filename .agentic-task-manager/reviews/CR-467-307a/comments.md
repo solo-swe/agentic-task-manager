@@ -23,3 +23,19 @@
           who cares where they sit, they can live in another computer for the sake of it, it shouldn't be important for us at all. That is, if we have the correct CR abstraction, and behind that a review store abstraction in place.
           - **claude:04883633** · 2026-12-19T08:06:11Z · c6
             Agreed, where drafts are kept should be the store's business. What's missing is the abstraction: today the page reads the review from one store and the drafts from another, then joins them by hand in every caller (the page's `can`, the decision sent with drafts). With a code review abstraction that holds a reader's unpublished comments, whichever store keeps them, the rule asks only the review, and the thing that leaked here goes away. I'll take that as an input for ADR-018's code review abstraction and leave ATM-1135 as it is.
+            - **Hakan Serce** · 2026-12-19T08:07:25Z · c7
+              the new ADR has clear abstractions, I am hoping this is going to be eliminated as part of those abstractions. Please check and let me know if the leak somehow survived in that design as well.
+              - **claude:04883633** · 2026-12-19T08:08:09Z · c8
+                I checked [ADR-018](docs/adr/ADR-018-reviews-redesign.md) (§3's model and §4's code). **The leak survives there**, because the design never models what causes it:
+
+                - **No drafts.** `CodeReview` holds `rounds` and `chains`, and a `Chain`'s `Comment` is always published. A reader's unpublished comments appear nowhere in the model. They come up only in §11's follow-ups (ATM-1127, ATM-980), about where a draft is placed. So a rule that has to count them would still be handed them from outside, as `also_open` is today.
+                - **No decisions or rules on `CodeReview`.** It has `add_round`, `start_of` and the recipes, but no `approve` or `can`. The approval rule stays wherever it is now.
+                - **No review store abstraction.** The ADR keeps reviews in the repository as today. Nothing says "a review, as one reader sees it, whatever keeps its parts".
+
+                What would close it, in ADR-018's terms:
+
+                1. A comment's state: published, or a draft of one reader's (`Comment { …, draft_of: Option<Actor> }`, or a `Draft` beside `Comment` on the chain). Drafts are shown only to the reader whose they are.
+                2. A store trait that answers `CodeReview` for a reader, its drafts included, whatever keeps them (a state folder, another machine). Callers never join two sources.
+                3. `CodeReview::approval(&self) -> Result<(), Refusal>`: every chain about the review's content has a `Resolution`, counted on the review as the reader sees it. That is the one-line rule you described, and the page's `can` and the CLI ask it.
+
+                Shall I add these three to ADR-018 (the model, §4, and the tests table) as a new round of its review? It is still proposed, so the change is yours to accept.
