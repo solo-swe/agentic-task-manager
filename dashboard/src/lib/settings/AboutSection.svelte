@@ -40,3 +40,19 @@
     </dd>
   </dl>
 </section>
+
+<style>
+  /* Settings ▸ About (the About dialog before ATM-964). ATM-1144: from app.css */
+  .about .about-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
+    font-size: var(--text-xl);
+    font-weight: 600;
+  }
+  .about .about-description {
+    font-size: var(--text-lg);
+    color: var(--text-muted);
+    margin: var(--space-2) 0 var(--space-7);
+  }
+</style>
