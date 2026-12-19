@@ -5136,23 +5136,7 @@ svg.graph-minimap.hidden {
   min-height: 360px;
   overflow-y: auto;
 }
-.all-board-lanes .kanban-column {
-  max-height: none;
-}
-/* Each card marked with its project's color (ATM-795): a stripe down its left edge, inside it, so nothing moves; a
-   layer of its own (`::after`: the hand-drawn theme draws a card's sketch with its `::before`), so the themes' card
-   shadows and sketches stay theirs */
-.board-card::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: var(--space-4);
-  bottom: var(--space-4);
-  width: 3px;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: var(--project-color, transparent);
-  pointer-events: none;
-}
+/* A task's project, on the board's cards and the List's rows (AllProjectsBoard, AllProjectsList) */
 .board-project-chip {
   display: inline-flex;
   align-items: center;
@@ -5170,23 +5154,6 @@ svg.graph-minimap.hidden {
 }
 .board-project-chip:hover {
   border-color: var(--accent);
-}
-/* Grouped by project (T-260): the lane's project, opening it */
-.board-lane-name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-size: var(--text-lg);
-  font-weight: 600;
-  color: var(--text);
-  cursor: pointer;
-}
-.board-lane-name:hover {
-  color: var(--accent);
 }
 .board-project-name {
   overflow: hidden;

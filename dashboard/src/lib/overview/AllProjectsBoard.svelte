@@ -192,3 +192,42 @@
 {:else}
   <div class="kanban-board all-board" id="all-board">{@render boardColumns(columns, false)}</div>
 {/if}
+
+<style>
+  /* ATM-1144: from app.css. The board's size in the page (ProjectsOverview's panel) and the project chip (the List's
+     too) stay there. Grouped by project, the columns are as long as their cards. */
+  .all-board-lanes .kanban-column {
+    max-height: none;
+  }
+  /* Each card marked with its project's color (ATM-795): a stripe down its left edge, inside it, so nothing moves; a
+     layer of its own (`::after`: the hand-drawn theme draws a card's sketch with its `::before`), so the themes' card
+     shadows and sketches stay theirs */
+  .board-card::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: var(--space-4);
+    bottom: var(--space-4);
+    width: 3px;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--project-color, transparent);
+    pointer-events: none;
+  }
+  /* Grouped by project (T-260): the lane's project, opening it */
+  .board-lane-name {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: var(--text-lg);
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .board-lane-name:hover {
+    color: var(--accent);
+  }
+</style>
