@@ -2414,8 +2414,9 @@ html[data-layout='tab'] .document-page {
   background: var(--surface2);
   color: var(--text-muted);
 }
-/* The scope bar's facts (ScopeBar.svelte, T-323): muted, below the colors their own classes give some of them
-   (.scope-filtered, .scope-done, .scope-leftovers, .sprint-review-pending, .sprint-due.overdue), so kept global */
+/* The scope bar's facts (ScopeBar.svelte, T-323): muted, unless their own class colors them (ScopeBar's
+   .scope-filtered, .scope-done, .sprint-review-pending, .sprint-due.overdue; .scope-leftovers below). Kept global, at
+   one class, so every one of those wins over it */
 .scope-facts > * {
   color: var(--text-muted);
 }
@@ -2435,62 +2436,13 @@ html[data-layout='tab'] .document-page {
   color: var(--text);
   font-size: var(--text-sm);
 }
-/* ▶ the active sprint, ✓ a closed one (SprintMarker.svelte): in the scope bar, its menu, the filters and lanes */
-.sprint-marker {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 14px;
-  height: 14px;
-  margin-right: var(--space-1);
-}
-.sprint-marker.active {
-  color: var(--green);
-}
-.sprint-marker.closed {
-  color: var(--text-muted);
-}
-.sprint-name {
-  font-size: 15px;
-}
+/* A sprint's or a release's state, as a pill (ScopeBar, TaskGrid's group headers, ReleaseView) */
 .sprint-state {
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   font-size: var(--text-xs);
   color: var(--text-muted);
-}
-.sprint-goal,
-.sprint-release,
-.sprint-added,
-.sprint-carried {
-  color: var(--text-muted);
-}
-.sprint-review-pending {
-  color: var(--orange);
-}
-.sprint-due.overdue {
-  color: var(--red);
-  font-weight: 600;
-}
-.sprint-progress {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-.sprint-bar {
-  display: inline-block;
-  width: 80px;
-  height: 6px;
-  border-radius: var(--radius-sm);
-  background: var(--border);
-  overflow: hidden;
-}
-.sprint-bar > span {
-  display: block;
-  height: 100%;
-  background: var(--green);
 }
 .view-panel {
   flex: 1;

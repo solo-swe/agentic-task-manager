@@ -478,4 +478,39 @@
     color: var(--text);
     font-size: var(--text-sm);
   }
+  /* The sprint's facts (its state pill, .sprint-state, is TaskGrid's and ReleaseView's too, in app.css) */
+  .sprint-name {
+    font-size: 15px;
+  }
+  .sprint-goal,
+  .sprint-release,
+  .sprint-added,
+  .sprint-carried {
+    color: var(--text-muted);
+  }
+  .sprint-review-pending {
+    color: var(--orange);
+  }
+  .sprint-due.overdue {
+    color: var(--red);
+    font-weight: 600;
+  }
+  .sprint-progress {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .sprint-bar {
+    display: inline-block;
+    width: 80px;
+    height: 6px;
+    border-radius: var(--radius-sm);
+    background: var(--border);
+    overflow: hidden;
+  }
+  .sprint-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--green);
+  }
 </style>
