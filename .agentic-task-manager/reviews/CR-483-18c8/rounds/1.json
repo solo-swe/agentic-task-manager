@@ -1,0 +1,262 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "7b1e3832383a3809ba3942be12033fb6e3d18409",
+    "head": "1f356f674c0144347498646efcb6a6567125125b"
+  },
+  "files": [
+    {
+      "path": "dashboard/src/lib/project-colors.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/lib/ui/ProjectLogo.svelte",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/ayu.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/catppuccin.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/default.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/gruvbox.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/hand-drawn.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/high-contrast.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/night-owl.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/noctis.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/nord.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/solarized.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/sticky-notes.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/sublime-material.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/themes/tokyo-night.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/src/tokens.css",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/checks/project-palette.test.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/checks/theme-contrast.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/checks/theme-tokens.ts",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/WorkspaceSwitcher.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/WorkspacesPage.component.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/unit/project-colors.test.ts",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/README.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/ayu-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/ayu-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/catppuccin-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/catppuccin-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/default-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/default-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/gruvbox-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/gruvbox-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/hand-drawn-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/hand-drawn-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/high-contrast-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/high-contrast-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/night-owl-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/night-owl-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/noctis-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/noctis-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/nord-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/nord-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/solarized-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/solarized-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/sticky-notes-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/sticky-notes-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/sublime-material-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/sublime-material-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/tokyo-night-dark.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/test-reports/ATM-1075/tokyo-night-light.png",
+      "status": "added",
+      "binary": true
+    },
+    {
+      "path": "docs/theme-validation.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-19T22:39:44Z"
+}

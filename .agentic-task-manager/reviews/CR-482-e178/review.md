@@ -2,12 +2,12 @@
 id = "01a29068-9c6f-7302-b0a7-0200bf9ce178"
 number = 482
 title = "The sidebar's project headers keep their height when the tabs fill it"
-status = "open"
+status = "approved"
 tasks = ["ATM-1148"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T22:25:04Z
-updated = 2026-12-19T22:25:04Z
+updated = 2026-12-19T22:36:02Z
 +++
 
 With the tabs grouped by project, once Open held more tabs than it had room for, the project headers shrank to a sliver (24 px down to 6 px) instead of the section scrolling.
