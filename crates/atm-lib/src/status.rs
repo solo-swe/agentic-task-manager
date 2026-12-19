@@ -5,7 +5,8 @@ use atm_common::archive::{archive_hint, open_in_closed_sprints};
 use atm_common::coordination::WaitingEntry;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{
-    Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary, WorktreePath,
+    ByteCount, Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary,
+    WorktreePath,
 };
 
 use crate::loop_rules::{Selection, next_task};
@@ -232,10 +233,11 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     );
     let (next, reason) = found?;
     // The largest first, by their size as one line of JSON, then by ID (both from the largest down)
-    let mut largest: Vec<(usize, String, Option<TaskId>)> = tasks
+    let mut largest: Vec<(ByteCount, String, Option<TaskId>)> = tasks
         .iter()
         .map(|t| {
-            let size = serde_json::to_string(t).map_or(0, |text| text.chars().count());
+            let size = serde_json::to_string(t)
+                .map_or_else(|_| ByteCount::default(), |text| ByteCount::of_text(&text));
             (size, t.id().map_or("", TaskId::as_str).to_string(), id(t))
         })
         .collect();

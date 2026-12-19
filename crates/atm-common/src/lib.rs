@@ -6,6 +6,7 @@
 pub mod access_record;
 pub mod actor;
 pub mod archive;
+pub mod byte_count;
 pub mod clock;
 pub mod component;
 pub mod components;
@@ -69,6 +70,7 @@ pub mod workspace_record;
 
 pub use access_record::AccessRecord;
 pub use actor::{Actor, AgentId, Harness};
+pub use byte_count::ByteCount;
 pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
 pub use component::Component;
 pub use config::{ConfigFile, ConfigValues};

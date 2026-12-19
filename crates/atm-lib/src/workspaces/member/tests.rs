@@ -64,7 +64,7 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
     );
     let large = Member {
         entry: found.entry.clone(),
-        stamp: with_tasks(Some(MAX_SERVED_BYTES + 1)),
+        stamp: with_tasks(Some(MAX_SERVED_BYTES.next())),
         runtime: found.runtime.clone(),
     };
     let too_large = Error::TooLarge("larger than 100 MB".into());
@@ -103,7 +103,7 @@ fn a_documents_version_and_the_head_are_its_version_controls() {
 }
 
 /// A store whose working tasks are `size` bytes, or that has none
-fn with_tasks(size: Option<u64>) -> StoreStamp {
+fn with_tasks(size: Option<atm_common::ByteCount>) -> StoreStamp {
     StoreStamp {
         tasks: size.map(|_| Revision::counted(1)),
         size: size.unwrap_or_default(),
@@ -115,15 +115,15 @@ fn with_tasks(size: Option<u64>) -> StoreStamp {
 fn task_data_is_too_large_to_show_only_past_the_limit() {
     for (size, expected) in [
         (Some(MAX_SERVED_BYTES), false),
-        (Some(MAX_SERVED_BYTES + 1), true),
-        (Some(0), false),
+        (Some(MAX_SERVED_BYTES.next()), true),
+        (Some(atm_common::ByteCount::new(0)), false),
         (None, false),
     ] {
         assert_eq!(too_large(&with_tasks(size)), expected, "{size:?}");
     }
     // A size without task data is none to read
     let without = StoreStamp {
-        size: MAX_SERVED_BYTES + 1,
+        size: MAX_SERVED_BYTES.next(),
         ..with_tasks(None)
     };
     assert!(!too_large(&without));

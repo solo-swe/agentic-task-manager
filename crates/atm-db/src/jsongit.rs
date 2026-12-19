@@ -204,7 +204,7 @@ impl JsonGitStore {
         let record = read.clone();
         drop(loading);
         let reading = phase("store: claims and the working copy");
-        let size = std::fs::metadata(&self.paths.tasks).map_or(0, |m| m.len());
+        let size = atm_common::ByteCount::of_file(&self.paths.tasks);
         let root = self.paths.root.clone();
         let here = WorkLocation {
             worktree: atm_common::WorktreePath::of(&root).ok(),
@@ -296,17 +296,9 @@ impl Store for JsonGitStore {
 
     /// Its two files' sizes: `tasks.json` and the archive (a missing one, nothing).
     fn stored_size(&self) -> StoredSize {
-        let size = |p: &std::path::Path| {
-            atm_common::archive::ByteCount::new(
-                std::fs::metadata(p)
-                    .ok()
-                    .filter(std::fs::Metadata::is_file)
-                    .map_or(0, |m| m.len()),
-            )
-        };
         StoredSize {
-            working: size(&self.paths.tasks),
-            archive: size(&self.paths.archive()),
+            working: atm_common::ByteCount::of_file(&self.paths.tasks),
+            archive: atm_common::ByteCount::of_file(&self.paths.archive()),
         }
     }
 
@@ -393,7 +385,7 @@ impl Store for JsonGitStore {
             head: revision(&self.paths.root.join(".git").join("HEAD")),
             copies,
             inbox: revision(&self.paths.inbox()),
-            size: tasks.map_or(0, |t| t.size),
+            size: atm_common::ByteCount::new(tasks.map_or(0, |t| t.size)),
         }
     }
 

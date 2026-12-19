@@ -177,7 +177,7 @@ fn a_filter_naming_no_such_sprint_or_release_is_400_untagged() {
 #[test]
 fn task_data_too_large_is_413_and_at_the_limit_it_is_read() {
     let found = two_tasks().member("p1");
-    let sized = |size: u64| Member {
+    let sized = |size: atm_common::ByteCount| Member {
         entry: found.entry.clone(),
         stamp: StoreStamp {
             size,
@@ -185,7 +185,10 @@ fn task_data_too_large_is_413_and_at_the_limit_it_is_read() {
         },
         runtime: found.runtime.clone(),
     };
-    for size in [MAX_SERVED_BYTES + 1, u64::MAX] {
+    for size in [
+        MAX_SERVED_BYTES.next(),
+        atm_common::ByteCount::new(u64::MAX),
+    ] {
         let refused = answer(get_tasks(&sized(size), &query(""), &having("\"any\"")));
         assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(refused.json(), json!({"error": "larger than 100 MB"}));

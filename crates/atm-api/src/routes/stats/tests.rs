@@ -64,7 +64,7 @@ fn task_data_too_large_is_413() {
     let mut member =
         MemoryRuntime::of(project(&json!([{"id": "T-1", "name": "One"}]))).member("p1");
     member.stamp = StoreStamp {
-        size: MAX_SERVED_BYTES + 1,
+        size: MAX_SERVED_BYTES.next(),
         ..member.stamp.clone()
     };
     let refused = answer(get_stats(&member, &query("")));

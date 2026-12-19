@@ -152,8 +152,8 @@ pub struct Problems {
 /// other.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StoredSize {
-    pub working: atm_common::archive::ByteCount,
-    pub archive: atm_common::archive::ByteCount,
+    pub working: atm_common::ByteCount,
+    pub archive: atm_common::ByteCount,
 }
 
 /// The task data as stored ([`Store::raw`]).

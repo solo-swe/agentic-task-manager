@@ -322,7 +322,7 @@ impl Store for MemoryStore {
             self.record.clone(),
             self.coordination.clone(),
             self.here.clone(),
-            0,
+            atm_common::ByteCount::default(),
             Box::new(move || Ok(archive.clone())),
         )
         .with_inbox(
@@ -379,7 +379,7 @@ impl Store for MemoryStore {
             head: None,
             copies,
             inbox: Some(Revision::counted(self.writes.inbox)),
-            size: atm_common::json_text::to_json(&self.record).len() as u64,
+            size: atm_common::ByteCount::of_text(&atm_common::json_text::to_json(&self.record)),
         }
     }
 }
@@ -419,7 +419,7 @@ mod tests {
         );
         assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
         let stored = atm_common::json_text::to_json(store.record().unwrap());
-        assert_eq!(first.size, stored.len() as u64);
+        assert_eq!(first.size, atm_common::ByteCount::of_text(&stored));
         store.change(&mut |_| Ok(())).unwrap();
         assert_eq!(
             store.stamp(),

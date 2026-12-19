@@ -298,7 +298,7 @@ fn a_filter_atm_lib_refuses_is_its_refusal() {
 fn task_data_too_large_is_refused_and_at_the_limit_read() {
     use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};
     let found = member(&atm());
-    let sized = |size: u64| Member {
+    let sized = |size: atm_common::ByteCount| Member {
         entry: found.entry.clone(),
         stamp: StoreStamp {
             size,
@@ -306,7 +306,10 @@ fn task_data_too_large_is_refused_and_at_the_limit_read() {
         },
         runtime: found.runtime.clone(),
     };
-    for size in [MAX_SERVED_BYTES + 1, u64::MAX] {
+    for size in [
+        MAX_SERVED_BYTES.next(),
+        atm_common::ByteCount::new(u64::MAX),
+    ] {
         let refused = member_tasks(&sized(size), TaskFilters::default(), Some("\"any\""));
         assert!(matches!(refused, Err(AppError::TooLarge(_))), "{refused:?}");
     }

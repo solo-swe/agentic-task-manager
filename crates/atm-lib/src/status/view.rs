@@ -104,7 +104,7 @@ pub struct TaskInReview {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskSize {
     pub id: Option<TaskId>,
-    pub bytes: usize,
+    pub bytes: atm_common::ByteCount,
 }
 
 /// What atm suggests doing.
@@ -133,12 +133,12 @@ pub struct ProjectStatus {
     /// Why nothing is next.
     pub next_reason: Option<String>,
     /// The working task data's stored size (served as a number of bytes).
-    pub file_bytes: atm_common::archive::ByteCount,
+    pub file_bytes: atm_common::ByteCount,
     /// The three largest.
     pub largest_tasks: Vec<TaskSize>,
     pub archived: usize,
     /// The archive's stored size.
-    pub archive_bytes: atm_common::archive::ByteCount,
+    pub archive_bytes: atm_common::ByteCount,
     /// Open tasks left in closed sprints (T-330), whatever the scope.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub open_in_closed_sprints: Vec<StrandedTask>,

@@ -21,7 +21,7 @@ fn not_too_large(stamp: &StoreStamp) -> Result<()> {
     if too_large(stamp) {
         return Err(Error::TooLarge(format!(
             "larger than {} MB",
-            MAX_SERVED_BYTES / 1_000_000
+            MAX_SERVED_BYTES.megabytes()
         )));
     }
     Ok(())

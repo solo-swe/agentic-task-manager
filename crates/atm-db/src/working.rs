@@ -35,7 +35,7 @@ pub struct ChangeData {
     /// The coordination record the clone's working copies share, to read and change in place.
     pub coordination: CoordinationRecord,
     here: WorkLocation,
-    size: u64,
+    size: atm_common::ByteCount,
     load_archive: Box<dyn Fn() -> Result<Value>>,
     archive: Option<ProjectRecord>,
     before_archive: Option<ProjectRecord>,
@@ -93,7 +93,7 @@ impl ChangeData {
         record: ProjectRecord,
         coordination: CoordinationRecord,
         here: WorkLocation,
-        size: u64,
+        size: atm_common::ByteCount,
         archive: Box<dyn Fn() -> Result<Value>>,
     ) -> Self {
         let coordination_before = coordination.clone();
@@ -179,8 +179,8 @@ impl ChangeData {
 
     /// How big the working task data was when it was read (the archive hint).
     #[must_use]
-    pub fn size(&self) -> atm_common::archive::ByteCount {
-        atm_common::archive::ByteCount::new(self.size)
+    pub fn size(&self) -> atm_common::ByteCount {
+        self.size
     }
 
     /// The archive (its settings and the archived tasks), to read and change in place; read on first use.
@@ -254,7 +254,7 @@ mod tests {
                 worktree: None,
                 branch: None,
             },
-            10,
+            atm_common::ByteCount::new(10),
             Box::new(|| Ok(json!({"meta": {}, "tasks": []}))),
         )
     }
@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(w.take_deferred(), Some(Error::failed("later")));
         assert_eq!(
             (w.size(), w.here().branch.clone()),
-            (atm_common::archive::ByteCount::new(10), None)
+            (atm_common::ByteCount::new(10), None)
         );
     }
 }

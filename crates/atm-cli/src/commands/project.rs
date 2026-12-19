@@ -802,7 +802,7 @@ fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<Stri
         .largest_tasks
         .iter()
         .map(|i| {
-            let kb = i.bytes / 1024;
+            let kb = i.bytes.kilobytes();
             format!(
                 "{} {} KB",
                 label(i.id.as_ref().map(TaskId::as_str)),

@@ -762,9 +762,7 @@ pub fn migrate(
     result.insert("renumbered".into(), Value::Array(take_renumbered(paths)?));
     // An unreadable file: the command the skill runs next reports the problem
     let hint = super::files::load_tasks(paths).ok().and_then(|loaded| {
-        let size = atm_common::archive::ByteCount::new(
-            std::fs::metadata(&paths.tasks).map_or(0, |m| m.len()),
-        );
+        let size = atm_common::ByteCount::of_file(&paths.tasks);
         archive_hint(&loaded.record, &loaded.vocabulary, size, now)
     });
     if let Some(hint) = hint {

@@ -26,7 +26,7 @@ pub struct TaskSnapshot {
     /// With their figures.
     pub releases: Vec<ReleaseView>,
     /// How big the working task data is where the store keeps it.
-    pub bytes: atm_common::archive::ByteCount,
+    pub bytes: atm_common::ByteCount,
     /// The tasks the filters keep, each with what atm derives for it.
     pub tasks: Vec<TaskView>,
     /// What a tolerant read found wrong with the file.
@@ -50,7 +50,7 @@ impl Default for TaskSnapshot {
                 from_phases: false,
             },
             releases: Vec::new(),
-            bytes: atm_common::archive::ByteCount::default(),
+            bytes: atm_common::ByteCount::default(),
             tasks: Vec::new(),
             problems: Vec::new(),
             archive_hint: None,

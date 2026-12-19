@@ -97,7 +97,7 @@ fn the_stored_data_is_read_as_it_is() {
 #[test]
 fn the_stored_size_is_its_two_files() {
     use crate::StoredSize;
-    use atm_common::archive::ByteCount;
+    use atm_common::ByteCount;
     let tasks = r#"{"tasks": [{"id": "T-2"}]}"#;
     let (dir, store) = project_with(tasks);
     let working = ByteCount::new(tasks.len() as u64);
