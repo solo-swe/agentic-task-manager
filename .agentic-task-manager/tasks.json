@@ -20266,7 +20266,7 @@
       "description": "A project of another machine, once added to a workspace, can't be removed from it. The only way out is to remove the whole machine (`atm machine remove`), which drops all its projects from every workspace.\n\n## What is missing\n- **The sidebar:** a remote project's right-click menu offers only *Copy path on <machine>* (`dashboard/src/lib/workspaces/project-menu.ts`), not *Remove from <workspace>…* as a local project does.\n- **The Workspaces screen:** remote projects are listed under their machine (`WorkspaceEditor.svelte`) with no remove button.\n- **The CLI:** `atm workspace remove-project` looks only at the workspace's local projects (`crates/atm-db/src/registry.rs`).\n- atm-lib already has `Machines::remove_from_workspace` (`crates/atm-lib/src/machines.rs`), tested, but no front end calls it.\n\n## Change\n- **CLI:** `atm workspace remove-project --machine <machine> (<project> | --all) [--server-workspace <W>] [<workspace>]`, the reverse of `add-project --machine`.\n- **App:** a command that calls `remove_from_workspace`, with its TypeScript binding.\n- **Dashboard:** *Remove from <workspace>…* in a remote project's right-click menu, and a remove button on its row in the Workspaces screen, with the same confirmation as a local project's. The projects' open tabs close, as for a local one. A remote entry for a machine workspace's projects (*all*) is removed the same way.\n- Nothing on the machine changes, and the machine stays listed.\n\n## Tests\n- Unit: the CLI command (one project, `--all`, not listed, unknown machine), the app command, the menu items for a remote project, and the editor's remove on a remote row.\n- e2e: add a remote project, remove it from the sidebar and from the Workspaces screen.\n- A test report with screenshots in `docs/test-reports/<task>/`, on the app with a remote project.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/commands/workspace.rs",
@@ -20276,7 +20276,7 @@
         "dashboard/src/lib/api/workspace-changes.ts"
       ],
       "created_at": "2026-12-17T17:12:30Z",
-      "updated_at": "2026-12-18T19:34:05Z",
+      "updated_at": "2026-12-19T04:13:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20304,15 +20304,39 @@
         }
       ],
       "review_requested_at": "2026-12-18T19:34:05Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-18T19:34:05Z",
           "kind": "review",
           "text": "CR-451: Remove a remote project from a workspace, in the app and with atm",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T04:13:10Z",
+          "kind": "note",
+          "text": "Approved: in CR-451 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T04:13:21Z",
+          "kind": "outcome",
+          "text": "Approved in CR-451: a remote project can be removed from a workspace from the sidebar, the Workspaces screen, the app and atm workspace remove-project --machine, leaving the machine listed.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-18T19:34:05Z",
+          "to": "2026-12-19T04:13:10Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T04:13:21Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28507-27bf-7057-bb64-541b17e8b453",

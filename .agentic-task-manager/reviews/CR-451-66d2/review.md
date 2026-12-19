@@ -2,12 +2,12 @@
 id = "01a28aa5-b663-712c-9a4d-9fe286f766d2"
 number = 451
 title = "Remove a remote project from a workspace, in the app and with atm"
-status = "open"
+status = "approved"
 tasks = ["ATM-1107"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T19:34:05Z
-updated = 2026-12-18T19:34:05Z
+updated = 2026-12-19T04:13:10Z
 +++
 
 A remote project, or all of a machine workspace's, leaves a workspace: from its right-click in the sidebar, from its card on the Workspaces screen, and with `atm workspace remove-project --machine`. Nothing on the machine changes, no connection is made, and the machine stays in your machines. The test report is `docs/test-reports/ATM-1107/report.md`.
