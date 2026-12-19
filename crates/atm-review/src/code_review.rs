@@ -15,6 +15,10 @@ use atm_common::{Error, Instant, ObjectId, Result, TaskKey};
 use atm_vcs::{DiffOptions, Rev, VersionControl};
 use serde::{Deserialize, Serialize};
 
+mod attribution;
+pub use attribution::{
+    ChangeOwners, CommitOwners, DeletedLine, FileOwners, LineOwner, Owner, PointerOwner, attribute,
+};
 mod changes;
 pub use changes::{RoundChange, changes};
 mod recipe;
@@ -39,6 +43,12 @@ impl CommitId {
     #[must_use]
     pub fn rev(&self) -> Rev {
         Rev::of(&self.0)
+    }
+
+    /// Its object ID.
+    #[must_use]
+    pub fn object(&self) -> &ObjectId {
+        &self.0
     }
 }
 

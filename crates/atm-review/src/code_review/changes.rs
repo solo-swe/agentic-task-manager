@@ -28,27 +28,41 @@ pub fn changes(recipe: &DiffRecipe, vcs: &dyn VersionControl) -> Result<Vec<Roun
         vcs,
         (Some(&recipe.from), Some(&recipe.to)),
         recipe.options,
-        &mut out,
+        &mut |_, change| {
+            out.push(change);
+            Ok(())
+        },
     )?;
     Ok(out)
 }
 
-/// The changes between `ends` in `vcs` (an end it lacks: the empty tree) into `out`. Version control shows a
-/// submodule's files from the project's root; its submodules' paths are its own, put under its folder here.
-fn walk(
+/// The two ends a change was found between, in the version control it was found in: the recipe's own, or a walked
+/// submodule's commits (an end it hasn't: none, the empty tree).
+pub(super) struct ChangeSource<'a> {
+    pub(super) vcs: &'a dyn VersionControl,
+    pub(super) before: Option<&'a CommitId>,
+    pub(super) after: Option<&'a CommitId>,
+}
+
+/// Each change between `ends` in `vcs` (an end it lacks: the empty tree) told to `found`, with where it was found.
+/// Version control shows a submodule's files from the project's root; its submodules' paths are its own, put under its
+/// folder here.
+pub(super) fn walk(
     vcs: &dyn VersionControl,
     (before, after): (Option<&CommitId>, Option<&CommitId>),
     options: DiffOptions,
-    out: &mut Vec<RoundChange>,
+    found: &mut dyn FnMut(&ChangeSource, RoundChange) -> Result<()>,
 ) -> Result<()> {
+    let source = ChangeSource { vcs, before, after };
     let end = |commit: Option<&CommitId>| -> Result<Rev> {
         match commit {
             Some(commit) => Ok(commit.rev()),
             None => Ok(Rev::of(&vcs.empty_tree()?)),
         }
     };
-    let files = vcs.file_changes(&end(before)?, &end(after)?, &options)?;
-    out.extend(files.into_iter().map(RoundChange::File));
+    for file in vcs.file_changes(&end(before)?, &end(after)?, &options)? {
+        found(&source, RoundChange::File(file))?;
+    }
     let folder = vcs
         .shown_folder()
         .map(|f| ProjectPath::parse(&f))
@@ -56,16 +70,20 @@ fn walk(
     let pointers = SubmodulePointers::between(states(vcs, before)?, states(vcs, after)?);
     for pointer in pointers.changed() {
         let ends = (pointer.before.as_ref(), pointer.after.as_ref());
-        match vcs.submodule_at(pointer.path.as_str()) {
-            Some(sub) if holds(&*sub, ends) => walk(&*sub, ends, options, out)?,
-            _ => out.push(RoundChange::Pointer(SubmodulePointer {
-                path: folder
-                    .as_ref()
-                    .map_or_else(|| pointer.path.clone(), |f| f.join(&pointer.path)),
-                before: pointer.before.clone(),
-                after: pointer.after.clone(),
-            })),
+        if let Some(sub) = vcs.submodule_at(pointer.path.as_str())
+            && holds(&*sub, ends)
+        {
+            walk(&*sub, ends, options, found)?;
+            continue;
         }
+        let moved = SubmodulePointer {
+            path: folder
+                .as_ref()
+                .map_or_else(|| pointer.path.clone(), |f| f.join(&pointer.path)),
+            before: pointer.before.clone(),
+            after: pointer.after.clone(),
+        };
+        found(&source, RoundChange::Pointer(moved))?;
     }
     Ok(())
 }
