@@ -115,7 +115,7 @@ Before the first claim there is no store yet, and the answer is an empty list.
 - The ETag changes when a worktree is added or removed, switches branch, its `tasks.json` changes, or the claims
   store does.
 - Each linked worktree also says which tasks the board shows from it, `shown` (IDs, ATM-724): a task's copy that
-  got further than every other, by the merge driver's ranking (`kind_rank`: to do; then active, blocked or in review;
+  got further than every other, by the merge driver's ranking (atm-common's `Progress`: to do; then active, blocked or in review;
   then done or skipped), the first listed on a tie, the main worktree's first; a task only linked worktrees have, from
   the first of them. The dashboard shows all of them on one board as `shown` says, with that worktree's branch on its
   card, and ranks nothing itself.

@@ -9,9 +9,10 @@ use atm_common::project_config::{REVIEWS_KEY, STORE_KEY, VCS_KEY};
 use atm_common::{ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
 
 use crate::Store;
+use crate::folder::check_task_folder;
 use crate::git::Git;
 use crate::jsongit::JsonGitStore;
-use crate::jsongit::paths::{check_task_folder, find_paths};
+use crate::jsongit::paths::find_paths;
 
 /// The project's config file (ADR-013 §5), in its `.agentic-task-manager/` folder: `key = value` lines, read before
 /// any store is chosen, the same for everyone working on the project.

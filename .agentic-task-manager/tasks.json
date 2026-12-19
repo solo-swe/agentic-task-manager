@@ -18714,7 +18714,7 @@
         "crates/atm-db/src/jsongit/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-19T10:44:04Z",
+      "updated_at": "2026-12-19T10:48:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18735,7 +18735,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "33b1464ff4cc85f7f48b4cf975e3f0d6b9470e2b"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945cd135f3b9",

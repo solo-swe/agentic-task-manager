@@ -2,6 +2,7 @@
 
 use atm_common::Result;
 use atm_db::StoreKind;
+use atm_db::folder::ProjectFolder;
 
 use super::Project;
 use crate::maintenance::StoreMaintenance;
@@ -16,10 +17,10 @@ impl Project {
         let root = self.root().ok_or_else(|| {
             atm_common::Error::Invalid("a project without a folder joins no workspace".into())
         })?;
-        let paths = atm_db::jsongit::paths::find_paths(root, self.runtime().git())?;
+        let folder = ProjectFolder::find(root, self.runtime().git())?;
         let store = self.runtime().workspace_store();
-        atm_db::registry::register(store, &paths, true)?;
-        Ok(atm_db::registry::registered_id(store, &paths))
+        atm_db::registry::register(store, &folder, true)?;
+        Ok(atm_db::registry::registered_id(store, &folder))
     }
 
     /// The harness hook's cheap way into `default` (after every tool call): one read of the workspace's file, and
@@ -27,9 +28,9 @@ impl Project {
     /// Never fails: the hook must not disturb a tool call.
     pub fn join_default_workspace_if_needed(&self) {
         if let Some(root) = self.root()
-            && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, self.runtime().git())
+            && let Ok(folder) = ProjectFolder::find(root, self.runtime().git())
         {
-            let _ = atm_db::registry::register_if_needed(self.runtime().workspace_store(), &paths);
+            let _ = atm_db::registry::register_if_needed(self.runtime().workspace_store(), &folder);
         }
     }
 

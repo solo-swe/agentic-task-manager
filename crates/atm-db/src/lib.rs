@@ -7,6 +7,7 @@
 pub use atm_fs::git;
 pub mod customization_store;
 pub mod draft_store;
+pub mod folder;
 pub mod interface;
 pub mod jsongit;
 pub mod machine_store;

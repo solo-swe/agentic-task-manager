@@ -18,10 +18,10 @@ use atm_common::{
 };
 use serde_json::Value;
 
+use crate::folder::ProjectFolder;
 use crate::git::Git;
 use crate::jsongit::files::read_json;
 use crate::jsongit::lock::lock;
-use crate::jsongit::paths::{Paths, find_paths, main_worktree};
 use crate::workspace_store::files::{
     LEGACY_REGISTRY_FILE, read_record, registry_file, write_record,
 };
@@ -215,10 +215,10 @@ fn update_entry(
     Registration::Updated
 }
 
-/// The project of `paths`, by its main worktree, and what it stores of itself; none without a tasks.json.
-fn registered_folder(paths: &Paths) -> Option<(PathBuf, ProjectRecord)> {
-    let path = main_worktree(&paths.root, &paths.git);
-    let project = stored_project(&path).or_else(|| stored_project(&paths.root))?;
+/// The project in `folder`, by its main worktree, and what it stores of itself; none without a tasks.json.
+fn registered_folder(folder: &ProjectFolder) -> Option<(PathBuf, ProjectRecord)> {
+    let path = folder.main_worktree();
+    let project = stored_project(&path).or_else(|| stored_project(folder.root()))?;
     Some((path, project))
 }
 
@@ -226,7 +226,7 @@ fn damaged(report: &WorkspaceChangeReport) -> Option<String> {
     report.damaged.as_deref().map(PathText::shown)
 }
 
-/// List the project of `paths` in `store`'s `default` workspace (its main worktree). With `wait` false the store is
+/// List the project in `folder` in `store`'s `default` workspace (its main worktree). With `wait` false the store is
 /// tried once and the project is skipped if another change is under way (a hook never waits). Returns what the
 /// registry did, `busy` when skipped, or none when the project has no tasks.json.
 ///
@@ -234,10 +234,10 @@ fn damaged(report: &WorkspaceChangeReport) -> Option<String> {
 /// The store, when waiting.
 pub fn register(
     store: &dyn WorkspaceStore,
-    paths: &Paths,
+    folder: &ProjectFolder,
     wait: bool,
 ) -> Result<Option<&'static str>> {
-    let Some((path, project)) = registered_folder(paths) else {
+    let Some((path, project)) = registered_folder(folder) else {
         return Ok(None);
     };
     let default = WorkspaceId::default_workspace();
@@ -257,13 +257,13 @@ pub fn register(
     Ok(Some(result.name()))
 }
 
-/// (id, listed) of the project of `paths` as `store`'s `default` workspace has it: the ID it gave the project
+/// (id, listed) of the project in `folder` as `store`'s `default` workspace has it: the ID it gave the project
 /// (`meta.id`, or another when that one is taken), and whether it is listed on the dashboard.
 #[must_use]
-pub fn registered_id(store: &dyn WorkspaceStore, paths: &Paths) -> (String, bool) {
-    let path = main_worktree(&paths.root, &paths.git);
+pub fn registered_id(store: &dyn WorkspaceStore, folder: &ProjectFolder) -> (String, bool) {
+    let path = folder.main_worktree();
     let project = stored_project(&path)
-        .or_else(|| stored_project(&paths.root))
+        .or_else(|| stored_project(folder.root()))
         .unwrap_or_default();
     let key = text(&path);
     let given = store
@@ -284,9 +284,9 @@ pub fn registered_id(store: &dyn WorkspaceStore, paths: &Paths) -> (String, bool
 /// The store, when it has to be written.
 pub fn register_if_needed(
     store: &dyn WorkspaceStore,
-    paths: &Paths,
+    folder: &ProjectFolder,
 ) -> Result<Option<&'static str>> {
-    let path = text(&main_worktree(&paths.root, &paths.git));
+    let path = text(&folder.main_worktree());
     let entry = store
         .projects(&WorkspaceId::default_workspace(), Order::Display)
         .into_iter()
@@ -294,7 +294,7 @@ pub fn register_if_needed(
     if entry.is_some_and(|e| !seen_long_ago(&e)) {
         return Ok(Some("unchanged"));
     }
-    register(store, paths, false)
+    register(store, folder, false)
 }
 
 /// The main worktree folder of the project at `target` (a folder in it; here when none), and what it stores of
@@ -315,10 +315,10 @@ fn resolve_project(
             target.unwrap_or_default()
         )));
     }
-    let paths = find_paths(&folder, git)?;
-    let path = main_worktree(&paths.root, &paths.git);
+    let found = ProjectFolder::find(&folder, git)?;
+    let path = found.main_worktree();
     let project = stored_project(&path)
-        .or_else(|| stored_project(&paths.root))
+        .or_else(|| stored_project(found.root()))
         .ok_or_else(|| {
             Error::failed(format!(
                 "no tasks.json in {}. Run /atm-create-tasks there first.",
@@ -421,9 +421,9 @@ pub fn remove_project(
     ];
     let folder = cwd.join(target);
     if folder.is_dir()
-        && let Ok(paths) = find_paths(&atm_common::home::absolute(&folder), git)
+        && let Ok(found) = ProjectFolder::find(&atm_common::home::absolute(&folder), git)
     {
-        candidates.push(text(&main_worktree(&paths.root, &paths.git)));
+        candidates.push(text(&found.main_worktree()));
     }
     let named = |value: &str| candidates.iter().any(|c| c == value);
     let mut removed = None;

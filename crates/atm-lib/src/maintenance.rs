@@ -221,7 +221,7 @@ impl StoreMaintenance {
         if let Some(store) = joining
             && tasks_exists
         {
-            atm_db::registry::register(store, &paths, true)?;
+            atm_db::registry::register(store, &paths.folder(), true)?;
         }
         let lines = atm_db::jsongit::migrate::describe_migration(&result, &paths);
         Ok(Migration {
