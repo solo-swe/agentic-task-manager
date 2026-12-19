@@ -72,7 +72,7 @@ Two answers were weighed and both fall short:
 8. **Code annotation comes with it** (CR-453 c17). For any line, range or file at any commit, atm answers which tasks
    wrote it, which reviews it went through and which comments were made on it, from what is already there: blame, the
    line's history, `CommitOwners`, the rounds and the anchors. The review page shows it behind a toggle, and agents
-   read it with `atm code annotate` (§4.8; [UI](../reviews-redesign-ui.md) §1).
+   read it with `atm code annotate` (§4.8; [UI](../review-page-design.md) §6).
 
 Everything here goes through atm's `VersionControl` trait (atm-vcs), never a VCS directly. Where this document names
 an operation (blame, reverse blame, a line's history, range comparison, patch identity, a round keep, a rewrite hook),
@@ -279,7 +279,7 @@ What each one is, and what it promises:
   rounds. It is append-only: a round, once added, never changes.
 - **Round:** a number, a **commit** (the head of the task's work when the round was made) and its author's **note**
   (Markdown: what this round changed and what to look at, ATM-1115). Round 1's note is the review's description, the
-  summary it was opened with. Each later round's note shows in the description part with it, newest first ([UI](../reviews-redesign-ui.md) §1).
+  summary it was opened with. Each later round's note shows in the description part with it, newest first ([UI](../review-page-design.md) §3).
   Nothing about its diff is stored: no `from`, no `to`. Where it starts is the round before's commit, or the baseline
   for round 1, so what it shows is its own change (§4.1).
 - **DiffRecipe:** derived, never stored: the deterministic description of a diff a view asks for (a round, the whole
@@ -450,7 +450,7 @@ there:
 Who made the move is still known. A pointer is not a line, so blame can't own it. Attribution (§4.3) takes the last
 commit in `from..to` that changed the submodule's path (the path's history in the superproject), and the move is that
 commit's task's. The lines inside the submodule go with it, as C8 says. A reviewer who wants each step picks the
-rounds in between ([UI](../reviews-redesign-ui.md) §1).
+rounds in between ([UI](../review-page-design.md) §3).
 
 ### 4.3 Whose each line is
 
@@ -758,7 +758,7 @@ fn reanchor_live(review: &mut LiveReview, commit: &CommitId, vcs: &impl VersionC
 
 The model gives a use case of its own (CR-453 c17): **line annotations**. For any line, range of lines or whole file,
 at any commit (or the working copy): the tasks that wrote it, the reviews it went through, and the comments made on
-it. The review page shows them when asked (a toggle, then per-line buttons: [UI](../reviews-redesign-ui.md) §1), and
+it. The review page shows them when asked (a toggle, then per-line buttons: [UI](../review-page-design.md) §6), and
 agents read them with `atm code annotate` (§11, decision 4). A repository view built on them, a file browser beside the
 tasks, is a capability of its own, designed later (CR-453 d49). Nothing new is stored. Each answer is a lookup on what the design already has: the
 VCS's blame and line history, `CommitOwners`, the reviews' rounds, and the chains' anchors.
@@ -1131,9 +1131,10 @@ The diagrams in this document are Mermaid's `gitGraph`: that is the diagram's na
 
 ## 8. The UI
 
-The screens are designed in [their own document](../reviews-redesign-ui.md): the review page (§1 there), comments
-that moved or went (§2), live reviews (§3), and settings and the project (§4). This ADR decides
-the model they show; that document can change without a new ADR.
+The screens are designed in [the review page design](../review-page-design.md), one design for the whole page
+(ATM-1146): the page and its files (§3 there), the threads and where each stands (§5), line annotations (§6), live
+reviews (§9), and settings and the project (§10). This ADR decides the model they show; that document can change
+without a new ADR.
 
 ## 9. Consequences
 
