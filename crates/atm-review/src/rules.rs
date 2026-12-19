@@ -12,7 +12,7 @@ use crate::store::{NewReview, NewRound, ReviewStore};
 /// What a reviewer submits (§3.11's *Submit*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
-    /// Approved: comments left open stay open, as notes (ATM-1111).
+    /// Approved: every top-level comment must be resolved (ATM-1135).
     Approve,
     /// Sent back for fixes.
     RequestChanges,
@@ -307,17 +307,18 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         self.store.resolve(&review.header.id, comment, resolved)
     }
 
-    /// A reviewer submits: approve (comments left open stay open, ATM-1111), request changes, or a comment on the review
-    /// as a whole. A body becomes a chain about the whole review (§3.4's `(the review)`).
+    /// A reviewer submits: approve (only when every top-level comment is resolved, ATM-1135), request changes, or a
+    /// comment on the review as a whole. A body becomes a chain about the whole review (§3.4's `(the review)`).
     ///
     /// `overriding`, a person's explicit override of who may decide, with why (feedback received elsewhere and entered
     /// by them, say): it lets someone decide who otherwise may not, the review's author among them, and is recorded
-    /// in the review, a resolved chain about the whole review naming who and why. It lifts that rule only. Who may use
-    /// it is the front end's to keep (the CLI: never pre-approved for an agent, so its harness asks the user each time).
+    /// in the review, a resolved chain about the whole review naming who and why. It lifts that rule only: an
+    /// approval still needs every top-level comment resolved. Who may use it is the front end's to keep (the CLI:
+    /// never pre-approved for an agent, so its harness asks the user each time).
     ///
     /// # Errors
-    /// Not a reviewer (without an override), an override without a reason, a review not waiting on its reviewers, or
-    /// the store's.
+    /// Not a reviewer (without an override), an override without a reason, a review not waiting on its reviewers, an
+    /// open comment on approving, or the store's.
     pub fn submit(
         &mut self,
         reference: &ReviewRef,
@@ -330,27 +331,30 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
         let event = ReviewEvent::Submit {
             verdict,
             overriding,
+            also_open: &[],
         };
         let next = review_next(&review, &event, by)?;
         self.record_decision(&review, verdict, body, next.overridden, next.status, by)
     }
 
-    /// Whether `by`'s decision would be taken, without making it (a reviewer's drafts are checked with it before they
-    /// are sent: ATM-612): what [`submit`](Self::submit) refuses, it refuses.
+    /// Whether `by`'s decision would be taken, with `also_open` more top-level comments open by then (a reviewer's
+    /// drafts, sent with it: ATM-612), without making it: what [`submit`](Self::submit) refuses, it refuses.
     ///
     /// # Errors
-    /// As [`submit`](Self::submit)'s checks.
+    /// As [`submit`](Self::submit)'s checks, `also_open` named among the open comments on approving.
     pub fn check_submit(
         &self,
         reference: &ReviewRef,
         verdict: Verdict,
         overriding: Option<&str>,
         by: &Actor,
+        also_open: &[String],
     ) -> Result<()> {
         let review = self.open(reference)?;
         let event = ReviewEvent::Submit {
             verdict,
             overriding,
+            also_open,
         };
         review_next(&review, &event, by).map(|_| ())
     }

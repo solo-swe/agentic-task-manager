@@ -46,7 +46,7 @@ filtered All, Open or Resolved).
 | Source, Rendered (two icons) | **Kept** as two labeled buttons, *Source* and *Rendered*, on documents only | a code file has only Source |
 | Files tree: collapse all and expand all folders | **Kept** in the files sidebar's header | |
 | *Viewed* box on each file | **Kept** | |
-| Approve ▾ (Approve whole, Submit review) | **Kept** as the primary button | §4 |
+| Approve ▾ (Submit review) | **Kept** as the primary button; approving waits until every comment is resolved (ATM-1135) | §4 |
 | Request changes, Close review, Skip task, Reopen, Override and decide | **Request changes kept;** the rest in a **More ▾** menu | rare, and each says what it ends |
 | Poke | **Kept** beside the decisions, labeled *Poke the agent*, whoever's turn it is | its tooltip says what it does |
 | *Came while you had the review open* marks, *Show round N* | **The toast** and the header's round menu (§6) | one model for every update |
@@ -142,7 +142,7 @@ annotation "Only the open threads, or all of them, one click apart" target="show
 
 ## 4. The decisions
 
-```wireframe {alt="The decision buttons and the More menu: Approve as the primary button, with its menu holding Approve with comments still open and Submit review; More holding Close review, Skip task and Override and decide, each saying what it ends"}
+```wireframe {alt="The decision buttons and the More menu: Approve as the primary button, with its menu holding Submit review; More holding Close review, Skip task and Override and decide, each saying what it ends"}
 window "Decisions" device=desktop:
   row justify=end:
     button "Poke the agent"
@@ -153,8 +153,7 @@ window "Decisions" device=desktop:
     col 300:
       section "Approve ▾":
         list:
-          item "Approve: the review and its task are done"
-          item "Approve whole: comments still open stay, as notes"
+          item "Approve: the review and its task are done, once every comment is resolved"
           item "Submit review: send your 3 draft comments with a decision"
     col 300:
       section "More ▾":

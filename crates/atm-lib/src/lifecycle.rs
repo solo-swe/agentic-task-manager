@@ -18,10 +18,12 @@ use crate::state::{Command, SkipResolution, StatusCommand};
 /// do to its tasks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event<'a> {
-    /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why.
+    /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why;
+    /// `also_open` comments open by then besides the review's own (a reviewer's drafts sent with it, ATM-1135).
     Submit {
         verdict: Verdict,
         overriding: Option<&'a str>,
+        also_open: &'a [String],
     },
     /// The author's next round: its tasks in progress go back in review. On an ended review it reopens it, unless the
     /// review was closed and a task of it skipped (a person reopens that one).
@@ -331,9 +333,11 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
         Event::Submit {
             verdict,
             overriding,
+            also_open,
         } => ReviewEvent::Submit {
             verdict,
             overriding,
+            also_open,
         },
         Event::Round => ReviewEvent::Round,
         Event::Close { .. } | Event::Skip => ReviewEvent::Close,
@@ -487,7 +491,8 @@ pub fn lapse(
 }
 
 /// The actions the review page offers (§5.2): each one's [`check`] for `by`, `Ok` when it may, else the refusal whose
-/// words the page shows beside it. Writes nothing.
+/// words the page shows beside it, the reader's `drafts` counted as open comments (they are sent with a decision,
+/// ATM-1135). Writes nothing.
 ///
 /// # Errors
 /// The review can't be read.
@@ -495,11 +500,13 @@ pub fn can(
     project: &Project,
     reference: &ReviewRef,
     by: &Actor,
+    drafts: &[String],
 ) -> Result<BTreeMap<&'static str, Result<()>>> {
     let review = reviews::store(project)?.get_review(reference)?;
     let submit = |verdict| Event::Submit {
         verdict,
         overriding: None,
+        also_open: drafts,
     };
     let actions = [
         ("approve", submit(Verdict::Approve)),

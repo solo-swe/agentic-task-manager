@@ -284,9 +284,9 @@ fn a_comment_with_no_words_of_its_own_only_sends_the_drafts_and_needs_some() {
     assert_eq!(review(&hakan, "CR-1").comments().count(), 1);
 }
 
-/// ATM-1111: a draft goes with the approval, and stays open on the approved review, as a note
+/// ATM-1135: an approval is refused with a draft comment still to send, which would be open, and nothing is sent
 #[test]
-fn an_approval_sends_a_draft_comment_which_stays_open() {
+fn an_approval_is_refused_with_a_draft_comment_still_to_send_and_nothing_is_sent() {
     let mut hakan = reviewed();
     add_draft(
         &hakan,
@@ -297,15 +297,13 @@ fn an_approval_sends_a_draft_comment_which_stays_open() {
         },
     )
     .unwrap();
-    let header =
-        submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Approve, None)).unwrap();
-    assert_eq!(header.status, Status::Approved);
-    assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 0);
-    let open: Vec<String> = review(&hakan, "CR-1")
-        .open_comments()
-        .map(|c| c.body.clone())
-        .collect();
-    assert!(open.contains(&"Open question.".to_string()), "{open:?}");
+    let refused = submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Approve, None))
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("d1 (your draft)"), "{refused}");
+    assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 1);
+    assert_eq!(review(&hakan, "CR-1").header.status, Status::Waiting);
+    assert_eq!(review(&hakan, "CR-1").comments().count(), 0);
 }
 
 /// A decision the review's rules refuse sends no draft
@@ -351,13 +349,10 @@ fn first_draft_answers_a_gone_comment(hakan: &Project) {
 }
 
 /// ATM-1127: a draft refused when sent stays, with its reason; the rest go; the decision waits for it, for each kind
+/// an open comment doesn't refuse first (an approval is refused before any draft goes: ATM-1135)
 #[test]
 fn a_draft_refused_when_sent_holds_the_decision_but_not_the_other_drafts() {
-    for kind in [
-        DecisionKind::Approve,
-        DecisionKind::RequestChanges,
-        DecisionKind::Comment,
-    ] {
+    for kind in [DecisionKind::RequestChanges, DecisionKind::Comment] {
         let mut hakan = reviewed();
         let c1 = add_comment(&hakan, &cr1(), comment("Why?", None)).unwrap();
         let reply = NewDraft {

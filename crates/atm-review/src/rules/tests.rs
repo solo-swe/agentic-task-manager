@@ -113,6 +113,7 @@ fn table_event(name: &str) -> super::ReviewEvent<'static> {
                 _ => Verdict::Comment,
             },
             overriding: None,
+            also_open: &[],
         },
         "close" => ReviewEvent::Close,
         "reopen" => ReviewEvent::Reopen,

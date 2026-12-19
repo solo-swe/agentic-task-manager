@@ -51,7 +51,7 @@ describe('atm review', () => {
     }
   });
 
-  test('a task through a review: commented, sent back, a round, its comment resolved, approved', () => {
+  test('a task through a review: commented, sent back, a round, approved once its comments are resolved', () => {
     const root = project();
     try {
       commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'the change');
@@ -139,7 +139,10 @@ describe('atm review', () => {
       const between = ok(['review', 'show', 'CR-1', '--round', '2', '--against', '1'], root, HAKAN).stdout;
       assert.match(between, /-TWO\n\+two, again/);
 
-      // The agent may not resolve the reviewer's comment, nor decide; the reviewer resolves it, and approves
+      // Approving names what is still open (ATM-1135); the agent may not resolve the reviewer's comment, nor decide
+      const refused = atm(['review', 'submit', 'CR-1', '--approve'], root, HAKAN);
+      assert.equal(refused.code, 1);
+      assert.match(refused.stderr, /comments are open: c1/);
       assert.notEqual(atm(['review', 'resolve', 'CR-1', 'c1'], root, AGENT).code, 0);
       assert.notEqual(atm(['review', 'submit', 'CR-1', '--approve'], root, AGENT).code, 0);
       ok(['review', 'resolve', 'CR-1', 'c1'], root, HAKAN);

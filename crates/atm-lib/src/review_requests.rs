@@ -223,9 +223,14 @@ pub fn submit_decision(
         ));
     }
     if !publish_only {
-        // Taken before any draft is sent
+        // Taken, with the drafts open by then, before any is sent (ATM-1135)
+        let also_open: Vec<String> = pending
+            .iter()
+            .filter(|d| d.is_top_level())
+            .map(|d| format!("{} (your draft)", d.id))
+            .collect();
         Reviews::new(&mut reviews::store(project)?)
-            .check_submit(review, verdict, overriding, &by)?;
+            .check_submit(review, verdict, overriding, &by, &also_open)?;
     }
     if !pending.is_empty() {
         // Every draft atm takes is sent; one it refuses stays a draft with its reason (ATM-1127). The decision then

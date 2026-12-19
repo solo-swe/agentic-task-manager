@@ -123,12 +123,25 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
         .unwrap();
     atm_lib::reviews::submit(&mut project, &cr, Verdict::RequestChanges, None, None).unwrap();
     assert_eq!(task(&project, "T-1")["review_state"], "changes_requested");
-    // With its comment open, approved all the same: the comment stays open, as a note (ATM-1111)
+    // With its comment open, still refused (ATM-1135)
+    assert!(atm_lib::reviews::submit(&mut project, &cr, Verdict::Approve, None, None).is_err());
+    let open = reviews
+        .get_review(&cr)
+        .unwrap()
+        .open_comments()
+        .next()
+        .unwrap()
+        .id
+        .clone();
+    atm_lib::reviews::Reviews::new(&mut reviews)
+        .resolve(&cr, &open, true, &"Hakan".into())
+        .unwrap();
     atm_lib::reviews::submit(&mut project, &cr, Verdict::Approve, None, None).unwrap();
     let reviews = atm_lib::reviews::store(&project).unwrap();
-    let approved = reviews.get_review(&cr).unwrap();
-    assert_eq!(approved.header.status, Status::Approved);
-    assert_eq!(approved.open_comments().count(), 1);
+    assert_eq!(
+        reviews.get_review(&cr).unwrap().header.status,
+        Status::Approved
+    );
     assert_eq!(task(&project, "T-1")["review_state"], "approved");
 }
 

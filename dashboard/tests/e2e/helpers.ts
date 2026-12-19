@@ -455,13 +455,15 @@ export interface ReviewPageFake {
 }
 
 /** atm's answers on a review's page (ATM-633, ATM-723, ATM-1111), as the fixture plays atm: what its reader may do
- * (`can`: on an ended review no decision, only reopening, as a person; open comments never in an approval's way; sent
+ * (`can`: on an ended review no decision, only reopening, as a person; Approve not while a comment is open, ATM-1135; sent
  * back only while waiting; rounds the author's, whom the fixture's reader never is) and which comments they may edit
  * (`editable`: their own, not a poke, whatever the review's status). What the page gives is kept: a test's own `can`
  * answers, its own `editable` */
 function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake {
   const status = page.review.status;
   const ended = status === 'approved' || status === 'closed';
+  const all = (cs: CommentFake[]): CommentFake[] => cs.flatMap((c) => [c, ...all(c.replies ?? [])]);
+  const open = page.chains.flatMap((ch) => all(ch.comments)).filter((c) => c.resolved === false);
   const no = (why: string): Answer => ({ ok: false, why });
   const decisions = ['approve', 'request_changes', 'comment', 'round', 'close'];
   const can: Record<string, Answer> = ended
@@ -470,7 +472,9 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
         reopen: { ok: true },
       }
     : {
-        approve: { ok: true },
+        approve: open.length
+          ? no(`${reference} can’t be approved while comments are open: ${open.map((c) => c.id).join(', ')}`)
+          : { ok: true },
         request_changes:
           status === 'waiting'
             ? { ok: true }

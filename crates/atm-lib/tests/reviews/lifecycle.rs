@@ -182,6 +182,7 @@ fn check_says_what_a_decision_does_to_the_review_and_its_tasks_and_writes_nothin
     let approve = Event::Submit {
         verdict: Verdict::Approve,
         overriding: None,
+        also_open: &[],
     };
     let outcome = check(&hakan, &review, &approve, &"Hakan".into()).unwrap();
     assert_eq!(
@@ -214,7 +215,7 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
     let mut project = project(&dir.0, "claude:1");
     let header = open_review(&mut project, &["T-1"]);
     let hakan = reopen(&dir.0, "Hakan");
-    let answers = can(&hakan, &header.reference, &"Hakan".into()).unwrap();
+    let answers = can(&hakan, &header.reference, &"Hakan".into(), &[]).unwrap();
     for action in ["approve", "request_changes", "comment", "close"] {
         assert!(answers[action].is_ok(), "{action}: {:?}", answers[action]);
     }
@@ -234,7 +235,23 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
             .to_string()
             .contains("can't be reopened")
     );
-    // An open comment doesn't stand in the way of an approval (ATM-1111)
+    // A draft sent with the decision counts as open: approving says so, the others don't mind (ATM-1135)
+    let drafted = can(
+        &hakan,
+        &header.reference,
+        &"Hakan".into(),
+        &["d1 (your draft)".to_string()],
+    )
+    .unwrap();
+    assert!(
+        drafted["approve"]
+            .as_ref()
+            .unwrap_err()
+            .to_string()
+            .contains("comments are open: d1 (your draft)")
+    );
+    assert!(drafted["request_changes"].is_ok());
+    // An open comment stands in the way of an approval (ATM-1135), not of sending it back
     atm_lib::review_requests::add_comment(
         &hakan,
         &header.reference,
@@ -248,11 +265,17 @@ fn can_answers_each_action_the_page_offers_with_why_not() {
         },
     )
     .unwrap();
-    let with_comment = can(&hakan, &header.reference, &"Hakan".into()).unwrap();
-    assert!(with_comment["approve"].is_ok());
+    let with_comment = can(&hakan, &header.reference, &"Hakan".into(), &[]).unwrap();
+    assert!(
+        with_comment["approve"]
+            .as_ref()
+            .unwrap_err()
+            .to_string()
+            .contains("comments are open")
+    );
     assert!(with_comment["request_changes"].is_ok());
     // An agent never reopens without a round
-    let agent = can(&project, &header.reference, &"claude:1".into()).unwrap();
+    let agent = can(&project, &header.reference, &"claude:1".into(), &[]).unwrap();
     assert!(
         agent["reopen"]
             .as_ref()

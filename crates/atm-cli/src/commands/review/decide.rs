@@ -10,7 +10,7 @@ use super::{
 /// The commands that decide a review (in `atm review`'s list, ATM-711).
 #[derive(Debug, Subcommand)]
 pub enum DecideCommand {
-    /// A reviewer's verdict: approve (comments still open stay open, as notes), request changes, or a comment on the
+    /// A reviewer's verdict: approve (once every top-level comment is resolved), request changes, or a comment on the
     /// whole.
     Submit {
         /// The review (CR-7)

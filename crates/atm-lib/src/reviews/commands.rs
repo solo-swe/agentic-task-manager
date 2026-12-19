@@ -192,6 +192,7 @@ pub fn submit(
     let event = Event::Submit {
         verdict,
         overriding,
+        also_open: &[],
     };
     let outcome = crate::lifecycle::check(project, &before, &event, &by)?;
     // A live review is approved as the working copy is now (ATM-576): that is the checkpoint its task's change is

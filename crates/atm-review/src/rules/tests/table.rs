@@ -141,6 +141,7 @@ fn the_review_table_writes_nothing() {
         &ReviewEvent::Submit {
             verdict: Verdict::Approve,
             overriding: None,
+            also_open: &[],
         },
         &hakan(),
     )

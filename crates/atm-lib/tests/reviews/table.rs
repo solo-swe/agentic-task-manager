@@ -271,6 +271,7 @@ fn event(happens: TableEvent) -> Event<'static> {
     let submit = |verdict| Event::Submit {
         verdict,
         overriding: None,
+        also_open: &[],
     };
     match happens {
         Round => Event::Round,

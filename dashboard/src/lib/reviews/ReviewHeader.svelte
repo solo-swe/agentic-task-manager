@@ -244,7 +244,7 @@
                   class="review-button primary approve"
                   id="review-approve"
                   disabled={busy}
-                  title="Approve it; comments still open stay open, as notes"
+                  title="Approve it: every comment is resolved"
                   onclick={() => submit('approve')}
                   ><Icon name="check" size={15} /> Approve{#if pendingDrafts}<span
                       class="review-pending"

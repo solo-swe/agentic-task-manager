@@ -47,8 +47,8 @@
 - **Resolving and deciding are the reviewer's:** a top-level comment is resolved (`atm review resolve CR-7 c9`) by a
   reviewer or its own author; never resolve a reviewer's comment yourself. `atm review submit` (approve, request
   changes) is the reviewer's decision, which becomes your task's; an agent never submits a verdict on its own work, and
-  no skill pre-approves it. A review approved with comments still open keeps them open, as notes: read them, and
-  answer any that asks for something. A decision on the task itself (`atm task review …`) is made in the review
+  no skill pre-approves it. A review is approved only once every top-level comment is resolved: answer each, so the
+  reviewer can resolve it. A decision on the task itself (`atm task review …`) is made in the review
   waiting on it, by the same rules (rejecting closes it); a person's done, skip or rejection of the task outside the
   review ends it the same way, with a note. A person reopens an approved or closed review with
   `atm review reopen CR-7 --reason '…'` (never you: your next `atm review round` reopens it, its tasks back in review,

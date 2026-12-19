@@ -3210,8 +3210,8 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))
       .toMatchObject({ method: 'DELETE', path: '/CR-2/drafts/d1', body: {} });
-    // Sent with Comment, no summary needed (Approve isn't held back by the drafts: ATM-1111)
-    await page.getByRole('button', { name: 'Other decisions' }).click();
+    // Sent with Comment, no summary needed
+    await page.locator('.review-submit-toggle').click();
     await expect(page.locator('#review-pending-note')).toHaveText(/1 draft will be sent with it/);
     await page.locator('[data-decision="comment"]').click();
     await expect
@@ -3275,7 +3275,8 @@ test.describe('the diff viewer on a review’s page', () => {
         drafts: [draft('d1', 2, { refusal })],
       }),
     );
-    await page.getByRole('button', { name: 'Other decisions' }).click();
+    // c1 and c2 are open, so Approve is blocked (ATM-1135): the decisions are in Submit review's form
+    await page.locator('.review-submit-toggle').click();
     await page.locator('[data-decision="comment"]').click();
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))
@@ -3312,9 +3313,8 @@ test.describe('the diff viewer on a review’s page', () => {
     expect(tasksServer.reviewChanges.filter((c) => c.method === 'POST' && c.path === '/CR-2/drafts')).toHaveLength(1);
   });
 
-  // ATM-863 (inbox IN-20): tab-focused, with drafts written, Submit review opened its form and it closed at once; since
-  // ATM-1111 the drafts don't hold Approve back, and its ▾ opens the form
-  test('tab-focused, with drafts, the decisions ▾ in the title bar opens its form and it stays open @webkit', async ({
+  // ATM-863 (inbox IN-20): tab-focused, with drafts written, Submit review opened its form and it closed at once
+  test('tab-focused, with drafts, Submit review in the title bar opens its form and it stays open @webkit', async ({
     page,
     tasksServer,
   }) => {
@@ -3336,7 +3336,7 @@ test.describe('the diff viewer on a review’s page', () => {
     tasksServer.setReview('CR-2', reviewPage({ drafts: [draft] }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
     await expect(page.locator('#review-pending')).toHaveText('1');
-    const toggle = page.locator('#app-titlebar').getByRole('button', { name: 'Other decisions' });
+    const toggle = page.locator('#app-titlebar .review-submit-toggle');
     await toggle.click();
     const form = page.locator('section.review-submit[aria-label="Submit"]');
     await expect(form).toBeVisible();
@@ -3863,11 +3863,10 @@ test.describe('the diff viewer on a review’s page', () => {
       chains[2] = { ...chains[2], comments: [{ ...comment('c3', 'Nice and small.'), replies: [theirs] }] };
       tasksServer.setReview('CR-2', reviewPage({ review: header(2, status), chains }));
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('button', { name: 'Other decisions' }).click();
+      await page.getByRole('button', { name: /Submit review|Publish comments/ }).click();
       await expect(page.locator('.review-submit [data-decision]')).toHaveCount(offered.length);
       for (const decision of offered) await expect(page.locator(`[data-decision="${decision}"]`)).toBeVisible();
-      // c1 is open, and stays open as a note: Approve isn't held back (ATM-1111)
-      await expect(page.locator('[data-decision="approve"]')).toBeEnabled();
+      await expect(page.locator('[data-decision="approve"]')).toBeDisabled(); // c1 is open (ATM-1135)
       const conversation = page.locator('.review-conversation');
       const edit = (id: string) =>
         conversation.locator(`[data-comment="${id}"] > .chain-meta`).getByRole('button', { name: 'Edit comment' });
@@ -3907,7 +3906,8 @@ test.describe('the diff viewer on a review’s page', () => {
   }) => {
     await openReviews(page, tasksServer);
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('button', { name: 'Other decisions' }).click();
+    // c1 and c2 are open, so Approve is blocked (ATM-1135): the decisions are in Submit review's form
+    await page.locator('.review-submit-toggle').click();
     const close = page.locator('[data-decision="close"]');
     await expect(close).toBeDisabled();
     await page.getByLabel('Summary').fill('Superseded by CR-9.');
@@ -4092,7 +4092,7 @@ test.describe('the diff viewer on a review’s page', () => {
 
   test('submit: a decision is sent; a refusal is shown, and nothing else changes', async ({ page, tasksServer }) => {
     await openReviews(page, tasksServer, 'CR-2');
-    await page.getByRole('button', { name: 'Other decisions' }).click();
+    await page.getByRole('button', { name: 'Submit review' }).click();
     await page.getByLabel('Summary').fill('Two things.');
     await page.getByRole('button', { name: 'Request changes' }).click();
     await expect
@@ -4103,9 +4103,11 @@ test.describe('the diff viewer on a review’s page', () => {
         body: { decision: 'request_changes', body: 'Two things.' },
       });
     tasksServer.answerReviewChanges(403, { error: "the review's author can't decide it" });
-    // Its comments open, Approve is offered all the same: they stay open, as notes (ATM-1111)
-    await expect(page.locator('#review-approve')).toBeEnabled();
-    await page.getByRole('button', { name: 'Other decisions' }).click();
+    await page.getByRole('button', { name: 'Submit review' }).click();
+    // Its comments open, Approve can't be pressed, and says why in atm's words (ATM-601, ATM-723, ATM-1135)
+    const approve = page.getByRole('button', { name: 'Approve' });
+    await expect(approve).toBeDisabled();
+    await expect(approve).toHaveAccessibleDescription('CR-2 can’t be approved while comments are open: c1, c2');
     await page.getByLabel('Summary').fill('One more.');
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText("the review's author can't decide it");

@@ -139,9 +139,9 @@ fn the_reviews_rules_refuse_and_nothing_is_written() {
     assert_eq!(state(&agent, "T-1").1, "waiting");
 }
 
-/// ATM-1111: an open comment doesn't keep a task from being approved; it stays open, as a note
+/// ATM-1135: an open comment keeps a task from being approved, and nothing is written
 #[test]
-fn an_open_comment_stays_open_through_the_approval() {
+fn an_open_comment_keeps_the_task_from_being_approved() {
     let mut p = waiting();
     add_comment(
         &p,
@@ -156,11 +156,13 @@ fn an_open_comment_stays_open_through_the_approval() {
         },
     )
     .unwrap();
-    decide_task(&mut p, &approve(), &tid("T-1"), None).unwrap();
-    let decided = review(&p, "CR-1");
-    assert_eq!(decided.header.status, Status::Approved);
-    assert_eq!(decided.open_comments().count(), 1);
-    assert_eq!(state(&p, "T-1").1, "approved");
+    let refused = decide_task(&mut p, &approve(), &tid("T-1"), None).unwrap_err();
+    assert!(
+        refused.to_string().contains("comments are open: c1"),
+        "{refused}"
+    );
+    assert_eq!(review(&p, "CR-1").header.status, Status::Waiting);
+    assert_eq!(state(&p, "T-1").1, "waiting");
 }
 
 #[test]

@@ -56,7 +56,7 @@ A review's decision is the user's: `atm task review approve <id> [--note]`, `req
 `reject <id> --reason '…'`. The task stays in review, and atm lets it out only by the decision: approved, `done` (or
 `in_progress` for what is left); changes requested, `in_progress`; rejected, `todo` (its work dropped) or `skipped`.
 With a code review waiting on the task, the decision is made in that review, by its rules (never by its author;
-comments still open stay open, as notes), and reaches every task it names; rejecting closes it. A person's done, skip
+approved only once every top-level comment is resolved), and reaches every task it names; rejecting closes it. A person's done, skip
 or rejection of the task itself ends that review the same way, with a note. `atm loop next` hands a task back from review (approved, or with changes asked for) before new ones: read its latest
 review note first.
 

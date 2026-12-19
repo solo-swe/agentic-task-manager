@@ -373,7 +373,15 @@ fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
         .unwrap(),
         "CR-1 · changes requested · The change · T-1\n"
     );
-    // The request's text is a comment of its own; approved with it still open, it stays open, as a note (ATM-1111)
+    // The request's text is a comment of its own: approving waits until it is resolved (ATM-1135)
+    let refused = as_who(&mut f, &["submit", "CR-1", "--approve"], PERSON, JSON)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        refused,
+        "CR-1 can't be approved while comments are open: c1"
+    );
+    as_who(&mut f, &["resolve", "CR-1", "c1"], PERSON, TEXT).unwrap();
     let header: Value = serde_json::from_str(
         &as_who(&mut f, &["submit", "CR-1", "--approve"], PERSON, JSON).unwrap(),
     )
@@ -382,7 +390,7 @@ fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
     assert!(
         review(&mut f, &["show", "CR-1"], TEXT)
             .unwrap()
-            .ends_with("  1 chain(s), 1 open\n")
+            .ends_with("  1 chain(s), 0 open\n")
     );
 }
 

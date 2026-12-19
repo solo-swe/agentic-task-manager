@@ -16,10 +16,12 @@ pub enum ReviewEvent<'a> {
     Round,
     /// A live review's checkpoint (§3.5).
     Checkpoint,
-    /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why.
+    /// A reviewer's decision, or a comment on the whole; `overriding` a person's override of who decides, with why;
+    /// `also_open` comments open by then besides the review's own (a reviewer's drafts sent with it, ATM-612).
     Submit {
         verdict: Verdict,
         overriding: Option<&'a str>,
+        also_open: &'a [String],
     },
     /// Ended without approval.
     Close,
@@ -46,7 +48,8 @@ pub struct Transition<'a> {
 /// front end can ask it what a reader may do (§5.2's `can`) as the commands do before writing.
 ///
 /// # Errors
-/// The refusal: an ended review, someone who may not, a status the event isn't for, an override without its reason.
+/// The refusal: an ended review, someone who may not, a status the event isn't for, an approval with comments open, an
+/// override without its reason.
 pub fn review_next<'a>(
     review: &Review,
     event: &ReviewEvent<'a>,
@@ -99,9 +102,10 @@ pub fn review_next<'a>(
         ReviewEvent::Submit {
             verdict,
             overriding,
+            also_open,
         } => {
             ended("be submitted on")?;
-            submit_next(review, verdict, overriding, by)
+            submit_next(review, verdict, overriding, also_open, by)
         }
         ReviewEvent::Reopen => {
             if !status.ended() {
@@ -174,11 +178,13 @@ pub(super) fn round_next<'a>(review: &Review, by: &Actor) -> Result<Transition<'
 }
 
 /// A submission on a review that isn't ended: who decides (or a person's override, with why), then what the verdict
-/// leads to.
+/// leads to. An approval needs every top-level comment resolved, `also_open` counted as open (ATM-1135): an override
+/// lifts who may decide, never that.
 pub(super) fn submit_next<'a>(
     review: &Review,
     verdict: Verdict,
     overriding: Option<&'a str>,
+    also_open: &[String],
     by: &Actor,
 ) -> Result<Transition<'a>> {
     let header = &review.header;
@@ -205,11 +211,22 @@ pub(super) fn submit_next<'a>(
         }
     };
     let next = match verdict {
-        // Sent back too (ATM-609): a reviewer may change their mind, or settle what they asked for themselves. Comments
-        // left open stay open, as notes (ATM-1111)
+        // Sent back too (ATM-609): a reviewer may change their mind, or settle what they asked for themselves
         Verdict::Approve => {
             if !status.in_play() {
                 return Err(not_now(review, "be approved"));
+            }
+            let open: Vec<String> = review
+                .open_comments()
+                .map(|c| c.id.0.clone())
+                .chain(also_open.iter().cloned())
+                .collect();
+            if !open.is_empty() {
+                return Err(Error::failed(format!(
+                    "{} can't be approved while comments are open: {}",
+                    header.reference,
+                    open.join(", ")
+                )));
             }
             Some(Status::Approved)
         }

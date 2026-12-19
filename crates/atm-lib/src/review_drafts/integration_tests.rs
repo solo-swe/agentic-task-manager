@@ -377,20 +377,21 @@ fn drafts_are_sent_with_each_decision_in_order_and_are_gone_after() {
     }
 }
 
-/// ATM-1111: drafts go with an approval, and a drafted comment stays open on the approved review, as a note
+/// ATM-1135: an approval with a drafted comment, which would be open, is refused before any draft is sent
 #[test]
-fn an_approval_sends_its_drafts_and_a_drafted_comment_stays_open() {
+fn an_approval_with_drafts_that_would_be_open_is_refused_before_any_is_sent() {
     let s = setup(Status::Waiting);
     let hakan = open(&s.repo, "Hakan");
     super::add_draft(&hakan, &cr(), on_lines("Rename this.")).unwrap();
     assert_eq!(
-        decide(&s, DecisionKind::Approve, None).unwrap(),
-        Status::Approved
+        decide(&s, DecisionKind::Approve, None)
+            .unwrap_err()
+            .to_string(),
+        "CR-1 can't be approved while comments are open: d1 (your draft)"
     );
-    let open_now: Vec<String> = review(&s).open_comments().map(|c| c.body.clone()).collect();
-    assert_eq!(open_now, ["Rename this."]);
-    assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 0);
-    // A reply drafted is sent too
+    assert_eq!(review(&s).comments().count(), 0);
+    assert_eq!(super::list_drafts(&hakan, &cr()).unwrap().len(), 1);
+    // A reply drafted doesn't stand in the way: sent, then approved
     let s = setup(Status::Waiting);
     let c1 = comment(&s, "claude:1");
     let project = open(&s.repo, "Hakan");

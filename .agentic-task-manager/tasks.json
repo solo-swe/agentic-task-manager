@@ -22167,7 +22167,7 @@
       "description": "ATM-1111 let a reviewer approve with comments still open (they stay open, as notes). Hakan wants that back as it was before: **an approval needs every top-level comment resolved**.\n\n## Change\n- `crates/atm-review/src/rules.rs` and `rules/table.rs`: `Verdict::Approve` refused while a top-level comment is open, naming the open ones; `check_submit` counts the drafts sent with the decision as open (the `also_open` ATM-1111 removed, ATM-612). An override (`overriding`) still lifts only who may decide, never this.\n- atm-lib (`reviews/commands.rs`, `review_drafts.rs`, `changes/decide`) and the CLI (`atm review submit`, `atm task review approve`): the refusal passed on, in plain words.\n- The dashboard: *Approve whole* goes from the Approve menu (`dashboard/src/lib/reviews/ReviewHeader.svelte`); Approve says what is still open when it can't be pressed.\n- `docs/agent/reviews.md`, `docs/agent/states.md`, and `docs/review-page-design.md` §2 and §4 (no *Approve whole*).\n\n## Tests\nThe ATM-1111 test that approves with a comment open (`rules/tests/deciding.rs`, `atm-cli` review tests) expects the refusal; a table case for drafts counted as open; the rule's case with an override; the dashboard's Approve menu.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-review/src/rules.rs",
@@ -22181,7 +22181,7 @@
         "docs/review-page-design.md"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T07:38:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22195,7 +22195,13 @@
         "01a2874d-99ae-7091-aebf-8b0600fd9836",
         "01a24d86-2614-7764-b52d-b5e35df38885"
       ],
-      "number": 1135
+      "number": 1135,
+      "started_at": "2026-12-19T07:38:03Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e96e9a07cdd",
