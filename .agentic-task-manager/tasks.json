@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1129,
+    "next_number": 1134,
     "review": "async"
   },
   "tasks": [
@@ -2974,28 +2974,31 @@
     },
     {
       "id": "01a1f085-5db5-7457-84cd-64c4ee4ab844",
-      "name": "Live review flow, designed together: saved once commented on, then tied to a task or discarded, approved only with a task",
+      "name": "Live review flow: saved once commented on, closed not approved, built on the live reviews design",
       "type": "feature",
       "priority": "P1",
       "labels": [
         "reviews",
         "ux"
       ],
-      "description": "Hakan, 2026-11-19: a live review (ATM-576, following a working copy as it is made) offers **Approve** right away, which means nothing: there is nothing yet to approve, and no task the approval would reach. Work out the flow with him, in a session, then build it.\n\n## Hakan's proposal (the starting point)\n1. **Not a review until commented on.** Opening a live view saves nothing: no CR number, no folder. The first comment saves it as a review.\n2. **Then: tie it to a task, or discard it.** A saved live review offers both. Discarding removes it (its comments with it, after a confirmation).\n3. **Approve only once tied to a task.** The approval is the task's (as for any review), so without a task there is no Approve.\n\n## Questions to settle together\n- What a live view is before it is saved: a page of its own (an address, `/projects/<id>/live`?), and where it is opened from (the Reviews tab's *New live review*).\n- Which task: picked from the in-progress ones, any task, or a new one made from it; can it be tied to several (as reviews can)?\n- What *discard* keeps: nothing, or the comments somewhere; and whether an agent's live review (one the agent opened) follows the same rules.\n- The decisions of a live review tied to a task: Approve, Request changes, Close, as now (ATM-576, ATM-597, ATM-609)? And what happens to it when the working copy is committed (it becomes a range round?).\n- What the review watch tells the agent at each step (ATM-624).\n\n## Then\nWrite the agreed flow into `docs/code-review-design.md` (the live review's section), build it in atm (`atm-review`'s rules, the REST routes) and the dashboard (`ReviewList`, `ReviewPage`), with tests for each step: unsaved, saved by a comment, tied, discarded, approved.",
+      "description": "Hakan, 2026-11-19: a live review (ATM-576, following a working copy as it is made) offers **Approve** right away, which means nothing: there is nothing yet to approve, and no task an approval would reach.\n\n## Settled on CR-453 (d30 to d45, 2026-12-19)\n[The live reviews design](docs/live-reviews-design.md), rewritten from Hakan's comments, answers most of this task's questions:\n- A live review is the **current working tree** against a **baseline commit** the reviewer can change. No rounds.\n- It has **no task and no approval**: its decisions are Comment and Close, and it ends by being closed. Tying it to a task and approving it with one go.\n- Comments are anchored as every review's are ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §4.4, §4.7): a committed line by its blame origin, an uncommitted one `Live`, moved onto the commit at `atm vcs commit` (ATM-1130).\n- Changes to the working tree are held behind the toast, nothing moving while the reader reads (ATM-981).\n\n## What is left here\n1. **Not a review until commented on** (Hakan's first proposal): opening a live view saves nothing (no CR number, no folder); the first comment saves it. Settle with Hakan where an unsaved live view lives (an address of its own?) and where it is opened from.\n2. What the review watch tells the agent at each step (ATM-624): an unsaved view, the first comment saving it, a close.\n\nThe design itself (the baseline, Comment and Close, no approval) is built by ATM-1123, which this task follows.\n\n## Tests\nUnit and route tests for an unsaved view and the first comment saving it; e2e for opening a live view, commenting, and closing it.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
       "dependencies": [
-        "01a27ae0-505b-741b-a769-167afd8ba8eb"
+        "01a27ae0-505b-741b-a769-167afd8ba8eb",
+        "01a28be3-9d01-7582-b632-5b0604af3ee5",
+        "01a2889b-1aff-766d-9ae3-22114482d03d"
       ],
       "files": [
         "docs/code-review-design.md",
         "crates/atm-review/src/rules.rs",
         "dashboard/src/lib/reviews/ReviewPage.svelte",
-        "dashboard/src/lib/reviews/ReviewList.svelte"
+        "dashboard/src/lib/reviews/ReviewList.svelte",
+        "docs/live-reviews-design.md"
       ],
       "created_at": "2026-11-18T21:17:14Z",
-      "updated_at": "2026-12-18T04:00:06Z",
+      "updated_at": "2026-12-19T01:22:06Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11576,17 +11579,18 @@
       "labels": [
         "reviews"
       ],
-      "description": "A comment being typed on a code review is sometimes lost when the page updates (ATM-IN-43).\n\n## Change\nFind each update that can replace or re-render a draft: a new round, another comment or reply, a resolve, a decision, the task changing, the review's files reloading, and the drafts store's own writes. Keep a draft in place through all of them: its text, its caret, and its place on the line it comments.\n\n## After the analysis (ATM-1106, CR-440)\n[The analysis](docs/code-reviews-analysis.md) §3.3 and §3.10 found the causes and shape the fix:\n- **A draft is placed by what it comments** (file, side, lines and quote, as a comment's anchor), not by `picked = { block, from, to }`, indices into the diff's current blocks. A new round moves it with its lines, as a comment moves.\n- **A draft is resumed after every re-creation of its box,** not once per file (`resumed === path`).\n- **Others' updates are held** behind the toast (ATM-981), so a draft is never touched by them; Show merges them by ID and leaves the draft, its text and caret alone.\n- Built after ATM-745's review-page split, on ATM-1114's suite, whose typing-while-updating cases it makes pass.\n\n## Tests\nA table of updates: for each one, type a draft, send the update, and check the draft is untouched. Component tests in jsdom for the page, unit tests for the drafts store, and ATM-1114's Playwright cases.\n",
+      "description": "A comment being typed on a code review is sometimes lost when the page updates (ATM-IN-43).\n\n## Change\nFind each update that can replace or re-render a draft: a new round, another comment or reply, a resolve, a decision, the task changing, the review's files reloading, and the drafts store's own writes. Keep a draft in place through all of them: its text, its caret, and its place on the line it comments.\n\n## After the analysis (ATM-1106, CR-440) and ADR-018\n[The analysis](docs/code-reviews-analysis.md) §3.3 and §3.10 found the causes and shape the fix:\n- **A draft is placed as a comment is: by its line's blame origin** ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §4.4, ATM-1130), not by file, side and lines, and never by `picked = { block, from, to }`, indices into the diff's current blocks. A new round moves it with its line, as it moves a comment.\n- **A draft is resumed after every re-creation of its box,** not once per file (`resumed === path`).\n- **Others' updates are held** behind the toast (ATM-981), so a draft is never touched by them; Show merges them by ID and leaves the draft, its text and caret alone.\n- Built after ATM-745's review-page split, on ATM-1114's suite, whose typing-while-updating cases it makes pass.\n\n## Tests\nA table of updates: for each one, type a draft, send the update, and check the draft is untouched. Component tests in jsdom for the page, unit tests for the drafts store, and ATM-1114's Playwright cases.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
       "dependencies": [
         "01a20a7f-82f6-7703-ac29-a9467398cf03",
-        "01a2874d-99ae-7091-aebf-8b093fa4eba3"
+        "01a2874d-99ae-7091-aebf-8b093fa4eba3",
+        "01a28be3-9d01-7582-b632-5b0604af3ee5"
       ],
       "files": [],
       "created_at": "2026-12-12T10:21:15Z",
-      "updated_at": "2026-12-18T04:00:05Z",
+      "updated_at": "2026-12-19T01:21:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14600,7 +14604,7 @@
         "docs/rules-audit.md"
       ],
       "created_at": "2026-12-13T08:21:38Z",
-      "updated_at": "2026-12-18T04:00:07Z",
+      "updated_at": "2026-12-19T01:21:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14628,6 +14632,12 @@
           "at": "2026-12-18T04:00:07Z",
           "kind": "note",
           "text": "After the analysis (ATM-1106, CR-440): the build cases (comments on what the page shows and on ended reviews, reopening, skip from review, approve with open comments, a review following its task) are ATM-1111. Overrides are ATM-1116. This task stays the audit of every rule.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T01:21:50Z",
+          "kind": "note",
+          "text": "ADR-018 (CR-453): with comments anchored by blame origin (ATM-1130), the refusal that a file isn’t one of the round’s files goes, for comments and drafts alike (ATM-1127). The audit records it as removed by ATM-1130.",
           "by": "claude:04883633"
         }
       ]
@@ -18901,7 +18911,7 @@
         "reviews",
         "storage"
       ],
-      "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`, beside `rounds/N.json`). The folder's commit then carries a diff of that diff: CR-422's rounds added 700 lines each. About 600 diffs take 41 MB in this repository.\n\nA round should instead store **how to compute its diff deterministically**: the commits it covers and the options that shape the output. The diff becomes transient data, never committed or stored. It is computed when it's shown and cached locally for speed. Hakan proposed this in CR-422 (c15), for every review store, and before sidedb (`docs/git-ref-store-design.md`) so that sidedb's review store only holds the recipe.\n\n## Every round is a commit range (CR-443 c8–c10)\nHakan decided it in CR-443: **a round is a commit range, nothing else.** No `--file` round, no working-copy round, no snapshot commit made for the author. Work the author doesn't want on the shared branch yet is committed on a branch of its own (a worktree's branch), and that range is the round. It is what Gerrit (a patch set is a commit) and GitHub (a pull request is a branch) do, and it removes most of what ATM-979 found: no tree rebuilt from patches or from the empty tree, binary files and submodules carried by git, and the view between rounds is `git diff head(n)..head(m)`.\n- **The range is the task's own commits:** the ones `atm vcs commit` recorded on the task, never picked by their messages (today's `as_increment()`). On a task branch they are the range. A range holding another task's commit is refused, with a word on working on a branch of its own.\n- **`--file` becomes a view, not a round:** \"show this file whole\" on a range, for a document reviewed whole.\n- **Live reviews are separate work** (CR-443 c10): a live review has no rounds. It shows the live diff of a chosen working tree against a chosen branch or commit (`HEAD` by default). That is its own task, not this one.\n- **Old reviews:** existing files and working rounds stay readable as they are; only new rounds must be ranges.\n\n## The recipe\n- **A round:** its commits (base and head), and the diff options that change the output, under a recipe version: rename detection, the diff algorithm, context lines, binary files.\n- **The diff between two rounds** is computed from their two heads, never stored either.\n\n## Commits that must not disappear\nA rebase, a squash, a deleted task branch or `git gc` can drop the commits a recipe names. atm keeps each round's head reachable under a ref of its own (`refs/atm/rounds/<CR>/<N>`, outside `refs/heads/`, so CI and branch rules ignore it; Gerrit's `refs/changes/…`) and pushes it with the review. Decide, and say in the design part of this task:\n- what happens in a clone that hasn't fetched those refs (it says so and offers the fetch);\n- what a reviewer sees if a commit is gone anyway;\n- whether the refs ride on sidedb's data ref later.\n\n## The cache\nComputed diffs are cached in the clone's common git folder (`.git/atm/`, never the working tree), keyed by the recipe. Deleting the cache only costs time.\n\n## Old reviews\nRounds already stored as `.diff` files keep reading as they are. A round without a recipe falls back to its file. Converting old rounds is optional, and only where their commits still exist.\n\n## From the analysis (ATM-1106, CR-440, [§3.1](docs/code-reviews-analysis.md))\n- **Binary files are files like the others:** a round lists every file its commits change, and the viewer shows a changed image old and new side by side, a file deleted only when the later commit lacks it.\n- **A submodule's changes are listed:** the files changed between its old and new commits, under its path; a clone without it checked out says so.\n- **A comment follows its file through a rename** (CR-443 c7: placing reads the old path in the later round today).\n\n## Done when\n- ATM-979's scenario tests pass on range rounds: one task, interleaved work, binary files, renames, submodules, a rebase between rounds. Its scenarios of files and working rounds are rewritten as ranges, or removed where the round kind is gone.\n- A new round adds no diff to the working tree, and the review folder's commit holds only the recipe.\n- The dashboard's diff and between-rounds views are as fast as now on a warm cache, measured on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the new ref, and `docs/agent/reviews.md` and the skills say a round is a range (the agent sandbox runs).\n",
+      "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`): about 600 diffs take 41 MB in this repository, and every round's commit carries a diff of a diff. Hakan proposed in CR-422 (c15) that a round store how to compute its diff, never the diff. The design is [ADR-018, the reviews redesign](docs/adr/ADR-018-reviews-redesign.md), reviewed in CR-453. This task is its §11 task 1; ATM-1129 to ATM-1133 are tasks 2 to 6.\n\n## Change (task 1)\n- **A round is one commit and its note** (ADR-018 §4.1): `Round { number: RoundNumber, commit: CommitId, note: Markdown, at: Instant }`. Its start is derived: the round before's commit, or the review's baseline for round 1. `rounds/N.json` holds `{commit, note, version}`, no diff.\n- **Recipes derived, never stored:** `recipe(n)`, `span(n, m)` and `whole()` give a `DiffRecipe { from, to, options, version }`, the views compute the diff from it.\n- **Submodules:** a round's changes walk the submodule pointers moved between from and to (§4.2).\n- **The round keeps** (§7): each round's commit kept reachable under a ref of atm's own, pushed with the review; a clone without them says so and offers the fetch; a commit gone anyway is said, never a broken page.\n- **The cache** in the clone's VCS folder, keyed by recipe; deleting it costs only time.\n- **`--file` becomes a view** on a round (a document shown whole), not a round kind.\n- **Blame and reverse blame, a line's history and range comparison** in atm-vcs's `VersionControl` (§7.1), for tasks 2 to 6.\n- **Old reviews** read as they are: `.diff` rounds and working rounds stay readable, no migration.\n- Strongly typed throughout (the Rust guide): newtypes and `Instant`, no bare strings or numbers.\n\n## Done when\n- ATM-979's scenario tests pass on commit rounds (one task, interleaved work, binary files, renames, submodules); scenarios of round kinds that are gone are rewritten or removed.\n- A new round adds no diff: the review folder's commit holds only the round's record.\n- The diff and between-rounds views are as fast as today on a warm cache, on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the round keeps' ref; `docs/agent/reviews.md` and the skills say a round is a commit (the agent sandbox runs).\n",
       "requirements": [],
       "use_cases": [],
       "status": "in_review",
@@ -18915,7 +18925,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T01:18:40Z",
+      "updated_at": "2026-12-19T01:21:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21964,20 +21974,22 @@
     },
     {
       "id": "01a2889b-1aff-766d-9ae3-22114482d03d",
-      "name": "A live review is the working tree's diff, no rounds",
+      "name": "A live review is the working tree against a baseline commit: no rounds, no approval, closed",
       "type": "feature",
       "priority": "P1",
       "labels": [
         "reviews"
       ],
-      "description": "Agreed on CR-443 (t2, c10 to c13): a live review has **no rounds**. It is the live diff of a chosen working tree against a chosen branch or commit, `HEAD` by default. Today it is built from working-copy rounds and checkpoints; this replaces them. Kept apart from ATM-1071, where every review round becomes a commit range.\n\n## Change\n- **What is compared:** the reviewer picks the working tree (the project's own, or one of its worktrees) and the branch or commit it is compared with, `HEAD` by default; the page shows that diff as it is now, and follows the working tree as it changes.\n- **Comments** anchor to that live diff: a file, a side and lines, followed as the working tree changes (moved with the lines, or shown as outdated when their lines are gone), with no round number.\n- **Approving** a live review now that there is no round: say what it approves (the diff as it was when approved, kept as a commit-free fingerprint or a hidden ref) and how a later `atm task state … done` checks that the change it finishes is the one approved (today's live approval checks the round's patch).\n- **Drop** today's working-copy rounds and checkpoints for live reviews; old live reviews stay readable.\n\n## Tests\nUnit tests of the live diff's model (its picks, comment anchoring and following, approval's check), the CLI suite for the commands that change, and e2e for picking the working tree and the commit on the page.",
+      "description": "Agreed on CR-443 (t2, c10 to c13): a live review has **no rounds**. Settled further on CR-453 (d30 to d45, 2026-12-19): it looks at the current working tree only, has no task, is never approved, and ends by being closed. [The live reviews design](docs/live-reviews-design.md) is the design (reviewed in CR-456 and CR-453). Today it is built from working-copy rounds and checkpoints; this replaces them.\n\n## Change\n- **What is compared:** the current working tree (the folder the review was opened from) against a **baseline commit**: `HEAD` when opened, resolved and kept; the reviewer can change it on the page or with `atm review live --baseline <commit>` (a branch picked is resolved to its commit). No choice of worktree, no merge base.\n- **Comments** anchored as every review's ([ADR-018](docs/adr/ADR-018-reviews-redesign.md) §4.4, §4.7; ATM-1130): a committed line by its blame origin, an uncommitted one `Live` (path, line, text), moved onto the commit at `atm vcs commit`; outdated with its snippet when the text is gone.\n- **No approval:** decisions are Comment and Close only. `done` no longer looks for an approved live review (`live_approval_for`, `approval_of` go).\n- **The page** follows the working tree behind the toast (ATM-981): nothing moves until the reader applies it. Its header has the baseline picker and Close; no round picker, no Approve.\n- **Drop** checkpoints and working-copy rounds; old live reviews, approved ones too, stay readable.\n- The skills and `docs/agent/` say an approved live review no longer finishes a task: the agent sandbox runs.\n\n## Tests\nAs [the design](docs/live-reviews-design.md) §7 lists: unit tests of the baseline, each anchor, the decisions and `done`; the CLI suite for `atm review live`, `show` and `comments`; e2e for the baseline picker, a change held behind the toast, a comment following an edit, and Close.\n",
       "requirements": [],
       "use_cases": [],
       "status": "in_review",
       "dependencies": [],
-      "files": [],
+      "files": [
+        "docs/live-reviews-design.md"
+      ],
       "created_at": "2026-12-18T10:03:16Z",
-      "updated_at": "2026-12-18T21:31:44Z",
+      "updated_at": "2026-12-19T01:22:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -21989,7 +22001,8 @@
       "sprint": "Code Reviews That Work",
       "related": [
         "01a27ae0-505b-741b-a769-167afd8ba8eb",
-        "01a269c3-2d6c-71e3-864f-ea51d8a0b63f"
+        "01a269c3-2d6c-71e3-864f-ea51d8a0b63f",
+        "01a28be3-9d01-7582-b632-5b0604af3ee5"
       ],
       "number": 1123,
       "started_at": "2026-12-18T21:29:24Z",
@@ -22296,6 +22309,170 @@
         "01a27ae0-505b-741b-a769-167afd8ba8eb"
       ],
       "number": 1128
+    },
+    {
+      "id": "01a28be3-9d01-7582-b632-5b05185fb828",
+      "name": "Each line of a review is owned by the task that wrote it",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Task 2 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: lines attributed to tasks, by blame.\n\n## Change\n- `attribute()` (ADR-018 §4.3): each line of a round's diff owned by its blame origin's commit, mapped to a task by `CommitOwners`; deleted lines owned by the commit that deleted them (reverse blame); a line's history. Cached by recipe.\n- Unknown lines (C14) carry the commit and its author; a line both tasks changed (C3) belongs to the last.\n- The review page ([UI](docs/reviews-redesign-ui.md) §1): the file tree's toggle *This review* / *Everything in the range*, and the optional coloring of this review's lines against the range's others (off by default). No gutter: the page stays simple (CR-453 d47).\n- `atm review show` says which of a round's files and lines are the review's tasks'.\n- Strongly typed (the Rust guide): `CommitId`, `RepoPath`, `LineNumber`, `FileVersion`, no bare strings.\n\n## Tests\n- Unit (atm-review, atm-vcs on `FakeRepository`): ADR-018 §6's C1 to C3, C9 and C14; deleted lines; a rename (C6).\n- e2e (`reviews.spec.ts`): the tree toggle, and the coloring on and off.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27ae0-505b-741b-a769-167afd8ba8eb"
+      ],
+      "files": [],
+      "created_at": "2026-12-19T01:21:19Z",
+      "updated_at": "2026-12-19T01:21:19Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T01:21:19Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a27ae0-505b-741b-a769-167afd8ba8eb"
+      ],
+      "number": 1129
+    },
+    {
+      "id": "01a28be3-9d01-7582-b632-5b0604af3ee5",
+      "name": "A comment is anchored to its line's blame origin, found again in every round, kept with its snippet when gone",
+      "type": "feature",
+      "priority": "P0",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Task 3 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: comments that follow their line.\n\n## Change\n- The anchor (§4.4): `Anchor::Line(LineOrigin)` (the file as the commit that last changed the line had it, and the line in it), `Live`, `File` and `Review`, with the snippet kept. `anchor_at()` makes it from what the page shows.\n- `place()` (§4.5): a chain found again in any round or span, through `path_in` across renames (§4.5.1); else outdated (naming the commit and task that changed it), on a deleted line, or lost after a rewrite, always with its snippet.\n- A comment, and a reviewer's draft, is taken on any line of any file the page shows, in any round or span: the refusal \"isn't one of the round's files\" goes (ATM-1020, ATM-1111, ATM-1127).\n- The comment states on the page and in `atm review comments` ([UI](docs/reviews-redesign-ui.md) §2).\n- Live comments (§4.7): an uncommitted line anchored `Live`, re-anchored by `reanchor_live` when `atm vcs commit` commits it.\n- Old reviews' anchors (round and lines) read as they are.\n\n## Tests\n- Unit: C4 to C6, C10 to C13 of ADR-018 §6; each comment state; a draft on a file from an earlier round; a live comment committed and discarded.\n- CLI suite: `atm review comment` on a file an earlier round changed, viewed at a later one.\n- e2e: a comment following its line through a round that moved it; an outdated one with its snippet.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a27ae0-505b-741b-a769-167afd8ba8eb"
+      ],
+      "files": [],
+      "created_at": "2026-12-19T01:21:19Z",
+      "updated_at": "2026-12-19T01:21:19Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T01:21:19Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a27ae0-505b-741b-a769-167afd8ba8eb",
+        "01a28bd7-b1b4-7382-b8d2-89404971b575",
+        "01a2874d-99ae-7091-aebf-8b0600fd9836"
+      ],
+      "number": 1130
+    },
+    {
+      "id": "01a28be3-9d01-7582-b632-5b079d96e85a",
+      "name": "Rewritten history is followed: rebases and squashes recorded as a Rewrite, the hook installed by atm db init",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Task 4 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: owners and anchors survive a rebase, an amend or a squash.\n\n## Change\n- The `Rewrite` (§4.6): old and new ranges, its source (hook or comparison), commit pairs with their line moves; `apply()` moves `CommitOwners` and anchors together. Stored in `.agentic-task-manager/rewrites/`, committed and pushed.\n- `rewrite_map`: the range comparison, then the task key and patch identity, else lost. Run at `atm review round` and whenever a round's commit is no longer reachable (\"Without the hook\", steps 1 to 6).\n- The git `post-rewrite` hook calling `atm vcs rewritten <amend|rebase>`. **`atm db init` installs it** in every clone, where the clone reads hooks (`core.hooksPath`), keeping and calling an existing hook first. A committed hooks folder (this repository's `.githooks/`) gets it written there and atm says so, never committing it. **`atm doctor` warns** when it is missing or doesn't call atm, naming `atm db init` as the fix.\n\n## Security\nA hook that runs on a git event: `docs/security-architecture.md` is updated in the same change, and the agent sandbox runs before the release (it changes what agents' clones do).\n\n## Tests\n- Unit: C15 to C17 of ADR-018 §6 (rebase, squash, amend); a rewrite the hook recorded and one only the comparison finds; a lost commit.\n- CLI suite: `atm db init` installing the hook (none before, an existing one kept, `core.hooksPath` set); `atm doctor` with and without it; a rebase between rounds.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28be3-9d01-7582-b632-5b0604af3ee5"
+      ],
+      "files": [],
+      "created_at": "2026-12-19T01:21:19Z",
+      "updated_at": "2026-12-19T01:21:19Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T01:21:19Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a27ae0-505b-741b-a769-167afd8ba8eb"
+      ],
+      "number": 1131
+    },
+    {
+      "id": "01a28be3-9d01-7582-b632-5b0878b866e5",
+      "name": "A branch per task, as a project's choice beside the shared branch (the default)",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Task 5 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: both ways of working, first-class.\n\n## Change\n- The setting (§5.1): `meta.workflow.branches`, `shared` (the default) or `task`, with any review mode; `atm project workflow set --branches`, and Project settings ▸ Workflow ([UI](docs/reviews-redesign-ui.md) §4).\n- With `task`: the loop works each task on a branch of its own, a round is that branch's range, and approval merges it into the shared branch; a conflict makes a round of its own (§5.2). The task's details show its branch and whether it is merged.\n- The skills and `docs/agent/` say how each works; ADR-014's warning about ranges on a shared branch is withdrawn.\n\n## Security\nThe skills and agent output change: the agent sandbox runs, and `docs/security-architecture.md` covers the merge atm makes.\n\n## Tests\n- Unit: the setting read and refused when malformed; the loop's branch; merge on approval, clean and with a conflict.\n- CLI suite: a task worked, reviewed and merged on its branch; the shared default unchanged.\n- e2e: the setting on the page.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28be3-9d01-7582-b632-5b05185fb828"
+      ],
+      "files": [],
+      "created_at": "2026-12-19T01:21:19Z",
+      "updated_at": "2026-12-19T01:21:19Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T01:21:19Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a27ae0-505b-741b-a769-167afd8ba8eb"
+      ],
+      "number": 1132
+    },
+    {
+      "id": "01a28be3-9d01-7582-b632-5b09def6e29a",
+      "name": "Line annotations: a line's tasks, reviews and comments, on the review page and with atm code annotate",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Task 6 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: what is behind a line (§4.8).\n\n## Change\n- `ReviewIndex`, `ChainIndex` and `annotate()` / `annotate_file()`: for a line, a range or a file at a commit or the working copy, the tasks that changed it, the reviews and rounds it went through, and the comments on it (those on an earlier version marked). Nothing new stored.\n- A route for a line, a range and a file.\n- The review page ([UI](docs/reviews-redesign-ui.md) §1): an **Annotations** toggle, off by default. On, a hovered line shows **CR**, **Task** and **Comment** buttons left of its `+`, each only when the line has one; a click opens a popup listing them, or opens the one item at once; each item opens in a new tab (a comment in the review it was made in).\n- `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` for agents; the skills say to use it before changing a line whose history matters.\n- Not the repository view: that is ATM-1128.\n\n## Security\nThe route and the command are new entry points: `docs/security-architecture.md` is updated with them, and the agent sandbox runs.\n\n## Tests\n- Unit: each answer of §4.8's table, through renames and rewrites; a line with no task (C14).\n- Route tests on `MemoryRuntime`; CLI suite for `atm code annotate`.\n- e2e: the toggle, the buttons on hover, a popup with one item and with several.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28be3-9d01-7582-b632-5b05185fb828",
+        "01a28be3-9d01-7582-b632-5b0604af3ee5"
+      ],
+      "files": [],
+      "created_at": "2026-12-19T01:21:19Z",
+      "updated_at": "2026-12-19T01:21:19Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T01:21:19Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a27ae0-505b-741b-a769-167afd8ba8eb",
+        "01a28be1-6ba1-749a-9903-ae88102b7e59"
+      ],
+      "number": 1133
     }
   ]
 }
