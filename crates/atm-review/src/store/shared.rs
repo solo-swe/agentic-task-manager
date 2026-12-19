@@ -134,6 +134,15 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.resolve(id, top_level, resolved)
             }
+            fn set_origin(
+                &mut self,
+                id: &ReviewId,
+                chain: &atm_common::review::ChainId,
+                origin: atm_common::review::BlameOrigin,
+            ) -> Result<ChainRevision> {
+                let $this = self;
+                $get_mut.set_origin(id, chain, origin)
+            }
             fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
                 let $this = self;
                 $get.subscribe(on_change)

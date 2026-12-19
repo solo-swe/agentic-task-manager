@@ -117,6 +117,14 @@ impl<S: ReviewStore> ReviewStore for RepositoryReviews<S> {
     ) -> Result<ChainRevision> {
         self.store.resolve(id, top_level, resolved)
     }
+    fn set_origin(
+        &mut self,
+        id: &ReviewId,
+        chain: &atm_common::review::ChainId,
+        origin: atm_common::review::BlameOrigin,
+    ) -> Result<ChainRevision> {
+        self.store.set_origin(id, chain, origin)
+    }
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         self.store.subscribe(on_change)
     }

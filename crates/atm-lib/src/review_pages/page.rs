@@ -196,6 +196,41 @@ pub fn review_change(
     })
 }
 
+/// Where a chain stands in its review's latest round (ATM-1130), as `atm review comments` lists it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ChainStanding {
+    pub chain: atm_common::review::ChainId,
+    pub round: u32,
+    #[serde(flatten)]
+    pub placement: super::ViewPlacement,
+}
+
+/// Where each chain of `reference` stands in its latest round stored: on its lines (followed from its blame origin, or
+/// by its quote as before), or drifted to where it was made, outdated by the commit that changed its line.
+///
+/// # Errors
+/// No such review, or one with no rounds; the project isn't in git.
+pub fn chain_standings(project: &Project, reference: &ReviewRef) -> Result<Vec<ChainStanding>> {
+    let store = reviews::store(project)?;
+    let review = store.get_review(reference)?;
+    let latest = review
+        .rounds
+        .last()
+        .map(|r| r.number)
+        .ok_or_else(|| Error::NotFound(format!("{} has no rounds", review.header.reference)))?;
+    let vcs = reviews::vcs(project)?;
+    let diffs = rounds::RoundTrees::new(&store);
+    Ok(review
+        .chains
+        .iter()
+        .map(|chain| ChainStanding {
+            chain: chain.id.clone(),
+            round: latest,
+            placement: super::view::placement(&vcs, &diffs, &review, &chain.anchor, (latest, None)),
+        })
+        .collect())
+}
+
 /// A review's page for one view (`round`, the latest when none; `against`, an earlier round). A live review shown with
 /// no round is its working copy now (`view.now`, §3.5, ATM-576): when it changed since the last checkpoint, as the
 /// round after the stored ones, which a comment on it makes a checkpoint.

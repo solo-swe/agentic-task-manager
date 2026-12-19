@@ -2,6 +2,7 @@
 //! them, with one method per thing a review does, so a store on another system can map each to its own calls. The
 //! rules (who may, and when) are [`crate::rules`]', above every store; a store only keeps what it is given.
 
+use atm_common::review::{BlameOrigin, ChainId};
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Result, TaskHandle};
 
@@ -217,6 +218,18 @@ pub trait ReviewStore {
         id: &ReviewId,
         top_level: &CommentId,
         resolved: bool,
+    ) -> Result<ChainRevision>;
+
+    /// Anchor chain `chain` to `origin`, its first line's blame origin (ATM-1130: a live comment whose line a commit
+    /// took in), so it is followed from it in every later round.
+    ///
+    /// # Errors
+    /// No such review or chain, or it can't be written.
+    fn set_origin(
+        &mut self,
+        id: &ReviewId,
+        chain: &ChainId,
+        origin: BlameOrigin,
     ) -> Result<ChainRevision>;
 
     /// Be told when any review changes, until the [`Subscription`] is dropped (push or poll: the store's business).

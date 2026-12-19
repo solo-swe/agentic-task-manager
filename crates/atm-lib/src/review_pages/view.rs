@@ -7,6 +7,7 @@ use super::{
     RoundKind, file_patches, reviews, rounds, with_links,
 };
 use atm_common::review::{ChainId, Comment};
+use atm_review::code_review::{self, CommitId};
 
 use crate::reviews::{Actor, CommentId};
 
@@ -55,7 +56,7 @@ pub struct CommentOrigin {
 }
 
 /// Where a comment shows in a view.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ViewPlacement {
     /// Its lines in the round shown; none for the review's or a whole file's, or one drifted that can't be placed.
     pub placed: Option<(u32, u32)>,
@@ -64,6 +65,13 @@ pub struct ViewPlacement {
     /// Whether the view holds the increment of the round it was made on (ATM-725): one on another round is listed as
     /// such, not placed.
     pub in_view: bool,
+    /// The file its line is in in the round shown, when a rename since moved it from its anchor's (ATM-1130).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The commit that changed or deleted its line, when that is why it is drifted (ATM-1130: outdated); a drifted
+    /// one without it is lost (its commit gone from the round's history, a rewrite) or placed by its text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outdated_by: Option<String>,
 }
 
 /// A comment as the page shows it, and whether the reader may change its text (ATM-723).
@@ -274,6 +282,9 @@ pub(super) fn placement<S: RoundDiffs + ?Sized>(
 ) -> ViewPlacement {
     let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
     let in_view = rounds::in_view(since, shown, anchor.round);
+    if let Some(found) = by_origin(vcs, review, anchor, shown) {
+        return of_origin(anchor, found, in_view);
+    }
     let (placed, drifted) = match rounds::place(vcs, store, review, anchor, shown) {
         Ok(rounds::Placement::Whole) => (None, None),
         Ok(rounds::Placement::At(lines)) => (Some(lines), None),
@@ -301,6 +312,63 @@ pub(super) fn placement<S: RoundDiffs + ?Sized>(
         placed,
         drifted,
         in_view,
+        path: None,
+        outdated_by: None,
+    }
+}
+
+/// Where a comment with a blame origin is in round `shown` (ATM-1130, [`code_review::place`]): its line followed from
+/// the commit that last changed it to the round's end commit. None to place it as before, by its round, lines and
+/// quote: no origin (an older comment), one on a round's old side, a round shown before the one it was made on or not
+/// ending at a commit (a live review's working copy), or version control failing.
+fn by_origin(
+    vcs: &atm_vcs::Vcs,
+    review: &Review,
+    anchor: &Anchor,
+    shown: u32,
+) -> Option<code_review::Placement> {
+    let origin = anchor.origin.as_ref()?;
+    if anchor.side != reviews::Side::New || shown < anchor.round {
+        return None;
+    }
+    let round = round_of(review, shown).ok()?;
+    let head = CommitId::new(atm_common::ObjectId::parse(round.kind.end_commit()?).ok()?);
+    let repo = rounds::repository(vcs, round).ok()?;
+    let line = atm_vcs::LineOrigin {
+        commit: origin.commit.clone(),
+        path: origin.path.clone(),
+        line: atm_vcs::LineNumber(origin.line.get()),
+    };
+    code_review::place(&line, &head, &*repo).ok()
+}
+
+/// [`by_origin`]'s placement in the view: on its line (its span kept), or drifted to where it was made, naming the
+/// commit that changed its line when that is why.
+fn of_origin(anchor: &Anchor, found: code_review::Placement, in_view: bool) -> ViewPlacement {
+    let made = Some(CommentOrigin {
+        round: anchor.round,
+        lines: anchor.lines,
+    });
+    let (placed, drifted, path, outdated_by) = match found {
+        code_review::Placement::On { path, line } => {
+            let span = anchor.lines.map_or(0, |(first, last)| last - first);
+            let moved = anchor.path.as_deref() != Some(path.as_str());
+            (
+                Some((line.0, line.0 + span)),
+                None,
+                moved.then(|| path.to_string()),
+                None,
+            )
+        }
+        code_review::Placement::Outdated { by } => (None, made, None, Some(by.to_string())),
+        code_review::Placement::Lost => (None, made, None, None),
+    };
+    ViewPlacement {
+        placed,
+        drifted,
+        in_view,
+        path,
+        outdated_by,
     }
 }
 

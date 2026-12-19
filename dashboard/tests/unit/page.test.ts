@@ -482,6 +482,15 @@ describe('a file’s chains', () => {
     expect(chainsOf(chains, moved).map((c) => [c.id, c.anchor.path])).toEqual([['t6', 'new.md']]);
   });
 
+  // ATM-1130: atm's `path`, the file a rename in an earlier round moved a chain's line to
+  it('follow a line a rename moved in an earlier round: on the file atm found it in, not its anchor’s', () => {
+    const followed = [chain('m1', 'old.md', [5, 5], { path: 'new.md' })];
+    expect(chainsOf(followed, file('new.md')).map((c) => [c.id, c.anchor.path, c.anchor.lines])).toEqual([
+      ['m1', 'new.md', [5, 5]],
+    ]);
+    expect(chainsOf(followed, file('old.md'))).toEqual([]);
+  });
+
   it('none for a file no chain is on', () => {
     expect(chainsOf(chains, file('c.md'))).toEqual([]);
     expect(driftedOf(chains, file('c.md'))).toEqual([]);

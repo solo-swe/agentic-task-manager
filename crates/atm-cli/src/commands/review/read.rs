@@ -274,6 +274,17 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     if open { " open" } else { "" }
                 );
             } else {
+                // Where each stands in the latest round (ATM-1130); none to say outside git
+                let standings =
+                    atm_lib::review_pages::chain_standings(project, &found.header.reference)
+                        .unwrap_or_default();
+                let stands: Vec<String> = chains
+                    .iter()
+                    .filter_map(|chain| {
+                        let found = standings.iter().find(|s| s.chain == chain.id)?;
+                        standing(&chain.id.0, chain.anchor.path.as_deref(), found)
+                    })
+                    .collect();
                 put!(
                     project,
                     "{}",
@@ -282,10 +293,57 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                         unread: Vec::new()
                     })
                 );
+                if !stands.is_empty() {
+                    put!(project, "\nWhere they stand:\n{}\n", stands.join("\n"));
+                }
             }
         }
     }
     Ok(0)
+}
+
+/// The line saying where chain `id` (on `path`) stands in its review's latest round: on its lines, moved, outdated
+/// (naming the commit that changed its line) or lost, each linked to where it was made; none for the review's or a
+/// whole file's, which stand where they were made.
+fn standing(
+    id: &str,
+    path: Option<&str>,
+    found: &atm_lib::review_pages::ChainStanding,
+) -> Option<String> {
+    let place = &found.placement;
+    let path = place.path.as_deref().or(path)?;
+    let round = found.round;
+    let span = |(first, last): (u32, u32)| {
+        if first == last {
+            format!("line {first}")
+        } else {
+            format!("lines {first}-{last}")
+        }
+    };
+    let made = place.drifted.map(|o| {
+        format!(
+            "made on round {}{}",
+            o.round,
+            o.lines
+                .map(|l| format!(", {}", span(l)))
+                .unwrap_or_default()
+        )
+    });
+    Some(match (place.placed, made, &place.outdated_by) {
+        (Some(lines), None, _) => format!("  {id}: on {path}, {} in round {round}", span(lines)),
+        (_, Some(made), Some(by)) => format!(
+            "  {id}: outdated in round {round}: commit {} changed its line ({made})",
+            by.get(..12).unwrap_or(by)
+        ),
+        (Some(lines), Some(made), None) => {
+            format!(
+                "  {id}: its text changed: last on {path}, {} in round {round} ({made})",
+                span(lines)
+            )
+        }
+        (None, Some(made), None) => format!("  {id}: not found in round {round} ({made})"),
+        (None, None, _) => return None,
+    })
 }
 
 #[cfg(test)]

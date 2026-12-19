@@ -263,3 +263,65 @@ fn the_comments_as_json_are_the_chains() {
     let chains: Value = serde_json::from_str(&review(&mut f, &["comments", "CR-1"], JSON)).unwrap();
     assert_eq!(chains.as_array().map(Vec::len), Some(1), "{chains}");
 }
+
+/// ATM-1130: the line `atm review comments` prints for where a chain stands in the latest round, per kind of
+/// placement
+#[test]
+fn where_a_chain_stands_is_one_line_per_kind_of_placement() {
+    use atm_lib::review_pages::{ChainStanding, CommentOrigin, ViewPlacement};
+    let made = Some(CommentOrigin {
+        round: 1,
+        lines: Some((2, 3)),
+    });
+    let at = |placed, drifted, path: Option<&str>, outdated_by: Option<&str>| ChainStanding {
+        chain: atm_common::review::ChainId("t1".into()),
+        round: 4,
+        placement: ViewPlacement {
+            placed,
+            drifted,
+            in_view: true,
+            path: path.map(String::from),
+            outdated_by: outdated_by.map(String::from),
+        },
+    };
+    let cases: [(ChainStanding, Option<&str>, Option<&str>); 7] = [
+        (
+            at(Some((5, 5)), None, None, None),
+            Some("a.rs"),
+            Some("  t1: on a.rs, line 5 in round 4"),
+        ),
+        (
+            at(Some((5, 6)), None, Some("b.rs"), None),
+            Some("a.rs"),
+            Some("  t1: on b.rs, lines 5-6 in round 4"),
+        ),
+        (
+            at(None, made, None, Some("0123456789abcdef")),
+            Some("a.rs"),
+            Some(
+                "  t1: outdated in round 4: commit 0123456789ab changed its line (made on round 1, lines 2-3)",
+            ),
+        ),
+        (
+            at(Some((7, 8)), made, None, None),
+            Some("a.rs"),
+            Some(
+                "  t1: its text changed: last on a.rs, lines 7-8 in round 4 (made on round 1, lines 2-3)",
+            ),
+        ),
+        (
+            at(None, made, None, None),
+            Some("a.rs"),
+            Some("  t1: not found in round 4 (made on round 1, lines 2-3)"),
+        ),
+        // A whole file's, and the review's: where they were made
+        (at(None, None, None, None), Some("a.rs"), None),
+        (at(Some((1, 1)), None, None, None), None, None),
+    ];
+    for (found, path, line) in cases {
+        assert_eq!(
+            super::super::read::standing("t1", path, &found).as_deref(),
+            line
+        );
+    }
+}

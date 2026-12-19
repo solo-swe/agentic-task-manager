@@ -243,8 +243,11 @@ export function noteFirstLine(note: string): string {
   return '';
 }
 
-const onFile = (c: PlacedChain, file: ViewFile) =>
-  c.anchor.path === file.path || (file.old_path !== file.path && c.anchor.path === file.old_path);
+/** Whether a chain is on `file`: its anchor's file, or the one a rename since moved its line to (ATM-1130) */
+const onFile = (c: PlacedChain, file: ViewFile) => {
+  const path = c.path ?? c.anchor.path;
+  return path === file.path || (file.old_path !== file.path && path === file.old_path);
+};
 
 /** A file's chains as the diff viewer places them: those the view holds (ATM-725, atm's `in_view`), at their lines in
  * the round shown (a drifted one at its last place), a whole file's anywhere */

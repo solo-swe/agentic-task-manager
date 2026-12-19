@@ -59,7 +59,7 @@ use linking::{agent_at_work, agent_of_tasks, ask_review, id_of, link, resolve};
 pub use linking::{task_handle, task_handles};
 pub use live::*;
 pub use naming::*;
-pub use origins::blame_origin;
+pub use origins::{blame_origin, reanchor_live};
 pub use repo::*;
 
 #[cfg(test)]

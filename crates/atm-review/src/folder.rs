@@ -851,6 +851,15 @@ impl ReviewStore for FileStore {
         })
     }
 
+    fn set_origin(
+        &mut self,
+        id: &ReviewId,
+        chain: &atm_common::review::ChainId,
+        origin: atm_common::review::BlameOrigin,
+    ) -> Result<ChainRevision> {
+        self.change_chain(id, |review| review.set_origin(chain, origin))
+    }
+
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         std::fs::create_dir_all(&self.reviews_dir).map_err(io(&self.reviews_dir))?;
         atm_fs::watch::watch_tree(std::slice::from_ref(&self.reviews_dir), on_change)

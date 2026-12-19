@@ -87,6 +87,19 @@ fn repository_changing(
             line: atm_vcs::LineNumber(1),
         }])
     });
+    // Every commit after the one before it, a.rs's one line kept where it is
+    git.expect_is_ancestor().returning(|_, _| Ok(true));
+    git.expect_blame_reverse().returning(|from, _, path| {
+        Ok(vec![atm_vcs::ReverseBlameLine {
+            line: atm_vcs::LineNumber(1),
+            last: atm_vcs::LineOrigin {
+                commit: ObjectId::parse(from.as_str())?,
+                path: path.clone(),
+                line: atm_vcs::LineNumber(1),
+            },
+            deleted_by: None,
+        }])
+    });
     Vcs::new(Arc::new(git))
 }
 
@@ -391,6 +404,38 @@ fn the_readers_drafts_are_placed_in_the_view() {
     assert_eq!(drafts[0]["in_view"], true, "{:?}", drafts[0]);
     assert_eq!(drafts[0]["drifted"], Value::Null);
     assert_eq!(drafts[1]["in_view"], Value::Null, "a reply: no placement");
+}
+
+/// ATM-1130: where each chain stands in the latest round, as `atm review comments` lists them: a chain on a.rs's line
+/// followed from its blame origin to it, the review's where it was made
+#[test]
+fn each_chains_standing_is_in_the_latest_round() {
+    let hakan = opened();
+    let on_line = NewComment {
+        path: Some("a.rs".into()),
+        lines: Some((1, 1)),
+        side: Side::New,
+        quote: Some("b".into()),
+        round: None,
+        body: "This?".into(),
+    };
+    add_comment(&hakan, &cr1(), on_line).unwrap();
+    let whole = NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: "Overall.".into(),
+    };
+    add_comment(&hakan, &cr1(), whole).unwrap();
+    let standings = super::super::chain_standings(&hakan, &cr1()).unwrap();
+    let got: Vec<_> = standings
+        .iter()
+        .map(|s| (s.chain.0.as_str(), s.round, s.placement.placed))
+        .collect();
+    assert_eq!(got, [("t1", 1, Some((1, 1))), ("t2", 1, None)]);
+    assert!(super::super::chain_standings(&hakan, &ReviewRef("CR-9".into())).is_err());
 }
 
 #[test]

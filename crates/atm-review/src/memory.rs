@@ -296,6 +296,15 @@ impl ReviewStore for MemoryStore {
         })
     }
 
+    fn set_origin(
+        &mut self,
+        id: &ReviewId,
+        chain: &atm_common::review::ChainId,
+        origin: atm_common::review::BlameOrigin,
+    ) -> Result<ChainRevision> {
+        self.edit_chain(id, |review| review.set_origin(chain, origin))
+    }
+
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         let id = self.next_listener.fetch_add(1, Ordering::Relaxed);
         self.listeners

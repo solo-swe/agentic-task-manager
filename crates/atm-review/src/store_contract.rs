@@ -409,6 +409,17 @@ pub(crate) fn writes_answer_with_what_they_changed_and_the_version(store: &mut d
     let now = seen(store, resolved.version);
     assert_eq!(resolved.chain.comments[0].resolved, Some(true));
     assert_eq!(Some(&resolved.chain), now.chain_of(&asked.comment));
+    let origin = atm_common::review::BlameOrigin {
+        commit: atm_common::ObjectId::parse(&base()).unwrap(),
+        path: atm_common::ProjectPath::parse("a.rs").unwrap(),
+        line: std::num::NonZeroU32::MIN,
+    };
+    let anchored = store
+        .set_origin(&id, &asked.chain.id, origin.clone())
+        .unwrap();
+    let now = seen(store, anchored.version);
+    assert_eq!(anchored.chain.anchor.origin, Some(origin));
+    assert_eq!(Some(&anchored.chain), now.chain_of(&asked.comment));
     let added = store.add_round(&id, round("+two\n")).unwrap();
     let now = seen(store, added.version);
     assert_eq!(Some(&added.round), now.rounds.last());
@@ -465,6 +476,20 @@ pub(crate) fn every_method_on_a_review_it_hasnt_is_not_found(store: &mut dyn Rev
             store.edit_comment(&id, &c1, "x").map(|_| ()),
         ),
         ("resolve", store.resolve(&id, &c1, true).map(|_| ())),
+        (
+            "set_origin",
+            store
+                .set_origin(
+                    &id,
+                    &atm_common::review::ChainId("t1".into()),
+                    atm_common::review::BlameOrigin {
+                        commit: atm_common::ObjectId::parse(&base()).unwrap(),
+                        path: atm_common::ProjectPath::parse("a.rs").unwrap(),
+                        line: std::num::NonZeroU32::MIN,
+                    },
+                )
+                .map(|_| ()),
+        ),
     ];
     for (method, result) in results {
         assert!(matches!(result, Err(Error::NotFound(_))), "{method}");

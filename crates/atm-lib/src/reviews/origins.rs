@@ -71,6 +71,78 @@ pub fn blame_origin(
     }))
 }
 
+/// At commit `commit` atm made (ADR-018 §4.7): each live review's comment on lines of its working copy, with no blame
+/// origin yet, whose first line the commit took in, anchored to that line there, so it is followed from it in every
+/// later round; the number anchored. A line the commit didn't take in (left out, or discarded) is left as it was.
+///
+/// # Errors
+/// The reviews can't be read or written; version control's, when it can't blame a file the commit has.
+pub fn reanchor_live(
+    store: &mut dyn super::ReviewStore,
+    commit: &ObjectId,
+    vcs: &dyn VersionControl,
+) -> Result<usize> {
+    let mut anchored = 0;
+    for review in store.reviews()? {
+        if review.header.status != super::Status::Live {
+            continue;
+        }
+        for chain in &review.chains {
+            if let Some(origin) = live_origin(&review, &chain.anchor, commit, vcs)? {
+                store.set_origin(&review.header.id, &chain.id, origin)?;
+                anchored += 1;
+            }
+        }
+    }
+    Ok(anchored)
+}
+
+/// The origin `commit` gives a comment on the working copy's lines (`anchor`, with none yet, on the new side of a
+/// working round): the line of its file that `commit` put in and that holds its quote's first line, nearest to its
+/// first line; none for any other anchor, or when the commit took no such line in.
+fn live_origin(
+    review: &Review,
+    anchor: &Anchor,
+    commit: &ObjectId,
+    vcs: &dyn VersionControl,
+) -> Result<Option<BlameOrigin>> {
+    let (None, Side::New, Some(path), Some((first, _)), Some(quote)) = (
+        &anchor.origin,
+        anchor.side,
+        &anchor.path,
+        anchor.lines,
+        &anchor.quote,
+    ) else {
+        return Ok(None);
+    };
+    let working = review.rounds.iter().any(|r| {
+        r.number == anchor.round
+            && matches!(r.kind, RoundKind::Working { .. })
+            && r.submodule.is_none()
+    });
+    let Some(wanted) = quote.lines().map(str::trim).find(|l| !l.is_empty()) else {
+        return Ok(None);
+    };
+    let at = CommitId::new(commit.clone()).rev();
+    let (true, Some(text)) = (working, vcs.file_in(&at, path)) else {
+        return Ok(None);
+    };
+    let path = ProjectPath::parse(path)?;
+    let origins = vcs.line_origins(&at, &path)?;
+    let line = text
+        .lines()
+        .zip(origins)
+        .zip(1u32..)
+        .filter(|((content, origin), _)| content.contains(wanted) && &origin.commit == commit)
+        .map(|(_, n)| n)
+        .min_by_key(|n| n.abs_diff(first));
+    Ok(line.and_then(NonZeroU32::new).map(|line| BlameOrigin {
+        commit: commit.clone(),
+        path,
+        line,
+    }))
+}
+
 /// The commit a round shows a side at: its end for the new side, where it starts for the old; none for a round that
 /// ends at no commit, or a commit atm can't read as one.
 fn shown_at(review: &Review, round: &Round, side: Side) -> Option<ObjectId> {

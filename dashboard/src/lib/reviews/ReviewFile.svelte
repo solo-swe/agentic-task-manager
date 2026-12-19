@@ -278,14 +278,21 @@
   {#if !folded}
     <div class="review-file-body" bind:this={body}>
       {#each drifted as chain (chain.id)}
-        <p class="review-drifted" data-chain={chain.id}>
-          A comment's text is gone from this round:
+        <p class="review-drifted" class:review-outdated={!!chain.outdated_by} data-chain={chain.id}>
+          {#if chain.outdated_by}
+            Commit <code>{chain.outdated_by.slice(0, 7)}</code> changed a comment's line:
+          {:else}
+            A comment's text is gone from this round:
+          {/if}
           <button class="review-drifted-link" onclick={() => chain.drifted && onround(chain.drifted.round)}>
             see it where it was made, round {chain.drifted?.round}{chain.drifted?.lines
               ? `, lines ${chain.drifted.lines[0]}–${chain.drifted.lines[1]}`
               : ''}
           </button>
         </p>
+        {#if chain.outdated_by && chain.anchor.quote}
+          <pre class="review-snippet" data-chain={chain.id}>{chain.anchor.quote}</pre>
+        {/if}
       {/each}
       {#each elsewhere as chain (chain.id)}
         <p class="review-drifted review-elsewhere" data-chain={chain.id}>
@@ -507,6 +514,17 @@
     border-radius: var(--radius-md);
     color: var(--text-muted);
     font-size: var(--text-sm);
+  }
+  /* An outdated comment's lines as they were (ATM-1130) */
+  .review-snippet {
+    margin: calc(-1 * var(--space-2)) var(--space-6) var(--space-4);
+    padding: var(--space-3) var(--space-5);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+    color: var(--text-muted);
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-size: var(--text-sm);
+    white-space: pre-wrap;
   }
   .review-drifted-link {
     border: none;

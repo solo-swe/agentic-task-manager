@@ -142,6 +142,10 @@ export interface PlacedChain extends Chain {
   /** Whether the view holds the increment of the round it was made on (ATM-725, atm's): placed in the view when it
    * does, else listed as on another round */
   in_view: boolean;
+  /** The file its line is in in the round shown, when a rename since moved it from its anchor's (ATM-1130) */
+  path?: string;
+  /** The commit that changed or deleted its line, when that is why it is drifted (ATM-1130: outdated) */
+  outdated_by?: string;
 }
 
 /** One of the user's drafts on the review (ATM-612), as the page has it: a comment placed in the round shown as a chain

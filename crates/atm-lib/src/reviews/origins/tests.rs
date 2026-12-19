@@ -257,3 +257,197 @@ fn a_submodules_round_is_blamed_in_its_own_repository() {
         "{refused}"
     );
 }
+
+/// A live review's comment on the working copy's line `line`, quoting `quote`
+fn live(line: u32, quote: Option<&str>) -> Anchor {
+    Anchor {
+        quote: quote.map(str::to_owned),
+        ..anchor(1, Side::New, Some("a.md"), Some((line, line)))
+    }
+}
+
+fn working_round() -> Round {
+    round(1, RoundKind::Working { base: sha("base") })
+}
+
+/// One case of a live comment's origin at a commit: the anchor, its round, the commit, the origin
+struct LiveCase {
+    anchor: Anchor,
+    round: Round,
+    commit: &'static str,
+    origin: &'static str,
+}
+
+/// ADR-018 §4.7: a live comment gets an origin at a commit that took its line in, none otherwise
+#[test]
+fn a_live_comment_is_anchored_where_a_commit_took_its_line_in() {
+    let vcs = history().handle();
+    let cases = [
+        // c1 put "two" in: the comment's line
+        LiveCase {
+            anchor: live(2, Some("two")),
+            round: working_round(),
+            commit: "c1",
+            origin: "c1:a.md:2",
+        },
+        // Part of the line quoted, blank lines before it
+        LiveCase {
+            anchor: live(2, Some("\n tw ")),
+            round: working_round(),
+            commit: "c1",
+            origin: "c1:a.md:2",
+        },
+        // c2 didn't put it in (c1 did): not this commit's
+        LiveCase {
+            anchor: live(2, Some("two")),
+            round: working_round(),
+            commit: "c2",
+            origin: "-",
+        },
+        // No line of the commit holds the quote: discarded, or not committed yet
+        LiveCase {
+            anchor: live(2, Some("zwei")),
+            round: working_round(),
+            commit: "c1",
+            origin: "-",
+        },
+        // No quote, or a blank one: nothing to find it by
+        LiveCase {
+            anchor: live(2, None),
+            round: working_round(),
+            commit: "c1",
+            origin: "-",
+        },
+        LiveCase {
+            anchor: live(2, Some(" \n")),
+            round: working_round(),
+            commit: "c1",
+            origin: "-",
+        },
+        // A file the commit hasn't
+        LiveCase {
+            anchor: Anchor {
+                path: Some("b.md".into()),
+                ..live(2, Some("two"))
+            },
+            round: working_round(),
+            commit: "c1",
+            origin: "-",
+        },
+        // On the old side (its origin was found as it landed), or on a round that ends at a commit
+        LiveCase {
+            anchor: Anchor {
+                side: Side::Old,
+                ..live(2, Some("two"))
+            },
+            round: working_round(),
+            commit: "c1",
+            origin: "-",
+        },
+        LiveCase {
+            anchor: live(2, Some("two")),
+            round: commit_round(1, "c1"),
+            commit: "c1",
+            origin: "-",
+        },
+        // Already anchored
+        LiveCase {
+            anchor: Anchor {
+                origin: Some(BlameOrigin {
+                    commit: id("base"),
+                    path: ProjectPath::parse("a.md").unwrap(),
+                    line: NonZeroU32::MIN,
+                }),
+                ..live(2, Some("two"))
+            },
+            round: working_round(),
+            commit: "c1",
+            origin: "-",
+        },
+    ];
+    for case in cases {
+        let got = live_origin(
+            &review(vec![case.round]),
+            &case.anchor,
+            &id(case.commit),
+            &*vcs,
+        )
+        .unwrap();
+        assert_eq!(row(got), case.origin, "{:?}", case.anchor);
+    }
+}
+
+/// Of two lines a commit put in with the comment's text, the nearest to where the working copy had it
+#[test]
+fn a_live_comment_takes_the_nearest_line_with_its_text() {
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("base", "base", &[("a.md", Some(b"1\n"))]);
+    repo.commit_on_head("c1", "c1", &[("a.md", Some(b"1\nX\n2\n3\nX\n"))]);
+    let vcs = repo.handle();
+    let reviewed = review(vec![working_round()]);
+    for (line, origin) in [(1, 2), (4, 5), (6, 5)] {
+        let got = live_origin(&reviewed, &live(line, Some("X")), &id("c1"), &*vcs).unwrap();
+        assert_eq!(got.map(|o| o.line.get()), Some(origin), "from line {line}");
+    }
+}
+
+/// At a commit, a live review's comments its lines took in are anchored and written; another review's, and those
+/// already anchored, are left as they are
+#[test]
+fn reanchoring_writes_the_live_reviews_comments_the_commit_took_in() {
+    use atm_review::ReviewStore;
+    use atm_review::store::{NewReview, NewRound};
+    let vcs = history().handle();
+    let mut store = crate::ReviewMemoryStore::default();
+    let by = Actor::named("Hakan");
+    let opened = |store: &mut crate::ReviewMemoryStore, status| {
+        store
+            .create_review(NewReview {
+                title: "t".into(),
+                summary: String::new(),
+                tasks: Vec::new(),
+                author: Some(by.clone()),
+                reviewers: Vec::new(),
+                baseline: None,
+                status,
+                first: NewRound {
+                    kind: RoundKind::Working { base: sha("base") },
+                    submodule: None,
+                    files: Vec::new(),
+                    patch: atm_common::review::Patch(String::new()),
+                    by: by.clone(),
+                    note: None,
+                },
+            })
+            .unwrap()
+            .id
+    };
+    let live_review = opened(&mut store, Status::Live);
+    let waiting = opened(&mut store, Status::Waiting);
+    for review in [&live_review, &waiting] {
+        store
+            .add_comment(review, live(2, Some("two")), "This?", &by)
+            .unwrap();
+        store
+            .add_comment(review, live(1, Some("gone")), "And?", &by)
+            .unwrap();
+    }
+    assert_eq!(reanchor_live(&mut store, &id("c1"), &*vcs).unwrap(), 1);
+    let origins = |id: &ReviewId| -> Vec<String> {
+        let found = store
+            .reviews()
+            .unwrap()
+            .into_iter()
+            .find(|r| &r.header.id == id)
+            .unwrap();
+        found
+            .chains
+            .into_iter()
+            .map(|c| row(c.anchor.origin))
+            .collect()
+    };
+    assert_eq!(origins(&live_review), ["c1:a.md:2", "-"]);
+    assert_eq!(origins(&waiting), ["-", "-"]);
+    // Anchored once: a later commit leaves it
+    assert_eq!(reanchor_live(&mut store, &id("c2"), &*vcs).unwrap(), 0);
+}
