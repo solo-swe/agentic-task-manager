@@ -20484,7 +20484,7 @@
       "description": "Add a **Tab size** choice to Settings ▸ Sidebar ([SidebarSection.svelte](dashboard/src/lib/settings/SidebarSection.svelte), ATM-1091), beside *Color stripe*, *Project names* and *Tabs*.\n\n## Choices\n- **Minimal** (the default, today's tabs): one line, the page's icon and a short title, mostly an id (`CR-12`, `ATM-1108`, `sidebar-design.md`).\n- **Card**: each Pinned and Open tab is a small card, about 2 to 2.5 times as tall as a minimal tab:\n  - first line: the icon and the id, as today;\n  - under it, the title of what it shows, on up to two lines, cut with an ellipsis: a **task**'s name, a **code review**'s title, a **document**'s title (its first heading, else its file name);\n  - a **status** icon for a task (its status kind) and a code review (open, changes asked, approved, closed), in the colors the dashboard already uses for them.\n  - A tab of a page with no title of its own (a project's Tasks, the Overview, Settings) stays one line in both.\n\n## Where it applies\n- The sidebar's Pinned and Open tabs ([Sidebar.svelte](dashboard/src/lib/shell/Sidebar.svelte)), in both tab layouts (titled and grouped). The Projects rows don't change.\n- The rail (the sidebar hidden) keeps its icons, one line each.\n- The setting is kept as the other sidebar settings are (`dashboard.setSidebar…`), and the preview in the settings page shows it.\n- The title and the status come from data the dashboard already loads for the tab's project; a tab whose item isn't loaded shows minimal until it is, without moving the other tabs more than that tab's growth.\n\n## Tests\n- Unit tests for what a tab's card shows (title and status per page kind, none for pages without one).\n- Component tests of the setting and the preview; an e2e spec that switches it and checks a task's, a review's and a document's tab.\n- A test report with screenshots (minimal and card, both layouts, light and dark) in `docs/test-reports/<this task>/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/settings/SidebarSection.svelte",
@@ -20493,7 +20493,7 @@
         "dashboard/src/lib/tab-rows.ts"
       ],
       "created_at": "2026-12-17T22:47:14Z",
-      "updated_at": "2026-12-18T22:46:03Z",
+      "updated_at": "2026-12-19T04:12:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20521,15 +20521,39 @@
         }
       ],
       "review_requested_at": "2026-12-18T22:46:03Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-18T22:46:03Z",
           "kind": "review",
           "text": "CR-461: Settings ▸ Sidebar: minimal or card tabs",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T04:12:08Z",
+          "kind": "note",
+          "text": "Approved: in CR-461 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T04:12:21Z",
+          "kind": "outcome",
+          "text": "Approved in CR-461: Settings, Sidebar has a Tab size choice, minimal or card, a card showing the title and status of a task, review or document.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-18T22:46:03Z",
+          "to": "2026-12-19T04:12:08Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T04:12:21Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2874d-99ae-7091-aebf-8b0600fd9836",

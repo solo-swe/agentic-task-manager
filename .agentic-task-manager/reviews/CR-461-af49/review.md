@@ -2,12 +2,12 @@
 id = "01a28b55-76f1-7545-bf27-411e0926af49"
 number = 461
 title = "Settings ▸ Sidebar: minimal or card tabs"
-status = "open"
+status = "approved"
 tasks = ["ATM-1110"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T22:46:03Z
-updated = 2026-12-18T22:46:03Z
+updated = 2026-12-19T04:12:07Z
 +++
 
 Settings ▸ Sidebar gets a **Tab size** choice: *Minimal* (the default, as before) or *Card*.
