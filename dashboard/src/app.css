@@ -1891,7 +1891,8 @@ button.menu-trigger:hover,
   color: var(--text);
   cursor: pointer;
 }
-.project-option.active {
+/* The keyboard's or the pointer's row (Bits UI's Combobox marks it); the current project is aria-selected */
+.project-option[data-highlighted] {
   background: var(--surface2);
 }
 .project-option[aria-selected='true'] .project-option-name {

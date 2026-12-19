@@ -182,19 +182,22 @@ test.describe('projects', () => {
 
     await page.locator('#project-selector').click();
     await expect(page.locator('#project-filter')).toBeFocused();
+    // The highlight starts on the current project; the arrows move it (Bits UI's Combobox, ATM-745)
+    const filter = page.locator('#project-filter');
+    await expect(filter).toHaveAttribute('aria-activedescendant', 'project-option-third');
+    await page.keyboard.press('ArrowDown');
+    await expect(filter).toHaveAttribute('aria-activedescendant', 'project-option-overview');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
+    await expect(filter).toHaveAttribute('aria-activedescendant', `project-option-${tasksServer.projectId}`);
+    // Home and End move the caret in the filter, as the WAI-ARIA combobox pattern has them, not the highlight
     await page.keyboard.press('End');
-    await expect(page.locator('#project-filter')).toHaveAttribute('aria-activedescendant', 'project-option-overview');
-    await page.keyboard.press('Home');
-    await expect(page.locator('#project-filter')).toHaveAttribute(
-      'aria-activedescendant',
-      `project-option-${tasksServer.projectId}`,
-    );
+    await expect(filter).toHaveAttribute('aria-activedescendant', `project-option-${tasksServer.projectId}`);
     await page.keyboard.press('Escape');
     await expect(page.locator('#project-menu')).toHaveCount(0);
     await expect(page.locator('#project-selector')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('#project-filter')).toBeFocused();
-    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
   });

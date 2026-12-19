@@ -77,6 +77,25 @@ describe('ProjectSelector', () => {
     await vi.waitFor(() => expect(container.querySelector('#project-menu')).toBeNull());
   });
 
+  it('the highlight starts on the current project and the arrows move it, the filter naming it (Bits UI Combobox, ATM-745)', async () => {
+    const { container } = render(ProjectSelector);
+    await fireEvent.click(container.querySelector('#project-selector')!);
+    const filter = container.querySelector('#project-filter')!;
+    const highlighted = () => container.querySelector('[data-highlighted]')?.getAttribute('data-id');
+    await vi.waitFor(() => expect(highlighted()).toBe('a'));
+    expect(filter).toHaveAttribute('role', 'combobox');
+    expect(filter).toHaveAttribute('aria-activedescendant', 'project-option-a');
+    await fireEvent.keyDown(filter, { key: 'ArrowDown' });
+    expect(highlighted()).toBe('b');
+    expect(filter).toHaveAttribute('aria-activedescendant', 'project-option-b');
+    // The gone project is passed over: the next is All Projects
+    await fireEvent.keyDown(filter, { key: 'ArrowDown' });
+    expect(highlighted()).toBe('overview');
+    // The current project stays the selected one whatever is highlighted
+    expect(container.querySelector('[data-id="a"]')).toHaveAttribute('aria-selected', 'true');
+    expect(container.querySelector('[data-id="overview"]')).toHaveAttribute('aria-selected', 'false');
+  });
+
   it('a workspace of one project has no All Projects (CR-279)', async () => {
     dashboard.projects = [project('a', 'Alpha', summary(40))];
     const { container } = render(ProjectSelector);
@@ -91,7 +110,11 @@ describe('ProjectSelector', () => {
     expect([...container.querySelectorAll('[role=option]')].map((o) => o.getAttribute('data-id'))).toEqual([
       'overview',
     ]);
-    await fireEvent.click(container.querySelector('[data-id="overview"]')!);
+    // A click as the browser sends it: Bits UI's Combobox selects on the pointer's events (ATM-745)
+    const overview = container.querySelector('[data-id="overview"]')!;
+    await fireEvent.pointerDown(overview, { pointerType: 'mouse' });
+    await fireEvent.pointerUp(overview, { pointerType: 'mouse' });
+    await fireEvent.click(overview);
     expect(location.pathname).toBe('/projects');
   });
 });
