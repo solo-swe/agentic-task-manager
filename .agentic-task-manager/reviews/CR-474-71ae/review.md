@@ -2,12 +2,12 @@
 id = "01a28e03-08b9-7422-afc2-45240a8671ae"
 number = 474
 title = "One design for the review page"
-status = "open"
+status = "approved"
 tasks = ["ATM-1146"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T11:14:53Z
-updated = 2026-12-19T11:14:53Z
+updated = 2026-12-19T19:09:20Z
 +++
 
 One design for the review page (ATM-1146): [docs/review-page-design.md](docs/review-page-design.md) now holds ATM-913's simpler page **and** ADR-018's screens. `docs/reviews-redesign-ui.md` is gone, and ADR-018 §8 and its other links point to the merged sections.

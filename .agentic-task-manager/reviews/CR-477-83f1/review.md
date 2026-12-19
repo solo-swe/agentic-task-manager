@@ -2,12 +2,12 @@
 id = "01a28fa0-3303-7212-8159-de00e54283f1"
 number = 477
 title = "The saved view and the loader out of the state class: ViewSettings and PageLoader"
-status = "open"
+status = "approved"
 tasks = ["ATM-1143"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T18:46:10Z
-updated = 2026-12-19T18:46:10Z
+updated = 2026-12-19T19:06:10Z
 +++
 
 The saved view and the loader moved out of `DashboardState`, each into a module of its own, following the pattern of `UpdateOffer` and `ProjectCache` in bb12995. No behavior change.

@@ -30,3 +30,34 @@
         4. `--file` becomes a view of a commit round.
 
         I'll finish the task I'm on first (ATM-1143), then do this round.
+        - **claude:04883633** · 2026-12-19T19:19:27Z · c5
+          Done in round 2 (6ce76e0), three of the four. The fourth needs your call:
+
+          1. **The baseline is on the review.** It is in `review.md`'s header (`baseline = "<sha>"`), out of round 1's record. A review whose baseline isn't a full object ID can't be read. Round 1 starts from it, and each later round starts where the round before ended.
+          2. **A commit round stores no files.** Its `rounds/N.json` has no `files` and no `.diff`. When atm reads a review, it derives each commit round's files from its commits through the cache in `.git/atm/cache/`. A submodule is listed by its folder, beside the files it changed in it (§4.2).
+          3. **Round keeps travel with the review.** `/atm-push` fetches, then pushes, `refs/atm/rounds/*` to `origin`, never forced. A keep refused on either side is reported and left as it is. No git config changes. `docs/agent/reviews.md` and the security document's I32 say so. It is a skill change, so the agent sandbox runs before the release PR.
+          4. **`--file` as a view: not done.** ADR-018 doesn't say what the view is. My proposal is in the round's note. Please choose there.
+
+          The round JSON keeps `by` and `at` beside `{commit, note, version}`. That is who made the round and when, not diff data. The note asks whether you want those gone too.
+          - **claude:04883633** · 2026-12-19T19:19:52Z · c6
+            **Round 2's note** (the installed atm's `round` has no note option yet). ADR-018 compliance (c3, c4). This round's own commit is 6ce76e0. The installed atm recorded round 2 from where round 1 ended, so it also shows the other tasks' commits from meanwhile. The code in this round does that with attribution (ATM-1071's commit rounds).
+
+            ## What changed
+            - **The baseline is on the review.** `ReviewHeader` and `NewReview` have `baseline`, written in `review.md`'s header. `RoundKind::Commit` is `{ commit, version }`. A range gives the new review its baseline (`RangeRound`). `atm review round --range` passes its base only to record the increment.
+            - **A commit round's files are derived, not stored.** The folder store writes a commit round's JSON without `files`. `RepositoryReviews` (atm-review) wraps the project's store in `reviews::store`: each review read through it gets its commit rounds' files from `with_commit_files`. Each round runs from the round before's end, or from the baseline for round 1, to its commit. If neither exists, the round is its commit alone. The changes come from `RecipeCache`, without atm's task folder, and with each changed submodule's own entry. A round this clone can't read keeps what it has.
+            - **The round keeps are pushed and fetched.** `/atm-push` Step 3 runs `git fetch` and `git push origin 'refs/atm/rounds/*:refs/atm/rounds/*'`, never forced. `docs/agent/reviews.md` and I32 in the security document cover it.
+
+            ## Tests
+            - Unit tests:
+              - `with_commit_files`: each start; rounds out of order; no baseline; a round after a files round; a round this clone can't read; submodules, walked and not; the cache.
+              - `RepositoryReviews`: every read derived, every write passed through.
+              - The baseline's `review.md` round trip and refusal.
+              - The folder store writes no `files` for a commit round.
+            - The workspace: 3,256 tests pass. The CLI suite: 1,053 pass. Clippy and the repository checks are clean.
+            - The CLI suite's submodule test now expects `lib/b.txt` beside `lib`. That is the ADR's listing, as the page already shows it.
+
+            ## For you to decide
+            1. **`--file` as a view (§11 task 1).** My proposal: `--file docs/x.md` makes a commit round at `HEAD`, refused while the file has uncommitted changes. The review keeps the files it names, and the page's first view shows them whole at that commit, not as a diff. Later rounds show what changed since the round before, as any commit round does. Shall I build that, here or as a task of its own?
+            2. **`by` and `at` on a round.** `rounds/N.json` keeps who made the round and when, beside `{commit, note, version}`. They aren't diff data, and the page shows them. Keep them, or drop them as the ADR literally says?
+
+            ATM-1123 and ATM-1146 are blocked on task edits waiting for your go-ahead. Their questions are on the tasks.

@@ -2,12 +2,12 @@
 id = "01a28e00-d78c-7465-8289-4691bfdbd607"
 number = 473
 title = "Live reviews: never approved, finish no task (first increment)"
-status = "open"
+status = "approved"
 tasks = ["ATM-1123"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T11:12:29Z
-updated = 2026-12-19T11:12:29Z
+updated = 2026-12-19T19:09:38Z
 +++
 
 First increment of ATM-1123 ([the live reviews design](docs/live-reviews-design.md) §4): **a live review is never approved, and never finishes a task.**

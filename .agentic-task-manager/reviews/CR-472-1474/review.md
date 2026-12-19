@@ -2,12 +2,12 @@
 id = "01a28df7-5c13-70af-b97e-a517aaf91474"
 number = 472
 title = "ATM-1078: atm-lib off the JSON store's internals"
-status = "open"
+status = "approved"
 tasks = ["ATM-1078"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T11:02:08Z
-updated = 2026-12-19T11:02:08Z
+updated = 2026-12-19T19:06:46Z
 +++
 
 A2b of atm on sidedb: atm-lib names no file of the JSON store. No atm-lib file uses `atm_db::jsongit` now (`grep -rn jsongit crates/atm-lib/src` finds nothing). No behavior change was intended.
