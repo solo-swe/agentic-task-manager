@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1147,
+    "next_number": 1148,
     "review": "async"
   },
   "tasks": [
@@ -10842,20 +10842,19 @@
         "reviews",
         "performance"
       ],
-      "description": "Resolving a comment or approving a review takes a second or two (ATM-IN-43). Sending a comment with ⌘Enter lags too (ATM-IN-40).\n\n## Change\n- First measure where the time goes for each action: the request, atm's work (locks, git, writing the review's files), the page's re-render, and waiting for the next poll.\n- Then fix it: the page shows the result at once and confirms it when atm answers, and atm's side does only what the action needs.\n\n## The `ReviewStore` API\nFrom [the analysis](docs/code-reviews-analysis.md) §3.4 (Hakan, CR-440 c1), in `crates/atm-review/src/store.rs`, whatever keeps the reviews. It is the API sidedb's review store implements too ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1, §6), so it is shaped for both:\n- `get_review` is a keyed lookup, its cost independent of the number of reviews (the folder lookup is ATM-1113, done).\n- Writes (`add_comment`, `reply`, `resolve`, `set_status`, `add_round`) answer with the changed chain, round or header and the review's new version; the routes answer with them, and the page applies them without reloading.\n- **A change feed** replaces `subscribe` and `stamp`: `changes(since) -> (Vec<ReviewChange>, Cursor)`, each naming its review and what changed (a comment, a reply, a resolve, a round, a status, a decision). ATM-1140's toast is built on it; it has sidedb's feed's shape.\n- `reviews()` becomes queries such as `waiting_on(actor)`.\n- A version per review, with every read and write, for the page's `ETag` and to refuse a decision made on a stale view.\n\nThe folder store implements it as simply as it can: its feed from the file watcher it has. Not here (2026-12-19, Hakan): the folder store's own speed-ups (summaries cached per folder, a lock per folder), as sidedb's store replaces them; and the diff cache, which is ATM-1071's (`round_diff` goes with it).\n\n## Tests\n- A timed e2e (`@timed`) for each action against the interaction budget, as `tests/e2e/performance.spec.ts` does.\n- Unit tests for each part of the API, on the folder store (`TestDir`) and the memory store; the routes' tests for answers carrying the change.\n",
+      "description": "Resolving a comment or approving a review takes a second or two (ATM-IN-43). Sending a comment with ⌘Enter lags too (ATM-IN-40).\n\n## Change\n- First measure where the time goes for each action: the request, atm's work (locks, git, writing the review's files), the page's re-render, and waiting for the next poll.\n- Then fix it: the page shows the result at once and confirms it when atm answers, and atm's side does only what the action needs.\n- A write (a comment, a reply, a resolve, an edit) answers with the changed chain, the review's header and what the reader may do; the routes answer with them, and the page applies them without reloading.\n\nThe `ReviewStore` API this asked for (writes answering with the review's version, a change feed, queries, a version per review) is ATM-1147 (2026-12-19, Hakan).\n\n## Tests\n- A timed e2e (`@timed`) for each action against the interaction budget, as `tests/e2e/performance.spec.ts` does.\n- The routes' tests for answers carrying the change.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a2874d-99ae-7091-aebf-8b0852159e6d"
       ],
       "files": [
         "dashboard/tests/e2e/performance.spec.ts",
-        "crates/atm-review/src/store.rs",
         "docs/code-reviews-analysis.md"
       ],
       "created_at": "2026-12-12T10:21:15Z",
-      "updated_at": "2026-12-19T09:10:09Z",
+      "updated_at": "2026-12-19T09:17:18Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -10886,6 +10885,12 @@
           "kind": "handoff",
           "text": "Not started: ATM-1113 (the folder lookup) comes first, as its description says. Added it as a dependency.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T09:17:18Z",
+          "kind": "review",
+          "text": "CR-470: Comment, reply, resolve and edit answer at once",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-19T08:44:45Z",
@@ -10894,7 +10899,15 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "8c6d9498b0adabd2dc107ac6a012715516c740c2"
+      "commit": "17c011d67c8e68019aaef0ce1fddba3d9b5ef1f6",
+      "code_reviews": [
+        {
+          "id": "01a28d97-636a-7065-8185-71a73821d5ab",
+          "ref": "CR-470"
+        }
+      ],
+      "review_requested_at": "2026-12-19T09:17:18Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a269c7-b287-71c7-b879-46ca76f8a395",
@@ -22500,13 +22513,14 @@
       "dependencies": [
         "01a28d32-d317-7749-baa9-3e96e9a07cdd",
         "01a269c5-6c8d-76d9-bdb1-227ee42fdd40",
-        "01a20a7f-82f6-7703-ac29-a9467398cf03"
+        "01a20a7f-82f6-7703-ac29-a9467398cf03",
+        "01a28d96-f3f2-7368-a1bd-6058e270a5e6"
       ],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T08:29:58Z",
+      "updated_at": "2026-12-19T09:16:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22714,6 +22728,40 @@
       ],
       "sprint": "Code Reviews That Work",
       "number": 1146
+    },
+    {
+      "id": "01a28d96-f3f2-7368-a1bd-6058e270a5e6",
+      "name": "The ReviewStore API: a change feed, a version per review, queries",
+      "type": "refactor",
+      "priority": "P1",
+      "labels": [
+        "reviews",
+        "performance"
+      ],
+      "description": "Split from ATM-982 (2026-12-19, Hakan): ATM-982 made the actions answer at once (the routes answer a comment, reply, resolve or edit with its chain, and the page applies it, `review_pages::review_change`); this is the store's API it asked for, from [the analysis](docs/code-reviews-analysis.md) §3.4 (CR-440 c1), in `crates/atm-review/src/store.rs`. It is the API sidedb's review store implements too ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1, §6), so it is shaped for both.\n\n## Change\n- **Writes answer with what they changed:** `add_comment`, `reply`, `resolve`, `set_status`, `add_round` return the changed chain, round or header and the review's new version, so `review_change` no longer reads the review again after the write.\n- **A change feed** replaces `subscribe` and `stamp`: `changes(since) -> (Vec<ReviewChange>, Cursor)`, each naming its review and what changed (a comment, a reply, a resolve, a round, a status, a decision). ATM-1140's toast is built on it; it has sidedb's feed's shape. The folder store makes it from the file watcher it has.\n- **`reviews()` becomes queries** such as `waiting_on(actor)`.\n- **A version per review,** with every read and write: the page's `ETag`, and a decision made on a stale view refused.\n\nNot here: the folder store's own speed-ups (summaries cached per folder, a lock per folder), as sidedb's store replaces them; the diff cache, ATM-1071's (`round_diff` goes with it).\n\n## Tests\nUnit tests for each part of the API, on the folder store (`TestDir`) and the memory store; the routes' tests for answers carrying the version; the feed's order and cursor (none, one, many changes; a cursor from before a restart).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
+      ],
+      "files": [
+        "crates/atm-review/src/store.rs",
+        "docs/code-reviews-analysis.md",
+        "docs/adr/ADR-017-atm-on-sidedb.md"
+      ],
+      "created_at": "2026-12-19T09:16:49Z",
+      "updated_at": "2026-12-19T09:16:49Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T09:16:49Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 1147
     }
   ]
 }

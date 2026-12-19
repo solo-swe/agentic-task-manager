@@ -1,0 +1,1318 @@
+diff --git a/app/src-tauri/src/commands/reviews.rs b/app/src-tauri/src/commands/reviews.rs
+index 787420b4..b5621fe4 100644
+--- a/app/src-tauri/src/commands/reviews.rs
++++ b/app/src-tauri/src/commands/reviews.rs
+@@ -2,7 +2,9 @@
+ 
+ use atm_common::review_draft::DraftId;
+ use atm_common::{ProjectId, WorkspaceId};
+-use atm_lib::Workspaces;
++use atm_lib::review_pages::{self, ReviewChange};
++use atm_lib::reviews::CommentId;
++use atm_lib::{Project, Workspaces};
+ use atm_lib::{review_drafts, review_requests};
+ use serde::Deserialize;
+ use serde_json::{Value, json};
+@@ -145,7 +147,16 @@ pub async fn add_review_comment(
+     let project = as_user(&state.workspaces, &workspace, &project)?;
+     let comment = review_requests::request_from(comment.0)?;
+     let id = review_requests::add_comment(&project, &review_ref(&review), comment)?;
+-    Ok(Json(json!({ "review": review, "comment": id })))
++    let change = change_of(&project, &review, &id);
++    Ok(Json(
++        json!({ "review": review, "comment": id, "change": change }),
++    ))
++}
++
++/// What a change to `comment` (or a reply to it) left `review` showing, for the page to apply without reading the
++/// review again (ATM-982); none when it can't be read, and the page reads it.
++fn change_of(project: &Project, review: &str, comment: &CommentId) -> Option<ReviewChange> {
++    review_pages::review_change(project, &review_ref(review), Some(comment)).ok()
+ }
+ 
+ /// `PATCH …/reviews/<CR>/comments/<c>`: a comment's text (one's own), or its resolved box.
+@@ -170,7 +181,10 @@ pub async fn update_review_comment(
+         &comment_id(&comment),
+         update,
+     )?;
+-    Ok(Json(json!({ "review": review, "comment": comment })))
++    let change = change_of(&project, &review, &comment_id(&comment));
++    Ok(Json(
++        json!({ "review": review, "comment": comment, "change": change }),
++    ))
+ }
+ 
+ /// `POST …/reviews/<CR>/comments/<c>/replies`: a reply.
+@@ -195,8 +209,9 @@ pub async fn reply_to_review_comment(
+         &comment_id(&comment),
+         &reply,
+     )?;
++    let change = change_of(&project, &review, &id);
+     Ok(Json(
+-        json!({ "review": review, "comment": id, "reply_to": comment }),
++        json!({ "review": review, "comment": id, "reply_to": comment, "change": change }),
+     ))
+ }
+ 
+diff --git a/app/src-tauri/src/commands/reviews/tests.rs b/app/src-tauri/src/commands/reviews/tests.rs
+index 4563f571..033e418b 100644
+--- a/app/src-tauri/src/commands/reviews/tests.rs
++++ b/app/src-tauri/src/commands/reviews/tests.rs
+@@ -122,6 +122,11 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
+     assert_eq!(made.0["review"], "CR-1");
+     let id = made.0["comment"].as_str().expect("its ID").to_owned();
+     assert!(page(&atm).contains("Why?"));
++    // Each answer carries what the change left the page showing (ATM-982): the chain it is in, for the page to apply
++    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
++    assert_eq!(top(&made.0)["id"], json!(id));
++    assert_eq!(made.0["change"]["review"]["reference"], "CR-1");
++    assert!(made.0["change"]["can"].is_object());
+ 
+     let edited = block_on(update_review_comment(
+         app.state(),
+@@ -132,7 +137,11 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
+         request(json!({"body": "Why, though?"})),
+     ))
+     .expect("edited");
+-    assert_eq!(edited.0, json!({"review": "CR-1", "comment": id}));
++    assert_eq!(
++        (&edited.0["review"], &edited.0["comment"]),
++        (&json!("CR-1"), &json!(id))
++    );
++    assert_eq!(top(&edited.0)["body"], "Why, though?");
+     assert!(page(&atm).contains("Why, though?"));
+ 
+     let reply = block_on(reply_to_review_comment(
+@@ -149,6 +158,7 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
+         (&json!("CR-1"), &json!(id))
+     );
+     assert!(reply.0["comment"].is_string());
++    assert_eq!(top(&reply.0)["replies"][0]["body"], "Because.");
+     assert!(page(&atm).contains("Because."));
+ 
+     for body in [Some("Where are we?".to_string()), None] {
+@@ -168,7 +178,8 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
+         request(json!({"resolved": true})),
+     ))
+     .expect("resolved");
+-    assert_eq!(resolved.0, json!({"review": "CR-1", "comment": id}));
++    assert_eq!(resolved.0["comment"], json!(id));
++    assert_eq!(top(&resolved.0)["resolved"], true);
+ }
+ 
+ /// A decision and closing answer the review's header with the status they leave
+diff --git a/app/src-tauri/src/integration_tests.rs b/app/src-tauri/src/integration_tests.rs
+index fad9baf8..8ac722ba 100644
+--- a/app/src-tauri/src/integration_tests.rs
++++ b/app/src-tauri/src/integration_tests.rs
+@@ -1046,7 +1046,17 @@ fn each_review_command_answers_what_the_page_reads() {
+     )
+     .expect("a comment");
+     let comment = added["comment"].as_str().expect("its ID").to_owned();
+-    assert_eq!(added, json!({"review": "CR-1", "comment": comment}));
++    // Each answer carries the chain the change is in, for the page to apply it (ATM-982), and what it made
++    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
++    let without_change = |mut answer: Value| {
++        answer.as_object_mut().expect("an object").remove("change");
++        answer
++    };
++    assert_eq!(top(&added)["body"], json!("Why?"), "{added}");
++    assert_eq!(
++        without_change(added),
++        json!({"review": "CR-1", "comment": comment})
++    );
+     let replied = call(
+         window,
+         "reply_to_review_comment",
+@@ -1055,8 +1065,9 @@ fn each_review_command_answers_what_the_page_reads() {
+     .expect("a reply");
+     let reply = replied["comment"].as_str().expect("its ID").to_owned();
+     assert_ne!(reply, comment);
++    assert_eq!(top(&replied)["replies"][0]["body"], json!("Because."));
+     assert_eq!(
+-        replied,
++        without_change(replied),
+         json!({"review": "CR-1", "comment": reply, "reply_to": comment})
+     );
+     // ATM-611: a poke, as the user at the machine
+@@ -1068,13 +1079,16 @@ fn each_review_command_answers_what_the_page_reads() {
+     .expect("a poke");
+     assert_eq!(poked["review"], json!("CR-1"), "{poked}");
+     assert!(poked["poke"].is_string(), "{poked}");
++    let edited = call(
++        window,
++        "update_review_comment",
++        &review(json!({"comment": comment, "update": {"body": "Why so?"}})),
++    )
++    .expect("edited");
++    assert_eq!(top(&edited)["body"], json!("Why so?"));
+     assert_eq!(
+-        call(
+-            window,
+-            "update_review_comment",
+-            &review(json!({"comment": comment, "update": {"body": "Why so?"}})),
+-        ),
+-        Ok(json!({"review": "CR-1", "comment": comment}))
++        without_change(edited),
++        json!({"review": "CR-1", "comment": comment})
+     );
+     let tasks = call(
+         window,
+diff --git a/crates/atm-api/src/routes/reviews.rs b/crates/atm-api/src/routes/reviews.rs
+index 6b52b753..110637bd 100644
+--- a/crates/atm-api/src/routes/reviews.rs
++++ b/crates/atm-api/src/routes/reviews.rs
+@@ -24,7 +24,7 @@ use atm_common::json_text::to_json;
+ use atm_common::review_draft::{Draft, DraftId};
+ use atm_lib::Project;
+ use atm_lib::review_drafts;
+-use atm_lib::review_pages::ReviewQuery;
++use atm_lib::review_pages::{self, ReviewChange, ReviewQuery};
+ use atm_lib::review_requests;
+ use atm_lib::reviews::{CommentId, ReviewRef};
+ use atm_lib::workspaces::{Member, project_id, workspace_id};
+@@ -100,19 +100,29 @@ pub(super) fn get_review(
+     }
+ }
+ 
+-/// A comment made or changed: its review and its ID.
++/// A comment made or changed: its review, its ID, and what the change left a page to show (ATM-982), so the page
++/// applies it without reading the review again; none when that couldn't be read, and the page reads it.
+ #[derive(Serialize)]
+ struct CommentAnswer<'a, C> {
+     review: &'a str,
+     comment: C,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    change: Option<ReviewChange>,
+ }
+ 
+-/// A reply made: its review, its ID and the comment it answers.
++/// A reply made: its review, its ID, the comment it answers, and what the change left a page to show.
+ #[derive(Serialize)]
+ struct ReplyAnswer<'a, C> {
+     review: &'a str,
+     comment: C,
+     reply_to: &'a CommentId,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    change: Option<ReviewChange>,
++}
++
++/// What a change to `comment` (or a reply to it) left `review` showing, for the page; none when it can't be read.
++fn change_of(project: &Project, review: &ReviewRef, comment: &CommentId) -> Option<ReviewChange> {
++    review_pages::review_change(project, review, Some(comment)).ok()
+ }
+ 
+ /// A poke made: its review and its ID.
+@@ -228,6 +238,7 @@ fn post_comment(
+             .and_then(|comment| review_requests::add_comment(project, review, comment))
+             .map(|id| CommentAnswer {
+                 review: &review.0,
++                change: change_of(project, review, &id),
+                 comment: id,
+             }),
+     )
+@@ -248,6 +259,7 @@ fn patch_comment(
+             .and_then(|update| review_requests::update_comment(project, review, comment, update))
+             .map(|()| CommentAnswer {
+                 review: &review.0,
++                change: change_of(project, review, comment),
+                 comment,
+             }),
+     )
+@@ -268,6 +280,7 @@ fn post_reply(
+             .and_then(|reply| review_requests::reply_to_comment(project, review, comment, &reply))
+             .map(|id| ReplyAnswer {
+                 review: &review.0,
++                change: change_of(project, review, &id),
+                 comment: id,
+                 reply_to: comment,
+             }),
+diff --git a/crates/atm-api/src/routes/reviews/tests.rs b/crates/atm-api/src/routes/reviews/tests.rs
+index e2bb1a6c..110b8be8 100644
+--- a/crates/atm-api/src/routes/reviews/tests.rs
++++ b/crates/atm-api/src/routes/reviews/tests.rs
+@@ -394,6 +394,16 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
+     assert_eq!(made["review"], "CR-1");
+     let id = made["comment"].as_str().unwrap().to_owned();
+     assert!(page().contains("Why?"));
++    // Each answer carries what the change left the page showing (ATM-982): the chain it is in, its header and what the
++    // reader may do, for the page to apply without reading the review again
++    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
++    let without_change = |mut answer: Value| {
++        answer.as_object_mut().unwrap().remove("change");
++        answer
++    };
++    assert_eq!(top(&made)["id"], json!(id));
++    assert_eq!(made["change"]["review"]["reference"], "CR-1");
++    assert!(made["change"]["can"].is_object());
+ 
+     let edited = send(
+         &fixture,
+@@ -402,7 +412,11 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
+         json!({"body": "Why, though?"}),
+     );
+     check(&edited, StatusCode::OK);
+-    assert_eq!(edited.unstamped(), json!({"review": "CR-1", "comment": id}));
++    assert_eq!(top(&edited.unstamped())["body"], "Why, though?");
++    assert_eq!(
++        without_change(edited.unstamped()),
++        json!({"review": "CR-1", "comment": id})
++    );
+     assert!(page().contains("Why, though?"));
+ 
+     let reply = send(
+@@ -413,6 +427,7 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
+     );
+     check(&reply, StatusCode::CREATED);
+     assert_eq!(reply.unstamped()["reply_to"], id.as_str());
++    assert_eq!(top(&reply.unstamped())["replies"][0]["body"], "Because.");
+     assert!(page().contains("Because."));
+ 
+     for body in [json!({"body": "Where are we?"}), json!({})] {
+@@ -430,8 +445,9 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
+         json!({"resolved": true}),
+     );
+     check(&resolved, StatusCode::OK);
++    assert_eq!(top(&resolved.unstamped())["resolved"], true);
+     assert_eq!(
+-        resolved.unstamped(),
++        without_change(resolved.unstamped()),
+         json!({"review": "CR-1", "comment": id})
+     );
+     assert!(!page().contains(r#""resolved":false"#), "{}", page());
+diff --git a/crates/atm-lib/src/review_listen/watch.rs b/crates/atm-lib/src/review_listen/watch.rs
+index b19cc5b5..48ae34af 100644
+--- a/crates/atm-lib/src/review_listen/watch.rs
++++ b/crates/atm-lib/src/review_listen/watch.rs
+@@ -205,22 +205,29 @@ pub(super) fn look(
+     seen: &mut HashSet<String>,
+     statuses: &mut HashMap<String, Status>,
+ ) -> Result<Vec<ReviewEvent>> {
++    let reading = atm_common::timings::phase("review look: read the reviews");
+     let reviews: Vec<Review> = all_reviews(store)?
+         .into_iter()
+         .filter(|r| changed_since.is_none_or(|since| r.header.updated >= since))
+         .collect();
++    drop(reading);
+     if reviews.is_empty() {
+         return Ok(Vec::new());
+     }
+     // The tasks as they are now: the agent may have taken another meanwhile
++    let opening = atm_common::timings::phase("review look: open the project again");
+     let fresh = root.and_then(|r| {
+         project
+             .runtime()
+             .open_project(&atm_common::ProjectAddress::of_folder(r), false)
+             .ok()
+     });
++    drop(opening);
+     let now = fresh.as_ref().unwrap_or(project);
++    let working = atm_common::timings::phase("review look: the agent's work");
+     let work = work_of(now, me);
++    drop(working);
++    let _judging = atm_common::timings::phase("review look: judge the comments");
+     // Told in the order they were written, oldest first, whichever review they are in
+     let mut news: Vec<(atm_common::Instant, u32, HeardComment)> = Vec::new();
+     for review in &reviews {
+diff --git a/crates/atm-lib/src/review_listen/work.rs b/crates/atm-lib/src/review_listen/work.rs
+index 2e087984..3399f7fd 100644
+--- a/crates/atm-lib/src/review_listen/work.rs
++++ b/crates/atm-lib/src/review_listen/work.rs
+@@ -78,10 +78,10 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
+     if learned {
+         watches(project).keep_commit_files(project.root(), &known);
+     }
+-    if let Some(vcs) = &vcs
+-        && let Ok(diff) = vcs.diff_working(&atm_vcs::Rev::head(), &[atm_common::TASK_DIR])
+-    {
+-        work.uncommitted = diff.files.into_iter().map(|f| f.path).collect();
++    // Their paths only, from `git status` (ATM-982: a diff of the working copy took most of a second here, on every
++    // command an agent ran once a review had changed)
++    if let Some(files) = vcs.as_ref().and_then(|v| v.uncommitted_files()) {
++        work.uncommitted = files.iter().map(ToString::to_string).collect();
+     }
+     work
+ }
+diff --git a/crates/atm-lib/src/review_pages/page.rs b/crates/atm-lib/src/review_pages/page.rs
+index 66561153..123de9fa 100644
+--- a/crates/atm-lib/src/review_pages/page.rs
++++ b/crates/atm-lib/src/review_pages/page.rs
+@@ -3,12 +3,13 @@
+ use std::collections::BTreeMap;
+ 
+ use atm_common::FolderStamp;
++use atm_common::review::{ChainId, CommentId};
+ use serde::Serialize;
+ 
+ use super::{
+-    Actor, Draft, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId, ReviewRef,
+-    ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownDraft, Status, drafts_of, me,
+-    needs, reviews, reviews_stamp, rounds, shown_with,
++    Actor, Anchor, Draft, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId,
++    ReviewRef, ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownComment, ShownDraft,
++    Status, drafts_of, me, needs, reviews, reviews_stamp, rounds, shown_with,
+ };
+ 
+ /// A store's rounds, and the working copy now as the round after them, not stored (ATM-576)
+@@ -104,6 +105,101 @@ pub struct ReviewPage {
+     pub can: BTreeMap<&'static str, ActionPermission>,
+ }
+ 
++/// What `me` may do on the review, by action, with `drafts`, the reader's own: those sent with a decision count as
++/// open, as `submit_decision` counts them (ATM-1135).
++///
++/// # Errors
++/// No such review, or the task file can't be read.
++fn permissions(
++    project: &Project,
++    reference: &ReviewRef,
++    me: &Actor,
++    drafts: &[Draft],
++) -> Result<BTreeMap<&'static str, ActionPermission>> {
++    let open_drafts: Vec<String> = drafts
++        .iter()
++        .filter(|d| d.is_top_level())
++        .map(|d| format!("{} (your draft)", d.id))
++        .collect();
++    Ok(crate::lifecycle::can(project, reference, me, &open_drafts)?
++        .into_iter()
++        .map(|(action, answer)| {
++            let permission = ActionPermission {
++                ok: answer.is_ok(),
++                why: answer.err().map(|why| why.to_string()),
++            };
++            (action, permission)
++        })
++        .collect())
++}
++
++/// A chain's comments as a page shows them, without its place in a view: a page applying a change keeps the place it
++/// has (a reply, a resolve or an edit never moves a chain); a new one made on the round shown it places at its lines,
++/// as [`rounds::place`] does; any other, it reads the page for.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
++pub struct ChainComments {
++    pub id: ChainId,
++    pub anchor: Anchor,
++    pub comments: Vec<ShownComment>,
++}
++
++/// What a change to a review leaves a page showing it to apply (ATM-982), so it shows the change without reading the
++/// review again: the review's header (its status, its time), the chain the change was in, and what the reader may do
++/// now (resolving the last open comment lets them approve).
++#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
++pub struct ReviewChange {
++    pub review: ReviewHeader,
++    /// The chain holding `comment`; none for a change to the review as a whole.
++    pub chain: Option<ChainComments>,
++    pub needs_you: bool,
++    pub can: BTreeMap<&'static str, ActionPermission>,
++}
++
++/// The review `reference` as a change to it, in the chain holding `comment` (a top-level comment or a reply), left it.
++///
++/// # Errors
++/// No such review, or no such comment in it.
++pub fn review_change(
++    project: &Project,
++    reference: &ReviewRef,
++    comment: Option<&CommentId>,
++) -> Result<ReviewChange> {
++    let review = reviews::store(project)?.get_review(reference)?;
++    let me = me(project);
++    let chain = comment
++        .map(|id| {
++            review
++                .chains
++                .iter()
++                .find(|c| c.comments.iter().any(|t| t.all().any(|x| x.id == *id)))
++                .map(|c| ChainComments {
++                    id: c.id.clone(),
++                    anchor: c.anchor.clone(),
++                    comments: c
++                        .comments
++                        .iter()
++                        .map(|t| ShownComment::of(t, &me))
++                        .collect(),
++                })
++                .ok_or_else(|| {
++                    Error::NotFound(format!("{}: no comment {id}", review.header.reference))
++                })
++        })
++        .transpose()?;
++    let can = permissions(
++        project,
++        &review.header.reference,
++        &me,
++        &drafts_of(project, &review),
++    )?;
++    Ok(ReviewChange {
++        needs_you: needs(&review.header, &me),
++        review: review.header,
++        chain,
++        can,
++    })
++}
++
+ /// A review's page for one view (`round`, the latest when none; `against`, an earlier round). A live review shown with
+ /// no round is its working copy now (`view.now`, §3.5, ATM-576): when it changed since the last checkpoint, as the
+ /// round after the stored ones, which a comment on it makes a checkpoint.
+@@ -116,8 +212,10 @@ pub fn review_page(
+     round: Option<u32>,
+     against: Option<u32>,
+ ) -> Result<ReviewPage> {
++    let reading = atm_common::timings::phase("review page: read the review");
+     let store = reviews::store(project)?;
+     let mut review = store.get_review(reference)?;
++    drop(reading);
+     let stored = review.rounds.clone();
+     let latest = review
+         .rounds
+@@ -136,14 +234,9 @@ pub fn review_page(
+     // Unchanged since the last checkpoint, there is no round after it: that one is the working copy
+     let round = round.filter(|r| working.is_some() || *r != latest + 1 || !now);
+     let drafts = drafts_of(project, &review);
+-    // The reader's drafts sent with a decision count as open, as `submit_decision` counts them (ATM-1135)
+-    let open_drafts: Vec<String> = drafts
+-        .iter()
+-        .filter(|d| d.is_top_level())
+-        .map(|d| format!("{} (your draft)", d.id))
+-        .collect();
+     let me = me(project);
+-    let (mut view, chains, drafts) = match working {
++    let showing = atm_common::timings::phase("review page: the round shown");
++    let (mut view, chains, shown_drafts) = match working {
+         Some(new) => {
+             let number = latest + 1;
+             let (unstored, patch) = rounds::unstored(number, new, project.now());
+@@ -165,20 +258,15 @@ pub fn review_page(
+         )?,
+     };
+     view.now = now;
++    drop(showing);
++    let branching = atm_common::timings::phase("review page: its branch");
+     let branch = reviews::list_naming(project, &ReviewFilter::default())
+         .ok()
+         .and_then(|all| all.into_iter().find(|f| f.header.id == review.header.id))
+         .and_then(|f| f.branch);
+-    let can = crate::lifecycle::can(project, &review.header.reference, &me, &open_drafts)?
+-        .into_iter()
+-        .map(|(action, answer)| {
+-            let permission = ActionPermission {
+-                ok: answer.is_ok(),
+-                why: answer.err().map(|why| why.to_string()),
+-            };
+-            (action, permission)
+-        })
+-        .collect();
++    drop(branching);
++    let _permitting = atm_common::timings::phase("review page: what the reader may do");
++    let can = permissions(project, &review.header.reference, &me, &drafts)?;
+     Ok(ReviewPage {
+         needs_you: needs(&review.header, &me),
+         review: review.header,
+@@ -186,7 +274,7 @@ pub fn review_page(
+         branch,
+         rounds: stored,
+         chains,
+-        drafts,
++        drafts: shown_drafts,
+         view,
+         you: me,
+         can,
+diff --git a/crates/atm-lib/src/review_pages/tests/page.rs b/crates/atm-lib/src/review_pages/tests/page.rs
+index 2c627b6e..2123d034 100644
+--- a/crates/atm-lib/src/review_pages/tests/page.rs
++++ b/crates/atm-lib/src/review_pages/tests/page.rs
+@@ -20,7 +20,8 @@ fn review_page(
+ ) -> atm_common::Result<Value> {
+     super::super::review_page(project, reference, round, against).map(|page| json!(page))
+ }
+-use crate::review_requests::{NewComment, add_comment};
++use crate::review_requests::{NewComment, NewReply, add_comment, reply_to_comment};
++use crate::reviews::CommentId;
+ use crate::reviews::test_support::{
+     AGENT, HAKAN, NOW, as_actor, in_progress, new_review, project, project_on, project_on_in, tasks,
+ };
+@@ -279,6 +280,57 @@ fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_i
+     );
+ }
+ 
++/// What a change left the page showing (ATM-982) is what reading the page again shows of it: its header, the chain
++/// the comment or reply is in (without its place), whether it needs the reader and what they may do
++#[test]
++fn a_change_is_the_chain_it_was_in_and_the_review_as_the_page_shows_them() {
++    let hakan = opened();
++    let whole = NewComment {
++        path: None,
++        lines: None,
++        side: Side::New,
++        quote: None,
++        round: None,
++        body: "Overall fine?".into(),
++    };
++    let top = add_comment(&hakan, &cr1(), whole).unwrap();
++    let agent = as_actor(hakan, AGENT);
++    let reply = reply_to_comment(
++        &agent,
++        &cr1(),
++        &top,
++        &NewReply {
++            body: "Yes.".into(),
++        },
++    )
++    .unwrap();
++    let page = review_page(&agent, &cr1(), None, None).unwrap();
++    for comment in [&top, &reply] {
++        let change = json!(super::super::review_change(&agent, &cr1(), Some(comment)).unwrap());
++        let chain = &page["chains"][0];
++        assert_eq!(
++            change["chain"],
++            json!({ "id": chain["id"], "anchor": chain["anchor"], "comments": chain["comments"] }),
++            "found by {comment}"
++        );
++        for field in ["review", "needs_you", "can"] {
++            assert_eq!(change[field], page[field], "{field}");
++        }
++    }
++    let whole_review = json!(super::super::review_change(&agent, &cr1(), None).unwrap());
++    assert_eq!(whole_review["chain"], Value::Null);
++    assert_eq!(whole_review["can"], page["can"]);
++    let missing = super::super::review_change(&agent, &cr1(), Some(&CommentId("c99".into())));
++    assert!(
++        matches!(missing, Err(atm_common::Error::NotFound(_))),
++        "{missing:?}"
++    );
++    assert!(
++        super::super::review_change(&agent, &ReviewRef("CR-9".into()), None).is_err(),
++        "no such review"
++    );
++}
++
+ /// The reader's drafts come with the page: a draft comment placed where its anchor shows (on the newest round when it
+ /// names none), a draft reply not placed
+ #[test]
+diff --git a/crates/atm-lib/src/review_pages/view.rs b/crates/atm-lib/src/review_pages/view.rs
+index b6a9c6a2..c4072d71 100644
+--- a/crates/atm-lib/src/review_pages/view.rs
++++ b/crates/atm-lib/src/review_pages/view.rs
+@@ -83,7 +83,7 @@ pub struct ShownComment {
+ 
+ impl ShownComment {
+     /// `comment` and its replies, each saying whether `me` may change its text.
+-    fn of(comment: &Comment, me: &Actor) -> Self {
++    pub(super) fn of(comment: &Comment, me: &Actor) -> Self {
+         Self {
+             id: comment.id.clone(),
+             author: comment.author.clone(),
+@@ -316,12 +316,16 @@ pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
+ ) -> Result<(ReviewView, Vec<ShownChain>, Vec<ShownDraft>)> {
+     // Each round's tree rebuilt once for the view and every chain and draft placed in it (ATM-1134)
+     let diffs = &rounds::RoundTrees::new(diffs);
++    let viewing = atm_common::timings::phase("review page: the round's diff");
+     let view = view(vcs, diffs, review, shown, against)?;
++    drop(viewing);
++    let placing = atm_common::timings::phase("review page: each chain placed");
+     let chains = review
+         .chains
+         .iter()
+         .map(|c| shown_chain(vcs, diffs, review, c, (shown, against), me))
+         .collect();
++    drop(placing);
+     let newest = review.rounds.last().map_or(shown, |r| r.number);
+     let drafts = drafts
+         .iter()
+diff --git a/crates/atm-vcs/src/fake/tests.rs b/crates/atm-vcs/src/fake/tests.rs
+index 4cb8c60a..f03600c6 100644
+--- a/crates/atm-vcs/src/fake/tests.rs
++++ b/crates/atm-vcs/src/fake/tests.rs
+@@ -431,6 +431,32 @@ fn a_working_copy_answers_whether_a_burst_counts_and_which_base_a_branch_has() {
+     .handle();
+     assert_eq!(outside.working_state(), None);
+     assert_eq!(outside.listed_files(), None);
++    assert_eq!(outside.uncommitted_files(), None);
++}
++
++#[test]
++fn the_uncommitted_files_are_those_that_differ_from_heads_outside_the_task_folder() {
++    let mut repo = FakeRepository::default();
++    repo.commit_on_head("a", "a", &[("a.md", Some(b"a\n"))]);
++    repo.file("a.md").data = b"a\n".to_vec();
++    let uncommitted = |repo: &FakeRepository| -> Vec<String> {
++        repo.handle()
++            .uncommitted_files()
++            .unwrap()
++            .iter()
++            .map(ToString::to_string)
++            .collect()
++    };
++    assert_eq!(
++        uncommitted(&repo),
++        Vec::<String>::new(),
++        "the working copy is HEAD's"
++    );
++    repo.file("new.md").data = b"new\n".to_vec();
++    repo.file(".agentic-task-manager/tasks.json").data = b"{}\n".to_vec();
++    assert_eq!(uncommitted(&repo), ["new.md"]);
++    repo.file("a.md").data = b"changed\n".to_vec();
++    assert_eq!(uncommitted(&repo), ["a.md", "new.md"]);
+ }
+ 
+ #[test]
+diff --git a/crates/atm-vcs/src/fake/version_control.rs b/crates/atm-vcs/src/fake/version_control.rs
+index 68809808..825c94c5 100644
+--- a/crates/atm-vcs/src/fake/version_control.rs
++++ b/crates/atm-vcs/src/fake/version_control.rs
+@@ -195,6 +195,21 @@ impl VersionControl for FakeGit {
+         files.sort();
+         Some(format!("{:?}\n{}", repo.head, files.join("\n")))
+     }
++    /// The files that differ from `HEAD`'s, outside the task folder, as its working-copy diff has them.
++    fn uncommitted_files(&self) -> Option<Vec<ProjectPath>> {
++        if self.repo().not_a_repository {
++            return None;
++        }
++        let diff = self
++            .diff_working(&Rev::head(), &[atm_common::TASK_DIR])
++            .ok()?;
++        Some(
++            diff.files
++                .into_iter()
++                .filter_map(|f| ProjectPath::parse(&f.path).ok())
++                .collect(),
++        )
++    }
+     fn listed_files(&self) -> Option<Listing> {
+         let repo = self.repo();
+         if repo.not_a_repository {
+diff --git a/crates/atm-vcs/src/files.rs b/crates/atm-vcs/src/files.rs
+index 49c4adb1..7f7295c4 100644
+--- a/crates/atm-vcs/src/files.rs
++++ b/crates/atm-vcs/src/files.rs
+@@ -31,6 +31,46 @@ fn gitlink_entry(entry: &str) -> Option<Gitlink> {
+     })
+ }
+ 
++/// One file `git status --porcelain -z` lists as changed.
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct StatusLine {
++    /// Its status and path, `XY path`, as git wrote them.
++    entry: String,
++    /// A rename's or a copy's old path.
++    from: Option<String>,
++    /// Its path now, relative to the repository.
++    path: String,
++}
++
++/// The files `status`, `git status --porcelain -z`'s output, lists as changed outside atm's task folder, in its order.
++fn status_lines_of(status: &str) -> Vec<StatusLine> {
++    let task_folder = format!("{}/", atm_common::TASK_DIR);
++    let mut lines = Vec::new();
++    let mut records = status.split('\0');
++    while let Some(entry) = records.next() {
++        // `XY path`; a rename or a copy (R or C in either column) has its old path as the next field, with no status
++        // before it (ATM-670, audit H1: three bytes were cut off it too, `README.md` read as `DME.md`, and a multibyte
++        // first character panicked)
++        let (Some(status), Some(path)) = (entry.get(..2), entry.get(3..)) else {
++            continue;
++        };
++        let from = if status.contains(['R', 'C']) {
++            records.next().map(str::to_string)
++        } else {
++            None
++        };
++        if path.is_empty() || path.starts_with(&task_folder) {
++            continue;
++        }
++        lines.push(StatusLine {
++            entry: entry.to_string(),
++            from,
++            path: path.to_string(),
++        });
++    }
++    lines
++}
++
+ impl GitVcs {
+     /// Every submodule's entry in `commit`'s tree, in the order git lists them (by path), however deep.
+     ///
+@@ -218,33 +258,13 @@ impl GitVcs {
+         let head = self
+             .ask(&["rev-parse", "--verify", "-q", "HEAD"])
+             .unwrap_or_default();
+-        let status = self
+-            .run(&["status", "--porcelain", "-z", "--untracked-files=all"])
+-            .filter(GitAnswer::success)?;
+-        let status = String::from_utf8_lossy(&status.stdout).into_owned();
+-        let task_folder = format!("{}/", atm_common::TASK_DIR);
+         let mut state = vec![head];
+-        let mut records = status.split('\0');
+-        while let Some(entry) = records.next() {
+-            // `XY path`; a rename or a copy (R or C in either column) has its old path as the next field, with no
+-            // status before it (ATM-670, audit H1: three bytes were cut off it too, `README.md` read as `DME.md`, and a
+-            // multibyte first character panicked)
+-            let (Some(status), Some(path)) = (entry.get(..2), entry.get(3..)) else {
+-                continue;
++        for line in self.status_lines()? {
++            let entry = match &line.from {
++                Some(from) => format!("{}\0{from}", line.entry),
++                None => line.entry.clone(),
+             };
+-            let from = if status.contains(['R', 'C']) {
+-                records.next()
+-            } else {
+-                None
+-            };
+-            if path.is_empty() || path.starts_with(&task_folder) {
+-                continue;
+-            }
+-            let entry = match from {
+-                Some(from) => format!("{entry}\0{from}"),
+-                None => entry.to_string(),
+-            };
+-            let version = std::fs::metadata(self.root.join(path)).ok().map(|m| {
++            let version = std::fs::metadata(self.root.join(&line.path)).ok().map(|m| {
+                 let modified = m
+                     .modified()
+                     .ok()
+@@ -257,6 +277,28 @@ impl GitVcs {
+         Some(state.join("\n"))
+     }
+ 
++    /// The files changed in the working copy and not committed, outside atm's task folder: each path `git status`
++    /// lists (a rename's new name, untracked files too, ignored ones never). One `git status`, which reads the index's
++    /// cached file times, so it costs milliseconds where a diff against a fresh index hashes every file (ATM-982).
++    /// None outside a repository, or when git can't say.
++    #[must_use]
++    pub fn uncommitted_files(&self) -> Option<Vec<ProjectPath>> {
++        Some(
++            self.status_lines()?
++                .into_iter()
++                .filter_map(|line| ProjectPath::parse(&line.path).ok())
++                .collect(),
++        )
++    }
++
++    /// `git status`'s lines for the files changed outside atm's task folder, in its order.
++    fn status_lines(&self) -> Option<Vec<StatusLine>> {
++        let status = self
++            .run(&["status", "--porcelain", "-z", "--untracked-files=all"])
++            .filter(GitAnswer::success)?;
++        Some(status_lines_of(&String::from_utf8_lossy(&status.stdout)))
++    }
++
+     /// Whether any of `relative` is a file git doesn't ignore, in one git run for them all (`check-ignore --stdin`): a
+     /// burst of changes in a working copy, which a build or an install makes of thousands of ignored files (ATM-607).
+     /// Files in a submodule are judged by the project's rules here. Outside a repository every file counts; when git
+diff --git a/crates/atm-vcs/src/files/tests.rs b/crates/atm-vcs/src/files/tests.rs
+index cf5a8d89..921c24a9 100644
+--- a/crates/atm-vcs/src/files/tests.rs
++++ b/crates/atm-vcs/src/files/tests.rs
+@@ -253,6 +253,26 @@ fn the_working_state_is_head_and_each_change_outside_the_task_folder() {
+     assert_eq!(vcs(&fresh).working_state().as_deref(), Some(""));
+ }
+ 
++#[test]
++fn the_uncommitted_files_are_each_path_git_status_lists_outside_the_task_folder() {
++    let status = ["status", "--porcelain", "-z", "--untracked-files=all"];
++    // A change, a rename (its new name; the old one is no line of its own), the task folder, a multibyte name, a
++    // record too short to be one
++    let listed = " M a.md\0R  new.md\0old.md\0?? .agentic-task-manager/tasks.json\0?? é.md\0x\0";
++    let git = Arc::new(ScriptedGit::new().answers(&status, listed));
++    let paths: Vec<String> = vcs(&git)
++        .uncommitted_files()
++        .unwrap()
++        .iter()
++        .map(ToString::to_string)
++        .collect();
++    assert_eq!(paths, ["a.md", "new.md", "é.md"]);
++    let clean = Arc::new(ScriptedGit::new().answers(&status, ""));
++    assert_eq!(vcs(&clean).uncommitted_files(), Some(Vec::new()));
++    let failing = Arc::new(ScriptedGit::new().fails(&status, 128, ""));
++    assert_eq!(vcs(&failing).uncommitted_files(), None, "not a repository");
++}
++
+ #[test]
+ fn whether_git_tracks_a_file_and_none_outside_a_repository() {
+     let git = Arc::new(ScriptedGit::new().answers(&IN_REPO, ".git").answers(
+diff --git a/crates/atm-vcs/src/handle.rs b/crates/atm-vcs/src/handle.rs
+index 9103627e..1b5d2b1a 100644
+--- a/crates/atm-vcs/src/handle.rs
++++ b/crates/atm-vcs/src/handle.rs
+@@ -32,6 +32,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
+     fn any_not_ignored(&self, relative: &[ProjectPath]) -> bool;
+     fn tracked(&self, relative: &ProjectPath) -> Option<bool>;
+     fn working_state(&self) -> Option<String>;
++    fn uncommitted_files(&self) -> Option<Vec<ProjectPath>>;
+     fn listed_files(&self) -> Option<Listing>;
+     // Committing
+     fn paths<'a>(&self, files: &[String], cwd: Option<&'a Path>) -> Result<Vec<ProjectPath>>;
+@@ -161,6 +162,9 @@ impl VersionControl for GitVcs {
+     fn working_state(&self) -> Option<String> {
+         GitVcs::working_state(self)
+     }
++    fn uncommitted_files(&self) -> Option<Vec<ProjectPath>> {
++        GitVcs::uncommitted_files(self)
++    }
+     fn listed_files(&self) -> Option<Listing> {
+         GitVcs::listed_files(self)
+     }
+diff --git a/crates/atm-vcs/src/integration_tests/files.rs b/crates/atm-vcs/src/integration_tests/files.rs
+index 6bffcae9..19c6d942 100644
+--- a/crates/atm-vcs/src/integration_tests/files.rs
++++ b/crates/atm-vcs/src/integration_tests/files.rs
+@@ -99,6 +99,14 @@ fn the_working_state_changes_with_the_work_only() {
+     git(&dir.0, &["commit", "-q", "-m", "first"]);
+     let clean = vcs.working_state().unwrap();
+     assert_eq!(vcs.working_state().unwrap(), clean, "nothing changed");
++    let uncommitted = || -> Vec<String> {
++        vcs.uncommitted_files()
++            .unwrap()
++            .iter()
++            .map(ToString::to_string)
++            .collect()
++    };
++    assert_eq!(uncommitted(), Vec::<String>::new());
+     write(&vcs, "build.log", "ignored");
+     write(&vcs, ".agentic-task-manager/tasks.json", "{}");
+     assert_eq!(
+@@ -106,6 +114,11 @@ fn the_working_state_changes_with_the_work_only() {
+         clean,
+         "an ignored file, or atm's folder"
+     );
++    assert_eq!(
++        uncommitted(),
++        Vec::<String>::new(),
++        "an ignored file, or atm's folder"
++    );
+     write(&vcs, "a.txt", "two\n");
+     let edited = vcs.working_state().unwrap();
+     assert_ne!(edited, clean, "a file of the work edited");
+@@ -117,6 +130,11 @@ fn the_working_state_changes_with_the_work_only() {
+         vcs.working_state().unwrap().contains("new.txt"),
+         "a new file"
+     );
++    assert_eq!(
++        uncommitted(),
++        ["a.txt", "new.txt"],
++        "an edited file and a new one"
++    );
+     assert_eq!(
+         on_system_git(&dir.0.join("not-a-repo")).working_state(),
+         None
+diff --git a/dashboard/src/lib/reviews/page.ts b/dashboard/src/lib/reviews/page.ts
+index d0327258..ad7aa399 100644
+--- a/dashboard/src/lib/reviews/page.ts
++++ b/dashboard/src/lib/reviews/page.ts
+@@ -2,7 +2,7 @@
+ // adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
+ import type { ChangeResult } from '../api/review-changes';
+ import { elapsedIn } from '../format';
+-import type { Chain, PlacedChain, ReviewEntry, ReviewPageData, ViewFile } from './types';
++import type { Chain, PlacedChain, ReviewEntry, ReviewHeader, ReviewPageData, ViewFile } from './types';
+ 
+ /** How many days a decided review stays among the recent ones, before *Older* (ATM-610) */
+ export const RECENT_DAYS = 5;
+@@ -295,6 +295,48 @@ export function withResolved(page: ReviewPageData, comment: string, resolved: bo
+   };
+ }
+ 
++/** What a change to a review left its page showing, as atm answers a comment's reply, resolve or edit (ATM-982): the
++ * review's header, the chain the change was in (its comments, not its place), and what the reader may do now */
++export interface ReviewChange {
++  review: ReviewHeader;
++  chain: Chain | null;
++  needs_you: boolean;
++  can: ReviewPageData['can'];
++}
++
++/** The `change` in a change's answer, or null: none (an older atm), or not one */
++export function reviewChangeOf(body: Record<string, unknown>): ReviewChange | null {
++  const change = body.change as Partial<ReviewChange> | undefined;
++  return change && typeof change === 'object' && change.review && change.can ? (change as ReviewChange) : null;
++}
++
++/** The page with `change` applied, so it shows it without reading the review again: a chain it shows keeps its place;
++ * a new one made on the round shown is placed as atm places it there (`rounds::place`: at its lines, a file's or the
++ * review's nowhere; never drifted, and in the view). Null for a new chain on another round, or on a live review's
++ * working copy (a comment there makes it a round): only a read of the page says where it is */
++export function withChange(page: ReviewPageData, change: ReviewChange): ReviewPageData | null {
++  const { chain } = change;
++  const known = !chain || page.chains.some((c) => c.id === chain.id);
++  if (chain && !known && (page.view.now || chain.anchor.round !== page.view.round)) return null;
++  const placed = (made: Chain): PlacedChain => ({
++    ...made,
++    placed: made.anchor.path ? made.anchor.lines : null,
++    drifted: null,
++    in_view: true,
++  });
++  return {
++    ...page,
++    review: change.review,
++    needs_you: change.needs_you,
++    can: change.can,
++    chains: !chain
++      ? page.chains
++      : known
++        ? page.chains.map((c) => (c.id === chain.id ? { ...c, anchor: chain.anchor, comments: chain.comments } : c))
++        : [...page.chains, placed(chain)],
++  };
++}
++
+ /** A change shown at once (ATM-787): the page `apply` makes of it is shown, then `send` asks atm; refused, the page is
+  * put back as it was, unless something newer has been shown since (a reload's answer), which is kept. What atm said */
+ export async function optimistic<P>(
+diff --git a/dashboard/src/lib/shell/ReviewsTab.svelte b/dashboard/src/lib/shell/ReviewsTab.svelte
+index 3db36041..0cc9d581 100644
+--- a/dashboard/src/lib/shell/ReviewsTab.svelte
++++ b/dashboard/src/lib/shell/ReviewsTab.svelte
+@@ -42,7 +42,7 @@
+   import { learnReviews, learnUnreadable } from '../reviews/known.svelte';
+   import ReviewList from '../reviews/ReviewList.svelte';
+   import ReviewPage from '../reviews/ReviewPage.svelte';
+-  import { optimistic, reviewTitle, withResolved } from '../reviews/page';
++  import { optimistic, reviewChangeOf, reviewTitle, withChange, withResolved } from '../reviews/page';
+   import {
+     NO_QUERY,
+     type ListQuery,
+@@ -112,6 +112,8 @@
+   const SAY_WAITING_AFTER = 2;
+   let waited = $state(0);
+   const waiting = $derived(!!at.review && !shown && !problem);
++  // After "Loading CR-7…", its space its own: a value, as the template trims a space at a tag's start
++  const waitedNote = $derived(` still reading it, ${waited} s`);
+   $effect(() => {
+     waited = 0;
+     if (!waiting) return;
+@@ -235,10 +237,24 @@
+       return result.message;
+     }
+     problem = null;
+-    await load();
++    if (!applied(result.body)) await load();
+     return null;
+   }
+ 
++  /** The change atm answered with shown on the page (ATM-982): a comment, a reply, a resolve or an edit, without
++   * reading the review again (its round's diff is what takes time, and they don't change it); any read still on its
++   * way is dropped, its answer older than this. False when there is none to apply (`withChange`): read the page */
++  function applied(body: Record<string, unknown>): boolean {
++    const made = reviewChangeOf(body);
++    const next = made && shown && shown.review.id === made.review.id ? withChange(shown, made) : null;
++    if (!next || !project) return false;
++    loads.ask().done();
++    learnReviews(project, [next.review]);
++    shownText = JSON.stringify(next);
++    shown = next;
++    return true;
++  }
++
+   /** A decision sent with the drafts (ATM-612). Refused, it may still have sent some of them (ATM-1127: a draft atm
+    * refuses is kept with its reason, the rest sent): the page is read again, so the sent ones show as comments and the
+    * kept one with its reason, and then it says why */
+@@ -266,7 +282,7 @@
+       return result.message;
+     }
+     problem = null;
+-    await load();
++    if (!applied(result.body)) await load();
+     return null;
+   }
+ 
+@@ -463,8 +479,7 @@
+       <button class="reviews-back" onclick={() => go(listAddress)}>All reviews</button>
+     {:else}
+       <p class="reviews-loading" role="status">
+-        Loading {at.review}…{#if waited >= SAY_WAITING_AFTER}{' '}<span class="reviews-loading-waited"
+-            >still reading it, {waited} s</span
++        Loading {at.review}…{#if waited >= SAY_WAITING_AFTER}<span class="reviews-loading-waited">{waitedNote}</span
+           >{/if}
+       </p>
+     {/if}
+diff --git a/dashboard/tests/e2e/review-fake.ts b/dashboard/tests/e2e/review-fake.ts
+index 55e6d774..4c67356b 100644
+--- a/dashboard/tests/e2e/review-fake.ts
++++ b/dashboard/tests/e2e/review-fake.ts
+@@ -45,13 +45,15 @@ export class ReviewFake {
+     return `/projects/${this.server.projectId}/reviews/${this.reference}${query}`;
+   }
+ 
+-  /** The page's clock installed (so the poll is the test's to run), the review served, its page opened at `query` */
+-  async open(query = ''): Promise<void> {
+-    await this.openOn(this.page, this.server, query);
++  /** The page's clock installed (so the poll is the test's to run), the review served, its page opened at `query`.
++   * `realClock`: the browser's own, for a test timing the page against the budget (ATM-982): the fake clock's animation
++   * frames wait on its time, so a frame counted there isn't one painted */
++  async open(query = '', { realClock = false } = {}): Promise<void> {
++    await this.openOn(this.page, this.server, query, realClock);
+   }
+ 
+-  private async openOn(page: Page, server: TasksServer, query: string): Promise<void> {
+-    await page.clock.install();
++  private async openOn(page: Page, server: TasksServer, query: string, realClock = false): Promise<void> {
++    if (!realClock) await page.clock.install();
+     for (const side of SIDES)
+       server.setRevisionDocument(
+         side.revision,
+diff --git a/dashboard/tests/e2e/review-page.spec.ts b/dashboard/tests/e2e/review-page.spec.ts
+index c3adef23..f6a25602 100644
+--- a/dashboard/tests/e2e/review-page.spec.ts
++++ b/dashboard/tests/e2e/review-page.spec.ts
+@@ -130,6 +130,120 @@ test.describe('the toast (§3.10)', () => {
+   });
+ });
+ 
++// ATM-982: a reply, a resolve or an edit is shown from atm's answer, which carries the chain it changed: the review isn't
++// read again (its round's diff is what made each action wait). The fake's routes don't change, so a read would take
++// the reply away again
++test.describe('a change shown from atm’s answer (ATM-982)', () => {
++  test('a reply shows at once in its chain, the header and what the reader may do follow, nothing read again', async ({
++    page,
++    tasksServer,
++  }) => {
++    const fake = new ReviewFake(page, tasksServer);
++    await fake.open('?file=src/app.rs');
++    const t1 = fake.data.chains[0];
++    const reply = { id: 'c30', author: fake.data.you, at: t1.comments[0].at, body: 'Applied at once.' };
++    tasksServer.answerReviewChanges(201, {
++      review: fake.reference,
++      comment: 'c30',
++      reply_to: 'c1',
++      change: {
++        review: fake.data.review,
++        chain: {
++          id: t1.id,
++          anchor: t1.anchor,
++          comments: [{ ...t1.comments[0], replies: [{ ...reply, resolved: null, replies: [], editable: true }] }],
++        },
++        needs_you: false,
++        can: fake.data.can,
++      },
++    });
++    const reads = () => tasksServer.reviewRequests.filter((r) => r.startsWith(fake.reference)).length;
++    const chain = page.locator('.diff-view [data-chain="t1"]');
++    await chain.getByRole('button', { name: 'Reply' }).click();
++    const before = reads();
++    expect(before, 'the page was read once').toBeGreaterThan(0);
++    await chain.locator('.chain-reply textarea').fill('Applied at once.');
++    await chain.locator('.chain-reply').getByRole('button', { name: 'Reply' }).click();
++    await expect(chain).toContainText('Applied at once.');
++    await expect(page.locator('.review-header .review-needs')).toHaveCount(0);
++    expect(reads(), 'the review isn’t read again').toBe(before);
++  });
++});
++
++// ATM-982: each action, from its key to its result painted, within the interaction budget (performance.spec.ts's:
++// 200 ms, twice that on CI). atm's answer is the fake's, at once: this is the page's own work, which waited on a whole
++// read of the review before
++const BUDGET_MS = 200 * (process.env.CI ? 2 : 1);
++
++/** ⌘Enter (Ctrl) in the box `box`, then until `done` holds and two frames are painted: the ms it took */
++function sendTimed(page: Page, box: string, done: string) {
++  return page.evaluate(
++    async ([box, done]) => {
++      const check = new Function(`return (${done})`) as () => boolean;
++      const frame = () => new Promise((r) => requestAnimationFrame(r));
++      const start = performance.now();
++      document
++        .querySelector(box)!
++        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
++      while (!check()) await frame();
++      await frame();
++      await frame();
++      return performance.now() - start;
++    },
++    [box, done],
++  );
++}
++
++test.describe('each action within the interaction budget (ATM-982)', { tag: '@timed' }, () => {
++  /** atm's answer to the next write: the chain `chain` made or changed, the header and permissions as they are */
++  function answering(fake: ReviewFake, comment: string, chain: ReviewFake['data']['chains'][number]) {
++    // The chain as atm sends it: its comments, without its place in a view
++    const sent = { id: chain.id, anchor: chain.anchor, comments: chain.comments };
++    fake.server.answerReviewChanges(201, {
++      review: fake.reference,
++      comment,
++      change: { review: fake.data.review, chain: sent, needs_you: false, can: fake.data.can },
++    });
++  }
++
++  test('a comment, sent with ⌘Enter, is in its line’s place', async ({ page, tasksServer }) => {
++    const fake = new ReviewFake(page, tasksServer);
++    await fake.open('?file=src/app.rs', { realClock: true });
++    await diffOf(page, 'src/app.rs')
++      .locator('.diff-new')
++      .getByRole('button', { name: 'Line 40', exact: true })
++      .first()
++      .click();
++    await box(page).fill('Half a thought');
++    const t1 = fake.data.chains[0];
++    answering(fake, 'c30', {
++      ...t1,
++      id: 't30',
++      anchor: { ...t1.anchor, path: 'src/app.rs', lines: [40, 40], round: fake.data.view.round },
++      comments: [{ ...t1.comments[0], id: 'c30', body: 'Half a thought', resolved: false, replies: [] }],
++    });
++    const ms = await sendTimed(page, '.diff-composer textarea', `document.querySelector('[data-chain="t30"]')`);
++    expect(ms).toBeLessThan(BUDGET_MS);
++  });
++
++  test('a reply, sent with ⌘Enter, is under its comment', async ({ page, tasksServer }) => {
++    const fake = new ReviewFake(page, tasksServer);
++    await fake.open('?file=src/app.rs', { realClock: true });
++    const t1 = fake.data.chains[0];
++    const reply = { ...t1.comments[0], id: 'c31', body: 'Timed reply.', resolved: null, replies: [] };
++    answering(fake, 'c31', { ...t1, comments: [{ ...t1.comments[0], replies: [reply] }] });
++    const chain = page.locator('.diff-view [data-chain="t1"]');
++    await chain.getByRole('button', { name: 'Reply' }).click();
++    await chain.locator('.chain-reply textarea').fill('Timed reply.');
++    const ms = await sendTimed(
++      page,
++      '.diff-view [data-chain="t1"] .chain-reply textarea',
++      `document.querySelector('.diff-view [data-comment="c31"]')`,
++    );
++    expect(ms).toBeLessThan(BUDGET_MS);
++  });
++});
++
+ test.describe('rounds and decisions while composing (§3.10)', () => {
+   test('a new round never switches the view: the round shown stays, the header offers the new one', async ({
+     page,
+diff --git a/dashboard/tests/unit/page.test.ts b/dashboard/tests/unit/page.test.ts
+index 8647dc2e..e1e917a2 100644
+--- a/dashboard/tests/unit/page.test.ts
++++ b/dashboard/tests/unit/page.test.ts
+@@ -20,6 +20,7 @@ import {
+   openedTo,
+   optimistic,
+   reviewChains,
++  reviewChangeOf,
+   reviewTitle,
+   roundNote,
+   roundNotes,
+@@ -29,13 +30,17 @@ import {
+   treeWidth,
+   viewedKey,
+   waitedFor,
++  withChange,
+   withResolved,
+   type ChainFilter,
++  type ReviewChange,
+ } from '../../src/lib/reviews/page';
+ import type { ChangeResult } from '../../src/lib/api/review-changes';
+ import type {
++  Chain,
+   PlacedChain,
+   ReviewEntry,
++  ReviewHeader,
+   ReviewPageData,
+   ReviewStatus,
+   Round,
+@@ -645,6 +650,84 @@ describe('a resolve shown at once', () => {
+   });
+ });
+ 
++// ATM-982: a reply, a resolve or an edit shown from atm's answer, without reading the review again
++describe('a change applied from atm’s answer', () => {
++  const comment = (id: string, body: string, resolved: boolean | null = false) => ({
++    id,
++    author: 'a',
++    at: '',
++    body,
++    resolved,
++    replies: [],
++  });
++  const header = (updated: string) => ({ id: 'r1', reference: 'CR-1', updated }) as ReviewHeader;
++  const can = (ok: boolean) => ({ approve: { ok } }) as ReviewPageData['can'];
++  const shown = {
++    review: header('then'),
++    needs_you: true,
++    can: can(false),
++    view: { round: 2, against: null, files: [] },
++    chains: [
++      chain('t1', 'a.rs', [3, 4], { comments: [comment('c1', 'Why?')] }),
++      chain('t2', null, null, { comments: [comment('c2', 'Fine.')] }),
++    ],
++  } as unknown as ReviewPageData;
++  const change = (chained: Chain | null): ReviewChange => ({
++    review: header('now'),
++    chain: chained,
++    needs_you: false,
++    can: can(true),
++  });
++  const replied: Chain = {
++    id: 't1',
++    anchor: chain('t1', 'a.rs', null).anchor,
++    comments: [{ ...comment('c1', 'Why?', true), replies: [comment('c3', 'Because.', null)] }],
++  };
++
++  it('the chain’s comments replace its own, its place in the view kept, and the header and permissions are atm’s', () => {
++    const next = withChange(shown, change(replied));
++    expect(next?.chains[0]).toEqual({ ...shown.chains[0], comments: replied.comments });
++    expect(next?.chains[0].placed).toEqual([3, 4]);
++    expect(next?.chains[1]).toBe(shown.chains[1]);
++    expect([next?.review.updated, next?.needs_you, next?.can.approve.ok]).toEqual(['now', false, true]);
++    expect(next?.view).toBe(shown.view);
++    expect(shown.chains[0].comments).toEqual([comment('c1', 'Why?')]);
++  });
++
++  it('a new chain on the round shown is placed as atm places it: at its lines, or nowhere for the review’s', () => {
++    const onLines = {
++      ...replied,
++      id: 't9',
++      anchor: { ...replied.anchor, round: 2, lines: [7, 8] as [number, number] },
++    };
++    const next = withChange(shown, change(onLines));
++    expect(next?.chains.map((c) => c.id)).toEqual(['t1', 't2', 't9']);
++    expect(next?.chains[2]).toMatchObject({ placed: [7, 8], drifted: null, in_view: true });
++    const whole = { ...onLines, anchor: { ...onLines.anchor, path: null, lines: null } };
++    expect(withChange(shown, change(whole))?.chains[2]).toMatchObject({ placed: null, drifted: null, in_view: true });
++  });
++
++  it('a new chain on another round, or on a live review’s working copy, is null: the page is read for its place', () => {
++    const elsewhere = { ...replied, id: 't9', anchor: { ...replied.anchor, round: 1 } };
++    expect(withChange(shown, change(elsewhere))).toBeNull();
++    const onNow = { ...shown, view: { ...shown.view, now: true } };
++    expect(withChange(onNow, change({ ...elsewhere, anchor: { ...elsewhere.anchor, round: 2 } }))).toBeNull();
++  });
++
++  it('a change to the whole review keeps the chains, its header and permissions applied', () => {
++    const next = withChange(shown, change(null));
++    expect(next?.chains).toBe(shown.chains);
++    expect(next?.can.approve.ok).toBe(true);
++  });
++
++  it('the change is read from an answer that has one, never from one without (an older atm) or malformed', () => {
++    const made = change(replied);
++    expect(reviewChangeOf({ review: 'CR-1', comment: 'c3', change: made })).toBe(made);
++    for (const body of [{ review: 'CR-1' }, { change: null }, { change: 'x' }, { change: { review: header('x') } }])
++      expect(reviewChangeOf(body)).toBeNull();
++  });
++});
++
+ describe('a review’s page title', () => {
+   it('the project’s short name, the reference and the title; each left out when there is none', () => {
+     expect(reviewTitle('ATM', 'CR-7', 'Trim the names')).toBe('ATM CR-7: Trim the names');
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index b322e840..ce3198ba 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -483,9 +483,15 @@ that copy (or nobody yet).
+ | `PATCH reviews/<CR>` | `{status: "closed", reason, reject_tasks?, skip_tasks?}` | closes it (`close`); with `skip_tasks`, the page's *Skip task* (ATM-1111): the user skips its tasks in review with the reason, as their `atm task state <key> skipped` does, and the review closes with them (not with `reject_tasks`) | `200`, its header |
+ | `PUT reviews/<CR>/tasks` | `{tasks: [<key>, …]}` | the tasks it reviews, as a whole (`tasks`) | `200`, its header |
+ | `POST reviews/<CR>/decisions` | `{decision: approve\|request_changes\|comment, body?, override_rules?: {reason}}` | a reviewer's decision (`submit`), sent with the user's drafts (ATM-612; every check first; an approval is refused while a top-level comment, or a top-level draft of the user's, is open, ATM-1135); `comment` with no `body` only sends the drafts (*Publish comments*); with `override_rules`, the user's decision over the rule on who decides (their own review, say), recorded in the review with the reason | `201`, its header |
+-| `POST reviews/<CR>/comments` | `{path?, lines?: [a, b], side?: new\|old, quote?, round?, body}` | a new chain (`comment`) | `201`, `{review, comment}` |
+-| `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment}` |
+-| `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to}` |
++| `POST reviews/<CR>/comments` | `{path?, lines?: [a, b], side?: new\|old, quote?, round?, body}` | a new chain (`comment`) | `201`, `{review, comment, change?}` |
++| `PATCH reviews/<CR>/comments/<c>` | `{body}` or `{resolved}` | one's own text, or a top-level comment's box (`edit`, `resolve`) | `200`, `{review, comment, change?}` |
++| `POST reviews/<CR>/comments/<c>/replies` | `{body}` | a reply (`reply`) | `201`, `{review, comment, reply_to, change?}` |
++
++A comment's, an edit's, a resolve's and a reply's answer carries `change` (ATM-982): what it left the review's page
++showing, `{review: <header>, chain: {id, anchor, comments}, needs_you, can}`, the chain without its place in a view
++(a page keeps the place it has). The page applies it without reading the review again: a new chain made on the round
++shown it places at its lines, as atm does; one on another round, or on a live review's working copy (which the
++comment makes a round), it reads the page for. Absent when it couldn't be read; the page then reads the review.
+ | `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent | `201`, `{review, poke}` |
+ | `POST reviews/<CR>/reopenings` | `{reason}` | an approved or closed review opened again (`reopen`, ATM-1111): it waits on its reviewers, its tasks back in review, the reason a note on each and a resolved comment on the review; refused for an agent (its round reopens it) and on a review that hasn't ended | `201`, its header |
+ | `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}`; either with `unfinished?` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent. `unfinished: true` (ATM-883): what a comment or reply box held as it was typed, kept so leaving the page never loses it; never sent with a decision, counted, or in an approval's way; the page opens its box again with it, and removes it once the box is sent, added to the review or canceled | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, unfinished?, …}` |
