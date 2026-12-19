@@ -2,12 +2,12 @@
 id = "01a28d97-636a-7065-8185-71a73821d5ab"
 number = 470
 title = "Comment, reply, resolve and edit answer at once"
-status = "open"
+status = "approved"
 tasks = ["ATM-982"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T09:17:18Z
-updated = 2026-12-19T09:17:18Z
+updated = 2026-12-19T09:53:59Z
 +++
 
 Comment, reply, resolve and edit answer at once; an agent's commands no longer wait on a full diff.

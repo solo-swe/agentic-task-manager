@@ -2,12 +2,12 @@
 id = "01a28d79-6d49-73bb-89f3-4209fd3cb55a"
 number = 469
 title = "ATM-745: the review page and state split, one request function, styles in components, Bits UI controls"
-status = "open"
+status = "approved"
 tasks = ["ATM-745"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T08:44:35Z
-updated = 2026-12-19T08:44:35Z
+updated = 2026-12-19T09:54:15Z
 +++
 
 ATM-745, the rest of ATM-683: the review page and the state split by concern, one request function, styles in their components, and the hand-made controls as Bits UI pieces. No behavior change was intended. The one exception is Home and End in the project selector, below.
