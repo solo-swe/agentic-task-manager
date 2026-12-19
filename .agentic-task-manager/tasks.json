@@ -18044,7 +18044,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T02:01:50Z",
+      "updated_at": "2026-12-19T04:15:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18064,7 +18064,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "307ce41e3154dacd193b7cffbb8449fb76c31186",
+      "commit": "38325c48c27c09368b6eccc355197ecc5fcd45c3",
       "code_reviews": [
         {
           "id": "01a28aed-bbed-71b2-85e3-7f236deacc62",
@@ -18100,6 +18100,12 @@
           "at": "2026-12-19T02:01:50Z",
           "kind": "note",
           "text": "Model, increment 1 (307ce41): code_review in atm-review, with CommitId, Markdown, RoundNumber, Round, CodeReview (add_round, start_of, recipe, span, whole) and DiffRecipe with its options, version and key. VersionControl gains is_ancestor (git and the fake, the fake checked against git). Next: submodule pointers (§4.2), then blame, reverse blame, a line’s history and range comparison in the fake and git.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T04:15:05Z",
+          "kind": "note",
+          "text": "Model, increment 2 (38325c4): SubmodulePointers between two ends, paired by path, with added, removed, moved and unchanged, 7 table tests. A submodule in a renamed folder is removed at the old path and added at the new one. Next: submodules_at and the changes walk on the fake and git, then blame and the line history.",
           "by": "claude:04883633"
         }
       ],
