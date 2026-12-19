@@ -39,3 +39,15 @@
                 3. `CodeReview::approval(&self) -> Result<(), Refusal>`: every chain about the review's content has a `Resolution`, counted on the review as the reader sees it. That is the one-line rule you described, and the page's `can` and the CLI ask it.
 
                 Shall I add these three to ADR-018 (the model, §4, and the tests table) as a new round of its review? It is still proposed, so the change is yours to accept.
+                - **Hakan Serce** · 2026-12-19T08:14:49Z · c9
+                  In that design a draft is no different than any other comment. It just has a flag: is_draft, that is all. No separate store.
+                  - **claude:04883633** · 2026-12-19T08:15:57Z · c10
+                    Then the leak is gone in that design. A draft is a comment in the review's one store, so the approval rule is one check on the review (every chain about its content resolved), and a draft's chain is open like any other. Nothing outside the review is joined in, and the e2e fixture doesn't need to restate the rule.
+
+                    The ADR doesn't write this down yet: §3's `Comment` has no draft state, and drafts only come up in §11 (ATM-1127, ATM-980), so the next person to read it could build them apart again. I'd add, as a new round of ADR-018's review:
+
+                    - `Comment` gets its state, as an enum rather than a bool (the repository's typed-values rule): `CommentState { Draft, Published }`. A draft is shown to its author only until it is published.
+                    - `CodeReview::approval()` in §4: refused while a chain about the content has no `Resolution`, drafts counted.
+                    - One line in §11: ATM-1135's `also_open` and the state folder's drafts go once the review keeps its drafts.
+
+                    Shall I add those to ADR-018?
