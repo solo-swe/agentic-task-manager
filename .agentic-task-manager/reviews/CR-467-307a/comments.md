@@ -10,3 +10,12 @@
     - **Docs and the test report:** `docs/agent/reviews.md`, `states.md`, the API table, the review page design, and the screenshots.
 
     So the change itself is small, but the rule is tested at every layer, and the e2e fixture keeps a second copy of it. If you'd like that copy gone (the fixture asking for `can` instead of working it out), I can propose a task for it.
+    - **Hakan Serce** · 2026-12-19T08:03:46Z · c3
+      I think we have a leaky abstraction or something here. I am hoping the new ADR and related abstractions will fix it. I would expect this to be as simple as if (cr.comments().filter(|c| c.closed && ... ).count() == 0) or something like this. Anything more complex than this is questionable.
+      - **claude:04883633** · 2026-12-19T08:04:03Z · c4
+        Agreed, it leaks in two places.
+
+        1. **Drafts sit outside the review.** They are kept in your state folder, not on the review, so the rule can't just ask the review. It has to be handed "the comments, plus the drafts about to be sent" as two inputs, through the `Submit` event and every layer that builds one. If a draft were a comment of the review that isn't published yet, the check would be what you wrote: approving the review as it would be once sent, `review.comments().all(|c| c.resolved)`. Nothing would be threaded through.
+        2. **The rule is restated instead of asked.** The e2e fixture works it out again, and each layer's tests repeat it. With a single `can` that every layer asks, a change to the rule would touch the rule and its own tests only.
+
+        ADR-018's model is the place to fix the first one: drafts as unpublished comments of the review. Should I add it to ADR-018's open points, or propose it as a task?
