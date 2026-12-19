@@ -20044,7 +20044,7 @@
       "description": "Found checking CR-359 after installing 0.51.0: its round 3 shows no screenshots in `docs/test-reports/ATM-1017/report.md`'s rendered view, on the web page and in the app, local and remote projects alike.\n\n## Cause\nA round opened with `--file` (kind `files`, \"files as they are\") stores a tree of only the files it names (`0670854c` for CR-359 round 3: `report.md` and `compmd-components.comp.md`). The rendered side asks for every relative image at that tree (`revisionDocuments` in `dashboard/src/lib/review-data.ts`, `imageUrl: v1FileUrl(project, path, revision)`), so each image not in it gets a 404 from `get_file` (`crates/atm-api/src/routes/documents.rs`). A range round has no such problem: its commit holds the images. A document's other files (data files and imports, `withDocumentFiles`) are read the same way through `load` and fail the same way.\n\n## Change\nFor a `files` round, a path that isn't one of the round's files loads from the working copy (the files and documents routes without `at`); the round's own files still load from its tree. The round's file list is already in the review's data, so this needs no new request. Range rounds stay as they are.\n\n## Tests\n- Unit: `review-data` for a files round: a listed file at the revision, an unlisted image and an unlisted data file from the working copy; a range round unchanged.\n- e2e: a files-round review of a document with a relative image shows the image in the rendered view (`reviews.spec.ts`).\n- Check CR-359 round 3 shows its 11 screenshots, on the web page and in the app (remote project too), with a test report and screenshots in `docs/test-reports/<task>/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/review-data.ts",
@@ -20052,7 +20052,7 @@
         "dashboard/tests/e2e/reviews.spec.ts"
       ],
       "created_at": "2026-12-17T06:47:34Z",
-      "updated_at": "2026-12-18T18:45:53Z",
+      "updated_at": "2026-12-19T03:01:14Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20091,6 +20091,18 @@
           "kind": "review",
           "text": "CR-450: A files round’s rendered documents load the images and files they refer to (its claim had lapsed: taken back to open this review)",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T03:01:01Z",
+          "kind": "note",
+          "text": "Approved: in CR-450 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T03:01:14Z",
+          "kind": "outcome",
+          "text": "Approved in CR-450: a files round’s rendered documents load their other files from the working copy (CR-359 round 3 shows its 11 screenshots). Kept for old files rounds, which ADR-018 leaves readable, since new rounds have none.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-18T18:45:53Z",
@@ -20106,7 +20118,19 @@
         }
       ],
       "review_requested_at": "2026-12-18T18:45:53Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-18T18:45:53Z",
+          "to": "2026-12-19T03:01:01Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T03:01:14Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a282fa-0955-71c8-9b72-e8fefd41c025",

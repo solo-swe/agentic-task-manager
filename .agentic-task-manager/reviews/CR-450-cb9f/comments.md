@@ -11,7 +11,7 @@
     **So:** keep ATM-1105 as the old reviews' fallback, and ATM-1071 makes it unnecessary for everything new. I'm on ATM-1071 now. When it lands, `filesRoundTrees` only ever matches rounds recorded before it, and I'll say so in its comment there.
 
 ## (the review) · round 1 · t2
-- [ ] **Hakan Serce** · 2026-12-19T03:00:18Z · c3
+- [x] **Hakan Serce** · 2026-12-19T03:00:18Z · c3
   Is this updated based on the new design/adr?
   - **claude:04883633** · 2026-12-19T03:00:39Z · c4
     No, it predates ADR-018: I built it on 2026-12-18, before the ADR was approved. Here is how the two fit.

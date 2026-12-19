@@ -2,12 +2,12 @@
 id = "01a28a79-9444-72fa-b488-8fe912a0cb9f"
 number = 450
 title = "A files round’s rendered documents load the images and files they refer to"
-status = "open"
+status = "approved"
 tasks = ["ATM-1105"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T18:45:53Z
-updated = 2026-12-19T03:00:39Z
+updated = 2026-12-19T03:01:01Z
 +++
 
 A files round's tree holds only the files it names, so a rendered document asked that tree for its images and got a 404 for each one (CR-359 round 3 showed none of its 11 screenshots).
