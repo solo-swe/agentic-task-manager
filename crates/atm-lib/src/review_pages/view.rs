@@ -316,12 +316,16 @@ pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
 ) -> Result<(ReviewView, Vec<ShownChain>, Vec<ShownDraft>)> {
     // Each round's tree rebuilt once for the view and every chain and draft placed in it (ATM-1134)
     let diffs = &rounds::RoundTrees::new(diffs);
+    let viewing = atm_common::timings::phase("review page: the round's diff");
     let view = view(vcs, diffs, review, shown, against)?;
+    drop(viewing);
+    let placing = atm_common::timings::phase("review page: each chain placed");
     let chains = review
         .chains
         .iter()
         .map(|c| shown_chain(vcs, diffs, review, c, (shown, against), me))
         .collect();
+    drop(placing);
     let newest = review.rounds.last().map_or(shown, |r| r.number);
     let drafts = drafts
         .iter()

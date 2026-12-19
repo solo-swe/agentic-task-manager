@@ -116,8 +116,10 @@ pub fn review_page(
     round: Option<u32>,
     against: Option<u32>,
 ) -> Result<ReviewPage> {
+    let reading = atm_common::timings::phase("review page: read the review");
     let store = reviews::store(project)?;
     let mut review = store.get_review(reference)?;
+    drop(reading);
     let stored = review.rounds.clone();
     let latest = review
         .rounds
@@ -143,6 +145,7 @@ pub fn review_page(
         .map(|d| format!("{} (your draft)", d.id))
         .collect();
     let me = me(project);
+    let showing = atm_common::timings::phase("review page: the round shown");
     let (mut view, chains, drafts) = match working {
         Some(new) => {
             let number = latest + 1;
@@ -165,10 +168,14 @@ pub fn review_page(
         )?,
     };
     view.now = now;
+    drop(showing);
+    let branching = atm_common::timings::phase("review page: its branch");
     let branch = reviews::list_naming(project, &ReviewFilter::default())
         .ok()
         .and_then(|all| all.into_iter().find(|f| f.header.id == review.header.id))
         .and_then(|f| f.branch);
+    drop(branching);
+    let _permitting = atm_common::timings::phase("review page: what the reader may do");
     let can = crate::lifecycle::can(project, &review.header.reference, &me, &open_drafts)?
         .into_iter()
         .map(|(action, answer)| {
