@@ -292,7 +292,7 @@
 ## docs/adr/ADR-018-reviews-redesign.md:1143 · round 13 · t11
 > 1. **The branches setting:** `meta.workflow.branches` (`shared`, the default, or `task`), with any review mode allowed?
 
-- [ ] **Hakan Serce** · 2026-12-19T00:57:39Z · c25
+- [x] **Hakan Serce** · 2026-12-19T00:57:39Z · c25
   shared is the default
   - **claude:04883633** · 2026-12-19T00:59:26Z · c29
     Recorded as decision 1 in §11 (round 14): `meta.workflow.branches`, with `shared` as the default and `task` as the other choice, under any review mode.
@@ -301,7 +301,7 @@
 > 2. **The VCS's rewrite hook** for the exact old → new map after a rebase: per clone, on request, as §4.6 proposes
 >    (`atm vcs hooks install rewrite`, offered once by `atm db init`), or left out, with the range comparison and its
 
-- [ ] **Hakan Serce** · 2026-12-19T00:57:39Z · c26
+- [x] **Hakan Serce** · 2026-12-19T00:57:39Z · c26
   automatically installed on atm db init, doctor warns if it is not installed
   - **claude:04883633** · 2026-12-19T00:59:27Z · c30
     Done in §4.6 and as decision 2 (round 14):
@@ -315,7 +315,7 @@
 ## docs/adr/ADR-018-reviews-redesign.md:1147 · round 13 · t13
 > 3. **The split and the order:** the six tasks above in this sprint, or 1 to 3 now and 4 to 6 in the next?
 
-- [ ] **Hakan Serce** · 2026-12-19T00:57:39Z · c27
+- [x] **Hakan Serce** · 2026-12-19T00:57:39Z · c27
   all in this sprint, also check the existing tasks in thsi sprint and find out if anything needs to be updated.
   - **claude:04883633** · 2026-12-19T00:59:28Z · c32
     Recorded as decision 3, and §11 now lists the sprint's other tasks this changes. I'll add the tasks once you confirm this draft, since tasks are added only on your word.
@@ -344,7 +344,7 @@
 ## docs/adr/ADR-018-reviews-redesign.md:1148 · round 13 · t14
 > 4. **Code annotation for agents too:** an `atm` command (`atm code annotate <path>[:<first>-<last>] [--at <commit>]`)
 
-- [ ] **Hakan Serce** · 2026-12-19T00:57:39Z · c28
+- [x] **Hakan Serce** · 2026-12-19T00:57:39Z · c28
   I think this is great. Yes. agents should be able to use this as well, that would help with decisions they take.
   - **claude:04883633** · 2026-12-19T00:59:28Z · c31
     Decision 4 in §11 (round 14): `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` prints what the viewer shows, for agents. Task 6 builds it with the viewer. It is a new entry point, so the security document covers it. The skills say to use it before changing a line whose history matters, and the agent sandbox runs.

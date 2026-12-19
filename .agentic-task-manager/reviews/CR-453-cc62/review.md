@@ -2,12 +2,12 @@
 id = "01a28aed-bbed-71b2-85e3-7f236deacc62"
 number = 453
 title = "Review rounds and task branches: why the branch, and what follows"
-status = "open"
+status = "approved"
 tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:52:45Z
-updated = 2026-12-19T01:19:03Z
+updated = 2026-12-19T01:33:35Z
 +++
 
 Your drafts d30 to d49:

@@ -2,12 +2,12 @@
 id = "01a28b3c-7313-7438-b132-19d37901e576"
 number = 459
 title = "Each project remembers its own tab"
-status = "open"
+status = "approved"
 tasks = ["ATM-1074"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T22:18:44Z
-updated = 2026-12-18T22:27:27Z
+updated = 2026-12-19T01:19:27Z
 +++
 
 Each project now remembers the tab it was last on, kept per project in the dashboard's preferences, so it survives a reload and a restart.

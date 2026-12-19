@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-18T22:24:22Z · c1
+- [x] **Hakan Serce** · 2026-12-18T22:24:22Z · c1
   How does this work for remote projects? Is it stored on the client or host? Should be client
   - **claude:04883633** · 2026-12-18T22:27:26Z · c2
     On the client. The remembered tabs are in the dashboard's preferences (`prefs.ts`, under `projectTabs`), in the browser's or the app's own `localStorage`, on the machine where you use the dashboard. Nothing is sent to atm, and nothing is stored on a remote machine.

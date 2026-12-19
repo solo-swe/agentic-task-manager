@@ -22270,7 +22270,7 @@
       "description": "Hakan, 2026-12-19, on CR-453: submitting his comments failed with \"your draft d30 wasn't sent (0 sent before it): docs/live-reviews-design.md isn't one of round 13's files in CR-453\". **None** of his drafts went: the whole batch stopped on the first one atm refused.\n\n## What happened\n- `docs/live-reviews-design.md` changed in round 3. Round 13's view shows it, and the page let him draft a comment on it.\n- The atm he runs (an older build of 0.51.0) checks a comment's file against **that round's own files** only. This branch's `crates/atm-review/src/rules.rs` (ATM-1111, in review) checks every file rounds 1 to N show, which takes this draft.\n- `crates/atm-lib/src/review_drafts.rs` sends drafts one by one and stops at the first refusal (\"wasn't sent (0 sent before it)\"). So one draft atm won't take holds back every other comment, with nothing to say which of the rest would have gone.\n\n## Fix\n1. **The page and atm agree on what can be commented.** Whatever file and line the page shows, in any round, span or comparison, a draft on it is accepted when sent (with ADR-018's anchors by blame origin, ATM-1071's follow-ups, this holds by construction). Until then, the rule is the page's: the files the view shows.\n2. **Drafts are checked when written, not only when sent.** `atm review draft add` and the page's draft route run the same check as sending, so a draft atm would refuse is refused at once, while the reviewer is still on it.\n3. **A refused draft never strands the rest.** Submit sends every draft it can, keeps the refused ones as drafts with their reason shown on each, and reports \"N sent, M kept: …\". A decision (approve, request changes) waits until no draft is refused, so it never goes out without its comments.\n4. **A draft made on an older round is re-checked against the review as it is when sent**, and moved with its line as a comment would be.\n\n## Tests\n- Unit (atm-lib): a batch with a refused draft in the middle sends the others and keeps it, with its reason; a decision with a refused draft is held; a draft on a file an earlier round changed, viewed at round N, is accepted.\n- The draft routes and `atm review draft add` refuse at once what sending would refuse.\n- e2e (`reviews.spec.ts`): a draft on a file from an earlier round, viewed at the latest round, is submitted; a refused draft shows its reason and stays, while the rest are sent.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/review_drafts.rs",
@@ -22278,7 +22278,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T01:08:18Z",
-      "updated_at": "2026-12-19T01:53:55Z",
+      "updated_at": "2026-12-19T01:54:45Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22299,7 +22299,23 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "f567d2f66624350fc5e9f47beabafbd58d6040f1"
+      "commit": "a6a1e566ff60b4b39db20d1175504c8c01d2b480",
+      "code_reviews": [
+        {
+          "id": "01a28c02-38a1-71e7-9fed-c80345db052f",
+          "ref": "CR-466"
+        }
+      ],
+      "review_requested_at": "2026-12-19T01:54:45Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-19T01:54:45Z",
+          "kind": "review",
+          "text": "CR-466: One refused draft never strands the rest: checked when written, kept with its reason when sent",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a28be1-6ba1-749a-9903-ae88102b7e59",
