@@ -2,12 +2,12 @@
 id = "01a28b6f-dccc-72a1-bd70-3860d19767f4"
 number = 463
 title = "Opening something a tab already shows focuses that tab"
-status = "open"
+status = "approved"
 tasks = ["ATM-1118"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T23:14:53Z
-updated = 2026-12-18T23:14:53Z
+updated = 2026-12-19T03:29:54Z
 +++
 
 Opening something a tab already shows now shows that tab instead of opening a second one: a ⌘-click or middle click on a card or row, a frozen tab's link, a link's Open in New Tab, a project row's click on a page out of its tabs. In the background or not, the tab is shown, as the browser does with a tab it finds.

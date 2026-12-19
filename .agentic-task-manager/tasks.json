@@ -20886,7 +20886,7 @@
       "description": "Hakan (ATM-IN-62): a link that opens a new tab opens a duplicate when the same thing is already open.\n\n## The rule\n- **Applies to** whatever opens a new tab: ⌘-click (Ctrl elsewhere), a click on a project's row, a link in a frozen tab. If a tab already shows that address, it is focused instead; with several, the first (in the sidebar's order).\n- **Doesn't apply to:** **Duplicate** in a tab's menu, which still makes a copy; and navigating inside a tab (a link, a button), which may land on something open elsewhere.\n- **The same address:** the page and what is open over it (`?task=`, `?doc=`, `?sprint=`, as `lib/address.ts` reads them), ignoring scroll and view state.\n\n## Tests\nUnit tests of the match (same page, same page with another task open over it, a different query order); e2e for each way of opening (⌘-click, a project row, a frozen tab's link), Duplicate making a copy, and in-tab navigation unaffected.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/app-tabs.svelte.ts",
@@ -20894,7 +20894,7 @@
         "dashboard/src/lib/address.ts"
       ],
       "created_at": "2026-12-18T07:10:28Z",
-      "updated_at": "2026-12-18T23:14:53Z",
+      "updated_at": "2026-12-19T03:30:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20922,15 +20922,39 @@
         }
       ],
       "review_requested_at": "2026-12-18T23:14:53Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-18T23:14:53Z",
           "kind": "review",
           "text": "CR-463: Opening something a tab already shows focuses that tab",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T03:29:54Z",
+          "kind": "note",
+          "text": "Approved: in CR-463 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T03:30:05Z",
+          "kind": "outcome",
+          "text": "Approved in CR-463: opening an address a tab already shows focuses that tab, the first in the sidebar. Duplicate and in-tab navigation are unchanged.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-18T23:14:53Z",
+          "to": "2026-12-19T03:29:54Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T03:30:05Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a287fc-e837-7438-acef-5dbb876c2137",
