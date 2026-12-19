@@ -607,6 +607,33 @@ fn remove_project_machine_refuses_what_the_workspace_doesnt_list() {
     );
 }
 
+/// ATM-1056: a name two of the machine's projects have names neither: refused, saying their IDs
+#[test]
+fn add_project_machine_refuses_a_name_two_of_its_projects_have() {
+    let twins = Arc::new(FakeMachineLink::answering(|call| {
+        let Call::Http { path, .. } = call;
+        Ok(match path.as_str() {
+            "__atm/whoami" => reply(200, r#"{"atm": true, "version": "0.50.0"}"#),
+            "api/v2/workspaces" => reply(200, r#"{"workspaces": [{"id": "default"}]}"#),
+            "api/v2/workspaces/default/projects" => reply(
+                200,
+                r#"{"projects": [{"id": "t1", "name": "Twin", "path": "/src/t1"},
+                                 {"id": "t2", "name": "Twin", "path": "/src/t2"}]}"#,
+            ),
+            _ => reply(404, ""),
+        })
+    }));
+    let f = with_box(&twins);
+    let refused = workspace_cmd(&f, &["add-project", "--machine", "box", "twin"], TEXT)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("t1") && refused.contains("t2"),
+        "{refused}"
+    );
+    assert_eq!(f.runtime().unwrap().machines().uses().len(), 0);
+}
+
 #[test]
 fn add_project_machine_refuses_what_isnt_there() {
     let f = with_box(&atm_there());

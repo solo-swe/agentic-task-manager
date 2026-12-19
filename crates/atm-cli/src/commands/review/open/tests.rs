@@ -299,6 +299,69 @@ fn a_task_done_under_an_approved_live_review_is_approved_in_it() {
     );
 }
 
+/// ATM-1112: an agent's done on a task approved in a range's review, a commit recorded on it since that the range
+/// doesn't hold, is refused as stale; a review that can't be read is never in done's way
+#[test]
+fn an_agents_done_on_a_stale_approval_is_refused_and_an_unreadable_review_isnt_in_the_way() {
+    use atm_lib::reviews::{self, Actor, NewReview, NewRound, RoundKind, Status};
+    let state =|| command::<crate::commands::task::TaskCommand>(&["state", "T-1", "done"]);
+    let moved_on = json!([{"id": "T-1", "name": "One", "type": "feature", "status": "in_progress",
+        "started_by": AGENT, "commit": "9999999999999999999999999999999999999999"}]);
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, moved_on, &repository());
+    let create = [
+        "create",
+        "--title",
+        "x",
+        "--task",
+        "T-1",
+        "--range",
+        "base..head",
+    ];
+    review(&mut f, &create, TEXT).unwrap();
+    review(
+        &mut f,
+        &["submit", "CR-1", "--approve", "--agent", "Hakan Serce"],
+        TEXT,
+    )
+    .unwrap();
+    let refused = crate::commands::task::run(state(), TEXT, &mut f).unwrap_err();
+    assert!(refused.to_string().contains("is stale"), "{refused}");
+    // An approved review whose round is in a submodule the project hasn't: passed over, done meets the review mode as
+    // with no review
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    reviews::store(f.project().unwrap())
+        .unwrap()
+        .create_review(NewReview {
+            title: "x".into(),
+            summary: String::new(),
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+            author: Some(Actor::from(AGENT)),
+            reviewers: Vec::new(),
+            status: Status::Approved,
+            first: NewRound {
+                kind: RoundKind::Range {
+                    base: "a".repeat(40),
+                    head: "b".repeat(40),
+                },
+                submodule: Some("vendor/gone".into()),
+                files: Vec::new(),
+                patch: reviews::Patch(String::new()),
+                by: Actor::from(AGENT),
+                note: None,
+            },
+        })
+        .unwrap();
+    let refused = crate::commands::task::run(state(), TEXT, &mut f).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .starts_with("T-1 is reviewed (async): open its code review"),
+        "{refused}"
+    );
+}
+
 #[test]
 fn uncommitted_changes_are_a_round_against_head_or_the_base_given() {
     let dir = TestDir::new();

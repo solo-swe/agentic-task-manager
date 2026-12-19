@@ -265,7 +265,7 @@ fn several_entries_found_are_refused_saying_what_tells_them_apart() {
         ),
         (
             "a name two projects of two workspaces have: either",
-            vec![atm_of_work, remote("default", Some(("lab", "atm")))],
+            vec![atm_of_work.clone(), remote("default", Some(("lab", "atm")))],
             Some("ATM"),
             "atm of work, lab of default; name one by its ID, or its workspace there with --server-workspace",
         ),
@@ -274,6 +274,12 @@ fn several_entries_found_are_refused_saying_what_tells_them_apart() {
             vec![remote("games", None), remote("work", None)],
             None,
             "the workspace lists 2 entries for all of a workspace's projects: all projects of games, all projects of work; name its workspace there with --server-workspace",
+        ),
+        (
+            "the same entry twice: neither tells them apart",
+            vec![atm_of_work.clone(), atm_of_work],
+            Some("atm"),
+            "atm of work, atm of work; name one by its ID, and its workspace there with --server-workspace",
         ),
     ];
     for (case, listed, named, message) in cases {

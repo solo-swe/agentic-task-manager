@@ -186,13 +186,8 @@ pub fn review_change(
                 })
         })
         .transpose()?;
-    let can = permissions(
-        project,
-        &review.header.reference,
-        &me,
-        &drafts_of(project, &review),
-    )?;
-    Ok(ReviewChange {
+    let drafts = drafts_of(project, &review);
+    permissions(project, &review.header.reference, &me, &drafts).map(|can| ReviewChange {
         needs_you: needs(&review.header, &me),
         review: review.header,
         chain,

@@ -765,6 +765,13 @@ async fn a_connected_machines_system_is_kept_and_listed() {
         runtime.machines().get(&id("box")).unwrap().os(),
         Some(MachineOs::Macos)
     );
+    // Back, saying the same: kept as it is
+    link.set_state(LinkState::Connected);
+    assert_eq!(told.recv().await, Some(LinkState::Connected));
+    assert_eq!(
+        runtime.machines().get(&id("box")).unwrap().os(),
+        Some(MachineOs::Macos)
+    );
 }
 
 /// ATM-1048: a subscription to a machine's project goes through its connection, as the protocol's, and each update
@@ -1362,4 +1369,11 @@ fn a_machine_is_named_by_its_id_or_its_name() {
         none,
         Error::NotFound("no machine home (see `atm machine list`)".into())
     );
+    // A name two machines have names neither
+    runtime
+        .machines()
+        .keep(&address("other"), Some("Build box"))
+        .unwrap();
+    let both = runtime.machines().named("build box").unwrap_err();
+    assert!(matches!(both, Error::Invalid(_)), "{both}");
 }

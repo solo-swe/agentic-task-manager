@@ -152,6 +152,60 @@ fn a_working_copy_or_files_review_is_current_while_its_files_are_what_was_approv
     }
 }
 
+/// A live review of the working copy, then a round of the range: the task's commit is looked for in the range's
+/// commits, the working copy's round holding none
+#[test]
+fn a_reviews_round_of_the_working_copy_holds_no_commit() {
+    for (commit, current) in [(INSIDE, true), (LATER, false)] {
+        let (mut p, _) = approved(
+            RoundKind::Working { base: BASE.into() },
+            Some(commit),
+            AGENT,
+        );
+        p = as_actor(p, AGENT);
+        let mut round = new_review(&["T-1"], Status::Waiting, Some(AGENT)).first;
+        round.kind = range();
+        crate::reviews::add_round(&mut p, &ReviewRef("CR-1".into()), round).unwrap();
+        let mut hakan = as_actor(p, HAKAN);
+        submit(
+            &mut hakan,
+            &ReviewRef("CR-1".into()),
+            Verdict::Approve,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            reference(approval_of(&hakan, &tid("T-1")).unwrap()),
+            Some((current, "CR-1".into())),
+            "{commit}"
+        );
+    }
+}
+
+/// With no repository there is nothing to have moved on: an approval counts
+#[test]
+fn an_approval_in_a_project_with_no_repository_counts() {
+    let mut p = super::super::test_support::project(
+        &tasks(&[super::super::test_support::in_progress("T-1")]),
+        AGENT,
+    );
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    let mut hakan = as_actor(p, HAKAN);
+    submit(
+        &mut hakan,
+        &ReviewRef("CR-1".into()),
+        Verdict::Approve,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        reference(approval_of(&hakan, &tid("T-1")).unwrap()),
+        Some((true, "CR-1".into()))
+    );
+}
+
 #[test]
 fn only_the_tasks_latest_review_counts_and_only_approved() {
     let (mut p, _) = approved(range(), None, AGENT);
@@ -215,6 +269,8 @@ fn applying_leaves_a_task_already_approved_or_with_no_current_approval_as_it_is(
     let (mut p, _) = approved(range(), None, AGENT);
     assert_eq!(apply_approval(&mut p, &tid("T-1")).unwrap(), None);
     assert_eq!(task(&p, "T-1")["review_state"], "approved");
+    // A task the project hasn't: nothing to apply
+    assert_eq!(apply_approval(&mut p, &tid("T-9")).unwrap(), None);
     // Stale, in progress: nothing moves; done is then refused by the review mode, as without a review
     let (mut p, _) = approved(range(), Some(LATER), AGENT);
     change_task_status(&mut p, &StatusCommand::Start, &tid("T-1"), None).unwrap();

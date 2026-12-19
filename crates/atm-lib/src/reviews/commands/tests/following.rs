@@ -100,6 +100,10 @@ fn reopening_is_a_persons_with_a_reason_on_an_ended_review_and_a_refusal_writes_
     submit(&mut hakan, &cr1(), Verdict::Approve, None, None).unwrap();
     let bare = reopen(&mut hakan, &cr1(), " ").unwrap_err();
     assert!(bare.to_string().contains("reason"), "{bare}");
+    // A reason too long for its tasks' note
+    let long = reopen(&mut hakan, &cr1(), &"why ".repeat(200)).unwrap_err();
+    assert!(long.to_string().contains("500"), "{long}");
+    assert_eq!(review(&hakan, "CR-1").header.status, Status::Approved);
     // An agent's, the author's even: it reopens with a round
     let mut agent = as_actor(hakan, AGENT);
     let by_agent = reopen(&mut agent, &cr1(), "Again.").unwrap_err();

@@ -452,6 +452,10 @@ fn a_person_reopens_an_ended_review_and_an_agent_is_pointed_to_a_round() {
     let reopened: Value =
         serde_json::from_str(&review(&mut f, &["show", "CR-1"], JSON).unwrap()).unwrap();
     assert_eq!(reopened["header"]["status"], json!("waiting"));
+    // With --json, its header
+    as_who(&mut f, &["close", "CR-1", "--reason", "gone"], PERSON, TEXT).unwrap();
+    let header = as_who(&mut f, &again, PERSON, JSON).unwrap();
+    assert_eq!(answer(&header)["status"], json!("waiting"));
 }
 
 /// With nothing said: what it lists once something was is `listen/tests.rs`'s

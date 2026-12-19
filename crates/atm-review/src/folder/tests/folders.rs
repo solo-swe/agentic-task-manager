@@ -293,6 +293,12 @@ fn a_review_is_found_by_its_reference_or_its_id_with_the_reference_its_number_gi
         matches!(missing, atm_common::Error::NotFound(_)),
         "{missing}"
     );
+    // Neither a number nor an ID's tag: looked for in every folder, and none is it
+    let neither = store.get_review(&ReviewRef("CR-x".into())).unwrap_err();
+    assert!(
+        matches!(neither, atm_common::Error::NotFound(_)),
+        "{neither}"
+    );
 }
 
 #[test]

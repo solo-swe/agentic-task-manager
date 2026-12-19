@@ -112,6 +112,66 @@ fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
     assert!(check(&p, &review(&p, "CR-1"), &Event::Round, &Actor::from(AGENT)).is_ok());
 }
 
+/// ATM-1111: a person's reopening puts each task that left review back in it, every move tried first: a done task that
+/// can't start again (waiting on a task the project hasn't) stops it; one in progress is left as it is, its work going
+/// on, and one gone from the project has nothing to move
+#[test]
+fn a_reopening_tries_each_task_back_in_review_and_leaves_one_in_progress_or_gone() {
+    let done = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "done", "dependencies": ["T-0"]});
+    let mut p = project(&tasks(&[done, in_progress("T-2")]), HAKAN);
+    create(
+        &mut p,
+        new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
+    )
+    .unwrap();
+    let mut approved = review(&p, "CR-1");
+    approved.header.status = Status::Approved;
+    let refused = check(&p, &approved, &Event::Reopen, &Actor::from(HAKAN)).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .starts_with("CR-1's reopening can't reach T-1, so it isn't recorded: "),
+        "{refused}"
+    );
+    p.change(|work| {
+        work.tasks().remove(0);
+        Ok(())
+    })
+    .unwrap();
+    let outcome = check(&p, &approved, &Event::Reopen, &Actor::from(HAKAN)).unwrap();
+    assert_eq!(outcome.reopened, []);
+}
+
+/// ATM-1111: a closed review whose task was skipped stays closed: its agent's round is refused, naming the task; with
+/// none skipped, the round reopens it
+#[test]
+fn a_round_on_a_closed_review_whose_task_was_skipped_is_refused() {
+    let mut p = project(
+        &tasks(&[with_status("T-1", "skipped"), in_progress("T-2")]),
+        HAKAN,
+    );
+    create(
+        &mut p,
+        new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
+    )
+    .unwrap();
+    let mut closed = review(&p, "CR-1");
+    closed.header.status = Status::Closed;
+    assert_eq!(
+        check(&p, &closed, &Event::Round, &Actor::from(AGENT))
+            .unwrap_err()
+            .to_string(),
+        "CR-1 is closed and its task T-1 was skipped: a person reopens it (atm review reopen)"
+    );
+    p.change(|work| {
+        work.tasks()[0] = serde_json::from_value(in_progress("T-1")).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let outcome = check(&p, &closed, &Event::Round, &Actor::from(AGENT)).unwrap();
+    assert_eq!(outcome.reopened, []);
+}
+
 /// The author's own task whose claim ran out, not yet dropped: still in progress, it goes straight in review, and is
 /// one to take back
 #[test]
