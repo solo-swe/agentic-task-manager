@@ -7,7 +7,7 @@ tasks = ["ATM-1105"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T18:45:53Z
-updated = 2026-12-18T20:47:05Z
+updated = 2026-12-19T03:00:39Z
 +++
 
 A files round's tree holds only the files it names, so a rendered document asked that tree for its images and got a 404 for each one (CR-359 round 3 showed none of its 11 screenshots).
