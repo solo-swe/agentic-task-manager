@@ -2,12 +2,12 @@
 id = "01a28b2a-717e-75e9-8f0e-19d8cb47fa9c"
 number = 457
 title = "One Playwright run per checkout: never reuse another run’s server"
-status = "open"
+status = "approved"
 tasks = ["ATM-1124"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T21:59:04Z
-updated = 2026-12-18T21:59:04Z
+updated = 2026-12-19T02:55:21Z
 +++
 
 **What I found.** Neither failure the task lists reproduces at HEAD:
