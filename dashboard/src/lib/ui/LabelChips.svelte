@@ -65,3 +65,20 @@
         >{/if}{/if}</span
   >
 {/if}
+
+<style>
+  /* ATM-1144: from app.css; the chips themselves are shared with the overview's SummaryChips and stay there */
+  .label-popover {
+    position: fixed;
+    z-index: 50;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    max-width: 280px;
+    padding: var(--space-4);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--overlay) 45%, transparent);
+  }
+</style>

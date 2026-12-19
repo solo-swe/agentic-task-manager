@@ -103,3 +103,39 @@
     </div>
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css; a group's header line, name and count are shared with All projects' List and stay there.
+     The groups (T-323): a header line per sprint, label or component */
+  .list-groups {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-7);
+  }
+  .list-group-goal,
+  .list-group-hint {
+    color: var(--text-muted);
+  }
+  .list-group-goal {
+    flex: 1 1 0;
+    min-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .list-group-hint code {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: var(--text-sm);
+  }
+  .list-closed-toggle,
+  .list-archived-toggle {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+</style>

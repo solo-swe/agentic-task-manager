@@ -75,3 +75,13 @@
     </table>
   </section>
 {/if}
+
+<style>
+  /* ATM-1144: from app.css */
+  .component-progress {
+    margin-top: var(--space-9);
+  }
+  .component-table .progress-fill {
+    background: var(--accent);
+  }
+</style>

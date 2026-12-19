@@ -48,3 +48,20 @@
     </div>
   </section>
 {/if}
+
+<style>
+  /* ATM-1144: from app.css; the chart's frame (.velocity-plot, its columns, values, average and names) is shared with
+     the overview's velocity and stays there. A bar per closed sprint, anchored to the baseline */
+  .velocity-bar {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: min(60%, 36px);
+    transform: translateX(-50%);
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    background: var(--accent);
+  }
+  .velocity-column:hover .velocity-bar {
+    filter: brightness(1.15);
+  }
+</style>

@@ -150,3 +150,39 @@
     </section>
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css. The velocity (T-329): a column stacked by project, oldest project at the bottom, a color
+     each; the chart's frame is shared with the Progress tab's (app.css) */
+  .velocity-stack {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    display: flex;
+    flex-direction: column-reverse;
+    width: min(60%, 36px);
+    transform: translateX(-50%);
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    overflow: hidden;
+  }
+  .velocity-segment {
+    flex-basis: 0;
+    min-height: 2px;
+  }
+  .velocity-column:hover .velocity-stack {
+    filter: brightness(1.15);
+  }
+  .velocity-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
+    margin-top: var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .velocity-legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+</style>

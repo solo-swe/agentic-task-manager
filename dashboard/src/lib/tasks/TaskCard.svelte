@@ -105,3 +105,66 @@
       >{/each}{#each task.requirements ?? [] as req (req)}<span class="req-badge">{markdownPlainText(req)}</span>{/each}
   </div>
 </div>
+
+<style>
+  /* ATM-1144: from app.css; the row's frame (.task-card, its id, body, facts and tags) is shared with All projects' List
+     and stays there. The row's width (T-338): the description's start and the latest note under the chips */
+  .task-excerpt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    margin: calc(-1 * var(--space-1)) 0 var(--space-4);
+    font-size: var(--text-md);
+    line-height: 18px;
+    color: var(--text-muted);
+  }
+  .task-note {
+    margin-top: var(--space-3);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .task-note-kind {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .task-fact-label {
+    flex-shrink: 0;
+    width: 84px;
+  }
+  .task-fact-who {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text);
+  }
+  .uc-badge {
+    font-size: var(--text-xs);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--cyan) 12%, transparent);
+    color: var(--cyan);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    cursor: pointer;
+  }
+  .uc-badge:hover {
+    background: color-mix(in srgb, var(--cyan) 25%, transparent);
+  }
+  .req-badge {
+    font-size: var(--text-xs);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--pink) 12%, transparent);
+    color: var(--pink);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+  .deps-label {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    margin-right: var(--space-1);
+  }
+</style>

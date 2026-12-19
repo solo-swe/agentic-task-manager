@@ -209,3 +209,20 @@
     />
   {/if}
 {/if}
+
+<style>
+  /* ATM-1144: from app.css. The subtitle's "N archived": a toggle for Include archived (T-354), looking like a link */
+  .archived-toggle {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+  .archived-toggle:hover {
+    text-decoration-style: solid;
+  }
+</style>

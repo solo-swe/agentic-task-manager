@@ -676,6 +676,12 @@
 {/snippet}
 
 <style>
+  /* Next to a commit link that may not work yet: nothing says the commit was pushed (ATM-1144: from app.css) */
+  .commit-unpushed {
+    margin-left: var(--space-4);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
   /* The title and the close button on one line; a long title wraps beside it */
   .detail-head {
     display: flex;

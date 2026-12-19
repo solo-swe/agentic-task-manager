@@ -1289,16 +1289,10 @@ button.menu-trigger:hover,
   display: grid;
   gap: var(--space-4);
 }
-/* Velocity (VelocityChart.svelte, T-323): a bar per closed sprint, anchored to the baseline, the average dashed */
+/* Velocity's frame (T-323, T-329), shared by the Progress tab's (VelocityChart.svelte, a bar per closed sprint) and the
+   overview's (OverviewProgress.svelte, a column stacked by project): the average dashed */
 .velocity {
   margin-top: var(--space-9);
-}
-/* The Progress tab's By component table (T-323) */
-.component-progress {
-  margin-top: var(--space-9);
-}
-.component-table .progress-fill {
-  background: var(--accent);
 }
 .velocity-sub {
   margin-left: var(--space-3);
@@ -1320,50 +1314,6 @@ button.menu-trigger:hover,
   position: relative;
   flex: 1;
   min-width: 0;
-}
-.velocity-bar {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  width: min(60%, 36px);
-  transform: translateX(-50%);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  background: var(--accent);
-}
-.velocity-column:hover .velocity-bar {
-  filter: brightness(1.15);
-}
-/* The overview's velocity (T-329): a column stacked by project, oldest project at the bottom, a color each */
-.velocity-stack {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  display: flex;
-  flex-direction: column-reverse;
-  width: min(60%, 36px);
-  transform: translateX(-50%);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  overflow: hidden;
-}
-.velocity-segment {
-  flex-basis: 0;
-  min-height: 2px;
-}
-.velocity-column:hover .velocity-stack {
-  filter: brightness(1.15);
-}
-.velocity-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-  margin-top: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.velocity-legend > span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 .velocity-value {
   position: absolute;
@@ -1409,13 +1359,7 @@ button.menu-trigger:hover,
   text-align: center;
   color: var(--text-muted);
 }
-/* The List's groups (TaskGrid.svelte, T-323): a header line per sprint, label or component */
-.list-groups {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-7);
-}
+/* A List group's header line (T-323), a project's (TaskGrid.svelte) and All projects' (AllProjectsList.svelte) */
 .list-group-header {
   display: flex;
   flex-wrap: wrap;
@@ -1427,47 +1371,11 @@ button.menu-trigger:hover,
 .list-group-name {
   font-size: var(--text-lg);
 }
-.list-group-count,
-.list-group-goal,
-.list-group-hint {
+.list-group-count {
   color: var(--text-muted);
 }
-.list-group-goal {
-  flex: 1 1 0;
-  min-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.list-group-hint code {
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--surface2);
-  color: var(--text);
-  font-size: var(--text-sm);
-}
-.list-closed-toggle,
-.list-archived-toggle {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-/* The subtitle's "N archived": a toggle for Include archived (T-354), looking like a link */
-.archived-toggle {
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  color: var(--accent);
-  cursor: pointer;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-.archived-toggle:hover {
-  text-decoration-style: solid;
-}
 
+/* A List row (TaskCard.svelte), and All projects' (AllProjectsList.svelte) */
 .task-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1488,30 +1396,7 @@ button.menu-trigger:hover,
 .task-card > .task-id {
   line-height: 21px;
 }
-/* The row's width (T-338): the description's start and the latest note under the chips; who and when on the right */
-.task-excerpt {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  margin: calc(-1 * var(--space-1)) 0 var(--space-4);
-  font-size: var(--text-md);
-  line-height: 18px;
-  color: var(--text-muted);
-}
-.task-note {
-  margin-top: var(--space-3);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.task-note-kind {
-  font-weight: 600;
-  color: var(--text);
-}
+/* Who and when on the right (T-338) */
 .task-facts {
   display: flex;
   flex-direction: column;
@@ -1531,16 +1416,6 @@ button.menu-trigger:hover,
   display: flex;
   gap: var(--space-3);
   min-width: 0;
-}
-.task-fact-label {
-  flex-shrink: 0;
-  width: 84px;
-}
-.task-fact-who {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--text);
 }
 .task-fact-time {
   margin-top: var(--space-1);
@@ -1648,20 +1523,6 @@ button.menu-trigger:hover,
   align-items: center;
 }
 
-.uc-badge {
-  font-size: var(--text-xs);
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--cyan) 12%, transparent);
-  color: var(--cyan);
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  cursor: pointer;
-}
-
-.uc-badge:hover {
-  background: color-mix(in srgb, var(--cyan) 25%, transparent);
-}
-
 /* The footer's archive notice (D-5.4) */
 .archive-notice {
   color: var(--yellow);
@@ -1689,26 +1550,6 @@ button.stage-chip:hover {
   background: color-mix(in srgb, var(--purple) 12%, transparent);
 }
 
-/* A task shown from a linked git worktree (BranchChip.svelte) */
-.branch-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  max-width: 160px;
-  overflow: hidden;
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: var(--text-xs);
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-lg);
-  color: var(--cyan);
-  background: color-mix(in srgb, var(--cyan) 12%, transparent);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.branch-chip .icon {
-  flex: none;
-}
-
 /* Commit and PR references (RepoRef.svelte): links, or, without a repository address, a button with a hint */
 a.repo-ref {
   color: var(--accent);
@@ -1726,12 +1567,6 @@ button.repo-ref {
 .repo-ref-wrap {
   position: relative;
   display: inline-block;
-}
-/* Next to a commit link that may not work yet: nothing says the commit was pushed */
-.commit-unpushed {
-  margin-left: var(--space-4);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
 }
 .repo-hint {
   position: absolute;
@@ -1810,29 +1645,6 @@ button.repo-ref {
   border-color: var(--accent);
   color: var(--text);
 }
-.label-popover {
-  position: fixed;
-  z-index: 50;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  max-width: 280px;
-  padding: var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--overlay) 45%, transparent);
-}
-
-.req-badge {
-  font-size: var(--text-xs);
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--pink) 12%, transparent);
-  color: var(--pink);
-  font-family: 'SF Mono', 'Fira Code', monospace;
-}
-
 .dep-link {
   font-size: var(--text-xs);
   color: var(--accent);
@@ -1843,12 +1655,6 @@ button.repo-ref {
 
 .dep-link:hover {
   text-decoration: underline;
-}
-
-.deps-label {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  margin-right: var(--space-1);
 }
 
 /* Detail panel */
