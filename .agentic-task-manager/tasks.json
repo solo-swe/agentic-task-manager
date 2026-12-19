@@ -10677,13 +10677,13 @@
       "description": "Zoom where people read: the code review's diff viewer and the document viewer, only there (ATM-IN-47, ATM-IN-37).\n\n## Behavior\n- **Rendered view:** zoom scales the page as a whole, like zooming a PDF. The page keeps its layout, and the text size doesn't change relative to the page.\n- **Raw or text view:** zoom changes the text size.\n- **Keys:** ⌘+, ⌘= and ⌘− zoom, and ⌘0 resets (Ctrl on Windows and Linux), in the browser and the app, only while the viewer is open. Everywhere else the keys do what they did before.\n- **Header controls:** zoom out, the level (a click resets it), zoom in.\n- The level is remembered for each view (rendered or raw) in each viewer.\n\n## Pinch to zoom: take extra care\nA trackpad pinch normally zooms the whole page: the browser's page zoom, or the webview's in the app. Inside the viewer, a pinch should zoom the page shown, and two fingers should pan it, without zooming the app around it. Check for conflicts in Chromium, WebKit (Safari and the app on macOS) and the app on Windows and Linux:\n- a pinch that starts in the viewer and ends outside it;\n- the browser's own zoom still at work around the viewer;\n- scrolling with two fingers versus panning a zoomed page.\n\n**If pinching would be confusing or would conflict anywhere, leave it out**, keep the keys and the buttons, and say so in the task's outcome.\n\n## Tests\n- Unit tests for the zoom state: the steps and limits, reset, and a level remembered for each view.\n- e2e: the keys and buttons in both viewers, the keys left alone outside them, the rendered page scaled and the raw text resized. Tag the tests that depend on layout `@webkit`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a24d86-2614-7764-b52d-b5e35df38885"
       ],
       "files": [],
       "created_at": "2026-12-12T10:08:47Z",
-      "updated_at": "2026-12-19T11:28:36Z",
+      "updated_at": "2026-12-19T11:48:09Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 978,
@@ -10703,7 +10703,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "63f1e22d183ce809beaf352c28faa4810458afdb",
+      "code_reviews": [
+        {
+          "id": "01a28e21-7fc4-70d1-a7bd-5f813bec898e",
+          "ref": "CR-475"
+        }
+      ],
+      "review_requested_at": "2026-12-19T11:48:09Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-19T11:48:09Z",
+          "kind": "review",
+          "text": "CR-475: Zoom in the diff viewer: the code’s text in the source view, the page whole when rendered",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a269c3-2d6c-71e3-864f-ea51d8a0b63f",
