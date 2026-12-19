@@ -2,12 +2,12 @@
 id = "01a28d48-ffdc-70c4-82f9-b48b830f307a"
 number = 467
 title = "Approving needs every comment resolved again"
-status = "open"
+status = "approved"
 tasks = ["ATM-1135"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T07:51:41Z
-updated = 2026-12-19T08:22:14Z
+updated = 2026-12-19T08:22:25Z
 +++
 
 ATM-1111's rule is reversed: **an approval needs every top-level comment resolved** again. A reviewer's own top-level drafts count as open, shown as "d1 (your draft)".

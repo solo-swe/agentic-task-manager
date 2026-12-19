@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-19T08:00:22Z · c1
+- [x] **Hakan Serce** · 2026-12-19T08:00:22Z · c1
   one question: how is something this simple requiring this many changes?
   - **claude:04883633** · 2026-12-19T08:00:53Z · c2
     Fair question. The rule itself is about ten lines: the check in `submit_next` (`crates/atm-review/src/rules/table.rs`) that refuses Approve while a comment is open and names the open ones. The rest of the 32 files breaks down like this:

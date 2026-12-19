@@ -3117,7 +3117,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-19T08:16:06Z",
+      "updated_at": "2026-12-19T08:21:00Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -3132,7 +3132,7 @@
         }
       ],
       "sprint": "Code Reviews That Work",
-      "commit": "3f7793e369b8634b6c35bef549a81e390ee1f031",
+      "commit": "600b7aae3773186d994292698eeef88070492bf0",
       "attempts": [
         {
           "from": "2026-12-18T09:34:11Z",
@@ -22196,7 +22196,7 @@
       "description": "ATM-1111 let a reviewer approve with comments still open (they stay open, as notes). Hakan wants that back as it was before: **an approval needs every top-level comment resolved**.\n\n## Change\n- `crates/atm-review/src/rules.rs` and `rules/table.rs`: `Verdict::Approve` refused while a top-level comment is open, naming the open ones; `check_submit` counts the drafts sent with the decision as open (the `also_open` ATM-1111 removed, ATM-612). An override (`overriding`) still lifts only who may decide, never this.\n- atm-lib (`reviews/commands.rs`, `review_drafts.rs`, `changes/decide`) and the CLI (`atm review submit`, `atm task review approve`): the refusal passed on, in plain words.\n- The dashboard: *Approve whole* goes from the Approve menu (`dashboard/src/lib/reviews/ReviewHeader.svelte`); Approve says what is still open when it can't be pressed.\n- `docs/agent/reviews.md`, `docs/agent/states.md`, and `docs/review-page-design.md` §2 and §4 (no *Approve whole*).\n\n## Tests\nThe ATM-1111 test that approves with a comment open (`rules/tests/deciding.rs`, `atm-cli` review tests) expects the refusal; a table case for drafts counted as open; the rule's case with an override; the dashboard's Approve menu.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-review/src/rules.rs",
@@ -22210,7 +22210,7 @@
         "docs/review-page-design.md"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T07:51:41Z",
+      "updated_at": "2026-12-19T08:22:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22239,15 +22239,39 @@
         }
       ],
       "review_requested_at": "2026-12-19T07:51:41Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-19T07:51:41Z",
           "kind": "review",
           "text": "CR-467: Approving needs every comment resolved again",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T08:22:25Z",
+          "kind": "note",
+          "text": "Approved: in CR-467 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T08:22:33Z",
+          "kind": "outcome",
+          "text": "Approved in CR-467: approving needs every comment resolved again, drafts counted. ADR-018 now models drafts as comments in the review, so task 3 replaces the joined rule.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-19T07:51:41Z",
+          "to": "2026-12-19T08:22:25Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T08:22:33Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d32-d317-7749-baa9-3e96e9a07cdd",
