@@ -2,12 +2,12 @@
 id = "01a28ab5-279a-76f5-b1b6-db111e9ef7ba"
 number = 452
 title = "Closing a tab returns to the tab you were on before"
-status = "open"
+status = "approved"
 tasks = ["ATM-1117"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T19:50:57Z
-updated = 2026-12-18T19:50:57Z
+updated = 2026-12-19T03:30:52Z
 +++
 
 Closing the active tab in the app now shows the tab you used last that is still open, as Firefox, Chrome and VS Code do. Before, it showed the tab beside it. Open a review from a frozen board and close it, and you're back on the board, not on whatever tab came next. The report, with screenshots, is `docs/test-reports/ATM-1117/report.md`.

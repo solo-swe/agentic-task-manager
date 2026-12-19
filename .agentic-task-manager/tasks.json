@@ -20854,14 +20854,14 @@
       "description": "Hakan (ATM-IN-63): on a project's Kanban board, open a review, close it when done, and you land on whatever tab is next to it, not the board you came from.\n\n## What other tools do\n- **Firefox:** closing a tab returns to the tab that opened it, if you haven't switched elsewhere since (`browser.tabs.selectOwnerOnClose`, on by default); otherwise a neighbor.\n- **Chrome:** the same for a tab opened from another.\n- **VS Code:** closing an editor shows the most recently used one (`workbench.editor.focusRecentEditorAfterClose`, on by default).\n\n## Change\n- The window keeps its tabs in most-recently-used order (the app's tabs, `app-tabs.svelte.ts`, and the web page's if it has tabs).\n- Closing the **active** tab shows the most recently used tab still open, Pinned or Open alike; a neighbor only when there is none. This covers the board, review, close case, and switching around in between.\n- Closing a tab that isn't active changes nothing.\n- The order isn't saved across restarts unless it costs nothing: after a restart, the first close goes to a neighbor.\n\n## Tests\nUnit tests of the order (open, switch, close active, close another, close the last); an e2e spec for board, review, close; the same in the app's tab strip where it differs.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/app-tabs.svelte.ts",
         "dashboard/src/lib/tab-actions.ts"
       ],
       "created_at": "2026-12-18T07:10:28Z",
-      "updated_at": "2026-12-18T19:50:57Z",
+      "updated_at": "2026-12-19T03:31:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20889,15 +20889,39 @@
         }
       ],
       "review_requested_at": "2026-12-18T19:50:57Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-18T19:50:57Z",
           "kind": "review",
           "text": "CR-452: Closing a tab returns to the tab you were on before",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T03:30:52Z",
+          "kind": "note",
+          "text": "Approved: in CR-452 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T03:31:02Z",
+          "kind": "outcome",
+          "text": "Approved in CR-452: closing the active tab shows the most recently used tab still open (a neighbor when there is none), so board, review and close returns to the board.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-18T19:50:57Z",
+          "to": "2026-12-19T03:30:52Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T03:31:02Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a287fc-e837-7438-acef-5dbafa573279",
