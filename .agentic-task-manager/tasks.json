@@ -18063,7 +18063,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T07:12:47Z",
+      "updated_at": "2026-12-19T07:14:40Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18131,6 +18131,12 @@
           "at": "2026-12-19T07:12:47Z",
           "kind": "failure",
           "text": "lease expired (claude:04883633)"
+        },
+        {
+          "at": "2026-12-19T07:14:40Z",
+          "kind": "note",
+          "text": "Increment 4 (ed77b1b): the diff options (Similarity, RenameDetection, DiffAlgorithm, ContextLines, BinaryFiles, DiffOptions) moved to atm-vcs, so version control can take a recipe options. Next: a VersionControl diff honoring DiffOptions in git and the fake, then changes(recipe, vcs) with submodules expanded.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
