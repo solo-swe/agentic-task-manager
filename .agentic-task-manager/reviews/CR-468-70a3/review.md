@@ -2,12 +2,12 @@
 id = "01a28d53-9016-76d2-b1be-19ec631670a3"
 number = 468
 title = "A review page loads in a fraction of a second"
-status = "open"
+status = "approved"
 tasks = ["ATM-1134"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T08:03:13Z
-updated = 2026-12-19T08:23:56Z
+updated = 2026-12-19T08:24:18Z
 +++
 
 CR-453's page took 14 s because each round's tree was rebuilt over and over. Now each round's tree is rebuilt once per load: 0.36 s for any view of CR-453 on a release atm (CR-459: 0.11 s).
