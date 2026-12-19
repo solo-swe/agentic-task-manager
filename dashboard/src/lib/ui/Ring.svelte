@@ -77,3 +77,18 @@
     >
   {/if}
 </svg>
+
+<style>
+  /* ATM-1144: from app.css. The skipped share, outside the ring: the skipped status color, at full strength for 3:1
+     against the surface */
+  .ring-skip-arc {
+    stroke: var(--text-muted);
+  }
+  .ring-value {
+    fill: var(--text);
+    font-weight: 700;
+  }
+  .ring-arc {
+    transition: stroke-dasharray 0.6s ease;
+  }
+</style>

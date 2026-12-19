@@ -427,3 +427,161 @@
     </div>
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css. Three cards (T-246): tasks done, time per task, where the time went (the widest). They
+     wrap onto more rows, and stack, when the panel is narrower, rather than squeezing the numbers */
+  .kpi-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-5);
+  }
+  .kpi {
+    background: var(--surface2);
+    border-radius: var(--radius-lg);
+    padding: var(--space-5);
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 100px;
+  }
+  .kpi-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  /* Time per task: agents alone and with you side by side, the ⓘ in the corner */
+  .kpi-pair {
+    flex: 1 1 210px;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--space-6);
+  }
+  .kpi-side {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+  .kpi-side .kpi-label span {
+    white-space: nowrap;
+  }
+  .kpi-where {
+    flex: 2 1 300px;
+    gap: var(--space-2);
+  }
+  /* TimeSplitBar's durations */
+  .kpi-where :global(strong) {
+    white-space: nowrap;
+  }
+  .deep-dive {
+    position: relative;
+  }
+  .chart-median {
+    stroke: var(--text-muted);
+    stroke-dasharray: 4 4;
+  }
+  /* Time per task (T-248): agents alone solid, with you dashed; a task opens on click */
+  .chart-median.solid {
+    stroke-dasharray: none;
+  }
+  .cycle-mark {
+    cursor: pointer;
+  }
+  .cycle-mark:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+  /* Placed beside the pointer (T-350), against the window: never part of the popup's content, so it can't change the
+     popup's size (scrollbar flicker) */
+  .deep-dive-tooltip {
+    position: fixed;
+    z-index: 70;
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--overlay) 45%, transparent);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-4) var(--space-5);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    pointer-events: none;
+    max-width: 260px;
+  }
+  .deep-dive-tooltip strong {
+    color: var(--text);
+  }
+  .tooltip-title {
+    color: var(--text);
+    font-weight: 600;
+    margin-bottom: var(--space-1);
+  }
+  .tooltip-type {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .type-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+  .tooltip-task {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* One titled chart per question, each its own card, so they read as separate items */
+  .dive-chart {
+    background: color-mix(in srgb, var(--surface2) 60%, transparent);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-5) var(--space-6) var(--space-4);
+  }
+  .dive-chart + .dive-chart {
+    margin-top: var(--space-5);
+  }
+  .dive-chart header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-6);
+    margin-bottom: var(--space-2);
+  }
+  .dive-chart h4 {
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  /* The heading's note, and InfoTip's own spans, as before the move */
+  .dive-chart h4 :global(span) {
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+  .dive-chart .type-legend {
+    margin: 0;
+  }
+  .dive-chart svg {
+    display: block;
+    overflow: visible;
+  }
+  .chart-hover {
+    fill: color-mix(in srgb, var(--text) 7%, transparent);
+  }
+  .chart-empty {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+  .dive-axis {
+    display: flex;
+    justify-content: space-between;
+    padding-left: var(--space-10);
+    font-size: var(--text-2xs);
+    color: var(--text-muted);
+    margin-top: var(--space-2);
+  }
+  .tooltip-section {
+    margin-top: var(--space-2);
+    font-size: var(--text-2xs);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+  }
+</style>

@@ -292,3 +292,115 @@
     </div>
   </div>
 {/snippet}
+
+<style>
+  /* ATM-1144: from app.css */
+  .progress-card .number {
+    font-size: var(--text-md);
+    font-weight: 700;
+    color: var(--green);
+  }
+  .insights-hero {
+    display: flex;
+    align-items: center;
+    gap: var(--space-9);
+  }
+  .insights-hero-text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+  .insights-title {
+    font-size: var(--text-xl);
+    font-weight: 600;
+  }
+  .insights-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+  .ring-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: var(--space-4);
+  }
+  /* Each group of rings is one card, like the Activity charts (.dive-chart): theme tokens only */
+  .ring-group {
+    background: color-mix(in srgb, var(--surface2) 60%, transparent);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-5) var(--space-6) var(--space-4);
+  }
+  .ring-group-head {
+    display: flex;
+    align-items: center;
+    font-size: var(--text-sm);
+  }
+  /* The popover's links (T-243): a ring opens the Progress tab on its sprint, a status the Kanban filtered to it; Go to
+     does either. A closed sprint's chip is .finished-chip, shared with the List (app.css) */
+  .ring-cell-button,
+  .status-legend-link,
+  .go-to-link {
+    background: none;
+    border: 1px solid transparent;
+    border-radius: var(--radius-lg);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    /* Some are links (ATM-894: an address, for ⌘-click): drawn as the buttons beside them */
+    text-decoration: none;
+  }
+  .status-legend-link {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0;
+  }
+  .ring-cell-button:hover,
+  .go-to-link:hover:enabled,
+  a.go-to-link:hover {
+    border-color: var(--accent);
+  }
+  .status-legend-link:hover {
+    color: var(--text);
+  }
+  .finished-chips,
+  .go-to-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+  .go-to-link {
+    background: var(--surface2);
+    border-color: var(--border);
+    padding: var(--space-1) var(--space-4);
+    font-size: var(--text-sm);
+    color: var(--text);
+  }
+  .go-to-link:disabled {
+    color: var(--text-muted);
+    cursor: default;
+  }
+  /* By type: one stacked bar (.status-bar); each segment's done part solid, the rest faint */
+  .type-bar-segment {
+    min-width: 4px;
+    overflow: hidden;
+  }
+  .type-bar-done {
+    display: block;
+    height: 100%;
+  }
+  .ring-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-2) var(--space-1);
+  }
+  .ring-count {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+</style>

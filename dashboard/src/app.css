@@ -562,11 +562,6 @@ h1 {
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
-.progress-card .number {
-  font-size: var(--text-md);
-  font-weight: 700;
-  color: var(--green);
-}
 .sparkline {
   display: block;
 }
@@ -611,21 +606,6 @@ h1 {
   letter-spacing: 0;
   font-weight: 400;
 }
-.insights-hero {
-  display: flex;
-  align-items: center;
-  gap: var(--space-9);
-}
-.insights-hero-text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-.insights-title {
-  font-size: var(--text-xl);
-  font-weight: 600;
-}
 .status-bar {
   display: flex;
   gap: var(--space-1);
@@ -662,104 +642,26 @@ h1 {
   height: 8px;
   border-radius: var(--radius-round);
 }
-.insights-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-.ring-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: var(--space-4);
-}
-/* Each group of rings (By phase, By type) is one card, like the Activity charts (.dive-chart): theme tokens only */
-.ring-group {
-  background: color-mix(in srgb, var(--surface2) 60%, transparent);
+/* A closed sprint's chip in the Progress popover, and the List's closed and archived toggles (ProgressWidget, TaskGrid) */
+.finished-chip {
+  background: var(--surface2);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-5) var(--space-6) var(--space-4);
-}
-.ring-group-head {
-  display: flex;
-  align-items: center;
-  font-size: var(--text-sm);
-}
-/* The popover's links (T-243): a ring opens the Progress tab on its phase, a finished-phase chip too, a status the
-   Kanban filtered to it; Go to does either */
-.ring-cell-button,
-.status-legend-link,
-.finished-chip,
-.go-to-link {
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  color: inherit;
+  border-radius: var(--radius-pill);
+  color: var(--text);
   font: inherit;
+  font-size: var(--text-sm);
+  padding: var(--space-1) var(--space-4);
   cursor: pointer;
-  /* Some are links (ATM-894: an address, for ⌘-click): drawn as the buttons beside them */
   text-decoration: none;
 }
-.status-legend-link {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0;
-}
-.ring-cell-button:hover,
-.go-to-link:hover:enabled,
-a.go-to-link:hover,
 .finished-chip:hover {
   border-color: var(--accent);
 }
-.status-legend-link:hover {
-  color: var(--text);
-}
-.finished-chips,
-.go-to-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-.finished-chip,
-.go-to-link {
-  background: var(--surface2);
-  border-color: var(--border);
-  padding: var(--space-1) var(--space-4);
-  font-size: var(--text-sm);
-  color: var(--text);
-}
-.finished-chip {
-  border-radius: var(--radius-pill);
-}
-.go-to-link:disabled {
-  color: var(--text-muted);
-  cursor: default;
-}
-/* By type: one stacked bar (.status-bar); each segment's done part solid, the rest faint */
-.type-bar-segment {
-  min-width: 4px;
-  overflow: hidden;
-}
-.type-bar-done {
-  display: block;
-  height: 100%;
-}
-.ring-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-2) var(--space-1);
-}
+/* A sprint's or a card's ring label (ProgressWidget, ProjectCard) */
 .ring-label {
   font-size: var(--text-sm);
   color: var(--text);
   margin-top: var(--space-1);
-}
-.ring-count {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
 }
 /* Skipped tasks, shown apart from the completion they don't count in (T-162) */
 .skipped-note {
@@ -768,61 +670,8 @@ a.go-to-link:hover,
   font-size: 0.85em;
   white-space: nowrap;
 }
-/* The skipped share, outside the ring: the skipped status color, at full strength for 3:1 against the surface */
-.ring-skip-arc {
-  stroke: var(--text-muted);
-}
-.ring-value {
-  fill: var(--text);
-  font-weight: 700;
-}
-.ring-arc {
-  transition: stroke-dasharray 0.6s ease;
-}
 
-/* Three cards (T-246): tasks done, time per task, where the time went (the widest). They wrap onto more rows, and
-   stack, when the panel is narrower, rather than squeezing the numbers */
-.kpi-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-5);
-}
-.kpi {
-  background: var(--surface2);
-  border-radius: var(--radius-lg);
-  padding: var(--space-5);
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 100px;
-}
-.kpi-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-/* Time per task: agents alone and with you side by side, the ⓘ in the corner */
-.kpi-pair {
-  flex: 1 1 210px;
-  flex-direction: row;
-  align-items: flex-start;
-  gap: var(--space-6);
-}
-.kpi-side {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-.kpi-side .kpi-label span {
-  white-space: nowrap;
-}
-.kpi-where {
-  flex: 2 1 300px;
-  gap: var(--space-2);
-}
-.kpi-where strong {
-  white-space: nowrap;
-}
-/* One line: "75 h 39 m" must not leave its "m" on a line of its own */
+/* One line: "75 h 39 m" must not leave its "m" on a line of its own (ActivityDeepDive, ProjectTab) */
 .kpi-value {
   font-size: var(--text-2xl);
   font-weight: 700;
@@ -833,9 +682,7 @@ a.go-to-link:hover,
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
-.deep-dive {
-  position: relative;
-}
+/* The charts' frame (ActivityDeepDive, TaskTimeHistogram) */
 .chart-tick {
   fill: var(--text-muted);
   font-size: var(--text-2xs);
@@ -847,58 +694,13 @@ a.go-to-link:hover,
   stroke: var(--border);
   stroke-dasharray: 2 4;
 }
-.chart-median {
-  stroke: var(--text-muted);
-  stroke-dasharray: 4 4;
-}
-/* Time per task (T-248): agents alone solid, with you dashed; a task opens on click */
-.chart-median.solid {
-  stroke-dasharray: none;
-}
-.cycle-mark {
-  cursor: pointer;
-}
-.cycle-mark:focus-visible {
-  outline: 2px solid var(--accent);
-}
+/* A color key's square (ActivityDeepDive, AgentsTab, OverviewProgress, ProjectColorLegend) */
 .legend-swatch {
   width: 10px;
   height: 10px;
   border-radius: var(--radius-sm);
 }
-/* Placed beside the pointer by ActivityDeepDive (T-350), against the window: never part of the popup's content, so
-   it can't change the popup's size (scrollbar flicker) */
-.deep-dive-tooltip {
-  position: fixed;
-  z-index: 70;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--overlay) 45%, transparent);
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4) var(--space-5);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  pointer-events: none;
-  max-width: 260px;
-}
-.deep-dive-tooltip strong {
-  color: var(--text);
-}
-.tooltip-title {
-  color: var(--text);
-  font-weight: 600;
-  margin-bottom: var(--space-1);
-}
-.tooltip-type {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-.type-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
+/* A key's entry (ActivityDeepDive, AgentsTab) */
 .type-chip {
   display: inline-flex;
   align-items: center;
@@ -911,11 +713,6 @@ a.go-to-link:hover,
 }
 .type-chip strong {
   color: var(--text);
-}
-.tooltip-task {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Compact menus (refresh, appearance): a small trigger, details in a dropdown */
@@ -5659,63 +5456,6 @@ svg.graph-minimap.hidden {
   border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-3);
   color-scheme: light dark;
-}
-
-/* Activity deep dive: one titled chart per question */
-/* Each chart is its own card, so they read as separate items */
-.dive-chart {
-  background: color-mix(in srgb, var(--surface2) 60%, transparent);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-5) var(--space-6) var(--space-4);
-}
-.dive-chart + .dive-chart {
-  margin-top: var(--space-5);
-}
-.dive-chart header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-3) var(--space-6);
-  margin-bottom: var(--space-2);
-}
-.dive-chart h4 {
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-.dive-chart h4 span {
-  font-weight: 400;
-  color: var(--text-muted);
-}
-.dive-chart .type-legend {
-  margin: 0;
-}
-.dive-chart svg {
-  display: block;
-  overflow: visible;
-}
-.chart-hover {
-  fill: color-mix(in srgb, var(--text) 7%, transparent);
-}
-.chart-empty {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-.dive-axis {
-  display: flex;
-  justify-content: space-between;
-  padding-left: var(--space-10);
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-  margin-top: var(--space-2);
-}
-.tooltip-section {
-  margin-top: var(--space-2);
-  font-size: var(--text-2xs);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
 }
 
 /* Activity panel: ‹ Yesterday › */
