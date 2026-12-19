@@ -225,7 +225,7 @@
 <!-- Its header, where the host wants it: a task's own page, tab-focused, has it up in the app's title bar (ATM-830) -->
 {#snippet head()}
   <div class="detail-head">
-    <h3>
+    <h3 class="detail-title">
       <span class="detail-muted" id="detail-key"><TaskKey {task} /></span>
       {task.name}{#if archived}<span class="archived-tag" id="detail-archived"> · archived</span>{/if}
     </h3>
@@ -683,10 +683,13 @@
     gap: var(--space-6);
     margin-bottom: var(--space-5);
   }
-  .detail-head h3 {
+  /* Its size and spacing whole here: h3.detail-title outranks the panels' rule for a heading in the details
+     (DetailPanel's, TaskPage's) */
+  .detail-head h3.detail-title {
     flex: 1 1 auto;
     margin-bottom: 0;
     padding-right: 0;
+    font-size: var(--text-2xl);
     line-height: 1.3;
   }
   /* The header's buttons: the task's page (ATM-805), then the × */
@@ -695,10 +698,18 @@
     align-items: center;
     gap: var(--space-3);
   }
-  .detail-head .detail-close {
-    position: static;
+  .detail-close {
     flex: none;
     padding: 0;
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: var(--text-3xl);
+    line-height: 1;
+    cursor: pointer;
+  }
+  .detail-close:hover {
+    color: var(--text);
   }
   /* Tab-focused, a task's page has its header up in the app's title bar (ATM-830): on one line */
   :global(#app-titlebar-page) .detail-head {

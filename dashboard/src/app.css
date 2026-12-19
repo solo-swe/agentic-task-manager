@@ -459,36 +459,7 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
   padding-left: var(--space-7);
 }
 
-/* A scrolling dialog (Dialog.svelte's scrollItem: Help, What's new; T-282): the title stays, with a hairline under it,
-   and the content scrolls below it without a scrollbar. Once it has scrolled, the title compacts, as the dashboard's
-   title bar does */
-.detail-panel.scrolling {
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  transition: padding-top 0.2s ease;
-}
-.detail-panel.scrolling.scrolled {
-  padding-top: var(--space-7);
-}
-.detail-panel.scrolling > h3 {
-  margin: 0;
-  padding-bottom: var(--space-6);
-  border-bottom: 1px solid var(--border);
-  transition:
-    font-size 0.2s ease,
-    padding 0.2s ease;
-}
-.detail-panel.scrolling.scrolled > h3 {
-  font-size: var(--text-xl);
-  padding-bottom: var(--space-4);
-}
-.detail-panel.scrolling > .detail-close {
-  transition: top 0.2s ease;
-}
-.detail-panel.scrolling.scrolled > .detail-close {
-  top: 10px;
-}
+/* A scrolling dialog's content (Dialog.svelte's scrollItem, which has the rest of its styles) */
 .dialog-scroll {
   flex: 1 1 auto;
 }
@@ -3676,85 +3647,6 @@ html[data-layout='tab'] .document-page {
 }
 .doc-grip:hover {
   opacity: 1;
-}
-
-.detail-overlay {
-  display: none;
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--overlay);
-  z-index: 100;
-  justify-content: center;
-  align-items: center;
-}
-
-.detail-overlay.open {
-  display: flex;
-}
-
-.detail-panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-9);
-  max-width: 640px;
-  width: 90%;
-  max-height: 80vh;
-  overflow-y: auto;
-  position: relative;
-}
-.detail-panel h3 {
-  font-size: var(--text-2xl);
-  margin-bottom: var(--space-7);
-  padding-right: var(--space-10);
-}
-/* A task's own page (ATM-805): the details at the page's width, up to a reading width, scrolling inside as the
-   panel does */
-.task-page {
-  /* Down to the status bar (basis 0, as the boards, T-265), its sections scrolling inside */
-  flex: 1 1 0;
-  display: flex;
-  justify-content: center;
-  min-height: 320px;
-}
-.task-page-panel.detail-panel {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: 960px;
-  max-height: none;
-  overflow: hidden;
-  padding: var(--space-7) var(--space-8);
-}
-.task-page-missing {
-  color: var(--text-muted);
-}
-/* Tab-focused (ATM-830, Hakan in CR-228): a task's page is the tab's content, not a panel: the whole width, no frame;
-   its header is up in the app's title bar. The webapp's and the project-focused layout's are as above */
-html[data-layout='tab'] .task-page-panel.detail-panel {
-  max-width: none;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-}
-.detail-close {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: var(--text-3xl);
-  cursor: pointer;
-  line-height: 1;
-}
-
-.detail-close:hover {
-  color: var(--text);
 }
 
 /* The views: a strip of tabs on a panel that fills the rest of the window */

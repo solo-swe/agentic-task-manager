@@ -73,14 +73,39 @@
 </div>
 
 <style>
-  /* T-280: a task's details (not the dialogs sharing .detail-panel): the title and badges stay; below, the section
-     rail and the sections (TaskDetails.svelte) */
-  #detail-panel {
-    padding: var(--space-7) var(--space-8);
-    max-width: 680px;
-    overflow: hidden;
+  /* Over the page, dimmed, the details in its middle; shown while a task is open (ATM-745: from app.css, where the
+     dialogs shared it) */
+  .detail-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: var(--overlay);
+    z-index: 100;
+    justify-content: center;
+    align-items: center;
+  }
+  .detail-overlay.open {
+    display: flex;
+  }
+  /* T-280: the title and badges stay; below, the section rail and the sections (TaskDetails.svelte) */
+  .detail-panel {
     display: flex;
     flex-direction: column;
+    position: relative;
+    width: 90%;
+    max-width: 680px;
+    max-height: 80vh;
+    overflow: hidden;
+    padding: var(--space-7) var(--space-8);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+  }
+  /* A heading in the details, as before the move (the title's own size is TaskDetails') */
+  .detail-panel :global(h3) {
+    font-size: var(--text-2xl);
+    margin-bottom: var(--space-7);
+    padding-right: var(--space-10);
   }
   .detail-open-page {
     display: inline-flex;
