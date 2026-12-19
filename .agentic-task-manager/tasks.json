@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1143,
+    "next_number": 1145,
     "review": "async"
   },
   "tasks": [
@@ -3108,7 +3108,7 @@
       "description": "The rest of ATM-683 (CR-130), from the audit's §7 ([the report](docs/codebase-audit-2026-11.md#repetition-and-abstractions-reported-4)). No behaviour change; the unit tests and the functional e2e are the check, the timed tests too.\n\n## Pieces\n- **`ReviewPage.svelte`** (about 1,850 lines): the file tree, submit, the overview, the comments and the keys, each a component or module of its own under `src/lib/reviews/`.\n- **`state.svelte.ts`** (about 1,150 lines): the saved view, the app update, the project cache and the loader out of the state class.\n- **`request<T>(url, {method, body, since})`** in `api/http.ts` returning `{status, body, etag}` and mapping `{error}` the same way, for the six fetch wrappers; URL building only in `http.ts`. `ipcFetch` honouring `init` (D14) needs a decision first: in the app there are no ETags; ask Hakan what it should mean before changing it.\n- **Styles and controls:** `app.css`'s component styles into their components (`.detail-*` first), `DetailPanel`'s inline styles as classes on tokens, the hand-made popovers (Progress, Activity) and the project selector's listbox as Bits UI pieces, the card's `div role=button` a button; `<SprintBadge>` and `<TaskWaits>` shared by the two cards.\n\nOne piece per commit, in one run.\n\n## After the analysis (ATM-1106, CR-440)\n**The review page's split comes first,** before the other pieces: ATM-980 and ATM-981 wait for it ([the analysis](docs/code-reviews-analysis.md) §3.3). `ReviewPage.svelte` is now about 2,430 lines. Split it so that drafts, threads, the file tree and the header each own their state; the other pieces follow, one per commit.\n\n## Tests\nComponent tests for each new component; the functional e2e; the screenshots once at the release.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/ReviewPage.svelte",
@@ -3117,7 +3117,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-12-18T18:59:00Z",
+      "updated_at": "2026-12-19T07:34:19Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "review": "async",
@@ -3157,16 +3157,21 @@
           "at": "2026-12-18T18:45:53Z",
           "kind": "failure",
           "text": "lease expired (claude:04883633)"
+        },
+        {
+          "at": "2026-12-19T07:34:19Z",
+          "kind": "answer",
+          "text": "The project selector as a Bits UI Command changes what aria-selected means: today it marks the current project, and projects.spec.ts:164 and ProjectSelector.component.test.ts:54 test that. Make it a Command (aria-selected then follows the keyboard, the current project marked another way), or keep the listbox? → Bits UI Combobox: the current project stays the selected item, the keyboard row is highlighted, Overview an extra item. Check what Combobox puts in aria-selected, and change projects.spec.ts and ProjectSelector.component.test.ts only if it differs.; The saved view and the loader out of the state class change every component that reads them: here, or a follow-up task? → A follow-up task, not ATM-745.; request<T> in api/http.ts: in the app there are no ETags. What should since mean for ipcFetch (D14): ignored, or a version the app keeps? → Ignored: in the app every request is answered in full, since only matters over HTTP.; The rest of app.css’s component styles (about 4,500 lines) into their components: here, or a follow-up task? → A follow-up task: ATM-745 moves the .detail-* styles first, the rest of app.css is its own task.",
+          "by": "claude:04883633"
         }
       ],
-      "waiting_on": "user",
-      "questions": [
-        "The project selector as a Bits UI Command changes what aria-selected means: today it marks the current project, and projects.spec.ts:164 and ProjectSelector.component.test.ts:54 test that. Make it a Command (aria-selected then follows the keyboard, the current project marked another way), or keep the listbox?",
-        "The saved view and the loader out of the state class change every component that reads them: here, or a follow-up task?",
-        "request<T> in api/http.ts: in the app there are no ETags. What should since mean for ipcFetch (D14): ignored, or a version the app keeps?",
-        "The rest of app.css’s component styles (about 4,500 lines) into their components: here, or a follow-up task?"
-      ],
-      "blocked_at": "2026-12-18T18:59:00Z"
+      "blocks": [
+        {
+          "from": "2026-12-18T18:59:00Z",
+          "to": "2026-12-19T07:34:19Z",
+          "on": "user"
+        }
+      ]
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a9476f7fe2b6",
@@ -22441,6 +22446,72 @@
         "01a24d86-2614-7764-b52d-b5e35df38885"
       ],
       "number": 1142
+    },
+    {
+      "id": "01a28d39-3a5d-7105-8e39-c02fa54551ea",
+      "name": "The saved view and the loader out of the state class",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "audit"
+      ],
+      "description": "Split from ATM-745 (Hakan's answer): `dashboard/src/lib/state.svelte.ts` keeps the saved view and the loader in its state class; each becomes a module of its own, as the app update (`update-offer.svelte.ts`) and the project cache (`project-cache.svelte.ts`) did in bb12995. Every component that reads them changes to read the new module. No behavior change.\n\n## Tests\nUnit tests for each new module; the components' tests updated; the functional e2e.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/state.svelte.ts"
+      ],
+      "created_at": "2026-12-19T07:34:27Z",
+      "updated_at": "2026-12-19T07:34:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T07:34:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a20a7f-82f6-7703-ac29-a9467398cf03"
+      ],
+      "number": 1143
+    },
+    {
+      "id": "01a28d39-3a5d-7105-8e39-c0301cc69609",
+      "name": "The rest of app.css's component styles into their components",
+      "type": "refactor",
+      "priority": "P3",
+      "labels": [
+        "audit"
+      ],
+      "description": "Split from ATM-745 (Hakan's answer): ATM-745 moves the `.detail-*` styles; the rest of `dashboard/src/app.css`'s component styles (about 4,500 lines) move into the components they style, on the tokens (`var(--space-N)`, `var(--radius-…)`, `var(--text-…)`), one area per commit. No visual change.\n\n## Tests\nThe functional e2e; the screenshots at the release show nothing moved.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a20a7f-82f6-7703-ac29-a9467398cf03"
+      ],
+      "files": [
+        "dashboard/src/app.css"
+      ],
+      "created_at": "2026-12-19T07:34:27Z",
+      "updated_at": "2026-12-19T07:34:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T07:34:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a20a7f-82f6-7703-ac29-a9467398cf03"
+      ],
+      "number": 1144
     }
   ]
 }
