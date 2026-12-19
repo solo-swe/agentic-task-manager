@@ -67,6 +67,18 @@ impl GitVcs {
             .collect())
     }
 
+    /// Where each line of `path` (as the project shows it) at `at` was put by its last change, over the whole history
+    /// (ADR-018 §4.4): the commit that last changed it, and the file's path and the line's number there, renames
+    /// followed. A line nobody changed since the root commit is the root's.
+    ///
+    /// # Errors
+    /// A path outside this repository; `at` isn't a commit, the file isn't there, or git fails.
+    pub fn line_origins(&self, at: &Rev, path: &ProjectPath) -> Result<Vec<LineOrigin>> {
+        // `at` alone: git blames back to the root, and every line has its commit, the root's marked as its boundary
+        let lines = self.porcelain(&[], at, at, true, path)?;
+        Ok(lines.into_iter().map(|record| record.origin).collect())
+    }
+
     /// The reverse blame of `path` (as the project shows it) at `from`, over `from..to`.
     ///
     /// # Errors

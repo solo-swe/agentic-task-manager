@@ -13,7 +13,7 @@ use atm_fs::git::Git;
 
 use crate::{
     BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, GitVcs, Gitlink,
-    KeepName, LineRange, Listing, Rev, ReverseBlameLine,
+    KeepName, LineOrigin, LineRange, Listing, Rev, ReverseBlameLine,
 };
 
 /// What atm asks of a project's version control.
@@ -63,6 +63,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<ObjectId>;
     fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>>;
     fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>>;
+    fn line_origins(&self, at: &Rev, path: &ProjectPath) -> Result<Vec<LineOrigin>>;
     fn blame_reverse(
         &self,
         from: &Rev,
@@ -248,6 +249,9 @@ impl VersionControl for GitVcs {
     }
     fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>> {
         GitVcs::blame(self, from, to, path)
+    }
+    fn line_origins(&self, at: &Rev, path: &ProjectPath) -> Result<Vec<LineOrigin>> {
+        GitVcs::line_origins(self, at, path)
     }
     fn blame_reverse(
         &self,

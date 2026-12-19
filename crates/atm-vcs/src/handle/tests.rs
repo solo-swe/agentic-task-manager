@@ -63,6 +63,11 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     );
     assert!(
         handle
+            .line_origins(&rev, &ProjectPath::parse("a.md").unwrap())
+            .is_err()
+    );
+    assert!(
+        handle
             .blame_reverse(&rev, &rev, &ProjectPath::parse("a.md").unwrap())
             .is_err()
     );

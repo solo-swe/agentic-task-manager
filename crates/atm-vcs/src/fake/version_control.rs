@@ -12,8 +12,8 @@ use super::range_comparison;
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
     BlameLine, CommitPairing, CommitRange, Diff, DiffOptions, FileChange, Gitlink, KeepName,
-    LineRange, ListedFile, ListedSubmodule, Listing, Rev, ReverseBlameLine, Vcs, VersionControl,
-    WHOLE_TREE,
+    LineOrigin, LineRange, ListedFile, ListedSubmodule, Listing, Rev, ReverseBlameLine, Vcs,
+    VersionControl, WHOLE_TREE,
 };
 
 /// The version control of a [`FakeRepository`].
@@ -552,6 +552,15 @@ impl VersionControl for FakeGit {
             origin.path = ends.shown(&origin.path);
         }
         Ok(lines)
+    }
+    fn line_origins(&self, at: &Rev, path: &ProjectPath) -> Result<Vec<LineOrigin>> {
+        let repo = self.repo();
+        let ends = repo.blame_ends(at, at, path)?;
+        let mut origins = blame::line_origins(&repo.commits, &ends.to, &ends.path)?;
+        for origin in &mut origins {
+            origin.path = ends.shown(&origin.path);
+        }
+        Ok(origins)
     }
     fn blame_reverse(
         &self,

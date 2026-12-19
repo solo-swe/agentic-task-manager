@@ -10,11 +10,19 @@
 use std::fmt;
 use std::num::NonZeroU32;
 
-use atm_common::review::ReviewRef;
-use atm_common::{Error, Instant, ObjectId, Result, TaskKey};
+use atm_common::review::{ChainId, ReviewRef};
+use atm_common::{Actor, Error, Instant, ObjectId, Result, TaskKey};
 use atm_vcs::{DiffOptions, KeepName, Rev, VersionControl};
 use serde::{Deserialize, Serialize};
 
+mod anchor;
+pub use anchor::{
+    Anchor, FileVersion, LivePosition, Placement, Snippet, anchor_at, live_anchor_at, place,
+};
+mod chain;
+pub use chain::{Chain, Comment, CommentState, Resolution};
+mod live;
+pub use live::{LiveReview, reanchor_live};
 mod attribution;
 pub use attribution::{
     ChangeOwners, CommitOwners, DeletedLine, FileOwners, LineOwner, Owner, PointerOwner, attribute,
@@ -143,17 +151,19 @@ pub fn round_keep(reference: &ReviewRef, n: RoundNumber) -> Result<KeepName> {
     })
 }
 
-/// A task's code review: append-only, a round once added never changes.
+/// A task's code review: its rounds, append-only (a round once added never changes), and its chains of comments,
+/// drafts among them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeReview {
     reference: ReviewRef,
     task: TaskKey,
     baseline: CommitId,
     rounds: Vec<Round>,
+    chains: Vec<Chain>,
 }
 
 impl CodeReview {
-    /// The review `reference` of `task`, its work starting at `baseline`, with no round yet.
+    /// The review `reference` of `task`, its work starting at `baseline`, with no round and no chain yet.
     #[must_use]
     pub fn new(reference: ReviewRef, task: TaskKey, baseline: CommitId) -> Self {
         Self {
@@ -161,7 +171,70 @@ impl CodeReview {
             task,
             baseline,
             rounds: Vec::new(),
+            chains: Vec::new(),
         }
+    }
+
+    /// Its chains, oldest first, drafts included: [`Chain::visible_to`] says whose eyes each is for.
+    #[must_use]
+    pub fn chains(&self) -> &[Chain] {
+        &self.chains
+    }
+
+    /// Adds `chain`.
+    ///
+    /// # Errors
+    /// `Refused` when the review has a chain of its ID already, or hasn't the round it was made in.
+    pub fn add_chain(&mut self, chain: Chain) -> Result<()> {
+        if self.chains.iter().any(|c| c.id == chain.id) {
+            return Err(Error::Refused(format!(
+                "{} has a chain {} already",
+                self.reference, chain.id.0
+            )));
+        }
+        if self.rounds.get(chain.made_in.index()).is_none() {
+            return Err(Error::Refused(format!(
+                "{}: chain {} is made in round {}, which it hasn't",
+                self.reference, chain.id.0, chain.made_in
+            )));
+        }
+        self.chains.push(chain);
+        Ok(())
+    }
+
+    /// Chain `id`, to reply in, publish a draft of or resolve.
+    ///
+    /// # Errors
+    /// `NotFound` when the review hasn't it.
+    pub fn chain_mut(&mut self, id: &ChainId) -> Result<&mut Chain> {
+        let reference = &self.reference;
+        self.chains
+            .iter_mut()
+            .find(|c| &c.id == id)
+            .ok_or_else(|| Error::NotFound(format!("{reference} has no chain {}", id.0)))
+    }
+
+    /// Whether `reader` may approve it: refused while a chain they can see is open, one begun by a draft of their own
+    /// included (ATM-1135). A draft is a comment in the review, so this is the one check, with nothing joined in from
+    /// elsewhere; the page, the CLI and the REST route all ask it.
+    ///
+    /// # Errors
+    /// `Refused`, naming every open chain `reader` can see.
+    pub fn approval(&self, reader: &Actor) -> Result<()> {
+        let open: Vec<&str> = self
+            .chains
+            .iter()
+            .filter(|chain| chain.resolution.is_none() && chain.visible_to(reader))
+            .map(|chain| chain.id.0.as_str())
+            .collect();
+        if open.is_empty() {
+            return Ok(());
+        }
+        Err(Error::Refused(format!(
+            "{} can't be approved while comments are open: {}",
+            self.reference,
+            open.join(", ")
+        )))
     }
 
     #[must_use]

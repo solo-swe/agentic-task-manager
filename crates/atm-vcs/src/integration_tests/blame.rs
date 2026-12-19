@@ -225,6 +225,75 @@ fn a_ranges_blame_is_gits_and_the_fake_says_the_same() {
     assert!(fake.blame(&r("base"), &r("four"), &gone).is_err());
 }
 
+/// ADR-018 §4.4: where each line's last change put it, over the whole history, as git blames a commit alone, and the
+/// fake saying the same: lines of the root, a line changed and one put on top, followed through a rename, a file
+/// added later, a file whose last newline came later
+#[test]
+fn a_files_line_origins_are_gits_and_the_fake_says_the_same() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    let mut fake = crate::fake::FakeRepository::default();
+    let ids = build(&vcs, &mut fake);
+    let fake = fake.handle();
+    let by_git_id = |id: &ObjectId| ids.iter().find(|(_, sha)| *sha == id).unwrap().0.clone();
+    let by_fake_id = |id: &ObjectId| {
+        HISTORY
+            .iter()
+            .find(|commit| crate::fake::id(commit.name) == *id)
+            .unwrap()
+            .name
+            .to_owned()
+    };
+    let named = |origins: Vec<crate::LineOrigin>, name_of: &dyn Fn(&ObjectId) -> String| {
+        origins
+            .into_iter()
+            .map(|o| format!("{}:{}:{}", name_of(&o.commit), o.path, o.line.0))
+            .collect::<Vec<_>>()
+    };
+    let cases = [
+        ("base", "a.md"),
+        ("two", "a.md"),
+        ("three", "a.md"),
+        ("moved", "b.md"),
+        ("four", "b.md"),
+        ("trim", "b.md"),
+        ("added", "c.md"),
+        ("base", "e.md"),
+        ("three", "e.md"),
+    ];
+    for (at, file) in cases {
+        let file = atm_common::ProjectPath::parse(file).unwrap();
+        let by_git = vcs.line_origins(&Rev::of(&ids[at]), &file).unwrap();
+        let by_fake = fake.line_origins(&r(at), &file).unwrap();
+        assert_eq!(
+            named(by_fake, &by_fake_id),
+            named(by_git, &by_git_id),
+            "{at} {file}"
+        );
+    }
+    // What both said, for one: the line put on top, the root's lines through the rename, the changed line's commit
+    let four = vcs
+        .line_origins(
+            &Rev::of(&ids["four"]),
+            &atm_common::ProjectPath::parse("b.md").unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        named(four, &by_git_id),
+        [
+            "four:b.md:1",
+            "base:a.md:1",
+            "three:a.md:2",
+            "base:a.md:3",
+            "three:a.md:4"
+        ]
+    );
+    // A file not there: refused by both
+    let gone = atm_common::ProjectPath::parse("gone.md").unwrap();
+    assert!(vcs.line_origins(&Rev::of(&ids["four"]), &gone).is_err());
+    assert!(fake.line_origins(&r("four"), &gone).is_err());
+}
+
 #[test]
 fn a_submodules_blame_names_its_paths_from_the_projects_root_in_git_and_the_fake() {
     let dir = scratch();

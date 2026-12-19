@@ -147,6 +147,43 @@ pub(super) fn blame(
     to: &ObjectId,
     path: &ProjectPath,
 ) -> Result<Vec<BlameLine>> {
+    let origins = walk_back(commits, &history(commits, from), to, path)?;
+    Ok(origins
+        .into_iter()
+        .enumerate()
+        .map(|(n, origin)| BlameLine {
+            line: number(n),
+            origin,
+        })
+        .collect())
+}
+
+/// Where each line of `path` at `at` was put by its last change, back through the whole history: no line is left
+/// without one.
+///
+/// # Errors
+/// `at` isn't held, or hasn't the file, as git refuses them.
+pub(super) fn line_origins(
+    commits: &HashMap<ObjectId, RepositoryCommit>,
+    at: &ObjectId,
+    path: &ProjectPath,
+) -> Result<Vec<LineOrigin>> {
+    let origins = walk_back(commits, &HashSet::new(), at, path)?;
+    // With no boundary, the walk ends at the commit that added the file or the root, where every line left is placed
+    Ok(origins.into_iter().flatten().collect())
+}
+
+/// Each line of `path` at `to`, the commit that last changed it: walked back from `to` through each commit's parent,
+/// stopping at a commit of `boundary` (whose lines are left with none) or where the file was added (or the root).
+///
+/// # Errors
+/// `to` isn't held, or hasn't the file, as git refuses them.
+fn walk_back(
+    commits: &HashMap<ObjectId, RepositoryCommit>,
+    boundary: &HashSet<ObjectId>,
+    to: &ObjectId,
+    path: &ProjectPath,
+) -> Result<Vec<Option<LineOrigin>>> {
     let data = commits
         .get(to)
         .and_then(|commit| commit.files.get(path.as_str()))
@@ -155,7 +192,6 @@ pub(super) fn blame(
                 "git blame failed: fatal: no such path {path} in {to}"
             ))
         })?;
-    let boundary = history(commits, from);
     let mut lines = lines_of(data);
     let mut origins: Vec<Option<LineOrigin>> = vec![None; lines.len()];
     // Each line not placed yet: its number at the end, and where it is in the version being looked at
@@ -196,14 +232,7 @@ pub(super) fn blame(
         }
         (pending, sha, at_path, lines) = (still, parent_sha, old_path, old);
     }
-    Ok(origins
-        .into_iter()
-        .enumerate()
-        .map(|(n, origin)| BlameLine {
-            line: number(n),
-            origin,
-        })
-        .collect())
+    Ok(origins)
 }
 
 /// The commits of `from..to` that changed `lines` of `path` at `to`, newest first, as git's line log follows them: a

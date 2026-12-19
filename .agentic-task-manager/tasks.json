@@ -22547,14 +22547,14 @@
       "description": "Task 3 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: comments that follow their line.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore any page or command: `Anchor`, `anchor_at()`, `Snippet`, `Chain`, `Comment`, `Resolution`, `place()`, and `LiveReview` with `reanchor_live` (§4.7), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, `FixedClock`, chains in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- The anchor (§4.4): `Anchor::Line(LineOrigin)` (the file as the commit that last changed the line had it, and the line in it), `Live`, `File` and `Review`, with the snippet kept. `anchor_at()` makes it from what the page shows.\n- `place()` (§4.5): a chain found again in any round or span, through `path_in` across renames (§4.5.1); else outdated (naming the commit and task that changed it), on a deleted line, or lost after a rewrite, always with its snippet.\n- A comment, and a reviewer's draft, is taken on any line of any file the page shows, in any round or span: the refusal \"isn't one of the round's files\" goes (ATM-1020, ATM-1111, ATM-1127).\n- Where each thread stands, on the page (the threads sidebar, [the review page design](docs/review-page-design.md) §5, and Jump to the round it was made in) and in `atm review comments`.\n- Live comments (§4.7): an uncommitted line anchored `Live`, re-anchored by `reanchor_live` when `atm vcs commit` commits it.\n- Old reviews' anchors (round and lines) read as they are.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite: `atm review comment` on a file an earlier round changed, viewed at a later one.\n- e2e: a comment following its line through a round that moved it; an outdated one with its snippet.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27ae0-505b-741b-a769-167afd8ba8eb",
         "01a28d6b-37d1-7101-a6d0-84ee94da145c"
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T21:43:17Z",
+      "updated_at": "2026-12-19T22:41:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22569,7 +22569,13 @@
         "01a28bd7-b1b4-7382-b8d2-89404971b575",
         "01a2874d-99ae-7091-aebf-8b0600fd9836"
       ],
-      "number": 1130
+      "number": 1130,
+      "started_at": "2026-12-19T22:41:37Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28be3-9d01-7582-b632-5b079d96e85a",

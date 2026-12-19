@@ -151,6 +151,81 @@ fn a_file_not_at_to_or_an_end_not_held_is_refused_as_git_refuses_it() {
     }
 }
 
+/// `vcs`'s line origins of `file` at `at`, as a row of `commit:path:line`
+fn origins_row(vcs: &dyn VersionControl, at: &str, file: &str) -> Vec<String> {
+    vcs.line_origins(&r(at), &path(file))
+        .unwrap()
+        .iter()
+        .map(|o| {
+            let name = NAMES.iter().find(|name| id(name) == o.commit).unwrap();
+            format!("{name}:{}:{}", o.path, o.line.0)
+        })
+        .collect()
+}
+
+#[test]
+fn each_lines_origin_is_the_last_commit_to_change_it_back_to_the_files_first() {
+    let vcs = history().handle();
+    let cases: &[(&str, &str, &[&str])] = &[
+        // the commit that added the file: every line its own
+        (
+            "base",
+            "a.md",
+            &["base:a.md:1", "base:a.md:2", "base:a.md:3"],
+        ),
+        // one line changed: it, the others the first commit's
+        ("two", "a.md", &["base:a.md:1", "two:a.md:2", "base:a.md:3"]),
+        // changed twice, and a line added: the last change
+        (
+            "three",
+            "a.md",
+            &["base:a.md:1", "three:a.md:2", "base:a.md:3", "three:a.md:4"],
+        ),
+        // through a rename: at the old path
+        (
+            "four",
+            "b.md",
+            &[
+                "four:b.md:1",
+                "base:a.md:1",
+                "three:a.md:2",
+                "base:a.md:3",
+                "three:a.md:4",
+            ],
+        ),
+        // a file added later, on top of others
+        ("added", "c.md", &["added:c.md:1"]),
+    ];
+    for (at, file, expected) in cases {
+        assert_eq!(origins_row(&*vcs, at, file), *expected, "{at} {file}");
+    }
+}
+
+#[test]
+fn line_origins_refuse_a_file_not_there_and_a_commit_not_held_and_name_a_submodules_paths() {
+    let vcs = history().handle();
+    for (at, file, says) in [
+        ("base", "b.md", "no such path b.md"),
+        ("gone", "a.md", "bad revision 'gone'"),
+    ] {
+        let refused = vcs.line_origins(&r(at), &path(file)).unwrap_err();
+        assert!(refused.to_string().contains(says), "{at} {file}: {refused}");
+    }
+    let project = FakeRepository {
+        submodules: vec![("vendor/lib".to_owned(), Some(history()))],
+        ..FakeRepository::default()
+    };
+    let lib = project.handle().submodule_at("vendor/lib").unwrap();
+    assert_eq!(
+        origins_row(&*lib, "two", "vendor/lib/a.md"),
+        [
+            "base:vendor/lib/a.md:1",
+            "two:vendor/lib/a.md:2",
+            "base:vendor/lib/a.md:3"
+        ]
+    );
+}
+
 #[test]
 fn a_submodules_blame_names_its_paths_from_the_projects_root() {
     let project = FakeRepository {

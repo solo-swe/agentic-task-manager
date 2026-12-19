@@ -350,3 +350,29 @@ fn a_range_whose_ends_are_one_commit_has_nothing_in_it() {
         "no --reverse for a range with nothing in it"
     );
 }
+
+/// A file at one commit, over the whole history: every line has its origin, the root's too, whatever git marks it
+#[test]
+fn line_origins_are_where_each_line_was_last_changed_the_roots_lines_the_roots() {
+    let porcelain = [
+        record(C1, 1, 1, Mark::Boundary, "old.md", "from the root"),
+        record(C2, 3, 2, Mark::Previous(C1), "a.md", "changed"),
+    ]
+    .concat();
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&asked(&[], "tip", "a.md"), &porcelain)
+            .fails(
+                &asked(&[], "tip", "gone.md"),
+                128,
+                "fatal: no such path gone.md in tip",
+            ),
+    );
+    let vcs = vcs(&git);
+    assert_eq!(
+        vcs.line_origins(&rev("tip"), &path("a.md")).unwrap(),
+        [origin(C1, "old.md", 1), origin(C2, "a.md", 3)]
+    );
+    let refused = vcs.line_origins(&rev("tip"), &path("gone.md")).unwrap_err();
+    assert!(refused.to_string().contains("no such path"), "{refused}");
+}
