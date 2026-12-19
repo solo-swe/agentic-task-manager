@@ -320,11 +320,15 @@ impl CodeReview {
         Self { reference, task, baseline, rounds: Vec::new(), chains: Vec::new() }
     }
 
-    /// Adds a round at `commit`, with its author's note (`--summary-file`). Refused when the commit doesn't descend
-    /// from where the round starts (a rewrite is recorded first, §4.6), so every round is a range of real history.
+    /// Adds a round at `commit`, with its author's note (`--summary-file`). Refused when the commit is where the round
+    /// starts (a round with nothing in it), or doesn't descend from it (a rewrite is recorded first, §4.6), so every
+    /// round is a range of real history with something in it.
     pub fn add_round(&mut self, commit: CommitId, note: Markdown, at: Instant, vcs: &impl VersionControl) -> Result<&Round> {
         let number = self.next_round();
         let start = self.start_of(number);
+        if &commit == start {
+            return Err(Error::NothingNew { start: start.clone() });
+        }
         if !vcs.is_ancestor(start, &commit)? {
             return Err(Error::NotAfter { commit, start: start.clone() });
         }
@@ -1162,6 +1166,45 @@ the model they show; that document can change without a new ADR.
 6. **A live review** (CR-453 d30 to d45) is the current working tree against a baseline commit, with no task and no
    approval, and ends by being closed ([live reviews](../live-reviews-design.md)).
 7. **The repository view** (a file browser beside the tasks, CR-453 d49) is not part of this redesign: a backlog task.
+8. **The model is tested in and out by unit tests** (Hakan, 2026-12-19): below.
+
+### 11.1 Testing the model
+
+The model of §3 and the code of §4 are built and tested **first**, before any store, route or page uses them. Each task
+above starts with its part of the model and its unit tests, and only then wires it in.
+
+- **A layer with no I/O.** Every abstraction of §3 and every function of §4 takes what it works on (a
+  `VersionControl`, the `CommitOwners`, the review, the recorded rewrites, a clock) and returns its answer. None of
+  them starts git, reads a file, asks the clock or touches the UI itself, so all of it runs in a unit test.
+- **No git, no UI, no files, everything faked.**
+  - The VCS is atm-vcs's `FakeRepository`: an in-memory repository answering as git would. ATM-1071 teaches it blame,
+    reverse blame, a line's history, range comparison and submodule pointers, answered from the commits it holds.
+  - mockall's `MockVersionControl` stands in where a test needs a call's exact arguments, or a failure: a commit gone,
+    a timeout, a refusal.
+  - Time is `FixedClock`; owners, reviews, chains and rewrites are held in memory.
+  - That the fake answers as git does is atm-vcs's own integration tests' job, run on throwaway repositories. They are
+    the only tests of this redesign that start git.
+- **100% of the model's lines** (the crates' floors are already 100%, `tests/coverage/floors.json`), and none of its
+  files is an adapter. The number is the guardrail. **What is tested is every case:** the happy path, each refusal,
+  each class of input (empty, one, many; at and past each limit) and each pair of cases that meet. Cases sharing one
+  rule are a table of cases in a single test, each named after its §6 case where it has one.
+- **Each task's review lists its cases**, a line per case, so the reviewer checks the cases, not the coverage figure.
+
+The cases, at the least:
+
+| Abstraction | Cases |
+|---|---|
+| `RoundNumber`, `CodeReview`, `Round` (§4.1) | the first round from the baseline; the next from the round before; a commit that isn't a descendant of the round's start refused; a round at its start's own commit (nothing in it) refused, for round 1 (the baseline) and later ones; `start_of` for round 1, round n, and a round the review hasn't; a note empty, long, Markdown kept as written; `RoundNumber` zero unrepresentable |
+| `DiffRecipe`: `recipe`, `span`, `whole` | the same inputs giving the same recipe, every time; each option changing it; the recipe version changing the cache key; `span(n, n)`, `span(n, m)` with n < m, and n > m refused; `whole()` with one round and many |
+| Submodule pointers (§4.2) | added, removed, moved, unchanged; moved twice in one range, owned by the last commit to move it; a submodule inside a renamed folder; a commit in it the clone hasn't |
+| `attribute()`, `LineOwner`, `Owner` (§4.3) | C1 to C3, C9, C14; lines deleted (reverse blame) and added; a file added, deleted, emptied; a binary file; a line changed by two tasks, owned by the last; a commit atm never recorded (`Unknown`); a line from before atm |
+| `FileVersion`, `RepoPath`, `FileChange`, `FileHistory`, `path_in`, `FileFate` (§4.5.1) | each `ChangeKind`; a rename with and without changes; at the similarity limit and just under; renamed twice; renamed then deleted; deleted then added again at the same path; copied; two files swapping names |
+| `Anchor`, `anchor_at`, `Snippet` (§4.4) | each variant (`Line`, `Live`, `File`, `Review`); a range at the file's first and last lines; one line and many; a range spanning lines of two commits; a line not committed (`Live`); a selection outside the file refused |
+| `place()` (§4.5) | C4 to C6, C10 to C13; on its line; moved by lines above it; outdated, naming the commit and task; on a deleted line; in a renamed file; lost after a rewrite, its snippet kept; every round and span it is asked in |
+| `Rewrite`, `CommitPair`, `rewrite_map`, `apply` (§4.6) | C15 to C17; an amend; a rebase that reorders; a squash of many into one; a commit dropped (lost); matched by range comparison, by task key, by patch identity, and by none; two candidates for one commit; applied twice the same as once; the hook's map and the comparison's agreeing and disagreeing |
+| `LiveReview`, `reanchor_live` (§4.7) | the baseline changed, anchors untouched; a live line committed whole, in part, and discarded; a commit holding lines of two live chains |
+| `ReviewIndex`, `ChainIndex`, `annotate`, `LineAnnotation` (§4.8) | a line, a range, a whole file; at a commit and in the working copy; through a rename and a rewrite; a line with no task; one commit in many reviews; a chain on an earlier version (`Earlier`) and on the current one |
+| The branches setting (§5.1) | absent (shared, the default); `shared`; `task`; malformed (read as absent; `atm doctor` says so) |
 
 **The sprint's other tasks this changes:**
 - **ATM-628** (the live review flow): settled differently on CR-453 (d36 to d45). A live review has no task and no

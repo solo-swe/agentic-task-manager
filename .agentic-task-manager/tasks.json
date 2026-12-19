@@ -18911,7 +18911,7 @@
         "reviews",
         "storage"
       ],
-      "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`): about 600 diffs take 41 MB in this repository, and every round's commit carries a diff of a diff. Hakan proposed in CR-422 (c15) that a round store how to compute its diff, never the diff. The design is [ADR-018, the reviews redesign](docs/adr/ADR-018-reviews-redesign.md), reviewed in CR-453. This task is its §11 task 1; ATM-1129 to ATM-1133 are tasks 2 to 6.\n\n## Change (task 1)\n- **A round is one commit and its note** (ADR-018 §4.1): `Round { number: RoundNumber, commit: CommitId, note: Markdown, at: Instant }`. Its start is derived: the round before's commit, or the review's baseline for round 1. `rounds/N.json` holds `{commit, note, version}`, no diff.\n- **Recipes derived, never stored:** `recipe(n)`, `span(n, m)` and `whole()` give a `DiffRecipe { from, to, options, version }`, the views compute the diff from it.\n- **Submodules:** a round's changes walk the submodule pointers moved between from and to (§4.2).\n- **The round keeps** (§7): each round's commit kept reachable under a ref of atm's own, pushed with the review; a clone without them says so and offers the fetch; a commit gone anyway is said, never a broken page.\n- **The cache** in the clone's VCS folder, keyed by recipe; deleting it costs only time.\n- **`--file` becomes a view** on a round (a document shown whole), not a round kind.\n- **Blame and reverse blame, a line's history and range comparison** in atm-vcs's `VersionControl` (§7.1), for tasks 2 to 6.\n- **Old reviews** read as they are: `.diff` rounds and working rounds stay readable, no migration.\n- Strongly typed throughout (the Rust guide): newtypes and `Instant`, no bare strings or numbers.\n\n## Done when\n- ATM-979's scenario tests pass on commit rounds (one task, interleaved work, binary files, renames, submodules); scenarios of round kinds that are gone are rewritten or removed.\n- A new round adds no diff: the review folder's commit holds only the round's record.\n- The diff and between-rounds views are as fast as today on a warm cache, on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the round keeps' ref; `docs/agent/reviews.md` and the skills say a round is a commit (the agent sandbox runs).\n",
+      "description": "Today each round writes its diff into the review's folder (`rounds/N.diff`): about 600 diffs take 41 MB in this repository, and every round's commit carries a diff of a diff. Hakan proposed in CR-422 (c15) that a round store how to compute its diff, never the diff. The design is [ADR-018, the reviews redesign](docs/adr/ADR-018-reviews-redesign.md), reviewed in CR-453. This task is its §11 task 1; ATM-1129 to ATM-1133 are tasks 2 to 6.\n\n## Change (task 1)\n- **A round is one commit and its note** (ADR-018 §4.1): `Round { number: RoundNumber, commit: CommitId, note: Markdown, at: Instant }`. Its start is derived: the round before's commit, or the review's baseline for round 1. `rounds/N.json` holds `{commit, note, version}`, no diff.\n- **Recipes derived, never stored:** `recipe(n)`, `span(n, m)` and `whole()` give a `DiffRecipe { from, to, options, version }`, the views compute the diff from it.\n- **Submodules:** a round's changes walk the submodule pointers moved between from and to (§4.2).\n- **The round keeps** (§7): each round's commit kept reachable under a ref of atm's own, pushed with the review; a clone without them says so and offers the fetch; a commit gone anyway is said, never a broken page.\n- **The cache** in the clone's VCS folder, keyed by recipe; deleting it costs only time.\n- **`--file` becomes a view** on a round (a document shown whole), not a round kind.\n- **Blame and reverse blame, a line's history and range comparison** in atm-vcs's `VersionControl` (§7.1), for tasks 2 to 6.\n- **Old reviews** read as they are: `.diff` rounds and working rounds stay readable, no migration.\n- Strongly typed throughout (the Rust guide): newtypes and `Instant`, no bare strings or numbers.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBuild the model before wiring it in: `RoundNumber`, `CodeReview`, `Round`, `DiffRecipe` and the submodule pointers, as a layer with no I/O. Their unit tests run with no git, no files and no UI: atm-vcs's `FakeRepository` (taught blame, reverse blame, a line's history, range comparison and submodule pointers here, its answers checked against git in atm-vcs's integration tests), mockall's `MockVersionControl` for exact calls and failures, `FixedClock`. 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Done when\n- ATM-979's scenario tests pass on commit rounds (one task, interleaved work, binary files, renames, submodules); scenarios of round kinds that are gone are rewritten or removed.\n- A new round adds no diff: the review folder's commit holds only the round's record.\n- The diff and between-rounds views are as fast as today on a warm cache, on the largest rounds here (about 290 KB).\n- `docs/security-architecture.md` covers the round keeps' ref; `docs/agent/reviews.md` and the skills say a round is a commit (the agent sandbox runs).\n",
       "requirements": [],
       "use_cases": [],
       "status": "in_review",
@@ -18925,7 +18925,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T01:21:29Z",
+      "updated_at": "2026-12-19T01:36:12Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18970,6 +18970,12 @@
           "kind": "review",
           "text": "CR-453: round 3",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T01:33:35Z",
+          "kind": "note",
+          "text": "Approved: in CR-453 (round 15)",
+          "by": "Hakan Serce"
         }
       ],
       "reviews": [
@@ -18980,7 +18986,8 @@
         }
       ],
       "review_requested_at": "2026-12-18T23:41:54Z",
-      "review_state": "waiting"
+      "review_state": "approved",
+      "reviewed_at": "2026-12-19T01:33:35Z"
     },
     {
       "id": "01a27af1-1017-7519-9139-8e7be6a7a8c5",
@@ -22324,7 +22331,7 @@
       "labels": [
         "reviews"
       ],
-      "description": "Task 2 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: lines attributed to tasks, by blame.\n\n## Change\n- `attribute()` (ADR-018 §4.3): each line of a round's diff owned by its blame origin's commit, mapped to a task by `CommitOwners`; deleted lines owned by the commit that deleted them (reverse blame); a line's history. Cached by recipe.\n- Unknown lines (C14) carry the commit and its author; a line both tasks changed (C3) belongs to the last.\n- The review page ([UI](docs/reviews-redesign-ui.md) §1): the file tree's toggle *This review* / *Everything in the range*, and the optional coloring of this review's lines against the range's others (off by default). No gutter: the page stays simple (CR-453 d47).\n- `atm review show` says which of a round's files and lines are the review's tasks'.\n- Strongly typed (the Rust guide): `CommitId`, `RepoPath`, `LineNumber`, `FileVersion`, no bare strings.\n\n## Tests\n- Unit (atm-review, atm-vcs on `FakeRepository`): ADR-018 §6's C1 to C3, C9 and C14; deleted lines; a rename (C6).\n- e2e (`reviews.spec.ts`): the tree toggle, and the coloring on and off.",
+      "description": "Task 2 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: lines attributed to tasks, by blame.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore any page or command: `attribute()`, `LineOwner`, `Owner`, and the files across renames (`FileVersion`, `RepoPath`, `FileChange`, `FileHistory`, `path_in`, `FileFate`), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, owners in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- `attribute()` (ADR-018 §4.3): each line of a round's diff owned by its blame origin's commit, mapped to a task by `CommitOwners`; deleted lines owned by the commit that deleted them (reverse blame); a line's history. Cached by recipe.\n- Unknown lines (C14) carry the commit and its author; a line both tasks changed (C3) belongs to the last.\n- The review page ([UI](docs/reviews-redesign-ui.md) §1): the file tree's toggle *This review* / *Everything in the range*, and the optional coloring of this review's lines against the range's others (off by default). No gutter: the page stays simple (CR-453 d47).\n- `atm review show` says which of a round's files and lines are the review's tasks'.\n- Strongly typed (the Rust guide): `CommitId`, `RepoPath`, `LineNumber`, `FileVersion`, no bare strings.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite for `atm review show`.\n- e2e (`reviews.spec.ts`): the tree toggle, and the coloring on and off.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22333,7 +22340,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T01:21:19Z",
+      "updated_at": "2026-12-19T01:36:45Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22356,7 +22363,7 @@
       "labels": [
         "reviews"
       ],
-      "description": "Task 3 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: comments that follow their line.\n\n## Change\n- The anchor (§4.4): `Anchor::Line(LineOrigin)` (the file as the commit that last changed the line had it, and the line in it), `Live`, `File` and `Review`, with the snippet kept. `anchor_at()` makes it from what the page shows.\n- `place()` (§4.5): a chain found again in any round or span, through `path_in` across renames (§4.5.1); else outdated (naming the commit and task that changed it), on a deleted line, or lost after a rewrite, always with its snippet.\n- A comment, and a reviewer's draft, is taken on any line of any file the page shows, in any round or span: the refusal \"isn't one of the round's files\" goes (ATM-1020, ATM-1111, ATM-1127).\n- The comment states on the page and in `atm review comments` ([UI](docs/reviews-redesign-ui.md) §2).\n- Live comments (§4.7): an uncommitted line anchored `Live`, re-anchored by `reanchor_live` when `atm vcs commit` commits it.\n- Old reviews' anchors (round and lines) read as they are.\n\n## Tests\n- Unit: C4 to C6, C10 to C13 of ADR-018 §6; each comment state; a draft on a file from an earlier round; a live comment committed and discarded.\n- CLI suite: `atm review comment` on a file an earlier round changed, viewed at a later one.\n- e2e: a comment following its line through a round that moved it; an outdated one with its snippet.",
+      "description": "Task 3 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: comments that follow their line.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore any page or command: `Anchor`, `anchor_at()`, `Snippet`, `Chain`, `Comment`, `Resolution`, `place()`, and `LiveReview` with `reanchor_live` (§4.7), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, `FixedClock`, chains in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- The anchor (§4.4): `Anchor::Line(LineOrigin)` (the file as the commit that last changed the line had it, and the line in it), `Live`, `File` and `Review`, with the snippet kept. `anchor_at()` makes it from what the page shows.\n- `place()` (§4.5): a chain found again in any round or span, through `path_in` across renames (§4.5.1); else outdated (naming the commit and task that changed it), on a deleted line, or lost after a rewrite, always with its snippet.\n- A comment, and a reviewer's draft, is taken on any line of any file the page shows, in any round or span: the refusal \"isn't one of the round's files\" goes (ATM-1020, ATM-1111, ATM-1127).\n- The comment states on the page and in `atm review comments` ([UI](docs/reviews-redesign-ui.md) §2).\n- Live comments (§4.7): an uncommitted line anchored `Live`, re-anchored by `reanchor_live` when `atm vcs commit` commits it.\n- Old reviews' anchors (round and lines) read as they are.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite: `atm review comment` on a file an earlier round changed, viewed at a later one.\n- e2e: a comment following its line through a round that moved it; an outdated one with its snippet.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22365,7 +22372,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T01:21:19Z",
+      "updated_at": "2026-12-19T01:36:45Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22390,7 +22397,7 @@
       "labels": [
         "reviews"
       ],
-      "description": "Task 4 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: owners and anchors survive a rebase, an amend or a squash.\n\n## Change\n- The `Rewrite` (§4.6): old and new ranges, its source (hook or comparison), commit pairs with their line moves; `apply()` moves `CommitOwners` and anchors together. Stored in `.agentic-task-manager/rewrites/`, committed and pushed.\n- `rewrite_map`: the range comparison, then the task key and patch identity, else lost. Run at `atm review round` and whenever a round's commit is no longer reachable (\"Without the hook\", steps 1 to 6).\n- The git `post-rewrite` hook calling `atm vcs rewritten <amend|rebase>`. **`atm db init` installs it** in every clone, where the clone reads hooks (`core.hooksPath`), keeping and calling an existing hook first. A committed hooks folder (this repository's `.githooks/`) gets it written there and atm says so, never committing it. **`atm doctor` warns** when it is missing or doesn't call atm, naming `atm db init` as the fix.\n\n## Security\nA hook that runs on a git event: `docs/security-architecture.md` is updated in the same change, and the agent sandbox runs before the release (it changes what agents' clones do).\n\n## Tests\n- Unit: C15 to C17 of ADR-018 §6 (rebase, squash, amend); a rewrite the hook recorded and one only the comparison finds; a lost commit.\n- CLI suite: `atm db init` installing the hook (none before, an existing one kept, `core.hooksPath` set); `atm doctor` with and without it; a rebase between rounds.",
+      "description": "Task 4 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: owners and anchors survive a rebase, an amend or a squash.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the hook or any command: `Rewrite`, `CommitPair`, `RewriteSource`, `rewrite_map` and `apply`, as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository` holding the history before and after the rewrite, `MockVersionControl` for exact calls and failures, owners, anchors and rewrites in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- The `Rewrite` (§4.6): old and new ranges, its source (hook or comparison), commit pairs with their line moves; `apply()` moves `CommitOwners` and anchors together. Stored in `.agentic-task-manager/rewrites/`, committed and pushed.\n- `rewrite_map`: the range comparison, then the task key and patch identity, else lost. Run at `atm review round` and whenever a round's commit is no longer reachable (\"Without the hook\", steps 1 to 6).\n- The git `post-rewrite` hook calling `atm vcs rewritten <amend|rebase>`. **`atm db init` installs it** in every clone, where the clone reads hooks (`core.hooksPath`), keeping and calling an existing hook first. A committed hooks folder (this repository's `.githooks/`) gets it written there and atm says so, never committing it. **`atm doctor` warns** when it is missing or doesn't call atm, naming `atm db init` as the fix.\n\n## Security\nA hook that runs on a git event: `docs/security-architecture.md` is updated in the same change, and the agent sandbox runs before the release (it changes what agents' clones do).\n\n## Tests beyond the model\n- The CLI suite: `atm db init` installing the hook (none before, an existing one kept, `core.hooksPath` set); `atm doctor` with and without it; a rebase between rounds.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22399,7 +22406,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T01:21:19Z",
+      "updated_at": "2026-12-19T01:36:45Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22422,7 +22429,7 @@
       "labels": [
         "reviews"
       ],
-      "description": "Task 5 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: both ways of working, first-class.\n\n## Change\n- The setting (§5.1): `meta.workflow.branches`, `shared` (the default) or `task`, with any review mode; `atm project workflow set --branches`, and Project settings ▸ Workflow ([UI](docs/reviews-redesign-ui.md) §4).\n- With `task`: the loop works each task on a branch of its own, a round is that branch's range, and approval merges it into the shared branch; a conflict makes a round of its own (§5.2). The task's details show its branch and whether it is merged.\n- The skills and `docs/agent/` say how each works; ADR-014's warning about ranges on a shared branch is withdrawn.\n\n## Security\nThe skills and agent output change: the agent sandbox runs, and `docs/security-architecture.md` covers the merge atm makes.\n\n## Tests\n- Unit: the setting read and refused when malformed; the loop's branch; merge on approval, clean and with a conflict.\n- CLI suite: a task worked, reviewed and merged on its branch; the shared default unchanged.\n- e2e: the setting on the page.",
+      "description": "Task 5 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: both ways of working, first-class.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the loop or the page: the branches setting and the decisions it drives (which branch a task is worked on, what a round's range is, when a merge happens and what a conflict makes), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures): 100% of their lines, and every case §11.1's table lists for them (absent, `shared`, `task`, malformed), each a row of a table of cases; the review lists the cases.\n\n## Change\n- The setting (§5.1): `meta.workflow.branches`, `shared` (the default) or `task`, with any review mode; `atm project workflow set --branches`, and Project settings ▸ Workflow ([UI](docs/reviews-redesign-ui.md) §4).\n- With `task`: the loop works each task on a branch of its own, a round is that branch's range, and approval merges it into the shared branch; a conflict makes a round of its own (§5.2). The task's details show its branch and whether it is merged.\n- The skills and `docs/agent/` say how each works; ADR-014's warning about ranges on a shared branch is withdrawn.\n\n## Security\nThe skills and agent output change: the agent sandbox runs, and `docs/security-architecture.md` covers the merge atm makes.\n\n## Tests beyond the model\n- The CLI suite: a task worked, reviewed and merged on its branch; the shared default unchanged.\n- e2e: the setting on the page.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22431,7 +22438,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T01:21:19Z",
+      "updated_at": "2026-12-19T01:36:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22454,7 +22461,7 @@
       "labels": [
         "reviews"
       ],
-      "description": "Task 6 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: what is behind a line (§4.8).\n\n## Change\n- `ReviewIndex`, `ChainIndex` and `annotate()` / `annotate_file()`: for a line, a range or a file at a commit or the working copy, the tasks that changed it, the reviews and rounds it went through, and the comments on it (those on an earlier version marked). Nothing new stored.\n- A route for a line, a range and a file.\n- The review page ([UI](docs/reviews-redesign-ui.md) §1): an **Annotations** toggle, off by default. On, a hovered line shows **CR**, **Task** and **Comment** buttons left of its `+`, each only when the line has one; a click opens a popup listing them, or opens the one item at once; each item opens in a new tab (a comment in the review it was made in).\n- `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` for agents; the skills say to use it before changing a line whose history matters.\n- Not the repository view: that is ATM-1128.\n\n## Security\nThe route and the command are new entry points: `docs/security-architecture.md` is updated with them, and the agent sandbox runs.\n\n## Tests\n- Unit: each answer of §4.8's table, through renames and rewrites; a line with no task (C14).\n- Route tests on `MemoryRuntime`; CLI suite for `atm code annotate`.\n- e2e: the toggle, the buttons on hover, a popup with one item and with several.",
+      "description": "Task 6 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: what is behind a line (§4.8).\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the route, the page or the command: `ReviewIndex`, `ChainIndex`, `annotate()`, `annotate_file()`, `Annotator` and `LineAnnotation`, as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, reviews, chains and rewrites in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- `ReviewIndex`, `ChainIndex` and `annotate()` / `annotate_file()`: for a line, a range or a file at a commit or the working copy, the tasks that changed it, the reviews and rounds it went through, and the comments on it (those on an earlier version marked). Nothing new stored.\n- A route for a line, a range and a file.\n- The review page ([UI](docs/reviews-redesign-ui.md) §1): an **Annotations** toggle, off by default. On, a hovered line shows **CR**, **Task** and **Comment** buttons left of its `+`, each only when the line has one; a click opens a popup listing them, or opens the one item at once; each item opens in a new tab (a comment in the review it was made in).\n- `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` for agents; the skills say to use it before changing a line whose history matters.\n- Not the repository view: that is ATM-1128.\n\n## Security\nThe route and the command are new entry points: `docs/security-architecture.md` is updated with them, and the agent sandbox runs.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite for `atm code annotate`.\n- e2e: the toggle, the buttons on hover, a popup with one item and with several.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22464,7 +22471,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T01:21:19Z",
+      "updated_at": "2026-12-19T01:36:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
