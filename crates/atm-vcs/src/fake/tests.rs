@@ -441,3 +441,24 @@ fn committing_a_file_gone_from_the_working_copy_removes_it() {
     let sha = vcs.commit(&[path("a.md")], "remove a").unwrap();
     assert_eq!(vcs.file_in(&Rev::of(&sha), "a.md"), None);
 }
+
+#[test]
+fn a_diffs_file_changes_are_of_the_commits_or_trees_named_and_refused_for_others() {
+    use crate::{ChangeKind, DiffOptions};
+    let vcs = history().handle();
+    let kinds: Vec<ChangeKind> = vcs
+        .file_changes(&rev("a"), &rev("c"), &DiffOptions::default())
+        .unwrap()
+        .into_iter()
+        .map(|c| c.kind)
+        .collect();
+    assert_eq!(kinds, [ChangeKind::Modified { path: path("a.md") }]);
+    let refused = vcs
+        .file_changes(&rev("nope"), &rev("c"), &DiffOptions::default())
+        .unwrap_err();
+    assert_eq!(refused.to_string(), "nope isn't a commit or a tree here");
+    assert!(
+        vcs.file_changes(&rev("a"), &rev("nope"), &DiffOptions::default())
+            .is_err()
+    );
+}

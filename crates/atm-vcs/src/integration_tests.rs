@@ -4,6 +4,7 @@
 use super::*;
 use atm_common::ObjectId;
 
+mod changes;
 mod commit;
 mod files;
 mod history;

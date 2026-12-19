@@ -9,10 +9,38 @@ use atm_common::{Error, ObjectId, Result};
 
 use crate::{END_OF_OPTIONS, GitVcs, Rev};
 
+mod changes;
+pub use changes::{
+    BinaryPatch, ChangeKind, FileChange, FileContent, Hunk, HunkLine, HunkSide, LineCount, LineEnd,
+    LineKind, LineNumber,
+};
 mod options;
 pub use options::{
     BinaryFiles, ContextLines, DiffAlgorithm, DiffOptions, RenameDetection, Similarity,
 };
+
+/// git's options for what `options` ask of a diff's files: how renames are found (both the list and the patch need
+/// it, to pair the same files).
+fn rename_option(options: DiffOptions) -> String {
+    match options.renames {
+        RenameDetection::Off => "--no-renames".to_owned(),
+        RenameDetection::Similar(similarity) => {
+            format!("--find-renames={}%", similarity.as_percent())
+        }
+    }
+}
+
+/// git's options for the rest of what `options` ask of a diff's patch: the algorithm, the context and binary files.
+fn patch_options(options: DiffOptions) -> Vec<String> {
+    let mut args = vec![
+        format!("--diff-algorithm={}", options.algorithm.name()),
+        format!("-U{}", options.context.0),
+    ];
+    if options.binary == BinaryFiles::Patched {
+        args.push("--binary".to_owned());
+    }
+    args
+}
 
 /// `path` without Windows' extended prefix (`\\?\C:\…` is `C:\…`, `\\?\UNC\host\…` is `\\host\…`): git can't make a
 /// file under a path in that form ("Invalid argument"), which canonicalize gives. Any other path as it is.
@@ -208,6 +236,33 @@ impl GitVcs {
             patch: self.patch(&args, &[])?,
             files: self.changed_files(&args, &[])?,
         })
+    }
+
+    /// What the diff from one commit (or tree) to another did to each file, as `options` make it (ADR-018 §4.2): its
+    /// paths as the project has them. A submodule's pointer isn't a file here: the review model reads pointers with
+    /// [`Self::submodules_at`] and the submodule's own changes from its repository.
+    ///
+    /// # Errors
+    /// Either isn't a commit or a tree, or git fails.
+    pub fn file_changes(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        options: &DiffOptions,
+    ) -> Result<Vec<FileChange>> {
+        let renames = rename_option(*options);
+        let ends = [END_OF_OPTIONS, from.as_str(), to.as_str()];
+        let ask = |format: &[&str]| {
+            let mut all: Vec<&str> = DIFF.to_vec();
+            all.extend(["--ignore-submodules=all", renames.as_str()]);
+            all.extend_from_slice(format);
+            all.extend(ends);
+            self.git_with(&all, &[], None)
+        };
+        let listed = ask(&["--name-status", "-z"])?;
+        let patch_options = patch_options(*options);
+        let patch = ask(&patch_options.iter().map(String::as_str).collect::<Vec<_>>())?;
+        changes::file_changes(&listed, &patch, &|path| self.shown_path(path))
     }
 
     /// The diff of a commit range, `base` to `head`, the folders `leave_out` left out (atm's own task folder).

@@ -18,8 +18,9 @@ pub mod diff;
 #[cfg(feature = "mock")]
 pub mod fake;
 pub use diff::{
-    BinaryFiles, ChangedFile, ContextLines, Diff, DiffAlgorithm, DiffOptions, RenameDetection,
-    Similarity,
+    BinaryFiles, BinaryPatch, ChangeKind, ChangedFile, ContextLines, Diff, DiffAlgorithm,
+    DiffOptions, FileChange, FileContent, Hunk, HunkLine, HunkSide, LineCount, LineEnd, LineKind,
+    LineNumber, RenameDetection, Similarity,
 };
 mod files;
 pub use files::{Gitlink, ListedFile, ListedSubmodule, Listing};

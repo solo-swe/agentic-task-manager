@@ -5,6 +5,7 @@
 //! from the files ([`patch`]), a patch applied to a tree is refused where it doesn't fit, a commit made through it
 //! moves its `HEAD`. Every handle shares the trees and commits made through any of them.
 
+mod changes;
 pub mod patch;
 mod version_control;
 

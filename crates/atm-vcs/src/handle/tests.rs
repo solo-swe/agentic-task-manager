@@ -53,6 +53,11 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert!(!handle.in_history(&rev));
     assert!(handle.is_ancestor(&rev, &rev).is_err());
     assert!(handle.submodules_at(&rev).is_err());
+    assert!(
+        handle
+            .file_changes(&rev, &rev, &crate::DiffOptions::default())
+            .is_err()
+    );
     assert!(handle.message(&rev).is_err());
     assert!(handle.commits_between(&rev, &rev).is_err());
     assert_eq!(handle.first_commit_adding("a.md"), None);

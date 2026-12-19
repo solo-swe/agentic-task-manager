@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use atm_common::{Error, Result};
 
@@ -17,7 +18,7 @@ const NO_NEWLINE: &str = "\\ No newline at end of file";
 
 /// A text file's lines; the last marked when it has no newline after it, so that a newline added or taken away is a
 /// change of that line.
-fn lines(data: &[u8]) -> Option<Vec<String>> {
+pub(super) fn lines(data: &[u8]) -> Option<Vec<String>> {
     if data.contains(&0) {
         return None;
     }
@@ -62,12 +63,13 @@ fn write_line(patch: &mut String, sign: char, line: &str) {
 }
 
 /// A hunk's start as git writes it: the line before for none.
-fn start(at: usize, count: usize) -> usize {
+pub(super) fn start(at: usize, count: usize) -> usize {
     if count == 0 { at } else { at + 1 }
 }
 
-/// The hunks from `old` to `new`, each with no line of context: a longest common subsequence's gaps.
-fn hunks(patch: &mut String, old: &[String], new: &[String]) {
+/// The stretches of `old` and `new` that differ, in order: a longest common subsequence's gaps, each the lines of
+/// `old` it takes away and the lines of `new` it puts in their place. What lies between two is the same in both.
+pub(super) fn alignment(old: &[String], new: &[String]) -> Vec<(Range<usize>, Range<usize>)> {
     let (n, m) = (old.len(), new.len());
     let mut common = vec![vec![0usize; m + 1]; n + 1];
     for i in (0..n).rev() {
@@ -79,6 +81,7 @@ fn hunks(patch: &mut String, old: &[String], new: &[String]) {
             };
         }
     }
+    let mut stretches = Vec::new();
     let (mut i, mut j) = (0, 0);
     while i < n || j < m {
         if i < n && j < m && old[i] == new[j] {
@@ -94,18 +97,26 @@ fn hunks(patch: &mut String, old: &[String], new: &[String]) {
                 j += 1;
             }
         }
+        stretches.push((from..i, to..j));
+    }
+    stretches
+}
+
+/// The hunks from `old` to `new`, each with no line of context.
+fn hunks(patch: &mut String, old: &[String], new: &[String]) {
+    for (gone, put) in alignment(old, new) {
         let _ = writeln!(
             patch,
             "@@ -{},{} +{},{} @@",
-            start(from, i - from),
-            i - from,
-            start(to, j - to),
-            j - to
+            start(gone.start, gone.len()),
+            gone.len(),
+            start(put.start, put.len()),
+            put.len()
         );
-        for line in &old[from..i] {
+        for line in &old[gone] {
             write_line(patch, '-', line);
         }
-        for line in &new[to..j] {
+        for line in &new[put] {
             write_line(patch, '+', line);
         }
     }
@@ -144,17 +155,21 @@ fn similarity(old: &[u8], new: &[u8]) -> usize {
     common * 100 / old.len().max(new.len()).max(1)
 }
 
-/// The renames from `before` to `after`, as `git diff -M` finds them: a path gone paired with a path new whose bytes
-/// are at least half the same (git's default), the most alike first, each path in one pair at most. New path to the
-/// old one, with their similarity.
-fn renames(before: &Files, after: &Files) -> BTreeMap<String, (String, usize)> {
+/// The renames from `before` to `after`, as `git diff -M<at_least>%` finds them: a path gone paired with a path new
+/// whose bytes are at least `at_least` percent the same, the most alike first, each path in one pair at most. New path
+/// to the old one, with their similarity.
+pub(super) fn renames(
+    before: &Files,
+    after: &Files,
+    at_least: usize,
+) -> BTreeMap<String, (String, usize)> {
     let gone: Vec<&String> = before.keys().filter(|p| !after.contains_key(*p)).collect();
     let new: Vec<&String> = after.keys().filter(|p| !before.contains_key(*p)).collect();
     let mut pairs: Vec<(usize, &String, &String)> = gone
         .iter()
         .flat_map(|old| new.iter().map(move |path| (old, path)))
         .map(|(old, path)| (similarity(&before[*old], &after[*path]), *old, *path))
-        .filter(|(alike, _, _)| *alike >= 50)
+        .filter(|(alike, _, _)| *alike >= at_least)
         .collect();
     pairs.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)).then(a.2.cmp(b.2)));
     let mut found: BTreeMap<String, (String, usize)> = BTreeMap::new();
@@ -194,7 +209,8 @@ fn write_rename(
 /// The diff from `before` to `after`: each path that differs, in order, a rename once, under its new path.
 #[must_use]
 pub fn diff(before: &Files, after: &Files) -> Diff {
-    let renamed = renames(before, after);
+    // git's default: half the same
+    let renamed = renames(before, after, 50);
     let mut paths: Vec<&String> = before
         .keys()
         .chain(after.keys())

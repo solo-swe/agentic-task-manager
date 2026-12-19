@@ -8,9 +8,10 @@ use atm_common::document::DocumentSubmodule;
 use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
 
 use super::patch::{self, Files};
-use super::{CommitLogEntry, FakeRepository, RepositoryCommit, id, tree_id};
+use super::{CommitLogEntry, FakeRepository, RepositoryCommit, changes, id, tree_id};
 use crate::{
-    Diff, Gitlink, ListedFile, ListedSubmodule, Listing, Rev, Vcs, VersionControl, WHOLE_TREE,
+    Diff, DiffOptions, FileChange, Gitlink, ListedFile, ListedSubmodule, Listing, Rev, Vcs,
+    VersionControl, WHOLE_TREE,
 };
 
 /// The version control of a [`FakeRepository`].
@@ -478,6 +479,16 @@ impl VersionControl for FakeGit {
                 })
             })
             .collect()
+    }
+    /// What the diff from one commit or tree to another did to each file, as `options` ask (`changes`' module says
+    /// where that isn't git's); its submodules' pointers are not files.
+    fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
+        let repo = self.repo();
+        changes::file_changes(
+            &repo.files_or_refuse(from)?,
+            &repo.files_or_refuse(to)?,
+            *options,
+        )
     }
     fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
         let repo = self.repo();
