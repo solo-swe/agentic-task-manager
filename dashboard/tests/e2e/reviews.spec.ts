@@ -3928,6 +3928,34 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(page.locator('#review-reopen')).toBeVisible();
   });
 
+  // ATM-1134: a review atm takes long to read says so, counting the seconds, not a bare "Loading…"; one atm fails to
+  // read says why
+  test('a review read for long counts the seconds; one that fails to be read says why', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openReviews(page, tasksServer);
+    let answer: (status: number) => void = () => {};
+    const answered = new Promise<number>((resolve) => (answer = resolve));
+    await page.route(/\/api\/.*\/reviews\/CR-2(\?|$)/, async (route) => {
+      const status = await answered;
+      await route.fulfill({
+        status,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'CR-2 has no round 9' }),
+      });
+    });
+    await page.clock.install();
+    await page.goto(reviewPath(tasksServer, '/CR-2'));
+    const loading = page.locator('.reviews-loading');
+    await expect(loading).toHaveText('Loading CR-2…');
+    await page.clock.runFor(3000);
+    await expect(loading).toHaveText('Loading CR-2… still reading it, 3 s');
+    answer(404);
+    await expect(page.locator('.reviews-problem')).toContainText('CR-2 has no round 9');
+    await expect(loading).toHaveCount(0);
+  });
+
   // ATM-1111: an ended review takes no decision; it takes comments, pokes and edits, and a person reopens it, saying why
   test('an approved review offers no decision; Reopen, Poke and Edit on your own comments', async ({
     page,

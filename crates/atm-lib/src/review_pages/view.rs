@@ -314,6 +314,8 @@ pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
     drafts: &[Draft],
     me: &Actor,
 ) -> Result<(ReviewView, Vec<ShownChain>, Vec<ShownDraft>)> {
+    // Each round's tree rebuilt once for the view and every chain and draft placed in it (ATM-1134)
+    let diffs = &rounds::RoundTrees::new(diffs);
     let view = view(vcs, diffs, review, shown, against)?;
     let chains = review
         .chains

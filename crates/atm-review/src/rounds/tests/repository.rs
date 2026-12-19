@@ -793,3 +793,146 @@ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_tree
         Placement::At((5, 5))
     );
 }
+
+/// A store's rounds' diffs, faked, counting each round's reads, and keeping the trees it is given as a store kept
+/// across page loads would
+#[derive(Default)]
+struct CountedDiffs {
+    diffs: HashMap<u32, Patch>,
+    reads: std::cell::RefCell<HashMap<u32, u32>>,
+    kept: std::cell::RefCell<HashMap<u32, Rev>>,
+}
+
+impl CountedDiffs {
+    fn reads(&self) -> Vec<(u32, u32)> {
+        let mut reads: Vec<(u32, u32)> = self.reads.borrow().clone().into_iter().collect();
+        reads.sort_unstable();
+        reads
+    }
+}
+
+impl RoundDiffs for CountedDiffs {
+    fn diff_of(&self, _: &ReviewId, round: u32) -> Result<Patch> {
+        *self.reads.borrow_mut().entry(round).or_default() += 1;
+        self.diffs
+            .get(&round)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(format!("no round {round}")))
+    }
+
+    fn kept_tree(&self, _: &ReviewId, round: u32) -> Option<Rev> {
+        self.kept.borrow().get(&round).cloned()
+    }
+
+    fn keep_tree(&self, _: &ReviewId, round: u32, tree: &Rev) {
+        self.kept.borrow_mut().insert(round, tree.clone());
+    }
+}
+
+/// Rounds 1 (a range, a to b), 2 (own commits: c) and 3 (own commits: none) of `history`, and their diffs
+fn three_rounds(vcs: &Vcs) -> (Review, HashMap<u32, Patch>) {
+    let own = Patch(
+        vcs.diff_range(&rev("b"), &rev("c"), &[TASK_DIR])
+            .unwrap()
+            .patch,
+    );
+    let commits = |base: &str, head: &str, commits: &[&str]| RoundKind::Commits {
+        base: id(base).to_string(),
+        head: id(head).to_string(),
+        commits: commits.iter().map(|c| id(c).to_string()).collect(),
+    };
+    let r = review(vec![
+        round(1, range("a", "b")),
+        round(2, commits("b", "c", &["c"])),
+        round(3, commits("c", "c", &[])),
+    ]);
+    let diffs = HashMap::from([(1, Patch::default()), (2, own), (3, Patch::default())]);
+    (r, diffs)
+}
+
+/// What a review's page asks of its rounds: round 3's view since round 1, and an anchor on round 1 placed in round 3
+fn page_load<S: RoundDiffs + ?Sized>(vcs: &Vcs, rounds: &S, r: &Review) {
+    let anchor = Anchor {
+        round: 1,
+        path: Some("a.rs".into()),
+        lines: Some((1, 1)),
+        quote: Some("one".into()),
+        ..Anchor::default()
+    };
+    between(vcs, rounds, r, RoundStart::Round(1), 3).unwrap();
+    assert_eq!(
+        place(vcs, rounds, r, &anchor, 3).unwrap(),
+        Placement::At((1, 1))
+    );
+    assert_eq!(
+        text(vcs, &round_tree(vcs, rounds, r, 3).unwrap(), "b.rs").as_deref(),
+        Some("b\n")
+    );
+}
+
+/// ATM-1134: a round of own commits is rebuilt from every round before it, and a page asks for the same rounds' trees
+/// for its view and each chain; through `RoundTrees` each round's tree is rebuilt once, its diff read once
+#[test]
+fn round_trees_rebuild_each_rounds_tree_once_however_often_it_is_asked_for() {
+    let vcs = history().handle();
+    let (r, diffs) = three_rounds(&vcs);
+    // Without it, every ask rebuilds round 3 and the rounds before it
+    let alone = NoKeeping(CountedDiffs {
+        diffs: diffs.clone(),
+        ..CountedDiffs::default()
+    });
+    page_load(&vcs, &alone, &r);
+    assert!(
+        alone.0.reads().iter().all(|(_, n)| *n > 1),
+        "{:?}",
+        alone.0.reads()
+    );
+    // Through it, once each
+    let counted = NoKeeping(CountedDiffs {
+        diffs,
+        ..CountedDiffs::default()
+    });
+    let trees = super::super::RoundTrees::new(&counted);
+    page_load(&vcs, &trees, &r);
+    page_load(&vcs, &trees, &r);
+    assert_eq!(counted.0.reads(), [(1, 1), (2, 1), (3, 1)]);
+}
+
+/// ATM-1134: a tree its rounds kept is taken as it is, and one rebuilt is passed on to them to keep: a second page load
+/// on rounds that keep trees reads no diff
+#[test]
+fn a_kept_tree_is_taken_as_it_is_and_one_rebuilt_is_kept() {
+    let vcs = history().handle();
+    let (r, diffs) = three_rounds(&vcs);
+    let keeping = CountedDiffs {
+        diffs,
+        ..CountedDiffs::default()
+    };
+    page_load(&vcs, &super::super::RoundTrees::new(&keeping), &r);
+    assert_eq!(keeping.reads(), [(1, 1), (2, 1), (3, 1)]);
+    assert_eq!(
+        keeping
+            .kept
+            .borrow()
+            .keys()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>(),
+        [1, 2, 3].into()
+    );
+    // The second load: every tree kept, no diff read
+    page_load(&vcs, &super::super::RoundTrees::new(&keeping), &r);
+    assert_eq!(keeping.reads(), [(1, 1), (2, 1), (3, 1)]);
+    // A tree kept is what round_tree answers, whatever the round's diff
+    let planted = Rev::of(&tree_id(&id("planted")));
+    keeping.kept.borrow_mut().insert(3, planted.clone());
+    assert_eq!(round_tree(&vcs, &keeping, &r, 3).unwrap(), planted);
+}
+
+/// Rounds that keep no tree: `CountedDiffs`' diffs with the trait's own `kept_tree` and `keep_tree`
+struct NoKeeping(CountedDiffs);
+
+impl RoundDiffs for NoKeeping {
+    fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch> {
+        self.0.diff_of(id, round)
+    }
+}

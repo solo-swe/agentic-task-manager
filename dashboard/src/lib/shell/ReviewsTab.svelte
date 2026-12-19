@@ -108,6 +108,17 @@
   let shownText = '';
   let entriesText = '';
 
+  // A review being read for long says so, counting the seconds, rather than a bare "Loading…" (ATM-1134)
+  const SAY_WAITING_AFTER = 2;
+  let waited = $state(0);
+  const waiting = $derived(!!at.review && !shown && !problem);
+  $effect(() => {
+    waited = 0;
+    if (!waiting) return;
+    const tick = setInterval(() => waited++, 1000);
+    return () => clearInterval(tick);
+  });
+
   // Only the latest ask's answer is shown (ATM-675)
   const loads = latest();
   async function load() {
@@ -451,7 +462,11 @@
       {/if}
       <button class="reviews-back" onclick={() => go(listAddress)}>All reviews</button>
     {:else}
-      <p class="reviews-loading">Loading {at.review}…</p>
+      <p class="reviews-loading" role="status">
+        Loading {at.review}…{#if waited >= SAY_WAITING_AFTER}{' '}<span class="reviews-loading-waited"
+            >still reading it, {waited} s</span
+          >{/if}
+      </p>
     {/if}
   {:else}
     <ReviewList
@@ -482,6 +497,10 @@
   .reviews-loading {
     padding: var(--space-6);
     color: var(--text-muted);
+  }
+  .reviews-loading-waited {
+    margin-left: var(--space-2);
+    font-size: var(--text-sm);
   }
   .reviews-back {
     margin-left: var(--space-6);

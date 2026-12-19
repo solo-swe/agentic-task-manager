@@ -23,11 +23,56 @@ pub trait RoundDiffs {
     /// # Errors
     /// No such round, or the store's.
     fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch>;
+
+    /// Round `round`'s tree, when [`round_tree`] rebuilt it before and it was kept (ATM-1134); none otherwise.
+    fn kept_tree(&self, _id: &ReviewId, _round: u32) -> Option<Rev> {
+        None
+    }
+
+    /// Keeps round `round`'s tree, once [`round_tree`] rebuilt it, so it isn't rebuilt again while it is kept.
+    fn keep_tree(&self, _id: &ReviewId, _round: u32, _tree: &Rev) {}
 }
 
 impl<T: ReviewStore + ?Sized> RoundDiffs for T {
     fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch> {
         self.round_diff(id, round)
+    }
+}
+
+/// Rounds read through `S`, each round's tree rebuilt at most once while this lives (ATM-1134): a view and its
+/// chains' places ask for the same rounds' trees over and over, and a round of own commits is rebuilt from every round
+/// before it.
+pub struct RoundTrees<'a, S: RoundDiffs + ?Sized> {
+    rounds: &'a S,
+    trees: std::cell::RefCell<std::collections::BTreeMap<(ReviewId, u32), Rev>>,
+}
+
+impl<'a, S: RoundDiffs + ?Sized> RoundTrees<'a, S> {
+    /// `rounds`, none of their trees kept yet.
+    #[must_use]
+    pub fn new(rounds: &'a S) -> Self {
+        Self {
+            rounds,
+            trees: std::cell::RefCell::default(),
+        }
+    }
+}
+
+impl<S: RoundDiffs + ?Sized> RoundDiffs for RoundTrees<'_, S> {
+    fn diff_of(&self, id: &ReviewId, round: u32) -> Result<Patch> {
+        self.rounds.diff_of(id, round)
+    }
+
+    fn kept_tree(&self, id: &ReviewId, round: u32) -> Option<Rev> {
+        let kept = self.trees.borrow().get(&(id.clone(), round)).cloned();
+        kept.or_else(|| self.rounds.kept_tree(id, round))
+    }
+
+    fn keep_tree(&self, id: &ReviewId, round: u32, tree: &Rev) {
+        self.trees
+            .borrow_mut()
+            .insert((id.clone(), round), tree.clone());
+        self.rounds.keep_tree(id, round, tree);
     }
 }
 
@@ -191,11 +236,27 @@ pub fn tree(vcs: &Vcs, round: &Round, patch: &Patch) -> Result<Rev> {
 }
 
 /// Round `number`'s tree, as [`tree`] has it, and for a round of the review's own commits (ATM-786) the round
-/// before's tree with its diff applied: it is rebuilt from the rounds before it, as far back as they go.
+/// before's tree with its diff applied: it is rebuilt from the rounds before it, as far back as they go. One `store`
+/// kept ([`RoundDiffs::kept_tree`]) is taken as it is, and one rebuilt is kept.
 ///
 /// # Errors
 /// No such round, or no round before a round of own commits; a tree can't be had here, as [`tree`]'s.
 pub fn round_tree<S: RoundDiffs + ?Sized>(
+    vcs: &Vcs,
+    store: &S,
+    review: &Review,
+    number: u32,
+) -> Result<Rev> {
+    if let Some(kept) = store.kept_tree(&review.header.id, number) {
+        return Ok(kept);
+    }
+    let tree = rebuilt_tree(vcs, store, review, number)?;
+    store.keep_tree(&review.header.id, number, &tree);
+    Ok(tree)
+}
+
+/// Round `number`'s tree, made as [`round_tree`] says.
+fn rebuilt_tree<S: RoundDiffs + ?Sized>(
     vcs: &Vcs,
     store: &S,
     review: &Review,

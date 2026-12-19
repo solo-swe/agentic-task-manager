@@ -165,7 +165,9 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
             if let Some(round) = round {
                 // The same views as the page's (ATM-725): the whole change from the review's base, or since round M
                 let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
-                let view = rounds::between(&vcs_of(project)?, &store, &found, since, round)?;
+                // Each round's tree rebuilt once: round M's is on the way to round N's (ATM-1134)
+                let trees = rounds::RoundTrees::new(&store);
+                let view = rounds::between(&vcs_of(project)?, &trees, &found, since, round)?;
                 let patch = view.diff.patch;
                 if ctx.json {
                     print_json(&ReviewDiff {
