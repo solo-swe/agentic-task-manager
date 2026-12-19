@@ -10677,13 +10677,13 @@
       "description": "Zoom where people read: the code review's diff viewer and the document viewer, only there (ATM-IN-47, ATM-IN-37).\n\n## Behavior\n- **Rendered view:** zoom scales the page as a whole, like zooming a PDF. The page keeps its layout, and the text size doesn't change relative to the page.\n- **Raw or text view:** zoom changes the text size.\n- **Keys:** ⌘+, ⌘= and ⌘− zoom, and ⌘0 resets (Ctrl on Windows and Linux), in the browser and the app, only while the viewer is open. Everywhere else the keys do what they did before.\n- **Header controls:** zoom out, the level (a click resets it), zoom in.\n- The level is remembered for each view (rendered or raw) in each viewer.\n\n## Pinch to zoom: take extra care\nA trackpad pinch normally zooms the whole page: the browser's page zoom, or the webview's in the app. Inside the viewer, a pinch should zoom the page shown, and two fingers should pan it, without zooming the app around it. Check for conflicts in Chromium, WebKit (Safari and the app on macOS) and the app on Windows and Linux:\n- a pinch that starts in the viewer and ends outside it;\n- the browser's own zoom still at work around the viewer;\n- scrolling with two fingers versus panning a zoomed page.\n\n**If pinching would be confusing or would conflict anywhere, leave it out**, keep the keys and the buttons, and say so in the task's outcome.\n\n## Tests\n- Unit tests for the zoom state: the steps and limits, reset, and a level remembered for each view.\n- e2e: the keys and buttons in both viewers, the keys left alone outside them, the rendered page scaled and the raw text resized. Tag the tests that depend on layout `@webkit`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a24d86-2614-7764-b52d-b5e35df38885"
       ],
       "files": [],
       "created_at": "2026-12-12T10:08:47Z",
-      "updated_at": "2026-12-19T11:48:09Z",
+      "updated_at": "2026-12-19T18:33:30Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 978,
@@ -10712,15 +10712,39 @@
         }
       ],
       "review_requested_at": "2026-12-19T11:48:09Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-19T11:48:09Z",
           "kind": "review",
           "text": "CR-475: Zoom in the diff viewer: the code’s text in the source view, the page whole when rendered",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T18:27:57Z",
+          "kind": "note",
+          "text": "Approved: in CR-475 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T18:33:30Z",
+          "kind": "outcome",
+          "text": "Approved in CR-475: zoom in the diff viewer (the code’s text in the source view, the page whole when rendered) and in the document viewer.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-19T11:48:09Z",
+          "to": "2026-12-19T18:27:57Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T18:33:30Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269c3-2d6c-71e3-864f-ea51d8a0b63f",
@@ -10993,13 +11017,13 @@
       "description": "The document viewer shows a document as a page, as Google Docs or Microsoft Word do. That page must never be squished. Today, narrowing the window shrinks the page and reflows it in odd ways (ATM-IN-42). The diff viewer's rendered view uses the same viewer, so both are fixed at once.\n\n## Change\n- The page has a fixed size, like a sheet of paper, and never reflows as the window narrows.\n- When the window or the pane is narrower than the page, the viewer scrolls sideways, as a word processor does.\n- It behaves the same in the document viewer, in the diff viewer side by side and alone, and in split view.\n- With ATM-978's zoom, zooming scales the fixed page. Its layout never changes.\n\n## Tests\n- e2e at several widths, down to narrower than the page: the page's width and its text's line breaks are unchanged, and the viewer scrolls sideways. Run for the document viewer and for the diff viewer's rendered view, tagged `@webkit`.\n- A screenshot of a narrow window, to catch a squished page.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a24d86-2614-7764-b52d-b5e35df38885"
       ],
       "files": [],
       "created_at": "2026-12-12T10:23:44Z",
-      "updated_at": "2026-12-19T12:04:18Z",
+      "updated_at": "2026-12-19T18:33:39Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11027,15 +11051,39 @@
         }
       ],
       "review_requested_at": "2026-12-19T12:04:18Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-19T12:04:18Z",
           "kind": "review",
           "text": "CR-476: A Markdown page is a sheet of paper: a fixed width, scrolled sideways when the window or side is narrower",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T18:28:17Z",
+          "kind": "note",
+          "text": "Approved: in CR-476 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T18:33:39Z",
+          "kind": "outcome",
+          "text": "Approved in CR-476: a Markdown page is a sheet of paper, a fixed width, scrolled sideways when the window or side is narrower.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-19T12:04:18Z",
+          "to": "2026-12-19T18:28:17Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T18:33:39Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269ca-26e1-7564-b29a-22d81110d032",
@@ -22850,7 +22898,7 @@
         "dashboard/src/lib/state.svelte.ts"
       ],
       "created_at": "2026-12-19T07:34:27Z",
-      "updated_at": "2026-12-19T07:34:27Z",
+      "updated_at": "2026-12-19T18:27:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22863,7 +22911,22 @@
       "related": [
         "01a20a7f-82f6-7703-ac29-a9467398cf03"
       ],
-      "number": 1143
+      "number": 1143,
+      "attempts": [
+        {
+          "from": "2026-12-19T12:05:30Z",
+          "to": "2026-12-19T12:05:30Z",
+          "outcome": "lapsed",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-19T18:27:57Z",
+          "kind": "failure",
+          "text": "lease expired (claude:04883633)"
+        }
+      ]
     },
     {
       "id": "01a28d39-3a5d-7105-8e39-c0301cc69609",

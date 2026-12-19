@@ -2,12 +2,12 @@
 id = "01a28e30-47c6-736f-8205-5c2199a4277c"
 number = 476
 title = "A Markdown page is a sheet of paper: a fixed width, scrolled sideways when the window or side is narrower"
-status = "open"
+status = "approved"
 tasks = ["ATM-983"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T12:04:18Z
-updated = 2026-12-19T12:04:18Z
+updated = 2026-12-19T18:28:17Z
 +++
 
 A rendered page is never squished (ATM-983, from ATM-IN-42). A Markdown document's page is a sheet of paper of a fixed width, in the document viewer and in the review's rendered view, split or unified. A narrower window or side scrolls it sideways rather than shrinking it and breaking its lines elsewhere.

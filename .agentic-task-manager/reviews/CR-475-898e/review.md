@@ -2,12 +2,12 @@
 id = "01a28e21-7fc4-70d1-a7bd-5f813bec898e"
 number = 475
 title = "Zoom in the diff viewer: the code’s text in the source view, the page whole when rendered"
-status = "open"
+status = "approved"
 tasks = ["ATM-978"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T11:48:09Z
-updated = 2026-12-19T11:48:09Z
+updated = 2026-12-19T18:27:57Z
 +++
 
 Zoom in the review page's diff viewer (ATM-978). The document viewer already had its zoom (ATM-864); this adds the diff viewer's.
