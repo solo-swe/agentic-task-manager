@@ -51,3 +51,5 @@
                     - One line in §11: ATM-1135's `also_open` and the state folder's drafts go once the review keeps its drafts.
 
                     Shall I add those to ADR-018?
+                    - **Hakan Serce** · 2026-12-19T08:20:17Z · c11
+                      add
