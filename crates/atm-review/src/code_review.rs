@@ -130,6 +130,19 @@ pub struct Round {
     pub at: Instant,
 }
 
+/// The name round `n` of review `reference` keeps its commit under: `rounds/<review>/<n>` (in git,
+/// `refs/atm/rounds/CR-7/2`).
+///
+/// # Errors
+/// `Invalid` for a review whose reference can't be part of a name (only letters, digits, `-` and `_` can).
+pub fn round_keep(reference: &ReviewRef, n: RoundNumber) -> Result<KeepName> {
+    KeepName::new(&["rounds", &reference.0, &n.to_string()]).ok_or_else(|| {
+        Error::Invalid(format!(
+            "{reference} can't name a keep: only letters, digits, - and _ can"
+        ))
+    })
+}
+
 /// A task's code review: append-only, a round once added never changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeReview {
@@ -283,12 +296,7 @@ impl CodeReview {
     /// # Errors
     /// `Invalid` for a review whose reference can't be part of a name (only letters, digits, `-` and `_` can).
     pub fn keep_name(&self, n: RoundNumber) -> Result<KeepName> {
-        KeepName::new(&["rounds", &self.reference.0, &n.to_string()]).ok_or_else(|| {
-            Error::Invalid(format!(
-                "{} can't name a keep: only letters, digits, - and _ can",
-                self.reference
-            ))
-        })
+        round_keep(&self.reference, n)
     }
 
     fn next_round(&self) -> RoundNumber {

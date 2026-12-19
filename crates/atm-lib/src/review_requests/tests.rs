@@ -80,13 +80,15 @@ fn a_range_is_reviewed_between_its_commits_its_head_head_when_left_out() {
         range: Some(r.into()),
         ..ChangeToReview::default()
     };
-    let kind = RoundKind::Range {
-        base: BASE.into(),
-        head: HEAD.into(),
+    // A commit round at its head, its base where the review starts; no diff stored (ADR-018 §7)
+    let kind = RoundKind::Commit {
+        commit: HEAD.into(),
+        version: atm_review::rounds::COMMIT_ROUND_FORMAT,
+        baseline: Some(BASE.into()),
     };
     assert_eq!(
         round_of(&range("main..feature")).unwrap(),
-        (kind.clone(), format!("range {BASE}..{HEAD}"))
+        (kind.clone(), String::new())
     );
     assert_eq!(round_of(&range("main..")).unwrap().0, kind);
     assert_eq!(
@@ -143,7 +145,10 @@ fn a_range_comes_before_files_and_files_before_the_working_copy() {
         base: None,
         files: vec!["a.rs".into()],
     };
-    assert!(matches!(round_of(&all).unwrap().0, RoundKind::Range { .. }));
+    assert!(matches!(
+        round_of(&all).unwrap().0,
+        RoundKind::Commit { .. }
+    ));
     let files_and_working = ChangeToReview { range: None, ..all };
     assert_eq!(round_of(&files_and_working).unwrap().0, RoundKind::Files);
 }

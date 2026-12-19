@@ -30,6 +30,12 @@ fn repository(now: &Arc<Mutex<String>>) -> Vcs {
     git.expect_user().return_const(None);
     git.expect_resolve()
         .returning(|rev| ObjectId::parse(rev.as_str()).ok());
+    // A commit round's commit kept as the review opens (ADR-018 §7)
+    git.expect_keep().returning(|_, commit| {
+        ObjectId::parse(commit.as_str())
+            .ok()
+            .ok_or_else(|| Error::NotFound(commit.as_str().into()))
+    });
     git.expect_commits_between().returning(|_, _| {
         Ok([INSIDE, HEAD]
             .iter()

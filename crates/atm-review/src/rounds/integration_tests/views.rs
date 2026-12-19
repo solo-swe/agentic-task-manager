@@ -194,29 +194,25 @@ fn a_working_round_after_commits_adds_only_its_own_change_since_the_round_before
 fn a_new_range_round_is_recorded_as_what_it_changed_since_the_round_before() {
     use super::super::as_increment;
     let repo = Repo::new();
-    let (store, review) = repo.review(&[(0, 1), (1, 2)]);
-    let no_tasks = super::super::TaskNames::default();
-    let as_increment =
-        |review: &Review, new: NewRound| as_increment(&repo.vcs, &store, review, new, &no_tasks);
-    // From the base: recorded from round 2's head, its diff only commit 3's change
+    let (_store, review) = repo.review(&[(0, 1), (1, 2)]);
+    let as_increment = |review: &Review, new: NewRound| as_increment(&repo.vcs, review, new);
+    // From the base: a commit round from round 2's commit, its files only commit 3's
     let (cumulative, said) = as_increment(&review, repo.range(0, 3));
-    assert_eq!(
-        cumulative.kind,
-        crate::model::RoundKind::Range {
-            base: repo.commits[2].clone(),
-            head: repo.commits[3].clone()
-        }
-    );
-    assert_eq!(cumulative.patch.0, repo.expected(2, 3));
+    let at_three = crate::model::RoundKind::Commit {
+        commit: repo.commits[3].clone(),
+        version: super::super::COMMIT_ROUND_FORMAT,
+        baseline: None,
+    };
+    assert_eq!(cumulative.kind, at_three);
+    assert_eq!(cumulative.files, repo.range(2, 3).files);
     let said = said.expect("it says so");
     assert!(
         said.contains("not where round 2 ended") && said.contains(&repo.commits[2][..12]),
         "{said}"
     );
-    // From round 2's head already: as it is, nothing said
+    // From round 2's commit already: the same round, nothing said
     let (incremental, said) = as_increment(&review, repo.range(2, 3));
-    assert_eq!(incremental, repo.range(2, 3));
-    assert_eq!(said, None);
+    assert_eq!((incremental, said), (cumulative, None));
     // A working round: as it is
     let working = from_working(&repo.vcs, "HEAD", &Actor::from("claude:1")).unwrap();
     let (kept, said) = as_increment(&review, working.clone());

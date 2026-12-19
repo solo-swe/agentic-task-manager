@@ -6,12 +6,12 @@
 
 use std::collections::HashMap;
 
-use atm_common::{ProjectPath, Result, TaskHandle};
+use atm_common::{ProjectPath, Result};
 use atm_vcs::fake::{FakeRepository, WorkingCopyFile, id};
 
 use super::super::{
-    Placement, RoundDiffs, RoundStart, TaskNames, as_increment, between, from_files, from_range,
-    from_working, place, round_tree,
+    Placement, RoundDiffs, RoundStart, as_increment, between, from_files, from_range, from_working,
+    place, round_tree,
 };
 use crate::model::{
     Actor, Anchor, Patch, Review, ReviewHeader, ReviewId, ReviewRef, Round, RoundKind, Side, Status,
@@ -89,13 +89,6 @@ impl Scenario {
             .collect();
     }
 
-    fn tasks() -> TaskNames {
-        TaskNames {
-            own: vec![TaskHandle::parse(OWN).unwrap()],
-            others: vec![TaskHandle::parse(OTHER).unwrap()],
-        }
-    }
-
     fn review(&self) -> Review {
         Review {
             header: ReviewHeader {
@@ -119,7 +112,7 @@ impl Scenario {
     /// The round atm records for `new`, as `atm review round` adds it: its increment, numbered after the others.
     fn add(&mut self, new: NewRound) -> u32 {
         let vcs = self.repo.handle();
-        let (made, said) = as_increment(&vcs, self, &self.review(), new, &Self::tasks());
+        let (made, said) = as_increment(&vcs, &self.review(), new);
         let number = u32::try_from(self.rounds.len()).unwrap() + 1;
         self.diffs.insert(number, made.patch);
         self.said.insert(number, said);
@@ -505,22 +498,23 @@ fn a_submodule_moved_again_shows_what_changed_since_the_round_before() {
 
 // Scenario 2: interleaved work
 
+/// ADR-018 §2: a round is its commit, so other work committed between rounds is in the next one, never rebuilt away;
+/// attribution shows its lines as the other task's (§4.3)
 #[test]
-fn other_work_between_rounds_is_left_out_of_the_next() {
+fn other_work_between_rounds_is_in_the_next_and_rounds_after_start_at_its_commit() {
     let mut s = Scenario::on(&[("a.rs", text("1\n2\n3\n")), ("b.rs", text("b\n"))]);
     s.commit("mine1", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
     let first = s.range("base", "mine1");
     s.commit("theirs", &other("theirs"), &[("b.rs", text("B\n"))]);
     s.commit("mine2", &own("second"), &[("a.rs", text("one\ntwo\n3\n"))]);
     let second = s.range("mine1", "mine2");
-    assert!(matches!(s.kind(second), RoundKind::Commits { .. }));
+    assert!(matches!(s.kind(second), RoundKind::Commit { .. }));
     assert_eq!(
         s.view(RoundStart::Round(first), second),
-        shown(&[("a.rs", 'M')])
+        shown(&[("a.rs", 'M'), ("b.rs", 'M')])
     );
-    // Its files: b.rs as the review last saw it
-    assert_eq!(s.text(second, "b.rs").as_deref(), Some("b\n"));
-    // And a third round after it, from its head, rebuilt on its files
+    assert_eq!(s.text(second, "b.rs").as_deref(), Some("B\n"));
+    // A third round, from the second's commit
     s.commit(
         "mine3",
         &own("third"),
@@ -531,7 +525,10 @@ fn other_work_between_rounds_is_left_out_of_the_next() {
         s.view(RoundStart::Round(second), third),
         shown(&[("a.rs", 'M')])
     );
-    assert_eq!(s.view(RoundStart::Base, third), shown(&[("a.rs", 'M')]));
+    assert_eq!(
+        s.view(RoundStart::Base, third),
+        shown(&[("a.rs", 'M'), ("b.rs", 'M')])
+    );
 }
 
 #[test]
@@ -556,7 +553,7 @@ fn a_range_from_before_the_last_rounds_end_is_recorded_as_its_increment() {
 }
 
 #[test]
-#[ignore = "other work inside a first round is kept: as_increment has no round before to start from, so round 1 of a range holding another task's commits shows that work"]
+#[ignore = "ADR-018 §2, §4.3: other work stays in a round, shown as its task's lines by attribution (ATM-1129), never left out; this scenario becomes that task's"]
 fn other_work_inside_the_first_round_is_left_out() {
     let mut s = Scenario::on(&[("a.rs", text("1\n2\n3\n")), ("b.rs", text("b\n"))]);
     s.commit("mine1", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
@@ -567,7 +564,7 @@ fn other_work_inside_the_first_round_is_left_out() {
 }
 
 #[test]
-#[ignore = "a merge from the base is the review's own work: its commit names no task, so it is applied, and the round shows everything the base brought in"]
+#[ignore = "ADR-018 C9: a merge from the base stays in the round, its lines the base's tasks' by attribution (ATM-1129); this scenario becomes that task's"]
 fn a_merge_from_the_base_is_not_the_reviews_work() {
     let mut s = Scenario::on(&[("a.rs", text("1\n2\n3\n")), ("b.rs", text("b\n"))]);
     s.commit("mine1", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
@@ -588,7 +585,7 @@ fn a_merge_from_the_base_is_not_the_reviews_work() {
 }
 
 #[test]
-#[ignore = "a rebase shows the base's work: the rebased copy of round 1's commit doesn't apply on round 1's files, so the range is kept whole, with the commits the base gained"]
+#[ignore = "ADR-018 §4.6: a rebase between rounds is followed by the recorded Rewrite (ATM-1131); until then the round shows the commits the base gained"]
 fn a_rebase_keeps_the_round_to_the_reviews_own_change() {
     let mut s = Scenario::on(&[("a.rs", text("1\n2\n3\n")), ("b.rs", text("b\n"))]);
     s.commit("mine1", &own("first"), &[("a.rs", text("one\n2\n3\n"))]);
@@ -611,7 +608,7 @@ fn a_rebase_keeps_the_round_to_the_reviews_own_change() {
 }
 
 #[test]
-#[ignore = "other work in a range after a files round is kept: as_increment leaves a range after a files round as it is, so another task's commits in it are shown"]
+#[ignore = "ADR-018 §2, §4.3: other work stays in a round, shown as its task's lines by attribution (ATM-1129), never left out; this scenario becomes that task's"]
 fn other_work_in_a_range_after_a_files_round_is_left_out() {
     let mut s = Scenario::on(&[("a.rs", text("1\n2\n3\n")), ("b.rs", text("b\n"))]);
     s.edit(&[("plan.md", text("plan\n"))]);
@@ -666,8 +663,9 @@ fn binary_files_by_range_are_added_changed_and_deleted() {
     );
 }
 
+/// A round's binary files are its commit's, beside other work in it (ADR-018 §2)
 #[test]
-fn binary_files_in_a_round_of_own_commits_come_from_those_commits() {
+fn binary_files_in_a_round_beside_other_work_are_its_commits() {
     let mut s = Scenario::on(&[("a.rs", text("1\n")), ("b.rs", text("b\n"))]);
     s.commit("add", &own("add"), &[("logo.png", Some(PNG_ONE))]);
     let first = s.range("base", "add");
@@ -678,14 +676,14 @@ fn binary_files_in_a_round_of_own_commits_come_from_those_commits() {
         &[("logo.png", Some(PNG_TWO)), ("a.rs", text("one\n"))],
     );
     let second = s.range("add", "change");
-    assert!(matches!(s.kind(second), RoundKind::Commits { .. }));
+    assert!(matches!(s.kind(second), RoundKind::Commit { .. }));
     assert_eq!(
         s.text(second, "logo.png").as_deref(),
         std::str::from_utf8(PNG_TWO).ok()
     );
     assert_eq!(
         s.view(RoundStart::Round(first), second),
-        shown(&[("a.rs", 'M'), ("logo.png", 'M')])
+        shown(&[("a.rs", 'M'), ("b.rs", 'M'), ("logo.png", 'M')])
     );
     // Deleted by the next, after more other work
     s.commit("theirs2", &other("more"), &[("b.rs", text("BB\n"))]);
@@ -693,7 +691,7 @@ fn binary_files_in_a_round_of_own_commits_come_from_those_commits() {
     let third = s.range("change", "delete");
     assert_eq!(
         s.view(RoundStart::Round(second), third),
-        shown(&[("logo.png", 'D')])
+        shown(&[("b.rs", 'M'), ("logo.png", 'D')])
     );
 }
 
@@ -873,8 +871,9 @@ fn a_comment_on_a_file_renamed_in_a_later_round_follows_it() {
     assert_eq!(s.place(&on_three, second), Placement::At((3, 3)));
 }
 
+/// ADR-018 §2: the round is its commit, the other task's change in it (attribution tells them apart, §4.3)
 #[test]
-fn a_rename_among_the_reviews_own_commits_is_kept_and_other_work_left_out() {
+fn a_rename_beside_other_work_is_a_rename_in_a_round_holding_both() {
     let mut s = Scenario::on(&[("a.rs", text(&ten(0, ""))), ("x.rs", text("x\n"))]);
     s.commit("b", &own("first"), &[("a.rs", text(&ten(2, "two")))]);
     let first = s.range("base", "b");
@@ -886,13 +885,13 @@ fn a_rename_among_the_reviews_own_commits_is_kept_and_other_work_left_out() {
     );
     let second = s.range("b", "d");
     assert!(
-        matches!(s.kind(second), RoundKind::Commits { .. }),
+        matches!(s.kind(second), RoundKind::Commit { .. }),
         "{:?}",
         s.kind(second)
     );
     assert_eq!(
         s.view(RoundStart::Round(first), second),
-        shown(&[("lib/a.rs", 'R')])
+        shown(&[("lib/a.rs", 'R'), ("x.rs", 'M')])
     );
-    assert_eq!(s.text(second, "x.rs").as_deref(), Some("x\n"));
+    assert_eq!(s.text(second, "x.rs").as_deref(), Some("X\n"));
 }

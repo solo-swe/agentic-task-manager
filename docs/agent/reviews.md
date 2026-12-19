@@ -32,11 +32,12 @@
   then `atm review round CR-7` (the same kind of change as the last round, or name one), which puts the review and its
   tasks back in review; a task of yours whose claim lapsed meanwhile (back in to do) is taken back first, its note
   saying so, and a round that can't reach its tasks writes nothing. A range round ends at the change as it now is
-  (`--range <base>..HEAD`): atm records it from where the round before ended, whatever base you give, and says so
-  when it moved it. Another task's commits in that range (on the same branch meanwhile) are left out, and atm says
-  which: a commit is the review's unless its message names another task and none of the review's, so commit your fixes
-  with `atm vcs commit <key>`, whose message names the task. When a fix needs the other work, the range is kept whole,
-  saying so. A files round keeps the files the last one reviewed (naming more adds them). The reviewer sees the
+  (`--range <base>..HEAD`): the round is that commit, recorded from where the round before ended, whatever base you
+  give, and atm says so when it moved it (the first round's base is where the review starts). Every commit in that
+  range is in the round, another task's made on the same branch meanwhile too: commit your fixes with
+  `atm vcs commit <key>`, whose message names the task, so its lines are told apart as yours. atm keeps each round's
+  commit, so a deleted branch doesn't lose it. A files round keeps the files the last one reviewed (naming more adds
+  them). The reviewer sees the
   fix as *Round N only*, everything since an earlier round as *since round M*, and the whole change from the review's
   base. **Say what the round changed in its own note:** `atm review round CR-7 --note-file <file>` (Markdown: what
   you fixed, which comments it answers, what to look at now). The page lists every round's note under the

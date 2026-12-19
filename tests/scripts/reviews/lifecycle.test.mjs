@@ -21,31 +21,39 @@ import {
 } from './fixtures.mjs';
 
 describe('atm review', () => {
-  // ATM-786 (IN-4): another task's commit on the same branch, between a review's rounds, stays out of them
-  test('a later round is the review’s own commits: another task’s commit made meanwhile is left out, saying so', () => {
+  // ADR-018 (ATM-1071): a round is a commit, from where the round before ended; another task's commit made meanwhile
+  // is in it (attribution tells its lines apart); each round's commit kept, and no diff stored
+  test('a later round is its commit from where the round before ended, another task’s commit in it, its commit kept', () => {
     const root = project();
     try {
       commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'feat(T-1): the change');
       ok(['review', 'create', '--title', 'T-1', '--task', 'T-1', '--range', 'HEAD~1..HEAD'], root, AGENT);
+      const first = git(['rev-parse', 'HEAD'], root);
       // T-2's work, committed while T-1 is in review, then T-1's fix
       commitFile(root, 'b.txt', 'other work\n', 'feat(T-2): other work');
       commitFile(root, 'a.txt', 'one\ntwo, again\nthree\n', 'fix(T-1): the fix');
-      // The range given from the review's base, as agents often give it
+      const second = git(['rev-parse', 'HEAD'], root);
+      // The range given from the review's base, as agents often give it: recorded from round 1's commit, saying so
       const round = ok(['review', 'round', 'CR-1', '--range', 'HEAD~3..HEAD', '--json'], root, AGENT).json();
       assert.equal(round.round, 2);
-      assert.match(
-        round.recorded,
-        /left out 1 commit\(s\) of other work, made meanwhile: [0-9a-f]{12} \(feat\(T-2\): other work\)/,
-      );
-      // Round 2's own change is the fix; its whole change T-1's change and the fix; T-2's file in neither
+      assert.match(round.recorded, /not where round 1 ended \([0-9a-f]{12}\)/);
+      // Round 2's own change is the fix and T-2's file; the whole change, from the review's base, has both too
       const since = ok(['review', 'show', 'CR-1', '--round', '2', '--against', '1'], root, HAKAN).stdout;
       assert.match(since, /-TWO\n\+two, again/);
+      assert.match(since, /\+other work/);
       const whole = ok(['review', 'show', 'CR-1', '--round', '2'], root, HAKAN).stdout;
       assert.match(whole, /\+two, again/);
-      for (const shown of [since, whole]) assert.doesNotMatch(shown, /b\.txt|other work/);
-      // The round says what it is made of
+      assert.match(whole, /\+other work/);
+      // The round says its commit
       const listed = ok(['review', 'show', 'CR-1'], root, HAKAN).stdout;
-      assert.match(listed, /round 2 · 1 own commit\(s\) of [0-9a-f]{7}\.\.[0-9a-f]{7} · 1 file\(s\)/);
+      assert.match(listed, new RegExp(`round 2 · at ${second.slice(0, 7)} · 2 file\\(s\\)`));
+      // Each round's commit kept under atm's refs; no round's diff stored
+      assert.equal(git(['rev-parse', 'refs/atm/rounds/CR-1/1'], root), first);
+      assert.equal(git(['rev-parse', 'refs/atm/rounds/CR-1/2'], root), second);
+      const reviews = path.join(root, '.agentic-task-manager/reviews');
+      const folder = fs.readdirSync(reviews).find((f) => f.startsWith('CR-1-'));
+      const rounds = fs.readdirSync(path.join(reviews, folder, 'rounds')).sort();
+      assert.deepEqual(rounds, ['1.json', '2.json']);
     } finally {
       removeDir(root);
     }

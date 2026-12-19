@@ -7,11 +7,12 @@
 //! moves to a later round through the change between the two: the lines around it move it; inside a changed part its
 //! quote finds it again; else it has **drifted**, shown at its last place, with the round and lines it was made on.
 
-use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR, TaskHandle};
+use atm_common::{Error, Instant, ProjectPath, Result, TASK_DIR};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
+use crate::code_review::{RoundNumber, round_keep};
 use crate::model::{
-    Actor, Anchor, FileChange, FileStatus, Patch, Review, ReviewId, Round, RoundKind,
+    Actor, Anchor, FileChange, FileStatus, Patch, Review, ReviewId, ReviewRef, Round, RoundKind,
 };
 use crate::store::{NewRound, ReviewStore};
 
@@ -161,15 +162,62 @@ fn shared_repository(vcs: &Vcs, a: &Round, b: &Round) -> Result<Vcs> {
     repository(vcs, b)
 }
 
-/// A round of a commit range (both resolved to their commits first, so the round names them for good).
+/// The format a commit round is written in (ADR-018 §7: `rounds/N.json`'s `version`).
+pub const COMMIT_ROUND_FORMAT: std::num::NonZeroU32 = std::num::NonZeroU32::MIN;
+
+/// A round of a commit range (both resolved to their commits first, so the round names them for good): a commit
+/// round at `head` (ADR-018 §2), with `base` as where the review starts, which round 1 alone reads ([`as_increment`]
+/// starts a later one where the round before ended). Nothing of its diff is stored, only the files it changes, so a
+/// list of rounds is read without a diff.
 ///
 /// # Errors
 /// Either isn't a commit, or git fails.
 pub fn from_range(vcs: &Vcs, base: &str, head: &str, by: &Actor) -> Result<NewRound> {
     let (base, head) = (commit(vcs, base)?, commit(vcs, head)?);
     let diff = vcs.diff_range(&base, &head, &[TASK_DIR])?;
-    let (base, head) = (base.to_string(), head.to_string());
-    Ok(round(vcs, RoundKind::Range { base, head }, diff, by))
+    Ok(commit_round(
+        vcs,
+        head.to_string(),
+        Some(base.to_string()),
+        diff,
+        by,
+    ))
+}
+
+/// A stored round of review `reference` kept (ADR-018 §7): a commit round's commit, in its repository, under the
+/// round's keep, so a deleted branch or garbage collection never drops what the round shows. Any other round has no
+/// commit of its own to keep.
+///
+/// # Errors
+/// The round's submodule isn't here, a recorded commit that isn't a full object ID, a reference that can't name a
+/// keep, or version control's (the round's keep holds another commit: a review folder copied from another clone).
+pub fn keep(vcs: &Vcs, reference: &ReviewRef, round: &Round) -> Result<()> {
+    let RoundKind::Commit { commit, .. } = &round.kind else {
+        return Ok(());
+    };
+    let number = RoundNumber::new(round.number)
+        .ok_or_else(|| Error::Invalid(format!("{reference} has a round 0")))?;
+    repository(vcs, round)?.keep(&round_keep(reference, number)?, &recorded(commit)?)?;
+    Ok(())
+}
+
+/// A commit round at `commit`, listing the files `diff` changes and storing none of it.
+fn commit_round(
+    vcs: &Vcs,
+    commit: String,
+    baseline: Option<String>,
+    diff: Diff,
+    by: &Actor,
+) -> NewRound {
+    let kind = RoundKind::Commit {
+        commit,
+        version: COMMIT_ROUND_FORMAT,
+        baseline,
+    };
+    NewRound {
+        patch: Patch::default(),
+        ..round(vcs, kind, diff, by)
+    }
 }
 
 /// A revision someone named, as its commit's full SHA: what a round records.
@@ -468,37 +516,26 @@ pub fn in_view(since: RoundStart, to: u32, made_on: u32) -> bool {
         }
 }
 
-/// A new round as its increment (ATM-725): a commit range that doesn't start where the round before ended (a range
-/// from the review's base, or from anywhere else) is recorded from that round's head, so each round's own diff is
-/// what it changed; with the words saying so. Anything else as it is: a working or files round is rebuilt from its
-/// own base, and a range after one of those has no commit to start from; so is a range whose previous head isn't in
-/// this clone.
-///
-/// **Only the review's own commits** (ATM-786): `tasks` names the review's tasks and the project's others (their keys
-/// and IDs). A commit of the range from where the round before ended is **other work** when its message names another
-/// task and none of the review's (another task's commit, made on the same branch meanwhile); every other commit is the
-/// review's, one naming no task too (there is nothing to tell it by). When the range holds other work, or the round
-/// before was itself made of own commits, the round is [`RoundKind::Commits`]: the round before's files with only the
-/// review's commits applied, oldest first, saying what it left out. When one of them doesn't apply without the other
-/// work (it changed what that work changed), the range is kept whole, saying so. A review with no tasks has nothing to
-/// tell its commits by: its range is kept as above.
+/// A new round as its increment (ATM-725, ADR-018 §2): a commit round after a round that ended at a commit starts
+/// where that round ended, whatever base its range named (one from the review's base, or from anywhere else), so each
+/// round's own change is what it changed; with the words saying so when the range named another base. Its files are
+/// listed from there, and it records no baseline: where the review starts is round 1's. Every commit of the range is
+/// in it: another task's commit made meanwhile shows as that task's lines (ADR-018 §4.3), never left out. Anything
+/// else as it is: a working or files round, a range after one of those (no commit to start from), and a range whose
+/// previous round isn't in this clone.
 #[must_use]
-pub fn as_increment<S: RoundDiffs + ?Sized>(
-    vcs: &Vcs,
-    store: &S,
-    review: &Review,
-    new: NewRound,
-    tasks: &TaskNames,
-) -> (NewRound, Option<String>) {
+pub fn as_increment(vcs: &Vcs, review: &Review, new: NewRound) -> (NewRound, Option<String>) {
     let Some(previous) = review.rounds.iter().max_by_key(|r| r.number) else {
         return (new, None);
     };
     let (
-        RoundKind::Range { head: last, .. }
-        | RoundKind::Commits { head: last, .. }
-        | RoundKind::Commit { commit: last, .. },
-        RoundKind::Range { base, head },
-    ) = (&previous.kind, &new.kind)
+        Some(last),
+        RoundKind::Commit {
+            commit: head,
+            baseline: Some(base),
+            ..
+        },
+    ) = (previous.kind.end_commit(), &new.kind)
     else {
         return (new, None);
     };
@@ -514,138 +551,21 @@ pub fn as_increment<S: RoundDiffs + ?Sized>(
             short(last)
         )
     });
-    let head = head.clone();
     // The round before's head not in this clone (made in another, or gone): kept as given, the views still add up
     // from the rounds' trees wherever they can be had
     let Ok(repo) = repository(vcs, previous) else {
         return (new, None);
     };
-    let Ok(increment) = from_range(&repo, last, &head, &new.by) else {
+    let Ok(diff) = commit(&repo, last)
+        .and_then(|from| Ok((from, commit(&repo, head)?)))
+        .and_then(|(from, to)| repo.diff_range(&from, &to, &[TASK_DIR]))
+    else {
         return (new, None);
     };
-    let rebuilt = matches!(previous.kind, RoundKind::Commits { .. });
-    if tasks.own.is_empty() && !rebuilt {
-        return (increment, moved);
-    }
-    let Ok(commits) = Rev::object_id(last)
-        .and_then(|from| Ok((from, Rev::object_id(&head)?)))
-        .and_then(|(from, to)| repo.commits_between(&from, &to))
-    else {
-        return (increment, moved);
-    };
-    let (others, mine): (Vec<_>, Vec<_>) = commits
-        .into_iter()
-        .partition(|(_, message)| tasks.other_work(message));
-    if others.is_empty() && !rebuilt {
-        return (increment, moved);
-    }
-    let listed = |commits: &[(ObjectId, String)]| {
-        commits
-            .iter()
-            .map(|(sha, message)| {
-                format!(
-                    "{} ({})",
-                    short(sha.as_str()),
-                    message.lines().next().unwrap_or("")
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    // What atm says: the range moved, if it did, then what it did with the other work
-    let saying = |what: String| {
-        Some(
-            moved
-                .as_ref()
-                .map_or_else(|| what.clone(), |m| format!("{m}; {what}")),
-        )
-    };
-    let Ok(diff) = own_commits_applied(vcs, store, review, previous, &repo, &mine) else {
-        let kept = format!(
-            "its own commits don't apply without the other work in its range ({}): kept whole, so the round shows that work too",
-            listed(&others)
-        );
-        return (increment, saying(kept));
-    };
-    let left_out = if others.is_empty() {
-        "only the review's own commits, on the round before's files".to_string()
-    } else {
-        format!(
-            "left out {} commit(s) of other work, made meanwhile: {}",
-            others.len(),
-            listed(&others)
-        )
-    };
-    let round = round(
-        &repo,
-        RoundKind::Commits {
-            base: last.clone(),
-            head,
-            commits: mine.into_iter().map(|(sha, _)| sha.to_string()).collect(),
-        },
-        diff,
-        &new.by,
-    );
-    (round, saying(left_out))
-}
-
-/// The round before's files with `mine` applied, oldest first, each as it changed its first parent (atm's task folder
-/// left out): the diff from the round before to that.
-fn own_commits_applied<S: RoundDiffs + ?Sized>(
-    vcs: &Vcs,
-    store: &S,
-    review: &Review,
-    previous: &Round,
-    repo: &Vcs,
-    mine: &[(ObjectId, String)],
-) -> Result<Diff> {
-    let start = round_tree(vcs, store, review, previous.number)?;
-    let mut tree = start.clone();
-    for (sha, _) in mine {
-        let commit = Rev::of(sha);
-        let parent = Rev::new(&format!("{sha}^"))?;
-        let change = repo.diff_range(&parent, &commit, &[TASK_DIR])?;
-        let binary: Vec<String> = change
-            .files
-            .iter()
-            .filter(|f| f.binary)
-            .map(|f| f.path.clone())
-            .collect();
-        tree = Rev::of(&repo.tree_after(Some(&tree), &change.patch, &binary)?);
-        tree = with_binaries(repo, &tree, &commit, &binary)?;
-    }
-    repo.diff_between(&start, &tree, &[], &[TASK_DIR])
-}
-
-/// The names a review's commits are told apart by (ATM-786, [`as_increment`]): its own tasks', and the project's other
-/// tasks', each by its key and its ID.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TaskNames {
-    /// The review's tasks.
-    pub own: Vec<TaskHandle>,
-    /// Every other task of the project.
-    pub others: Vec<TaskHandle>,
-}
-
-impl TaskNames {
-    /// Whether a commit with this message is other work: it names another task and none of the review's.
-    #[must_use]
-    pub fn other_work(&self, message: &str) -> bool {
-        let named = |tasks: &[TaskHandle]| tasks.iter().any(|t| mentions(message, &t.to_string()));
-        !named(&self.own) && named(&self.others)
-    }
-}
-
-/// Whether `name` appears in `text` as a whole word, not inside a longer name (no letter, digit, `_` or `-` on either
-/// side): a commit's message naming a task, as atm's commit messages do (`feat(ATM-7): …`).
-fn mentions(text: &str, name: &str) -> bool {
-    if name.is_empty() {
-        return false;
-    }
-    let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
-    text.match_indices(name).any(|(at, _)| {
-        !part(text[..at].chars().next_back()) && !part(text[at + name.len()..].chars().next())
-    })
+    (
+        commit_round(&repo, head.clone(), None, diff, &new.by),
+        moved,
+    )
 }
 
 /// What changed from round `from` to round `to` of a review (§3.6's "between two rounds"): [`between`] since round

@@ -18199,7 +18199,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T10:22:48Z",
+      "updated_at": "2026-12-19T10:41:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18213,7 +18213,7 @@
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
       ],
       "number": 1071,
-      "commit": "d755876132a3a61175887e6e450dfa8cad854eba",
+      "commit": "d0381e1e6559f2802c4d0be1ac8d286f4c2bd695",
       "code_reviews": [
         {
           "id": "01a28aed-bbed-71b2-85e3-7f236deacc62",
@@ -18308,6 +18308,12 @@
           "at": "2026-12-19T10:22:48Z",
           "kind": "note",
           "text": "Increments 10 to 12 (cac4792, 7fb9d9a, d755876): range comparison, then attribute() done ahead for ATM-1129, then round keeps (VersionControl keep and kept, refs/atm/rounds/CR/N, kept as add_round adds the round, surviving branch deletion and gc in every worktree), then the review cache (data_folder, .git/atm/cache, recipe keys that name files). Next: a commit round kind written with no diff, its patch derived from the recipe through the cache.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T10:41:48Z",
+          "kind": "note",
+          "text": "Increments 13 and 14 (d0381e1, next commit): a commit round kind read as its commit's tree with no diff stored, then written: --range makes a commit round (files listed, no patch), a later round starts where the one before ended, commit picking by message removed (ADR-018 §9), each round's commit kept as it is recorded, a refused keep said with the round recorded. Next: --file as a view, keeps pushed and fetched (a question for Hakan), warm-cache timing.",
           "by": "claude:04883633"
         }
       ],

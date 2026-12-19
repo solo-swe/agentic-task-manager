@@ -1,10 +1,13 @@
-//! ATM-786: a review's later rounds are its own commits, whatever else was committed on the branch meanwhile.
+//! A review's later rounds on a branch other tasks commit to meanwhile, in git: a new round is every commit of its
+//! range, another task's too (ADR-018 §2: attribution shows those lines as that task's, §4.3), and a round of own
+//! commits an older atm recorded (ATM-786) is read as it is, its binary files from its commits (ATM-1027).
 
-use super::super::{RoundStart, TaskNames, as_increment, between, from_range, round_tree};
+use super::super::{RoundStart, as_increment, between, file_changes, from_range, round_tree};
 use crate::memory::MemoryStore;
 use crate::model::{Actor, Patch, Review, ReviewRef, RoundKind, Status};
 use crate::rules::Reviews;
 use crate::store::{NewReview, NewRound, ReviewStore};
+use atm_common::TASK_DIR;
 use atm_vcs::{Rev, Vcs};
 
 /// A repository made of commits, each a message and the files it writes
@@ -56,6 +59,10 @@ impl Repo {
         .unwrap()
     }
 
+    fn rev(&self, n: usize) -> Rev {
+        Rev::object_id(&self.commits[n]).unwrap()
+    }
+
     /// A review of task ATM-1 whose first round is `first`
     fn review(&self, first: (usize, usize)) -> MemoryStore {
         let mut store = MemoryStore::new();
@@ -73,42 +80,49 @@ impl Repo {
         store
     }
 
-    /// The next round of `range`, as the author adds it (atm-lib's `add_round`): recorded by `as_increment` with the
-    /// review's own task names and the project's others (ATM-2 and ATM-10), then stored. What it said
-    fn add(&self, store: &mut MemoryStore, range: (usize, usize), own: &[&str]) -> Option<String> {
-        self.add_as(store, range, own, |_| {})
-    }
-
-    /// [`Self::add`], the round changed by `edit` before it is stored (a round as an older atm recorded it)
-    fn add_as(
-        &self,
-        store: &mut MemoryStore,
-        range: (usize, usize),
-        own: &[&str],
-        edit: impl FnOnce(&mut NewRound),
-    ) -> Option<String> {
-        let review = current(store);
-        let names = |list: &[&str]| {
-            list.iter()
-                .map(|name| atm_common::TaskHandle::parse(name).unwrap())
-                .collect::<Vec<_>>()
-        };
-        let tasks = TaskNames {
-            own: names(own),
-            others: names(&["ATM-2", "ATM-10"]),
-        };
-        let (mut round, said) = as_increment(
-            &self.vcs,
-            store,
-            &review,
-            self.range(range.0, range.1),
-            &tasks,
-        );
-        edit(&mut round);
+    /// The next round of `range`, as the author adds it (atm-lib's `add_round`): recorded by `as_increment`, then
+    /// stored. What it said
+    fn add(&self, store: &mut MemoryStore, range: (usize, usize)) -> Option<String> {
+        let (round, said) = as_increment(&self.vcs, &current(store), self.range(range.0, range.1));
         Reviews::new(store)
             .add_round(&ReviewRef::numbered(1), round)
             .unwrap();
         said
+    }
+
+    /// A round of own commits as an older atm recorded it (ATM-786): from commit `base` to `head`, of `own`, whose
+    /// patch is `own` applied on the round before's files, here each commit's change from its parent (no other work
+    /// under them), then stored after `edit`
+    fn add_own(
+        &self,
+        store: &mut MemoryStore,
+        (base, head): (usize, usize),
+        own: &[usize],
+        edit: impl FnOnce(&mut NewRound),
+    ) {
+        let [only] = own else {
+            panic!("one own commit")
+        };
+        let change = self
+            .vcs
+            .diff_range(&self.rev(only - 1), &self.rev(*only), &[TASK_DIR])
+            .unwrap();
+        let mut round = NewRound {
+            kind: RoundKind::Commits {
+                base: self.commits[base].clone(),
+                head: self.commits[head].clone(),
+                commits: own.iter().map(|n| self.commits[*n].clone()).collect(),
+            },
+            submodule: None,
+            files: file_changes(change.files),
+            patch: Patch(change.patch),
+            by: Actor::from("claude:1"),
+            note: None,
+        };
+        edit(&mut round);
+        Reviews::new(store)
+            .add_round(&ReviewRef::numbered(1), round)
+            .unwrap();
     }
 
     fn short(&self, n: usize) -> String {
@@ -122,10 +136,12 @@ fn current(store: &MemoryStore) -> Review {
 
 /// The lines a patch adds, without its `+++` headers
 fn added(patch: &str) -> Vec<&str> {
-    patch
+    let mut lines: Vec<&str> = patch
         .lines()
         .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
-        .collect()
+        .collect();
+    lines.sort_unstable();
+    lines
 }
 
 fn view(repo: &Repo, store: &MemoryStore, since: RoundStart, to: u32) -> String {
@@ -148,195 +164,54 @@ fn interleaved() -> Repo {
 }
 
 #[test]
-fn a_round_after_another_tasks_commit_is_only_the_reviews_own_commits() {
+fn a_round_after_another_tasks_commit_holds_every_commit_from_where_the_round_before_ended() {
     let repo = interleaved();
     let mut store = repo.review((0, 1));
-    // Round 2 to A's fix, given from the base as agents often do: B's commit between is left out, and said
-    let said = repo
-        .add(&mut store, (0, 3), &["ATM-1"])
-        .expect("it says so");
-    assert!(
-        said.contains("left out 1 commit(s) of other work") && said.contains(&repo.short(2)),
-        "{said}"
-    );
+    // Round 2 to A's fix, given from the base as agents often do: from where round 1 ended, said
+    let said = repo.add(&mut store, (0, 3)).expect("it says so");
     assert!(said.contains("not where round 1 ended"), "{said}");
+    assert!(said.contains(&repo.short(1)), "{said}");
     let review = current(&store);
     assert_eq!(
         review.rounds[1].kind,
-        RoundKind::Commits {
-            base: repo.commits[1].clone(),
-            head: repo.commits[3].clone(),
-            commits: vec![repo.commits[3].clone()],
+        RoundKind::Commit {
+            commit: repo.commits[3].clone(),
+            version: super::super::COMMIT_ROUND_FORMAT,
+            baseline: None,
         }
     );
-    // Its files are A's alone; every view of it too
+    // B's commit is in it: its file listed, its line in the view
     let files: Vec<&str> = review.rounds[1]
         .files
         .iter()
         .map(|f| f.path.as_str())
         .collect();
-    assert_eq!(files, ["a.rs"]);
+    assert_eq!(files, ["a.rs", "b.rs"]);
     assert_eq!(
         added(&view(&repo, &store, RoundStart::Round(1), 2)),
-        ["+A2"]
+        ["+A2", "+B1"]
     );
-    let whole = view(&repo, &store, RoundStart::Base, 2);
-    assert!(
-        whole.contains("+A1") && whole.contains("+A2") && !whole.contains("b.rs"),
-        "{whole}"
-    );
-}
-
-#[test]
-fn a_round_after_a_round_of_own_commits_is_rebuilt_from_it_too() {
-    let repo = interleaved();
-    let mut store = repo.review((0, 1));
-    repo.add(&mut store, (1, 3), &["ATM-1"]);
-    // Round 3, from where round 2 ended: B's second commit is left out, and B's first stays out though head has it
-    repo.add(&mut store, (3, 5), &["ATM-1"]);
-    let whole = view(&repo, &store, RoundStart::Base, 3);
-    assert!(
-        whole.contains("+A3") && whole.contains("+A2") && !whole.contains("b.rs"),
-        "{whole}"
-    );
+    // Round 3 from round 2's commit; the whole review from round 1's base
+    assert_eq!(repo.add(&mut store, (3, 5)), None);
     assert_eq!(
         added(&view(&repo, &store, RoundStart::Round(2), 3)),
-        ["+A3"]
+        ["+A3", "+B2"]
     );
-}
-
-#[test]
-fn a_round_of_only_own_commits_after_a_rebuilt_one_is_rebuilt_too() {
-    let repo = Repo::new(&[
-        ("base", &[("a.rs", "1\n"), ("b.rs", "x\n")]),
-        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
-        ("feat(ATM-2): B", &[("b.rs", "x\nB1\n")]),
-        ("fix(ATM-1): A again", &[("a.rs", "1\nA1\nA2\n")]),
-        ("fix(ATM-1): A once more", &[("a.rs", "1\nA1\nA2\nA3\n")]),
-    ]);
-    let mut store = repo.review((0, 1));
-    repo.add(&mut store, (1, 3), &["ATM-1"]);
-    // Nothing of other work in round 3's range, but its head's files have B's commit: still rebuilt, saying so
-    let said = repo
-        .add(&mut store, (3, 4), &["ATM-1"])
-        .expect("it says so");
-    assert!(said.contains("only the review's own commits"), "{said}");
-    assert!(matches!(
-        current(&store).rounds[2].kind,
-        RoundKind::Commits { .. }
-    ));
     let whole = view(&repo, &store, RoundStart::Base, 3);
-    assert!(whole.contains("+A3") && !whole.contains("b.rs"), "{whole}");
+    assert_eq!(added(&whole), ["+A1", "+A2", "+A3", "+B1", "+B2"]);
 }
 
 #[test]
-fn a_range_of_only_the_reviews_commits_is_a_plain_range_as_before() {
-    let repo = Repo::new(&[
-        ("base", &[("a.rs", "1\n")]),
-        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
-        ("fix(ATM-1): A again", &[("a.rs", "1\nA1\nA2\n")]),
-    ]);
-    let mut store = repo.review((0, 1));
-    assert_eq!(repo.add(&mut store, (1, 2), &["ATM-1"]), None);
-    assert_eq!(
-        current(&store).rounds[1].kind,
-        RoundKind::Range {
-            base: repo.commits[1].clone(),
-            head: repo.commits[2].clone(),
-        }
-    );
-}
-
-#[test]
-fn a_review_without_tasks_keeps_its_range_whole() {
+fn a_round_after_an_older_atms_round_of_own_commits_starts_at_its_head() {
     let repo = interleaved();
     let mut store = repo.review((0, 1));
-    assert_eq!(repo.add(&mut store, (1, 3), &[]), None);
-    assert!(matches!(
-        current(&store).rounds[1].kind,
-        RoundKind::Range { .. }
-    ));
-    assert!(view(&repo, &store, RoundStart::Round(1), 2).contains("+B1"));
-}
-
-#[test]
-fn a_commit_is_the_reviews_by_its_task_named_as_a_whole_word_key_or_id() {
-    let repo = Repo::new(&[
-        ("base", &[("a.rs", "1\n"), ("b.rs", "x\n"), ("c.rs", "y\n")]),
-        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
-        // Another task whose key starts with A's: not A's
-        ("feat(ATM-10): another", &[("b.rs", "x\nB\n")]),
-        // A's by its ID, as a commit template with {uuid} names it, though it names another task too
-        (
-            "chore(ATM-2): 01a21f69-b557-74aa-b619-99b5ca3e3403 tidied",
-            &[("c.rs", "y\nC\n")],
-        ),
-    ]);
-    let mut store = repo.review((0, 1));
-    repo.add(
-        &mut store,
-        (1, 3),
-        &["ATM-1", "01a21f69-b557-74aa-b619-99b5ca3e3403"],
-    );
-    let RoundKind::Commits { commits, .. } = &current(&store).rounds[1].kind else {
-        panic!("a round of own commits");
-    };
-    assert_eq!(commits, &[repo.commits[3].clone()]);
-    let since = view(&repo, &store, RoundStart::Round(1), 2);
-    assert!(since.contains("+C") && !since.contains("+B"), "{since}");
-}
-
-/// A commit naming no task (a plain `git commit`) can't be told apart: it is kept, and left out is only what names
-/// another task
-#[test]
-fn a_commit_naming_no_task_is_kept_with_the_reviews() {
-    let repo = Repo::new(&[
-        ("base", &[("a.rs", "1\n"), ("b.rs", "x\n"), ("c.rs", "y\n")]),
-        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
-        ("the fix", &[("c.rs", "y\nfixed\n")]),
-        ("feat(ATM-2): B", &[("b.rs", "x\nB1\n")]),
-    ]);
-    let mut store = repo.review((0, 1));
-    repo.add(&mut store, (1, 3), &["ATM-1"]);
+    repo.add_own(&mut store, (1, 3), &[3], |_| {});
+    assert_eq!(repo.add(&mut store, (3, 5)), None);
+    // Round 2's tree was rebuilt without B's first commit; round 3's is its commit's, which has it
     assert_eq!(
-        added(&view(&repo, &store, RoundStart::Round(1), 2)),
-        ["+fixed"]
+        added(&view(&repo, &store, RoundStart::Round(2), 3)),
+        ["+A3", "+B1", "+B2"]
     );
-    // With no other work in its range, it is a plain range, as before
-    let only = Repo::new(&[
-        ("base", &[("a.rs", "1\n")]),
-        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
-        ("the fix", &[("a.rs", "1\nA1\nfixed\n")]),
-    ]);
-    let mut store = only.review((0, 1));
-    assert_eq!(only.add(&mut store, (1, 2), &["ATM-1"]), None);
-    assert!(matches!(
-        current(&store).rounds[1].kind,
-        RoundKind::Range { .. }
-    ));
-}
-
-#[test]
-fn own_commits_that_need_the_other_work_keep_the_range_whole_saying_so() {
-    let repo = Repo::new(&[
-        ("base", &[("a.rs", "1\n")]),
-        ("feat(ATM-1): A", &[("a.rs", "1\nA1\n")]),
-        ("feat(ATM-2): B", &[("a.rs", "1\nA1\nB1\n")]),
-        // A's fix changes B's line: it doesn't apply without B's commit
-        ("fix(ATM-1): A on B", &[("a.rs", "1\nA1\nB1 and A\n")]),
-    ]);
-    let mut store = repo.review((0, 1));
-    let said = repo
-        .add(&mut store, (1, 3), &["ATM-1"])
-        .expect("it says so");
-    assert!(
-        said.contains("don't apply without the other work") && said.contains(&repo.short(2)),
-        "{said}"
-    );
-    assert!(matches!(
-        current(&store).rounds[1].kind,
-        RoundKind::Range { .. }
-    ));
 }
 
 /// ATM-1027: A's report and its screenshots after B's commit, which adds a picture of its own
@@ -372,19 +247,8 @@ fn in_round(repo: &Repo, store: &MemoryStore, number: u32, path: &str) -> Option
 fn a_round_of_own_commits_carries_the_binary_files_they_change() {
     let repo = with_screenshots();
     let mut store = repo.review((0, 1));
-    repo.add(&mut store, (1, 3), &["ATM-1"]);
-    let review = current(&store);
-    assert!(matches!(review.rounds[1].kind, RoundKind::Commits { .. }));
-    // Listed, as binary; B's picture not
-    let mut binary: Vec<&str> = review.rounds[1]
-        .files
-        .iter()
-        .filter(|f| f.binary)
-        .map(|f| f.path.as_str())
-        .collect();
-    binary.sort_unstable();
-    assert_eq!(binary, ["added.png", "shot.png"]);
-    // In its tree as the commit has them, which is what the report's images are served from
+    repo.add_own(&mut store, (1, 3), &[3], |_| {});
+    // In its tree as the commit has them, which is what the report's images are served from; B's picture not
     assert_eq!(
         in_round(&repo, &store, 2, "added.png").as_deref(),
         Some("PNG\0added")
@@ -412,14 +276,12 @@ fn a_round_of_own_commits_carries_the_binary_files_they_change() {
 fn a_round_of_own_commits_recorded_without_its_binary_files_still_has_them() {
     let repo = with_screenshots();
     let mut store = repo.review((0, 1));
-    let commit = |n: usize| Rev::object_id(&repo.commits[n]).unwrap();
-    let (from, to) = (commit(1), commit(3));
     let text = repo
         .vcs
-        .diff_between(&from, &to, &["a.rs".to_string()], &[])
+        .diff_between(&repo.rev(1), &repo.rev(3), &["a.rs".to_string()], &[])
         .unwrap()
         .patch;
-    repo.add_as(&mut store, (1, 3), &["ATM-1"], |round| {
+    repo.add_own(&mut store, (1, 3), &[3], |round| {
         round.files.retain(|f| !f.binary);
         round.patch = Patch(text);
     });

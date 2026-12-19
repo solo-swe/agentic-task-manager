@@ -63,6 +63,8 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
         );
         ask_review(project, &back, &header, &lapsed)?;
     }
+    let opened = store(project)?.get_review(&header.reference)?;
+    keep_round(project, &opened, 1)?;
     Ok(header)
 }
 
@@ -89,19 +91,20 @@ pub fn add_round(
     // Checked whole first (ATM-633, ATM-594): a round is never kept without its tasks going back in review
     let before = reviews.get_review(reference)?;
     let outcome = crate::lifecycle::check(project, &before, &Event::Round, &round.by)?;
-    let names = task_names(project, &before.header.tasks)?;
     // Its note is the author's, whatever atm records its range as (ATM-1115)
     let note = round.note.clone();
     let (mut round, recorded) = match project.vcs() {
-        Some(vcs) => atm_review::rounds::as_increment(&vcs, &reviews, &before, round, &names),
+        Some(vcs) => atm_review::rounds::as_increment(&vcs, &before, round),
         None => (round, None),
     };
     round.note = note;
     let number = Reviews::new(&mut reviews).add_round(reference, round)?;
-    let header = reviews.get_review(reference)?.header;
+    let after = reviews.get_review(reference)?;
+    let header = after.header.clone();
     let added = AddedRound { number, recorded };
     // A draft waits on no one yet: its tasks stay as they are (ATM-713)
     if header.status == Status::Draft {
+        keep_round(project, &after, number)?;
         return Ok(added);
     }
     // The author's own task its lapse sent back to to do, started again first (the design's hole 1); its review note
@@ -122,42 +125,29 @@ pub fn add_round(
     ask_review(project, &rest, &header, &format!("round {number}"))?;
     let lapsed = format!("round {number} (its claim had lapsed: taken back for this round)");
     ask_review(project, &back, &header, &lapsed)?;
+    keep_round(project, &after, number)?;
     Ok(added)
 }
 
-/// The names a review's commits are told apart by (ATM-786): its tasks (as it lists them, and by their IDs) and every
-/// other task of the project, archived ones too, each by its key and its ID, as commit messages name them.
+/// Round `number` of `review` kept in the project's version control (ADR-018 §7, [`atm_review::rounds::keep`]), last,
+/// once the review and its tasks are as the command leaves them: a keep refused leaves nothing half done, only the
+/// round's commit not kept, as the error says. With no version control, nothing to keep.
 ///
 /// # Errors
-/// Task data that can't be read.
-fn task_names(project: &Project, tasks: &[TaskHandle]) -> Result<atm_review::rounds::TaskNames> {
-    let mut own = tasks.to_vec();
-    own.extend(
-        tasks
-            .iter()
-            .filter_map(|t| project.resolve_task(&t.to_string()).ok())
-            .map(TaskHandle::Id),
-    );
-    let by_text = |a: &TaskHandle, b: &TaskHandle| a.to_string().cmp(&b.to_string());
-    own.sort_by(by_text);
-    own.dedup();
-    let store = project.store();
-    let record = store.record()?;
-    let mut others: Vec<TaskHandle> = store
-        .list_tasks()?
-        .into_iter()
-        .chain(store.list_archived()?)
-        .flat_map(|task| {
-            let id = task.id().cloned().map(TaskHandle::Id);
-            let key = atm_common::keys::key_of(record, task).map(TaskHandle::Key);
-            [key, id]
-        })
-        .flatten()
-        .filter(|name| !own.contains(name))
-        .collect();
-    others.sort_by(by_text);
-    others.dedup();
-    Ok(atm_review::rounds::TaskNames { own, others })
+/// The keep refused.
+fn keep_round(project: &Project, review: &atm_review::model::Review, number: u32) -> Result<()> {
+    let (Some(vcs), Some(round)) = (
+        project.vcs(),
+        review.rounds.iter().find(|r| r.number == number),
+    ) else {
+        return Ok(());
+    };
+    atm_review::rounds::keep(&vcs, &review.header.reference, round).map_err(|e| {
+        Error::failed(format!(
+            "{} round {number} is recorded, but its commit isn't kept, so a deleted branch or garbage collection could drop it: {e}",
+            review.header.reference
+        ))
+    })
 }
 
 /// The author changes the review's summary, its Description (with a round: `atm review round --summary-file`).

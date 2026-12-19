@@ -179,9 +179,10 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
     let round = from_range(&vcs, "HEAD~1", "HEAD", &by).unwrap();
     assert_eq!(
         round.kind,
-        RoundKind::Range {
-            base: (vcs.resolve(&Rev::new("HEAD~1").unwrap()).unwrap()).to_string(),
-            head: vcs.resolve(&Rev::head()).unwrap().to_string()
+        RoundKind::Commit {
+            commit: vcs.resolve(&Rev::head()).unwrap().to_string(),
+            version: super::COMMIT_ROUND_FORMAT,
+            baseline: Some((vcs.resolve(&Rev::new("HEAD~1").unwrap()).unwrap()).to_string()),
         }
     );
     assert_eq!(round.by, by);
@@ -201,8 +202,8 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
             ),
         ]
     );
-    assert!(round.patch.0.contains("+fn a() { 1 }"), "{}", round.patch.0);
-    assert!(!round.patch.0.contains("tasks.json"), "{}", round.patch.0);
+    // No diff stored (ADR-018 §7)
+    assert_eq!(round.patch, crate::model::Patch::default());
     // Its tree is the head commit's
     let kept = Round {
         number: 1,

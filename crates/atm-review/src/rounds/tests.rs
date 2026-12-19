@@ -167,16 +167,6 @@ fn a_comment_is_in_the_view_of_the_rounds_it_spans() {
     assert!(!in_view(RoundStart::Round(1), 3, 1), "made on round M");
 }
 
-/// A task is named as a whole word, never inside a longer name; no name is never named
-#[test]
-fn a_commit_names_a_task_as_a_whole_word() {
-    use super::mentions;
-    assert!(mentions("feat(ATM-7): x", "ATM-7"));
-    assert!(!mentions("feat(ATM-70): x", "ATM-7"));
-    assert!(!mentions("feat(XATM-7): x", "ATM-7"));
-    assert!(!mentions("feat: x y", ""));
-}
-
 #[test]
 fn lines_removed_above_move_the_anchor_up_and_a_change_below_leaves_it() {
     assert_eq!(
