@@ -115,6 +115,7 @@ classDiagram
     recipe(n) DiffRecipe
     span(n, m) DiffRecipe
     whole() DiffRecipe
+    approval() Result
   }
   class Round {
     number: RoundNumber
@@ -149,6 +150,12 @@ classDiagram
     author: Actor
     at: Instant
     body: Markdown
+    state: CommentState
+  }
+  class CommentState {
+    <<enumeration>>
+    Draft
+    Published
   }
   class Resolution {
     by: Actor
@@ -238,6 +245,7 @@ classDiagram
   LiveReview "1" *-- "*" Chain
 
   Chain "1" *-- "1..*" Comment
+  Comment --> CommentState
   Chain "1" *-- "0..1" Resolution
   Chain --> Anchor
   Anchor --> LineOrigin
@@ -282,6 +290,10 @@ What each one is, and what it promises:
 - **Chain:** a thread of comments at one **Anchor**. It also keeps the round it was made in and the **snippet** of the
   lines it was made on, so it can still be shown when its lines are gone. Its **Resolution**, once it has one, says
   who resolved it and when; an open chain has none (not a `resolved: bool`).
+- **Comment** and **CommentState:** a comment in a chain, a reply or the chain's first. A **draft** is a comment like
+  any other, kept in the review with the rest, its state `Draft`: shown to its author only, until they publish it
+  (`Published`). There is no separate store of drafts, so whatever asks the review (the page, a rule, a command) sees
+  one list of chains and needs nothing joined in from elsewhere (CR-467 c9). A state, not an `is_draft: bool`.
 - **Anchor:** where a chain points.
   - `Line`: a blame origin.
   - `Live`: a position in an uncommitted file.
@@ -367,6 +379,27 @@ impl CodeReview {
     /// Rounds `n` to `m` together: start_of(n)..round m's commit.
     pub fn span(&self, n: RoundNumber, m: RoundNumber, options: DiffOptions) -> DiffRecipe {
         DiffRecipe::new(self.start_of(n), &self.round(m).commit, options)
+    }
+
+    /// Whether `reader` may approve it: refused while a chain they can see is open, one of their own drafts included
+    /// (ATM-1135). A draft is a comment in the review (§3), so the rule is this one check, with nothing joined in from
+    /// elsewhere; the page, the CLI and the REST route all ask it.
+    pub fn approval(&self, reader: &Actor) -> Result<(), Refusal> {
+        let open: Vec<ChainId> = self
+            .chains
+            .iter()
+            .filter(|chain| chain.resolution.is_none() && chain.visible_to(reader))
+            .map(|chain| chain.id.clone())
+            .collect();
+        if open.is_empty() { Ok(()) } else { Err(Refusal::OpenChains(open)) }
+    }
+}
+
+impl Chain {
+    /// Every published chain, and a chain begun by a draft only to that draft's author.
+    fn visible_to(&self, reader: &Actor) -> bool {
+        let first = self.comments.first().expect("a chain has a comment");
+        first.state == CommentState::Published || &first.author == reader
     }
 }
 
@@ -1055,7 +1088,7 @@ the round's commits still exist, and by the old way otherwise.
 ## 7. Storage
 
 - **A review:** its task, its baseline, its rounds' commits and notes, its chains (each with its anchor, the round it was made in
-  and its snippet) and its decisions. In the review folder (`review.md`, `comments.md`, `rounds/N.json`) or in sidedb
+  and its snippet; their drafts among their comments, §3) and its decisions. In the review folder (`review.md`, `comments.md`, `rounds/N.json`) or in sidedb
   (ADR-017): the same data, without `rounds/N.diff`.
 - **A round** is `rounds/N.json`: `{ "commit": "<sha>", "note": "<Markdown>", "version": 1 }`, the note as
   ATM-1115 keeps it today (round 1's is the review's description). Nothing about its diff: where it starts comes from
@@ -1142,7 +1175,8 @@ the model they show; that document can change without a new ADR.
    page's file tree toggle (this review, or everything in the range) and its optional coloring of this review's lines
    (UI §1); `atm review show` too.
 3. **Comments anchored by blame origin:** the anchor (§4.4), each review's own list, `place()` (§4.5), the comment
-   states (UI §2), and live comments re-anchored at `atm vcs commit` (§4.7, UI §3).
+   states (UI §2), and live comments re-anchored at `atm vcs commit` (§4.7, UI §3). Drafts move into the review as
+   comments in the `Draft` state (§3), and `CodeReview::approval` (§4.1) replaces ATM-1135's joined rule.
 4. **Rewritten history:** the `Rewrite` (§4.6), recorded and applied, built by `rewrite_map` through the range
    comparison, the task key and patch identity at `atm review round` after a rebase, and from the rewrite hook, which
    `atm db init` installs and `atm doctor` warns about when missing (§4.6).
@@ -1195,6 +1229,7 @@ The cases, at the least:
 | Abstraction | Cases |
 |---|---|
 | `RoundNumber`, `CodeReview`, `Round` (§4.1) | the first round from the baseline; the next from the round before; a commit that isn't a descendant of the round's start refused; a round at its start's own commit (nothing in it) refused, for round 1 (the baseline) and later ones; `start_of` for round 1, round n, and a round the review hasn't; a note empty, long, Markdown kept as written; `RoundNumber` zero unrepresentable |
+| `CommentState`, `CodeReview::approval` (§4.1) | no chains; all resolved; one open, published; one open, begun by the reader's draft; one begun by another person's draft (not seen, not counted); a resolved chain with a draft reply; a draft published, then counted as any comment; every open chain named in the refusal |
 | `DiffRecipe`: `recipe`, `span`, `whole` | the same inputs giving the same recipe, every time; each option changing it; the recipe version changing the cache key; `span(n, n)`, `span(n, m)` with n < m, and n > m refused; `whole()` with one round and many |
 | Submodule pointers (§4.2) | added, removed, moved, unchanged; moved twice in one range, owned by the last commit to move it; a submodule inside a renamed folder; a commit in it the clone hasn't |
 | `attribute()`, `LineOwner`, `Owner` (§4.3) | C1 to C3, C9, C14; lines deleted (reverse blame) and added; a file added, deleted, emptied; a binary file; a line changed by two tasks, owned by the last; a commit atm never recorded (`Unknown`); a line from before atm |
@@ -1211,6 +1246,10 @@ The cases, at the least:
   approval, and ends by being closed ([live reviews](../live-reviews-design.md) §4, §5), so tying one to a task and
   approving it go. What is left of it is saving a live view once commented on, and the build of the updated design.
 - **ATM-1127** (drafts stranded by one refusal): with anchors by origin, a draft on any line the page shows is taken.
+- **ATM-1135** (approval refused while a comment or a draft is open): once a draft is a comment in the review (§3),
+  `CodeReview::approval` (§4.1) is the rule, and what ATM-1135 joins in today goes: the drafts read from the state
+  folder beside the review, and the rule restated in the e2e fixture (CR-467 c3 to c11). Task 3 (comments anchored by
+  blame origin) moves the drafts into the review.
 - **ATM-980** (a draft survives updates): a draft is placed as a comment is, by its line's blame origin (§4.4), so a
   new round moves it with its line.
 - **ATM-1020 and ATM-1111** (commenting on any file the page shows): with anchors by origin, a comment is taken on any
