@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1148,
+    "next_number": 1149,
     "review": "async"
   },
   "tasks": [
@@ -18667,7 +18667,7 @@
       "description": "From ATM-IN-59. The project color picker offers colors that look alike: three of one and two of another. The palette (`PHASE_PALETTE` in `src/lib/theme.ts`: green, accent, purple, orange, pink, cyan, yellow, red) has eight named tokens, but in some themes several resolve to nearly the same color (accent, cyan and purple; orange, yellow and red). The same palette colors sprints, labels, components and workspaces, so they suffer too.\n\n## Change\n- Measure the palette in every theme (`src/tokens.css`): the pairs too close to tell apart (a perceptual distance, such as OKLab ΔE).\n- Make the tokens distinct in every theme, and widen the palette if needed, so 8 to 12 colors can be told apart, readable in light and dark. `WORKSPACE_COLORS` (atm-db's too) follows if the count changes.\n\n## Tests\n- A check (`tests/checks/`) that fails when two palette colors in any theme come closer than the threshold.\n- Screenshots of the picker in each theme.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/theme.ts",
@@ -18675,7 +18675,7 @@
         "dashboard/src/lib/project-colors.ts"
       ],
       "created_at": "2026-12-15T19:20:47Z",
-      "updated_at": "2026-12-19T20:49:30Z",
+      "updated_at": "2026-12-19T21:48:12Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1075,
@@ -18730,7 +18730,13 @@
           "to": "2026-12-19T20:49:30Z",
           "on": "user"
         }
-      ]
+      ],
+      "started_at": "2026-12-19T21:48:12Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-94598e4e228f",
@@ -18827,7 +18833,7 @@
       "description": "A2a of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Take two of the methods that only make sense for files off atm-db's `Store` trait.\n\n## Change (narrowed with Hakan, 2026-12-19)\n- `sizes` becomes a store-neutral archive hint: a question any store can answer, whether archiving would help and by how much.\n- `raw` goes into `problems()`: what its callers read raw becomes part of the problems the store reports.\n\n## Out of scope\n- `stamp` and `subscribe` already suit any store. sidedb's change feed replaces them in A3 and A9.\n- `working_copies` and `read_coordination` belong to ATM-1079's split.\n- Moving methods to the JSON store's own type is ruled out, because it would need a way back to the concrete type (AGENTS.md).\n\nNo behavior change.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -18836,7 +18842,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-19T21:39:13Z",
+      "updated_at": "2026-12-19T21:58:55Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18884,6 +18890,18 @@
           "kind": "review",
           "text": "CR-480: The Store answers its stored size",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T21:52:42Z",
+          "kind": "note",
+          "text": "Approved: in CR-480 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T21:58:55Z",
+          "kind": "outcome",
+          "text": "The Store answers stored_size() (StoredSize of ByteCounts) for any store, every stored size is a ByteCount. raw kept as it is (Hakan). Approved in CR-480.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-19T20:49:49Z",
@@ -18900,7 +18918,19 @@
         }
       ],
       "review_requested_at": "2026-12-19T21:10:28Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-19T21:10:28Z",
+          "to": "2026-12-19T21:52:42Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T21:58:55Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945b362d4414",
@@ -23325,7 +23355,7 @@
       "description": "Split from ATM-982 (2026-12-19, Hakan): ATM-982 made the actions answer at once (the routes answer a comment, reply, resolve or edit with its chain, and the page applies it, `review_pages::review_change`); this is the store's API it asked for, from [the analysis](docs/code-reviews-analysis.md) §3.4 (CR-440 c1), in `crates/atm-review/src/store.rs`. It is the API sidedb's review store implements too ([ADR-017](docs/adr/ADR-017-atm-on-sidedb.md) §1, §6), so it is shaped for both.\n\n## Change\n- **Writes answer with what they changed:** `add_comment`, `reply`, `resolve`, `set_status`, `add_round` return the changed chain, round or header and the review's new version, so `review_change` no longer reads the review again after the write.\n- **A change feed** replaces `subscribe` and `stamp`: `changes(since) -> (Vec<ReviewChange>, Cursor)`, each naming its review and what changed (a comment, a reply, a resolve, a round, a status, a decision). ATM-1140's toast is built on it; it has sidedb's feed's shape. The folder store makes it from the file watcher it has.\n- **`reviews()` becomes queries** such as `waiting_on(actor)`.\n- **A version per review,** with every read and write: the page's `ETag`, and a decision made on a stale view refused.\n\nNot here: the folder store's own speed-ups (summaries cached per folder, a lock per folder), as sidedb's store replaces them; the diff cache, ATM-1071's (`round_diff` goes with it).\n\n## Tests\nUnit tests for each part of the API, on the folder store (`TestDir`) and the memory store; the routes' tests for answers carrying the version; the feed's order and cursor (none, one, many changes; a cursor from before a restart).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
       ],
@@ -23335,7 +23365,7 @@
         "docs/adr/ADR-017-atm-on-sidedb.md"
       ],
       "created_at": "2026-12-19T09:16:49Z",
-      "updated_at": "2026-12-19T21:48:03Z",
+      "updated_at": "2026-12-19T21:59:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23373,6 +23403,18 @@
           "kind": "review",
           "text": "CR-481: The review store answers what waits on someone",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T21:53:44Z",
+          "kind": "note",
+          "text": "Approved: in CR-481 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T21:59:02Z",
+          "kind": "outcome",
+          "text": "The review store answers waiting_on(actor) with a typed WaitReason, the rule in atm-review, the change feed left to sidedb (Hakan). Approved in CR-481.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-19T21:44:00Z",
@@ -23388,7 +23430,46 @@
         }
       ],
       "review_requested_at": "2026-12-19T21:48:03Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-19T21:48:03Z",
+          "to": "2026-12-19T21:53:44Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T21:59:02Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a29051-196d-743a-ab2a-3f1faa20b342",
+      "name": "The sidebar's project group labels are clipped when the open tabs fill it",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "ux"
+      ],
+      "description": "Reported by Hakan (2026-12-19): with more open tabs than the sidebar has room for, the tabs fill it and the project groups' labels start being clipped.\n\n## Change\n- Find why: the groups' labels shrink (a flex child without `flex-shrink: 0`, or a fixed height) instead of the tab list scrolling.\n- The labels keep their full height whatever the number of tabs; the tabs scroll within the sidebar.\n- Both sidebar styles (minimal and card tabs, ATM-1110), light and dark.\n\n## Tests\n- A component or e2e test with many projects and tabs, checking every group label keeps its height.\n- A test report with screenshots in `docs/test-reports/<task>/`, before and after.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-19T21:59:23Z",
+      "updated_at": "2026-12-19T21:59:23Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T21:59:23Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 1148
     }
   ]
 }
