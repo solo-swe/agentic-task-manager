@@ -23460,11 +23460,11 @@
       "description": "Reported by Hakan (2026-12-19): with more open tabs than the sidebar has room for, the tabs fill it and the project groups' labels start being clipped.\n\n## Change\n- Find why: the groups' labels shrink (a flex child without `flex-shrink: 0`, or a fixed height) instead of the tab list scrolling.\n- The labels keep their full height whatever the number of tabs; the tabs scroll within the sidebar.\n- Both sidebar styles (minimal and card tabs, ATM-1110), light and dark.\n\n## Tests\n- A component or e2e test with many projects and tabs, checking every group label keeps its height.\n- A test report with screenshots in `docs/test-reports/<task>/`, before and after.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-19T21:59:23Z",
-      "updated_at": "2026-12-19T21:59:56Z",
+      "updated_at": "2026-12-19T22:25:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23480,7 +23480,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "007207a59df9ef81ff7065b1f92758822df7cb75",
+      "code_reviews": [
+        {
+          "id": "01a29068-9c6f-7302-b0a7-0200bf9ce178",
+          "ref": "CR-482"
+        }
+      ],
+      "review_requested_at": "2026-12-19T22:25:04Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-19T22:25:04Z",
+          "kind": "review",
+          "text": "CR-482: The sidebar's project headers keep their height when the tabs fill it",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
