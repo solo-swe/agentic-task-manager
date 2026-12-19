@@ -10993,13 +10993,13 @@
       "description": "The document viewer shows a document as a page, as Google Docs or Microsoft Word do. That page must never be squished. Today, narrowing the window shrinks the page and reflows it in odd ways (ATM-IN-42). The diff viewer's rendered view uses the same viewer, so both are fixed at once.\n\n## Change\n- The page has a fixed size, like a sheet of paper, and never reflows as the window narrows.\n- When the window or the pane is narrower than the page, the viewer scrolls sideways, as a word processor does.\n- It behaves the same in the document viewer, in the diff viewer side by side and alone, and in split view.\n- With ATM-978's zoom, zooming scales the fixed page. Its layout never changes.\n\n## Tests\n- e2e at several widths, down to narrower than the page: the page's width and its text's line breaks are unchanged, and the viewer scrolls sideways. Run for the document viewer and for the diff viewer's rendered view, tagged `@webkit`.\n- A screenshot of a narrow window, to catch a squished page.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a24d86-2614-7764-b52d-b5e35df38885"
       ],
       "files": [],
       "created_at": "2026-12-12T10:23:44Z",
-      "updated_at": "2026-12-18T04:00:06Z",
+      "updated_at": "2026-12-19T11:48:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11012,7 +11012,13 @@
       "number": 983,
       "from": [
         "IN-42"
-      ]
+      ],
+      "started_at": "2026-12-19T11:48:23Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269ca-26e1-7564-b29a-22d81110d032",

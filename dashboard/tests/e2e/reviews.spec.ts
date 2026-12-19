@@ -2303,6 +2303,70 @@ test.describe('the diff viewer on a review’s page', () => {
     },
   );
 
+  // ATM-983 (ATM-IN-42): the rendered view's page is the document viewer's sheet of paper: a narrower window, a side of
+  // a split, never squishes it or breaks its lines elsewhere; the side scrolls it sideways instead. Split and Unified
+  test(
+    'Rendered: the page a sheet of paper, the same width and line breaks at any window width; narrower, the side scrolls sideways',
+    WEBKIT_TOO,
+    async ({ page, tasksServer }) => {
+      const long = (ending: string) => `# A long line\n\n${'A word or two more. '.repeat(40)}\n\n${ending}\n`;
+      const patch =
+        'diff --git a/docs/long.md b/docs/long.md\n--- a/docs/long.md\n+++ b/docs/long.md\n' +
+        '@@ -5 +5 @@\n-Old ending.\n+New ending.\n';
+      await openReviews(page, tasksServer);
+      tasksServer
+        .setRevisionDocument('base1', projectDocument('docs/long.md', long('Old ending.')))
+        .setRevisionDocument('head3', projectDocument('docs/long.md', long('New ending.')));
+      tasksServer.setReview(
+        'CR-2',
+        reviewPage({ view: { round: 3, against: null, files: [{ ...file('docs/long.md', patch), after: 'head3' }] } }),
+      );
+      await page.setViewportSize({ width: 2600, height: 900 });
+      await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/long.md'));
+      const view = diffOf(page, 'docs/long.md');
+      await expect(view.locator('.diff-line').first()).toBeVisible();
+      await page.getByRole('button', { name: 'Rendered' }).click();
+      for (const layout of ['Split', 'Unified']) {
+        await page.setViewportSize({ width: 2600, height: 900 });
+        if (layout === 'Unified') await page.getByRole('button', { name: 'Unified' }).click();
+        const side = view.locator('.diff-pane.diff-new');
+        // The paragraph is near the change: shown, not folded
+        await expect(side.locator('.compmd-page p').first()).toBeVisible();
+        await drawn(side);
+        /** The page's width, its paragraph's lines and height, and whether the side scrolls sideways */
+        const measure = () =>
+          side.evaluate((pane) => {
+            const sheet = pane.querySelector('.doc-page')!;
+            const p = sheet.querySelector('.compmd-page p')!;
+            const range = document.createRange();
+            range.selectNodeContents(p);
+            return {
+              width: Math.round(sheet.getBoundingClientRect().width),
+              lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size,
+              height: Math.round(p.getBoundingClientRect().height),
+              sideways: pane.scrollWidth > pane.clientWidth + 1,
+            };
+          });
+        const wide = await measure();
+        expect(wide.width, layout).toBe(980);
+        expect(wide.lines, layout).toBeGreaterThan(2);
+        expect(wide.sideways, layout).toBe(false);
+        for (const width of layout === 'Split' ? [1600, 1100, 700] : [1100, 700]) {
+          await page.setViewportSize({ width, height: 900 });
+          await expect.poll(async () => (await measure()).sideways, `${layout} at ${width} px`).toBe(true);
+          const at = await measure();
+          expect(at.width, `${layout} at ${width} px`).toBe(wide.width);
+          expect(at.lines, `${layout} at ${width} px`).toBe(wide.lines);
+          expect(at.height, `${layout} at ${width} px`).toBe(wide.height);
+        }
+        // Scrolled sideways, the page's right edge comes into view inside the side
+        await side.evaluate((pane) => (pane.scrollLeft = pane.scrollWidth));
+        const [pane, sheet] = [(await side.boundingBox())!, (await side.locator('.doc-page').boundingBox())!];
+        expect(sheet.x + sheet.width).toBeLessThanOrEqual(pane.x + pane.width + 1);
+      }
+    },
+  );
+
   // ATM-651 (Hakan): a comment on rendered Markdown shows beside the page, "like a callout from the line, like MS Word":
   // each chain in a balloon in a margin right of the page, level with its text, a line from the text to it; the page
   // whole (cut under each block, it drew its footnotes in every piece). Open and resolved ones, in Split and Unified; a
@@ -2727,7 +2791,7 @@ test.describe('the diff viewer on a review’s page', () => {
     const numberBox = (await number.boundingBox())!;
     expect(Math.abs(numberBox.y - text.y)).toBeLessThan(text.height);
     // ATM-645: in Unified, as wide as the document viewer's page (its style's, GitHub's 980 px by default since
-    // ATM-706, where the desk has room), its margin the viewer's: one component
+    // ATM-706; ATM-983: whatever room the desk has), its margin the viewer's: one component
     await page.getByRole('button', { name: 'Unified' }).click();
     const one = view.locator('.diff-pane.diff-new');
     const widths = await one.evaluate((desk) => {
@@ -2741,7 +2805,7 @@ test.describe('the diff viewer on a review’s page', () => {
       };
     });
     expect(widths.max).toBe('980px');
-    expect(widths.page).toBe(Math.min(980, widths.room));
+    expect(widths.page).toBe(980);
   });
 
   // ATM-627 (Hakan, the app): writing a comment on the rendered view, the document was drawn over the comment box
@@ -2873,7 +2937,11 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(view.locator('.diff-line').first()).toBeVisible();
     await page.getByRole('button', { name: 'Rendered' }).click();
     const newSide = view.locator('.diff-pane.diff-new');
-    await newSide.getByRole('button', { name: 'Show 2 unchanged lines' }).click();
+    // Pressed where it shows, as a person does: the fold is as wide as the page (ATM-983), wider than a side of the
+    // split, and Playwright's click() would first scroll the side sideways to show its middle, the + then out of view
+    const fold = (await newSide.getByRole('button', { name: 'Show 2 unchanged lines' }).boundingBox())!;
+    const shown = (await newSide.boundingBox())!;
+    await page.mouse.click(Math.max(fold.x, shown.x) + 40, fold.y + fold.height / 2);
     // The whole page drawn again before its blocks are measured (ATM-781)
     await drawn(newSide);
     const first = (await newSide.locator('.compmd-page p', { hasText: 'First step.' }).boundingBox())!;

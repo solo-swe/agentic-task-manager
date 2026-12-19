@@ -272,24 +272,20 @@
 
   // ---- Zoom (ATM-978) ----
   const scale = $derived(zoom / 100);
-  let paneEl = $state<HTMLElement>();
-  /** The row at 100%: as wide as the side's room inside its padding, as tall as it lays out (a transform doesn't change
-   * that) */
+  /** The row at 100%: the page, at its paper's fixed width (ATM-983), and the margin beside it; as tall as it lays out
+   * (a transform doesn't change either) */
   let natural = $state({ width: 0, height: 0 });
   /** Drawn at another size than its own: the row is scaled, in a frame of the size it is drawn at */
   const scaled = $derived(zoom !== 100 && natural.width > 0);
   $effect(() => {
-    const [pane, row] = [paneEl, rowEl];
-    if (!pane || !row || typeof ResizeObserver === 'undefined') return;
+    const row = rowEl;
+    if (!row || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
-      const style = getComputedStyle(pane);
-      const room = pane.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const next = { width: Math.max(0, room), height: row.offsetHeight };
+      const next = { width: row.offsetWidth, height: row.offsetHeight };
       if (next.width !== natural.width || next.height !== natural.height) natural = next;
     };
     measure();
     const sized = new ResizeObserver(measure);
-    sized.observe(pane);
     sized.observe(row);
     return () => sized.disconnect();
   });
@@ -304,7 +300,6 @@
   class:zoomed={scaled}
   data-doc-style={docStyle}
   data-zoom={zoom}
-  bind:this={paneEl}
   onmouseup={select}
 >
   <div class="diff-pane-label">{label}</div>
@@ -316,12 +311,7 @@
       style:width={scaled ? `${natural.width * scale}px` : null}
       style:height={scaled ? `${natural.height * scale}px` : null}
     >
-      <div
-        class="doc-margined"
-        bind:this={rowEl}
-        style:width={scaled ? `${natural.width}px` : null}
-        style:transform={scaled ? `scale(${scale})` : null}
-      >
+      <div class="doc-margined" bind:this={rowEl} style:transform={scaled ? `scale(${scale})` : null}>
         <DocumentPage
           {zoom}
           {text}
@@ -388,8 +378,11 @@
 <style>
   /* The desk the page lies on: the viewer's, in the document style or the theme's page (Auto) as the viewer draws it
      (app.css, doc-styles.css, themes/*.css), so the two never differ */
+  /* Narrower than its page, or zoomed wider than the side (ATM-983, ATM-978): the side scrolls sideways, the page whole,
+     as a word processor's or a PDF's */
   .diff-pane {
     min-width: 0;
+    overflow-x: auto;
     padding: var(--space-6) var(--space-8) var(--space-9);
     background: var(--doc-desk);
   }
@@ -407,27 +400,24 @@
   .diff-pane :global(.doc-page) {
     min-height: 0;
   }
-  /* The page and its comments' margin, side by side (ATM-651); the callouts over both */
+  /* The page and its comments' margin, side by side (ATM-651), as wide as the two (the page's width is its paper's,
+     app.css); in the middle of a wider side, at its left in a narrower one; the callouts over both */
   .doc-margined {
     position: relative;
     display: flex;
     align-items: flex-start;
     gap: var(--space-8);
+    width: max-content;
+    margin: 0 auto;
     transform-origin: 0 0;
   }
-  /* Zoomed wider than the side (ATM-978): the side scrolls sideways, the page whole, as a PDF zoomed in does */
-  .diff-pane.zoomed {
-    overflow-x: auto;
-  }
-  /* Zoomed out: the smaller page in the middle of the side, as at 100% */
+  /* Zoomed: the frame is the row's size as drawn, in the middle of the side as the row is at 100% */
   .diff-zoom-frame {
     margin: 0 auto;
   }
-  /* The page takes the room the margin leaves (up to its own width), never its content's least: its text is CompMD's,
-     which a flex item sized by its content shrank to a letter a line */
-  .doc-margined > :global(.doc-page) {
-    flex: 1 1 0%;
-    min-width: 0;
+  /* Inside it, the row at its corner: the scale draws it from there to the frame's size */
+  .diff-pane.zoomed .doc-margined {
+    margin: 0;
   }
   /* The margin's width, and the room it takes beside the page (the split gives a side with one that much more) */
   .diff-pane {

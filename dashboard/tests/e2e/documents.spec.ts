@@ -175,6 +175,55 @@ test.describe('the document viewer', () => {
     expect([Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]).toEqual([0, 0, 600, 700]);
   });
 
+  // ATM-983 (ATM-IN-42): a Markdown document is a page of paper, as in a word processor: a narrower window never
+  // squishes it or breaks its lines elsewhere; the desk scrolls it sideways instead
+  test(
+    'a Markdown page is a sheet of paper: at any window width the same width and line breaks; narrower, the desk scrolls sideways',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      tasksServer.setDocument(
+        projectDocument('docs/long.md', `# A long line\n\n${'A word or two more. '.repeat(40)}\n`),
+      );
+      await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+      await follow(page, `${addressOf(page)}?doc=docs/long.md`);
+      const sheet = viewer(page).locator('.doc-page');
+      const body = viewer(page).locator('#doc-body');
+      /** The page's width, its paragraph's lines (each line's first word's place in the text) and the desk's scroll */
+      const measure = async () => {
+        await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+        return sheet.evaluate((el) => {
+          const p = el.querySelector('.compmd-page p')!;
+          const range = document.createRange();
+          range.selectNodeContents(p);
+          const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+          const desk = el.closest('#doc-body')!;
+          return {
+            width: Math.round(el.getBoundingClientRect().width),
+            lines,
+            height: Math.round(p.getBoundingClientRect().height),
+            sideways: desk.scrollWidth > desk.clientWidth + 1,
+          };
+        });
+      };
+      await page.setViewportSize({ width: 1600, height: 900 });
+      const wide = await measure();
+      expect(wide.width).toBe(980);
+      expect(wide.lines).toBeGreaterThan(2);
+      for (const width of [1100, 800, 600, 400]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect.poll(async () => (await measure()).width).toBe(wide.width);
+        const at = await measure();
+        expect(at.lines, `${width} px`).toBe(wide.lines);
+        expect(at.height, `${width} px`).toBe(wide.height);
+        expect(at.sideways, `${width} px`).toBe(true);
+      }
+      // Scrolled sideways, the page's right edge comes into view
+      await body.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+      const edge = (await sheet.boundingBox())!;
+      expect(edge.x + edge.width).toBeLessThanOrEqual(400);
+    },
+  );
+
   // ATM-909: the print styles show the document alone, in light mode, as wide as the paper and at its own size; the
   // dialog itself is the browser's (stubbed here: what the page was when it opened is recorded)
   test(
@@ -962,8 +1011,10 @@ test.describe('the document viewer: contents', () => {
         .locator('.doc-body')
         .evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
       expect(await fromCorner(page)).toEqual({ left: 6, top: 6 });
-      // Open, it grows from the corner
-      await page.locator('#doc-toc-button').hover();
+      // Open, it grows from the corner. The pointer moved there as a person's: the page is wider than the viewer
+      // (ATM-983), and Playwright's hover() first scrolls the desk a little sideways, the box with it
+      const button = (await page.locator('#doc-toc-button').boundingBox())!;
+      await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
       await expect(page.locator('.doc-toc-list')).toBeVisible();
       expect(await fromCorner(page)).toEqual({ left: 6, top: 6 });
     },
@@ -1250,7 +1301,8 @@ test.describe('the document viewer: tables', () => {
     expect(Math.min(...meanings)).toBeGreaterThan(1);
   });
 
-  test('a viewer too narrow for its words: the table scrolls sideways, the words still whole', async ({
+  // ATM-983: the page keeps its paper's width in a narrow window, so the desk scrolls sideways, not the table
+  test('a viewer narrower than the page: the desk scrolls sideways, the table and its words whole', async ({
     page,
     tasksServer,
   }) => {
@@ -1261,8 +1313,8 @@ test.describe('the document viewer: tables', () => {
     await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
     const [, words] = await linesPerColumn(page);
     expect(words).toEqual([1, 1, 1]);
-    const table = viewer(page).locator('.compmd-page table');
-    expect(await table.evaluate((t) => t.scrollWidth > t.clientWidth)).toBe(true);
+    const desk = viewer(page).locator('#doc-body');
+    expect(await desk.evaluate((d) => d.scrollWidth > d.clientWidth)).toBe(true);
     // The viewer itself is no wider than the window
     expect((await viewer(page).boundingBox())!.width).toBeLessThanOrEqual(360);
   });
