@@ -6,9 +6,9 @@
     avoid other people's commits. They are shown, attributed (§4.3).
   - The round kinds of the review folders: `RoundKind::Commits` (commits picked by message and rebuilt into a tree,
     ATM-786), `Working` and `Files` for new rounds. Old rounds stay readable (§9).
-- **Amends:** [ADR-017](ADR-017-atm-on-sidedb.md) §2, *review rounds are recipes*: a round is still a recipe, but of
-  a review's baseline and that round's head, with each line attributed to its task. It is no longer a range picked
-  for the task.
+- **Amends:** [ADR-017](ADR-017-atm-on-sidedb.md) §2, *review rounds are recipes*: a round is one commit, and its
+  diff is derived: from the round before's commit (the review's baseline for round 1) to its own, with each line
+  attributed to its task. It is no longer a range picked for the task.
 - **Context:** ATM-1071 began as "store how to compute a round's diff, never the diff". CR-443 (c8) asked that every
   round be a commit range. Then round 1 of CR-453 argued that a branch per task makes ranges work. Hakan answered
   (c3, c5 and c7) that a branch per task brings merge problems of its own, so atm must work on one shared branch too.
@@ -51,7 +51,9 @@ Two answers were weighed and both fall short:
 ## 2. Decision
 
 1. **atm never builds a tree.** A round is a commit that exists: the head of the task's work when the round was made.
-   What a round shows is `diff(baseline, head)`, on trees the VCS already has.
+   That commit is all a round stores. What it shows is its own change, from the round before's commit (the baseline
+   for round 1) to its own; the whole review is the baseline to the last round's commit. All on trees the VCS already
+   has.
 2. **Every changed line has an owner**, deterministically: its blame origin (the commit that last changed it) mapped to
    a task by atm's commit → task record. Other tasks' lines in a range are **told apart**, never taken out.
 3. **A comment's anchor is its line's blame origin**: (origin commit, path, line in that commit). It doesn't move when
@@ -60,7 +62,7 @@ Two answers were weighed and both fall short:
    re-anchored when `atm vcs commit` commits that line.
 5. **Both ways of working are supported**: one shared branch, or a branch per task. The project chooses, beside its
    review mode (§5).
-6. **A round stores a recipe**, never a diff: its commits and the diff options. Diffs are computed when shown, cached
+6. **A round stores its commit**, never a diff, nor where it starts. Diffs are computed when shown, cached
    in the clone's VCS folder, and the VCS keeps the rounds' commits reachable under names of atm's, the **round
    keeps** (§7).
 7. **Rewritten history** (rebase, amend, squash) is followed by the VCS's **range comparison** (old and new commits
@@ -102,13 +104,15 @@ classDiagram
     rounds: Vec~Round~
     chains: Vec~Chain~
     add_round(CommitId) Round
+    recipe(n) DiffRecipe
+    whole() DiffRecipe
   }
   class Round {
     number: u32
-    head: CommitId
-    recipe() DiffRecipe
+    commit: CommitId
   }
   class DiffRecipe {
+    <<derived>>
     from: CommitId
     to: CommitId
     options: DiffOptions
@@ -180,9 +184,9 @@ classDiagram
   Chain "1" *-- "1..*" Comment
   Chain --> Anchor
   Anchor --> LineOrigin
-  Round --> Commit : head
+  Round --> Commit : commit
   Commit "1" *-- "*" SubmoduleState
-  Round ..> DiffRecipe
+  CodeReview ..> DiffRecipe : derives
   LineOwner --> Owner
   LineOwner --> LineOrigin
   Rewrite "1" *-- "*" CommitPair
@@ -201,9 +205,12 @@ What each one is, and what it promises:
   commit is the commit its path points to.
 - **CodeReview:** a task, a **baseline** (the commit the task's work starts from, set when the review opens) and its
   rounds. It is append-only: a round, once added, never changes.
-- **Round:** a number and a **head**. Nothing else is stored about it. What it shows is derived (§4).
-- **DiffRecipe:** the deterministic description of a diff: two commits, the options that change the output (rename
-  detection, the algorithm, context lines, binary files) and a version. It is the cache key.
+- **Round:** a number and a **commit**, the head of the task's work when the round was made. Nothing else is stored
+  about it: no `from`, no `to`. Where it starts is the round before's commit, or the baseline for round 1, so what it
+  shows is its own change (§4.1).
+- **DiffRecipe:** derived, never stored: the deterministic description of a diff a view asks for (a round, the whole
+  review, a span of rounds). Two commits, the options that change the output (rename detection, the algorithm, context
+  lines, binary files) and a version. It is the cache key.
 - **LiveReview:** a worktree and a baseline the user may change. It has no rounds.
 - **Chain:** a thread of comments at one **Anchor**. It also keeps the round it was made in and the **snippet** of the
   lines it was made on, so it can still be shown when its lines are gone.
@@ -234,30 +241,45 @@ impl CodeReview {
         Self { reference, task, baseline, rounds: Vec::new(), chains: Vec::new() }
     }
 
-    /// Adds a round at `head`. Refused when `head` doesn't descend from the baseline, or from the round before
-    /// (a rewrite is recorded first, §4.6), so two rounds always compare.
-    pub fn add_round(&mut self, head: CommitId, vcs: &impl VersionControl) -> Result<&Round> {
-        let after = self.rounds.last().map_or(&self.baseline, |r| &r.head);
-        if !vcs.is_ancestor(after, &head)? {
-            return Err(Error::NotAfter { head, after: after.clone() });
+    /// Adds a round at `commit`. Refused when it doesn't descend from where the round starts (a rewrite is recorded
+    /// first, §4.6), so every round is a range of real history.
+    pub fn add_round(&mut self, commit: CommitId, vcs: &impl VersionControl) -> Result<&Round> {
+        let start = self.start_of(self.rounds.len() as u32 + 1);
+        if !vcs.is_ancestor(start, &commit)? {
+            return Err(Error::NotAfter { commit, start: start.clone() });
         }
-        self.rounds.push(Round { number: self.rounds.len() as u32 + 1, head });
+        self.rounds.push(Round { number: self.rounds.len() as u32 + 1, commit });
         Ok(self.rounds.last().expect("just pushed"))
     }
-}
 
-impl Round {
-    /// Round N's whole change: baseline..head.
-    pub fn recipe(&self, review: &CodeReview, options: DiffOptions) -> DiffRecipe {
-        DiffRecipe { from: review.baseline.clone(), to: self.head.clone(), options, version: RECIPE_VERSION }
+    /// Where round `n` starts: the round before's commit, or the baseline for round 1. Never stored: derived from the
+    /// rounds, so a round can't disagree with the one before it.
+    fn start_of(&self, n: u32) -> &CommitId {
+        match n {
+            1 => &self.baseline,
+            n => &self.rounds[n as usize - 2].commit,
+        }
+    }
+
+    /// Round `n`'s own change: start_of(n)..its commit.
+    pub fn recipe(&self, n: u32, options: DiffOptions) -> DiffRecipe {
+        let round = &self.rounds[n as usize - 1];
+        DiffRecipe::new(self.start_of(n), &round.commit, options)
+    }
+
+    /// The whole review so far: baseline..the last round's commit (the review page's "all rounds").
+    pub fn whole(&self, options: DiffOptions) -> DiffRecipe {
+        DiffRecipe::new(&self.baseline, &self.rounds.last().expect("a review has a round").commit, options)
+    }
+
+    /// Rounds `n` to `m` together: start_of(n)..round m's commit.
+    pub fn span(&self, n: u32, m: u32, options: DiffOptions) -> DiffRecipe {
+        DiffRecipe::new(self.start_of(n), &self.rounds[m as usize - 1].commit, options)
     }
 }
-
-/// What changed between two rounds: head_N..head_M.
-pub fn between(n: &Round, m: &Round, options: DiffOptions) -> DiffRecipe {
-    DiffRecipe { from: n.head.clone(), to: m.head.clone(), options, version: RECIPE_VERSION }
-}
 ```
+
+A `DiffRecipe` is derived, never stored: it is what a view asks for, and the cache's key.
 
 ### 4.2 A round's changes, submodules included
 
@@ -485,8 +507,9 @@ land differs.
 Each case below says what happens and which part of the design answers it.
 
 **C1. One task, alone on its branch (the happy path).** The review opens at baseline `b`. Round 1 is at A2, round 2 at
-A3. Round 1 shows `b..A2`, every line A's. The view between rounds shows `A2..A3`. A comment made in round 1 is placed
-in round 2 by its origin (§4.5).
+A3; each stores only that commit. Round 1 shows `b..A2`, every line A's. Round 2 starts where round 1 ended, so it
+shows `A2..A3`, what changed since. The whole review shows `b..A3`. A comment made in round 1 is placed in round 2 by
+its origin (§4.5).
 
 **C2. Interleaved on a shared branch.** The diagram in §1. Round 1 at A2 shows `b..A2`, which holds X1's lines too.
 `attribute()` (§4.3) marks them as X's: annotated, colored or folded away (§8). No commit is picked and no tree is
@@ -546,9 +569,9 @@ gitGraph
   commit id: "A3" tag: "round 2"
 ```
 
-Round 2 shows `b..A3`, which holds X1's and Y1's lines, brought in by M. Blame gives them to X1 and Y1, which belong
-to X and Y, so they show as other tasks' lines. No merge base is needed. The view between rounds, `A2..A3`, shows M's
-lines as X's and Y's, and A3's as A's. A conflict resolution made in M itself is owned by M. M is a merge commit that
+Round 2 shows `A2..A3`, which holds X1's and Y1's lines, brought in by M. Blame gives them to X1 and Y1, which belong
+to X and Y, so they show as other tasks' lines, and A3's as A's. No merge base is needed. The whole review, `b..A3`,
+tells them apart the same way. A conflict resolution made in M itself is owned by M. M is a merge commit that
 atm recorded on A (`atm vcs commit` of the resolution), so it shows as A's.
 
 **C10. Rebases, amends and squashes.** The commits get new IDs, so neither the anchors nor `CommitOwners` match them
@@ -594,11 +617,12 @@ the round's commits still exist, and by the old way otherwise.
 
 ## 7. Storage
 
-- **A review:** its task, its baseline, its rounds' heads, its chains (each with its anchor, the round it was made in
+- **A review:** its task, its baseline, its rounds' commits, its chains (each with its anchor, the round it was made in
   and its snippet) and its decisions. In the review folder (`review.md`, `comments.md`, `rounds/N.json`) or in sidedb
   (ADR-017): the same data, without `rounds/N.diff`.
-- **A round's recipe** is `rounds/N.json`: `{ "head": "<sha>", "options": {…}, "version": 1 }`. The baseline is the
-  review's.
+- **A round** is `rounds/N.json`: `{ "commit": "<sha>", "version": 1 }`. Nothing else: where it starts comes from the
+  round before or the baseline, and the diff options are the view's (the project's defaults, changed by the reader),
+  part of the recipe a view derives and of the cache key, never of the round.
 - **The diffs, blames and attributions** are cached in the clone's VCS folder (`atm/cache/` in it), keyed by recipe
   (and by commit and path for a blame). Deleting the cache costs only time.
 - **A round keep** for each round's head: a name of atm's the VCS keeps the commit under, outside the branches, so CI
@@ -636,7 +660,8 @@ The diagrams in this document are Mermaid's `gitGraph`: that is the diagram's na
 ### 8.1 The review page
 
 A round's diff, every line marked with its owner. A choice in the toolbar says how other tasks' lines show: annotate
-(the default), color, or hide. The range picker chooses a whole round or what changed between two rounds.
+(the default), color, or hide. The range picker chooses one round (what it changed since the round before), several rounds together, or the whole
+review (from the baseline).
 
 ```wireframe {alt="The review page: rounds picker and the annotate, color or hide choice in the toolbar; the diff with a gutter naming each line's task, other tasks' lines dimmed, a fold for hidden lines, and an outdated comment with its snippet"}
 window "CR-453 · Review rounds and task branches" device=desktop:
@@ -674,7 +699,7 @@ window "CR-453 · Review rounds and task branches" device=desktop:
           text "> let head = picked.last()" muted
           text "Hakan Serce: is this still needed once rounds are heads?"
           button "Reply"
-annotation "A whole round, or what changed between two" target="range" position=bottom
+annotation "One round, a span of rounds, or the whole review" target="range" position=bottom
 annotation "How other tasks' lines show: a mark, a color per task, or folded away" target="others" position=bottom
 annotation "Each line's owner: its blame origin's task" target="other" position=left
 annotation "Hide folds other tasks' lines into one line that opens" target="fold" position=left
@@ -766,7 +791,8 @@ annotation "Anchored to live until committed, then to the new commit" target="li
 ## 11. Plan and questions
 
 **Tasks** (proposed, to be confirmed):
-1. **ATM-1071, narrowed:** rounds as heads on a review's baseline, the recipe instead of `.diff` files, the
+1. **ATM-1071, narrowed:** a round as one commit, each starting where the one before ended (the baseline for round
+   1), recipes derived by the views instead of `.diff` files, the
    round keeps, the cache, `--file` as a view, old reviews read as they are, and blame and reverse blame
    in atm-vcs.
 2. **Lines attributed to tasks:** `attribute()` (§4.3), cached, with deleted lines and the lines' history; the review page's
