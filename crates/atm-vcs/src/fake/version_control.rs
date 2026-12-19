@@ -143,6 +143,12 @@ impl VersionControl for FakeGit {
     fn in_repository(&self) -> bool {
         !self.repo().not_a_repository
     }
+    fn data_folder(&self) -> Option<std::path::PathBuf> {
+        let repo = self.repo();
+        (!repo.not_a_repository)
+            .then(|| repo.data_folder.clone())
+            .flatten()
+    }
     fn shown_folder(&self) -> Option<String> {
         self.repo().shown_folder.clone()
     }

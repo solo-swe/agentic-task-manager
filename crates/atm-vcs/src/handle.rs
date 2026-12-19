@@ -4,7 +4,7 @@
 //! one. Each method is [`GitVcs`]'s of the same name.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atm_common::document::DocumentSubmodule;
@@ -22,6 +22,7 @@ use crate::{
 pub trait VersionControl: Send + Sync + fmt::Debug {
     // The repository and its submodules
     fn in_repository(&self) -> bool;
+    fn data_folder(&self) -> Option<PathBuf>;
     fn shown_folder(&self) -> Option<String>;
     fn submodule_at(&self, folder: &str) -> Option<Vcs>;
     fn submodule_containing(&self, dir: &Path) -> Option<String>;
@@ -144,6 +145,9 @@ impl From<GitVcs> for Vcs {
 impl VersionControl for GitVcs {
     fn in_repository(&self) -> bool {
         GitVcs::in_repository(self)
+    }
+    fn data_folder(&self) -> Option<PathBuf> {
+        GitVcs::data_folder(self)
     }
     fn shown_folder(&self) -> Option<String> {
         GitVcs::shown_folder(self).map(String::from)

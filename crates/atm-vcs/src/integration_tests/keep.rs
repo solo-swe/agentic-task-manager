@@ -40,6 +40,14 @@ fn a_kept_commit_outlives_its_branch_and_garbage_collection_and_every_worktree_s
     );
     let worktree = on_system_git(&other);
     assert_eq!(worktree.kept(&round("1")), Some(work.clone()));
+    // So does its data folder: the clone's `.git/atm`, whichever worktree asks
+    let data = vcs.root.join(".git").join("atm");
+    assert_eq!(vcs.data_folder(), Some(data.clone()));
+    assert_eq!(
+        worktree.data_folder().map(|f| real_path(&f)),
+        Some(real_path(&data))
+    );
+    assert_eq!(on_system_git(&dir.0).data_folder(), None);
     // Kept again is nothing; another commit under the name is refused, and so is one the clone hasn't
     assert_eq!(worktree.keep(&round("1"), &Rev::of(&work)).unwrap(), work);
     assert!(matches!(

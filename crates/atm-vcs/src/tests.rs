@@ -34,6 +34,31 @@ fn only_git_is_a_version_control_atm_knows() {
     );
 }
 
+/// The clone's data folder: `atm/` in git's common folder, from this root when git names it relatively (a clone's
+/// own `.git`) and as named when elsewhere (a worktree's, the clone's); none outside a repository
+#[test]
+fn the_clones_data_folder_is_atm_in_gits_common_folder() {
+    use atm_fs::git::scripted::ScriptedGit;
+    let at = |answer: Option<&str>| {
+        let asked = ["rev-parse", "--git-common-dir"];
+        let git = match answer {
+            Some(common) => ScriptedGit::new().answers(&asked, &format!("{common}\n")),
+            None => ScriptedGit::new().fails(&asked, 128, "fatal: not a git repository"),
+        };
+        crate::git::test_support::vcs(&std::sync::Arc::new(git)).data_folder()
+    };
+    let root = crate::git::test_support::vcs(&std::sync::Arc::new(ScriptedGit::new()))
+        .root
+        .clone();
+    assert_eq!(at(Some(".git")), Some(root.join(".git").join("atm")));
+    let elsewhere = root.join("elsewhere").join(".git");
+    assert_eq!(
+        at(Some(elsewhere.to_str().unwrap())),
+        Some(elsewhere.join("atm"))
+    );
+    assert_eq!(at(None), None);
+}
+
 /// Paths worked out by their text: normalized, relative, resolved.
 #[test]
 fn paths_are_made_relative_as_relpath_does() {

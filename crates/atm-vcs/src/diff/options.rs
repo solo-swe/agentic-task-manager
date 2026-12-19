@@ -3,9 +3,27 @@
 
 use atm_common::{Error, Result};
 
-/// How alike two files must be for a diff to call one a rename (or a copy) of the other, in percent: 0 to 100.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// How alike two files must be for a diff to call one a rename (or a copy) of the other, in percent: 0 to 100. Read
+/// back (from the review cache) only through [`Similarity::percent`]'s check.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(try_from = "u8", into = "u8")]
 pub struct Similarity(u8);
+
+impl TryFrom<u8> for Similarity {
+    type Error = Error;
+
+    fn try_from(percent: u8) -> Result<Self> {
+        Self::percent(percent)
+    }
+}
+
+impl From<Similarity> for u8 {
+    fn from(similarity: Similarity) -> Self {
+        similarity.0
+    }
+}
 
 impl Similarity {
     /// git's default: half the file the same.
@@ -110,6 +128,16 @@ mod tests {
             Similarity::percent(101).unwrap_err().to_string(),
             "a similarity is 0 to 100 percent, not 101"
         );
+    }
+
+    /// Written as its percent, read back only through the same check
+    #[test]
+    fn a_similarity_is_written_as_its_percent_and_read_back_through_the_check() {
+        let half = Similarity::percent(50).unwrap();
+        assert_eq!(serde_json::to_string(&half).unwrap(), "50");
+        assert_eq!(serde_json::from_str::<Similarity>("50").unwrap(), half);
+        let refused = serde_json::from_str::<Similarity>("101").unwrap_err();
+        assert!(refused.to_string().contains("not 101"), "{refused}");
     }
 
     #[test]

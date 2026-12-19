@@ -19,6 +19,8 @@ mod attribution;
 pub use attribution::{
     ChangeOwners, CommitOwners, DeletedLine, FileOwners, LineOwner, Owner, PointerOwner, attribute,
 };
+mod cache;
+pub use cache::RecipeCache;
 mod changes;
 pub use changes::{RoundChange, changes};
 mod recipe;

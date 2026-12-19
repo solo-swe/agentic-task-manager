@@ -101,6 +101,8 @@ pub struct FakeRepository {
     pub unreadable: Vec<String>,
     /// The commits kept under atm's names
     pub keeps: HashMap<crate::KeepName, ObjectId>,
+    /// The folder of the clone's own data (a test's own folder); none: the clone has none to give
+    pub data_folder: Option<std::path::PathBuf>,
     log: Arc<Mutex<HandleLog>>,
 }
 

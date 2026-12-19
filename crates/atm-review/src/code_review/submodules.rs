@@ -18,7 +18,7 @@ pub struct SubmoduleState {
 
 /// One submodule across a recipe's ends: where it pointed at `from` (none: not there yet) and at `to` (none: gone).
 /// At least one end has it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SubmodulePointer {
     pub path: ProjectPath,
     pub before: Option<CommitId>,

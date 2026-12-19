@@ -9,7 +9,8 @@ use atm_vcs::{DiffOptions, FileChange, Rev, VersionControl};
 use super::{CommitId, DiffRecipe, SubmodulePointer, SubmodulePointers, SubmoduleState};
 
 /// One entry of a recipe's changes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RoundChange {
     /// A file of the project's, or of a submodule walked, its paths from the project's root.
     File(FileChange),

@@ -3,27 +3,31 @@
 //! patch, which list the same files in the same order.
 
 use atm_common::{Error, ProjectPath, Result};
+use serde::{Deserialize, Serialize};
 
 use super::Similarity;
 
 /// A line's number in a file, from 1. A hunk side with no lines (a file added has none before) starts at the line
 /// before where its lines would be: 0 before the first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct LineNumber(pub u32);
 
 /// How many lines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct LineCount(pub u32);
 
 /// One side of a hunk: where its lines start in that version of the file, and how many there are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct HunkSide {
     pub start: LineNumber,
     pub count: LineCount,
 }
 
 /// What a hunk does with a line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LineKind {
     /// In both versions: context around the change.
     Kept,
@@ -32,14 +36,15 @@ pub enum LineKind {
 }
 
 /// How a line ends: only a file's last line can end with no newline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LineEnd {
     Newline,
     EndOfFile,
 }
 
 /// A line of a hunk: its text without its newline.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct HunkLine {
     pub kind: LineKind,
     pub text: String,
@@ -48,7 +53,7 @@ pub struct HunkLine {
 
 /// A part of a file a diff changed: its lines in the old version and the new, and every line, kept ones included, in
 /// order.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Hunk {
     pub old: HunkSide,
     pub new: HunkSide,
@@ -57,7 +62,8 @@ pub struct Hunk {
 
 /// What a diff did to a file. A rename is a judgment, made with the options' similarity: under it, the same move is a
 /// file deleted and another added.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "change")]
 pub enum ChangeKind {
     Added {
         path: ProjectPath,
@@ -99,7 +105,8 @@ impl ChangeKind {
 }
 
 /// git's binary patch of a file (`--binary`): what turns its old bytes into its new ones.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct BinaryPatch(String);
 
 impl BinaryPatch {
@@ -117,7 +124,8 @@ impl BinaryPatch {
 }
 
 /// What a diff shows of a file's content.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FileContent {
     /// A text file's hunks: none for a rename alone or a change of mode.
     Text(Vec<Hunk>),
@@ -126,7 +134,7 @@ pub enum FileContent {
 }
 
 /// What a diff between two commits did to one file.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FileChange {
     pub kind: ChangeKind,
     pub content: FileContent,

@@ -489,6 +489,18 @@ fn a_diffs_file_changes_are_of_the_commits_or_trees_named_and_refused_for_others
     );
 }
 
+/// The data folder it was given, none outside a repository
+#[test]
+fn the_clones_data_folder_is_the_one_given_and_none_outside_a_repository() {
+    let mut repo = FakeRepository::default();
+    assert_eq!(repo.handle().data_folder(), None);
+    let folder = atm_common::test_path::absolute("clone-data");
+    repo.data_folder = Some(folder.clone());
+    assert_eq!(repo.handle().data_folder(), Some(folder));
+    repo.not_a_repository = true;
+    assert_eq!(repo.handle().data_folder(), None);
+}
+
 /// As git's, which `integration_tests::keep` checks: kept once for good, a commit it hasn't refused
 #[test]
 fn a_commit_is_kept_under_a_name_once_another_under_it_is_refused() {

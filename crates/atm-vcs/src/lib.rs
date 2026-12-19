@@ -185,6 +185,15 @@ impl GitVcs {
     pub fn in_repository(&self) -> bool {
         self.ask(&["rev-parse", "--git-dir"]).is_some()
     }
+
+    /// The folder atm keeps the clone's own data in (ADR-018 §7: the cache), which every worktree of it shares:
+    /// `atm/` in git's common folder. None outside a repository. git names the common folder from this root, relative
+    /// unless it is elsewhere (`--path-format` is newer than the git atm supports).
+    #[must_use]
+    pub fn data_folder(&self) -> Option<PathBuf> {
+        let common = self.ask(&["rev-parse", "--git-common-dir"])?;
+        Some(self.root.join(common).join("atm"))
+    }
 }
 
 #[cfg(test)]

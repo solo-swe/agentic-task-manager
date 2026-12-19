@@ -84,6 +84,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert!(handle.compare_ranges(&range, &range).is_err());
     let keep = crate::KeepName::new(&["rounds", "CR-1", "1"]).unwrap();
     assert!(handle.keep(&keep, &rev).is_err());
+    assert_eq!(handle.data_folder(), None);
     assert_eq!(handle.kept(&keep), None);
     assert!(
         handle
