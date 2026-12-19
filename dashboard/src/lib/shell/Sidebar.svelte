@@ -916,6 +916,11 @@
     outline: none;
     overflow-y: auto;
   }
+  /* Its rows and headers keep their height, the section scrolls instead (ATM-1148): a child with overflow hidden
+     (a project's header, a tab) would otherwise shrink to nothing once the section is full */
+  .app-sidebar-section > * {
+    flex-shrink: 0;
+  }
   /* Pinned never pushes Open out of reach: half the height at most, then it scrolls */
   .app-sidebar-section.pinned {
     flex: 0 1 auto;

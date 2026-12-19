@@ -23264,7 +23264,7 @@
       "description": "The review page has two designs, and neither names the other:\n\n- [the reviews redesign's UI](docs/reviews-redesign-ui.md), ADR-018's screens (CR-453 d47): the file tree's *This review* / *Everything in the range*, the diff, the comments, the Annotations toggle, comments that moved or went (§2), live reviews (§3), settings (§4). ATM-1129, ATM-1130, ATM-1123 and ATM-1133 build from it.\n- [the review page design](docs/review-page-design.md), ATM-913's: one page without tabs, the header and its decisions, the threads sidebar, the document bar, both sidebars closing, the toast, a fixed page and zoom, the keys. ATM-1136 to ATM-1142 build from it.\n\nTwo sets of tasks would change one page from two specs.\n\n## Change\n- Merge them into **one document**, `docs/review-page-design.md`: every screen of the page in it, where the two agree said once, where they differ settled with Hakan in the review.\n- `docs/reviews-redesign-ui.md` goes; [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §8 and every task that links it point to the merged document and its sections.\n- The tasks that build the page (ATM-1129, ATM-1130, ATM-1123, ATM-1133, ATM-1136 to ATM-1142) are checked against it, and edited where a section or a piece moved.\n\n## Done when\nThe merged document is reviewed and approved with Hakan, the old one is gone, and no task or document links it.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [],
       "files": [
         "docs/review-page-design.md",
@@ -23272,9 +23272,9 @@
         "docs/adr/ADR-018-reviews-redesign.md"
       ],
       "created_at": "2026-12-19T08:29:03Z",
-      "updated_at": "2026-12-19T21:43:52Z",
+      "updated_at": "2026-12-19T22:01:48Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -23308,6 +23308,12 @@
           "kind": "answer",
           "text": "CR-474 is approved. What is left is the task edits its summary lists: ATM-1129, 1130, 1132, 1133 and 1136 to 1142 get their links to the old UI doc pointed at the merged sections. May I make those edits? → Yes: repoint the tasks’ links to the merged sections (Hakan, 2026-12-19).",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T22:01:48Z",
+          "kind": "answer",
+          "text": "The task edits CR-474 listed are made and committed (52ac035): ATM-1129, 1130, 1132 and 1133 point at the merged design, ATM-1136 to 1142 have its new section numbers. atm wants a new review for done, as CR-474’s approval was used when the task left review. Finish it as done? (atm task state ATM-1146 done) → send to review again and will approve",
+          "by": "Hakan Serce"
         }
       ],
       "reviews": [
@@ -23322,6 +23328,11 @@
           "from": "2026-12-19T19:10:04Z",
           "to": "2026-12-19T20:49:29Z",
           "on": "user"
+        },
+        {
+          "from": "2026-12-19T21:43:52Z",
+          "to": "2026-12-19T22:01:48Z",
+          "on": "user"
         }
       ],
       "attempts": [
@@ -23329,19 +23340,13 @@
           "from": "2026-12-19T19:10:00Z",
           "to": "2026-12-19T19:10:04Z",
           "by": "claude:04883633"
+        },
+        {
+          "from": "2026-12-19T21:41:53Z",
+          "to": "2026-12-19T21:43:52Z",
+          "by": "claude:04883633"
         }
-      ],
-      "started_at": "2026-12-19T21:41:53Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "The task edits CR-474 listed are made and committed (52ac035): ATM-1129, 1130, 1132 and 1133 point at the merged design, ATM-1136 to 1142 have its new section numbers. atm wants a new review for done, as CR-474’s approval was used when the task left review. Finish it as done? (atm task state ATM-1146 done)"
-      ],
-      "blocked_at": "2026-12-19T21:43:52Z"
+      ]
     },
     {
       "id": "01a28d96-f3f2-7368-a1bd-6058e270a5e6",
@@ -23455,11 +23460,11 @@
       "description": "Reported by Hakan (2026-12-19): with more open tabs than the sidebar has room for, the tabs fill it and the project groups' labels start being clipped.\n\n## Change\n- Find why: the groups' labels shrink (a flex child without `flex-shrink: 0`, or a fixed height) instead of the tab list scrolling.\n- The labels keep their full height whatever the number of tabs; the tabs scroll within the sidebar.\n- Both sidebar styles (minimal and card tabs, ATM-1110), light and dark.\n\n## Tests\n- A component or e2e test with many projects and tabs, checking every group label keeps its height.\n- A test report with screenshots in `docs/test-reports/<task>/`, before and after.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-19T21:59:23Z",
-      "updated_at": "2026-12-19T21:59:23Z",
+      "updated_at": "2026-12-19T21:59:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23469,7 +23474,13 @@
         }
       ],
       "sprint": "Code Reviews That Work",
-      "number": 1148
+      "number": 1148,
+      "started_at": "2026-12-19T21:59:56Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

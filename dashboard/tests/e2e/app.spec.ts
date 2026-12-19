@@ -1450,6 +1450,46 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#app-sidebar-open .app-sidebar-tab-mark')).toHaveCount(0);
   });
 
+  test('grouped, more tabs than the sidebar has room for: every project header keeps its height, Open scrolls (ATM-1148) @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    await page.setViewportSize({ width: 1200, height: 500 });
+    tasksServer.link(`/projects/${id}/list`);
+    await page.goto('/');
+    await expect(page.locator('#app-sidebar')).toBeVisible();
+    await tasksServer.pushLink('/settings/sidebar');
+    await page.locator('#sidebar-tabs-grouped').click();
+    for (let i = 0; i < 10; i++) {
+      await tasksServer.pushLink(`/projects/${id}/progress`);
+      await tasksServer.pushLink('/projects/second/list');
+    }
+    await expect(page.locator('#app-sidebar-open .app-sidebar-group')).toHaveCount(3);
+    const layout = await page.evaluate(() => {
+      const open = document.querySelector('#app-sidebar-open')!;
+      const headers = [...open.querySelectorAll<HTMLElement>('.app-sidebar-group')].map((h) => ({
+        height: h.getBoundingClientRect().height,
+        // Its line whole: nothing of the label cut off at the bottom
+        clipped: h.scrollHeight > h.clientHeight,
+      }));
+      const tabs = [...open.querySelectorAll<HTMLElement>('.app-sidebar-tab')].map(
+        (t) => t.getBoundingClientRect().height,
+      );
+      return { headers, tabs, scrolls: open.scrollHeight > open.clientHeight };
+    });
+    expect(layout.scrolls).toBe(true);
+    for (const header of layout.headers) {
+      expect(header.height).toBeCloseTo(24, 0);
+      expect(header.clipped).toBe(false);
+    }
+    // No tab squeezed either: each as tall as the first
+    for (const height of layout.tabs) expect(height).toBeCloseTo(layout.tabs[0], 0);
+  });
+
   // ATM-904 (docs/ui-simplification-design.md §3.1, §3.2): the workspace's projects, each a tab that is always there
   test('the sidebar’s Projects rows: each project then All Projects; a row keeps its project’s tabs, a page out of them opens a tab; ⌥↓ moves it @webkit', async ({
     page,
