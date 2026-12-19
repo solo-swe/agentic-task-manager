@@ -31,7 +31,7 @@
   const ANIMATION_MS = 280;
 
   // "Dim": lay out every task and gray out the ones the search and filters exclude, so the shape stays put
-  const dim = $derived(dashboard.graphFiltered === 'dim');
+  const dim = $derived(dashboard.view.graphFiltered === 'dim');
   // Archived tasks only with "Include archived" (D-5.3): dashboard.base has them then
   const shown = $derived(dim ? dashboard.base : dashboard.filtered);
   const matching = $derived(new Set(dashboard.filtered.map((t) => t.id)));
@@ -41,7 +41,7 @@
   const dimmed = $derived(
     new Set(
       layout.nodes
-        .filter(({ task }) => !matching.has(task.id) || (dashboard.graphDimDone && taskKind(task) === 'done'))
+        .filter(({ task }) => !matching.has(task.id) || (dashboard.view.graphDimDone && taskKind(task) === 'done'))
         .map(({ task }) => task.id),
     ),
   );
@@ -122,7 +122,7 @@
   const matchesView = () => (matchBox ? fitBox(matchBox, viewport) : fitView(content, viewport));
   // What auto-fit keeps fitted: the last fit button pressed ("All" in Hide mode is the matches anyway)
   const targetView = () =>
-    dashboard.graphFitTarget === 'all' || !canFitMatches ? fitView(content, viewport) : matchesView();
+    dashboard.view.graphFitTarget === 'all' || !canFitMatches ? fitView(content, viewport) : matchesView();
 
   // Auto-fit on (T-341, the default): every change of the matching tasks, the data, the mode or the panel's size
   // fits the target again (the last fit button pressed, saved with the view); panning or zooming turns it off. Off,
@@ -136,7 +136,7 @@
 
   $effect(() => {
     const key = dashboard.filtered.map((t) => t.id).join(',');
-    const auto = dashboard.graphAutoFit;
+    const auto = dashboard.view.graphAutoFit;
     if (!active) return;
     const current = untrack(() => view);
     // Animated, except the first view and while the panel is being resized
@@ -147,7 +147,7 @@
       view = targetView();
     } else if (!fitted) {
       // A saved position (FR-5.7) is used if some task is still on screen there; otherwise the automatic view
-      const saved = dashboard.graphView ? clampView(dashboard.graphView, content, viewport) : null;
+      const saved = dashboard.view.graphView ? clampView(dashboard.view.graphView, content, viewport) : null;
       if (saved && anyNodeVisible(saved, layout.nodes, nodeSize, viewport)) {
         view = saved;
         untouched = false;
@@ -173,17 +173,17 @@
     animateNext = animate;
     view = clampView(v, content, viewport);
     untouched = false;
-    dashboard.graphAutoFit = false;
-    if (save) dashboard.graphView = view;
+    dashboard.view.graphAutoFit = false;
+    if (save) dashboard.view.graphView = view;
   }
 
   const zoomBy = (factor: number) => setView(zoomAt(view, view.k * factor, vw / 2, vh / 2), true);
   const resetZoom = () => setView(zoomAt(view, 1, vw / 2, vh / 2), true);
   // The fit buttons leave auto-fit as it is; while it is on, they choose what it keeps fitted
   const fitTo = (target: 'all' | 'matches') => {
-    dashboard.graphFitTarget = target;
+    dashboard.view.graphFitTarget = target;
     animateTo(clampView(targetView(), content, viewport));
-    dashboard.graphView = view;
+    dashboard.view.graphView = view;
   };
   const fitAll = () => fitTo('all');
   const fitMatches = () => fitTo('matches');
@@ -214,7 +214,7 @@
 
   function endDrag() {
     if (drag?.moved) {
-      dashboard.graphView = view;
+      dashboard.view.graphView = view;
       suppressClick = true;
       setTimeout(() => (suppressClick = false), 0);
     }
@@ -375,8 +375,8 @@
       onzoom={zoomBy}
       onfit={fitAll}
       onfitmatches={canFitMatches ? fitMatches : undefined}
-      fitted={dashboard.graphAutoFit
-        ? dashboard.graphFitTarget === 'all' || !canFitMatches
+      fitted={dashboard.view.graphAutoFit
+        ? dashboard.view.graphFitTarget === 'all' || !canFitMatches
           ? 'all'
           : 'matches'
         : null}

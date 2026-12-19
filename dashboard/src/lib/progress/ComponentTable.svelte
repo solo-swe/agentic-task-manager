@@ -8,12 +8,12 @@
   let { tasks, scope }: { tasks: readonly Task[]; scope: string } = $props();
 
   const rows = $derived(componentProgress(tasks, dashboard.components));
-  const selected = $derived(dashboard.filters.component);
+  const selected = $derived(dashboard.view.filters.component);
   const pct = (r: { done: number; total: number; skipped: number }) =>
     r.total ? Math.round((r.done / r.total) * 100) : r.skipped ? 100 : 0;
 
   function select(id: string) {
-    if (id) dashboard.toggleFilter('component', id);
+    if (id) dashboard.view.toggleFilter('component', id);
   }
   function onKeydown(e: KeyboardEvent, id: string) {
     if (e.key === 'Enter' || e.key === ' ') {

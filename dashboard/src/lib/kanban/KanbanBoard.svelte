@@ -8,13 +8,13 @@
   import KanbanColumns from './KanbanColumns.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
 
-  const showAllDone = $derived(dashboard.kanbanShowAllDone);
+  const showAllDone = $derived(dashboard.view.kanbanShowAllDone);
   // Both options are part of the project's saved view (dashboard state); the scope bar holds them (T-323), and
   // grouping applies only where the board shows more than one sprint
   const groupBySprint = $derived(
-    dashboard.kanbanGroupBySprint && (dashboard.scope.kind === 'all' || dashboard.scope.kind === 'several'),
+    dashboard.view.kanbanGroupBySprint && (dashboard.scope.kind === 'all' || dashboard.scope.kind === 'several'),
   );
-  const showSkipped = $derived(dashboard.kanbanShowSkipped);
+  const showSkipped = $derived(dashboard.view.kanbanShowSkipped);
   // Cards name their sprint only when the board shows more than one (SR-7.3); a lane names its own
   const showSprint = $derived(
     !groupBySprint && new Set(dashboard.filtered.map((t) => dashboard.sprints.sprintOf(t) ?? BACKLOG)).size > 1,
@@ -25,7 +25,7 @@
 
   const options = $derived({
     showSkipped,
-    statusFilter: dashboard.filters.status,
+    statusFilter: dashboard.view.filters.status,
     vocab: dashboard.vocab,
     sprints: dashboard.sprints,
     // Next up is atm's own answer (T-321): the open project's summary, which every poll reloads with the tasks
@@ -45,7 +45,7 @@
           type="checkbox"
           id="kanban-show-skipped"
           checked={showSkipped}
-          onchange={(e) => (dashboard.kanbanShowSkipped = e.currentTarget.checked)}
+          onchange={(e) => (dashboard.view.kanbanShowSkipped = e.currentTarget.checked)}
         /> Show skipped</label
       >
     </div>
@@ -62,7 +62,11 @@
           >
           <span class="kanban-lane-progress">{lane.done}/{lane.total} done</span>
         </div>
-        <KanbanColumns columns={lane.columns} {showAllDone} onshowall={(all) => (dashboard.kanbanShowAllDone = all)} />
+        <KanbanColumns
+          columns={lane.columns}
+          {showAllDone}
+          onshowall={(all) => (dashboard.view.kanbanShowAllDone = all)}
+        />
       </div>
     {/each}
   {:else}
@@ -71,7 +75,7 @@
       {showAllDone}
       {showSprint}
       {foldEmpty}
-      onshowall={(all) => (dashboard.kanbanShowAllDone = all)}
+      onshowall={(all) => (dashboard.view.kanbanShowAllDone = all)}
     />
   {/if}
 </div>

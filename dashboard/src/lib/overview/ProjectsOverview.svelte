@@ -67,7 +67,7 @@
     const now = dashboard.absent;
     const before = absentBefore;
     absentBefore = now;
-    untrack(() => void dashboard.machinesChanged(before));
+    untrack(() => void dashboard.loader.machinesChanged(before));
   });
 </script>
 

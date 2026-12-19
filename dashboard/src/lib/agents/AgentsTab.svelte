@@ -13,7 +13,7 @@
   // zoom and Live (`view`), and opens a bar's task in its project (`onopen`)
   let {
     timeline: given = undefined,
-    view = dashboard,
+    view = dashboard.view,
     onopen = undefined,
   }: {
     timeline?: AgentTimeline | null;

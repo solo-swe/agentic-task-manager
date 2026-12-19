@@ -256,7 +256,7 @@
     }
     const next = before === null ? undefined : projectRows.find((t) => t.home === before);
     announced = next ? `${rowName(tab)} moved before ${rowName(next)}` : `${rowName(tab)} moved to the end`;
-    await dashboard.reload();
+    await dashboard.loader.reload();
   }
   /** ⌥↑ and ⌥↓ on a row move it a place up or down */
   function onrowkeydown(e: KeyboardEvent, tab: AppTab) {

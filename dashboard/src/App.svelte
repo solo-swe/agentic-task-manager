@@ -115,7 +115,7 @@
   });
 
   // Remember the tab's view of the project (FR-5, ATM-894): every change to filters, panel or board options is kept
-  $effect(() => dashboard.saveView());
+  $effect(() => dashboard.view.save());
   // The filters and the search in the address (T-323, ATM-894)
   $effect(() => dashboard.syncFilterParams());
 </script>

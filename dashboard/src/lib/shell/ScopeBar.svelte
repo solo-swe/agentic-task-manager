@@ -15,7 +15,7 @@
   const CLOSED_IN_MENU = 5;
   const scope = $derived(dashboard.scope);
   const model = $derived(dashboard.sprints);
-  const own = $derived(scopeTasks(dashboard.history, model, dashboard.sprintSelection));
+  const own = $derived(scopeTasks(dashboard.history, model, dashboard.view.sprintSelection));
   const counts = $derived(countKinds(own));
   // One sprint: atm's figures (ATM-720), the overview card's too; other scopes count their own tasks
   const summary = $derived(scope.kind === 'sprint' ? scope.sprint : undefined);
@@ -38,14 +38,14 @@
   const options = $derived(filterOptions(dashboard.base, dashboard.vocab, model, dashboard.components));
   const narrowing = $derived(
     [
-      ...FILTER_GROUPS.filter((g) => g !== 'sprint' && dashboard.filters[g].size > 0).map(
+      ...FILTER_GROUPS.filter((g) => g !== 'sprint' && dashboard.view.filters[g].size > 0).map(
         (g) =>
           `${FILTER_LABELS[g]} ${options[g]
-            .filter((o) => dashboard.filters[g].has(o.value))
+            .filter((o) => dashboard.view.filters[g].has(o.value))
             .map((o) => o.label)
             .join(', ')}`,
       ),
-      ...(dashboard.query.trim() ? [`“${dashboard.query.trim()}”`] : []),
+      ...(dashboard.view.query.trim() ? [`“${dashboard.view.query.trim()}”`] : []),
     ].join(' · '),
   );
   // The closed sprints holding open tasks, in the sprints' order (T-323)
@@ -67,7 +67,7 @@
       .slice(0, CLOSED_IN_MENU),
   );
   const active = $derived(model.sprints.find((s) => s.state === 'active'));
-  const selected = $derived(dashboard.sprintSelection);
+  const selected = $derived(dashboard.view.sprintSelection);
   const isChoice = (values: string[]) => values.length === selected.size && values.every((v) => selected.has(v));
   const label = $derived(
     scope.kind === 'sprint'
@@ -91,7 +91,7 @@
     ),
   );
   function choose(key: string) {
-    dashboard.setSprintScope(key === 'all' ? [] : [key]);
+    dashboard.view.setSprintScope(key === 'all' ? [] : [key]);
   }
 </script>
 
@@ -112,13 +112,13 @@
     <span class="sprint-bar" aria-hidden="true"><span style:width="{percent}%"></span></span>
     {counts.done} of {counts.total} done
   </span>
-  {#if dashboard.narrowed}
+  {#if dashboard.view.narrowed}
     <span class="scope-filtered" id="scope-filtered" title="Filtered by {narrowing}"
       >showing {dashboard.filtered.length}, filtered: <span class="scope-filters">{narrowing}</span><button
         class="chip-clear"
         aria-label="Clear the other filters and the search"
         title="Clear the other filters and the search"
-        onclick={() => dashboard.clearNarrowing()}><Icon name="x" size={12} /></button
+        onclick={() => dashboard.view.clearNarrowing()}><Icon name="x" size={12} /></button
       ></span
     >
   {/if}
@@ -129,7 +129,10 @@
   {#if dashboard.leftovers.length}
     <span class="scope-leftovers" id="scope-leftovers"
       ><Icon name="info" size={13} />
-      <button class="link-button" id="scope-show-leftovers" onclick={() => dashboard.setSprintScope(leftoverSprints)}
+      <button
+        class="link-button"
+        id="scope-show-leftovers"
+        onclick={() => dashboard.view.setSprintScope(leftoverSprints)}
         >{tasks(dashboard.leftovers.length)} open in closed sprints</button
       >&nbsp;· no loop takes {them} · move {them} with <code>/atm-plan-sprint</code></span
     >
@@ -198,8 +201,8 @@
               ><input
                 type="checkbox"
                 id="kanban-group-by-sprint"
-                checked={dashboard.kanbanGroupBySprint}
-                onchange={(e) => (dashboard.kanbanGroupBySprint = e.currentTarget.checked)}
+                checked={dashboard.view.kanbanGroupBySprint}
+                onchange={(e) => (dashboard.view.kanbanGroupBySprint = e.currentTarget.checked)}
               /> Group by sprint</label
             >
           {/if}
@@ -207,8 +210,8 @@
             ><input
               type="checkbox"
               id="kanban-show-skipped"
-              checked={dashboard.kanbanShowSkipped}
-              onchange={(e) => (dashboard.kanbanShowSkipped = e.currentTarget.checked)}
+              checked={dashboard.view.kanbanShowSkipped}
+              onchange={(e) => (dashboard.view.kanbanShowSkipped = e.currentTarget.checked)}
             /> Show skipped</label
           >
         </div>
@@ -307,7 +310,7 @@
         {#if scope.active}
           <span class="scope-hint" id="scope-hint"
             ><SprintMarker state="active" />
-            <button class="link-button" id="scope-show-active" onclick={() => dashboard.setSprintScope([ACTIVE])}
+            <button class="link-button" id="scope-show-active" onclick={() => dashboard.view.setSprintScope([ACTIVE])}
               >{scope.active.id}</button
             > is active</span
           >

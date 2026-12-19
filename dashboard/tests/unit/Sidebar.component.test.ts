@@ -403,7 +403,7 @@ describe('the Projects section (ATM-904)', () => {
     dashboard.sidebarOpen = true;
     appTabs.start('/projects/a/inbox');
     appTabs.syncRows('default', ['a', 'b', 'c', '*']);
-    reload = vi.spyOn(dashboard, 'reload').mockResolvedValue(undefined);
+    reload = vi.spyOn(dashboard.loader, 'reload').mockResolvedValue(undefined);
   });
   afterEach(() => {
     reload.mockRestore();
@@ -597,7 +597,7 @@ describe('the Projects section’s machines (ATM-1092)', () => {
     dashboard.sidebarOpen = true;
     appTabs.start('/projects/a/kanban');
     appTabs.syncRows('default', ['a', 'b', 'x@box', 'y@box', 'w@home', '*']);
-    reload = vi.spyOn(dashboard, 'reload').mockResolvedValue(undefined);
+    reload = vi.spyOn(dashboard.loader, 'reload').mockResolvedValue(undefined);
   });
   afterEach(() => {
     reload.mockRestore();

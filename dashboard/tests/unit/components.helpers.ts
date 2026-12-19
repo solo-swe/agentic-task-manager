@@ -52,9 +52,6 @@ export function loadIntoDashboard(
         notes: { groups: [], open: [] },
       })),
     loaded: true,
-    loadError: null,
-    filters: emptyFilters(),
-    query: '',
     detailId: null,
     detailOpen: false,
     archive: archived,
@@ -63,6 +60,8 @@ export function loadIntoDashboard(
     // Keep component tests free of background reloads (the real default is on)
     autoRefresh: false,
   });
+  Object.assign(dashboard.view, { filters: emptyFilters(), query: '' });
+  dashboard.loader.loadError = null;
 }
 
 /** Let Bits UI's layers arm (T-431): a dialog or popup listens for Escape and outside clicks a moment after it opens */

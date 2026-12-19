@@ -15,7 +15,7 @@
   const archived = $derived(!!task && !dashboard.taskMap.has(task.id));
   // A reference not among the working tasks may be archived: the archive is asked for, once
   $effect(() => {
-    if (dashboard.loaded && !task && dashboard.archivedCount > 0) dashboard.wantArchive();
+    if (dashboard.loaded && !task && dashboard.archivedCount > 0) dashboard.loader.wantArchive();
   });
 </script>
 

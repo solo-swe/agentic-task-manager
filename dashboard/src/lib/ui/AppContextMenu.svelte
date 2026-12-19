@@ -51,8 +51,8 @@
     // A page of the Workspaces screen: its one tab, as the ⋯ menu's Workspaces… opens it (ATM-964)
     go: (address) => openPage(address, namesWorkspaces),
     changed: async () => {
-      await dashboard.reloadWorkspaces();
-      void dashboard.reload();
+      await dashboard.loader.reloadWorkspaces();
+      void dashboard.loader.reload();
     },
     refused: (message) => (dashboard.workspaceNotice = message),
     remote: (id) => {
@@ -84,7 +84,7 @@
         move: (on, order) =>
           void editWorkspace(on, { order }).then(async (result) => {
             dashboard.workspaceNotice = result.ok ? null : result.message;
-            await dashboard.reloadWorkspaces();
+            await dashboard.loader.reloadWorkspaces();
           }),
       }),
     copy: pageActions.copy,

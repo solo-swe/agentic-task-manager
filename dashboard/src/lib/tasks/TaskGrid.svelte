@@ -15,7 +15,7 @@
   const groups = $derived(
     groupList(dashboard.filtered, groupBy, dashboard.sprints, dashboard.vocab, dashboard.components).map((g) => ({
       ...g,
-      tasks: sortTasks(g.tasks, dashboard.listSort, dashboard.vocab),
+      tasks: sortTasks(g.tasks, dashboard.view.listSort, dashboard.vocab),
     })),
   );
   // A closed sprint still holding open tasks (reopened after it closed) doesn't fold away with the others (T-323)
@@ -68,7 +68,7 @@
     {/if}
     <div class="list-groups">
       {#each open as g (g.key)}{@render group(g)}{/each}
-      {#if closed.length && (dashboard.narrowed || dashboard.sprints.derived)}
+      {#if closed.length && (dashboard.view.narrowed || dashboard.sprints.derived)}
         <!-- A search or filter looks for something: what it finds in closed sprints shows, not folded. Nor in a project
              not migrated yet, whose finished phases are read as closed sprints nobody closed -->
         {#each closed as g (g.key)}{@render group(g)}{/each}
@@ -76,13 +76,13 @@
         <button
           class="finished-chip list-closed-toggle"
           id="list-closed-toggle"
-          aria-expanded={dashboard.listShowClosed}
-          onclick={() => (dashboard.listShowClosed = !dashboard.listShowClosed)}
+          aria-expanded={dashboard.view.listShowClosed}
+          onclick={() => (dashboard.view.listShowClosed = !dashboard.view.listShowClosed)}
           ><SprintMarker state="closed" />{closed.length === 1 ? closed[0].label : `${closed.length} closed sprints`}
           · {tasksText(closed.reduce((n, g) => n + g.tasks.length, 0))}
           <Icon name="chevron-down" size={12} /></button
         >
-        {#if dashboard.listShowClosed}
+        {#if dashboard.view.listShowClosed}
           {#each closed as g (g.key)}{@render group(g)}{/each}
         {/if}
       {/if}

@@ -50,12 +50,17 @@
     new Set(dashboard.sprints.sprints.filter((s) => s.state === 'closed').map((s) => s.id)),
   );
   const sprintOptions = $derived(
-    shownSprintOptions(options.sprint, closedSprints, dashboard.filters.sprint, dashboard.filterClosedSprints),
+    shownSprintOptions(
+      options.sprint,
+      closedSprints,
+      dashboard.view.filters.sprint,
+      dashboard.view.filterClosedSprints,
+    ),
   );
   // How many tasks each button would show, given the search and the selections in the other groups
-  const counts = $derived(facetCounts(dashboard.searched, dashboard.filters, dashboard.vocab, dashboard.sprints));
+  const counts = $derived(facetCounts(dashboard.searched, dashboard.view.filters, dashboard.vocab, dashboard.sprints));
   // The Sprint filter as it applies: "the active sprint" while none is active selects nothing, so it shows no chip
-  const applied = $derived({ ...dashboard.filters, sprint: dashboard.sprintSelection });
+  const applied = $derived({ ...dashboard.view.filters, sprint: dashboard.view.sprintSelection });
   const selected = $derived(
     FILTER_GROUPS.filter((g) => applied[g].size > 0).map((g) => ({
       group: g,
@@ -117,11 +122,11 @@
         aria-label="Search tasks by ID, name, description, type or label"
         title="Search tasks (/)"
         bind:this={search}
-        value={dashboard.query}
-        oninput={(e) => (dashboard.query = e.currentTarget.value)}
+        value={dashboard.view.query}
+        oninput={(e) => (dashboard.view.query = e.currentTarget.value)}
       />
-      {#if dashboard.query}
-        <button class="search-clear" aria-label="Clear search" onclick={() => (dashboard.query = '')}
+      {#if dashboard.view.query}
+        <button class="search-clear" aria-label="Clear search" onclick={() => (dashboard.view.query = '')}
           ><Icon name="x" size={12} /></button
         >
       {:else}
@@ -165,7 +170,7 @@
                       {s.labels.join(', ')}<button
                         class="chip-clear"
                         aria-label="Clear {FILTER_LABELS[s.group]} filter"
-                        onclick={() => dashboard.toggleFilter(s.group, 'all')}><Icon name="x" size={12} /></button
+                        onclick={() => dashboard.view.toggleFilter(s.group, 'all')}><Icon name="x" size={12} /></button
                       ></span
                     >
                   {:else}
@@ -176,9 +181,9 @@
                 <button
                   class="panel-button"
                   id="clear-filters"
-                  disabled={badge === 0 && !dashboard.query}
+                  disabled={badge === 0 && !dashboard.view.query}
                   title="Clear the filters and the search (the sprint stays)"
-                  onclick={() => dashboard.clearNarrowing()}>Clear filters</button
+                  onclick={() => dashboard.view.clearNarrowing()}>Clear filters</button
                 >
               </div>
               {#each groups as group (group)}
@@ -194,7 +199,7 @@
                         data-value="all"
                         aria-label={ariaLabel(group, 'all', 'All', countOf(group, 'all'))}
                         title="Show all {PLURALS[group]}"
-                        onclick={() => dashboard.toggleFilter(group, 'all')}>clear</button
+                        onclick={() => dashboard.view.toggleFilter(group, 'all')}>clear</button
                       >
                     {/if}
                   </div>
@@ -220,7 +225,7 @@
                         data-value={option.value}
                         aria-label={ariaLabel(group, option.value, option.label, n)}
                         aria-pressed={active}
-                        onclick={() => dashboard.toggleFilter(group, option.value)}
+                        onclick={() => dashboard.view.toggleFilter(group, option.value)}
                         >{#if option.state}<SprintMarker state={option.state} />{/if}<span class="filter-label"
                           >{option.label}</span
                         ><span class="filter-count" aria-hidden="true">{n}</span></button
@@ -237,14 +242,16 @@
                         onclick={() => (expanded = expanded.filter((g) => g !== group))}>Fewer</button
                       >
                     {/if}
-                    {#if group === 'sprint' && (dashboard.filterClosedSprints ? sprintOptions.closed > 0 : sprintOptions.hidden > 0)}
+                    {#if group === 'sprint' && (dashboard.view.filterClosedSprints ? sprintOptions.closed > 0 : sprintOptions.hidden > 0)}
                       <button
                         class="filter-more"
                         id="filter-closed-sprints"
-                        aria-expanded={dashboard.filterClosedSprints}
+                        aria-expanded={dashboard.view.filterClosedSprints}
                         title="Closed sprints"
-                        onclick={() => (dashboard.filterClosedSprints = !dashboard.filterClosedSprints)}
-                        >{dashboard.filterClosedSprints ? 'Hide closed' : `+ ${sprintOptions.hidden} closed`}</button
+                        onclick={() => (dashboard.view.filterClosedSprints = !dashboard.view.filterClosedSprints)}
+                        >{dashboard.view.filterClosedSprints
+                          ? 'Hide closed'
+                          : `+ ${sprintOptions.hidden} closed`}</button
                       >
                     {/if}
                   </div>

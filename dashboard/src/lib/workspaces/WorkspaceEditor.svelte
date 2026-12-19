@@ -100,7 +100,7 @@
   /** A change made: its refusal shown, or the lists read again */
   async function changed(result: { ok: true } | { ok: false; message: string }) {
     problem = result.ok ? null : result.message;
-    await dashboard.reloadWorkspaces();
+    await dashboard.loader.reloadWorkspaces();
     await readMembers();
   }
 
@@ -196,7 +196,7 @@
       return;
     }
     closeTabs(closing());
-    await dashboard.reloadWorkspaces();
+    await dashboard.loader.reloadWorkspaces();
     // The screen stays, on the workspace shown (`default`, when it was this one)
     if (active) makeActive('default');
     else navigate(dashboard.workspacesScreen({ selected: dashboard.workspace }), { replace: true });

@@ -26,7 +26,7 @@
   let open = $state(false);
   // The popover's "Not done" counts the archived tasks' resolutions: it needs them loaded
   $effect(() => {
-    if (open && dashboard.archivedCount > 0) dashboard.wantArchive();
+    if (open && dashboard.archivedCount > 0) dashboard.loader.wantArchive();
   });
   const archivedNote = $derived(p.archived ? ` (${p.archived} archived)` : '');
   const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -58,7 +58,7 @@
   // (lib/frozen.ts), and in a new tab they are set there
   function openSprint(key: string) {
     dashboard.selectTab('progress');
-    dashboard.progressSprint = key;
+    dashboard.view.progressSprint = key;
     open = false;
   }
 
@@ -84,8 +84,8 @@
     }
     // All projects' filters aren't in the address: set in place, as before
     dashboard.selectTab('kanban');
-    dashboard.clearFilters();
-    for (const status of statuses) dashboard.toggleFilter('status', status);
+    dashboard.view.clearFilters();
+    for (const status of statuses) dashboard.view.toggleFilter('status', status);
   }
   const statusesOfKind = (kind: string) => dashboard.vocab.statuses.filter((s) => s.kind === kind).map((s) => s.id);
 </script>

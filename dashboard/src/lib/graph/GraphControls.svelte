@@ -33,10 +33,10 @@
       <span class="graph-seg">
         {#each [['hide', 'Hide'], ['dim', 'Dim']] as [mode, label] (mode)}
           <button
-            class:active={dashboard.graphFiltered === mode}
-            aria-pressed={dashboard.graphFiltered === mode}
+            class:active={dashboard.view.graphFiltered === mode}
+            aria-pressed={dashboard.view.graphFiltered === mode}
             data-mode={mode}
-            onclick={() => (dashboard.graphFiltered = mode as 'hide' | 'dim')}>{label}</button
+            onclick={() => (dashboard.view.graphFiltered = mode as 'hide' | 'dim')}>{label}</button
           >
         {/each}
       </span>
@@ -46,10 +46,10 @@
     <button
       id="graph-dim-done"
       class="graph-toggle"
-      class:active={dashboard.graphDimDone}
-      aria-pressed={dashboard.graphDimDone}
+      class:active={dashboard.view.graphDimDone}
+      aria-pressed={dashboard.view.graphDimDone}
       title="Gray out done tasks, whatever the filters"
-      onclick={() => (dashboard.graphDimDone = !dashboard.graphDimDone)}>Dim done</button
+      onclick={() => (dashboard.view.graphDimDone = !dashboard.view.graphDimDone)}>Dim done</button
     >
   </span>
   <span class="graph-group" role="group" aria-label="Fit">
@@ -69,11 +69,11 @@
     <button
       id="graph-auto-fit"
       class="graph-toggle"
-      class:active={dashboard.graphAutoFit}
-      aria-pressed={dashboard.graphAutoFit}
+      class:active={dashboard.view.graphAutoFit}
+      aria-pressed={dashboard.view.graphAutoFit}
       aria-label="Auto-fit"
       title="Auto-fit: keep the graph fitted (All or Matches) as the filters change; panning or zooming turns it off"
-      onclick={() => (dashboard.graphAutoFit = !dashboard.graphAutoFit)}>Auto</button
+      onclick={() => (dashboard.view.graphAutoFit = !dashboard.view.graphAutoFit)}>Auto</button
     >
   </span>
   <span class="graph-group" role="group" aria-label="Zoom">

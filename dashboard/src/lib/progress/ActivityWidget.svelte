@@ -31,7 +31,7 @@
   // (`view`) and how to open a task (`onopen`)
   let {
     source = undefined,
-    view = dashboard,
+    view = dashboard.view,
     onopen = undefined,
   }: {
     source?: {
@@ -101,7 +101,8 @@
     Math.min(...dashboard.tasks.map((t) => Date.parse(t.completed_at ?? '')).filter((t) => !Number.isNaN(t))),
   );
   $effect(() => {
-    if (!source && open && dashboard.archivedCount > 0 && (!period || period.start < oldest)) dashboard.wantArchive();
+    if (!source && open && dashboard.archivedCount > 0 && (!period || period.start < oldest))
+      dashboard.loader.wantArchive();
   });
 
   // <input type="datetime-local"> works in local time without seconds

@@ -65,8 +65,8 @@
        at the right. Connect your agents is in the menu -->
 
   <footer class="status-bar" id="status-bar">
-    <span class="status-live" class:off={dashboard.loadError !== null} id="status-live"
-      ><span class="status-dot" aria-hidden="true"></span>{dashboard.loadError === null
+    <span class="status-live" class:off={dashboard.loader.loadError !== null} id="status-live"
+      ><span class="status-dot" aria-hidden="true"></span>{dashboard.loader.loadError === null
         ? 'Up to date'
         : 'Can’t read the project'}</span
     >

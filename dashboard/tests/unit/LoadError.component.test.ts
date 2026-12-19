@@ -15,7 +15,8 @@ describe('LoadError', () => {
     ['never loaded, and failed', false, 'HTTP 502', true],
     ['never loaded, failed with an empty message', false, '', true],
   ])('%s', (_, loaded, loadError, shown) => {
-    Object.assign(dashboard, { loaded, loadError });
+    dashboard.loaded = loaded;
+    dashboard.loader.loadError = loadError;
     const { container } = render(LoadError);
     const alert = container.querySelector('#load-error');
     expect(alert !== null).toBe(shown);

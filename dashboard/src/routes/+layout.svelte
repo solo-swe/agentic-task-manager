@@ -141,13 +141,15 @@
   /** In the app, the page is drawn once it knows what to show (ATM-776): at the tab's address, with the projects listed
    * (kept from the last start, or atm's first answer), so no tab is named by a project's ID and no page is a guess;
    * or when the load failed, to say so */
-  const drawn = $derived(started && (!inApp || dashboard.projectsLoaded || dashboard.loadError !== null || waitedLong));
+  const drawn = $derived(
+    started && (!inApp || dashboard.projectsLoaded || dashboard.loader.loadError !== null || waitedLong),
+  );
 
   onMount(() => {
     settle();
     // The user's customization (ATM-903): atm's, over the page's copy it started with
     void customization.load();
-    if (!inApp) void dashboard.load();
+    if (!inApp) void dashboard.loader.load();
     // In the atm app: the window's tabs, from the page shown (T-514); its atm:// links open their page, the one it was
     // started with here, later ones in a new tab (T-459); its menu's items do what their controls do (T-512)
     if (inApp) {
@@ -170,7 +172,7 @@
         if (back) navigate(back, { replace: true });
         // The first load, at the active tab's address (navigate writes it at once): a page that needs its route
         // settled (a review) shows at once, not after a load of the root and a second one for it
-        void dashboard.load();
+        void dashboard.loader.load();
         void listenForLinks(
           // The link the app was started with is where its first tab starts (ATM-694: no Back to the app's root)
           (address) => (back ? tabs.open(address) : navigate(address, { replace: true })),
@@ -233,7 +235,7 @@
     if (!dashboard.live) return;
     // A remote project's on its machine's connection: Retry now's new one subscribes again (ATM-1039)
     void machineLinks.generation;
-    return watchChanges(dashboard.workspace, dashboard.projectId, () => void dashboard.reload());
+    return watchChanges(dashboard.workspace, dashboard.projectId, () => void dashboard.loader.reload());
   });
 
   // In the atm app, the connections of the machines the workspace's remote projects are on (ATM-1039), watched while
@@ -278,7 +280,7 @@
 <!-- An old link typed over the page's address: its page, in place -->
 <svelte:window
   onhashchange={() => legacyParams(location.hash) && settle()}
-  onfocus={() => dashboard.live && void dashboard.reload()}
+  onfocus={() => dashboard.live && void dashboard.loader.reload()}
   onclickcapture={openInNewTab}
   onauxclickcapture={openInNewTab}
   onmouseup={mouseBackForward}

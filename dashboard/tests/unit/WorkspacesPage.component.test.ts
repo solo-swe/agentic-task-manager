@@ -73,7 +73,7 @@ describe('WorkspacesPage', () => {
       work: [member('a', 'Alpha'), member('g', 'Gone', true)],
     };
     api.remote = {};
-    vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
+    vi.spyOn(dashboard.loader, 'reloadWorkspaces').mockResolvedValue();
     for (const fn of Object.values(api)) if (typeof fn === 'function') (fn as ReturnType<typeof vi.fn>).mockClear();
     navigate.mockClear();
     page.inApp = false;
@@ -257,7 +257,7 @@ describe('WorkspacesPage', () => {
 
     it('Rename renames it in place: Enter saves, Escape leaves it', async () => {
       history.replaceState(null, '', '/workspaces?machine=box');
-      const reload = vi.spyOn(dashboard, 'reload').mockResolvedValue();
+      const reload = vi.spyOn(dashboard.loader, 'reload').mockResolvedValue();
       const { container } = show();
       await waitFor(() => expect(container.querySelector('#machine-rename')).not.toBeNull());
       await fireEvent.click(container.querySelector('#machine-rename')!);
@@ -277,14 +277,14 @@ describe('WorkspacesPage', () => {
 
     it('Remove machine removes it at once, then says what it did on the screen', async () => {
       history.replaceState(null, '', '/workspaces?machine=box');
-      const reload = vi.spyOn(dashboard, 'reload').mockResolvedValue();
+      const reload = vi.spyOn(dashboard.loader, 'reload').mockResolvedValue();
       const { container } = show();
       await waitFor(() => expect(container.querySelector('#machine-remove')).not.toBeNull());
       machines.listed = { machines: [home], uses: [] };
       await fireEvent.click(container.querySelector('#machine-remove')!);
       await waitFor(() => expect(machines.removeMachine).toHaveBeenCalledWith('box'));
       await waitFor(() => expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true }));
-      expect(dashboard.reloadWorkspaces).toHaveBeenCalled();
+      expect(dashboard.loader.reloadWorkspaces).toHaveBeenCalled();
       expect(reload).toHaveBeenCalled();
       // The screen at its new address says what was done
       const after = show();
@@ -559,7 +559,7 @@ describe('WorkspacesPage', () => {
           project: 'atm',
         }),
       );
-      expect(dashboard.reloadWorkspaces).toHaveBeenCalled();
+      expect(dashboard.loader.reloadWorkspaces).toHaveBeenCalled();
     });
 
     it('all of a machine workspace’s is removed as one entry; Escape asks nothing more', async () => {
@@ -678,7 +678,7 @@ describe('WorkspacesPage: a new workspace', () => {
     ];
     dashboard.workspace = 'default';
     api.members = { default: [member('a', 'Alpha')], work: [] };
-    vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
+    vi.spyOn(dashboard.loader, 'reloadWorkspaces').mockResolvedValue();
     api.createWorkspace.mockClear();
     api.addKnownProject.mockClear();
     navigate.mockClear();

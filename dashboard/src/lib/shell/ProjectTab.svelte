@@ -17,7 +17,7 @@
   // vocabularies, Information on the left; Stats on the right (T-253). From the history, archived tasks too, and
   // whatever the search and filters: it describes the project, not the slice on screen.
   $effect(() => {
-    if (dashboard.archivedCount > 0) dashboard.wantArchive();
+    if (dashboard.archivedCount > 0) dashboard.loader.wantArchive();
   });
   const tasks = $derived(dashboard.history);
   const vocab = $derived(dashboard.vocab);

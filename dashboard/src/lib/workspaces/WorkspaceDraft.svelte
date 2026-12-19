@@ -61,7 +61,7 @@
       const added = await addKnownProject(id, project.workspace, project.id);
       if (!added.ok) failed.push(`${project.name}: ${added.message}`);
     }
-    await dashboard.reloadWorkspaces();
+    await dashboard.loader.reloadWorkspaces();
     busy = false;
     refused = failed.length ? failed.join(' ') : null;
     makeActive(id);

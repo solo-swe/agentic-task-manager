@@ -84,7 +84,7 @@
       dashboard.archivedCount > 0 &&
       (task.dependencies ?? []).some((d) => parseRef(d).project === null && !dashboard.taskMap.has(d))
     )
-      dashboard.wantArchive();
+      dashboard.loader.wantArchive();
   });
   const claim = $derived(taskKind(task) === 'active' ? dashboard.claims.get(task.id) : undefined);
   const statusStyle = (status: string) => kindStyle(kindOf(dashboard.vocab, status));

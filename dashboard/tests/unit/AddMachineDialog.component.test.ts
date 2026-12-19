@@ -228,7 +228,7 @@ describe('connecting the first time', () => {
 
 describe('opened for a workspace (ATM-1038)', () => {
   it('for a machine added before, starts at choosing its projects, and closes once they are added', async () => {
-    const reload = vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
+    const reload = vi.spyOn(dashboard.loader, 'reloadWorkspaces').mockResolvedValue();
     openAddMachine({ workspace: 'work', machine: { id: 'box', name: 'Build box' } });
     render(AddMachineDialog);
     expect(await found('#add-machine-panel h3')).toHaveTextContent('Add projects from Build box to work');

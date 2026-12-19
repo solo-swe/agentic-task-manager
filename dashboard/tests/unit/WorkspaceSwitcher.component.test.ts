@@ -31,7 +31,7 @@ describe('WorkspaceSwitcher', () => {
     dashboard.projects = [];
     waiting.counts = {};
     vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
-    vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
+    vi.spyOn(dashboard.loader, 'reloadWorkspaces').mockResolvedValue();
     navigate.mockClear();
     api.editWorkspace.mockClear();
   });

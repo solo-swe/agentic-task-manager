@@ -261,13 +261,13 @@ describe('loading', () => {
 
   it('the workspaces, the project list, then the one project’s tasks, claims, worktrees and stats, applied', async () => {
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect(f.loadProjects).toHaveBeenCalledWith('the browser’s fetch', undefined);
     expect(f.loadTasks).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
     expect(f.loadClaims).toHaveBeenCalledWith('p1');
     expect(f.loadWorktrees).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
     expect(f.loadStats).toHaveBeenCalledWith('p1');
-    expect([s.loaded, s.loadError, s.projectId, s.projectName, s.route]).toEqual([
+    expect([s.loaded, s.loader.loadError, s.projectId, s.projectName, s.route]).toEqual([
       true,
       null,
       'p1',
@@ -284,27 +284,27 @@ describe('loading', () => {
 
   it('the old per-project views are forgotten on the first load only (ATM-894)', async () => {
     const s = new DashboardState();
-    await s.load();
-    await s.load();
+    await s.loader.load();
+    await s.loader.load();
     expect(f.forgetSavedViews).toHaveBeenCalledTimes(1);
   });
 
   it('asked again, with the last answers’ validators; unchanged tasks are kept, claims and worktrees follow', async () => {
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     const tasks = s.tasks;
     const claims = new Map([['T-1', { task: 'T-1' }]]);
     f.loadProjects.mockResolvedValue({ unchanged: true });
     f.loadTasks.mockResolvedValue({ unchanged: true });
     f.loadClaims.mockResolvedValue(claims);
     f.loadWorktrees.mockResolvedValue({ unchanged: false, worktrees: [{ branch: 'b' }], validators: { etag: '"w"' } });
-    await s.reload();
+    await s.loader.reload();
     expect(f.loadProjects).toHaveBeenLastCalledWith('the browser’s fetch', { etag: '"l1"' });
     expect(f.loadTasks).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"t1"' });
     expect(s.tasks).toBe(tasks);
     expect(s.claims).toBe(claims);
     expect(f.mergeWorktrees).toHaveBeenLastCalledWith(tasks, [{ branch: 'b' }]);
-    await s.reload();
+    await s.loader.reload();
     expect(f.loadWorktrees).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"w"' });
   });
 
@@ -312,7 +312,7 @@ describe('loading', () => {
     const merged = [task('T-9')];
     f.mergeWorktrees.mockReturnValue({ tasks: merged, branches: new Map([['T-9', 'dev']]) });
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect(s.tasks).toBe(merged);
     expect([...s.taskMap.keys()]).toEqual(['T-9']);
     expect(s.branches.get('T-9')).toBe('dev');
@@ -321,28 +321,28 @@ describe('loading', () => {
   it('a first load that fails says why; a reload that fails keeps what was shown, logged', async () => {
     f.loadProjects.mockRejectedValueOnce(new Error('HTTP 500'));
     const s = new DashboardState();
-    await s.load();
-    expect(s.loadError).toBe('HTTP 500');
-    await s.load();
-    expect([s.loadError, s.loaded]).toEqual([null, true]);
+    await s.loader.load();
+    expect(s.loader.loadError).toBe('HTTP 500');
+    await s.loader.load();
+    expect([s.loader.loadError, s.loaded]).toEqual([null, true]);
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     f.loadTasks.mockRejectedValue(new Error('offline'));
-    await s.reload();
+    await s.loader.reload();
     expect(logged).toHaveBeenCalledWith('Reload failed:', expect.any(Error));
-    expect(s.loadError).toBeNull();
+    expect(s.loader.loadError).toBeNull();
     expect(s.tasks.map((t) => t.id)).toEqual(['T-1', 'T-2']);
   });
 
   it('a reload shows its spinner for 400 ms', async () => {
     vi.useFakeTimers();
     const s = new DashboardState();
-    const reloading = s.reload();
-    expect(s.reloading).toBe(true);
+    const reloading = s.loader.reload();
+    expect(s.loader.reloading).toBe(true);
     await reloading;
     vi.advanceTimersByTime(399);
-    expect(s.reloading).toBe(true);
+    expect(s.loader.reloading).toBe(true);
     vi.advanceTimersByTime(1);
-    expect(s.reloading).toBe(false);
+    expect(s.loader.reloading).toBe(false);
   });
 
   it('the worktrees failing leaves the board on the main worktree’s tasks; the stats failing, the last ones', async () => {
@@ -350,7 +350,7 @@ describe('loading', () => {
     f.loadWorktrees.mockRejectedValue(new Error('no'));
     f.loadStats.mockRejectedValue(new Error('slow'));
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     await settle();
     expect(s.loaded).toBe(true);
     expect(s.stats).toBeNull();
@@ -362,7 +362,7 @@ describe('loading', () => {
     f.loadProjects.mockResolvedValue(listed(project('a'), project('b')));
     f.loadProjectSources.mockResolvedValue(sources);
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect(s.route).toEqual({ page: 'overview' });
     expect([s.projectId, s.loaded, s.projectSourcesLoaded]).toEqual([null, false, true]);
     expect(f.loadTasks).not.toHaveBeenCalled();
@@ -374,7 +374,7 @@ describe('loading', () => {
     f.address = '/w/work/projects/w1';
     f.loadProjects.mockResolvedValue(listed(project('w1')));
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect([apiWorkspace(), s.workspace, s.projectId]).toEqual(['work', 'work', 'w1']);
     expect(f.loadProjects).toHaveBeenCalledWith('the browser’s fetch', undefined);
   });
@@ -382,12 +382,12 @@ describe('loading', () => {
   it('`/` opens the workspace opened last (ADR-003 §5); a page named stays', async () => {
     f.loadWorkspaces.mockResolvedValue({ workspaces: [{ id: 'default' }, { id: 'work' }], recent: 'work' });
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect(f.went[0]).toEqual(['/w/work', { replace: true }]);
     expect(s.workspaces.map((w) => w.id)).toEqual(['default', 'work']);
     f.address = '/projects/p1';
     f.went = [];
-    await new DashboardState().load();
+    await new DashboardState().loader.load();
     expect(f.went).toEqual([]);
   });
 
@@ -397,7 +397,7 @@ describe('loading', () => {
     f.loadProjects.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     f.keptProjects.mockReturnValue({ projects: [project('p1')], remote: [], validators: { etag: '"k"' } });
     const s = new DashboardState();
-    const loading = s.load();
+    const loading = s.loader.load();
     await settle();
     // Shown from the list kept, before atm answered
     expect(f.loadTasks).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
@@ -438,7 +438,7 @@ describe('loading', () => {
       f.loadProjects.mockResolvedValue(withRemote(remote()));
       f.listRemote.mockResolvedValue(there('atm', 'other'));
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       expect(s.projects.map((p) => [p.id, p.name])).toEqual([
         ['p1', 'p1'],
         ['atm@box', 'ATM @ Build box'],
@@ -461,20 +461,20 @@ describe('loading', () => {
       f.loadProjects.mockResolvedValue(withRemote(remote()));
       f.listRemote.mockResolvedValueOnce(there('atm'));
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       const shown = s.projects;
       f.listRemote.mockResolvedValueOnce({ ok: true, unchanged: true });
-      await s.reload();
+      await s.loader.reload();
       expect(f.listRemote).toHaveBeenLastCalledWith('box', 'work', '"r1"');
       expect(s.projects).toEqual(shown);
       f.listRemote.mockResolvedValueOnce({ ok: false, message: 'offline' });
-      await s.reload();
+      await s.loader.reload();
       expect(s.projects.map((p) => [p.id, p.path])).toEqual([
         ['p1', '/p1'],
         ['atm@box', '/home/me/atm'],
       ]);
       f.loadProjects.mockResolvedValue(listed(project('p1')));
-      await s.reload();
+      await s.loader.reload();
       expect([s.projects.map((p) => p.id), remoteHome('atm@box')]).toEqual([['p1'], undefined]);
     });
 
@@ -484,7 +484,7 @@ describe('loading', () => {
       f.loadProjects.mockResolvedValue({ unchanged: true });
       f.listRemote.mockResolvedValue(there('atm'));
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       await settle();
       expect(s.projects.map((p) => p.id)).toEqual(['p1', 'atm@box']);
       expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined);
@@ -495,7 +495,7 @@ describe('loading', () => {
       f.loadProjects.mockResolvedValue(withRemote(remote()));
       f.listRemote.mockReturnValue(new Promise(() => {}));
       const s = new DashboardState();
-      const loading = s.load();
+      const loading = s.loader.load();
       await vi.advanceTimersByTimeAsync(3000);
       await loading;
       vi.useRealTimers();
@@ -510,7 +510,7 @@ describe('loading', () => {
       f.loadProjects.mockResolvedValue(withRemote(remote()));
       f.listRemote.mockResolvedValue(there('atm'));
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       expect(f.loadTasks).toHaveBeenCalledWith('atm@box', 'the browser’s fetch', undefined);
       expect(s.projectName).toBe('One @ Build box');
       expect(s.remoteDown).toBe(false);
@@ -527,7 +527,7 @@ describe('loading', () => {
       f.listRemote.mockResolvedValue(there('atm', 'other'));
       machineLinks.states = { box: { state: { kind: 'offline' }, words: 'Build box offline', toldAt: 0 } };
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       expect(s.absent).toEqual([{ machine: 'box', machineName: 'Build box', projects: 2, why: 'offline' }]);
       expect(s.present.map((p) => p.id)).toEqual(['p1']);
       expect(f.loadProjectSources).toHaveBeenLastCalledWith([project('p1')], []);
@@ -537,7 +537,7 @@ describe('loading', () => {
       // Connected again: the machine's workspace read again, and their tasks asked for; nothing changed, nothing asked
       f.loadProjectSources.mockClear();
       f.listRemote.mockClear();
-      await s.machinesChanged(before);
+      await s.loader.machinesChanged(before);
       expect(f.listRemote).toHaveBeenCalledTimes(1);
       expect(f.loadProjectSources).toHaveBeenCalledTimes(1);
       expect(f.loadProjectSources.mock.calls[0][0].map((p: { id: string }) => p.id)).toEqual([
@@ -545,16 +545,16 @@ describe('loading', () => {
         'atm@box',
         'other@box',
       ]);
-      await s.machinesChanged([]);
+      await s.loader.machinesChanged([]);
       expect(f.loadProjectSources).toHaveBeenCalledTimes(1);
 
       // While a load is out: done once it is over, not beside it
       let answer: (v: unknown) => void = () => {};
       f.loadProjects.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-      const out = s.reload();
+      const out = s.loader.reload();
       await settle();
       const asked = f.loadProjects.mock.calls.length;
-      await s.machinesChanged(before);
+      await s.loader.machinesChanged(before);
       expect(f.loadProjects.mock.calls.length).toBe(asked);
       answer({ unchanged: true });
       await out;
@@ -568,9 +568,9 @@ describe('loading', () => {
       f.loadProjects.mockResolvedValue(withRemote(remote()));
       f.listRemote.mockResolvedValue(there('atm'));
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       f.loadProjectSources.mockClear();
-      await s.machinesChanged([{ machine: 'box', machineName: 'Build box', projects: 1, why: 'offline' }]);
+      await s.loader.machinesChanged([{ machine: 'box', machineName: 'Build box', projects: 1, why: 'offline' }]);
       expect(f.loadProjectSources).not.toHaveBeenCalled();
     });
   });
@@ -578,12 +578,12 @@ describe('loading', () => {
   it('a project the address names that isn’t listed is its own page; none listed says how to add one', async () => {
     f.address = '/projects/zz';
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect(s.route).toEqual({ page: 'unknown', id: 'zz' });
     f.address = '/';
     f.loadProjects.mockResolvedValue(listed());
     const none = new DashboardState();
-    await none.load();
+    await none.loader.load();
     expect(none.route).toEqual({ page: 'none' });
   });
 });
@@ -591,14 +591,14 @@ describe('loading', () => {
 describe('answers that come late (ATM-675, ATM-781)', () => {
   it('a poll while a load is out waits, and is done once that load is over, however many ticks came', async () => {
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     let answer: (v: unknown) => void = () => {};
     f.loadProjects.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-    const out = s.reload();
+    const out = s.loader.reload();
     await settle();
     const before = f.loadProjects.mock.calls.length;
-    s.poll();
-    s.poll();
+    s.loader.poll();
+    s.loader.poll();
     expect(f.loadProjects.mock.calls.length).toBe(before);
     answer({ unchanged: true });
     await out;
@@ -612,9 +612,9 @@ describe('answers that come late (ATM-675, ATM-781)', () => {
     f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
     f.address = '/projects/p1';
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     f.address = '/projects/p2';
-    await s.reload();
+    await s.loader.reload();
     answer({ stale: true });
     await settle();
     expect(s.stats).toEqual({ progress: 1 });
@@ -626,11 +626,11 @@ describe('answers that come late (ATM-675, ATM-781)', () => {
     let answer: (v: unknown) => void = () => {};
     f.loadTasks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const s = new DashboardState();
-    const first = s.load();
+    const first = s.loader.load();
     await settle();
     f.address = '/projects/p2';
     f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [task('B-1')])));
-    await s.reload();
+    await s.loader.reload();
     answer(answered(loaded('One', [task('A-1')])));
     await first;
     expect([s.projectId, s.projectName, s.tasks.map((t) => t.id)]).toEqual(['p2', 'Two', ['B-1']]);
@@ -642,7 +642,7 @@ describe('a project shown again (T-525)', () => {
     f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
     f.address = '/projects/p1';
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     f.address = '/projects/p2';
     f.loadTasks.mockResolvedValueOnce(answered(loaded('Two', [task('B-1')])));
     s.onNavigate();
@@ -668,7 +668,7 @@ describe('a project shown again (T-525)', () => {
     f.address = '/projects/p1';
     const s = new DashboardState();
     expect(s.cardTask('p1', 'P-1')).toBeNull();
-    await s.load();
+    await s.loader.load();
     const one = { name: 'Task T-1', kind: 'active', label: 'In Progress' };
     expect(s.cardTask('p1', 'P-1')).toEqual(one);
     expect(s.cardTask('p1', 'T-1')).toEqual(one);
@@ -695,7 +695,7 @@ describe('the address', () => {
   async function onProject() {
     f.address = '/projects/p1/kanban';
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     f.went = [];
     return s;
   }
@@ -721,7 +721,7 @@ describe('the address', () => {
   it('an overview tab named is the one remembered; another page reloads', async () => {
     f.loadProjects.mockResolvedValue(listed(project('a'), project('b')));
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     const asked = f.loadProjects.mock.calls.length;
     f.address = '/agents';
     s.onNavigate();
@@ -747,7 +747,7 @@ describe('the address', () => {
   it('a task opened by its address on the first load opens its details', async () => {
     f.address = '/projects/p1/kanban?task=P-1';
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect([s.detailOpen, s.detailId]).toEqual([true, 'T-1']);
   });
 });
@@ -756,7 +756,7 @@ describe('a task’s details', () => {
   async function onProject() {
     f.address = '/projects/p1/kanban';
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     f.went = [];
     return s;
   }
@@ -795,7 +795,7 @@ describe('a task’s details', () => {
   it('a task opened on the Omniboard opens over it, its project loaded underneath; one it lacks opens the project', async () => {
     f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     await s.openOnBoard('p1', 'T-2');
     expect([s.peeking, s.detailOpen, s.detailId, f.went]).toEqual([true, true, 'T-2', []]);
     await s.openOnBoard('p1', 'nope');
@@ -838,7 +838,7 @@ describe('the document viewer', () => {
     f.prefs = { layout: 'tab' };
     f.address = '/projects/p1';
     const tabbed = new DashboardState();
-    await tabbed.load();
+    await tabbed.loader.load();
     expect(tabbed.documentAddress({ path: 'docs/a.md' })).toBe('/projects/p1/documents/docs/a.md');
     tabbed.openDocument({ path: 'docs/a.md' });
     expect(f.went.at(-1)).toEqual(['/projects/p1/documents/docs/a.md', undefined]);
@@ -855,11 +855,16 @@ describe('the project’s view', () => {
     }));
     f.address = '/projects/p1/kanban';
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect(f.readView).toHaveBeenCalledWith('view:t1|p1');
-    expect([s.query, s.listSort, s.graphDimDone, s.viewKey]).toEqual(['Task', 'priority', true, 'view:t1|p1']);
-    s.listGroupBy = 'label';
-    s.saveView();
+    expect([s.view.query, s.view.listSort, s.view.graphDimDone, s.view.key]).toEqual([
+      'Task',
+      'priority',
+      true,
+      'view:t1|p1',
+    ]);
+    s.view.listGroupBy = 'label';
+    s.view.save();
     expect(f.writeView).toHaveBeenCalledWith(
       'view:t1|p1',
       expect.objectContaining({ listGroupBy: 'label', query: 'Task' }),
@@ -869,45 +874,45 @@ describe('the project’s view', () => {
   });
 
   it('no key yet: nothing saved', () => {
-    new DashboardState().saveView();
+    new DashboardState().view.save();
     expect(f.writeView).not.toHaveBeenCalled();
   });
 
   it('another of the app’s tabs of the project: its own view', async () => {
     f.address = '/projects/p1/kanban';
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     s.syncFilterParams();
     f.tab = 't2';
     f.readView.mockImplementation(() => ({ ...defaultView(), query: 'theirs' }));
     s.onNavigate();
-    expect([s.viewKey, s.query]).toEqual(['view:t2|p1', 'theirs']);
+    expect([s.view.key, s.view.query]).toEqual(['view:t2|p1', 'theirs']);
     f.tab = 't1';
   });
 
   it('opened from “needs you”: the Kanban board, filtered to what waits for a review or a decision', async () => {
     f.loadProjects.mockResolvedValue(listed(project('p1'), project('p2')));
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     s.openProject('p1', { needsYou: true });
     expect(f.address).toBe('/projects/p1/kanban');
-    await s.reload();
-    expect([...s.filters.status].sort()).toEqual(['blocked', 'in_review']);
+    await s.loader.reload();
+    expect([...s.view.filters.status].sort()).toEqual(['blocked', 'in_review']);
   });
 });
 
 describe('the filters and the search', () => {
   it('a filter toggled, all cleared, the sprints chosen, the rest cleared', () => {
     const s = new DashboardState();
-    s.toggleFilter('type', 'bug');
-    expect([...s.filters.type]).toEqual(['bug']);
-    s.query = 'x';
-    s.setSprintScope(['S1']);
-    s.clearNarrowing();
-    expect([[...s.filters.type], [...s.filters.sprint], s.query]).toEqual([[], ['S1'], '']);
-    s.toggleFilter('type', 'bug');
-    s.clearFilters();
-    expect([[...s.filters.type], [...s.filters.sprint], s.query]).toEqual([[], [], '']);
+    s.view.toggleFilter('type', 'bug');
+    expect([...s.view.filters.type]).toEqual(['bug']);
+    s.view.query = 'x';
+    s.view.setSprintScope(['S1']);
+    s.view.clearNarrowing();
+    expect([[...s.view.filters.type], [...s.view.filters.sprint], s.view.query]).toEqual([[], ['S1'], '']);
+    s.view.toggleFilter('type', 'bug');
+    s.view.clearFilters();
+    expect([[...s.view.filters.type], [...s.view.filters.sprint], s.view.query]).toEqual([[], [], '']);
   });
 
   it('written into the address on a project’s view: a filter a step, the search in place', async () => {
@@ -915,14 +920,14 @@ describe('the filters and the search', () => {
     f.readView.mockImplementation(() => ({ ...defaultView(), filters: { ...defaultView().filters, sprint: [] } }));
     f.address = '/projects/p1/kanban';
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     f.went = [];
     // Nothing to write until the view has been restored and written once
     s.syncFilterParams();
-    s.toggleFilter('type', 'feature');
+    s.view.toggleFilter('type', 'feature');
     s.syncFilterParams();
     expect(f.went.at(-1)).toEqual(['/projects/p1/kanban?type=feature', { replace: false }]);
-    s.query = 'Task';
+    s.view.query = 'Task';
     s.syncFilterParams();
     expect(f.went.at(-1)).toEqual(['/projects/p1/kanban?type=feature&q=Task', { replace: true }]);
   });
@@ -971,7 +976,7 @@ describe('the tabs the user’s views show (ATM-903)', () => {
     for (const before of ['graph', 'agents', 'list'] as const) {
       const s = new DashboardState();
       s.tab = before;
-      await s.load();
+      await s.loader.load();
       expect(s.tab).toBe('list');
     }
   });
@@ -983,7 +988,7 @@ describe('the tabs the user’s views show (ATM-903)', () => {
       f.loadTasks.mockImplementation(async (id: string) => answered(loaded(id, [task(`${id}-1`)])));
       f.address = address(order[0]);
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       const shown: Record<string, string> = { [order[0]]: s.tab };
       for (const id of order.slice(1)) {
         f.address = address(id);
@@ -1029,7 +1034,7 @@ describe('the tabs the user’s views show (ATM-903)', () => {
     it('a tab its address names becomes the project’s own: on load, on a link, on a tab chosen', async () => {
       f.address = '/projects/p1/inbox';
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       f.address = '/projects/p2/timeline';
       s.onNavigate();
       await settle();
@@ -1041,7 +1046,7 @@ describe('the tabs the user’s views show (ATM-903)', () => {
     it('an address naming no tab remembers nothing: the first tab shown is not chosen', async () => {
       f.address = '/projects/p1';
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       expect(s.tab).toBe('kanban');
       expect(f.remembered).toEqual([]);
     });
@@ -1049,7 +1054,7 @@ describe('the tabs the user’s views show (ATM-903)', () => {
     it('All projects’ tabs are not a project’s', async () => {
       f.address = '/board';
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       s.selectTab('list');
       expect(f.remembered).toEqual([]);
     });
@@ -1064,7 +1069,7 @@ describe('the tabs the user’s views show (ATM-903)', () => {
       });
       f.address = '/projects/p1/list';
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       f.ownTabs = { p2: 'inbox' };
       s.openProject('p2');
       expect(f.address).toBe('/projects/p2/inbox');
@@ -1075,7 +1080,7 @@ describe('the tabs the user’s views show (ATM-903)', () => {
     it('a tab asked for wins over the project’s own', async () => {
       f.address = '/projects/p1/list';
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       f.ownTabs = { p2: 'inbox' };
       s.openProject('p2', { view: 'graph' });
       expect(f.address).toBe('/projects/p2/graph');
@@ -1084,7 +1089,7 @@ describe('the tabs the user’s views show (ATM-903)', () => {
     it('All projects is not opened on a project’s tab', async () => {
       f.address = '/projects/p1/list';
       const s = new DashboardState();
-      await s.load();
+      await s.loader.load();
       f.ownTabs = { p1: 'inbox' };
       expect(s.projectAddress(null)).not.toContain('inbox');
     });
@@ -1168,7 +1173,7 @@ describe('pages, tabs and workspaces', () => {
 
   it('a project as a workspace lists it: the one shown’s list, another’s as last kept', async () => {
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     expect(s.projectIn('default', 'p1')).toEqual(project('p1'));
     f.keptProjects.mockReturnValue({ projects: [project('w1')], remote: [], validators: {} });
     expect(s.projectIn('work', 'w1')).toEqual(project('w1'));
@@ -1186,7 +1191,7 @@ describe('pages, tabs and workspaces', () => {
     s.openWorkspaces({ draft: true });
     expect(f.pages).toEqual(['/w/work/workspaces?w=work workspaces', '/w/work/workspaces?draft workspaces']);
     f.loadWorkspaces.mockResolvedValue({ workspaces: [{ id: 'default' }, { id: 'x' }], recent: 'default' });
-    await s.reloadWorkspaces();
+    await s.loader.reloadWorkspaces();
     expect(s.workspaces.map((w) => w.id)).toEqual(['default', 'x']);
   });
 });
@@ -1194,26 +1199,26 @@ describe('pages, tabs and workspaces', () => {
 describe('the archive', () => {
   it('loaded once wanted, then with each load, conditionally; included, it is wanted', async () => {
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     s.setIncludeArchived(true);
-    s.wantArchive();
+    s.loader.wantArchive();
     await settle();
     expect(f.loadArchive).toHaveBeenCalledTimes(1);
     expect(f.loadArchive).toHaveBeenCalledWith('p1', 'the browser’s fetch', undefined);
     expect([s.archiveLoaded, s.archivedCount, s.includeArchived]).toEqual([true, 1, true]);
     expect(s.findTask('T-0')?.id).toBe('T-0');
-    await s.reload();
+    await s.loader.reload();
     expect(f.loadArchive).toHaveBeenLastCalledWith('p1', 'the browser’s fetch', { etag: '"a"' });
   });
 
   it('a failure is logged; with no project, nothing is asked', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    new DashboardState().wantArchive();
+    new DashboardState().loader.wantArchive();
     expect(f.loadArchive).not.toHaveBeenCalled();
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     f.loadArchive.mockRejectedValueOnce(new Error('no'));
-    s.wantArchive();
+    s.loader.wantArchive();
     await settle();
     expect(logged).toHaveBeenCalledWith('Loading the archive failed:', expect.any(Error));
   });
@@ -1222,11 +1227,11 @@ describe('the archive', () => {
 describe('what the page offers to update (update-offer.svelte.ts)', () => {
   it('asked again on every load the server answers; the app’s update only looked for in the app', async () => {
     const s = new DashboardState();
-    await s.load();
+    await s.loader.load();
     await settle();
     expect(f.updateChecks).toEqual(['server', 'app']);
     expect(f.offers.at(-1)?.()).toBe(false);
-    await s.reload();
+    await s.loader.reload();
     await settle();
     expect(f.updateChecks).toEqual(['server', 'app', 'server', 'app']);
     f.inApp = true;

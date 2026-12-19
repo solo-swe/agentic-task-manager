@@ -17,7 +17,7 @@
     ><select
       id="list-group"
       value={groupBy}
-      onchange={(e) => (dashboard.listGroupBy = e.currentTarget.value as ListGroupBy)}
+      onchange={(e) => (dashboard.view.listGroupBy = e.currentTarget.value as ListGroupBy)}
     >
       {#if severalSprints}<option value="sprint">By sprint</option>{/if}
       {#if anyLabel}<option value="label">By label</option>{/if}
@@ -30,8 +30,8 @@
   >Order <span class="select-box"
     ><select
       id="list-sort"
-      value={dashboard.listSort}
-      onchange={(e) => (dashboard.listSort = e.currentTarget.value as ListSort)}
+      value={dashboard.view.listSort}
+      onchange={(e) => (dashboard.view.listSort = e.currentTarget.value as ListSort)}
     >
       <option value="file">As in the file</option>
       <option value="priority">By priority</option>
