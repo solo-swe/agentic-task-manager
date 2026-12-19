@@ -29,6 +29,7 @@
     changes = [],
     picked = null,
     marked = null,
+    others,
     wrap = false,
     heights = null,
     onwrapped,
@@ -45,6 +46,9 @@
     onwrapped?: (natural: number[]) => void;
     /** The lines of the chain selected, by their index in `lines`: marked */
     marked?: [number, number] | null;
+    /** The changed lines another task wrote, by their index in `lines` (ATM-1129): tinted gray, apart from the
+     * review's */
+    others?: ReadonlySet<number>;
     lines: CodeLine[];
     language: string | null;
     /** Each line's key in the viewer (its block and row), so the viewer's n / p can find it */
@@ -224,17 +228,32 @@
    * ATM-690): no two tinted boxes meet, or overlap, inside a run. A run is consecutive lines, whatever their rows' edges */
   const tints = $derived.by(() => {
     if (!layout) return [];
-    const runs: { kind: string; commented: boolean; picked: boolean; top: number; bottom: number; end: number }[] = [];
+    const runs: {
+      kind: string;
+      commented: boolean;
+      picked: boolean;
+      other: boolean;
+      top: number;
+      bottom: number;
+      end: number;
+    }[] = [];
     lines.forEach((line, i) => {
       const row = rowOf(i);
       if (!row) return;
-      const [kind, commented, picked] = [line.kind, isMarked(i), isPicked(i)];
+      const [kind, commented, picked, other] = [line.kind, isMarked(i), isPicked(i), !!others?.has(i)];
       if (kind === 'context' && !commented && !picked) return;
       const last = runs.at(-1);
-      if (last && last.end === i - 1 && last.kind === kind && last.commented === commented && last.picked === picked) {
+      if (
+        last &&
+        last.end === i - 1 &&
+        last.kind === kind &&
+        last.commented === commented &&
+        last.picked === picked &&
+        last.other === other
+      ) {
         last.bottom = Math.max(last.bottom, row.top + row.height);
         last.end = i;
-      } else runs.push({ kind, commented, picked, top: row.top, bottom: row.top + row.height, end: i });
+      } else runs.push({ kind, commented, picked, other, top: row.top, bottom: row.top + row.height, end: i });
     });
     return runs;
   });
@@ -260,6 +279,7 @@
         class="diff-tint diff-{tint.kind}"
         class:commented={tint.commented}
         class:picked={tint.picked}
+        class:other={tint.other}
         style:top="{tint.top}px"
         style:height="{tint.bottom - tint.top}px"
       ></div>
@@ -270,6 +290,7 @@
         class="diff-line diff-{line.kind}"
         class:picked={isPicked(i)}
         class:commented={isMarked(i)}
+        class:other={others?.has(i)}
         data-row={keys[i]}
         data-change={starts.has(i) ? '' : undefined}
         style:top="{row.top}px"
@@ -395,6 +416,10 @@
   }
   .diff-tint.diff-changed {
     background-color: color-mix(in srgb, var(--yellow) 14%, transparent);
+  }
+  /* Another task's change, colored apart from the review's (ATM-1129): gray, whatever its kind */
+  .diff-tint.other {
+    background-color: color-mix(in srgb, var(--text-muted) 14%, transparent);
   }
   .diff-tint.diff-pad {
     background-image: repeating-linear-gradient(

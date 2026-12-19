@@ -59,7 +59,7 @@
   import { draftActions } from './drafts';
   import { focusOnShow } from './focus';
   import { lineCounts } from './page';
-  import type { Chain, PlacedChain, LineSelection, ViewFile } from './types';
+  import type { Chain, PlacedChain, LineSelection, ReviewLines, ViewFile } from './types';
 
   // A file of a review's Diffs tab (ATM-574), as a card in the list of the round's files: its header (fold, status,
   // path, what it adds and removes, Viewed) and its diff. A file marked viewed folds; the fold opens it again. Its
@@ -76,6 +76,7 @@
     mode,
     view,
     wrap = false,
+    ours,
     zoom = 100,
     busy = false,
     docStyle = null,
@@ -103,6 +104,8 @@
     view: 'source' | 'rendered';
     /** Long lines wrap, in Unified (ATM-588) */
     wrap?: boolean;
+    /** Its lines the review's tasks wrote, when they are colored apart from other tasks' (ATM-1129) */
+    ours?: ReviewLines;
     /** The rendered view's zoom, in percent (ATM-978): a Markdown file's page scaled to it */
     zoom?: number;
     busy?: boolean;
@@ -382,6 +385,7 @@
           {mode}
           {view}
           {wrap}
+          {ours}
           {zoom}
           {viewed}
           {busy}

@@ -220,13 +220,16 @@ struct RoundRecord<'a, R, N, B> {
     recorded: B,
 }
 
-/// A review's diff: its review, the round and the one it is against, and the patch.
+/// A review's diff: its review, the round and the one it is against, the patch, and each file's lines the review's
+/// tasks wrote (ATM-1129), when that is known.
 #[derive(Serialize)]
-struct ReviewDiff<'a, R, N, A, D> {
+struct ReviewDiff<'a, R, N, A, D, L> {
     review: &'a R,
     round: N,
     against: A,
     diff: &'a D,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_lines: Option<L>,
 }
 
 /// A review listed: its header, and the branch it is on.

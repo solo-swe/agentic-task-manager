@@ -267,6 +267,7 @@ pub fn review_page(
     let drafts = drafts_of(project, &review);
     let me = me(project);
     let showing = atm_common::timings::phase("review page: the round shown");
+    let marked = working.is_none();
     let (mut view, chains, shown_drafts) = match working {
         Some(new) => {
             let number = latest + 1;
@@ -290,6 +291,16 @@ pub fn review_page(
     };
     view.now = now;
     drop(showing);
+    // Each file's lines the review's tasks wrote (ATM-1129); a working copy has no commits to blame
+    let owning = atm_common::timings::phase("review page: whose each line is");
+    if marked
+        && let Some(lines) = super::review_lines(project, &vcs, &review, (view.round, against))
+    {
+        for file in &mut view.files {
+            file.review_lines = lines.get(&file.path).cloned();
+        }
+    }
+    drop(owning);
     let branching = atm_common::timings::phase("review page: its branch");
     let branch = reviews::list_naming(project, &ReviewFilter::default())
         .ok()

@@ -325,3 +325,27 @@ fn where_a_chain_stands_is_one_line_per_kind_of_placement() {
         );
     }
 }
+
+/// ATM-1129: `atm review show --round` lists each file's lines the review's tasks wrote, in runs: added, deleted, both,
+/// the whole file where none of its changes could say, another task's file
+#[test]
+fn the_reviews_lines_are_one_line_a_file_in_runs() {
+    use atm_lib::review_pages::ReviewLines;
+    let file = |in_review: bool, added: &[u32], deleted: &[u32]| ReviewLines {
+        in_review,
+        added: added.to_vec(),
+        deleted: deleted.to_vec(),
+    };
+    let lines = std::collections::BTreeMap::from([
+        ("a.rs".to_owned(), file(true, &[1, 2, 3, 7], &[])),
+        ("b.rs".to_owned(), file(true, &[], &[4])),
+        ("c.rs".to_owned(), file(true, &[5, 6], &[5, 9, 10])),
+        ("d.bin".to_owned(), file(true, &[], &[])),
+        ("e.rs".to_owned(), file(false, &[], &[])),
+    ]);
+    assert_eq!(
+        super::super::read::review_lines_text(&lines),
+        "This review's lines (its tasks'):\n  a.rs: lines 1-3, 7\n  b.rs: deleted 4\n  c.rs: lines 5-6; deleted 5, \
+         9-10\n  d.bin: the whole file\n  e.rs: another task's\n"
+    );
+}

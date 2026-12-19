@@ -2,7 +2,7 @@
 // adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
 import type { ChangeResult } from '../api/review-changes';
 import { elapsedIn } from '../format';
-import type { Chain, PlacedChain, ReviewEntry, ReviewHeader, ReviewPageData, ViewFile } from './types';
+import type { Chain, PlacedChain, ReviewEntry, ReviewHeader, ReviewLines, ReviewPageData, ViewFile } from './types';
 
 /** How many days a decided review stays among the recent ones, before *Older* (ATM-610) */
 export const RECENT_DAYS = 5;
@@ -116,6 +116,42 @@ export function fileTree(files: ViewFile[]): TreeRow[] {
  * everything else the page lists files in, so the right side reads as the tree does */
 export function treeOrder(files: ViewFile[]): ViewFile[] {
   return fileTree(files).flatMap((row) => (row.kind === 'file' ? [row.file] : []));
+}
+
+/** Which files the page shows (ATM-1129): *This review*'s, those its tasks changed (one atm can't say of is the
+ * review's), or *Everything in the range* */
+export type FileScope = 'review' | 'range';
+
+/** Whether `file` is the review's own: atm says so, or doesn't know whose its lines are */
+export const inReview = (file: ViewFile): boolean => file.review_lines?.in_review ?? true;
+
+/** The files of `scope`, in their order */
+export function scopedFiles(files: ViewFile[], scope: FileScope): ViewFile[] {
+  return scope === 'range' ? files : files.filter(inReview);
+}
+
+/** Whether the scope tells files apart: the range holds a file the review's tasks didn't change */
+export function hasOthers(files: readonly ViewFile[]): boolean {
+  return files.some((f) => !inReview(f));
+}
+
+/** The lines another task wrote, among `lines`, by their index (ATM-1129): a changed line not in `ours`, an added or
+ * changed one by its number after, a removed or changed one by its number before. None when `ours` is unknown */
+export function otherLines(
+  lines: readonly { old: number | null; new: number | null; kind: string }[],
+  ours: ReviewLines | undefined,
+): Set<number> {
+  const others = new Set<number>();
+  if (!ours) return others;
+  const [added, deleted] = [new Set(ours.added), new Set(ours.deleted)];
+  lines.forEach((line, i) => {
+    if (line.kind === 'context' || line.kind === 'pad') return;
+    const isOurs =
+      (line.kind !== 'removed' && line.new !== null && added.has(line.new)) ||
+      (line.kind !== 'added' && line.old !== null && deleted.has(line.old));
+    if (!isOurs) others.add(i);
+  });
+  return others;
 }
 
 /** A row's path: a folder's own, a file's */

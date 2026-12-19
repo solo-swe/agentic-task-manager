@@ -11,7 +11,9 @@ import {
   filesIn,
   filterChains,
   groupReviews,
+  hasOthers,
   hashOf,
+  inReview,
   isOpen,
   isResolved,
   lineCounts,
@@ -19,11 +21,13 @@ import {
   noteFirstLine,
   openedTo,
   optimistic,
+  otherLines,
   reviewChains,
   reviewChangeOf,
   reviewTitle,
   roundNote,
   roundNotes,
+  scopedFiles,
   shownRows,
   treeFolders,
   treeOrder,
@@ -197,6 +201,49 @@ const chain = (id: string, path: string | null, placed: [number, number] | null,
     in_view: true,
     ...more,
   }) as PlacedChain;
+
+// ATM-1129: the files and lines the review's tasks wrote, as atm says, against the range's others
+describe('the review’s own files and lines', () => {
+  const ours = { in_review: true, added: [2, 4], deleted: [2] };
+  const theirs = { in_review: false, added: [], deleted: [] };
+  const files = [
+    file('a.rs', '', { review_lines: ours }),
+    file('b.rs', '', { review_lines: theirs }),
+    file('c.bin', '', { binary: true }),
+  ];
+
+  it('a file is the review’s when atm says so, or doesn’t say', () => {
+    expect(files.map(inReview)).toEqual([true, false, true]);
+  });
+
+  it('This review shows its files, Everything in the range all of them, in their order', () => {
+    expect(scopedFiles(files, 'review').map((f) => f.path)).toEqual(['a.rs', 'c.bin']);
+    expect(scopedFiles(files, 'range').map((f) => f.path)).toEqual(['a.rs', 'b.rs', 'c.bin']);
+  });
+
+  it('the scope tells files apart only when the range holds another task’s file', () => {
+    expect(hasOthers(files)).toBe(true);
+    expect(hasOthers([files[0], files[2]])).toBe(false);
+    expect(hasOthers([])).toBe(false);
+  });
+
+  it('another task’s lines are the changed ones not the review’s, by their number on their side', () => {
+    const line = (kind: string, old: number | null, nu: number | null) => ({ kind, old, new: nu });
+    const lines = [
+      line('context', 1, 1),
+      line('removed', 2, null), // the review's deletion
+      line('added', null, 2), // the review's line
+      line('added', null, 3), // another task's
+      line('changed', 3, 4), // the review's by its new number
+      line('changed', 4, 5), // neither: another task's
+      line('removed', 5, null), // another task's deletion
+      line('pad', null, null),
+    ];
+    expect([...otherLines(lines, ours)]).toEqual([3, 5, 6]);
+    // Not known: none told apart
+    expect(otherLines(lines, undefined).size).toBe(0);
+  });
+});
 
 // ATM-1105: a files round's tree holds only its files, so its side reads a document's others from the working copy
 describe('the sides that are a files round’s tree', () => {

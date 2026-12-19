@@ -1999,6 +1999,46 @@ test.describe('a review’s page', () => {
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=1');
   });
 
+  // ATM-1129: whose each line is, as atm says: the files sidebar shows this review's files or the range's every one,
+  // and its lines can be colored apart from other tasks'
+  test('This review lists its own files, Everything in the range all; its lines colored apart from others’ on asking', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDiffs(page, tasksServer);
+    const files = [
+      { ...file('src/a.rs', PATCH_A), review_lines: { in_review: true, added: [3], deleted: [3] } },
+      { ...file('docs/b.md', PATCH_B, 'added', null), review_lines: { in_review: false, added: [], deleted: [] } },
+      file('README.md', PATCH_C),
+    ];
+    tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files } }));
+    await page.reload();
+    const listed = page.locator('.review-files .review-file-name');
+    // This review's, the default: another task's docs/b.md isn't listed, nor shown
+    await expect(page.locator('#review-scope-review')).toHaveAttribute('aria-checked', 'true');
+    await expect(listed).toHaveText([/a\.rs/, /README\.md/]);
+    await expect(page.locator('.diff-view[data-path="docs/b.md"]')).toHaveCount(0);
+    await page.locator('#review-scope-range').click();
+    await expect(listed).toHaveText([/b\.md/, /a\.rs/, /README\.md/]);
+    await expect(diffOf(page, 'docs/b.md')).toBeVisible();
+    // Kept in this browser
+    await page.reload();
+    await expect(page.locator('#review-scope-range')).toHaveAttribute('aria-checked', 'true');
+    // Off by default; on, a.rs's line 31, another task's, is gray, its line 3 the review's; README.md, whose lines
+    // atm didn't attribute, has none apart
+    const a = diffOf(page, 'src/a.rs');
+    const color = page.locator('#review-color');
+    await expect(color).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.diff-line.other')).toHaveCount(0);
+    await color.click();
+    await expect(a.locator('.diff-line.other')).toHaveCount(1);
+    await expect(a.locator('.diff-line.other .diff-number')).toHaveText('31');
+    await expect(a.locator('.diff-tint.other')).toHaveCount(1);
+    await expect(diffOf(page, 'README.md').locator('.diff-line.other')).toHaveCount(0);
+    await color.click();
+    await expect(page.locator('.diff-line.other')).toHaveCount(0);
+  });
+
   test('a refresh that changed nothing changes nothing on the page: no diff made again, nothing read again', async ({
     page,
     tasksServer,

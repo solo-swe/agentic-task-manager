@@ -7,6 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use atm_common::{Result, TaskKey};
 use atm_vcs::{ChangeKind, FileContent, LineKind, LineNumber, LineOrigin, Rev, VersionControl};
+use serde::{Deserialize, Serialize};
 
 use super::changes::{ChangeSource, walk};
 use super::{CommitId, DiffRecipe, RoundChange, SubmodulePointer};
@@ -34,6 +35,34 @@ impl CommitOwners {
         TaskKey::parse(scope).ok()
     }
 
+    /// `changes`, attributed by commits' messages alone (as the cache keeps them: a recipe's commits never change,
+    /// the record does), given the record's tasks: each changed line whose commit it records is that task's.
+    /// A baseline line stays the baseline's, and a pointer's move is left as it is (the cache keeps none).
+    pub fn apply(&self, changes: &mut [ChangeOwners]) {
+        let recorded = |commit: &atm_common::ObjectId| self.0.get(&CommitId::new(commit.clone()));
+        for change in changes {
+            let ChangeOwners::File(file) = change else {
+                continue;
+            };
+            for line in &mut file.lines {
+                if line.owner != Owner::Baseline
+                    && let Some(task) = recorded(&line.origin.commit)
+                {
+                    line.owner = Owner::Task(task.clone());
+                }
+            }
+            for line in &mut file.deleted {
+                let commit = line
+                    .deleted_by
+                    .as_ref()
+                    .map_or(&line.last.commit, |by| by.object());
+                if let Some(task) = recorded(commit) {
+                    line.owner = Owner::Task(task.clone());
+                }
+            }
+        }
+    }
+
     fn owner(&self, commit: &CommitId, vcs: &dyn VersionControl) -> Owner {
         self.task_of(commit, vcs)
             .map_or_else(|| Owner::Unknown(commit.clone()), Owner::Task)
@@ -41,7 +70,7 @@ impl CommitOwners {
 }
 
 /// Whose a line, or a pointer's move, is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Owner {
     /// Older than the recipe's start: the baseline's.
     Baseline,
@@ -51,7 +80,7 @@ pub enum Owner {
 }
 
 /// A line the recipe adds, at its end: where it came from and whose it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LineOwner {
     pub line: LineNumber,
     /// Its blame origin; for a baseline line, where it is at the recipe's end.
@@ -60,7 +89,7 @@ pub struct LineOwner {
 }
 
 /// A line the recipe deletes, at its start: the last commit that had it and whose its deletion is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeletedLine {
     pub line: LineNumber,
     pub last: LineOrigin,
@@ -71,7 +100,7 @@ pub struct DeletedLine {
 }
 
 /// A file the recipe changes, and whose each of its changed lines is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileOwners {
     pub change: ChangeKind,
     pub lines: Vec<LineOwner>,
@@ -80,14 +109,14 @@ pub struct FileOwners {
 
 /// A submodule this clone can't walk, its pointer moved, and whose the move is: the last commit in the range that moved
 /// it; none when no commit of the range did (the range's ends aren't one history).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PointerOwner {
     pub pointer: SubmodulePointer,
     pub owner: Option<Owner>,
 }
 
 /// Whose each change of a recipe is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChangeOwners {
     File(FileOwners),
     Pointer(PointerOwner),

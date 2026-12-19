@@ -14,7 +14,7 @@ use atm_vcs::VersionControl;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::{DiffRecipe, RoundChange, changes};
+use super::{ChangeOwners, CommitOwners, DiffRecipe, RoundChange, attribute, changes};
 
 /// The version of the format entries are written in: a change to what they hold is a new one, so an older atm's
 /// entries are never read as this one's.
@@ -58,6 +58,36 @@ impl RecipeCache {
             let _ = self.write(&entry, &computed);
         }
         Ok(computed)
+    }
+
+    /// Whose each changed line of `recipe` is ([`attribute`]), `owners`' record applied: the attribution by
+    /// commits' messages from the cache, or computed and kept, then the record's tasks ([`CommitOwners::apply`]),
+    /// which change as tasks commit. Kept only when every change is a file's, as [`Self::changes`].
+    ///
+    /// # Errors
+    /// [`attribute`]'s own, when it is computed.
+    pub fn owners(
+        &self,
+        recipe: &DiffRecipe,
+        vcs: &dyn VersionControl,
+        owners: &CommitOwners,
+    ) -> Result<Vec<ChangeOwners>> {
+        let entry = self.entry("owners", recipe);
+        let kept: Option<Vec<ChangeOwners>> = read(&entry);
+        let mut found = if let Some(kept) = kept {
+            kept
+        } else {
+            let computed = attribute(recipe, vcs, &CommitOwners::default())?;
+            if computed
+                .iter()
+                .all(|change| matches!(change, ChangeOwners::File(_)))
+            {
+                let _ = self.write(&entry, &computed);
+            }
+            computed
+        };
+        owners.apply(&mut found);
+        Ok(found)
     }
 
     /// The file of the entry `what` of `recipe`.

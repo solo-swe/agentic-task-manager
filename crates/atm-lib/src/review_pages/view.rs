@@ -35,6 +35,9 @@ pub struct ViewFile {
     pub before: Option<String>,
     /// Where its right side is read from; none for a file deleted.
     pub after: Option<String>,
+    /// Its lines the review's tasks wrote (ATM-1129); none when that isn't known, so all of it is the review's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_lines: Option<super::ReviewLines>,
 }
 
 /// One view of a review: round `round`'s whole change, or what changed since round `against`.
@@ -200,6 +203,7 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
         } else {
             Some(after.clone())
         },
+        review_lines: None,
     };
     // A submodule moved from one commit to another: its entry, then the files its own repository changed between
     // them, named as the project has them, their sides the submodule's commits (ATM-599, Hakan on CR-4); none when it

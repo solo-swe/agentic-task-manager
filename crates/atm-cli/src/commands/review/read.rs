@@ -167,17 +167,25 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
                 // Each round's tree rebuilt once: round M's is on the way to round N's (ATM-1134)
                 let trees = rounds::RoundTrees::new(&store);
-                let view = rounds::between(&vcs_of(project)?, &trees, &found, since, round)?;
+                let vcs = vcs_of(project)?;
+                let view = rounds::between(&vcs, &trees, &found, since, round)?;
                 let patch = view.diff.patch;
+                // Whose each file's lines are (ATM-1129): known for a view between commits of a review of tasks
+                let lines =
+                    atm_lib::review_pages::review_lines(project, &vcs, &found, (round, against));
                 if ctx.json {
                     print_json(&ReviewDiff {
                         review: &found.header.reference,
                         round,
                         against,
                         diff: &patch,
+                        review_lines: lines.as_ref(),
                     });
                 } else {
                     put!(project, "{patch}");
+                    if let Some(lines) = lines.filter(|l| !l.is_empty()) {
+                        put!(project, "\n{}", review_lines_text(&lines));
+                    }
                 }
                 return Ok(0);
             }
@@ -308,6 +316,52 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
         }
     }
     Ok(0)
+}
+
+/// Which of a view's files and lines are the review's tasks' (ATM-1129), one line a file: its lines added or changed,
+/// and deleted, the whole file where none of its changes could say (a binary file, one only renamed), or another
+/// task's.
+fn review_lines_text(
+    lines: &std::collections::BTreeMap<String, atm_lib::review_pages::ReviewLines>,
+) -> String {
+    let mut out = vec!["This review's lines (its tasks'):".to_owned()];
+    for (path, file) in lines {
+        let mut parts = Vec::new();
+        if !file.added.is_empty() {
+            parts.push(format!("lines {}", spans(&file.added)));
+        }
+        if !file.deleted.is_empty() {
+            parts.push(format!("deleted {}", spans(&file.deleted)));
+        }
+        let what = match (file.in_review, parts.is_empty()) {
+            (false, _) => "another task's".to_owned(),
+            (true, true) => "the whole file".to_owned(),
+            (true, false) => parts.join("; "),
+        };
+        out.push(format!("  {path}: {what}"));
+    }
+    out.join("\n") + "\n"
+}
+
+/// Line numbers, in order, written as runs: `1-3, 7`.
+fn spans(lines: &[u32]) -> String {
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for &line in lines {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == line => *last = line,
+            _ => runs.push((line, line)),
+        }
+    }
+    runs.iter()
+        .map(|(first, last)| {
+            if first == last {
+                first.to_string()
+            } else {
+                format!("{first}-{last}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The line saying where chain `id` (on `path`) stands in its review's latest round: on its lines, moved, outdated

@@ -24,7 +24,8 @@
     type SplitRow,
     type UnifiedRow,
   } from './diff';
-  import type { Chain, LineSelection, Side } from './types';
+  import type { Chain, LineSelection, ReviewLines, Side } from './types';
+  import { otherLines } from './page';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
 
   /** How many rows of a file are drawn at a time (ATM-587): 300 made a frame of about 120 ms when scrolled into a
@@ -51,6 +52,7 @@
     mode = $bindable('split'),
     view = $bindable('source'),
     wrap = false,
+    ours,
     zoom = 100,
     viewed = false,
     header = true,
@@ -75,6 +77,8 @@
     /** Long lines wrap (ATM-588); in Split each line as tall as the taller of its two sides, so they stay level
      * (ATM-616, CompMD 0.8.0's line heights) */
     wrap?: boolean;
+    /** The lines the review's tasks wrote, when colored apart (ATM-1129): every other changed line drawn gray */
+    ours?: ReviewLines;
     /** The rendered view's zoom, in percent (ATM-978): each side's page scaled to it */
     zoom?: number;
     viewed?: boolean;
@@ -600,9 +604,11 @@
           {#if layout === 'split'}
             {#each ['old', 'new'] as const as s (s)}
               {@const run = `${b}-${segment.first}`}
+              {@const sideLines = splitSide(segment.rows as SplitRow[], s)}
               <div class="diff-column diff-{s}">
                 <DiffCode
-                  lines={splitSide(segment.rows as SplitRow[], s)}
+                  lines={sideLines}
+                  others={otherLines(sideLines, ours)}
                   {language}
                   {wrap}
                   heights={wrap ? tallest(run) : null}
@@ -618,9 +624,11 @@
               </div>
             {/each}
           {:else}
+            {@const allLines = unifiedLines(segment.rows as UnifiedRow[])}
             <div class="diff-column">
               <DiffCode
-                lines={unifiedLines(segment.rows as UnifiedRow[])}
+                lines={allLines}
+                others={layout === 'final' ? undefined : otherLines(allLines, ours)}
                 {language}
                 {wrap}
                 numbers={layout === 'final' ? 'new' : 'both'}

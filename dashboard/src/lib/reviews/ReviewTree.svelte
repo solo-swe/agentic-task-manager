@@ -2,7 +2,17 @@
   import { untrack } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import Icon from '../ui/Icon.svelte';
-  import { chainsOf, fileTree, filesIn, lineCounts, openedTo, shownRows, treeFolders, type FileTotals } from './page';
+  import {
+    chainsOf,
+    fileTree,
+    filesIn,
+    lineCounts,
+    openedTo,
+    shownRows,
+    treeFolders,
+    type FileScope,
+    type FileTotals,
+  } from './page';
   import type { PlacedChain, ViewFile } from './types';
 
   // The Diffs tab's files as a tree (ATM-596, ATM-745: from ReviewPage), each with its Viewed tick, its status and its
@@ -17,9 +27,18 @@
     atFile = null,
     isViewed,
     keepsPlace,
+    scope = 'review',
+    others = false,
+    onscope,
     onshow,
     onviewed,
   }: {
+    /** Which files are listed (ATM-1129): the review's own, or every file of its range */
+    scope?: FileScope;
+    /** Whether the range holds a file another task changed: the toggle between the two shows only then */
+    others?: boolean;
+    /** The toggle moved */
+    onscope?: (scope: FileScope) => void;
     /** The review's id: what is folded is kept for it */
     reviewId: string;
     /** In the tree's order (`treeOrder`) */
@@ -123,6 +142,25 @@
       </span>
     {/if}
   </div>
+  {#if others && onscope}
+    <!-- This review's files, or the range's every file, other tasks' too (ATM-1129) -->
+    <div class="review-files-scope" role="radiogroup" aria-label="Which files">
+      <button
+        role="radio"
+        id="review-scope-review"
+        aria-checked={scope === 'review'}
+        title="The files this review's tasks changed"
+        onclick={() => onscope('review')}>This review</button
+      >
+      <button
+        role="radio"
+        id="review-scope-range"
+        aria-checked={scope === 'range'}
+        title="Every file the range changes, other tasks' too"
+        onclick={() => onscope('range')}>Everything in the range</button
+      >
+    </div>
+  {/if}
   {#if !files.length}<p class="review-empty">No files changed here.</p>{/if}
   <ul role="tree" aria-label="Files changed">
     {#each shownTree as row (row.kind === 'folder' ? `d:${row.path}` : `f:${row.file.path}`)}
@@ -204,6 +242,30 @@
   .review-files-total {
     letter-spacing: 0;
     text-transform: none;
+  }
+  .review-files-scope {
+    display: flex;
+    gap: var(--space-1);
+    margin: var(--space-3) var(--space-3) 0;
+    padding: var(--space-1);
+    border-radius: var(--radius-md);
+    background: var(--surface2);
+  }
+  .review-files-scope button {
+    flex: 1;
+    padding: var(--space-2) var(--space-3);
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+  .review-files-scope button[aria-checked='true'] {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
   }
   .review-files ul {
     list-style: none;

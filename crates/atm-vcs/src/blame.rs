@@ -12,7 +12,7 @@ use atm_common::{Error, ObjectId, ProjectPath, Result};
 use crate::{END_OF_OPTIONS, GitVcs, LineNumber, Rev};
 
 /// Where a line is in a commit: the commit, and the file's path and the line's number there.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct LineOrigin {
     pub commit: ObjectId,
     pub path: ProjectPath,

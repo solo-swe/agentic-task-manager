@@ -260,3 +260,52 @@ describe('two branches made ATM-12, each reviewed; a merge moved one (ATM-630)',
     });
   }
 });
+
+// ADR-018 §4.3 (ATM-1129): each line a review's range changes is the task's whose commit wrote it, the commit's
+// subject naming it; `atm review show --round` says which files and lines are the review's own
+describe('whose each line of a review is (ATM-1129)', () => {
+  test('a range holding another task’s commit: show lists the review’s lines, the other task’s file as its', () => {
+    const root = makeProject({
+      commit: true,
+      files: {
+        '.agentic-task-manager/tasks.json': {
+          meta: { project: 'Owned', format: 2, key: 'ATM', next_number: 3, review: 'blocker' },
+          tasks: [
+            {
+              id: '0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001',
+              number: 1,
+              name: 'One',
+              type: 'feature',
+              status: 'in_progress',
+            },
+            {
+              id: '0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8002',
+              number: 2,
+              name: 'Two',
+              type: 'feature',
+              status: 'in_progress',
+            },
+          ],
+        },
+        'a.txt': 'one\ntwo\nthree\n',
+      },
+    });
+    try {
+      commitFile(root, 'a.txt', 'one\nTWO\nthree\nfour\n', 'feat(ATM-1): the change');
+      commitFile(root, 'b.txt', 'other work\n', 'feat(ATM-2): other work');
+      ok(['review', 'create', '--title', 'One', '--task', 'ATM-1', '--range', 'HEAD~2..HEAD'], root, AGENT);
+      const shown = ok(['review', 'show', 'CR-1', '--round', '1'], root, HAKAN).stdout;
+      assert.match(
+        shown,
+        /\+other work\n\nThis review's lines \(its tasks'\):\n {2}a\.txt: lines 2, 4; deleted 2\n {2}b\.txt: another task's\n$/,
+      );
+      const json = ok(['review', 'show', 'CR-1', '--round', '1', '--json'], root, HAKAN).json();
+      assert.deepEqual(json.review_lines, {
+        'a.txt': { in_review: true, added: [2, 4], deleted: [2] },
+        'b.txt': { in_review: false, added: [], deleted: [] },
+      });
+    } finally {
+      removeDir(root);
+    }
+  });
+});

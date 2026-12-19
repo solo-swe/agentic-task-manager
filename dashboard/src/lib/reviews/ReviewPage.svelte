@@ -28,13 +28,16 @@
     elsewhereOf,
     filesRoundTrees,
     fileTotals,
+    hasOthers,
     isOpen,
     isResolved,
     roundNote,
+    scopedFiles,
     treeOrder,
     treeWidth,
     TREE_WIDTH,
     type ChainFilter,
+    type FileScope,
   } from './page';
   import type { LineSelection, PlacedChain, ReviewPageData, ViewFile } from './types';
 
@@ -201,8 +204,26 @@
       edit: (id, body) => ondrafts?.edit(id, body) ?? Promise.resolve(refusedHere),
       remove: (id) => ondrafts?.remove(id) ?? Promise.resolve(refusedHere),
     });
-  // In the tree's order (ATM-596): the diffs, moving between files, the round's select and the Viewed count follow it
-  const files = $derived(treeOrder(view.files));
+  // The layout and view of every diff, and the tree's width: kept in this browser
+  const LAYOUT_KEY = 'atm-review-layout';
+  const stored = readStored(LAYOUT_KEY);
+  let mode = $state<DiffMode>(isDiffMode(stored.mode) ? stored.mode : 'split');
+  let rendered = $state<'source' | 'rendered'>(stored.view === 'rendered' ? 'rendered' : 'source');
+  let width = $state(typeof stored.tree === 'number' ? stored.tree : TREE_WIDTH.default);
+  /** Long lines wrap (ATM-588), in Split too, its two sides kept level (ATM-616) */
+  let wrap = $state(stored.wrap === true);
+  /** The files listed (ATM-1129): this review's, the default, or everything in the range */
+  let scope = $state<FileScope>(stored.scope === 'range' ? 'range' : 'review');
+  /** This review's lines colored apart from the range's others (ATM-1129), off by default */
+  let color = $state(stored.color === true);
+  $effect(() => writeStored(LAYOUT_KEY, { mode, view: rendered, tree: width, wrap, scope, color }));
+  // In the tree's order (ATM-596): the diffs, moving between files, the round's select and the Viewed count follow it.
+  // Of the scope the files sidebar's toggle says (ATM-1129): this review's own files, or every file of its range
+  const files = $derived(treeOrder(scopedFiles(view.files, scope)));
+  /** Whether the range holds a file another task changed: the scope's toggle shows only then */
+  const others = $derived(hasOthers(view.files));
+  /** Whether atm said whose any line is: coloring the review's lines is offered only then */
+  const owned = $derived(view.files.some((f) => f.review_lines));
   /** A live review: its working copy followed as it is made (ATM-576); how it is shown, not what may be done */
   const live = $derived(review.status === 'live');
   const rounds = $derived(page.rounds.map((r) => r.number));
@@ -301,15 +322,6 @@
     }
   }
 
-  // The layout and view of every diff, and the tree's width: kept in this browser
-  const LAYOUT_KEY = 'atm-review-layout';
-  const stored = readStored(LAYOUT_KEY);
-  let mode = $state<DiffMode>(isDiffMode(stored.mode) ? stored.mode : 'split');
-  let rendered = $state<'source' | 'rendered'>(stored.view === 'rendered' ? 'rendered' : 'source');
-  let width = $state(typeof stored.tree === 'number' ? stored.tree : TREE_WIDTH.default);
-  /** Long lines wrap (ATM-588), in Split too, its two sides kept level (ATM-616) */
-  let wrap = $state(stored.wrap === true);
-  $effect(() => writeStored(LAYOUT_KEY, { mode, view: rendered, tree: width, wrap }));
   const hasMarkdown = $derived(files.some((f) => /\.(md|markdown|mdx)$/i.test(f.path)));
 
   // Zoom (ATM-978): a level for each view, kept in this browser (lib/zoom.ts). Every diff's code text at it; in the
@@ -917,6 +929,16 @@
                 onclick={() => (wrap = !wrap)}><Icon name="wrap-text" size={15} /></button
               >
             </span>
+            {#if owned}
+              <!-- This review's lines and the range's others colored apart (ATM-1129), off by default -->
+              <button
+                id="review-color"
+                aria-pressed={color}
+                aria-label="Color this review's lines"
+                title="Color this review's lines: other tasks' changes in gray"
+                onclick={() => (color = !color)}><Icon name="palette" size={15} /></button
+              >
+            {/if}
           </div>
           {#if hasMarkdown}
             <div class="review-segmented" role="group" aria-label="View">
@@ -1018,6 +1040,9 @@
         {atFile}
         {isViewed}
         keepsPlace={keepsPlace('tree')}
+        {scope}
+        {others}
+        onscope={(s) => (scope = s)}
         onshow={(path) => void showFile(path)}
         onviewed={toggleViewed}
       />
@@ -1069,6 +1094,7 @@
             {mode}
             view={rendered}
             {wrap}
+            ours={color ? f.review_lines : undefined}
             zoom={rendered === 'rendered' ? zoom : 100}
             {busy}
             {docStyle}

@@ -255,6 +255,52 @@ fn a_binary_files_change_owns_no_lines() {
     assert_eq!(rows(&owners.unwrap()), ["d.bin:"]);
 }
 
+/// ATM-1129: the record applied to an attribution by messages: a line whose commit it records is that task's, a
+/// deleted line by its deleting commit, else by the last commit that had it; a baseline line, and a commit it doesn't
+/// record, stay as they were
+#[test]
+fn the_record_applied_owns_the_lines_of_the_commits_it_records() {
+    let path = atm_common::ProjectPath::parse("a.md").unwrap();
+    let at = |name: &str, line: u32| LineOrigin {
+        commit: id(name),
+        path: path.clone(),
+        line: LineNumber(line),
+    };
+    let added = |line: u32, from: &str, owner: Owner| LineOwner {
+        line: LineNumber(line),
+        origin: at(from, line),
+        owner,
+    };
+    let deleted = |line: u32, last: &str, by: Option<&str>| DeletedLine {
+        line: LineNumber(line),
+        last: at(last, line),
+        deleted_by: by.map(commit),
+        owner: Owner::Unknown(commit(by.unwrap_or(last))),
+    };
+    let mut changes = vec![ChangeOwners::File(FileOwners {
+        change: ChangeKind::Modified { path: path.clone() },
+        lines: vec![
+            added(1, "c1", Owner::Unknown(commit("c1"))),
+            added(2, "c2", Owner::Task(key("ATM-9"))),
+            added(3, "c1", Owner::Baseline),
+            added(4, "c3", Owner::Unknown(commit("c3"))),
+        ],
+        deleted: vec![
+            deleted(1, "base", Some("c1")),
+            deleted(2, "c1", None),
+            deleted(3, "base", Some("c3")),
+        ],
+    })];
+    let mut recorded = CommitOwners::default();
+    recorded.record(commit("c1"), key("ATM-1"));
+    recorded.record(commit("c2"), key("ATM-2"));
+    recorded.apply(&mut changes);
+    assert_eq!(
+        rows(&changes),
+        ["a.md: +1 ATM-1 +2 ATM-2 +3 baseline +4 ?c3 -1 ATM-1 -2 ATM-1 -3 ?c3"]
+    );
+}
+
 #[test]
 fn a_range_version_control_cant_read_is_refused() {
     let vcs = history().handle();

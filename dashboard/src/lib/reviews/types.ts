@@ -132,6 +132,18 @@ export interface ViewFile {
   patch: string;
   before: string | null;
   after: string | null;
+  /** Its lines the review's tasks wrote (ATM-1129, atm's): none where that isn't known, so all of it is the review's */
+  review_lines?: ReviewLines;
+}
+
+/** The lines of a file the review's tasks wrote, by the commits that wrote them (ATM-1129) */
+export interface ReviewLines {
+  /** Whether the file is the review's: a line it changes is, or none of its changes could say (a binary file) */
+  in_review: boolean;
+  /** Its lines after the change that the review's tasks added or changed */
+  added: number[];
+  /** Its lines before the change that they deleted */
+  deleted: number[];
 }
 
 /** A chain, with where it shows in the round shown: its lines there, or drifted (made on another round, its text

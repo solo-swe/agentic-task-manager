@@ -336,6 +336,71 @@ fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_co
     );
 }
 
+/// ATM-1129: each file of the page's view says which of its lines the review's tasks wrote; a file only another task
+/// changed is not the review's
+#[test]
+fn each_file_says_which_of_its_lines_the_reviews_tasks_wrote() {
+    use atm_lib::reviews::{NewReview, NewRound, Patch, RoundKind, Status};
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head(
+        "base",
+        "base",
+        &[("a.txt", Some(b"one\ntwo\n")), ("b.txt", Some(b"x\n"))],
+    );
+    repo.commit_on_head("c1", "feat(APP-1): one", &[("a.txt", Some(b"one\nTWO\n"))]);
+    repo.commit_on_head("c2", "feat(APP-2): two", &[("b.txt", Some(b"y\n"))]);
+    let dir = TestDir::new();
+    let fixture = reviewed(&repo).with_state_dir(dir.path());
+    let member = fixture.member("p1");
+    let id = |name: &str| atm_common::sha1::sha1_hex(name.as_bytes());
+    let mut user = member.project_as_user().unwrap();
+    let opened = atm_lib::reviews::create(
+        &mut user,
+        NewReview {
+            title: "One".into(),
+            summary: String::new(),
+            tasks: vec![atm_common::TaskHandle::parse("APP-1").unwrap()],
+            author: Some("claude:a".into()),
+            reviewers: Vec::new(),
+            baseline: None,
+            status: Status::Waiting,
+            first: NewRound {
+                kind: RoundKind::Range {
+                    base: id("base"),
+                    head: id("c2"),
+                },
+                submodule: None,
+                files: Vec::new(),
+                patch: Patch(String::new()),
+                by: "claude:a".into(),
+                note: None,
+            },
+        },
+    )
+    .unwrap();
+    let page = answer(get_review(&member, &opened.reference, &query(""), &plain()));
+    assert_eq!(page.status, StatusCode::OK, "{}", page.json());
+    let lines: Vec<(Value, Value)> = page.unstamped()["view"]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["path"].clone(), f["review_lines"].clone()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (
+                json!("a.txt"),
+                json!({"in_review": true, "added": [2], "deleted": [2]})
+            ),
+            (
+                json!("b.txt"),
+                json!({"in_review": false, "added": [], "deleted": []})
+            ),
+        ]
+    );
+}
+
 /// ATM-612: the user's drafts, read as the user, never cached: none, then each one made, changed, thrown away
 #[test]
 fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {

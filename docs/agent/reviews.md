@@ -25,7 +25,8 @@
   chain, as `comments.md` has them, then where each stands in the latest round: on its lines, which atm follows from
   the line it was made on through later commits, or outdated, naming the commit that changed its line), `atm review show CR-7 --round 2 [--against 1]` (round 2's whole change, from the
   review's base, or what changed since round 1: each round is an increment, what it changed since the round before,
-  and a view adds them up). `atm review list [--status open] [--task <key>] [--mine] [--search '<words>']`. A review
+  and a view adds them up; when the range holds other tasks' commits, it ends with the lines that are the review's
+  own tasks', and the files that are only another task's). `atm review list [--status open] [--task <key>] [--mine] [--search '<words>']`. A review
   atm can't read (a status a newer atm wrote, a broken header) is listed after the others as *can't be read*, with
   why, whatever the filter (on stderr with `--json`, whose list stays the reviews it can read): don't edit its files
   to make it readable, say so to the user (`atm doctor` reports it too).
