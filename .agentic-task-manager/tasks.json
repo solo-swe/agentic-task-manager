@@ -22936,7 +22936,7 @@
         "docs/adr/ADR-017-atm-on-sidedb.md"
       ],
       "created_at": "2026-12-19T09:16:49Z",
-      "updated_at": "2026-12-19T11:15:01Z",
+      "updated_at": "2026-12-19T11:27:25Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22952,7 +22952,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "ca84a3091bf3299c1628f127732609b30bb89a0f"
     }
   ]
 }

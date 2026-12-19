@@ -3,7 +3,6 @@
 
 use std::fs;
 
-use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
 use atm_common::{TASK_DIR, TASKS_FILE};
 
 use super::{ProjectFolder, check_task_folder, main_worktree, project_root};
@@ -139,6 +138,7 @@ fn a_task_folder_not_there_yet_passes_its_checks() {
 #[cfg(unix)]
 #[test]
 fn a_symlinked_task_folder_or_file_is_refused() {
+    use atm_common::inbox::{INBOX_ARCHIVE_FILE, INBOX_FILE};
     use std::os::unix::fs::symlink;
     let project = TestDir::new();
     let elsewhere = TestDir::new();
