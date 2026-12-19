@@ -18657,7 +18657,7 @@
       "description": "A2a of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Take the methods that only make sense for files off atm-db's `Store` trait: `sizes`, `stamp`, `subscribe`, `working_copies`, `read_coordination`, `raw`. What their callers need becomes a store-neutral question (a change notification, a version for `ETag`s), or moves to the JSON store's own type.\n\nNo behavior change.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -18666,7 +18666,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-17T07:32:25Z",
+      "updated_at": "2026-12-19T10:44:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18681,7 +18681,18 @@
         }
       ],
       "sprint": "Code Reviews That Work",
-      "number": 1077
+      "number": 1077,
+      "started_at": "2026-12-19T10:43:23Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "Narrow ATM-1077? stamp and subscribe already suit any store, and sidedb's change feed replaces them in A3 and A9. The coordination and working-copy methods are ATM-1079's split. Moving sizes and raw to the JSON store's type needs a way back to the concrete type, which AGENTS.md rules out. Proposal: here, sizes becomes a store-neutral archive hint and raw goes into problems(). stamp and subscribe wait for A3 and A9, the coordination methods for ATM-1079. Agree?"
+      ],
+      "blocked_at": "2026-12-19T10:44:01Z"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945b362d4414",
@@ -18694,7 +18705,7 @@
       "description": "A2b of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Eleven atm-lib files reach into `atm_db::jsongit`: the project folder, model rules kept there, and the merge driver. Move the rules into the model atm-lib owns, and put what is the JSON store's (its folder, its merge driver, the files `atm vcs commit` names) behind the store, so atm-lib names no file.\n\nNo behavior change.\n\n## Done when\nNo atm-lib file uses `atm_db::jsongit`, every suite is green, and nothing a user sees has changed.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -18703,7 +18714,7 @@
         "crates/atm-db/src/jsongit/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-17T07:32:25Z",
+      "updated_at": "2026-12-19T10:44:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18718,7 +18729,13 @@
         }
       ],
       "sprint": "Code Reviews That Work",
-      "number": 1078
+      "number": 1078,
+      "started_at": "2026-12-19T10:44:04Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945cd135f3b9",

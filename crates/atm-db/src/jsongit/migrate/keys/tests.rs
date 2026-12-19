@@ -178,15 +178,6 @@ fn a_key_the_file_names_is_kept_and_the_suggestion_falls_back() {
     document["meta"]["key"] = json!("TaskMa");
     let report = to_keys_format(&mut document, &mut archive, &mut claims).unwrap();
     assert_eq!(report.key, "TaskMa");
-    assert_eq!(suggested_key("Agentic Task Manager", Some("T")), "ATM");
-    assert_eq!(suggested_key("Fig", Some("FIG")), "FIG");
-    assert_eq!(
-        suggested_key("Notes", Some("NT")),
-        "NOTES",
-        "initials too short, prefix too"
-    );
-    assert_eq!(suggested_key("A b", Some("T")), "TASK");
-    assert_eq!(suggested_key("Learn Forever Blog", None), "LFB");
 }
 
 #[test]

@@ -63,7 +63,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
                 .unwrap_or_default();
             meta.insert(
                 "key".into(),
-                json!(atm_db::jsongit::migrate::suggested_key(name, None)),
+                json!(atm_common::ids::suggested_key(name, None)),
             );
         }
         meta.insert("format".into(), json!(atm_common::ids::KEYS_FORMAT));

@@ -4,7 +4,6 @@
 //! projects), and bring old task data up to date (finish times, phases to sprints, `with: user`). Never commits.
 
 mod keys;
-mod phases;
 
 use std::path::Path;
 use std::time::Duration;
@@ -23,8 +22,44 @@ use super::lock::lock;
 use super::paths::{DASHBOARD_FILE, Paths, legacy_files};
 use super::setup::{ensure_merge_driver, in_git, is_tracked, rel, stage};
 
-pub use keys::{KeysReport, migrated_uuid, suggested_key, to_keys_format};
-pub use phases::{describe_sprints_from_phases, phases_to_sprints};
+use atm_common::phases::phases_to_sprints;
+
+pub use keys::{KeysReport, migrated_uuid, to_keys_format};
+
+/// What the phase migration did, said once (it doesn't run again).
+#[must_use]
+pub fn describe_sprints_from_phases(sprints: &[Value]) -> Vec<String> {
+    if sprints.is_empty() {
+        return vec!["Moved the tasks' phases to their sprints (staged, not committed).".into()];
+    }
+    let ids = |state: &str| -> Vec<String> {
+        sprints
+            .iter()
+            .filter(|s| s["state"] == state)
+            .filter_map(|s| s["id"].as_str().map(String::from))
+            .collect()
+    };
+    let (closed, planned) = (ids("closed"), ids("planned"));
+    let count = if sprints.len() == 1 {
+        "1 phase".to_string()
+    } else {
+        format!("{} phases", sprints.len())
+    };
+    let mut lines = vec![format!(
+        "Phases are now sprints: turned {count} into sprints (staged, not committed)."
+    )];
+    if !closed.is_empty() {
+        lines.push(format!(
+            "Closed (all their tasks finished): {}.",
+            closed.join(", ")
+        ));
+    }
+    if !planned.is_empty() {
+        lines.push(format!("Planned: {}.", planned.join(", ")));
+        lines.push("None is active yet: plan one with /atm-plan-sprint.".into());
+    }
+    lines
+}
 
 /// The first task-keys migration (ADR-007 §6, [`to_keys_format`]) on the files, under the task folder's lock and the
 /// claims store's: `tasks.json`, the archive and the claims store rewritten, the task files staged in git (not

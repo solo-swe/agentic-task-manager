@@ -1,9 +1,11 @@
 //! Phases become sprints (SR-8.1): each phase a sprint named after it, closed when all its tasks are finished,
-//! planned otherwise, and every task with a phase put in its sprint.
+//! planned otherwise, and every task with a phase put in its sprint. The model's rule, on the stored document: the
+//! JSON store's migration writes it, and the sprint views show it on a copy for a project not migrated yet.
 
-use atm_common::vocabulary::MAX_SPRINT_NAME;
-use atm_common::{Instant, Kind, Vocabulary};
 use serde_json::{Map, Value, json};
+
+use crate::vocabulary::MAX_SPRINT_NAME;
+use crate::{Instant, Kind, Vocabulary};
 
 /// A task's phase (a number, not a boolean), or none: a task without one goes to the backlog.
 fn task_phase(phase: Option<&Value>) -> Option<f64> {
@@ -234,37 +236,5 @@ pub fn phases_to_sprints(
     added
 }
 
-/// What the phase migration did, said once (it doesn't run again).
-#[must_use]
-pub fn describe_sprints_from_phases(sprints: &[Value]) -> Vec<String> {
-    if sprints.is_empty() {
-        return vec!["Moved the tasks' phases to their sprints (staged, not committed).".into()];
-    }
-    let ids = |state: &str| -> Vec<String> {
-        sprints
-            .iter()
-            .filter(|s| s["state"] == state)
-            .filter_map(|s| s["id"].as_str().map(String::from))
-            .collect()
-    };
-    let (closed, planned) = (ids("closed"), ids("planned"));
-    let count = if sprints.len() == 1 {
-        "1 phase".to_string()
-    } else {
-        format!("{} phases", sprints.len())
-    };
-    let mut lines = vec![format!(
-        "Phases are now sprints: turned {count} into sprints (staged, not committed)."
-    )];
-    if !closed.is_empty() {
-        lines.push(format!(
-            "Closed (all their tasks finished): {}.",
-            closed.join(", ")
-        ));
-    }
-    if !planned.is_empty() {
-        lines.push(format!("Planned: {}.", planned.join(", ")));
-        lines.push("None is active yet: plan one with /atm-plan-sprint.".into());
-    }
-    lines
-}
+#[cfg(test)]
+mod tests;

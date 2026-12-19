@@ -149,91 +149,26 @@ fn the_label_move_ran_when_meta_migrations_says_so() {
     }
 }
 
-/// The odd cases: a file without meta, a phase whose ID isn't a number (left out) and one that isn't whole, a phase
-/// whose sprint exists already (SR-8.5: its tasks join it), an entry that isn't a task, a phase with no sprint to go
-/// to; and nothing at all to convert
+/// What the migration says: the sprints it added, closed and planned; one phase; leftover phases only (SR-8.5:
+/// their tasks moved, no sprint added)
 #[test]
-fn odd_phases_and_sprints_there_already_are_converted_as_they_can_be() {
-    let now = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
-    let mut nothing = json!({"tasks": [{"id": "T-1"}]});
-    assert_eq!(
-        phases_to_sprints(&mut nothing, &mut [], &vocabulary(), now),
-        Vec::<Value>::new()
-    );
-    assert_eq!(nothing["meta"], json!({}), "a meta to hold sprints");
-    let mut document = json!({
-        "meta": {
-            "phases": [{"id": "one", "name": "Not a number"}, {"id": 1, "name": "Setup"}, {"id": 1.5, "name": " "}],
-            "sprints": [{"id": "setup", "state": "active"}]
-        },
-        "tasks": [
-            {"id": "T-1", "phase": 1, "status": "todo"},
-            {"id": "T-2", "phase": 1.5, "status": "todo"},
-            {"id": "T-3", "phase": "two", "status": "todo"},
-            "not a task"
-        ]
-    });
-    let added = phases_to_sprints(&mut document, &mut [], &vocabulary(), now);
-    let ids: Vec<&Value> = added.iter().map(|s| &s["id"]).collect();
-    assert_eq!(ids, [&json!("Phase 1.5")], "Setup is there already");
-    assert_eq!(
-        document["tasks"][0]["sprint"],
-        json!("setup"),
-        "its ID as written"
-    );
-    assert_eq!(document["tasks"][1]["sprint"], json!("Phase 1.5"));
-    assert!(
-        document["tasks"][2].get("sprint").is_none() && document["tasks"][2].get("phase").is_none(),
-        "a phase that isn't a number goes, to no sprint"
-    );
-    assert_eq!(document["tasks"][3], json!("not a task"));
-    // Leftover phases only (SR-8.5): their tasks moved, no sprint added, said so
+fn the_phase_migration_says_what_it_made_of_the_phases() {
     assert_eq!(
         describe_sprints_from_phases(&[]),
         ["Moved the tasks' phases to their sprints (staged, not committed)."]
     );
-}
-
-#[test]
-fn phases_become_sprints_named_after_them() {
-    let mut document = json!({
-        "meta": {"phases": [{"id": 1, "name": " Setup "}, {"id": 2, "name": "Setup"}]},
-        "tasks": [
-            {
-                "id": "T-1", "phase": 1, "status": "done", "completed_at": "2026-01-02T00:00:00Z",
-                "created_at": "2026-01-01T00:00:00Z"
-            },
-            {"id": "T-2", "phase": 2, "status": "todo", "created_at": "c"},
-            {"id": "T-3", "phase": 3, "status": "todo", "sprint": "Mine"}
-        ]
-    });
-    let now = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
-    let added = phases_to_sprints(&mut document, &mut [], &vocabulary(), now);
-    let ids: Vec<&Value> = added.iter().map(|s| &s["id"]).collect();
     assert_eq!(
-        ids,
+        describe_sprints_from_phases(&[json!({"id": "Setup", "state": "closed"})]),
         [
-            &json!("Setup"),
-            &json!("Setup (phase 2)"),
-            &json!("Phase 3")
+            "Phases are now sprints: turned 1 phase into sprints (staged, not committed).",
+            "Closed (all their tasks finished): Setup."
         ]
     );
-    assert_eq!(added[0]["state"], json!("closed"));
-    assert_eq!(added[0]["report"], json!({"done": ["T-1"], "carried": []}));
-    assert_eq!(document["tasks"][0]["sprint"], json!("Setup"));
-    assert_eq!(
-        document["tasks"][0]["sprint_history"],
-        json!([{"sprint": "Setup", "from": "2026-01-01T00:00:00Z"}])
-    );
-    // A creation time that isn't one: in the sprint from the migration
-    assert_eq!(
-        document["tasks"][1]["sprint_history"],
-        json!([{"sprint": "Setup (phase 2)", "from": "2026-05-01T08:00:00Z"}])
-    );
-    assert_eq!(document["tasks"][2]["sprint"], json!("Mine"));
-    assert!(
-        document["tasks"][2].get("phase").is_none() && document["meta"].get("phases").is_none()
-    );
+    let added = [
+        json!({"id": "Setup", "state": "closed"}),
+        json!({"id": "Setup (phase 2)", "state": "planned"}),
+        json!({"id": "Phase 3", "state": "planned"}),
+    ];
     assert_eq!(
         describe_sprints_from_phases(&added),
         [

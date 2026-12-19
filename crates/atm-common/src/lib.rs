@@ -29,6 +29,7 @@ pub mod kind_counts;
 pub mod machine;
 pub mod pathtext;
 pub mod person;
+pub mod phases;
 pub mod processes;
 pub mod project_address;
 pub mod project_config;
@@ -109,7 +110,7 @@ pub use task::{
     BlockedOn, Collaborator, Outcome, ReviewMode, ReviewState, SprintNaming, SprintReviewState,
     Task, TaskResolution,
 };
-pub use vocabulary::{Kind, MalformedSetting, SettingsPlace, Vocabulary};
+pub use vocabulary::{Kind, MalformedSetting, Progress, SettingsPlace, Vocabulary};
 pub use workspace_ids::{Order, ProjectId, WorkspaceId};
 pub use workspace_record::{WorkspaceListing, WorkspaceLook, WorkspaceRecord};
 

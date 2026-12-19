@@ -815,6 +815,34 @@ pub fn valid_project_key(value: &str) -> bool {
     (3..=6).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+/// The project's key: the initials of its name when they make 3 to 6 letters and digits (Agentic Task Manager:
+/// `ATM`), else the old prefix when it is one, else the name's first letters and digits, else `TASK`.
+#[must_use]
+pub fn suggested_key(name: &str, old_prefix: Option<&str>) -> String {
+    let initials: String = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter_map(|w| w.chars().next())
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if valid_project_key(&initials) {
+        return initials;
+    }
+    if let Some(prefix) = old_prefix.filter(|p| valid_project_key(p)) {
+        return prefix.to_ascii_uppercase();
+    }
+    let letters: String = name
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(6)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if valid_project_key(&letters) {
+        letters
+    } else {
+        "TASK".into()
+    }
+}
+
 /// A task's key, as people read it: the project's short name and the task's number, `ATM-527` (no padding).
 #[must_use]
 pub fn task_key(prefix: &str, number: u64) -> String {
@@ -1019,6 +1047,22 @@ mod document_path_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The initials, else the old prefix, else the name's first letters and digits, else TASK
+    #[test]
+    fn a_suggested_key_is_the_initials_or_the_old_prefix_or_the_names_letters_or_task() {
+        for (name, prefix, key) in [
+            ("Agentic Task Manager", Some("T"), "ATM"),
+            ("Fig", Some("FIG"), "FIG"),
+            // Initials too short, the prefix too
+            ("Notes", Some("NT"), "NOTES"),
+            ("A b", Some("T"), "TASK"),
+            ("Learn Forever Blog", None, "LFB"),
+            ("x", Some("abc"), "ABC"),
+        ] {
+            assert_eq!(suggested_key(name, prefix), key, "{name} {prefix:?}");
+        }
+    }
 
     /// The first task UUID in a text, wherever it is; none in a text too short, with only an upper-case or unhyphenated
     /// one, or with one cut short; multi-byte characters around it are stepped over
