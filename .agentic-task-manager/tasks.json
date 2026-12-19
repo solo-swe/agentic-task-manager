@@ -22434,7 +22434,7 @@
       "labels": [
         "reviews"
       ],
-      "description": "Task 2 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: lines attributed to tasks, by blame.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore any page or command: `attribute()`, `LineOwner`, `Owner`, and the files across renames (`FileVersion`, `RepoPath`, `FileChange`, `FileHistory`, `path_in`, `FileFate`), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, owners in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- `attribute()` (ADR-018 §4.3): each line of a round's diff owned by its blame origin's commit, mapped to a task by `CommitOwners`; deleted lines owned by the commit that deleted them (reverse blame); a line's history. Cached by recipe.\n- Unknown lines (C14) carry the commit and its author; a line both tasks changed (C3) belongs to the last.\n- The review page ([UI](docs/reviews-redesign-ui.md) §1): the file tree's toggle *This review* / *Everything in the range*, and the optional coloring of this review's lines against the range's others (off by default). No gutter: the page stays simple (CR-453 d47).\n- `atm review show` says which of a round's files and lines are the review's tasks'.\n- Strongly typed (the Rust guide): `CommitId`, `RepoPath`, `LineNumber`, `FileVersion`, no bare strings.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite for `atm review show`.\n- e2e (`reviews.spec.ts`): the tree toggle, and the coloring on and off.\n",
+      "description": "Task 2 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: lines attributed to tasks, by blame.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore any page or command: `attribute()`, `LineOwner`, `Owner`, and the files across renames (`FileVersion`, `RepoPath`, `FileChange`, `FileHistory`, `path_in`, `FileFate`), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, owners in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- `attribute()` (ADR-018 §4.3): each line of a round's diff owned by its blame origin's commit, mapped to a task by `CommitOwners`; deleted lines owned by the commit that deleted them (reverse blame); a line's history. Cached by recipe.\n- Unknown lines (C14) carry the commit and its author; a line both tasks changed (C3) belongs to the last.\n- The review page ([the review page design](docs/review-page-design.md) §3): the files sidebar's toggle *This review* / *Everything in the range*, and the optional coloring of this review's lines against the range's others (off by default). No gutter: the page stays simple (CR-453 d47).\n- `atm review show` says which of a round's files and lines are the review's tasks'.\n- Strongly typed (the Rust guide): `CommitId`, `RepoPath`, `LineNumber`, `FileVersion`, no bare strings.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite for `atm review show`.\n- e2e (`reviews.spec.ts`): the tree toggle, and the coloring on and off.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22444,7 +22444,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T10:11:36Z",
+      "updated_at": "2026-12-19T21:43:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22475,7 +22475,7 @@
       "labels": [
         "reviews"
       ],
-      "description": "Task 3 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: comments that follow their line.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore any page or command: `Anchor`, `anchor_at()`, `Snippet`, `Chain`, `Comment`, `Resolution`, `place()`, and `LiveReview` with `reanchor_live` (§4.7), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, `FixedClock`, chains in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- The anchor (§4.4): `Anchor::Line(LineOrigin)` (the file as the commit that last changed the line had it, and the line in it), `Live`, `File` and `Review`, with the snippet kept. `anchor_at()` makes it from what the page shows.\n- `place()` (§4.5): a chain found again in any round or span, through `path_in` across renames (§4.5.1); else outdated (naming the commit and task that changed it), on a deleted line, or lost after a rewrite, always with its snippet.\n- A comment, and a reviewer's draft, is taken on any line of any file the page shows, in any round or span: the refusal \"isn't one of the round's files\" goes (ATM-1020, ATM-1111, ATM-1127).\n- The comment states on the page and in `atm review comments` ([UI](docs/reviews-redesign-ui.md) §2).\n- Live comments (§4.7): an uncommitted line anchored `Live`, re-anchored by `reanchor_live` when `atm vcs commit` commits it.\n- Old reviews' anchors (round and lines) read as they are.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite: `atm review comment` on a file an earlier round changed, viewed at a later one.\n- e2e: a comment following its line through a round that moved it; an outdated one with its snippet.\n",
+      "description": "Task 3 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: comments that follow their line.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore any page or command: `Anchor`, `anchor_at()`, `Snippet`, `Chain`, `Comment`, `Resolution`, `place()`, and `LiveReview` with `reanchor_live` (§4.7), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, `FixedClock`, chains in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- The anchor (§4.4): `Anchor::Line(LineOrigin)` (the file as the commit that last changed the line had it, and the line in it), `Live`, `File` and `Review`, with the snippet kept. `anchor_at()` makes it from what the page shows.\n- `place()` (§4.5): a chain found again in any round or span, through `path_in` across renames (§4.5.1); else outdated (naming the commit and task that changed it), on a deleted line, or lost after a rewrite, always with its snippet.\n- A comment, and a reviewer's draft, is taken on any line of any file the page shows, in any round or span: the refusal \"isn't one of the round's files\" goes (ATM-1020, ATM-1111, ATM-1127).\n- Where each thread stands, on the page (the threads sidebar, [the review page design](docs/review-page-design.md) §5, and Jump to the round it was made in) and in `atm review comments`.\n- Live comments (§4.7): an uncommitted line anchored `Live`, re-anchored by `reanchor_live` when `atm vcs commit` commits it.\n- Old reviews' anchors (round and lines) read as they are.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite: `atm review comment` on a file an earlier round changed, viewed at a later one.\n- e2e: a comment following its line through a round that moved it; an outdated one with its snippet.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22485,7 +22485,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T08:29:08Z",
+      "updated_at": "2026-12-19T21:43:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22542,7 +22542,7 @@
       "labels": [
         "reviews"
       ],
-      "description": "Task 5 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: both ways of working, first-class.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the loop or the page: the branches setting and the decisions it drives (which branch a task is worked on, what a round's range is, when a merge happens and what a conflict makes), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures): 100% of their lines, and every case §11.1's table lists for them (absent, `shared`, `task`, malformed), each a row of a table of cases; the review lists the cases.\n\n## Change\n- The setting (§5.1): `meta.workflow.branches`, `shared` (the default) or `task`, with any review mode; `atm project workflow set --branches`, and Project settings ▸ Workflow ([UI](docs/reviews-redesign-ui.md) §4).\n- With `task`: the loop works each task on a branch of its own, a round is that branch's range, and approval merges it into the shared branch; a conflict makes a round of its own (§5.2). The task's details show its branch and whether it is merged.\n- The skills and `docs/agent/` say how each works; ADR-014's warning about ranges on a shared branch is withdrawn.\n\n## Security\nThe skills and agent output change: the agent sandbox runs, and `docs/security-architecture.md` covers the merge atm makes.\n\n## Tests beyond the model\n- The CLI suite: a task worked, reviewed and merged on its branch; the shared default unchanged.\n- e2e: the setting on the page.\n",
+      "description": "Task 5 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: both ways of working, first-class.\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the loop or the page: the branches setting and the decisions it drives (which branch a task is worked on, what a round's range is, when a merge happens and what a conflict makes), as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures): 100% of their lines, and every case §11.1's table lists for them (absent, `shared`, `task`, malformed), each a row of a table of cases; the review lists the cases.\n\n## Change\n- The setting (§5.1): `meta.workflow.branches`, `shared` (the default) or `task`, with any review mode; `atm project workflow set --branches`, and Project settings ▸ Workflow ([the review page design](docs/review-page-design.md) §10).\n- With `task`: the loop works each task on a branch of its own, a round is that branch's range, and approval merges it into the shared branch; a conflict makes a round of its own (§5.2). The task's details show its branch and whether it is merged.\n- The skills and `docs/agent/` say how each works; ADR-014's warning about ranges on a shared branch is withdrawn.\n\n## Security\nThe skills and agent output change: the agent sandbox runs, and `docs/security-architecture.md` covers the merge atm makes.\n\n## Tests beyond the model\n- The CLI suite: a task worked, reviewed and merged on its branch; the shared default unchanged.\n- e2e: the setting on the page.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22551,7 +22551,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T01:36:46Z",
+      "updated_at": "2026-12-19T21:43:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22574,7 +22574,7 @@
       "labels": [
         "reviews"
       ],
-      "description": "Task 6 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: what is behind a line (§4.8).\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the route, the page or the command: `ReviewIndex`, `ChainIndex`, `annotate()`, `annotate_file()`, `Annotator` and `LineAnnotation`, as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, reviews, chains and rewrites in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- `ReviewIndex`, `ChainIndex` and `annotate()` / `annotate_file()`: for a line, a range or a file at a commit or the working copy, the tasks that changed it, the reviews and rounds it went through, and the comments on it (those on an earlier version marked). Nothing new stored.\n- A route for a line, a range and a file.\n- The review page ([UI](docs/reviews-redesign-ui.md) §1): an **Annotations** toggle, off by default. On, a hovered line shows **CR**, **Task** and **Comment** buttons left of its `+`, each only when the line has one; a click opens a popup listing them, or opens the one item at once; each item opens in a new tab (a comment in the review it was made in).\n- `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` for agents; the skills say to use it before changing a line whose history matters.\n- Not the repository view: that is ATM-1128.\n\n## Security\nThe route and the command are new entry points: `docs/security-architecture.md` is updated with them, and the agent sandbox runs.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite for `atm code annotate`.\n- e2e: the toggle, the buttons on hover, a popup with one item and with several.\n",
+      "description": "Task 6 of [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §11: what is behind a line (§4.8).\n\n## Model first, tested in and out ([ADR-018 §11.1](docs/adr/ADR-018-reviews-redesign.md#111-testing-the-model))\nBefore the route, the page or the command: `ReviewIndex`, `ChainIndex`, `annotate()`, `annotate_file()`, `Annotator` and `LineAnnotation`, as a layer with no I/O. Unit tests with no git, no files and no UI (`FakeRepository`, `MockVersionControl` for exact calls and failures, reviews, chains and rewrites in memory): 100% of their lines, and every case §11.1's table lists for them, each a row of a table of cases; the review lists the cases.\n\n## Change\n- `ReviewIndex`, `ChainIndex` and `annotate()` / `annotate_file()`: for a line, a range or a file at a commit or the working copy, the tasks that changed it, the reviews and rounds it went through, and the comments on it (those on an earlier version marked). Nothing new stored.\n- A route for a line, a range and a file.\n- The review page ([the review page design](docs/review-page-design.md) §6): an **Annotations** toggle in the document bar, off by default. On, a hovered line shows **CR**, **Task** and **Comment** buttons left of its `+`, each only when the line has one; a click opens a popup listing them, or opens the one item at once; each item opens in a new tab (a comment in the review it was made in).\n- `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` for agents; the skills say to use it before changing a line whose history matters.\n- Not the repository view: that is ATM-1128.\n\n## Security\nThe route and the command are new entry points: `docs/security-architecture.md` is updated with them, and the agent sandbox runs.\n\n## Tests beyond the model\n- Route tests on `MemoryRuntime`; the CLI suite for `atm code annotate`.\n- e2e: the toggle, the buttons on hover, a popup with one item and with several.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22584,7 +22584,7 @@
       ],
       "files": [],
       "created_at": "2026-12-19T01:21:19Z",
-      "updated_at": "2026-12-19T01:36:46Z",
+      "updated_at": "2026-12-19T21:43:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22781,7 +22781,7 @@
         "ux",
         "reviews"
       ],
-      "description": "[The review page design](docs/review-page-design.md) §3, §4 and §10.1: the tabs go, one page.\n\n- The header's two rows at a fixed height: back, key and title, whose turn it is in words (a sign only, never a gate: §1), the decisions (Request changes, Approve as the primary button, More ▾ with Close review, Skip task and Override and decide, Poke the agent on every open review the reader doesn't author); then the files toggle, the round menu, the task, the counts, the threads toggle.\n- The round menu: *Round 3 of 3 · since round 2*, each round's note under its name (ATM-1115).\n- The Overview's facts move to the header and the About card (built with the threads sidebar).\n\n## Tests\nComponent tests for the header and the menus; e2e for the decisions; a test report with screenshots in `docs/test-reports/<task>/`.",
+      "description": "[The review page design](docs/review-page-design.md) §3 and §4 (its build: §14): the tabs go, one page.\n\n- The header's two rows at a fixed height: back, key and title, whose turn it is in words (a sign only, never a gate: §1), the decisions (Request changes, Approve as the primary button, More ▾ with Close review, Skip task and Override and decide, Poke the agent on every open review the reader doesn't author); then the files toggle, the round menu, the task, the counts, the threads toggle.\n- The round menu (§3): one menu for what is shown, a round, a span of rounds or the whole review (*Round 3 of 3*), each round's note under its name (ATM-1115).\n- The Overview's facts move to the header and the About card (built with the threads sidebar).\n\n## Tests\nComponent tests for the header and the menus; e2e for the decisions; a test report with screenshots in `docs/test-reports/<task>/`.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22794,7 +22794,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T08:29:07Z",
+      "updated_at": "2026-12-19T21:43:42Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22818,7 +22818,7 @@
         "ux",
         "reviews"
       ],
-      "description": "[The review page design](docs/review-page-design.md) §5 and §10.2: in place of the Comments tab and the Overview's conversation. ATM-984 (collapse and expand a thread by clicking it, ATM-IN-39) is merged here (2026-12-19).\n\n- The About card first: the description folded to three lines with More, the shown round's note, the facts line; foldable to its title, kept per review.\n- *Comment on the review*, then the threads in the document's order; the Open | All toggle, kept per review.\n- Next and Previous thread (`c`, `Shift C`), Jump to its place on each thread and comment, Follow (off by default), the marks in the margin.\n- **A thread collapses and expands by its header** (who, when, the first line); clicks on links, buttons or the reply box don't toggle it. Resolved threads start collapsed, open ones expanded. **Collapse all** and **Expand all** at the top of the sidebar. Which threads are collapsed is kept per review while the page stays open. A collapsed thread still shows how many replies it has and whether it waits on you. Enter or Space on the header toggles it, and the header carries `aria-expanded`.\n\n## Tests\nComponent tests: the card, the toggle, a thread toggled, resolved threads starting collapsed, collapse and expand all, the keyboard, clicks on links and buttons not toggling. e2e: nothing moves unless asked, a thread clicked to collapse and expand. A test report with screenshots.\n",
+      "description": "[The review page design](docs/review-page-design.md) §5: in place of the Comments tab and the Overview's conversation. ATM-984 (collapse and expand a thread by clicking it, ATM-IN-39) is merged here (2026-12-19).\n\n- The About card first: the description folded to three lines with More, the shown round's note, the facts line; foldable to its title, kept per review.\n- *Comment on the review*, then the threads in the document's order; the Open | All toggle, kept per review.\n- Next and Previous thread (`c`, `Shift C`), Jump to its place on each thread and comment, Follow (off by default), the marks in the margin.\n- **A thread collapses and expands by its header** (who, when, the first line); clicks on links, buttons or the reply box don't toggle it. Resolved threads start collapsed, open ones expanded. **Collapse all** and **Expand all** at the top of the sidebar. Which threads are collapsed is kept per review while the page stays open. A collapsed thread still shows how many replies it has and whether it waits on you. Enter or Space on the header toggles it, and the header carries `aria-expanded`.\n\n## Tests\nComponent tests: the card, the toggle, a thread toggled, resolved threads starting collapsed, collapse and expand all, the keyboard, clicks on links and buttons not toggling. e2e: nothing moves unless asked, a thread clicked to collapse and expand. A test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22829,7 +22829,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T08:30:10Z",
+      "updated_at": "2026-12-19T21:43:18Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22854,7 +22854,7 @@
         "ux",
         "reviews"
       ],
-      "description": "[The review page design](docs/review-page-design.md) §2 and §10.3: the Layout menu (Split, Unified, Final) with Wrap long lines as a check item, Source and Rendered as labeled buttons on documents only, Change ↑ ↓ labeled, Viewed per file, and *1 of 3 viewed* in the files sidebar's header.\n\n## Tests\nComponent tests; e2e for the layout and viewed state; a test report with screenshots.",
+      "description": "[The review page design](docs/review-page-design.md) §3 (the document bar): the Layout menu (Split, Unified, Final) with Wrap long lines as a check item, Source and Rendered as labeled buttons on documents only, Change ↑ ↓ labeled, Viewed per file, and *1 of 3 viewed* in the files sidebar's header.\n\n## Tests\nComponent tests; e2e for the layout and viewed state; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22865,7 +22865,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T21:43:18Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22889,7 +22889,7 @@
         "ux",
         "reviews"
       ],
-      "description": "[The review page design](docs/review-page-design.md) §3, §8 and §10.4: the files sidebar and the threads sidebar each open and close by the header's button and a key (`⌘B`, `⌘⌥B`), kept per review; a closed threads sidebar leaves each thread's mark in the margin.\n\n## Tests\nComponent tests; e2e for the keys and the kept state; a test report with screenshots.",
+      "description": "[The review page design](docs/review-page-design.md) §3, §5 and §11: the files sidebar and the threads sidebar each open and close by the header's button and a key (`⌘B`, `⌘⌥B`), kept per review; a closed threads sidebar leaves each thread's mark in the margin.\n\n## Tests\nComponent tests; e2e for the keys and the kept state; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22900,7 +22900,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T21:43:18Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22924,7 +22924,7 @@
         "ux",
         "reviews"
       ],
-      "description": "[The review page design](docs/review-page-design.md) §6 and §10.5, with Hakan's rule: **while a review is open, nothing moves** (no scroll, no flicker, nothing) except by the reader's hand. ATM-981 (the page updates without flicker, ATM-IN-43) is merged here (2026-12-19).\n\n- **Others' updates are held** behind one toast at the page's bottom right, over the page (*2 replies · round 4 · Show*), a decision by someone else included, no banner. It stays until answered; closing it leaves a small mark in the header. Only the header's counts change at once, in place, with no change of size.\n- **Your own actions show at once** (ATM-982: a write answers with what it changed).\n- **Built on ATM-982's change feed:** the page keeps aside what arrived and counts it.\n- **A new round never switches the view** (*Round 4 is in* in the round menu).\n- **Show keeps the place:** it merges by ID (chains by ID, rounds by number, the header by field), with stable keys (a chain's ID; a row's file, side and line, not `${b}-${segment.first}`), and keeps the element at the top of the view where it was, open threads and a box being typed in too.\n- **A decision made on a stale view is refused,** the toast saying why (the review's version, ATM-982); the decision buttons change to what is still possible.\n- **One model for every update:** applying one at once where it can't move anything (a thread out of view) only if a simple viewport abstraction makes it safe; otherwise everything goes through the toast.\n- Built after ATM-745's review-page split, on ATM-1114's suite.\n\n## Tests\nComponent tests: an update that changes nothing leaves the DOM as it was; nothing moves until Show. ATM-1114's Playwright cases for nothing moving, the toast, a new round and someone else's decision. A test report with screenshots.\n",
+      "description": "[The review page design](docs/review-page-design.md) §7, with Hakan's rule: **while a review is open, nothing moves** (no scroll, no flicker, nothing) except by the reader's hand. ATM-981 (the page updates without flicker, ATM-IN-43) is merged here (2026-12-19).\n\n- **Others' updates are held** behind one toast at the page's bottom right, over the page (*2 replies · round 4 · Show*), a decision by someone else included, no banner. It stays until answered; closing it leaves a small mark in the header. Only the header's counts change at once, in place, with no change of size.\n- **Your own actions show at once** (ATM-982: a write answers with what it changed).\n- **Built on ATM-982's change feed:** the page keeps aside what arrived and counts it.\n- **A new round never switches the view** (*Round 4 is in* in the round menu).\n- **Show keeps the place:** it merges by ID (chains by ID, rounds by number, the header by field), with stable keys (a chain's ID; a row's file, side and line, not `${b}-${segment.first}`), and keeps the element at the top of the view where it was, open threads and a box being typed in too.\n- **A decision made on a stale view is refused,** the toast saying why (the review's version, ATM-982); the decision buttons change to what is still possible.\n- **One model for every update:** applying one at once where it can't move anything (a thread out of view) only if a simple viewport abstraction makes it safe; otherwise everything goes through the toast.\n- Built after ATM-745's review-page split, on ATM-1114's suite.\n\n## Tests\nComponent tests: an update that changes nothing leaves the DOM as it was; nothing moves until Show. ATM-1114's Playwright cases for nothing moving, the toast, a new round and someone else's decision. A test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22938,7 +22938,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T09:16:57Z",
+      "updated_at": "2026-12-19T21:43:19Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22963,7 +22963,7 @@
         "ux",
         "reviews"
       ],
-      "description": "[The review page design](docs/review-page-design.md) §7 and §10.6: a rendered page has a fixed width and scrolls sideways rather than reflowing (ATM-983), in the viewer, the diff's rendered view and split view; zoom (ATM-978) in the document bar (−, the level, +; `⌘+`, `⌘−`, `⌘0` while a viewer is open), kept per viewer and view. Where ATM-983 or ATM-978 already built a part, this places it on the new page.\n\n## Tests\nComponent and e2e tests; a test report with screenshots.",
+      "description": "[The review page design](docs/review-page-design.md) §8: a rendered page has a fixed width and scrolls sideways rather than reflowing (ATM-983), in the viewer, the diff's rendered view and split view; zoom (ATM-978) in the document bar (−, the level, +; `⌘+`, `⌘−`, `⌘0` while a viewer is open), kept per viewer and view. Where ATM-983 or ATM-978 already built a part, this places it on the new page.\n\n## Tests\nComponent and e2e tests; a test report with screenshots.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -22974,7 +22974,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T21:43:19Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23000,7 +23000,7 @@
         "ux",
         "reviews"
       ],
-      "description": "[The review page design](docs/review-page-design.md) §8 and §10.7: `?` opens a list of the page's keys (the table in §8); a key is never taken while typing in a box.\n\n## Tests\nComponent test; e2e for `?` and for a key typed in a box; a test report with a screenshot.",
+      "description": "[The review page design](docs/review-page-design.md) §11: `?` opens a list of the page's keys (the table there); a key is never taken while typing in a box.\n\n## Tests\nComponent test; e2e for `?` and for a key typed in a box; a test report with a screenshot.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -23011,7 +23011,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T07:27:27Z",
-      "updated_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T21:43:19Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23234,7 +23234,7 @@
       "description": "The review page has two designs, and neither names the other:\n\n- [the reviews redesign's UI](docs/reviews-redesign-ui.md), ADR-018's screens (CR-453 d47): the file tree's *This review* / *Everything in the range*, the diff, the comments, the Annotations toggle, comments that moved or went (§2), live reviews (§3), settings (§4). ATM-1129, ATM-1130, ATM-1123 and ATM-1133 build from it.\n- [the review page design](docs/review-page-design.md), ATM-913's: one page without tabs, the header and its decisions, the threads sidebar, the document bar, both sidebars closing, the toast, a fixed page and zoom, the keys. ATM-1136 to ATM-1142 build from it.\n\nTwo sets of tasks would change one page from two specs.\n\n## Change\n- Merge them into **one document**, `docs/review-page-design.md`: every screen of the page in it, where the two agree said once, where they differ settled with Hakan in the review.\n- `docs/reviews-redesign-ui.md` goes; [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §8 and every task that links it point to the merged document and its sections.\n- The tasks that build the page (ATM-1129, ATM-1130, ATM-1123, ATM-1133, ATM-1136 to ATM-1142) are checked against it, and edited where a section or a piece moved.\n\n## Done when\nThe merged document is reviewed and approved with Hakan, the old one is gone, and no task or document links it.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/review-page-design.md",
@@ -23242,7 +23242,7 @@
         "docs/adr/ADR-018-reviews-redesign.md"
       ],
       "created_at": "2026-12-19T08:29:03Z",
-      "updated_at": "2026-12-19T20:49:29Z",
+      "updated_at": "2026-12-19T21:41:53Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23300,7 +23300,13 @@
           "to": "2026-12-19T19:10:04Z",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-19T21:41:53Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d96-f3f2-7368-a1bd-6058e270a5e6",
