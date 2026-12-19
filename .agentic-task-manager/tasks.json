@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1135,
+    "next_number": 1143,
     "review": "async"
   },
   "tasks": [
@@ -6035,15 +6035,15 @@
       "description": "The code review page is clunky (Ebru, CR-279): it isn't clear what its buttons do, and most people need few of them. `docs/ui-simplification-design.md` §2.1 leaves the page as it is; this task designs a simpler one.\n\n## To design\n- What a reviewer does most: read the diff, comment, approve or ask for changes. Which of today's buttons and controls serve that, which could go or move behind a menu, and what each one says it does (its label, its tooltip).\n- The page's parts (Overview, Diffs, Comments): still three, or one page.\n- What to learn from other tools' review pages (CRUX, GitHub, Gerrit).\n- The agent's side stays as it is: the review's files and commands don't change.\n\n## After the analysis (ATM-1106, CR-440)\n[The analysis](docs/code-reviews-analysis.md) §3.8 and its wireframe are the starting point; the design settles them:\n- **The header on every tab:** the round shown and what it's compared with (a menu for both), the task, the state and whose turn it is, the open and resolved counts, the decision buttons (Request changes, Approve, Skip task, Close, Reopen as ATM-1111 has them).\n- **The review's description, then each round's note** (ATM-1115), the shown round's in the header.\n- **Both sidebars close:** the files on the left and the threads on the right, each by a header button and a key, kept per review; a closed threads sidebar still marks each thread in the margin.\n- **Nothing jumps unless asked** (Hakan): a click on a thread reads it. Each thread and comment has a **Jump to its place** button; **follow** (off by default) makes opening a thread jump to its place and keeps the sidebar beside the part being read. A click on a thread's mark in the margin opens it in the sidebar. Next and previous thread (`n`, `p`); an outdated thread says so.\n- **The toast and the banner** of ATM-981: where they sit, and that they move nothing.\n- Collapsing threads (ATM-984), the fixed page (ATM-983) and zoom (ATM-978) as parts of the page.\n\nWrite it as a short design with wireframes (`docs/review-page-design.md`), for review, then split the build into tasks.\n\n## Tests\nThe design's review.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/review-page-design.md"
       ],
       "created_at": "2026-12-06T22:42:46Z",
-      "updated_at": "2026-12-19T07:19:05Z",
+      "updated_at": "2026-12-19T07:27:32Z",
       "created_by": "claude:04f0ee31",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "related": [
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
@@ -6093,6 +6093,12 @@
           "kind": "note",
           "text": "Approved: in CR-458 (round 2)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T07:27:32Z",
+          "kind": "outcome",
+          "text": "Design approved in CR-458 round 2. Build split into ATM-1136 to ATM-1142, after ATM-1135 (approving needs every comment resolved again).",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -6100,10 +6106,19 @@
           "from": "2026-12-18T22:02:01Z",
           "to": "2026-12-19T07:12:47Z",
           "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-19T07:14:27Z",
+          "to": "2026-12-19T07:19:05Z",
+          "outcome": "approved"
         }
       ],
-      "review_state": "approved",
-      "reviewed_at": "2026-12-19T07:19:05Z"
+      "completed_at": "2026-12-19T07:27:32Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a24d86-265b-71f6-9c44-333669e96580",
@@ -22135,6 +22150,297 @@
         "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
       ],
       "number": 1134
+    },
+    {
+      "id": "01a28d32-d317-7749-baa9-3e95b56e33d8",
+      "name": "Approving needs every comment resolved again",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "ATM-1111 let a reviewer approve with comments still open (they stay open, as notes). Hakan wants that back as it was before: **an approval needs every top-level comment resolved**.\n\n## Change\n- `crates/atm-review/src/rules.rs` and `rules/table.rs`: `Verdict::Approve` refused while a top-level comment is open, naming the open ones; `check_submit` counts the drafts sent with the decision as open (the `also_open` ATM-1111 removed, ATM-612). An override (`overriding`) still lifts only who may decide, never this.\n- atm-lib (`reviews/commands.rs`, `review_drafts.rs`, `changes/decide`) and the CLI (`atm review submit`, `atm task review approve`): the refusal passed on, in plain words.\n- The dashboard: *Approve whole* goes from the Approve menu (`dashboard/src/lib/reviews/ReviewHeader.svelte`); Approve says what is still open when it can't be pressed.\n- `docs/agent/reviews.md`, `docs/agent/states.md`, and `docs/review-page-design.md` §2 and §4 (no *Approve whole*).\n\n## Tests\nThe ATM-1111 test that approves with a comment open (`rules/tests/deciding.rs`, `atm-cli` review tests) expects the refusal; a table case for drafts counted as open; the rule's case with an override; the dashboard's Approve menu.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/rules.rs",
+        "crates/atm-review/src/rules/table.rs",
+        "crates/atm-review/src/rules/tests/deciding.rs",
+        "crates/atm-lib/src/reviews/commands.rs",
+        "crates/atm-cli/src/commands/review/decide.rs",
+        "dashboard/src/lib/reviews/ReviewHeader.svelte",
+        "docs/agent/reviews.md",
+        "docs/agent/states.md",
+        "docs/review-page-design.md"
+      ],
+      "created_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T07:27:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T07:27:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a2874d-99ae-7091-aebf-8b0600fd9836",
+        "01a24d86-2614-7764-b52d-b5e35df38885"
+      ],
+      "number": 1135
+    },
+    {
+      "id": "01a28d32-d317-7749-baa9-3e96e9a07cdd",
+      "name": "Review page: the header on one page",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "reviews"
+      ],
+      "description": "[The review page design](docs/review-page-design.md) §3, §4 and §10.1: the tabs go, one page.\n\n- The header's two rows at a fixed height: back, key and title, whose turn it is in words (a sign only, never a gate: §1), the decisions (Request changes, Approve as the primary button, More ▾ with Close review, Skip task and Override and decide, Poke the agent on every open review the reader doesn't author); then the files toggle, the round menu, the task, the counts, the threads toggle.\n- The round menu: *Round 3 of 3 · since round 2*, each round's note under its name (ATM-1115).\n- The Overview's facts move to the header and the About card (built with the threads sidebar).\n\n## Tests\nComponent tests for the header and the menus; e2e for the decisions; a test report with screenshots in `docs/test-reports/<task>/`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28d32-d317-7749-baa9-3e95b56e33d8"
+      ],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewHeader.svelte",
+        "dashboard/src/lib/reviews/ReviewPage.svelte"
+      ],
+      "created_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T07:27:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T07:27:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a24d86-2614-7764-b52d-b5e35df38885"
+      ],
+      "number": 1136
+    },
+    {
+      "id": "01a28d32-d317-7749-baa9-3e97080c2f5c",
+      "name": "Review page: the threads sidebar",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "reviews"
+      ],
+      "description": "[The review page design](docs/review-page-design.md) §5 and §10.2: in place of the Comments tab and the Overview's conversation.\n\n- The About card first: the description folded to three lines with More, the shown round's note, the facts line; foldable to its title, kept per review.\n- *Comment on the review*, then the threads in the document's order; the Open | All toggle, kept per review.\n- Next and Previous thread (`c`, `Shift C`), Jump to its place on each thread and comment, Follow (off by default), the marks in the margin, a thread's header collapsing it (ATM-984).\n\n## Tests\nComponent and e2e tests (nothing moves unless asked); a test report with screenshots.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28d32-d317-7749-baa9-3e96e9a07cdd"
+      ],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte"
+      ],
+      "created_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T07:27:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T07:27:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a24d86-2614-7764-b52d-b5e35df38885",
+        "01a269ca-26e1-7564-b29a-22d81110d032"
+      ],
+      "number": 1137
+    },
+    {
+      "id": "01a28d32-d317-7749-baa9-3e98ef61f762",
+      "name": "Review page: the document bar",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "reviews"
+      ],
+      "description": "[The review page design](docs/review-page-design.md) §2 and §10.3: the Layout menu (Split, Unified, Final) with Wrap long lines as a check item, Source and Rendered as labeled buttons on documents only, Change ↑ ↓ labeled, Viewed per file, and *1 of 3 viewed* in the files sidebar's header.\n\n## Tests\nComponent tests; e2e for the layout and viewed state; a test report with screenshots.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28d32-d317-7749-baa9-3e96e9a07cdd"
+      ],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte"
+      ],
+      "created_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T07:27:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T07:27:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a24d86-2614-7764-b52d-b5e35df38885"
+      ],
+      "number": 1138
+    },
+    {
+      "id": "01a28d32-d317-7749-baa9-3e9933631f80",
+      "name": "Review page: both sidebars close",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "reviews"
+      ],
+      "description": "[The review page design](docs/review-page-design.md) §3, §8 and §10.4: the files sidebar and the threads sidebar each open and close by the header's button and a key (`⌘B`, `⌘⌥B`), kept per review; a closed threads sidebar leaves each thread's mark in the margin.\n\n## Tests\nComponent tests; e2e for the keys and the kept state; a test report with screenshots.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28d32-d317-7749-baa9-3e97080c2f5c"
+      ],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte"
+      ],
+      "created_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T07:27:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T07:27:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a24d86-2614-7764-b52d-b5e35df38885"
+      ],
+      "number": 1139
+    },
+    {
+      "id": "01a28d32-d317-7749-baa9-3e9a1a7668f4",
+      "name": "Review page: the toast for every update",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "reviews"
+      ],
+      "description": "[The review page design](docs/review-page-design.md) §6 and §10.5: others' updates held behind one toast at the page's bottom right, over the page (*2 replies · round 4 · Show*), a decision by someone else included, no banner; a new round never switches the view (*Round 4 is in* in the round menu); Show merges by ID and keeps the reading place, open threads and a box being typed in.\n\n## Tests\nComponent and e2e tests (nothing moves until Show); a test report with screenshots.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28d32-d317-7749-baa9-3e96e9a07cdd"
+      ],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte"
+      ],
+      "created_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T07:27:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T07:27:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a24d86-2614-7764-b52d-b5e35df38885",
+        "01a269c5-6c8d-76d9-bdb1-227d3fe946cc"
+      ],
+      "number": 1140
+    },
+    {
+      "id": "01a28d32-d317-7749-baa9-3e9b40b8dd5f",
+      "name": "Review page: a fixed page and zoom",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "reviews"
+      ],
+      "description": "[The review page design](docs/review-page-design.md) §7 and §10.6: a rendered page has a fixed width and scrolls sideways rather than reflowing (ATM-983), in the viewer, the diff's rendered view and split view; zoom (ATM-978) in the document bar (−, the level, +; `⌘+`, `⌘−`, `⌘0` while a viewer is open), kept per viewer and view. Where ATM-983 or ATM-978 already built a part, this places it on the new page.\n\n## Tests\nComponent and e2e tests; a test report with screenshots.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28d32-d317-7749-baa9-3e98ef61f762"
+      ],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte"
+      ],
+      "created_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T07:27:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T07:27:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a24d86-2614-7764-b52d-b5e35df38885",
+        "01a269c7-b287-71c7-b879-46ca76f8a395",
+        "01a269ba-02f4-72c9-82a5-6417934f15ce"
+      ],
+      "number": 1141
+    },
+    {
+      "id": "01a28d32-d317-7749-baa9-3e9c355d3cc3",
+      "name": "Review page: ? lists the keys",
+      "type": "feature",
+      "priority": "P3",
+      "labels": [
+        "ux",
+        "reviews"
+      ],
+      "description": "[The review page design](docs/review-page-design.md) §8 and §10.7: `?` opens a list of the page's keys (the table in §8); a key is never taken while typing in a box.\n\n## Tests\nComponent test; e2e for `?` and for a key typed in a box; a test report with a screenshot.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a28d32-d317-7749-baa9-3e9933631f80"
+      ],
+      "files": [
+        "dashboard/src/lib/reviews/ReviewPage.svelte"
+      ],
+      "created_at": "2026-12-19T07:27:27Z",
+      "updated_at": "2026-12-19T07:27:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T07:27:27Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a24d86-2614-7764-b52d-b5e35df38885"
+      ],
+      "number": 1142
     }
   ]
 }
