@@ -198,6 +198,38 @@
 </section>
 
 <style>
+  /* ATM-1144: from app.css, to the first comment below */
+  .customization {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-7);
+  }
+  /* Show all or Reset, asked first: the question and its answers on one line */
+  .customize-confirm {
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: var(--text-sm);
+    gap: var(--space-4);
+    justify-content: space-between;
+    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  }
+  .customize-confirm p {
+    margin: 0;
+  }
+  .customize-actions {
+    display: flex;
+    gap: var(--space-3);
+    justify-content: flex-end;
+    margin-top: var(--space-3);
+  }
+  .customize-confirm .customize-actions {
+    margin: 0;
+  }
+  /* The rest is this section's own */
   .customization > :global(.settings-note) {
     margin: calc(-1 * var(--space-4)) 0 0;
   }
