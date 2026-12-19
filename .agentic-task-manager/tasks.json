@@ -2643,7 +2643,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1134,
+    "next_number": 1135,
     "review": "async"
   },
   "tasks": [
@@ -22263,7 +22263,7 @@
       "description": "Hakan, 2026-12-19, on CR-453: submitting his comments failed with \"your draft d30 wasn't sent (0 sent before it): docs/live-reviews-design.md isn't one of round 13's files in CR-453\". **None** of his drafts went: the whole batch stopped on the first one atm refused.\n\n## What happened\n- `docs/live-reviews-design.md` changed in round 3. Round 13's view shows it, and the page let him draft a comment on it.\n- The atm he runs (an older build of 0.51.0) checks a comment's file against **that round's own files** only. This branch's `crates/atm-review/src/rules.rs` (ATM-1111, in review) checks every file rounds 1 to N show, which takes this draft.\n- `crates/atm-lib/src/review_drafts.rs` sends drafts one by one and stops at the first refusal (\"wasn't sent (0 sent before it)\"). So one draft atm won't take holds back every other comment, with nothing to say which of the rest would have gone.\n\n## Fix\n1. **The page and atm agree on what can be commented.** Whatever file and line the page shows, in any round, span or comparison, a draft on it is accepted when sent (with ADR-018's anchors by blame origin, ATM-1071's follow-ups, this holds by construction). Until then, the rule is the page's: the files the view shows.\n2. **Drafts are checked when written, not only when sent.** `atm review draft add` and the page's draft route run the same check as sending, so a draft atm would refuse is refused at once, while the reviewer is still on it.\n3. **A refused draft never strands the rest.** Submit sends every draft it can, keeps the refused ones as drafts with their reason shown on each, and reports \"N sent, M kept: …\". A decision (approve, request changes) waits until no draft is refused, so it never goes out without its comments.\n4. **A draft made on an older round is re-checked against the review as it is when sent**, and moved with its line as a comment would be.\n\n## Tests\n- Unit (atm-lib): a batch with a refused draft in the middle sends the others and keeps it, with its reason; a decision with a refused draft is held; a draft on a file an earlier round changed, viewed at round N, is accepted.\n- The draft routes and `atm review draft add` refuse at once what sending would refuse.\n- e2e (`reviews.spec.ts`): a draft on a file from an earlier round, viewed at the latest round, is submitted; a refused draft shows its reason and stays, while the rest are sent.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/review_drafts.rs",
@@ -22271,7 +22271,7 @@
         "dashboard/src/lib/reviews/ReviewPage.svelte"
       ],
       "created_at": "2026-12-19T01:08:18Z",
-      "updated_at": "2026-12-19T01:08:18Z",
+      "updated_at": "2026-12-19T01:23:36Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22285,7 +22285,13 @@
         "01a2874d-99ae-7091-aebf-8b0600fd9836",
         "01a26e7e-42b1-714a-a68b-893918c59d57"
       ],
-      "number": 1127
+      "number": 1127,
+      "started_at": "2026-12-19T01:23:36Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28be1-6ba1-749a-9903-ae88102b7e59",
@@ -22473,6 +22479,43 @@
         "01a28be1-6ba1-749a-9903-ae88102b7e59"
       ],
       "number": 1133
+    },
+    {
+      "id": "01a28beb-1272-75ad-9de1-47cfecc49dc1",
+      "name": "A review's page loads in a fraction of a second however many rounds it has",
+      "type": "bugfix",
+      "priority": "P0",
+      "labels": [
+        "reviews",
+        "performance"
+      ],
+      "description": "Hakan, 2026-12-19: CR-453 doesn't load any more. The page sits on \"Loading CR-453…\".\n\n## Measured (the dashboard server, `GET /api/v1/projects/<id>/reviews/CR-453`)\n| View | Time | Body |\n|---|---|---|\n| round 13 | 8.3 s | 149 KB |\n| round 14 | 13.2 s | 152 KB |\n| round 15 (the latest, the page's default) | 14.3 s | 152 KB |\n| CR-459, two rounds, for comparison | 0.2 s | |\n\nThe review's data is fine (`atm review show CR-453` reads it). The cost grows with each round, faster than the body does, so every round makes it worse: CR-453 has 15 rounds and about 50 comments.\n\n## To find and fix\n- **Where the time goes**, measured (`ATM_TIMINGS=1` phases, or a profile of the route): the suspect is placing each chain through every round after the one it was made in, each step a diff between two rounds' rebuilt trees (ADR-018 §1's rebuilding), repeated on every load with nothing cached.\n- **Fix the cause, not the symptom:** what is computed once per round (a round's files, a diff between two rounds) is cached by what it is computed from, so a load does the work only for what changed. ADR-018 replaces placement with anchors by blame origin (ATM-1130); this fix must not wait for it, and its cache should be the one ATM-1071's recipes use.\n- **Budget:** a review's page, any round, under 500 ms on a warm cache for CR-453 as it stands, measured, and a test that a review with many rounds and comments stays within it (the bench, `cargo make bench`, or a route test with a fake store that counts the diffs computed).\n- **The page** shows progress, not a bare \"Loading…\", when a load takes long, and says so if it fails.\n\n## Tests\nA unit test that a page load computes each round's diff at most once, and none on a second load; the benchmark on a review of 15 rounds and 50 chains.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/review_pages/page.rs",
+        "crates/atm-lib/src/review_pages/view.rs"
+      ],
+      "created_at": "2026-12-19T01:29:28Z",
+      "updated_at": "2026-12-19T01:29:28Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-19T01:29:28Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "related": [
+        "01a27ae0-505b-741b-a769-167afd8ba8eb",
+        "01a28be3-9d01-7582-b632-5b0604af3ee5",
+        "01a2874d-99ae-7091-aebf-8b0852159e6d",
+        "01a269c5-6c8d-76d9-bdb1-227ee42fdd40"
+      ],
+      "number": 1134
     }
   ]
 }
