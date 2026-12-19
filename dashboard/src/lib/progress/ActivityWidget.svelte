@@ -314,3 +314,70 @@
     <ActivityDeepDive series={detail} period={phrase} {use} {workingNow} {onopen} {group} />
   {/if}
 {/snippet}
+
+<style>
+  /* ATM-1144: from app.css. The Activity panel's heading: the title, ‹ the period ›, then the period picker (its
+     segmented .activity-range is the Progress tab's and the overview's too, in app.css) */
+  .activity-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-6);
+    flex-wrap: wrap;
+  }
+  .activity-custom {
+    display: flex;
+    gap: var(--space-6);
+    margin: calc(-1 * var(--space-2)) 0 var(--space-6);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+  .activity-custom input {
+    margin-left: var(--space-3);
+    font: inherit;
+    color: var(--text);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: var(--space-1) var(--space-3);
+    color-scheme: light dark;
+  }
+  /* ‹ Yesterday › */
+  .activity-period {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: auto;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  /* Its weight is the heading's spans' (.panel-heading span, app.css), as it always drew: app.css's 600 here lost to
+     that rule */
+  .period-label {
+    min-width: 96px;
+    text-align: center;
+    font-size: var(--text-sm);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .period-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .period-step:hover:not(:disabled) {
+    background: var(--surface2);
+    color: var(--text);
+  }
+  .period-step:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+</style>

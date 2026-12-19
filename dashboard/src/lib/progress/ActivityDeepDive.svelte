@@ -429,8 +429,22 @@
 </div>
 
 <style>
-  /* ATM-1144: from app.css. Three cards (T-246): tasks done, time per task, where the time went (the widest). They
-     wrap onto more rows, and stack, when the panel is narrower, rather than squeezing the numbers */
+  /* ATM-1144: from app.css. The charts' stretches with no agent working */
+  .idle-band {
+    fill: color-mix(in srgb, var(--yellow) 12%, transparent);
+    stroke: color-mix(in srgb, var(--yellow) 45%, transparent);
+    stroke-dasharray: 3 3;
+  }
+  /* Nobody working while a task waited on you (T-247), the bar's waiting color */
+  .waiting-band {
+    fill: color-mix(in srgb, var(--yellow) 30%, transparent);
+  }
+  .idle-label {
+    font-size: var(--text-2xs);
+    fill: var(--text-muted);
+  }
+  /* Three cards (T-246): tasks done, time per task, where the time went (the widest). They wrap onto more rows, and
+     stack, when the panel is narrower, rather than squeezing the numbers */
   .kpi-row {
     display: flex;
     flex-wrap: wrap;

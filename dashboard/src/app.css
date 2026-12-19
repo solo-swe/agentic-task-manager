@@ -3974,14 +3974,8 @@ svg.graph-minimap.hidden {
   gap: var(--space-3);
 }
 
-/* Activity panel: the period picker */
-.activity-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-6);
-  flex-wrap: wrap;
-}
+/* A segmented period picker: the Activity panel's (ActivityWidget), the Progress tab's and the overview's burndown and
+   velocity ranges (ProgressTab, OverviewProgress) */
 .activity-range {
   display: inline-flex;
   gap: var(--space-1);
@@ -4011,100 +4005,9 @@ svg.graph-minimap.hidden {
   font-weight: 600;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 15%, transparent);
 }
-.activity-custom {
-  display: flex;
-  gap: var(--space-6);
-  margin: calc(-1 * var(--space-2)) 0 var(--space-6);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.activity-custom input {
-  margin-left: var(--space-3);
-  font: inherit;
-  color: var(--text);
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-1) var(--space-3);
-  color-scheme: light dark;
-}
 
-/* Activity panel: ‹ Yesterday › */
-.activity-period {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-left: auto;
-  text-transform: none;
-  letter-spacing: 0;
-}
-.period-label {
-  min-width: 96px;
-  text-align: center;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-.period-step {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.period-step:hover:not(:disabled) {
-  background: var(--surface2);
-  color: var(--text);
-}
-.period-step:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
-
-/* Activity: stretches with no agent working */
-.idle-band {
-  fill: color-mix(in srgb, var(--yellow) 12%, transparent);
-  stroke: color-mix(in srgb, var(--yellow) 45%, transparent);
-  stroke-dasharray: 3 3;
-}
-/* Activity: nobody working while a task waited on you (T-247), the bar's waiting color */
-.waiting-band {
-  fill: color-mix(in srgb, var(--yellow) 30%, transparent);
-}
-.idle-label {
-  font-size: var(--text-2xs);
-  fill: var(--text-muted);
-}
-/* The idle number's key: a small sample of the charts' idle hatching (.idle-band) */
-.idle-swatch {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: var(--space-2);
-  vertical-align: -1px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--yellow) 12%, transparent);
-  border: 1px dashed color-mix(in srgb, var(--yellow) 45%, transparent);
-}
-
-/* Where the time went (TimeSplitBar): agents working in the accent, waiting on you in the review color, idle as the
-   charts' idle hatching (.idle-band) */
-.time-split {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-.time-split-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
+/* Where the time went's parts (TimeSplitBar's bar and key, the Activity deep dive's cards): agents working in the
+   accent, waiting on you in the review color, idle as the charts' idle hatching (ActivityDeepDive's .idle-band) */
 .time-split-working {
   background: var(--accent);
 }
@@ -4114,10 +4017,6 @@ svg.graph-minimap.hidden {
 .time-split-idle {
   background: color-mix(in srgb, var(--yellow) 12%, transparent);
   border: 1px dashed color-mix(in srgb, var(--yellow) 45%, transparent);
-}
-.time-split-agents {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
 }
 
 /* Update, a pill in the accent: the update notice's (UpdateNotice.svelte, ATM-891) and Try minimal's */

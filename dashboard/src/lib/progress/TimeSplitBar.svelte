@@ -49,3 +49,22 @@
     {duration(use.agentMs)} of agent time{use.maxAgents > 1 ? `, up to ${use.maxAgents} agents at once` : ''}
   </div>
 </div>
+
+<style>
+  /* ATM-1144: from app.css. Its parts' colors (.time-split-working, -waiting, -idle) are the Activity deep dive's too,
+     in app.css */
+  .time-split {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .time-split-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .time-split-agents {
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+</style>
