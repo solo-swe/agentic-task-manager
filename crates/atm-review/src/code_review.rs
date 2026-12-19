@@ -20,6 +20,8 @@ pub use recipe::{
     BinaryFiles, ContextLines, DiffAlgorithm, DiffOptions, DiffRecipe, RecipeKey, RecipeVersion,
     RenameDetection, Similarity,
 };
+mod submodules;
+pub use submodules::{PointerChange, SubmodulePointer, SubmodulePointers, SubmoduleState};
 
 /// A commit's full ID: what a round is, and where a review starts. A tree's or a blob's ID is an [`ObjectId`] too,
 /// but never one of these.

@@ -1,0 +1,120 @@
+//! ADR-018 §4.2: submodule pointers paired across a recipe's ends. Pure values: each case is a row.
+
+use atm_vcs::fake::id;
+
+use super::*;
+
+fn path(p: &str) -> ProjectPath {
+    ProjectPath::parse(p).unwrap()
+}
+
+fn commit(name: &str) -> CommitId {
+    CommitId::new(id(name))
+}
+
+fn at(p: &str, name: &str) -> SubmoduleState {
+    SubmoduleState {
+        path: path(p),
+        commit: commit(name),
+    }
+}
+
+fn pointer(p: &str, before: Option<&str>, after: Option<&str>) -> SubmodulePointer {
+    SubmodulePointer {
+        path: path(p),
+        before: before.map(commit),
+        after: after.map(commit),
+    }
+}
+
+#[test]
+fn each_change_is_named_from_its_two_ends() {
+    let cases = [
+        (None, Some("s1"), PointerChange::Added),
+        (Some("s1"), None, PointerChange::Removed),
+        (Some("s1"), Some("s2"), PointerChange::Moved),
+        (Some("s1"), Some("s1"), PointerChange::Unchanged),
+    ];
+    for (before, after, change) in cases {
+        assert_eq!(
+            pointer("lib", before, after).change(),
+            change,
+            "{before:?} to {after:?}"
+        );
+    }
+}
+
+#[test]
+fn submodules_pair_by_path_and_only_changed_ones_are_listed() {
+    let pointers = SubmodulePointers::between(
+        vec![at("same", "s1"), at("moved", "m1"), at("gone", "g1")],
+        vec![at("same", "s1"), at("moved", "m2"), at("new", "n1")],
+    );
+    assert_eq!(
+        pointers.all(),
+        [
+            pointer("gone", Some("g1"), None),
+            pointer("moved", Some("m1"), Some("m2")),
+            pointer("new", None, Some("n1")),
+            pointer("same", Some("s1"), Some("s1")),
+        ],
+        "every submodule at either end, in path order"
+    );
+    let changed: Vec<_> = pointers.changed().map(|p| p.path.as_str()).collect();
+    assert_eq!(changed, ["gone", "moved", "new"]);
+}
+
+#[test]
+fn no_submodules_at_either_end_lists_none() {
+    let cases = [
+        (vec![], vec![]),
+        (vec![at("lib", "s1")], vec![at("lib", "s1")]),
+    ];
+    for (from, to) in cases {
+        assert_eq!(SubmodulePointers::between(from, to).changed().count(), 0);
+    }
+}
+
+#[test]
+fn a_pointer_moved_back_shows_nothing() {
+    // Moved by a commit in the range and moved back by a later one: the ends agree, so nothing changed
+    let pointers = SubmodulePointers::between(vec![at("lib", "s1")], vec![at("lib", "s1")]);
+    assert_eq!(pointers.all(), [pointer("lib", Some("s1"), Some("s1"))]);
+    assert_eq!(pointers.changed().count(), 0);
+}
+
+#[test]
+fn a_pointer_moved_twice_is_one_move_between_the_ends() {
+    // s1 at from, s2 in between (never seen here), s3 at to
+    let pointers = SubmodulePointers::between(vec![at("lib", "s1")], vec![at("lib", "s3")]);
+    let changed: Vec<_> = pointers.changed().cloned().collect();
+    assert_eq!(changed, [pointer("lib", Some("s1"), Some("s3"))]);
+}
+
+#[test]
+fn a_submodule_in_a_renamed_folder_is_removed_at_the_old_path_and_added_at_the_new() {
+    let pointers = SubmodulePointers::between(
+        vec![at("vendor/lib", "s1")],
+        vec![at("third_party/lib", "s1")],
+    );
+    let changed: Vec<_> = pointers
+        .changed()
+        .map(|p| (p.path.as_str(), p.change()))
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            ("third_party/lib", PointerChange::Added),
+            ("vendor/lib", PointerChange::Removed),
+        ]
+    );
+}
+
+#[test]
+fn a_path_listed_twice_at_one_end_counts_once_with_its_last_state() {
+    let pointers = SubmodulePointers::between(
+        vec![at("lib", "s1"), at("lib", "s2")],
+        vec![at("lib", "s2")],
+    );
+    assert_eq!(pointers.all(), [pointer("lib", Some("s2"), Some("s2"))]);
+}
