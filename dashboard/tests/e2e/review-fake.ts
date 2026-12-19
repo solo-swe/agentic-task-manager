@@ -45,13 +45,15 @@ export class ReviewFake {
     return `/projects/${this.server.projectId}/reviews/${this.reference}${query}`;
   }
 
-  /** The page's clock installed (so the poll is the test's to run), the review served, its page opened at `query` */
-  async open(query = ''): Promise<void> {
-    await this.openOn(this.page, this.server, query);
+  /** The page's clock installed (so the poll is the test's to run), the review served, its page opened at `query`.
+   * `realClock`: the browser's own, for a test timing the page against the budget (ATM-982): the fake clock's animation
+   * frames wait on its time, so a frame counted there isn't one painted */
+  async open(query = '', { realClock = false } = {}): Promise<void> {
+    await this.openOn(this.page, this.server, query, realClock);
   }
 
-  private async openOn(page: Page, server: TasksServer, query: string): Promise<void> {
-    await page.clock.install();
+  private async openOn(page: Page, server: TasksServer, query: string, realClock = false): Promise<void> {
+    if (!realClock) await page.clock.install();
     for (const side of SIDES)
       server.setRevisionDocument(
         side.revision,

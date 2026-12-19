@@ -134,7 +134,8 @@ fn permissions(
 }
 
 /// A chain's comments as a page shows them, without its place in a view: a page applying a change keeps the place it
-/// has (a reply, a resolve or an edit never moves a chain); a chain it doesn't show yet, it reads the page for.
+/// has (a reply, a resolve or an edit never moves a chain); a new one made on the round shown it places at its lines,
+/// as [`rounds::place`] does; any other, it reads the page for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChainComments {
     pub id: ChainId,

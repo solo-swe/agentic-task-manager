@@ -694,8 +694,24 @@ describe('a change applied from atm’s answer', () => {
     expect(shown.chains[0].comments).toEqual([comment('c1', 'Why?')]);
   });
 
-  it('a chain the page doesn’t show (a new one) is null: the page is read for its place', () => {
-    expect(withChange(shown, change({ ...replied, id: 't9' }))).toBeNull();
+  it('a new chain on the round shown is placed as atm places it: at its lines, or nowhere for the review’s', () => {
+    const onLines = {
+      ...replied,
+      id: 't9',
+      anchor: { ...replied.anchor, round: 2, lines: [7, 8] as [number, number] },
+    };
+    const next = withChange(shown, change(onLines));
+    expect(next?.chains.map((c) => c.id)).toEqual(['t1', 't2', 't9']);
+    expect(next?.chains[2]).toMatchObject({ placed: [7, 8], drifted: null, in_view: true });
+    const whole = { ...onLines, anchor: { ...onLines.anchor, path: null, lines: null } };
+    expect(withChange(shown, change(whole))?.chains[2]).toMatchObject({ placed: null, drifted: null, in_view: true });
+  });
+
+  it('a new chain on another round, or on a live review’s working copy, is null: the page is read for its place', () => {
+    const elsewhere = { ...replied, id: 't9', anchor: { ...replied.anchor, round: 1 } };
+    expect(withChange(shown, change(elsewhere))).toBeNull();
+    const onNow = { ...shown, view: { ...shown.view, now: true } };
+    expect(withChange(onNow, change({ ...elsewhere, anchor: { ...elsewhere.anchor, round: 2 } }))).toBeNull();
   });
 
   it('a change to the whole review keeps the chains, its header and permissions applied', () => {

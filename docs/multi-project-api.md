@@ -489,8 +489,9 @@ that copy (or nobody yet).
 
 A comment's, an edit's, a resolve's and a reply's answer carries `change` (ATM-982): what it left the review's page
 showing, `{review: <header>, chain: {id, anchor, comments}, needs_you, can}`, the chain without its place in a view
-(a page keeps the place it has). The page applies it without reading the review again; a chain it doesn't show yet
-(a new one) it reads the page for. Absent when it couldn't be read; the page then reads the review.
+(a page keeps the place it has). The page applies it without reading the review again: a new chain made on the round
+shown it places at its lines, as atm does; one on another round, or on a live review's working copy (which the
+comment makes a round), it reads the page for. Absent when it couldn't be read; the page then reads the review.
 | `POST reviews/<CR>/pokes` | `{body?}` | a poke (`poke`, ATM-611): the user's nudge on the whole review, which its agent hears through its watch (`kind: "poke"`) and answers; never open; refused for an agent | `201`, `{review, poke}` |
 | `POST reviews/<CR>/reopenings` | `{reason}` | an approved or closed review opened again (`reopen`, ATM-1111): it waits on its reviewers, its tasks back in review, the reason a note on each and a resolved comment on the review; refused for an agent (its round reopens it) and on a review that hasn't ended | `201`, its header |
 | `POST reviews/<CR>/drafts` | a comment's `{path?, lines?, side?, quote?, round?, body}`, or `{reply_to, body}`; either with `unfinished?` | a draft of the user's (`draft add`, ATM-612), kept in their state folder, never in the repository; sent with their next decision; refused for an agent. `unfinished: true` (ATM-883): what a comment or reply box held as it was typed, kept so leaving the page never loses it; never sent with a decision, counted, or in an approval's way; the page opens its box again with it, and removes it once the box is sent, added to the review or canceled | `201`, the draft: `{id: d1, at, body, kind: comment\|reply, unfinished?, …}` |

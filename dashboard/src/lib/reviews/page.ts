@@ -310,19 +310,30 @@ export function reviewChangeOf(body: Record<string, unknown>): ReviewChange | nu
   return change && typeof change === 'object' && change.review && change.can ? (change as ReviewChange) : null;
 }
 
-/** The page with `change` applied, so it shows it without reading the review again; null when the page doesn't show
- * its chain (a new one, whose place in the view only a read says), which a read of the page shows instead */
+/** The page with `change` applied, so it shows it without reading the review again: a chain it shows keeps its place;
+ * a new one made on the round shown is placed as atm places it there (`rounds::place`: at its lines, a file's or the
+ * review's nowhere; never drifted, and in the view). Null for a new chain on another round, or on a live review's
+ * working copy (a comment there makes it a round): only a read of the page says where it is */
 export function withChange(page: ReviewPageData, change: ReviewChange): ReviewPageData | null {
   const { chain } = change;
-  if (chain && !page.chains.some((c) => c.id === chain.id)) return null;
+  const known = !chain || page.chains.some((c) => c.id === chain.id);
+  if (chain && !known && (page.view.now || chain.anchor.round !== page.view.round)) return null;
+  const placed = (made: Chain): PlacedChain => ({
+    ...made,
+    placed: made.anchor.path ? made.anchor.lines : null,
+    drifted: null,
+    in_view: true,
+  });
   return {
     ...page,
     review: change.review,
     needs_you: change.needs_you,
     can: change.can,
-    chains: chain
-      ? page.chains.map((c) => (c.id === chain.id ? { ...c, anchor: chain.anchor, comments: chain.comments } : c))
-      : page.chains,
+    chains: !chain
+      ? page.chains
+      : known
+        ? page.chains.map((c) => (c.id === chain.id ? { ...c, anchor: chain.anchor, comments: chain.comments } : c))
+        : [...page.chains, placed(chain)],
   };
 }
 

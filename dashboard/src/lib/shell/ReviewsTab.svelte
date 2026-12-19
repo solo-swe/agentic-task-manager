@@ -241,9 +241,9 @@
     return null;
   }
 
-  /** The change atm answered with shown on the page (ATM-982): a reply, a resolve or an edit, in a chain the page
-   * shows, without reading the review again (its round's diff is what takes time, and they don't change it); any
-   * read still on its way is dropped, its answer older than this. False when there is none to apply: read the page */
+  /** The change atm answered with shown on the page (ATM-982): a comment, a reply, a resolve or an edit, without
+   * reading the review again (its round's diff is what takes time, and they don't change it); any read still on its
+   * way is dropped, its answer older than this. False when there is none to apply (`withChange`): read the page */
   function applied(body: Record<string, unknown>): boolean {
     const made = reviewChangeOf(body);
     const next = made && shown && shown.review.id === made.review.id ? withChange(shown, made) : null;

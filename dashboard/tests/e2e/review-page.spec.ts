@@ -170,6 +170,80 @@ test.describe('a change shown from atm’s answer (ATM-982)', () => {
   });
 });
 
+// ATM-982: each action, from its key to its result painted, within the interaction budget (performance.spec.ts's:
+// 200 ms, twice that on CI). atm's answer is the fake's, at once: this is the page's own work, which waited on a whole
+// read of the review before
+const BUDGET_MS = 200 * (process.env.CI ? 2 : 1);
+
+/** ⌘Enter (Ctrl) in the box `box`, then until `done` holds and two frames are painted: the ms it took */
+function sendTimed(page: Page, box: string, done: string) {
+  return page.evaluate(
+    async ([box, done]) => {
+      const check = new Function(`return (${done})`) as () => boolean;
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const start = performance.now();
+      document
+        .querySelector(box)!
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+      while (!check()) await frame();
+      await frame();
+      await frame();
+      return performance.now() - start;
+    },
+    [box, done],
+  );
+}
+
+test.describe('each action within the interaction budget (ATM-982)', { tag: '@timed' }, () => {
+  /** atm's answer to the next write: the chain `chain` made or changed, the header and permissions as they are */
+  function answering(fake: ReviewFake, comment: string, chain: ReviewFake['data']['chains'][number]) {
+    // The chain as atm sends it: its comments, without its place in a view
+    const sent = { id: chain.id, anchor: chain.anchor, comments: chain.comments };
+    fake.server.answerReviewChanges(201, {
+      review: fake.reference,
+      comment,
+      change: { review: fake.data.review, chain: sent, needs_you: false, can: fake.data.can },
+    });
+  }
+
+  test('a comment, sent with ⌘Enter, is in its line’s place', async ({ page, tasksServer }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    await fake.open('?file=src/app.rs', { realClock: true });
+    await diffOf(page, 'src/app.rs')
+      .locator('.diff-new')
+      .getByRole('button', { name: 'Line 40', exact: true })
+      .first()
+      .click();
+    await box(page).fill('Half a thought');
+    const t1 = fake.data.chains[0];
+    answering(fake, 'c30', {
+      ...t1,
+      id: 't30',
+      anchor: { ...t1.anchor, path: 'src/app.rs', lines: [40, 40], round: fake.data.view.round },
+      comments: [{ ...t1.comments[0], id: 'c30', body: 'Half a thought', resolved: false, replies: [] }],
+    });
+    const ms = await sendTimed(page, '.diff-composer textarea', `document.querySelector('[data-chain="t30"]')`);
+    expect(ms).toBeLessThan(BUDGET_MS);
+  });
+
+  test('a reply, sent with ⌘Enter, is under its comment', async ({ page, tasksServer }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    await fake.open('?file=src/app.rs', { realClock: true });
+    const t1 = fake.data.chains[0];
+    const reply = { ...t1.comments[0], id: 'c31', body: 'Timed reply.', resolved: null, replies: [] };
+    answering(fake, 'c31', { ...t1, comments: [{ ...t1.comments[0], replies: [reply] }] });
+    const chain = page.locator('.diff-view [data-chain="t1"]');
+    await chain.getByRole('button', { name: 'Reply' }).click();
+    await chain.locator('.chain-reply textarea').fill('Timed reply.');
+    const ms = await sendTimed(
+      page,
+      '.diff-view [data-chain="t1"] .chain-reply textarea',
+      `document.querySelector('.diff-view [data-comment="c31"]')`,
+    );
+    expect(ms).toBeLessThan(BUDGET_MS);
+  });
+});
+
 test.describe('rounds and decisions while composing (§3.10)', () => {
   test('a new round never switches the view: the round shown stays, the header offers the new one', async ({
     page,
