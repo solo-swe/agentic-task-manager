@@ -1,0 +1,582 @@
+diff --git a/docs/adr/ADR-018-reviews-redesign.md b/docs/adr/ADR-018-reviews-redesign.md
+index abf31bba..40f83f79 100644
+--- a/docs/adr/ADR-018-reviews-redesign.md
++++ b/docs/adr/ADR-018-reviews-redesign.md
+@@ -59,7 +59,7 @@ Two answers were weighed and both fall short:
+ 3. **A comment's anchor is its line's blame origin**: the file as it was in the origin commit (a `FileVersion`: that
+    commit and the path the file had there) and the line in it. It doesn't move when
+    later commits shift the line. Each review keeps **its own list** of comments.
+-4. **Live reviews** have a baseline and no rounds. A comment on a line not committed yet is anchored to *live*, and
++4. **Live reviews** have a baseline commit and no rounds, no task and no approval; they end by being closed. A comment on a line not committed yet is anchored to *live*, and
+    re-anchored when `atm vcs commit` commits that line.
+ 5. **Both ways of working are supported**: one shared branch, or a branch per task. The project chooses, beside its
+    review mode (§5).
+@@ -71,7 +71,8 @@ Two answers were weighed and both fall short:
+    A comment that can't be followed is shown outdated with its snippet. It is never dropped (§6, C10).
+ 8. **Code annotation comes with it** (CR-453 c17). For any line, range or file at any commit, atm answers which tasks
+    wrote it, which reviews it went through and which comments were made on it, from what is already there: blame, the
+-   line's history, `CommitOwners`, the rounds and the anchors. A code viewer shows it (§4.8; [UI](../reviews-redesign-ui.md) §5).
++   line's history, `CommitOwners`, the rounds and the anchors. The review page shows it behind a toggle, and agents
++   read it with `atm code annotate` (§4.8; [UI](../reviews-redesign-ui.md) §1).
+ 
+ Everything here goes through atm's `VersionControl` trait (atm-vcs), never a VCS directly. Where this document names
+ an operation (blame, reverse blame, a line's history, range comparison, patch identity, a round keep, a rewrite hook),
+@@ -129,9 +130,9 @@ classDiagram
+     version: RecipeVersion
+   }
+   class LiveReview {
+-    worktree: WorktreePath
+-    baseline: Revision
++    baseline: CommitId
+     chains: Vec~Chain~
++    close(note)
+   }
+ 
+   %% Comments and where they point
+@@ -276,7 +277,8 @@ What each one is, and what it promises:
+ - **DiffRecipe:** derived, never stored: the deterministic description of a diff a view asks for (a round, the whole
+   review, a span of rounds). Two commits, the options that change the output (rename detection, the algorithm, context
+   lines, binary files) and a version. It is the cache key.
+-- **LiveReview:** a worktree and a baseline the user may change. It has no rounds.
++- **LiveReview:** the current working tree against a baseline commit the reviewer may change. It has no rounds, no
++  task and no approval: it ends by being closed ([live reviews](../live-reviews-design.md), CR-453 d30 to d45).
+ - **Chain:** a thread of comments at one **Anchor**. It also keeps the round it was made in and the **snippet** of the
+   lines it was made on, so it can still be shown when its lines are gone. Its **Resolution**, once it has one, says
+   who resolved it and when; an open chain has none (not a `resolved: bool`).
+@@ -291,7 +293,7 @@ What each one is, and what it promises:
+   the VCS, never stored (§4.5.1).
+   - `Review`: the whole review.
+ - **LineOwner** and **Owner:** the answer to "whose is this line", derived and cached, never stored.
+-- **LineAnnotation**, **ReviewIndex** and **ChainIndex:** the code viewer's answer for a line (its owner, its history
++- **LineAnnotation**, **ReviewIndex** and **ChainIndex:** the annotations' answer for a line (its owner, its history
+   of changes and their tasks, its review rounds, its comments) and the two derived indexes that find its rounds and
+   comments, never stored (§4.8).
+ - **Rewrite**, **CommitPair** and **RewriteSource:** one history rewrite (rebase, amend, squash) as atm learned it: the
+@@ -544,7 +546,7 @@ pub enum ChangeKind {
+ /// How alike two files are, as the VCS's rename detection measures it: 0 to 100 percent.
+ pub struct Similarity(Percent);
+ 
+-/// A file's versions, newest first, renames followed: what `path_in` and the code viewer (§4.8) walk.
++/// A file's versions, newest first, renames followed: what `path_in` and the annotations (§4.8) walk.
+ pub struct FileHistory {
+     pub versions: Vec<FileVersionChange>,
+ }
+@@ -683,13 +685,13 @@ rewrite made elsewhere: in another clone, by the forge (a rebase merge on GitHub
+ 2. **Whose the new commits are** is already right: they have no `CommitOwners` entry yet, so `task_of` falls back to
+    the task key in their messages (C14), which every `atm vcs commit` writes.
+ 3. **The rewrite is found** the next time atm looks at the task's history: `atm review round`, `atm vcs commit` on
+-   the task, the review page or the code viewer. Each one notices that the last round's commit (or the task's last
++   the task, the review page or `atm code annotate`. Each one notices that the last round's commit (or the task's last
+    recorded commit) is no longer an ancestor of the branch.
+ 4. **It is paired** by `rewrite_map` (§4.6), comparing the two sides of the fork: the old range is the fork point to
+    the old commit, the new range the fork point to the branch's head. The fork point is the newest commit both still
+    share (in git, `git range-diff old...new`).
+ 5. **Then it is recorded and applied.** The two commands record it at once, before their own write: `atm review round`
+-   needs the round before's commit mapped, or `add_round` refuses (§4.1). The review page and the code viewer only
++   needs the round before's commit mapped, or `add_round` refuses (§4.1). The review page and `atm code annotate` only
+    read, so they use the derived `Rewrite` in memory, cached like any recipe, until a command records it.
+ 6. **Once recorded**, it is committed beside the reviews (§7), so every other clone applies the same pairs rather than
+    comparing again.
+@@ -717,9 +719,11 @@ fn reanchor_live(review: &mut LiveReview, commit: &CommitId, vcs: &impl VersionC
+ 
+ ### 4.8 Code annotation: what is behind a line
+ 
+-The model gives a use case of its own (CR-453 c17): a **code viewer**. Open any file at any commit (or the working
+-copy), and every line, range of lines, or the whole file shows the tasks that wrote it, the reviews it went through,
+-and the comments made on it. Nothing new is stored. Each answer is a lookup on what the design already has: the
++The model gives a use case of its own (CR-453 c17): **line annotations**. For any line, range of lines or whole file,
++at any commit (or the working copy): the tasks that wrote it, the reviews it went through, and the comments made on
++it. The review page shows them when asked (a toggle, then per-line buttons: [UI](../reviews-redesign-ui.md) §1), and
++agents read them with `atm code annotate` (§11, decision 4). A repository view built on them, a file browser beside the
++tasks, is a capability of its own, designed later (CR-453 d49). Nothing new is stored. Each answer is a lookup on what the design already has: the
+ VCS's blame and line history, `CommitOwners`, the reviews' rounds, and the chains' anchors.
+ 
+ | Asked for a line | Answered by | From |
+@@ -778,7 +782,7 @@ struct ChainRef {
+ The answer for one line, then for a range and for a file:
+ 
+ ```rust
+-/// Everything behind one line, as the code viewer shows it.
++/// Everything behind one line, as the review page's annotations and `atm code annotate` show it.
+ struct LineAnnotation {
+     line: LineNumber,
+     /// The task that wrote the line as it is now (its blame origin's owner)
+@@ -1018,8 +1022,9 @@ On a conflict, nothing is merged. The task goes back to the agent with the confl
+ the shared branch in, resolves, commits, and opens a round, which shows the resolution as A's (C9). The reviewer
+ approves again.
+ 
+-**C12. A live review.** The baseline is `HEAD` by default, and the user may change it to any branch or commit; changing
+-it changes what's shown, never the anchors. A comment on a committed line is anchored by origin. A comment on an
++**C12. A live review.** The current working tree against a baseline commit: `HEAD` by default, which the user may
++change to any commit (a branch picked is resolved to its commit). Changing it changes what's shown, never the anchors.
++It has no task and is never approved; it ends by being closed. A comment on a committed line is anchored by origin. A comment on an
+ uncommitted line is `Live`: its path, line and the line's content. At `atm vcs commit`, `reanchor_live` (§4.7) gives it
+ the new commit's origin. A live comment whose line is discarded, never committed, stays in the live review's list,
+ outdated, with its snippet.
+@@ -1090,7 +1095,7 @@ The diagrams in this document are Mermaid's `gitGraph`: that is the diagram's na
+ ## 8. The UI
+ 
+ The screens are designed in [their own document](../reviews-redesign-ui.md): the review page (§1 there), comments
+-that moved or went (§2), live reviews (§3), settings and the project (§4), and the code viewer (§5). This ADR decides
++that moved or went (§2), live reviews (§3), and settings and the project (§4). This ADR decides
+ the model they show; that document can change without a new ADR.
+ 
+ ## 9. Consequences
+@@ -1129,8 +1134,9 @@ the model they show; that document can change without a new ADR.
+    1), recipes derived by the views instead of `.diff` files, the
+    round keeps, the cache, `--file` as a view, old reviews read as they are, and blame and reverse blame
+    in atm-vcs.
+-2. **Lines attributed to tasks:** `attribute()` (§4.3), cached, with deleted lines and the lines' history; the review page's
+-   owners, annotate, color or hide, and the folded runs (UI §1); `atm review show` too.
++2. **Lines attributed to tasks:** `attribute()` (§4.3), cached, with deleted lines and the lines' history; the review
++   page's file tree toggle (this review, or everything in the range) and its optional coloring of this review's lines
++   (UI §1); `atm review show` too.
+ 3. **Comments anchored by blame origin:** the anchor (§4.4), each review's own list, `place()` (§4.5), the comment
+    states (UI §2), and live comments re-anchored at `atm vcs commit` (§4.7, UI §3).
+ 4. **Rewritten history:** the `Rewrite` (§4.6), recorded and applied, built by `rewrite_map` through the range
+@@ -1138,8 +1144,9 @@ the model they show; that document can change without a new ADR.
+    `atm db init` installs and `atm doctor` warns about when missing (§4.6).
+ 5. **A branch per task, as a project's choice:** the setting (§5.1, UI §4), the loop's branch, merge on approval and
+    its conflict round (§5.2). The skills and `docs/agent/` say so, and the agent sandbox runs.
+-6. **Code annotation, the code viewer and `atm code annotate`:** `ReviewIndex`, `ChainIndex` and `annotate()` (§4.8), a
+-   route for a line, a range and a file, the viewer (UI §5), and the command agents use. After 2 and 3, which it reads.
++6. **Line annotations and `atm code annotate`:** `ReviewIndex`, `ChainIndex` and `annotate()` (§4.8), a route for a
++   line, a range and a file, the review page's Annotations toggle with its per-line CR, Task and Comment buttons and
++   popups (UI §1), and the command agents use. After 2 and 3, which it reads.
+    The route and the command are new entry points, so the security document is updated with them; the skills say when
+    an agent asks before changing a line, and the agent sandbox runs.
+ 
+@@ -1149,12 +1156,18 @@ the model they show; that document can change without a new ADR.
+    `atm doctor` warns when it is missing (§4.6).
+ 3. **The split:** all six tasks in this sprint.
+ 4. **Code annotation for agents:** yes. `atm code annotate <path>[:<first>-<last>] [--at <commit>] [--json]` prints
+-   the same answer as the viewer, so an agent sees a line's tasks, reviews and comments before it decides to change
+-   it. The skills point to it.
++   the same answer as the review page's annotations, so an agent sees a line's tasks, reviews and comments before it
++   decides to change it. The skills point to it.
++5. **The review page stays simple** (CR-453 d47): files, diff and comments; annotations only when toggled on.
++6. **A live review** (CR-453 d30 to d45) is the current working tree against a baseline commit, with no task and no
++   approval, and ends by being closed ([live reviews](../live-reviews-design.md)).
++7. **The repository view** (a file browser beside the tasks, CR-453 d49) is not part of this redesign: a backlog task.
+ 
+ **The sprint's other tasks this changes:**
+-- **ATM-628** (the live review flow): live comments are anchored to their line in the working copy and move onto the
+-  commit when `atm vcs commit` commits it (§4.7). That answers its question of what a commit does to a live review.
++- **ATM-628** (the live review flow): settled differently on CR-453 (d36 to d45). A live review has no task and no
++  approval, and ends by being closed ([live reviews](../live-reviews-design.md) §4, §5), so tying one to a task and
++  approving it go. What is left of it is saving a live view once commented on, and the build of the updated design.
++- **ATM-1127** (drafts stranded by one refusal): with anchors by origin, a draft on any line the page shows is taken.
+ - **ATM-980** (a draft survives updates): a draft is placed as a comment is, by its line's blame origin (§4.4), so a
+   new round moves it with its line.
+ - **ATM-1020 and ATM-1111** (commenting on any file the page shows): with anchors by origin, a comment is taken on any
+diff --git a/docs/live-reviews-design.md b/docs/live-reviews-design.md
+index 269d13a1..6653a628 100644
+--- a/docs/live-reviews-design.md
++++ b/docs/live-reviews-design.md
+@@ -1,13 +1,13 @@
+ # Live reviews without rounds (ATM-1123)
+ 
+-Agreed on CR-443 (t2, c10 to c13): a live review has **no rounds**. It is the diff of a chosen working tree against a
+-chosen branch or commit, as it is now. This replaces [code-review-design.md §3.5](code-review-design.md#35-live-reviews)'s
+-checkpoints. Review rounds of commits are ATM-1071's ([ADR-018, the reviews redesign](adr/ADR-018-reviews-redesign.md)).
+-This design is independent of the choices that analysis asks for, whichever way they go.
++Agreed on CR-443 (t2, c10 to c13): a live review has **no rounds**. It is the diff of the working tree against a
++**baseline commit** the reviewer picks, as it is now. This replaces [code-review-design.md §3.5](code-review-design.md#35-live-reviews)'s
++checkpoints. Review rounds of commits are ATM-1071's ([ADR-018, the reviews redesign](adr/ADR-018-reviews-redesign.md)),
++whose anchors live comments share (§3).
+ 
+-Four things the task leaves open decide the build: what *against* means once the agent commits (§2), how a comment
+-follows the tree with no round (§3), what an approval keeps (§4), and what a live review becomes when it ends
+-unapproved (§5).
++Hakan settled the rest on CR-453 (d30 to d45, 2026-12-19): a live review looks at the current working tree only, has
++no task, is never approved, and ends by being closed. It is a place to look at work as it is made and talk about it,
++not a gate.
+ 
+ ## 1. Today
+ 
+@@ -18,107 +18,77 @@ followed through the rounds after it like any other (§3.6). An approval is of t
+ the working tree against the base is still that checkpoint's patch (`live_approval_for`, `approval_of`).
+ 
+ So a review watched for an afternoon gathers dozens of rounds nobody asked for, each a full copy of the diff, and the
+-page's round picker fills with them.
++page's round picker fills with them. And its approval stands in for a code review, though it approves no task's
++commits.
+ 
+ ## 2. What is compared
+ 
+-A live review records **where** and **against what**, and nothing else about the change:
++The working tree the review was opened in, against one **baseline commit**:
+ 
+ ```json
+-"live": { "worktree": ".", "against": { "commit": "9f2c…" } }
+-"live": { "worktree": "../atm-agent-2", "against": { "branch": "main" } }
++"live": { "baseline": "9f2c…" }
+ ```
+ 
+-- **`worktree`**: the project's own working tree (`.`) or one of its worktrees (`git worktree list`, as atm lists them
+-  for its worktrees), named by its path from the project's root as git lists it. On a machine where that folder isn't a
+-  worktree of the project (a clone elsewhere), the page says so and shows the review's comments without a diff.
+-- **`against`**, picked when it is opened:
+-  - **a commit**: `HEAD` by default, **resolved to its commit when the review is opened** and kept. Read live, `HEAD`
+-    would move with every commit the agent makes, and the diff would empty itself each time. Kept, it is today's base:
+-    the change since the review began, committed or not.
+-  - **a branch** (`main`, the sprint's branch): the working tree against **its merge base with the worktree's `HEAD`**,
+-    worked out at each look, as GitHub compares a pull request. Then commits on that branch made meanwhile aren't in
+-    the diff, and a merge of it into the worktree drops out of it.
++- **The working tree** is the current one: the folder the review was opened from. There is no choice of another
++  worktree. A review of another worktree's work is opened in that worktree.
++- **The baseline** is a commit. It is `HEAD` when the review is opened, resolved to its commit and kept, so the agent's
++  commits don't empty the diff. The reviewer can change it at any time, on the page or with `atm review live
++  --baseline <commit>`. A branch name picked there is resolved to its commit then, and kept as a commit too.
++- **The diff** is the working tree against the baseline, every file it changes (atm's task folder never, as today).
+ 
+-The page shows that diff **as it is now**, every file the working tree changes (atm's task folder never, as today),
+-and follows it: the store's subscription watches **that worktree's** folder (`subscribe_working_copy`, today the
+-project's root).
++The page follows the working tree as it changes, by the rule every review page keeps (ATM-981): **nothing moves while
++the reader reads.** A change shows as a toast counting what came ("3 files changed · Show"), and Show applies it in
++place, the reader's place kept. No scroll, no flicker, no reflow.
+ 
+-## 3. Comments follow the text, not a round
++## 3. Comments follow their lines
+ 
+-A live comment's anchor has **no round** (`round: 0`, written as no `round`). It keeps what it has today: the file,
+-the side, the lines and the quoted text.
++That a comment follows its text, not a round, holds for every review, not only live ones: it is ADR-018's anchor
++(§2, decision 3). A live review uses the same two anchors:
+ 
+-At each look, atm places it in the diff as it is now (`place` for live reviews, beside the rounds' `place`):
++- **A line that is committed** (its text the same in `HEAD` as in the working tree) is anchored by its blame origin,
++  `LineOrigin`: the file as it was in the commit that last changed the line, and the line in it. Found again with
++  `place()` (ADR-018 §4.5), like any review's comment.
++- **A line not committed yet** is anchored `Live`: its path, its line in the working tree and the line's text. When
++  `atm vcs commit` commits that line, the anchor becomes the new commit's origin (ADR-018 §4.7). Until then, it is
++  found by its text, nearest its line, or shown as outdated with its snippet when the text is gone.
+ 
+-1. its lines still hold its quote: there;
+-2. else the quote found again in the file, the occurrence nearest its lines (`find_quote`, as rounds find a moved
+-   quote): there, the lines it was made on kept as they were written;
+-3. else (the file gone, the quote changed): **outdated**, listed under its file with its quote, as a drifted chain is
+-   today.
++A whole-file comment anchors to the file, and a whole-review one to the review, as today.
+ 
+-Rounds follow a comment through the hunks between two trees first, the quote after that. A live review has no earlier
+-tree to diff from: the comment's quote is all that says where it was. So a comment on a line no longer unique (a lone
+-`}`) can land on the nearest copy. That is the price of no rounds. A whole-file comment (no lines) and a whole-review
+-one place as today.
++## 4. No approval
+ 
+-The old side is the *against* commit's text. For a commit it never changes; for a branch its merge base can. An old-side
+-comment is placed the same way, in that text.
+-
+-## 4. What an approval keeps
+-
+-An approval is of the diff **as the approver saw it**, kept in the review folder:
+-
+-- `approved.diff`: the patch at the moment of approving, the working tree against the *against* commit then resolved;
+-- in `review.md`'s `live` record: `"approved": { "against": "<commit>", "sha256": "<the patch's>" }`.
+-
+-`done` (and the board's "approved, unchanged") compares the task's worktree against that **commit** with the patch's
+-SHA-256, as `live_approval_for` compares patches today. The agent commits its work before `done` (rule 4). Committed, the
+-diff against the same commit is the same, so the approval holds. Any change since, committed or not, makes it stale,
+-as today.
+-
+-A **hidden ref** (`refs/atm/live/CR-9`, a commit of the working tree, as `git stash create` makes one) was the other
+-way. It would keep the tree, not just its diff, but a ref isn't pushed or fetched unless asked for. The review folder
+-is committed and pushed, so a reviewer on another machine, or the board, has `approved.diff`. The patch is all `done`
+-needs, and the page shows it as *What was approved*.
++A live review has no task, so there is nothing for an approval to reach: no Approve, no Request changes. Its decisions
++are **Comment** and **Close**. A task's code review is a commit review (ADR-018), and a live review never stands in for
++one: `done` no longer looks for an approved live review (`live_approval_for` and `approval_of` go).
+ 
+ ## 5. Ending one
+ 
+-- **Approved:** as today, every top-level comment resolved. The review is `approved` and keeps no live diff. The page
+-  shows `approved.diff`, the comments placed in it (§3).
+-- **Not approved when the task is finished:** the agent asks for a round as always (`atm review round CR-9`, a commit
+-  range under ATM-1071). The round is round 1 and the review is `waiting`. Its live comments are placed in round 1's new
+-  side by the same rule (§3). From then on, a chain stays where that placed it, or outdated, and follows the rounds as
+-  any chain does.
+-- **Closed:** as today.
++**Closed**, by the person who opened it or a reviewer, with an optional note. Its comments stay, readable on its page
++and in `atm review comments`. Nothing else ends it, and it never becomes a commit review. A conversation that should
++carry into a task's review is linked from there.
+ 
+ ## 6. What goes, what stays
+ 
+-- **Goes:** checkpoints. A comment or an approval on a live review writes no round. `checkpoint_now`, `working_now`
+-  and the rule table's checkpoint row go.
+-- **Stays readable:** live reviews already written with `working` rounds. They show as they do today, rounds and all.
+-  Only a review with a `live` record and no rounds is read the new way.
+-- **The page:** a live review's header picks the worktree and *against* (a branch or a commit, `HEAD` by default). It
+-  has no round picker. An approved one shows *What was approved*.
+-- **The CLI:** `atm review live [--worktree <path>] [--against <branch or commit>]` (`--base` stays as another name for
+-  a commit). `atm review show` prints the *against* and the worktree. `atm review comments` prints a live chain's lines
+-  as placed now, or *outdated*.
++- **Goes:** checkpoints (`checkpoint_now`, `working_now`, the rule table's checkpoint row); approving and requesting
++  changes on a live review; `approved.diff`; `done`'s live approval; the choice of worktree and of a branch's merge
++  base.
++- **Stays readable:** live reviews already written with `working` rounds, and approved ones. They show as they do
++  today, rounds and all. Only a review with a `live` record and no rounds is read the new way.
++- **The page:** a live review's header has the baseline picker (`HEAD`, a branch, a commit: each resolved to a commit),
++  **Close**, and nothing else; no round picker, no Approve.
++- **The CLI:** `atm review live [--baseline <commit>]` opens one, or with an open one, moves its baseline (`--base`
++  stays as another name). `atm review show` prints the baseline. `atm review comments` prints a live chain's lines as
++  placed now, or *outdated*.
++- **The skills and `docs/agent/`:** an approved live review no longer finishes a task. The do-task and loop skills say
++  so, and the agent sandbox runs.
+ 
+ ## 7. Tests
+ 
+ - Unit (atm-review, atm-lib, on `FakeRepository` and the memory store):
+-  - *against* a commit and a branch, its merge base moved;
+-  - each placement: kept, found again, outdated, the file gone, old side;
+-  - an approval written then checked: unchanged, committed unchanged, changed, changed back;
+-  - a round ending a live review, its chains placed.
+-- CLI suite: `atm review live` with each option, `show` and `comments` on a live review.
+-- e2e: picking the worktree and *against* on the page, a comment following an edit, *What was approved*.
+-
+-## Questions
+-
+-1. **A branch's merge base worked out at each look (§2), or kept when the review is opened?** At each look is how
+-   pull requests behave, and what a sprint branch moving under a long review wants. Kept is simpler, but a merge of the
+-   branch into the worktree then shows in the diff. I propose at each look.
+-2. **Approving keeps the patch (§4), not a hidden ref?** I propose the patch: it travels with the review folder.
+-3. **An unapproved live review becomes round 1 of an ordinary review (§5), its chains placed there?** The other way
+-   is for the agent to open a new review, which drops the conversation. I propose round 1.
++  - the baseline: `HEAD` resolved and kept, changed by the reviewer, a branch resolved to its commit;
++  - each anchor: a committed line by origin, an uncommitted line live, re-anchored at `atm vcs commit`, found by its
++    text, outdated;
++  - the decisions: Comment and Close only; Approve and Request changes refused on a live review;
++  - `done` no longer accepts a live review's approval.
++- CLI suite: `atm review live` opening one and moving its baseline, `show` and `comments` on a live review.
++- e2e: changing the baseline on the page; a change to the working tree held behind the toast, nothing moving; a
++  comment following an edit; Close.
+diff --git a/docs/reviews-redesign-ui.md b/docs/reviews-redesign-ui.md
+index cd91ba8d..7e587e90 100644
+--- a/docs/reviews-redesign-ui.md
++++ b/docs/reviews-redesign-ui.md
+@@ -1,68 +1,98 @@
+-# The reviews redesign's UI: the review page, comments, live reviews and the code viewer
++# The reviews redesign's UI: the review page, comments and live reviews
+ 
+ What [ADR-018](adr/ADR-018-reviews-redesign.md) (the reviews redesign) shows in the dashboard. The ADR decides the
+-model: rounds as commits, lines owned by tasks, comments anchored by blame origin, and code annotation. This document
++model: rounds as commits, lines owned by tasks, comments anchored by blame origin, and line annotations. This document
+ designs the screens that show it. References like "ADR-018 §4.8" or "C3" are to the ADR and its cases (§6).
+ 
++**Simple first** (CR-453 d47): a typical review shows its diff and its comments, nothing else. Who owns each line, and
++its history, are there when asked for, never in the way.
++
+ ## 1. The review page
+ 
+-A round's diff, every line marked with its owner. A choice in the toolbar says how other tasks' lines show: annotate
+-(the default), color, or hide. The range picker chooses one round (what it changed since the round before), several
+-rounds together, or the whole review (from the baseline).
++Three columns, the outer two collapsible:
++
++- **Left: the file tree.** A toggle at its top: *This review* (the files this review's tasks changed, the default) or
++  *Everything in the range* (every file the range changes, other tasks' too).
++- **Middle: the diff.** No gutter beyond the line numbers and the `+` to comment. An option colors this review's lines
++  and the range's other lines differently; off by default.
++- **Right: the comments.**
+ 
+-The Overview's description part is as ATM-1115 made it: round 1's note (the review's description) first, then each
+-later round's note under it, newest first, folded. The Diffs tab shows the note of the round picked, beside its diff.
++The range picker chooses one round (what it changed since the round before), several rounds together, or the whole
++review (from the baseline). The Overview's description part is as ATM-1115 made it: round 1's note (the review's
++description) first, then each later round's note under it, newest first, folded. The Diffs tab shows the note of the
++round picked, beside its diff.
+ 
+-```wireframe {alt="The review page: rounds picker and the annotate, color or hide choice in the toolbar; the diff with a gutter naming each line's task, other tasks' lines dimmed, a fold for hidden lines, and an outdated comment with its snippet"}
++```wireframe {alt="The review page: a file tree on the left with a This review or Everything in the range toggle, the diff in the middle with only line numbers, and the comments on the right"}
+ window "CR-453 · Review rounds and task branches" device=desktop:
+   header:
+     row justify=between:
+       text "CR-453 · ATM-1071 · waiting" bold
+       row:
+         combo "Show" value="Round 3" options="Round 1, Round 2, Round 3, Rounds 2 to 3, The whole review" id=range
+-        combo "Other tasks' lines" value="Annotate" options="Annotate, Color, Hide" id=others
++        toggle "Annotations" off id=annotations
+         button "Approve" primary
+   row:
+-    col 260:
++    col 240:
+       panel:
++        row id=scope:
++          radio "This review" selected group="files"
++          radio "Everything in the range" group="files"
+         tree:
+           node "crates/atm-review/src" icon="folder":
+-            node "rounds.rs · 42 lines" selected
+-            node "store.rs · 8 lines"
++            node "rounds.rs" selected
++            node "store.rs"
+           node "docs" icon="folder":
+             node "adr/ADR-018-reviews-redesign.md"
+-        text "2 files changed only by other tasks, not listed" muted size=small id=hidden
+     col fill:
+       panel:
+         text "rounds.rs" bold
+-        row:
+-          text "ATM-1071" size=small
+-          text "+  pub fn add_round(&mut self, commit: CommitId, note: Markdown) …"
+-        row:
+-          text "ATM-1080" muted size=small id=other
+-          text "+  let options = DiffOptions::default();" muted
+-        row:
+-          text "ATM-1071" size=small
+-          text "+  self.rounds.push(Round { number, commit, note, at });"
+-        text "··· 12 lines of ATM-1080 ···" muted id=fold
+-        section "Outdated: changed by X1 (ATM-1080)" badge="c9":
+-          text "> let head = picked.last()" muted
+-          text "Hakan Serce: is this still needed once a round is a commit?"
++        text "41 +  pub fn add_round(&mut self, commit: CommitId, note: Markdown) …"
++        text "42 +      let options = DiffOptions::default();"
++        text "43 +      self.rounds.push(Round { number, commit, note, at });"
++    col 300:
++      panel:
++        text "Comments" bold
++        section "rounds.rs:41" badge="c3":
++          text "Hakan Serce: should the number come from the store?"
+           button "Reply"
+ annotation "One round, a span of rounds, or the whole review" target="range" position=bottom
+-annotation "How other tasks' lines show: a mark, a color per task, or folded away" target="others" position=bottom
+-annotation "Each line's owner: its blame origin's task" target="other" position=left
+-annotation "Hide folds other tasks' lines into one line that opens" target="fold" position=left
+-annotation "Files changed only by other tasks are left out, and counted" target="hidden" position=right
++annotation "This review's files, or every file the range changes" target="scope" position=right
++annotation "Off by default: turns on the per-line buttons (below)" target="annotations" position=bottom
++```
++
++**Annotations, when turned on.** Hovering a line shows small buttons to the left of its `+`: **CR**, **Task** and
++**Comment**, each only when the line has one (ADR-018 §4.8):
++
++- **Task:** the tasks that changed the line, newest first;
++- **CR:** the reviews and rounds it went through;
++- **Comment:** the comments made on it, in any review, those on an earlier version marked as such.
++
++A click opens a small popup listing them. With one item, the click opens it at once. Each item opens in a new tab:
++a task on its page, a review at its round, a comment in the review it was made in, at the comment.
++
++```wireframe {alt="Annotations on: a hovered line shows CR, Task and Comment buttons left of the plus, and the Comment popup lists two comments from earlier reviews"}
++window "CR-453 · annotations on" device=desktop:
++  panel:
++    row id=buttons:
++      button "CR"
++      button "Task"
++      button "Comment"
++      text "42 +      let options = DiffOptions::default();"
++    section "Comments on this line" id=popup:
++      list:
++        item "CR-443 · c7 · Hakan Serce: is this option still needed?" chevron
++        item "CR-401 · c2 · on an earlier version, changed by ATM-1080" chevron
++annotation "Shown on hover, only for what the line has" target="buttons" position=top
++annotation "One item opens at once; several list here, each opening in a new tab" target="popup" position=right
+ ```
+ 
+-- **Owners** are named in a gutter (annotate), or shown as a color per task with a legend (color). With hide, a run
+-  of other tasks' lines folds into one line that opens on a click.
+-- **"Also changed by"**: a line both tasks changed (C3) shows the task that changed it last, with a mark that opens
+-  "also changed by ATM-1071 in A1".
+-- **Unknown lines** (C14) show the commit's short ID and author in place of a task.
+-- **Deleted lines** show their deleter's task the same way.
+-- **Renamed files** (C6) show both paths, old → new, and how alike the two are.
++What else a line can show, in the popups and the coloring:
++
++- **"Also changed by"**: a line both tasks changed (C3) belongs to the task that changed it last; the Task popup lists
++  both.
++- **Unknown lines** (C14) list the commit's short ID and author in place of a task.
++- **Deleted lines** list their deleter's task the same way.
++- **Renamed files** (C6) show both paths in the tree, old → new, and how alike the two are.
+ 
+ ## 2. Comments that moved or went
+ 
+@@ -85,69 +115,41 @@ a deleted line; or lost after a rewrite. Each one opens at the round it was made
+ 
+ ## 3. Live reviews
+ 
+-```wireframe {alt="A live review: the baseline picker, the working tree's changes, and a comment on an uncommitted line marked live"}
+-window "Live review · my worktree" device=desktop:
++The current working tree against a baseline commit ([live reviews](live-reviews-design.md)): no rounds, no task, no
++approval.
++
++```wireframe {alt="A live review: the baseline picker and Close in the header, the working tree's changes, and a comment on an uncommitted line marked live"}
++window "Live review · agentic-task-manager" device=desktop:
+   header:
+     row justify=between:
+       text "Live review · agentic-task-manager" bold
+-      combo "Against" value="HEAD" options="HEAD, code-reviews-that-work, main, a commit…" id=baseline
++      row:
++        combo "Baseline" value="HEAD (9f2c1a0)" options="HEAD, code-reviews-that-work, main, a commit…" id=baseline
++        button "Close"
+   panel:
+     text "crates/atm-review/src/rounds.rs · not committed" bold
+     text "+  fn reanchor_live(review: &mut LiveReview, commit: &CommitId)"
+     section "Live comment" badge="live" id=live:
+       text "Hakan Serce: name the commit in the error"
+       text "Moves onto the commit when atm vcs commit commits this line" muted size=small
+-annotation "Any branch or commit: changes what shows, never the anchors" target="baseline" position=bottom
++annotation "A commit; a branch picked is resolved to its commit. Changes what shows, never the anchors" target="baseline" position=bottom
+ annotation "Anchored to live until committed, then to the new commit" target="live" position=right
+ ```
+ 
+-A live comment is anchored to its line in the working copy until `atm vcs commit` commits that line (ADR-018 §4.7).
++A change to the working tree shows as a toast; nothing moves until the reader applies it, and then their place is kept
++(ATM-981's rule, as every review page).
+ 
+ ## 4. Settings and the project
+ 
+-- **Project settings ▸ Workflow:** *Branches*, with *One shared branch* or *A branch per task, merged on approval*, each
+-  with a line on what it means and what it suits (ADR-018 §5.1). It is shown beside the review mode, since the two are
+-  chosen together.
++- **Project settings ▸ Workflow:** *Branches*, with *One shared branch* (the default) or *A branch per task, merged on
++  approval*, each with a line on what it means and what it suits (ADR-018 §5.1). It is shown beside the review mode,
++  since the two are chosen together.
+ - **The task's details:** with a branch per task, the task's branch and whether it is merged. With either model, the
+   task's reviews and how many of its lines each round holds.
+ - **The Code Reviews list:** unchanged, but a review whose chains went outdated since the last visit says how many.
+ 
+-## 5. The code viewer
+-
+-A file of the project at a commit (`HEAD` by default) or in the working copy, read-only, with a gutter naming each
+-line's task (from one blame, ADR-018 §4.8). Selecting a line or a range opens its panel: the tasks that changed it,
+-newest first, the review rounds it went through, and its comments, those on an earlier version marked as such. The
+-file's header lists its tasks and reviews, and the comments on the file or on lines since deleted. Every task, review
+-and comment links to its own page. It opens from a file in the document viewer, from a line of a diff, and from a
+-task's files.
+-
+-```wireframe {alt="The code viewer: a file with a gutter naming each line's task; a selected range's panel listing its tasks, its review rounds and its comments, one on an earlier version"}
+-window "Code · crates/atm-review/src/rounds.rs" device=desktop:
+-  header:
+-    row justify=between:
+-      text "crates/atm-review/src/rounds.rs" bold
+-      combo "At" value="HEAD" options="HEAD, the working copy, a branch, a commit…" id=at
+-    text "Tasks: ATM-1071, ATM-1080, ATM-786 · Reviews: CR-453, CR-443 · 2 comments on deleted lines" muted size=small
+-  row:
+-    panel:
+-      text "ATM-1071  41  pub fn add_round(&mut self, commit: CommitId, note: Markdown)"
+-      text "ATM-1071  42      let number = self.next_round();" id=selected
+-      text "ATM-1080  43      let start = self.start_of(number);"
+-      text "ATM-786   44      if !vcs.is_ancestor(start, &commit)? {" muted
+-    panel:
+-      text "Lines 42–43" bold
+-      section "Tasks":
+-        text "ATM-1080 · 43 · 2026-12-17"
+-        text "ATM-1071 · 42 · 2026-12-15"
+-      section "Reviews":
+-        text "CR-453 round 6 · CR-443 round 2"
+-      section "Comments" badge="2":
+-        text "Hakan Serce: should the number come from the store?"
+-        text "On an earlier version, changed by ATM-1080's commit" muted size=small
+-        button "Open in CR-443"
+-annotation "Any commit, or the working copy" target="at" position=bottom
+-annotation "One line or a range: its tasks, reviews and comments" target="selected" position=right
+-```
++## 5. Not here: the repository view
+ 
+-A file whose path changed shows its history under each path it had (ADR-018 §4.5.1), and a line's panel names the
+-path its file had in each change.
++A view of the project's files beside the tasks and reviews, as a code host's repository view (a tree on the left, a
++file on the right), is a capability of its own, apart from reviews, and may replace the Documents tab. It is designed
++later, in a backlog task of its own (CR-453 d49). Line annotations (§1) need nothing from it.
