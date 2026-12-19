@@ -7,7 +7,7 @@ tasks = ["ATM-1134"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T08:03:13Z
-updated = 2026-12-19T08:03:13Z
+updated = 2026-12-19T08:23:56Z
 +++
 
 CR-453's page took 14 s because each round's tree was rebuilt over and over. Now each round's tree is rebuilt once per load: 0.36 s for any view of CR-453 on a release atm (CR-459: 0.11 s).
