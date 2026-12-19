@@ -23303,7 +23303,7 @@
       "description": "The review page has two designs, and neither names the other:\n\n- [the reviews redesign's UI](docs/reviews-redesign-ui.md), ADR-018's screens (CR-453 d47): the file tree's *This review* / *Everything in the range*, the diff, the comments, the Annotations toggle, comments that moved or went (§2), live reviews (§3), settings (§4). ATM-1129, ATM-1130, ATM-1123 and ATM-1133 build from it.\n- [the review page design](docs/review-page-design.md), ATM-913's: one page without tabs, the header and its decisions, the threads sidebar, the document bar, both sidebars closing, the toast, a fixed page and zoom, the keys. ATM-1136 to ATM-1142 build from it.\n\nTwo sets of tasks would change one page from two specs.\n\n## Change\n- Merge them into **one document**, `docs/review-page-design.md`: every screen of the page in it, where the two agree said once, where they differ settled with Hakan in the review.\n- `docs/reviews-redesign-ui.md` goes; [ADR-018](docs/adr/ADR-018-reviews-redesign.md) §8 and every task that links it point to the merged document and its sections.\n- The tasks that build the page (ATM-1129, ATM-1130, ATM-1123, ATM-1133, ATM-1136 to ATM-1142) are checked against it, and edited where a section or a piece moved.\n\n## Done when\nThe merged document is reviewed and approved with Hakan, the old one is gone, and no task or document links it.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/review-page-design.md",
@@ -23311,7 +23311,7 @@
         "docs/adr/ADR-018-reviews-redesign.md"
       ],
       "created_at": "2026-12-19T08:29:03Z",
-      "updated_at": "2026-12-19T22:40:06Z",
+      "updated_at": "2026-12-19T22:41:30Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23363,12 +23363,29 @@
           "kind": "review",
           "text": "CR-484: The review page tasks point at the merged design",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T22:41:21Z",
+          "kind": "note",
+          "text": "Approved: in CR-484 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T22:41:30Z",
+          "kind": "outcome",
+          "text": "One review page design (docs/review-page-design.md), the old UI doc gone, and every task building the page links its sections. Approved in CR-474 and CR-484.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
         {
           "from": "2026-12-19T11:14:53Z",
           "to": "2026-12-19T19:09:20Z",
+          "outcome": "approved"
+        },
+        {
+          "from": "2026-12-19T22:40:06Z",
+          "to": "2026-12-19T22:41:21Z",
           "outcome": "approved"
         }
       ],
@@ -23403,7 +23420,12 @@
         "email": "hakanserce@gmail.com"
       },
       "review_requested_at": "2026-12-19T22:40:06Z",
-      "review_state": "waiting"
+      "completed_at": "2026-12-19T22:41:30Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28d96-f3f2-7368-a1bd-6058e270a5e6",

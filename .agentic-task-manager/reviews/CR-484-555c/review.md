@@ -2,12 +2,12 @@
 id = "01a29076-5eea-7391-960a-6105c849555c"
 number = 484
 title = "The review page tasks point at the merged design"
-status = "open"
+status = "approved"
 tasks = ["ATM-1146"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T22:40:06Z
-updated = 2026-12-19T22:40:06Z
+updated = 2026-12-19T22:41:21Z
 +++
 
 The last part of ATM-1146, which you asked to see in a new review: the task edits CR-474 listed, now made. CR-474 approved the merged design itself.
