@@ -395,3 +395,78 @@
     />
   {/if}
 </div>
+
+<style>
+  /* ATM-1144: from app.css */
+  .graph-container {
+    position: relative;
+    border-radius: var(--radius-lg);
+    /* Takes exactly the panel's height (basis 0), so the SVG's size never pushes the page longer */
+    flex: 1 1 0;
+    min-height: 400px;
+    overflow: hidden;
+    /* The toolbar and the hint adapt to the panel's width (T-341, GraphControls' container query) */
+    container: graph / inline-size;
+  }
+  .graph-container:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  svg.dep-graph {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  svg.dep-graph.panning {
+    cursor: grabbing;
+  }
+  svg.dep-graph text {
+    font-family: var(--font-sans);
+    font-size: var(--text-xs);
+  }
+  /* Grayed out (.graph-dimmed, app.css, the Agents tab's too), a hovered task shows more */
+  .graph-node.graph-dimmed:hover {
+    opacity: 0.55;
+  }
+  /* Hovering a task highlights it and its dependency chain (bolder border, a glow); the rest fades */
+  .graph-node rect,
+  .dep-graph path[marker-end] {
+    transition:
+      opacity 0.15s ease,
+      stroke-width 0.15s ease,
+      filter 0.15s ease;
+  }
+  .dep-graph .graph-faded {
+    opacity: 0.25;
+  }
+  .dep-graph .graph-chain {
+    opacity: 1;
+  }
+  .graph-node.graph-chain rect {
+    stroke-width: 3;
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--node-color) 70%, transparent));
+  }
+  .graph-node.graph-hovered rect {
+    stroke-width: 3.5;
+    filter: drop-shadow(0 0 9px var(--node-color));
+  }
+  /* Zoomed out too far for its text, a node shows two wiggly lines in its place (ATM-735): its key's line in its
+     type's color, its name's muted; thick enough to see at the zoom the text gives way at (under 50%) */
+  .graph-placeholder path {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .graph-placeholder-title {
+    stroke: var(--node-color);
+    stroke-width: 4;
+  }
+  .graph-placeholder-name {
+    stroke: var(--text-muted);
+    stroke-width: 3;
+    opacity: 0.7;
+  }
+</style>

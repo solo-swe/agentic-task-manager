@@ -2461,37 +2461,7 @@ html[data-layout='tab'] .document-page {
   display: none;
 }
 
-.graph-container {
-  position: relative;
-  border-radius: var(--radius-lg);
-  /* Takes exactly the panel's height (basis 0), so the SVG's size never pushes the page longer */
-  flex: 1 1 0;
-  min-height: 400px;
-  overflow: hidden;
-  /* The toolbar and the hint adapt to the panel's width (T-341) */
-  container: graph / inline-size;
-}
-.graph-container:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-svg.dep-graph {
-  display: block;
-  width: 100%;
-  height: 100%;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-svg.dep-graph.panning {
-  cursor: grabbing;
-}
-svg.dep-graph text {
-  font-family: var(--font-sans);
-  font-size: var(--text-xs);
-}
-
+/* A floating toolbar: the graph's (GraphControls, which adds its own groups), the Agents tab's and the Timeline's */
 .graph-controls {
   position: absolute;
   top: 10px;
@@ -2515,162 +2485,14 @@ svg.dep-graph text {
   font-size: var(--text-lg);
   cursor: pointer;
 }
-/* Graph: tasks outside the search and filters, when shown grayed out */
-.graph-dimmed {
-  opacity: 0.2;
-  transition: opacity 0.2s ease;
-}
-.graph-node.graph-dimmed:hover {
-  opacity: 0.55;
-}
-/* Graph: hovering a task highlights it and its dependency chain (bolder border, a glow); the rest fades */
-.graph-node rect,
-.dep-graph path[marker-end] {
-  transition:
-    opacity 0.15s ease,
-    stroke-width 0.15s ease,
-    filter 0.15s ease;
-}
-.dep-graph .graph-faded {
-  opacity: 0.25;
-}
-.dep-graph .graph-chain {
-  opacity: 1;
-}
-.graph-node.graph-chain rect {
-  stroke-width: 3;
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--node-color) 70%, transparent));
-}
-.graph-node.graph-hovered rect {
-  stroke-width: 3.5;
-  filter: drop-shadow(0 0 9px var(--node-color));
-}
-/* Zoomed out too far for its text, a node shows two wiggly lines in its place (ATM-735): its key's line in its type's
-   color, its name's muted; thick enough to see at the zoom the text gives way at (under 50%) */
-.graph-placeholder path {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.graph-placeholder-title {
-  stroke: var(--node-color);
-  stroke-width: 4;
-}
-.graph-placeholder-name {
-  stroke: var(--text-muted);
-  stroke-width: 3;
-  opacity: 0.7;
-}
 .graph-controls button:hover {
   background: color-mix(in srgb, var(--text) 10%, transparent);
 }
-.graph-zoom-level {
-  min-width: 44px;
-  text-align: center;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-/* The graph's toolbar (T-341): groups separated by a rule; a segmented switch for each choice */
-.graph-toolbar {
-  gap: var(--space-2) 0;
-  padding: var(--space-2);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--overlay) 25%, transparent);
-  /* A narrow panel wraps the groups, right-aligned, instead of running off its left edge */
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  max-width: calc(100% - 20px);
-}
-/* The hint would run under the toolbar: hidden (the toolbar's titles and the help say the same) */
-@container graph (max-width: 920px) {
-  .graph-hint {
-    display: none;
-  }
-}
-.graph-group {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-4);
-}
-.graph-group:first-child {
-  padding-left: var(--space-2);
-}
-.graph-group:last-child {
-  padding-right: 0;
-}
-.graph-group + .graph-group {
-  border-left: 1px solid var(--border);
-}
-.graph-group-label {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-.graph-seg {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--space-1);
-  gap: var(--space-1);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.graph-toolbar button {
-  height: 22px;
-  min-width: 24px;
-  padding: 0 var(--space-4);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  border-radius: var(--radius-sm);
-  white-space: nowrap;
-}
-.graph-toolbar .graph-seg button.active {
-  background: var(--surface2);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--overlay) 35%, transparent);
-}
-.graph-toolbar .graph-toggle {
-  border: 1px solid var(--border);
-}
-.graph-toolbar .graph-toggle.active {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  color: var(--text);
-  font-weight: 600;
-}
-.graph-toolbar .graph-zoom button {
-  min-width: 22px;
-  padding: 0;
-  font-size: var(--text-lg);
-  line-height: 1;
-}
-.graph-toolbar .graph-zoom .graph-zoom-level {
-  min-width: 38px;
-  font-size: var(--text-xs);
-}
-.graph-hint {
-  position: absolute;
-  top: 14px;
-  left: 12px;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  pointer-events: none;
-}
-svg.graph-minimap {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  touch-action: none;
-  opacity: 0.92;
-}
-svg.graph-minimap.hidden {
-  display: none;
+/* What is outside the search and filters, when shown grayed out: the graph's tasks and edges (DepGraph, which lifts a
+   hovered one), the Agents tab's lanes and bars */
+.graph-dimmed {
+  opacity: 0.2;
+  transition: opacity 0.2s ease;
 }
 
 .progress-bar {
