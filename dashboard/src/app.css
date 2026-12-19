@@ -3772,31 +3772,12 @@ svg.graph-minimap.hidden {
   outline-offset: -2px;
 }
 
-/* Agents tab: a lane per agent, a bar per task over time */
-.agents-view {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
+/* The time views' shared parts: the Agents tab (AgentsTab.svelte) and the Timeline (TimelineFrame.svelte) draw their
+   empty note, toolbar, range, presets, ticks, gridlines and hint alike */
 .agents-empty {
   color: var(--text-muted);
   font-size: var(--text-lg);
   padding: var(--space-6) var(--space-2);
-}
-.agents-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-.agents-grid {
-  display: grid;
-  grid-template-columns: 210px 1fr;
-  column-gap: var(--space-7);
-}
-.agents-axis {
-  position: relative;
-  height: 22px;
-  border-bottom: 1px solid var(--border);
 }
 .agents-tick {
   position: absolute;
@@ -3805,50 +3786,6 @@ svg.graph-minimap.hidden {
   font-size: var(--text-2xs);
   color: var(--text-muted);
   white-space: nowrap;
-}
-.agent-info {
-  padding: var(--space-5) 0;
-  border-bottom: 1px solid var(--border);
-  min-width: 0;
-}
-.agent-name {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  font-size: var(--text-md);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.agent-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-round);
-  flex-shrink: 0;
-  background: var(--border);
-}
-.agent-dot.active {
-  background: var(--green);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 25%, transparent);
-}
-.agent-stats,
-.agent-now {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  margin-top: var(--space-1);
-}
-.agent-now {
-  color: var(--accent);
-}
-/* On the overview's Agents tab (T-333): the projects the agent worked in */
-.agent-projects {
-  margin-top: var(--space-1);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--text-xs);
-  color: var(--text);
 }
 /* The overview's Agents tab fills the page's width, like the board */
 .overview-agents {
@@ -3952,80 +3889,11 @@ svg.graph-minimap.hidden {
     grid-template-columns: 1fr 1fr;
   }
 }
-.agent-track {
-  position: relative;
-  border-bottom: 1px solid var(--border);
-  min-height: 58px;
-}
 .agents-gridline {
   position: absolute;
   top: 0;
   bottom: 0;
   border-left: 1px dashed color-mix(in srgb, var(--border) 70%, transparent);
-}
-.agent-bar {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  height: 24px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--bar);
-  background: color-mix(in srgb, var(--bar) 35%, var(--surface));
-  color: var(--text);
-  cursor: pointer;
-  overflow: hidden;
-  padding: 0;
-  transition: filter 0.15s;
-}
-.agent-bar:hover {
-  filter: brightness(1.25);
-  z-index: 2;
-}
-.agent-bar.live {
-  background: repeating-linear-gradient(
-    -45deg,
-    color-mix(in srgb, var(--bar) 45%, var(--surface)) 0 6px,
-    color-mix(in srgb, var(--bar) 25%, var(--surface)) 6px 12px
-  );
-  animation: agent-live 1.6s ease-in-out infinite;
-}
-@keyframes agent-live {
-  50% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--bar) 30%, transparent);
-  }
-}
-.agent-bar-label {
-  display: block;
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  padding: 0 var(--space-2);
-  line-height: 22px;
-  white-space: nowrap;
-}
-/* Completed by someone other than who started it (a reviewer's approval): a small mark at the bar's end (D-4.5) */
-.agent-bar-approved {
-  position: absolute;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  background: var(--green);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-}
-.agent-kind {
-  display: inline-flex;
-  color: var(--text-muted);
-  vertical-align: -1px;
-  margin-right: var(--space-1);
-}
-.live-swatch {
-  background: repeating-linear-gradient(-45deg, var(--accent) 0 3px, transparent 3px 6px);
-}
-.agents-now {
-  position: absolute;
-  top: -4px;
-  bottom: -4px;
-  border-left: 2px solid var(--accent);
 }
 .agents-toolbar {
   display: flex;
@@ -4066,140 +3934,9 @@ svg.graph-minimap.hidden {
   color: var(--text);
   font-weight: 600;
 }
-.agents-grid {
-  cursor: grab;
-  border-radius: var(--radius-md);
-}
-.agents-grid:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
-}
-.agents-grid.panning {
-  cursor: grabbing;
-  user-select: none;
-}
-.agents-grid .agent-info,
-.agents-grid .agents-overview-label {
-  cursor: default;
-}
-.agent-track {
-  overflow: hidden;
-}
-.agent-bar.cut-start {
-  border-left-style: dashed;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.agent-bar.cut-end:not(.live) {
-  border-right-style: dashed;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.agents-overview-label {
-  align-self: center;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  text-align: right;
-  padding-top: var(--space-6);
-}
-.agents-overview {
-  position: relative;
-  height: 34px;
-  margin-top: var(--space-6);
-  border-radius: var(--radius-md);
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  overflow: hidden;
-  cursor: crosshair;
-  touch-action: none;
-}
-.overview-bar {
-  position: absolute;
-  border-radius: var(--radius-sm);
-  opacity: 0.75;
-  pointer-events: none;
-}
-.agents-brush {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 0 0 9999px color-mix(in srgb, var(--bg) 55%, transparent);
-  cursor: grab;
-}
-.agents-brush.full {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  cursor: crosshair;
-}
-.agents-brush.full .brush-handle {
-  display: none;
-}
-.brush-handle {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 8px;
-  cursor: ew-resize;
-}
-.brush-handle.start {
-  left: -4px;
-}
-.brush-handle.end {
-  right: -4px;
-}
-.brush-handle::after {
-  content: '';
-  position: absolute;
-  left: 3px;
-  top: 9px;
-  bottom: 9px;
-  width: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-}
 .agents-hint {
   font-size: var(--text-xs);
   color: var(--text-muted);
-}
-.agents-live {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-4) 0 var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  cursor: pointer;
-  border-right: 1px solid var(--border);
-}
-.agents-live input {
-  margin: 0;
-  accent-color: var(--green);
-}
-.agents-live .live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-round);
-  background: var(--border);
-}
-.agents-live:has(input:checked) {
-  color: var(--text);
-  font-weight: 600;
-}
-.agents-live:has(input:checked) .live-dot {
-  background: var(--green);
-  animation: live-pulse 1.6s ease-in-out infinite;
-}
-@keyframes live-pulse {
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 25%, transparent);
-  }
-}
-.overview-bar.graph-dimmed {
-  opacity: 0.2;
 }
 
 /* The Timeline's shared parts (ATM-817, docs/timeline-design.md §3): its frame is TimelineFrame's, a project's lanes
