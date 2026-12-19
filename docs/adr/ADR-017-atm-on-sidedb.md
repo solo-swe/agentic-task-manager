@@ -1,6 +1,8 @@
 # ADR-017: atm keeps a project's tasks and reviews in sidedb, as a choice beside today's stores
 
 - **Status:** proposed, 2026-12-18 (ATM-1076, A1 of [atm on sidedb](../git-ref-store-design.md))
+- **Amended by:** [ADR-018](ADR-018-reviews-redesign.md) (the reviews redesign) in §2's *review rounds are recipes*:
+  a round is one commit and its note, its diff derived from the round before.
 - **Replaces:** [ADR-013](ADR-013-stores-addresses-and-config.md) §4's cross-machine coordination (the
   `CoordinationService`'s shared tier, its backends' table and case C5), for every store; and, for projects on sidedb,
   [ADR-012](ADR-012-atm-changes-for-multi-user-workflows.md) §5.2's two channels and §5.3's `Sync` over git (atm on
