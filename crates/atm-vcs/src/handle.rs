@@ -49,6 +49,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn resolve(&self, rev: &Rev) -> Option<ObjectId>;
     fn resolve_tree(&self, rev: &Rev) -> Option<ObjectId>;
     fn in_history(&self, sha: &Rev) -> bool;
+    fn is_ancestor(&self, ancestor: &Rev, descendant: &Rev) -> Result<bool>;
     fn message(&self, sha: &Rev) -> Result<String>;
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>>;
     fn first_commit_adding(&self, relative: &str) -> Option<ObjectId>;
@@ -190,6 +191,9 @@ impl VersionControl for GitVcs {
     }
     fn in_history(&self, sha: &Rev) -> bool {
         GitVcs::in_history(self, sha)
+    }
+    fn is_ancestor(&self, ancestor: &Rev, descendant: &Rev) -> Result<bool> {
+        GitVcs::is_ancestor(self, ancestor, descendant)
     }
     fn message(&self, sha: &Rev) -> Result<String> {
         GitVcs::message(self, sha)

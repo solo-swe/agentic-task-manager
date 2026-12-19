@@ -27,6 +27,49 @@ fn revisions_resolve_to_their_commit_or_tree_and_only_ancestors_are_in_history()
     assert!(!vcs.in_history(&r("no-such-commit")));
 }
 
+/// ADR-018 §4.1: whether a commit descends from another, as git says, and the fake repository saying the same of the
+/// same history (a, b on it, c on it; x on a side branch from a): every pair, and a commit neither has
+#[test]
+fn a_commit_descends_from_another_as_git_says_and_the_fake_says_the_same() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    let mut fake = crate::fake::FakeRepository::default();
+    let mut real = std::collections::HashMap::new();
+    for name in ["a", "b", "c"] {
+        write(&vcs, &format!("{name}.txt"), name);
+        real.insert(name, commit_all(&vcs, name));
+        fake.commit_on_head(
+            name,
+            name,
+            &[(&format!("{name}.txt"), Some(name.as_bytes()))],
+        );
+    }
+    git(
+        &dir.0,
+        &["checkout", "-q", "-b", "side", real["a"].as_str()],
+    );
+    write(&vcs, "x.txt", "x");
+    real.insert("x", commit_all(&vcs, "x"));
+    fake.commit("x", &[("x.txt", b"x")]);
+    fake.commits
+        .get_mut(&crate::fake::id("x"))
+        .expect("x")
+        .parent = Some(crate::fake::id("a"));
+    let fake = fake.handle();
+    for ancestor in ["a", "b", "c", "x"] {
+        for descendant in ["a", "b", "c", "x"] {
+            let by_git = vcs
+                .is_ancestor(&Rev::of(&real[ancestor]), &Rev::of(&real[descendant]))
+                .unwrap();
+            let by_fake = fake.is_ancestor(&r(ancestor), &r(descendant)).unwrap();
+            assert_eq!(by_fake, by_git, "{ancestor} in {descendant}'s history");
+        }
+    }
+    let gone = "0123456789abcdef0123456789abcdef01234567";
+    assert!(vcs.is_ancestor(&r(gone), &Rev::of(&real["c"])).is_err());
+    assert!(fake.is_ancestor(&r(gone), &r("c")).is_err());
+}
+
 /// ATM-786: a range's commits, oldest first, each with its whole message; none for an empty range; a revision that
 /// isn't a commit is an error
 #[test]

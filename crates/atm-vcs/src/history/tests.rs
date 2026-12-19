@@ -89,6 +89,47 @@ fn a_commit_is_in_the_history_when_git_says_it_is_an_ancestor() {
     assert!(!vcs.in_history(&rev("ccc")), "git couldn't answer");
 }
 
+/// ADR-018 §4.1: a round's commit must descend from where it starts. git's exit code says which: 0 it is, 1 it isn't,
+/// anything else it couldn't tell (a commit it hasn't), which is an error with git's message, never a "no".
+#[test]
+fn a_commit_descends_from_another_when_git_says_so_and_a_commit_git_hasnt_is_an_error() {
+    let ask = |ancestor: &'static str, descendant: &'static str| {
+        vec![
+            "merge-base",
+            "--is-ancestor",
+            "--end-of-options",
+            ancestor,
+            descendant,
+        ]
+    };
+    let git = Arc::new(
+        ScriptedGit::new()
+            .answers(&ask(C1, C2), "")
+            .fails(&ask(C2, C1), 1, "")
+            .fails(
+                &ask(C1, SHA),
+                128,
+                &format!("fatal: Not a valid commit name {SHA}\n"),
+            ),
+    );
+    let vcs = vcs(&git);
+    assert!(vcs.is_ancestor(&rev(C1), &rev(C2)).unwrap());
+    assert!(!vcs.is_ancestor(&rev(C2), &rev(C1)).unwrap());
+    assert_eq!(
+        vcs.is_ancestor(&rev(C1), &rev(SHA))
+            .unwrap_err()
+            .to_string(),
+        format!("git merge-base failed: fatal: Not a valid commit name {SHA}")
+    );
+    // A question the script has no answer for is git not started
+    assert_eq!(
+        vcs.is_ancestor(&rev(C2), &rev(SHA))
+            .unwrap_err()
+            .to_string(),
+        "git isn't available"
+    );
+}
+
 #[test]
 fn a_message_is_read_stripped_and_a_failure_is_git_s_own_message() {
     let git = Arc::new(

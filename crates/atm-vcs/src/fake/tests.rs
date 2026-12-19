@@ -66,6 +66,46 @@ fn heads_history_is_its_parents_oldest_first_between_two_commits() {
     assert_eq!(vcs.first_commit_adding("x.md"), None);
 }
 
+/// As git's `merge-base --is-ancestor` (checked against git in the integration tests): a commit is in its own history,
+/// an ancestor is in its descendants', a commit on no branch is in no other's, and one the repository hasn't is an error
+#[test]
+fn a_commit_descends_from_its_ancestors_and_itself_and_one_not_held_is_an_error() {
+    let vcs = history().handle();
+    for (ancestor, descendant, is) in [
+        ("a", "c", true),
+        ("b", "c", true),
+        ("c", "c", true),
+        ("c", "a", false),
+        ("x", "c", false),
+        ("a", "x", false),
+    ] {
+        assert_eq!(
+            vcs.is_ancestor(&rev(ancestor), &rev(descendant)).unwrap(),
+            is,
+            "{ancestor} in {descendant}'s history"
+        );
+    }
+    for (ancestor, descendant) in [("nope", "c"), ("a", "nope")] {
+        assert_eq!(
+            vcs.is_ancestor(&rev(ancestor), &rev(descendant))
+                .unwrap_err()
+                .to_string(),
+            "git merge-base failed: fatal: Not a valid commit name nope"
+        );
+    }
+    // HEAD named, though the repository holds no commit of it
+    let orphan = FakeRepository {
+        head: Some(id("gone")),
+        ..FakeRepository::default()
+    };
+    assert!(
+        orphan
+            .handle()
+            .is_ancestor(&rev("HEAD"), &rev("HEAD"))
+            .is_err()
+    );
+}
+
 #[test]
 fn a_range_is_diffed_from_its_commits_files_the_folders_left_out() {
     let mut repo = history();

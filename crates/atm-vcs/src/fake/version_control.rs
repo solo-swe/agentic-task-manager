@@ -369,6 +369,21 @@ impl VersionControl for FakeGit {
             .as_ref()
             .is_some_and(|head| repo.ancestors(head).iter().any(|a| a == sha.as_str()))
     }
+    /// As git's `merge-base --is-ancestor`: a commit is in its own history; either not a commit held is git's failure.
+    fn is_ancestor(&self, ancestor: &Rev, descendant: &Rev) -> Result<bool> {
+        let repo = self.repo();
+        let held = |rev: &Rev| {
+            repo.resolve_commit(rev.as_str())
+                .filter(|sha| repo.commits.contains_key(sha))
+                .ok_or_else(|| {
+                    Error::failed(format!(
+                        "git merge-base failed: fatal: Not a valid commit name {rev}"
+                    ))
+                })
+        };
+        let (ancestor, descendant) = (held(ancestor)?, held(descendant)?);
+        Ok(repo.ancestors(&descendant).contains(&ancestor))
+    }
     fn message(&self, sha: &Rev) -> Result<String> {
         let repo = self.repo();
         repo.resolve_commit(sha.as_str())

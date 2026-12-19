@@ -5,10 +5,13 @@
 //!   atm-common's ([`atm_common::review`]), as the other things atm keeps are;
 //! - [`store`]: the [`ReviewStore`] trait, one method per thing a review does (§3.10), and what its methods take;
 //! - [`rules`]: who may do what and when, above any store (§3.2's state diagram, §3.4's resolving);
-//! - [`memory`]: a store in memory, for tests.
+//! - [`memory`]: a store in memory, for tests;
+//! - [`code_review`]: the review as ADR-018 models it (rounds that are commits, diffs derived as recipes), built and
+//!   unit-tested before the stores use it (§11.1).
 //!
 //! A component of its own (§3.1): it knows a task only as a key (a string), and depends on neither atm-db nor atm-lib.
 
+pub mod code_review;
 pub mod files;
 pub mod folder;
 pub mod memory;
