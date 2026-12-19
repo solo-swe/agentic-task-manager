@@ -7,7 +7,7 @@ tasks = ["ATM-1113"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T11:28:08Z
-updated = 2026-12-18T11:28:08Z
+updated = 2026-12-19T03:34:08Z
 +++
 
 The folder store found a review by reading every review's folder (447 here), on every read and on every write (a resolve did it at least twice). Now `find` reads only the folders its key names:
