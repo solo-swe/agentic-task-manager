@@ -2,12 +2,12 @@
 id = "01a28b43-d6b3-7170-8263-c76dff501b68"
 number = 460
 title = "The workspace icon picker scrolls only vertically"
-status = "open"
+status = "approved"
 tasks = ["ATM-1109"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T22:26:48Z
-updated = 2026-12-18T22:26:48Z
+updated = 2026-12-19T04:15:40Z
 +++
 
 The workspace icon picker's grid scrolls down only.

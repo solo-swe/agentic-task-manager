@@ -20459,13 +20459,13 @@
       "description": "The workspace icon picker (`WorkspaceLookPicker.svelte`, ATM-885) shows a horizontal scrollbar as well as the vertical one. It should scroll vertically only, with all ten icons of a row visible.\n\n## Likely cause\n`.workspace-icons` sets `overflow-y: auto`, which makes `overflow-x` `auto` too. Its ten `repeat(10, 1fr)` columns can't shrink below their buttons' width, so once the vertical scrollbar takes its space in the 320 px menu, the row is wider than the box and scrolls sideways.\n\n## Change\n- Columns that can shrink (`minmax(0, 1fr)`), or a menu width that fits ten icons beside the scrollbar, and `overflow-x: hidden`.\n- The icons keep their size and stay square; tokens only, no px literal for spacing.\n- Check Chromium, WebKit (the app on macOS) and the app on Windows, where scrollbars take space, and with the OS setting that always shows scrollbars.\n\n## Tests\n- e2e: the picker open, the icon grid's `scrollWidth` equals its `clientWidth`, and it scrolls vertically (tagged `@webkit`).\n- The picker's screenshot updated at the release.\n- A test report with screenshots in `docs/test-reports/<task>/`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/workspaces/WorkspaceLookPicker.svelte"
       ],
       "created_at": "2026-12-17T17:28:13Z",
-      "updated_at": "2026-12-18T22:26:48Z",
+      "updated_at": "2026-12-19T04:15:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20493,15 +20493,39 @@
         }
       ],
       "review_requested_at": "2026-12-18T22:26:48Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-18T22:26:48Z",
           "kind": "review",
           "text": "CR-460: The workspace icon picker scrolls only vertically",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T04:15:40Z",
+          "kind": "note",
+          "text": "Approved: in CR-460 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T04:15:51Z",
+          "kind": "outcome",
+          "text": "Approved in CR-460: the workspace icon picker scrolls vertically only, ten icons to a row. Its screenshot is updated at the release.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-18T22:26:48Z",
+          "to": "2026-12-19T04:15:40Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T04:15:51Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a28630-2fd6-75f3-b0bb-45a5c01c328f",
