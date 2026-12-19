@@ -2,12 +2,12 @@
 id = "01a28b83-84fb-7016-a097-bdb4b1e91269"
 number = 464
 title = "Review as a switch, and the review mode new projects start with"
-status = "open"
+status = "approved"
 tasks = ["ATM-1119"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T23:36:22Z
-updated = 2026-12-18T23:36:22Z
+updated = 2026-12-19T02:59:12Z
 +++
 
 Review is a switch now, and under it you choose the review mode new projects start with.
