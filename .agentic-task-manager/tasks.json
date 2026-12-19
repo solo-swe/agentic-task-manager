@@ -23030,7 +23030,7 @@
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-19T07:34:27Z",
-      "updated_at": "2026-12-19T19:20:07Z",
+      "updated_at": "2026-12-19T19:29:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -23049,7 +23049,8 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "5653e912d0fe05bf26257f6c895b507413bc2167"
     },
     {
       "id": "01a28d3c-58de-738a-aae8-559324ba8f06",

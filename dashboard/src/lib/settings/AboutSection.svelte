@@ -55,4 +55,19 @@
     color: var(--text-muted);
     margin: var(--space-2) 0 var(--space-7);
   }
+  .about .about-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-3) var(--space-7);
+    font-size: var(--text-md);
+  }
+  .about dt {
+    color: var(--text-muted);
+  }
+  .about dd {
+    overflow-wrap: anywhere;
+  }
+  .about a {
+    color: var(--accent);
+  }
 </style>

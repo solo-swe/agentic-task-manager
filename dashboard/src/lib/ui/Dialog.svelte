@@ -145,4 +145,15 @@
   .detail-panel.scrolling.scrolled > .detail-close {
     top: 10px;
   }
+  /* The scrolling content: HintScroll's wrapper (its `outer`), its scroller and its bottom hint. ATM-1144: from
+     app.css */
+  .detail-panel :global(.dialog-scroll) {
+    flex: 1 1 auto;
+  }
+  .detail-panel :global(.dialog-scroll .hint-scroll-body) {
+    padding-top: var(--space-6);
+  }
+  .detail-panel :global(.dialog-scroll .kanban-more.bottom) {
+    border-radius: 0;
+  }
 </style>
