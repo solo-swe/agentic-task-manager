@@ -18567,7 +18567,7 @@
       "description": "From ATM-IN-59. The project color picker offers colors that look alike: three of one and two of another. The palette (`PHASE_PALETTE` in `src/lib/theme.ts`: green, accent, purple, orange, pink, cyan, yellow, red) has eight named tokens, but in some themes several resolve to nearly the same color (accent, cyan and purple; orange, yellow and red). The same palette colors sprints, labels, components and workspaces, so they suffer too.\n\n## Change\n- Measure the palette in every theme (`src/tokens.css`): the pairs too close to tell apart (a perceptual distance, such as OKLab ΔE).\n- Make the tokens distinct in every theme, and widen the palette if needed, so 8 to 12 colors can be told apart, readable in light and dark. `WORKSPACE_COLORS` (atm-db's too) follows if the count changes.\n\n## Tests\n- A check (`tests/checks/`) that fails when two palette colors in any theme come closer than the threshold.\n- Screenshots of the picker in each theme.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/theme.ts",
@@ -18575,7 +18575,7 @@
         "dashboard/src/lib/project-colors.ts"
       ],
       "created_at": "2026-12-15T19:20:47Z",
-      "updated_at": "2026-12-19T07:12:47Z",
+      "updated_at": "2026-12-19T12:05:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1075,
@@ -18605,8 +18605,25 @@
           "at": "2026-12-19T07:12:47Z",
           "kind": "failure",
           "text": "lease expired (claude:04883633)"
+        },
+        {
+          "at": "2026-12-19T12:05:27Z",
+          "kind": "note",
+          "text": "Measured (OKLab ΔE×100, the dataviz floor is 15 for full color vision): every theme and mode has pairs under 15, the Default theme too (orange-yellow 4.6 dark). Worst: Nord dark 2.5 (pink-red), Nord light 26 of 28 pairs under 15, Ayu light 1.9 (accent-yellow). The palette is the themes’ own semantic tokens (statuses, badges), so fixing it in place recolors every theme.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-19T12:04:27Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "waiting_on": "user",
+      "questions": [
+        "Every theme has palette pairs too close (ΔE under 15, even Default). Which fix? (a) Recommended: a project palette of its own per theme and mode (new tokens, 8 to 10 colors validated 15 apart), the themes’ status colors untouched. (b) Retune each theme’s own colors, which changes how every theme looks. (c) Fewer project colors, or a lower bar than 15."
+      ],
+      "blocked_at": "2026-12-19T12:05:28Z"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-94598e4e228f",
