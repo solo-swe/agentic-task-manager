@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-19T03:33:36Z · c1
+- [x] **Hakan Serce** · 2026-12-19T03:33:36Z · c1
   Folders are implementation details of review store, hide it behind its abstraction
   - **claude:04883633** · 2026-12-19T03:34:08Z · c2
     Agreed that folders belong to the store. Here's where they are in this round, and the two things your comment could mean. Tell me which you want and I'll do it.
