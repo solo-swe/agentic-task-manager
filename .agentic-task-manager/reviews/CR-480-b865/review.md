@@ -7,7 +7,7 @@ tasks = ["ATM-1077"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T21:10:28Z
-updated = 2026-12-19T21:39:24Z
+updated = 2026-12-19T21:39:33Z
 +++
 
 ATM-1077, narrowed with you today: the Store's `sizes()` becomes a question any store can answer. `raw` stays as it is, as you decided.

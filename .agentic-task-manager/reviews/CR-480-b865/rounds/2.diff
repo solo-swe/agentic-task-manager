@@ -1,0 +1,635 @@
+diff --git a/app/src-tauri/src/commands/reads/tests.rs b/app/src-tauri/src/commands/reads/tests.rs
+index 179231c8..be594a69 100644
+--- a/app/src-tauri/src/commands/reads/tests.rs
++++ b/app/src-tauri/src/commands/reads/tests.rs
+@@ -298,7 +298,7 @@ fn a_filter_atm_lib_refuses_is_its_refusal() {
+ fn task_data_too_large_is_refused_and_at_the_limit_read() {
+     use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};
+     let found = member(&atm());
+-    let sized = |size: u64| Member {
++    let sized = |size: atm_common::ByteCount| Member {
+         entry: found.entry.clone(),
+         stamp: StoreStamp {
+             size,
+@@ -306,7 +306,10 @@ fn task_data_too_large_is_refused_and_at_the_limit_read() {
+         },
+         runtime: found.runtime.clone(),
+     };
+-    for size in [MAX_SERVED_BYTES + 1, u64::MAX] {
++    for size in [
++        MAX_SERVED_BYTES.next(),
++        atm_common::ByteCount::new(u64::MAX),
++    ] {
+         let refused = member_tasks(&sized(size), TaskFilters::default(), Some("\"any\""));
+         assert!(matches!(refused, Err(AppError::TooLarge(_))), "{refused:?}");
+     }
+diff --git a/crates/atm-api/src/routes/stats/tests.rs b/crates/atm-api/src/routes/stats/tests.rs
+index e408603e..d5791989 100644
+--- a/crates/atm-api/src/routes/stats/tests.rs
++++ b/crates/atm-api/src/routes/stats/tests.rs
+@@ -64,7 +64,7 @@ fn task_data_too_large_is_413() {
+     let mut member =
+         MemoryRuntime::of(project(&json!([{"id": "T-1", "name": "One"}]))).member("p1");
+     member.stamp = StoreStamp {
+-        size: MAX_SERVED_BYTES + 1,
++        size: MAX_SERVED_BYTES.next(),
+         ..member.stamp.clone()
+     };
+     let refused = answer(get_stats(&member, &query("")));
+diff --git a/crates/atm-api/src/routes/tasks/tests.rs b/crates/atm-api/src/routes/tasks/tests.rs
+index 5105a897..62f22019 100644
+--- a/crates/atm-api/src/routes/tasks/tests.rs
++++ b/crates/atm-api/src/routes/tasks/tests.rs
+@@ -177,7 +177,7 @@ fn a_filter_naming_no_such_sprint_or_release_is_400_untagged() {
+ #[test]
+ fn task_data_too_large_is_413_and_at_the_limit_it_is_read() {
+     let found = two_tasks().member("p1");
+-    let sized = |size: u64| Member {
++    let sized = |size: atm_common::ByteCount| Member {
+         entry: found.entry.clone(),
+         stamp: StoreStamp {
+             size,
+@@ -185,7 +185,10 @@ fn task_data_too_large_is_413_and_at_the_limit_it_is_read() {
+         },
+         runtime: found.runtime.clone(),
+     };
+-    for size in [MAX_SERVED_BYTES + 1, u64::MAX] {
++    for size in [
++        MAX_SERVED_BYTES.next(),
++        atm_common::ByteCount::new(u64::MAX),
++    ] {
+         let refused = answer(get_tasks(&sized(size), &query(""), &having("\"any\"")));
+         assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE);
+         assert_eq!(refused.json(), json!({"error": "larger than 100 MB"}));
+diff --git a/crates/atm-cli/src/commands/project.rs b/crates/atm-cli/src/commands/project.rs
+index 6530e4eb..e30ae6e7 100644
+--- a/crates/atm-cli/src/commands/project.rs
++++ b/crates/atm-cli/src/commands/project.rs
+@@ -802,7 +802,7 @@ fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<Stri
+         .largest_tasks
+         .iter()
+         .map(|i| {
+-            let kb = i.bytes / 1024;
++            let kb = i.bytes.kilobytes();
+             format!(
+                 "{} {} KB",
+                 label(i.id.as_ref().map(TaskId::as_str)),
+diff --git a/crates/atm-common/src/archive.rs b/crates/atm-common/src/archive.rs
+index 72afb058..2a4601b4 100644
+--- a/crates/atm-common/src/archive.rs
++++ b/crates/atm-common/src/archive.rs
+@@ -7,7 +7,7 @@ use serde::Serialize;
+ use serde_json::Number;
+ 
+ use crate::vocabulary::Vocabulary;
+-use crate::{Instant, ProjectRecord, SprintId, StatusId, Task, TaskId};
++use crate::{ByteCount, Instant, ProjectRecord, SprintId, StatusId, Task, TaskId};
+ 
+ /// `meta.archive`, with the defaults for what it doesn't set (DM-2).
+ #[derive(Debug, Clone, Copy, PartialEq)]
+@@ -118,41 +118,6 @@ pub fn archivable_by<'a>(
+         .collect()
+ }
+ 
+-/// How much room data takes where it is kept, served as a plain number of bytes.
+-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+-#[serde(transparent)]
+-pub struct ByteCount(u64);
+-
+-impl ByteCount {
+-    #[must_use]
+-    pub const fn new(bytes: u64) -> Self {
+-        Self(bytes)
+-    }
+-
+-    #[must_use]
+-    pub const fn get(self) -> u64 {
+-        self.0
+-    }
+-
+-    /// Whole kilobytes, rounded down, as atm's reports show a size.
+-    #[must_use]
+-    pub const fn kilobytes(self) -> u64 {
+-        self.0 / 1024
+-    }
+-}
+-
+-/// A size as atm says it: `1.2 MB`, or `512 KB` below a megabyte.
+-#[must_use]
+-pub fn format_size(size: ByteCount) -> String {
+-    if size.get() >= 1_048_576 {
+-        #[allow(clippy::cast_precision_loss)] // reason: one decimal of megabytes
+-        let mb = size.get() as f64 / 1_048_576.0;
+-        format!("{mb:.1} MB")
+-    } else {
+-        format!("{} KB", size.kilobytes())
+-    }
+-}
+-
+ /// The suggestion to archive (CLI-5.1), served as `suggest.archive` (and a snapshot's `archive_hint`).
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct ArchiveHint {
+@@ -191,7 +156,7 @@ pub fn archive_hint(
+     let movable = archivable(record, vocab, now).len();
+     #[allow(clippy::cast_precision_loss)] // reason: sizes and counts far below 2^52
+     let (over_size, over_count) = (
+-        size.get() as f64 > settings.threshold_kb * 1024.0,
++        size.bytes() as f64 > settings.threshold_kb * 1024.0,
+         movable as f64 > settings.threshold_tasks,
+     );
+     if movable == 0 || !(over_size || over_count) {
+@@ -204,8 +169,7 @@ pub fn archive_hint(
+         archivable: movable,
+         auto: settings.auto,
+         text: format!(
+-            "tasks.json is {} with {done} finished tasks; `atm db archive` would move {movable} of them to tasks-archive.json.",
+-            format_size(size)
++            "tasks.json is {size} with {done} finished tasks; `atm db archive` would move {movable} of them to tasks-archive.json."
+         ),
+     })
+ }
+@@ -347,9 +311,6 @@ mod tests {
+             archive_hint(&small, &vocab(&small), ByteCount::new(2048), NOW),
+             None
+         );
+-        assert_eq!(format_size(ByteCount::new(3 * 1_048_576 / 2)), "1.5 MB");
+-        assert_eq!(format_size(ByteCount::new(1_048_575)), "1023 KB");
+-        assert_eq!(ByteCount::new(2047).kilobytes(), 1);
+     }
+ 
+     #[test]
+diff --git a/crates/atm-common/src/byte_count.rs b/crates/atm-common/src/byte_count.rs
+new file mode 100644
+index 00000000..c3cbdf94
+--- /dev/null
++++ b/crates/atm-common/src/byte_count.rs
+@@ -0,0 +1,109 @@
++//! How much room data takes where it is kept: a store's task data, a task as one line of JSON.
++
++use serde::Serialize;
++
++/// Served as a plain number of bytes. Made where a size is measured (a file's length, a text's), and compared, added
++/// and shown as itself, so a size never mixes with a count of tasks or a number of kilobytes.
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
++#[serde(transparent)]
++pub struct ByteCount(u64);
++
++impl ByteCount {
++    #[must_use]
++    pub const fn new(bytes: u64) -> Self {
++        Self(bytes)
++    }
++
++    /// The size of `text` as stored: its UTF-8 bytes.
++    #[must_use]
++    pub fn of_text(text: &str) -> Self {
++        Self(u64::try_from(text.len()).unwrap_or(u64::MAX))
++    }
++
++    /// The size of the file at `path`; none for no file there, or a folder.
++    #[must_use]
++    pub fn of_file(path: &std::path::Path) -> Self {
++        Self(
++            std::fs::metadata(path)
++                .ok()
++                .filter(std::fs::Metadata::is_file)
++                .map_or(0, |m| m.len()),
++        )
++    }
++
++    #[must_use]
++    pub const fn bytes(self) -> u64 {
++        self.0
++    }
++
++    /// Whole kilobytes, rounded down: the unit atm's reports show a size in.
++    #[must_use]
++    pub const fn kilobytes(self) -> u64 {
++        self.0 / 1024
++    }
++
++    /// Whole megabytes (10^6 bytes), rounded down: the unit a limit is said in.
++    #[must_use]
++    pub const fn megabytes(self) -> u64 {
++        self.0 / 1_000_000
++    }
++
++    /// One byte more, for a size just past a limit; the largest stays the largest.
++    #[must_use]
++    pub const fn next(self) -> Self {
++        Self(self.0.saturating_add(1))
++    }
++}
++
++/// As atm says a size: `1.2 MB` (of 2^20 bytes), or `512 KB` below that.
++impl std::fmt::Display for ByteCount {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        if self.0 >= 1_048_576 {
++            #[allow(clippy::cast_precision_loss)] // reason: one decimal of megabytes
++            let mb = self.0 as f64 / 1_048_576.0;
++            write!(f, "{mb:.1} MB")
++        } else {
++            write!(f, "{} KB", self.kilobytes())
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::ByteCount;
++    use crate::test_dir::TestDir;
++
++    #[test]
++    fn a_size_is_shown_in_kilobytes_below_a_megabyte_and_in_megabytes_from_one() {
++        let cases = [
++            (0, "0 KB"),
++            (2047, "1 KB"),
++            (1_048_575, "1023 KB"),
++            (1_048_576, "1.0 MB"),
++            (3 * 1_048_576 / 2, "1.5 MB"),
++        ];
++        for (bytes, shown) in cases {
++            assert_eq!(ByteCount::new(bytes).to_string(), shown, "{bytes}");
++        }
++        assert_eq!(ByteCount::new(2047).kilobytes(), 1);
++        assert_eq!(ByteCount::new(100_999_999).megabytes(), 100);
++    }
++
++    #[test]
++    fn a_size_is_measured_from_text_or_a_file_and_served_as_a_number() {
++        assert_eq!(ByteCount::of_text("é"), ByteCount::new(2));
++        let dir = TestDir::new();
++        let file = dir.path().join("a.json");
++        assert_eq!(ByteCount::of_file(&file), ByteCount::new(0), "no file");
++        std::fs::write(&file, "{}\n").unwrap();
++        assert_eq!(ByteCount::of_file(&file), ByteCount::new(3));
++        assert_eq!(
++            ByteCount::of_file(dir.path()),
++            ByteCount::new(0),
++            "a folder"
++        );
++        assert_eq!(serde_json::to_string(&ByteCount::new(3)).unwrap(), "3");
++        assert!(ByteCount::new(3) < ByteCount::new(3).next());
++        assert_eq!(ByteCount::new(u64::MAX).next(), ByteCount::new(u64::MAX));
++    }
++}
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 1ddb91a7..f6b60fd4 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -6,6 +6,7 @@
+ pub mod access_record;
+ pub mod actor;
+ pub mod archive;
++pub mod byte_count;
+ pub mod clock;
+ pub mod component;
+ pub mod components;
+@@ -69,6 +70,7 @@ pub mod workspace_record;
+ 
+ pub use access_record::AccessRecord;
+ pub use actor::{Actor, AgentId, Harness};
++pub use byte_count::ByteCount;
+ pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
+ pub use component::Component;
+ pub use config::{ConfigFile, ConfigValues};
+diff --git a/crates/atm-db/src/interface.rs b/crates/atm-db/src/interface.rs
+index 56b0e503..5e3ee8b2 100644
+--- a/crates/atm-db/src/interface.rs
++++ b/crates/atm-db/src/interface.rs
+@@ -152,8 +152,8 @@ pub struct Problems {
+ /// other.
+ #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+ pub struct StoredSize {
+-    pub working: atm_common::archive::ByteCount,
+-    pub archive: atm_common::archive::ByteCount,
++    pub working: atm_common::ByteCount,
++    pub archive: atm_common::ByteCount,
+ }
+ 
+ /// The task data as stored ([`Store::raw`]).
+diff --git a/crates/atm-db/src/jsongit.rs b/crates/atm-db/src/jsongit.rs
+index 12efaa70..ea0479ee 100644
+--- a/crates/atm-db/src/jsongit.rs
++++ b/crates/atm-db/src/jsongit.rs
+@@ -204,7 +204,7 @@ impl JsonGitStore {
+         let record = read.clone();
+         drop(loading);
+         let reading = phase("store: claims and the working copy");
+-        let size = std::fs::metadata(&self.paths.tasks).map_or(0, |m| m.len());
++        let size = atm_common::ByteCount::of_file(&self.paths.tasks);
+         let root = self.paths.root.clone();
+         let here = WorkLocation {
+             worktree: atm_common::WorktreePath::of(&root).ok(),
+@@ -296,17 +296,9 @@ impl Store for JsonGitStore {
+ 
+     /// Its two files' sizes: `tasks.json` and the archive (a missing one, nothing).
+     fn stored_size(&self) -> StoredSize {
+-        let size = |p: &std::path::Path| {
+-            atm_common::archive::ByteCount::new(
+-                std::fs::metadata(p)
+-                    .ok()
+-                    .filter(std::fs::Metadata::is_file)
+-                    .map_or(0, |m| m.len()),
+-            )
+-        };
+         StoredSize {
+-            working: size(&self.paths.tasks),
+-            archive: size(&self.paths.archive()),
++            working: atm_common::ByteCount::of_file(&self.paths.tasks),
++            archive: atm_common::ByteCount::of_file(&self.paths.archive()),
+         }
+     }
+ 
+@@ -393,7 +385,7 @@ impl Store for JsonGitStore {
+             head: revision(&self.paths.root.join(".git").join("HEAD")),
+             copies,
+             inbox: revision(&self.paths.inbox()),
+-            size: tasks.map_or(0, |t| t.size),
++            size: atm_common::ByteCount::new(tasks.map_or(0, |t| t.size)),
+         }
+     }
+ 
+diff --git a/crates/atm-db/src/jsongit/migrate.rs b/crates/atm-db/src/jsongit/migrate.rs
+index f7a97119..f52a3f48 100644
+--- a/crates/atm-db/src/jsongit/migrate.rs
++++ b/crates/atm-db/src/jsongit/migrate.rs
+@@ -762,9 +762,7 @@ pub fn migrate(
+     result.insert("renumbered".into(), Value::Array(take_renumbered(paths)?));
+     // An unreadable file: the command the skill runs next reports the problem
+     let hint = super::files::load_tasks(paths).ok().and_then(|loaded| {
+-        let size = atm_common::archive::ByteCount::new(
+-            std::fs::metadata(&paths.tasks).map_or(0, |m| m.len()),
+-        );
++        let size = atm_common::ByteCount::of_file(&paths.tasks);
+         archive_hint(&loaded.record, &loaded.vocabulary, size, now)
+     });
+     if let Some(hint) = hint {
+diff --git a/crates/atm-db/src/jsongit/tests.rs b/crates/atm-db/src/jsongit/tests.rs
+index 0dfbdcb1..66d4c524 100644
+--- a/crates/atm-db/src/jsongit/tests.rs
++++ b/crates/atm-db/src/jsongit/tests.rs
+@@ -97,7 +97,7 @@ fn the_stored_data_is_read_as_it_is() {
+ #[test]
+ fn the_stored_size_is_its_two_files() {
+     use crate::StoredSize;
+-    use atm_common::archive::ByteCount;
++    use atm_common::ByteCount;
+     let tasks = r#"{"tasks": [{"id": "T-2"}]}"#;
+     let (dir, store) = project_with(tasks);
+     let working = ByteCount::new(tasks.len() as u64);
+diff --git a/crates/atm-db/src/memory.rs b/crates/atm-db/src/memory.rs
+index 9abdbc61..3819761e 100644
+--- a/crates/atm-db/src/memory.rs
++++ b/crates/atm-db/src/memory.rs
+@@ -322,7 +322,7 @@ impl Store for MemoryStore {
+             self.record.clone(),
+             self.coordination.clone(),
+             self.here.clone(),
+-            0,
++            atm_common::ByteCount::default(),
+             Box::new(move || Ok(archive.clone())),
+         )
+         .with_inbox(
+@@ -379,7 +379,7 @@ impl Store for MemoryStore {
+             head: None,
+             copies,
+             inbox: Some(Revision::counted(self.writes.inbox)),
+-            size: atm_common::json_text::to_json(&self.record).len() as u64,
++            size: atm_common::ByteCount::of_text(&atm_common::json_text::to_json(&self.record)),
+         }
+     }
+ }
+@@ -419,7 +419,7 @@ mod tests {
+         );
+         assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
+         let stored = atm_common::json_text::to_json(store.record().unwrap());
+-        assert_eq!(first.size, stored.len() as u64);
++        assert_eq!(first.size, atm_common::ByteCount::of_text(&stored));
+         store.change(&mut |_| Ok(())).unwrap();
+         assert_eq!(
+             store.stamp(),
+diff --git a/crates/atm-db/src/stamp.rs b/crates/atm-db/src/stamp.rs
+index 6c1ed484..f714e5e4 100644
+--- a/crates/atm-db/src/stamp.rs
++++ b/crates/atm-db/src/stamp.rs
+@@ -26,8 +26,8 @@ pub struct StoreStamp {
+     pub copies: Vec<CopyStamp>,
+     /// The inbox (ATM-761): a summary counts its open items
+     pub inbox: Option<Revision>,
+-    /// How large the working tasks are, in bytes as stored: what is too large to serve is refused unread
+-    pub size: u64,
++    /// How large the working tasks are as stored: what is too large to serve is refused unread
++    pub size: atm_common::ByteCount,
+ }
+ 
+ impl StoreStamp {
+diff --git a/crates/atm-db/src/stamp/tests.rs b/crates/atm-db/src/stamp/tests.rs
+index b846a1ed..5f11abfd 100644
+--- a/crates/atm-db/src/stamp/tests.rs
++++ b/crates/atm-db/src/stamp/tests.rs
+@@ -36,7 +36,7 @@ fn a_store_stamp_is_served_by_part_each_copy_as_a_pair() {
+         tasks: Some(at(1)),
+         head: Some(at(4)),
+         copies: vec![CopyStamp(main, Some(at(1)))],
+-        size: 10,
++        size: atm_common::ByteCount::new(10),
+         ..StoreStamp::default()
+     };
+     assert_eq!(
+diff --git a/crates/atm-db/src/working.rs b/crates/atm-db/src/working.rs
+index da79bf23..90363a69 100644
+--- a/crates/atm-db/src/working.rs
++++ b/crates/atm-db/src/working.rs
+@@ -35,7 +35,7 @@ pub struct ChangeData {
+     /// The coordination record the clone's working copies share, to read and change in place.
+     pub coordination: CoordinationRecord,
+     here: WorkLocation,
+-    size: u64,
++    size: atm_common::ByteCount,
+     load_archive: Box<dyn Fn() -> Result<Value>>,
+     archive: Option<ProjectRecord>,
+     before_archive: Option<ProjectRecord>,
+@@ -93,7 +93,7 @@ impl ChangeData {
+         record: ProjectRecord,
+         coordination: CoordinationRecord,
+         here: WorkLocation,
+-        size: u64,
++        size: atm_common::ByteCount,
+         archive: Box<dyn Fn() -> Result<Value>>,
+     ) -> Self {
+         let coordination_before = coordination.clone();
+@@ -179,8 +179,8 @@ impl ChangeData {
+ 
+     /// How big the working task data was when it was read (the archive hint).
+     #[must_use]
+-    pub fn size(&self) -> atm_common::archive::ByteCount {
+-        atm_common::archive::ByteCount::new(self.size)
++    pub fn size(&self) -> atm_common::ByteCount {
++        self.size
+     }
+ 
+     /// The archive (its settings and the archived tasks), to read and change in place; read on first use.
+@@ -254,7 +254,7 @@ mod tests {
+                 worktree: None,
+                 branch: None,
+             },
+-            10,
++            atm_common::ByteCount::new(10),
+             Box::new(|| Ok(json!({"meta": {}, "tasks": []}))),
+         )
+     }
+@@ -343,7 +343,7 @@ mod tests {
+         assert_eq!(w.take_deferred(), Some(Error::failed("later")));
+         assert_eq!(
+             (w.size(), w.here().branch.clone()),
+-            (atm_common::archive::ByteCount::new(10), None)
++            (atm_common::ByteCount::new(10), None)
+         );
+     }
+ }
+diff --git a/crates/atm-lib/src/snapshot.rs b/crates/atm-lib/src/snapshot.rs
+index 544a96c7..3a30629d 100644
+--- a/crates/atm-lib/src/snapshot.rs
++++ b/crates/atm-lib/src/snapshot.rs
+@@ -26,7 +26,7 @@ pub struct TaskSnapshot {
+     /// With their figures.
+     pub releases: Vec<ReleaseView>,
+     /// How big the working task data is where the store keeps it.
+-    pub bytes: atm_common::archive::ByteCount,
++    pub bytes: atm_common::ByteCount,
+     /// The tasks the filters keep, each with what atm derives for it.
+     pub tasks: Vec<TaskView>,
+     /// What a tolerant read found wrong with the file.
+@@ -50,7 +50,7 @@ impl Default for TaskSnapshot {
+                 from_phases: false,
+             },
+             releases: Vec::new(),
+-            bytes: atm_common::archive::ByteCount::default(),
++            bytes: atm_common::ByteCount::default(),
+             tasks: Vec::new(),
+             problems: Vec::new(),
+             archive_hint: None,
+diff --git a/crates/atm-lib/src/status.rs b/crates/atm-lib/src/status.rs
+index 58772730..a751bbae 100644
+--- a/crates/atm-lib/src/status.rs
++++ b/crates/atm-lib/src/status.rs
+@@ -5,7 +5,8 @@ use atm_common::archive::{archive_hint, open_in_closed_sprints};
+ use atm_common::coordination::WaitingEntry;
+ use atm_common::rules::unfinished_dependencies;
+ use atm_common::{
+-    Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary, WorktreePath,
++    ByteCount, Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary,
++    WorktreePath,
+ };
+ 
+ use crate::loop_rules::{Selection, next_task};
+@@ -232,10 +233,11 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
+     );
+     let (next, reason) = found?;
+     // The largest first, by their size as one line of JSON, then by ID (both from the largest down)
+-    let mut largest: Vec<(usize, String, Option<TaskId>)> = tasks
++    let mut largest: Vec<(ByteCount, String, Option<TaskId>)> = tasks
+         .iter()
+         .map(|t| {
+-            let size = serde_json::to_string(t).map_or(0, |text| text.chars().count());
++            let size = serde_json::to_string(t)
++                .map_or_else(|_| ByteCount::default(), |text| ByteCount::of_text(&text));
+             (size, t.id().map_or("", TaskId::as_str).to_string(), id(t))
+         })
+         .collect();
+diff --git a/crates/atm-lib/src/status/view.rs b/crates/atm-lib/src/status/view.rs
+index c88cbfa8..7cc14487 100644
+--- a/crates/atm-lib/src/status/view.rs
++++ b/crates/atm-lib/src/status/view.rs
+@@ -104,7 +104,7 @@ pub struct TaskInReview {
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct TaskSize {
+     pub id: Option<TaskId>,
+-    pub bytes: usize,
++    pub bytes: atm_common::ByteCount,
+ }
+ 
+ /// What atm suggests doing.
+@@ -133,12 +133,12 @@ pub struct ProjectStatus {
+     /// Why nothing is next.
+     pub next_reason: Option<String>,
+     /// The working task data's stored size (served as a number of bytes).
+-    pub file_bytes: atm_common::archive::ByteCount,
++    pub file_bytes: atm_common::ByteCount,
+     /// The three largest.
+     pub largest_tasks: Vec<TaskSize>,
+     pub archived: usize,
+     /// The archive's stored size.
+-    pub archive_bytes: atm_common::archive::ByteCount,
++    pub archive_bytes: atm_common::ByteCount,
+     /// Open tasks left in closed sprints (T-330), whatever the scope.
+     #[serde(skip_serializing_if = "Vec::is_empty")]
+     pub open_in_closed_sprints: Vec<StrandedTask>,
+diff --git a/crates/atm-lib/src/workspaces.rs b/crates/atm-lib/src/workspaces.rs
+index bb459c16..e55d937f 100644
+--- a/crates/atm-lib/src/workspaces.rs
++++ b/crates/atm-lib/src/workspaces.rs
+@@ -34,7 +34,7 @@ use atm_db::WorkspaceStore;
+ use crate::AtmRuntime;
+ 
+ /// Task data atm will read into memory to show (a big project's archive is a few MB).
+-pub const MAX_SERVED_BYTES: u64 = 100_000_000;
++pub const MAX_SERVED_BYTES: atm_common::ByteCount = atm_common::ByteCount::new(100_000_000);
+ /// Characters of a search query that count.
+ pub const SEARCH_QUERY_CAP: usize = 200;
+ /// Task IDs per project in a search's answer.
+diff --git a/crates/atm-lib/src/workspaces/member.rs b/crates/atm-lib/src/workspaces/member.rs
+index 8b94734e..aeabe35d 100644
+--- a/crates/atm-lib/src/workspaces/member.rs
++++ b/crates/atm-lib/src/workspaces/member.rs
+@@ -21,7 +21,7 @@ fn not_too_large(stamp: &StoreStamp) -> Result<()> {
+     if too_large(stamp) {
+         return Err(Error::TooLarge(format!(
+             "larger than {} MB",
+-            MAX_SERVED_BYTES / 1_000_000
++            MAX_SERVED_BYTES.megabytes()
+         )));
+     }
+     Ok(())
+diff --git a/crates/atm-lib/src/workspaces/member/tests.rs b/crates/atm-lib/src/workspaces/member/tests.rs
+index 937c555c..6050f6a6 100644
+--- a/crates/atm-lib/src/workspaces/member/tests.rs
++++ b/crates/atm-lib/src/workspaces/member/tests.rs
+@@ -64,7 +64,7 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
+     );
+     let large = Member {
+         entry: found.entry.clone(),
+-        stamp: with_tasks(Some(MAX_SERVED_BYTES + 1)),
++        stamp: with_tasks(Some(MAX_SERVED_BYTES.next())),
+         runtime: found.runtime.clone(),
+     };
+     let too_large = Error::TooLarge("larger than 100 MB".into());
+@@ -103,7 +103,7 @@ fn a_documents_version_and_the_head_are_its_version_controls() {
+ }
+ 
+ /// A store whose working tasks are `size` bytes, or that has none
+-fn with_tasks(size: Option<u64>) -> StoreStamp {
++fn with_tasks(size: Option<atm_common::ByteCount>) -> StoreStamp {
+     StoreStamp {
+         tasks: size.map(|_| Revision::counted(1)),
+         size: size.unwrap_or_default(),
+@@ -115,15 +115,15 @@ fn with_tasks(size: Option<u64>) -> StoreStamp {
+ fn task_data_is_too_large_to_show_only_past_the_limit() {
+     for (size, expected) in [
+         (Some(MAX_SERVED_BYTES), false),
+-        (Some(MAX_SERVED_BYTES + 1), true),
+-        (Some(0), false),
++        (Some(MAX_SERVED_BYTES.next()), true),
++        (Some(atm_common::ByteCount::new(0)), false),
+         (None, false),
+     ] {
+         assert_eq!(too_large(&with_tasks(size)), expected, "{size:?}");
+     }
+     // A size without task data is none to read
+     let without = StoreStamp {
+-        size: MAX_SERVED_BYTES + 1,
++        size: MAX_SERVED_BYTES.next(),
+         ..with_tasks(None)
+     };
+     assert!(!too_large(&without));
