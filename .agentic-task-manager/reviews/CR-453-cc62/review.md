@@ -7,7 +7,12 @@ tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T20:52:45Z
-updated = 2026-12-19T00:04:46Z
+updated = 2026-12-19T00:08:21Z
 +++
 
-c13: a round stores only its commit. Where it starts is derived (the round before's commit, or the baseline), so a round shows its own change. Recipes are derived by the views.
+The class diagram in §3 is rewritten for the current model:
+- grouped by area;
+- a round holds only its commit, and the review derives where each round starts and the recipes;
+- `LineOwner` and `DiffRecipe` are marked derived;
+- `CommitOwners` links commits to tasks;
+- the Rewrite classes move owners and anchors.
