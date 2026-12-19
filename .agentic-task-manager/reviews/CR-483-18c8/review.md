@@ -2,12 +2,12 @@
 id = "01a29076-08ac-72f2-8f97-0a73d60b18c8"
 number = 483
 title = "Projects have colors of their own, distinct in every theme"
-status = "open"
+status = "approved"
 tasks = ["ATM-1075"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T22:39:44Z
-updated = 2026-12-19T22:39:44Z
+updated = 2026-12-19T22:41:05Z
 +++
 
 Projects get a palette of their own, as you decided: `--project-1` … `--project-8`, set by every theme in both modes. The themes' status colors are untouched.

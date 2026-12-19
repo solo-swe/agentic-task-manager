@@ -18667,7 +18667,7 @@
       "description": "From ATM-IN-59. The project color picker offers colors that look alike: three of one and two of another. The palette (`PHASE_PALETTE` in `src/lib/theme.ts`: green, accent, purple, orange, pink, cyan, yellow, red) has eight named tokens, but in some themes several resolve to nearly the same color (accent, cyan and purple; orange, yellow and red). The same palette colors sprints, labels, components and workspaces, so they suffer too.\n\n## Change\n- Measure the palette in every theme (`src/tokens.css`): the pairs too close to tell apart (a perceptual distance, such as OKLab ΔE).\n- Make the tokens distinct in every theme, and widen the palette if needed, so 8 to 12 colors can be told apart, readable in light and dark. `WORKSPACE_COLORS` (atm-db's too) follows if the count changes.\n\n## Tests\n- A check (`tests/checks/`) that fails when two palette colors in any theme come closer than the threshold.\n- Screenshots of the picker in each theme.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/theme.ts",
@@ -18675,7 +18675,7 @@
         "dashboard/src/lib/project-colors.ts"
       ],
       "created_at": "2026-12-15T19:20:47Z",
-      "updated_at": "2026-12-19T22:39:44Z",
+      "updated_at": "2026-12-19T22:41:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 1075,
@@ -18728,6 +18728,18 @@
           "kind": "review",
           "text": "CR-483: Projects have colors of their own, distinct in every theme",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T22:41:05Z",
+          "kind": "note",
+          "text": "Approved: in CR-483 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T22:41:13Z",
+          "kind": "outcome",
+          "text": "Projects have their own palette, --project-1 to 8 in every theme and mode, every two at least 15 apart and each readable as a label (project-palette check). Approved in CR-483.",
+          "by": "claude:04883633"
         }
       ],
       "blocks": [
@@ -18751,7 +18763,19 @@
         }
       ],
       "review_requested_at": "2026-12-19T22:39:44Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-19T22:39:44Z",
+          "to": "2026-12-19T22:41:05Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T22:41:13Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-94598e4e228f",
