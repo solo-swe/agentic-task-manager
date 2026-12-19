@@ -2239,10 +2239,15 @@ test.describe('the diff viewer on a review’s page', () => {
       await expect(level).toHaveText('100%');
 
       // Source: the code's text size, and the rows measured from it
-      const code = view.locator('.diff-code .compmd-page code').first();
-      const codeSize = () => code.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      // Found and read in one call in the page: CompMD renders the code twice, and an element found before its second
+      // render and read after it is out of the page, with no computed size (NaN; CI)
+      const codeSize = () =>
+        view
+          .locator('.diff-code .compmd-page code')
+          .evaluateAll((els) => (els[0] ? parseFloat(getComputedStyle(els[0]).fontSize) : 0));
       const row = view.locator('.diff-line').first();
       const rowHeight = async () => (await row.boundingBox())!.height;
+      await expect.poll(codeSize).toBeGreaterThan(0);
       const [size100, row100] = [await codeSize(), await rowHeight()];
       await page.keyboard.press('ControlOrMeta+Equal');
       await expect(level).toHaveText('110%');
