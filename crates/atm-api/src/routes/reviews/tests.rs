@@ -394,6 +394,16 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     assert_eq!(made["review"], "CR-1");
     let id = made["comment"].as_str().unwrap().to_owned();
     assert!(page().contains("Why?"));
+    // Each answer carries what the change left the page showing (ATM-982): the chain it is in, its header and what the
+    // reader may do, for the page to apply without reading the review again
+    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
+    let without_change = |mut answer: Value| {
+        answer.as_object_mut().unwrap().remove("change");
+        answer
+    };
+    assert_eq!(top(&made)["id"], json!(id));
+    assert_eq!(made["change"]["review"]["reference"], "CR-1");
+    assert!(made["change"]["can"].is_object());
 
     let edited = send(
         &fixture,
@@ -402,7 +412,11 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         json!({"body": "Why, though?"}),
     );
     check(&edited, StatusCode::OK);
-    assert_eq!(edited.unstamped(), json!({"review": "CR-1", "comment": id}));
+    assert_eq!(top(&edited.unstamped())["body"], "Why, though?");
+    assert_eq!(
+        without_change(edited.unstamped()),
+        json!({"review": "CR-1", "comment": id})
+    );
     assert!(page().contains("Why, though?"));
 
     let reply = send(
@@ -413,6 +427,7 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     );
     check(&reply, StatusCode::CREATED);
     assert_eq!(reply.unstamped()["reply_to"], id.as_str());
+    assert_eq!(top(&reply.unstamped())["replies"][0]["body"], "Because.");
     assert!(page().contains("Because."));
 
     for body in [json!({"body": "Where are we?"}), json!({})] {
@@ -430,8 +445,9 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         json!({"resolved": true}),
     );
     check(&resolved, StatusCode::OK);
+    assert_eq!(top(&resolved.unstamped())["resolved"], true);
     assert_eq!(
-        resolved.unstamped(),
+        without_change(resolved.unstamped()),
         json!({"review": "CR-1", "comment": id})
     );
     assert!(!page().contains(r#""resolved":false"#), "{}", page());

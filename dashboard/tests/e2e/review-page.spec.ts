@@ -130,6 +130,46 @@ test.describe('the toast (§3.10)', () => {
   });
 });
 
+// ATM-982: a reply, a resolve or an edit is shown from atm's answer, which carries the chain it changed: the review isn't
+// read again (its round's diff is what made each action wait). The fake's routes don't change, so a read would take
+// the reply away again
+test.describe('a change shown from atm’s answer (ATM-982)', () => {
+  test('a reply shows at once in its chain, the header and what the reader may do follow, nothing read again', async ({
+    page,
+    tasksServer,
+  }) => {
+    const fake = new ReviewFake(page, tasksServer);
+    await fake.open('?file=src/app.rs');
+    const t1 = fake.data.chains[0];
+    const reply = { id: 'c30', author: fake.data.you, at: t1.comments[0].at, body: 'Applied at once.' };
+    tasksServer.answerReviewChanges(201, {
+      review: fake.reference,
+      comment: 'c30',
+      reply_to: 'c1',
+      change: {
+        review: fake.data.review,
+        chain: {
+          id: t1.id,
+          anchor: t1.anchor,
+          comments: [{ ...t1.comments[0], replies: [{ ...reply, resolved: null, replies: [], editable: true }] }],
+        },
+        needs_you: false,
+        can: fake.data.can,
+      },
+    });
+    const reads = () => tasksServer.reviewRequests.filter((r) => r.startsWith(fake.reference)).length;
+    const chain = page.locator('.diff-view [data-chain="t1"]');
+    await chain.getByRole('button', { name: 'Reply' }).click();
+    const before = reads();
+    expect(before, 'the page was read once').toBeGreaterThan(0);
+    await chain.locator('.chain-reply textarea').fill('Applied at once.');
+    await chain.locator('.chain-reply').getByRole('button', { name: 'Reply' }).click();
+    await expect(chain).toContainText('Applied at once.');
+    await expect(page.locator('.review-header .review-needs')).toHaveCount(0);
+    expect(reads(), 'the review isn’t read again').toBe(before);
+  });
+});
+
 test.describe('rounds and decisions while composing (§3.10)', () => {
   test('a new round never switches the view: the round shown stays, the header offers the new one', async ({
     page,

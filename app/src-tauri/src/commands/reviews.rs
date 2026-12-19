@@ -2,7 +2,9 @@
 
 use atm_common::review_draft::DraftId;
 use atm_common::{ProjectId, WorkspaceId};
-use atm_lib::Workspaces;
+use atm_lib::review_pages::{self, ReviewChange};
+use atm_lib::reviews::CommentId;
+use atm_lib::{Project, Workspaces};
 use atm_lib::{review_drafts, review_requests};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -145,7 +147,16 @@ pub async fn add_review_comment(
     let project = as_user(&state.workspaces, &workspace, &project)?;
     let comment = review_requests::request_from(comment.0)?;
     let id = review_requests::add_comment(&project, &review_ref(&review), comment)?;
-    Ok(Json(json!({ "review": review, "comment": id })))
+    let change = change_of(&project, &review, &id);
+    Ok(Json(
+        json!({ "review": review, "comment": id, "change": change }),
+    ))
+}
+
+/// What a change to `comment` (or a reply to it) left `review` showing, for the page to apply without reading the
+/// review again (ATM-982); none when it can't be read, and the page reads it.
+fn change_of(project: &Project, review: &str, comment: &CommentId) -> Option<ReviewChange> {
+    review_pages::review_change(project, &review_ref(review), Some(comment)).ok()
 }
 
 /// `PATCH …/reviews/<CR>/comments/<c>`: a comment's text (one's own), or its resolved box.
@@ -170,7 +181,10 @@ pub async fn update_review_comment(
         &comment_id(&comment),
         update,
     )?;
-    Ok(Json(json!({ "review": review, "comment": comment })))
+    let change = change_of(&project, &review, &comment_id(&comment));
+    Ok(Json(
+        json!({ "review": review, "comment": comment, "change": change }),
+    ))
 }
 
 /// `POST …/reviews/<CR>/comments/<c>/replies`: a reply.
@@ -195,8 +209,9 @@ pub async fn reply_to_review_comment(
         &comment_id(&comment),
         &reply,
     )?;
+    let change = change_of(&project, &review, &id);
     Ok(Json(
-        json!({ "review": review, "comment": id, "reply_to": comment }),
+        json!({ "review": review, "comment": id, "reply_to": comment, "change": change }),
     ))
 }
 

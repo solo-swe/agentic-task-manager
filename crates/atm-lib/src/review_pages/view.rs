@@ -83,7 +83,7 @@ pub struct ShownComment {
 
 impl ShownComment {
     /// `comment` and its replies, each saying whether `me` may change its text.
-    fn of(comment: &Comment, me: &Actor) -> Self {
+    pub(super) fn of(comment: &Comment, me: &Actor) -> Self {
         Self {
             id: comment.id.clone(),
             author: comment.author.clone(),

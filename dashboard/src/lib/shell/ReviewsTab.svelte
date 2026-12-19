@@ -42,7 +42,7 @@
   import { learnReviews, learnUnreadable } from '../reviews/known.svelte';
   import ReviewList from '../reviews/ReviewList.svelte';
   import ReviewPage from '../reviews/ReviewPage.svelte';
-  import { optimistic, reviewTitle, withResolved } from '../reviews/page';
+  import { optimistic, reviewChangeOf, reviewTitle, withChange, withResolved } from '../reviews/page';
   import {
     NO_QUERY,
     type ListQuery,
@@ -112,6 +112,8 @@
   const SAY_WAITING_AFTER = 2;
   let waited = $state(0);
   const waiting = $derived(!!at.review && !shown && !problem);
+  // After "Loading CR-7…", its space its own: a value, as the template trims a space at a tag's start
+  const waitedNote = $derived(` still reading it, ${waited} s`);
   $effect(() => {
     waited = 0;
     if (!waiting) return;
@@ -235,8 +237,22 @@
       return result.message;
     }
     problem = null;
-    await load();
+    if (!applied(result.body)) await load();
     return null;
+  }
+
+  /** The change atm answered with shown on the page (ATM-982): a reply, a resolve or an edit, in a chain the page
+   * shows, without reading the review again (its round's diff is what takes time, and they don't change it); any
+   * read still on its way is dropped, its answer older than this. False when there is none to apply: read the page */
+  function applied(body: Record<string, unknown>): boolean {
+    const made = reviewChangeOf(body);
+    const next = made && shown && shown.review.id === made.review.id ? withChange(shown, made) : null;
+    if (!next || !project) return false;
+    loads.ask().done();
+    learnReviews(project, [next.review]);
+    shownText = JSON.stringify(next);
+    shown = next;
+    return true;
   }
 
   /** A decision sent with the drafts (ATM-612). Refused, it may still have sent some of them (ATM-1127: a draft atm
@@ -266,7 +282,7 @@
       return result.message;
     }
     problem = null;
-    await load();
+    if (!applied(result.body)) await load();
     return null;
   }
 
@@ -463,8 +479,7 @@
       <button class="reviews-back" onclick={() => go(listAddress)}>All reviews</button>
     {:else}
       <p class="reviews-loading" role="status">
-        Loading {at.review}…{#if waited >= SAY_WAITING_AFTER}{' '}<span class="reviews-loading-waited"
-            >still reading it, {waited} s</span
+        Loading {at.review}…{#if waited >= SAY_WAITING_AFTER}<span class="reviews-loading-waited">{waitedNote}</span
           >{/if}
       </p>
     {/if}

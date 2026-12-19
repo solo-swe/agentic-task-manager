@@ -122,6 +122,11 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     assert_eq!(made.0["review"], "CR-1");
     let id = made.0["comment"].as_str().expect("its ID").to_owned();
     assert!(page(&atm).contains("Why?"));
+    // Each answer carries what the change left the page showing (ATM-982): the chain it is in, for the page to apply
+    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
+    assert_eq!(top(&made.0)["id"], json!(id));
+    assert_eq!(made.0["change"]["review"]["reference"], "CR-1");
+    assert!(made.0["change"]["can"].is_object());
 
     let edited = block_on(update_review_comment(
         app.state(),
@@ -132,7 +137,11 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         request(json!({"body": "Why, though?"})),
     ))
     .expect("edited");
-    assert_eq!(edited.0, json!({"review": "CR-1", "comment": id}));
+    assert_eq!(
+        (&edited.0["review"], &edited.0["comment"]),
+        (&json!("CR-1"), &json!(id))
+    );
+    assert_eq!(top(&edited.0)["body"], "Why, though?");
     assert!(page(&atm).contains("Why, though?"));
 
     let reply = block_on(reply_to_review_comment(
@@ -149,6 +158,7 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         (&json!("CR-1"), &json!(id))
     );
     assert!(reply.0["comment"].is_string());
+    assert_eq!(top(&reply.0)["replies"][0]["body"], "Because.");
     assert!(page(&atm).contains("Because."));
 
     for body in [Some("Where are we?".to_string()), None] {
@@ -168,7 +178,8 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         request(json!({"resolved": true})),
     ))
     .expect("resolved");
-    assert_eq!(resolved.0, json!({"review": "CR-1", "comment": id}));
+    assert_eq!(resolved.0["comment"], json!(id));
+    assert_eq!(top(&resolved.0)["resolved"], true);
 }
 
 /// A decision and closing answer the review's header with the status they leave

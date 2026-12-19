@@ -24,7 +24,7 @@ use atm_common::json_text::to_json;
 use atm_common::review_draft::{Draft, DraftId};
 use atm_lib::Project;
 use atm_lib::review_drafts;
-use atm_lib::review_pages::ReviewQuery;
+use atm_lib::review_pages::{self, ReviewChange, ReviewQuery};
 use atm_lib::review_requests;
 use atm_lib::reviews::{CommentId, ReviewRef};
 use atm_lib::workspaces::{Member, project_id, workspace_id};
@@ -100,19 +100,29 @@ pub(super) fn get_review(
     }
 }
 
-/// A comment made or changed: its review and its ID.
+/// A comment made or changed: its review, its ID, and what the change left a page to show (ATM-982), so the page
+/// applies it without reading the review again; none when that couldn't be read, and the page reads it.
 #[derive(Serialize)]
 struct CommentAnswer<'a, C> {
     review: &'a str,
     comment: C,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    change: Option<ReviewChange>,
 }
 
-/// A reply made: its review, its ID and the comment it answers.
+/// A reply made: its review, its ID, the comment it answers, and what the change left a page to show.
 #[derive(Serialize)]
 struct ReplyAnswer<'a, C> {
     review: &'a str,
     comment: C,
     reply_to: &'a CommentId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    change: Option<ReviewChange>,
+}
+
+/// What a change to `comment` (or a reply to it) left `review` showing, for the page; none when it can't be read.
+fn change_of(project: &Project, review: &ReviewRef, comment: &CommentId) -> Option<ReviewChange> {
+    review_pages::review_change(project, review, Some(comment)).ok()
 }
 
 /// A poke made: its review and its ID.
@@ -228,6 +238,7 @@ fn post_comment(
             .and_then(|comment| review_requests::add_comment(project, review, comment))
             .map(|id| CommentAnswer {
                 review: &review.0,
+                change: change_of(project, review, &id),
                 comment: id,
             }),
     )
@@ -248,6 +259,7 @@ fn patch_comment(
             .and_then(|update| review_requests::update_comment(project, review, comment, update))
             .map(|()| CommentAnswer {
                 review: &review.0,
+                change: change_of(project, review, comment),
                 comment,
             }),
     )
@@ -268,6 +280,7 @@ fn post_reply(
             .and_then(|reply| review_requests::reply_to_comment(project, review, comment, &reply))
             .map(|id| ReplyAnswer {
                 review: &review.0,
+                change: change_of(project, review, &id),
                 comment: id,
                 reply_to: comment,
             }),

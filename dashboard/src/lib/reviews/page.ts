@@ -2,7 +2,7 @@
 // adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
 import type { ChangeResult } from '../api/review-changes';
 import { elapsedIn } from '../format';
-import type { Chain, PlacedChain, ReviewEntry, ReviewPageData, ViewFile } from './types';
+import type { Chain, PlacedChain, ReviewEntry, ReviewHeader, ReviewPageData, ViewFile } from './types';
 
 /** How many days a decided review stays among the recent ones, before *Older* (ATM-610) */
 export const RECENT_DAYS = 5;
@@ -292,6 +292,37 @@ export function withResolved(page: ReviewPageData, comment: string, resolved: bo
         ? { ...chain, comments: chain.comments.map((c) => (c.id === comment ? { ...c, resolved } : c)) }
         : chain,
     ),
+  };
+}
+
+/** What a change to a review left its page showing, as atm answers a comment's reply, resolve or edit (ATM-982): the
+ * review's header, the chain the change was in (its comments, not its place), and what the reader may do now */
+export interface ReviewChange {
+  review: ReviewHeader;
+  chain: Chain | null;
+  needs_you: boolean;
+  can: ReviewPageData['can'];
+}
+
+/** The `change` in a change's answer, or null: none (an older atm), or not one */
+export function reviewChangeOf(body: Record<string, unknown>): ReviewChange | null {
+  const change = body.change as Partial<ReviewChange> | undefined;
+  return change && typeof change === 'object' && change.review && change.can ? (change as ReviewChange) : null;
+}
+
+/** The page with `change` applied, so it shows it without reading the review again; null when the page doesn't show
+ * its chain (a new one, whose place in the view only a read says), which a read of the page shows instead */
+export function withChange(page: ReviewPageData, change: ReviewChange): ReviewPageData | null {
+  const { chain } = change;
+  if (chain && !page.chains.some((c) => c.id === chain.id)) return null;
+  return {
+    ...page,
+    review: change.review,
+    needs_you: change.needs_you,
+    can: change.can,
+    chains: chain
+      ? page.chains.map((c) => (c.id === chain.id ? { ...c, anchor: chain.anchor, comments: chain.comments } : c))
+      : page.chains,
   };
 }
 

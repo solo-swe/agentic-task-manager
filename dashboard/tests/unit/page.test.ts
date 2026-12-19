@@ -20,6 +20,7 @@ import {
   openedTo,
   optimistic,
   reviewChains,
+  reviewChangeOf,
   reviewTitle,
   roundNote,
   roundNotes,
@@ -29,13 +30,17 @@ import {
   treeWidth,
   viewedKey,
   waitedFor,
+  withChange,
   withResolved,
   type ChainFilter,
+  type ReviewChange,
 } from '../../src/lib/reviews/page';
 import type { ChangeResult } from '../../src/lib/api/review-changes';
 import type {
+  Chain,
   PlacedChain,
   ReviewEntry,
+  ReviewHeader,
   ReviewPageData,
   ReviewStatus,
   Round,
@@ -642,6 +647,68 @@ describe('a resolve shown at once', () => {
     h.answer({ ok: false, message: 'gone' });
     await done;
     expect(h.shown()).toBe('reloaded');
+  });
+});
+
+// ATM-982: a reply, a resolve or an edit shown from atm's answer, without reading the review again
+describe('a change applied from atm’s answer', () => {
+  const comment = (id: string, body: string, resolved: boolean | null = false) => ({
+    id,
+    author: 'a',
+    at: '',
+    body,
+    resolved,
+    replies: [],
+  });
+  const header = (updated: string) => ({ id: 'r1', reference: 'CR-1', updated }) as ReviewHeader;
+  const can = (ok: boolean) => ({ approve: { ok } }) as ReviewPageData['can'];
+  const shown = {
+    review: header('then'),
+    needs_you: true,
+    can: can(false),
+    view: { round: 2, against: null, files: [] },
+    chains: [
+      chain('t1', 'a.rs', [3, 4], { comments: [comment('c1', 'Why?')] }),
+      chain('t2', null, null, { comments: [comment('c2', 'Fine.')] }),
+    ],
+  } as unknown as ReviewPageData;
+  const change = (chained: Chain | null): ReviewChange => ({
+    review: header('now'),
+    chain: chained,
+    needs_you: false,
+    can: can(true),
+  });
+  const replied: Chain = {
+    id: 't1',
+    anchor: chain('t1', 'a.rs', null).anchor,
+    comments: [{ ...comment('c1', 'Why?', true), replies: [comment('c3', 'Because.', null)] }],
+  };
+
+  it('the chain’s comments replace its own, its place in the view kept, and the header and permissions are atm’s', () => {
+    const next = withChange(shown, change(replied));
+    expect(next?.chains[0]).toEqual({ ...shown.chains[0], comments: replied.comments });
+    expect(next?.chains[0].placed).toEqual([3, 4]);
+    expect(next?.chains[1]).toBe(shown.chains[1]);
+    expect([next?.review.updated, next?.needs_you, next?.can.approve.ok]).toEqual(['now', false, true]);
+    expect(next?.view).toBe(shown.view);
+    expect(shown.chains[0].comments).toEqual([comment('c1', 'Why?')]);
+  });
+
+  it('a chain the page doesn’t show (a new one) is null: the page is read for its place', () => {
+    expect(withChange(shown, change({ ...replied, id: 't9' }))).toBeNull();
+  });
+
+  it('a change to the whole review keeps the chains, its header and permissions applied', () => {
+    const next = withChange(shown, change(null));
+    expect(next?.chains).toBe(shown.chains);
+    expect(next?.can.approve.ok).toBe(true);
+  });
+
+  it('the change is read from an answer that has one, never from one without (an older atm) or malformed', () => {
+    const made = change(replied);
+    expect(reviewChangeOf({ review: 'CR-1', comment: 'c3', change: made })).toBe(made);
+    for (const body of [{ review: 'CR-1' }, { change: null }, { change: 'x' }, { change: { review: header('x') } }])
+      expect(reviewChangeOf(body)).toBeNull();
   });
 });
 

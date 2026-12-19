@@ -20,7 +20,8 @@ fn review_page(
 ) -> atm_common::Result<Value> {
     super::super::review_page(project, reference, round, against).map(|page| json!(page))
 }
-use crate::review_requests::{NewComment, add_comment};
+use crate::review_requests::{NewComment, NewReply, add_comment, reply_to_comment};
+use crate::reviews::CommentId;
 use crate::reviews::test_support::{
     AGENT, HAKAN, NOW, as_actor, in_progress, new_review, project, project_on, project_on_in, tasks,
 };
@@ -276,6 +277,57 @@ fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_i
     assert_eq!(
         page["chains"][0]["comments"][0]["editable"], false,
         "another's comment"
+    );
+}
+
+/// What a change left the page showing (ATM-982) is what reading the page again shows of it: its header, the chain
+/// the comment or reply is in (without its place), whether it needs the reader and what they may do
+#[test]
+fn a_change_is_the_chain_it_was_in_and_the_review_as_the_page_shows_them() {
+    let hakan = opened();
+    let whole = NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: "Overall fine?".into(),
+    };
+    let top = add_comment(&hakan, &cr1(), whole).unwrap();
+    let agent = as_actor(hakan, AGENT);
+    let reply = reply_to_comment(
+        &agent,
+        &cr1(),
+        &top,
+        &NewReply {
+            body: "Yes.".into(),
+        },
+    )
+    .unwrap();
+    let page = review_page(&agent, &cr1(), None, None).unwrap();
+    for comment in [&top, &reply] {
+        let change = json!(super::super::review_change(&agent, &cr1(), Some(comment)).unwrap());
+        let chain = &page["chains"][0];
+        assert_eq!(
+            change["chain"],
+            json!({ "id": chain["id"], "anchor": chain["anchor"], "comments": chain["comments"] }),
+            "found by {comment}"
+        );
+        for field in ["review", "needs_you", "can"] {
+            assert_eq!(change[field], page[field], "{field}");
+        }
+    }
+    let whole_review = json!(super::super::review_change(&agent, &cr1(), None).unwrap());
+    assert_eq!(whole_review["chain"], Value::Null);
+    assert_eq!(whole_review["can"], page["can"]);
+    let missing = super::super::review_change(&agent, &cr1(), Some(&CommentId("c99".into())));
+    assert!(
+        matches!(missing, Err(atm_common::Error::NotFound(_))),
+        "{missing:?}"
+    );
+    assert!(
+        super::super::review_change(&agent, &ReviewRef("CR-9".into()), None).is_err(),
+        "no such review"
     );
 }
 

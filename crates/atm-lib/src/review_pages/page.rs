@@ -3,12 +3,13 @@
 use std::collections::BTreeMap;
 
 use atm_common::FolderStamp;
+use atm_common::review::{ChainId, CommentId};
 use serde::Serialize;
 
 use super::{
-    Actor, Draft, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId, ReviewRef,
-    ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownDraft, Status, drafts_of, me,
-    needs, reviews, reviews_stamp, rounds, shown_with,
+    Actor, Anchor, Draft, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId,
+    ReviewRef, ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownComment, ShownDraft,
+    Status, drafts_of, me, needs, reviews, reviews_stamp, rounds, shown_with,
 };
 
 /// A store's rounds, and the working copy now as the round after them, not stored (ATM-576)
@@ -104,6 +105,100 @@ pub struct ReviewPage {
     pub can: BTreeMap<&'static str, ActionPermission>,
 }
 
+/// What `me` may do on the review, by action, with `drafts`, the reader's own: those sent with a decision count as
+/// open, as `submit_decision` counts them (ATM-1135).
+///
+/// # Errors
+/// No such review, or the task file can't be read.
+fn permissions(
+    project: &Project,
+    reference: &ReviewRef,
+    me: &Actor,
+    drafts: &[Draft],
+) -> Result<BTreeMap<&'static str, ActionPermission>> {
+    let open_drafts: Vec<String> = drafts
+        .iter()
+        .filter(|d| d.is_top_level())
+        .map(|d| format!("{} (your draft)", d.id))
+        .collect();
+    Ok(crate::lifecycle::can(project, reference, me, &open_drafts)?
+        .into_iter()
+        .map(|(action, answer)| {
+            let permission = ActionPermission {
+                ok: answer.is_ok(),
+                why: answer.err().map(|why| why.to_string()),
+            };
+            (action, permission)
+        })
+        .collect())
+}
+
+/// A chain's comments as a page shows them, without its place in a view: a page applying a change keeps the place it
+/// has (a reply, a resolve or an edit never moves a chain); a chain it doesn't show yet, it reads the page for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChainComments {
+    pub id: ChainId,
+    pub anchor: Anchor,
+    pub comments: Vec<ShownComment>,
+}
+
+/// What a change to a review leaves a page showing it to apply (ATM-982), so it shows the change without reading the
+/// review again: the review's header (its status, its time), the chain the change was in, and what the reader may do
+/// now (resolving the last open comment lets them approve).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReviewChange {
+    pub review: ReviewHeader,
+    /// The chain holding `comment`; none for a change to the review as a whole.
+    pub chain: Option<ChainComments>,
+    pub needs_you: bool,
+    pub can: BTreeMap<&'static str, ActionPermission>,
+}
+
+/// The review `reference` as a change to it, in the chain holding `comment` (a top-level comment or a reply), left it.
+///
+/// # Errors
+/// No such review, or no such comment in it.
+pub fn review_change(
+    project: &Project,
+    reference: &ReviewRef,
+    comment: Option<&CommentId>,
+) -> Result<ReviewChange> {
+    let review = reviews::store(project)?.get_review(reference)?;
+    let me = me(project);
+    let chain = comment
+        .map(|id| {
+            review
+                .chains
+                .iter()
+                .find(|c| c.comments.iter().any(|t| t.all().any(|x| x.id == *id)))
+                .map(|c| ChainComments {
+                    id: c.id.clone(),
+                    anchor: c.anchor.clone(),
+                    comments: c
+                        .comments
+                        .iter()
+                        .map(|t| ShownComment::of(t, &me))
+                        .collect(),
+                })
+                .ok_or_else(|| {
+                    Error::NotFound(format!("{}: no comment {id}", review.header.reference))
+                })
+        })
+        .transpose()?;
+    let can = permissions(
+        project,
+        &review.header.reference,
+        &me,
+        &drafts_of(project, &review),
+    )?;
+    Ok(ReviewChange {
+        needs_you: needs(&review.header, &me),
+        review: review.header,
+        chain,
+        can,
+    })
+}
+
 /// A review's page for one view (`round`, the latest when none; `against`, an earlier round). A live review shown with
 /// no round is its working copy now (`view.now`, §3.5, ATM-576): when it changed since the last checkpoint, as the
 /// round after the stored ones, which a comment on it makes a checkpoint.
@@ -138,15 +233,9 @@ pub fn review_page(
     // Unchanged since the last checkpoint, there is no round after it: that one is the working copy
     let round = round.filter(|r| working.is_some() || *r != latest + 1 || !now);
     let drafts = drafts_of(project, &review);
-    // The reader's drafts sent with a decision count as open, as `submit_decision` counts them (ATM-1135)
-    let open_drafts: Vec<String> = drafts
-        .iter()
-        .filter(|d| d.is_top_level())
-        .map(|d| format!("{} (your draft)", d.id))
-        .collect();
     let me = me(project);
     let showing = atm_common::timings::phase("review page: the round shown");
-    let (mut view, chains, drafts) = match working {
+    let (mut view, chains, shown_drafts) = match working {
         Some(new) => {
             let number = latest + 1;
             let (unstored, patch) = rounds::unstored(number, new, project.now());
@@ -176,16 +265,7 @@ pub fn review_page(
         .and_then(|f| f.branch);
     drop(branching);
     let _permitting = atm_common::timings::phase("review page: what the reader may do");
-    let can = crate::lifecycle::can(project, &review.header.reference, &me, &open_drafts)?
-        .into_iter()
-        .map(|(action, answer)| {
-            let permission = ActionPermission {
-                ok: answer.is_ok(),
-                why: answer.err().map(|why| why.to_string()),
-            };
-            (action, permission)
-        })
-        .collect();
+    let can = permissions(project, &review.header.reference, &me, &drafts)?;
     Ok(ReviewPage {
         needs_you: needs(&review.header, &me),
         review: review.header,
@@ -193,7 +273,7 @@ pub fn review_page(
         branch,
         rounds: stored,
         chains,
-        drafts,
+        drafts: shown_drafts,
         view,
         you: me,
         can,

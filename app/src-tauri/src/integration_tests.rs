@@ -1046,7 +1046,17 @@ fn each_review_command_answers_what_the_page_reads() {
     )
     .expect("a comment");
     let comment = added["comment"].as_str().expect("its ID").to_owned();
-    assert_eq!(added, json!({"review": "CR-1", "comment": comment}));
+    // Each answer carries the chain the change is in, for the page to apply it (ATM-982), and what it made
+    let top = |answer: &Value| answer["change"]["chain"]["comments"][0].clone();
+    let without_change = |mut answer: Value| {
+        answer.as_object_mut().expect("an object").remove("change");
+        answer
+    };
+    assert_eq!(top(&added)["body"], json!("Why?"), "{added}");
+    assert_eq!(
+        without_change(added),
+        json!({"review": "CR-1", "comment": comment})
+    );
     let replied = call(
         window,
         "reply_to_review_comment",
@@ -1055,8 +1065,9 @@ fn each_review_command_answers_what_the_page_reads() {
     .expect("a reply");
     let reply = replied["comment"].as_str().expect("its ID").to_owned();
     assert_ne!(reply, comment);
+    assert_eq!(top(&replied)["replies"][0]["body"], json!("Because."));
     assert_eq!(
-        replied,
+        without_change(replied),
         json!({"review": "CR-1", "comment": reply, "reply_to": comment})
     );
     // ATM-611: a poke, as the user at the machine
@@ -1068,13 +1079,16 @@ fn each_review_command_answers_what_the_page_reads() {
     .expect("a poke");
     assert_eq!(poked["review"], json!("CR-1"), "{poked}");
     assert!(poked["poke"].is_string(), "{poked}");
+    let edited = call(
+        window,
+        "update_review_comment",
+        &review(json!({"comment": comment, "update": {"body": "Why so?"}})),
+    )
+    .expect("edited");
+    assert_eq!(top(&edited)["body"], json!("Why so?"));
     assert_eq!(
-        call(
-            window,
-            "update_review_comment",
-            &review(json!({"comment": comment, "update": {"body": "Why so?"}})),
-        ),
-        Ok(json!({"review": "CR-1", "comment": comment}))
+        without_change(edited),
+        json!({"review": "CR-1", "comment": comment})
     );
     let tasks = call(
         window,
