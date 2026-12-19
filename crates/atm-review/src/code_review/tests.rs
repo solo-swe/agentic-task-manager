@@ -3,8 +3,10 @@
 
 use atm_common::review::ReviewRef;
 use atm_common::{Instant, TaskKey};
-use atm_vcs::MockVersionControl;
 use atm_vcs::fake::{FakeRepository, id};
+use atm_vcs::{
+    BinaryFiles, ContextLines, DiffAlgorithm, MockVersionControl, RenameDetection, Similarity,
+};
 
 use super::*;
 
@@ -328,14 +330,7 @@ fn a_recipes_key_is_the_same_for_the_same_inputs_and_changes_with_each_part() {
 }
 
 #[test]
-fn a_similarity_is_a_percent_and_a_recipe_version_never_zero() {
-    for percent in [0, 1, 50, 100] {
-        assert!(Similarity::percent(percent).is_ok(), "{percent}");
-    }
-    assert_eq!(
-        Similarity::percent(101).unwrap_err().to_string(),
-        "a similarity is 0 to 100 percent, not 101"
-    );
+fn a_recipe_version_is_never_zero() {
     assert_eq!(RecipeVersion::new(0), None);
     assert_eq!(RecipeVersion::new(1).unwrap(), RecipeVersion::CURRENT);
 }

@@ -2,8 +2,8 @@
 
 use atm_vcs::fake::{FakeRepository, id};
 
-use super::super::DiffOptions;
 use super::*;
+use atm_vcs::DiffOptions;
 
 fn path(p: &str) -> ProjectPath {
     ProjectPath::parse(p).unwrap()

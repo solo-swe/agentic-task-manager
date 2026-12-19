@@ -6,95 +6,9 @@
 use std::fmt;
 use std::num::NonZeroU32;
 
-use atm_common::{Error, Result};
+use atm_vcs::{BinaryFiles, DiffOptions, RenameDetection};
 
 use super::CommitId;
-
-/// How alike two files must be for a diff to call one a rename (or a copy) of the other, in percent: 0 to 100.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Similarity(u8);
-
-impl Similarity {
-    /// git's default: half the file the same.
-    pub const DEFAULT: Self = Self(50);
-
-    /// `percent` alike.
-    ///
-    /// # Errors
-    /// `Invalid` over 100.
-    pub fn percent(percent: u8) -> Result<Self> {
-        if percent > 100 {
-            return Err(Error::Invalid(format!(
-                "a similarity is 0 to 100 percent, not {percent}"
-            )));
-        }
-        Ok(Self(percent))
-    }
-}
-
-/// Whether a diff finds renames, and at what similarity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RenameDetection {
-    /// A file moved is one deleted and one added.
-    Off,
-    /// A file moved is a rename when at least this alike.
-    Similar(Similarity),
-}
-
-/// How a diff matches lines: the same two files can give different hunks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DiffAlgorithm {
-    Myers,
-    Minimal,
-    Patience,
-    Histogram,
-}
-
-impl DiffAlgorithm {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Myers => "myers",
-            Self::Minimal => "minimal",
-            Self::Patience => "patience",
-            Self::Histogram => "histogram",
-        }
-    }
-}
-
-/// How many unchanged lines a hunk shows around its change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ContextLines(pub u32);
-
-/// What a diff says of a binary file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BinaryFiles {
-    /// That it changed, nothing more.
-    Listed,
-    /// Its change as a binary patch.
-    Patched,
-}
-
-/// The options that change a diff's output: the view's (the project's defaults, changed by the reader), never a
-/// round's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct DiffOptions {
-    pub renames: RenameDetection,
-    pub algorithm: DiffAlgorithm,
-    pub context: ContextLines,
-    pub binary: BinaryFiles,
-}
-
-impl Default for DiffOptions {
-    /// Renames at git's default similarity, the histogram algorithm, three lines of context, binary files listed.
-    fn default() -> Self {
-        Self {
-            renames: RenameDetection::Similar(Similarity::DEFAULT),
-            algorithm: DiffAlgorithm::Histogram,
-            context: ContextLines(3),
-            binary: BinaryFiles::Listed,
-        }
-    }
-}
 
 /// How atm computes a diff from a recipe: when that changes, every recipe is another, and nothing cached before it is
 /// read again.
@@ -144,7 +58,7 @@ impl DiffRecipe {
         } = self.options;
         let renames = match renames {
             RenameDetection::Off => "off".to_string(),
-            RenameDetection::Similar(Similarity(percent)) => format!("{percent}%"),
+            RenameDetection::Similar(similarity) => format!("{}%", similarity.as_percent()),
         };
         let binary = match binary {
             BinaryFiles::Listed => "listed",

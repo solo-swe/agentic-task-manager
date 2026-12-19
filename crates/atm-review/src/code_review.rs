@@ -12,14 +12,11 @@ use std::num::NonZeroU32;
 
 use atm_common::review::ReviewRef;
 use atm_common::{Error, Instant, ObjectId, Result, TaskKey};
-use atm_vcs::{Rev, VersionControl};
+use atm_vcs::{DiffOptions, Rev, VersionControl};
 use serde::{Deserialize, Serialize};
 
 mod recipe;
-pub use recipe::{
-    BinaryFiles, ContextLines, DiffAlgorithm, DiffOptions, DiffRecipe, RecipeKey, RecipeVersion,
-    RenameDetection, Similarity,
-};
+pub use recipe::{DiffRecipe, RecipeKey, RecipeVersion};
 mod submodules;
 pub use submodules::{PointerChange, SubmodulePointer, SubmodulePointers, SubmoduleState};
 

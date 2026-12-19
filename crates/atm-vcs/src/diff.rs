@@ -9,6 +9,11 @@ use atm_common::{Error, ObjectId, Result};
 
 use crate::{END_OF_OPTIONS, GitVcs, Rev};
 
+mod options;
+pub use options::{
+    BinaryFiles, ContextLines, DiffAlgorithm, DiffOptions, RenameDetection, Similarity,
+};
+
 /// `path` without Windows' extended prefix (`\\?\C:\…` is `C:\…`, `\\?\UNC\host\…` is `\\host\…`): git can't make a
 /// file under a path in that form ("Invalid argument"), which canonicalize gives. Any other path as it is.
 fn plain(path: &Path) -> PathBuf {

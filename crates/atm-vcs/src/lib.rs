@@ -17,7 +17,10 @@ mod commit;
 pub mod diff;
 #[cfg(feature = "mock")]
 pub mod fake;
-pub use diff::{ChangedFile, Diff};
+pub use diff::{
+    BinaryFiles, ChangedFile, ContextLines, Diff, DiffAlgorithm, DiffOptions, RenameDetection,
+    Similarity,
+};
 mod files;
 pub use files::{Gitlink, ListedFile, ListedSubmodule, Listing};
 mod git;
