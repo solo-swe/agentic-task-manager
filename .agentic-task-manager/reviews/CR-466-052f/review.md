@@ -2,12 +2,12 @@
 id = "01a28c02-38a1-71e7-9fed-c80345db052f"
 number = 466
 title = "One refused draft never strands the rest: checked when written, kept with its reason when sent"
-status = "open"
+status = "approved"
 tasks = ["ATM-1127"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T01:54:45Z
-updated = 2026-12-19T01:54:45Z
+updated = 2026-12-19T02:54:25Z
 +++
 
 One draft atm refuses no longer strands the rest (the CR-453 drafts that wouldn't send).
