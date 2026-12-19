@@ -2,12 +2,12 @@
 id = "01a2885a-fc4a-747d-8e1e-7a26afc4a871"
 number = 445
 title = "An approval counts until a new commit on the task"
-status = "open"
+status = "approved"
 tasks = ["ATM-1112"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T08:53:13Z
-updated = 2026-12-18T08:53:13Z
+updated = 2026-12-19T04:10:42Z
 +++
 
 An approval now counts until a new commit lands on the task (GitHub's stale-approval rule), so CMD-639 and CMD-697 just work.
