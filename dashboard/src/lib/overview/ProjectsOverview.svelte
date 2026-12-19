@@ -187,3 +187,61 @@
     {/if}
   </div>
 </section>
+
+<style>
+  /* ATM-1144: from app.css; the board's layout, which reaches into AllProjectsBoard's columns, stays there */
+  .projects-toolbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    margin-bottom: var(--space-6);
+    font-size: var(--text-md);
+    color: var(--text-muted);
+  }
+  /* The Omniboard's Active sprints / All tasks switch (T-340), like the graph toolbar's switches */
+  .board-scope {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-1);
+    gap: var(--space-1);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+  .board-scope button {
+    height: 24px;
+    padding: 0 var(--space-5);
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .board-scope button:hover {
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+  }
+  .board-scope button.active {
+    background: var(--surface2);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--overlay) 35%, transparent);
+  }
+  .projects-active-only {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--text);
+    cursor: pointer;
+  }
+  /* All projects' tabs (ATM-902), looking like a project's (T-346) */
+  .projects-overview > :global(.view-tabs-row) {
+    margin-bottom: var(--space-6);
+  }
+  .projects-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: var(--space-6);
+  }
+</style>
