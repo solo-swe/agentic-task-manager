@@ -1,0 +1,17 @@
+{
+  "number": 4,
+  "kind": {
+    "kind": "range",
+    "base": "b33509d9fb8bee7e3b00ea68d2bd66ada537fac0",
+    "head": "1ca12a21e541ea2a32d2b4cbc0f873fcc23ab7ed"
+  },
+  "files": [
+    {
+      "path": "docs/adr/ADR-017-atm-on-sidedb.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-19T04:38:44Z"
+}
