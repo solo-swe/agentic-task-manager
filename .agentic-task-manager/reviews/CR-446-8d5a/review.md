@@ -2,12 +2,12 @@
 id = "01a2886f-9cfe-7354-b5c7-5b2a86ad8d5a"
 number = 446
 title = "The review page tested alone, on a fake API"
-status = "open"
+status = "approved"
 tasks = ["ATM-1114"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T09:15:45Z
-updated = 2026-12-18T09:15:45Z
+updated = 2026-12-19T03:32:09Z
 +++
 
 The review page tested alone, on a fake of its routes (analysis §3.11): 34 cases, 12 of them written as the page should behave and marked `test.fail` with the task that fixes them.
