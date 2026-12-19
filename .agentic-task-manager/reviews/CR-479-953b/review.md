@@ -2,12 +2,12 @@
 id = "01a2900c-2a4f-74b4-8520-89125179953b"
 number = 479
 title = "Reviews without --file"
-status = "open"
+status = "approved"
 tasks = ["ATM-1071"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-19T20:44:06Z
-updated = 2026-12-19T20:44:06Z
+updated = 2026-12-19T20:46:23Z
 +++
 
 Removing `--file`, as asked on CR-471 (c7). It landed after CR-471's approval, so it gets a review of its own.

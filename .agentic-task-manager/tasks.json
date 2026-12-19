@@ -18827,7 +18827,7 @@
       "description": "A2a of [atm on sidedb](docs/git-ref-store-design.md#51-atms-tasks-a0-to-a12) ([§4](docs/git-ref-store-design.md#4-where-atm-is-wired-to-todays-stores)). Take two of the methods that only make sense for files off atm-db's `Store` trait.\n\n## Change (narrowed with Hakan, 2026-12-19)\n- `sizes` becomes a store-neutral archive hint: a question any store can answer, whether archiving would help and by how much.\n- `raw` goes into `problems()`: what its callers read raw becomes part of the problems the store reports.\n\n## Out of scope\n- `stamp` and `subscribe` already suit any store. sidedb's change feed replaces them in A3 and A9.\n- `working_copies` and `read_coordination` belong to ATM-1079's split.\n- Moving methods to the JSON store's own type is ruled out, because it would need a way back to the concrete type (AGENTS.md).\n\nNo behavior change.\n\n## Done when\nEvery suite is green and nothing a user sees has changed.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a27c0e-cab4-7358-9a87-94598e4e228f"
       ],
@@ -18836,7 +18836,7 @@
         "crates/atm-lib/src/"
       ],
       "created_at": "2026-12-15T23:34:33Z",
-      "updated_at": "2026-12-19T21:10:12Z",
+      "updated_at": "2026-12-19T21:10:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18878,6 +18878,12 @@
           "kind": "note",
           "text": "raw stays as it is (Hakan, 2026-12-19): its trait default already suits any store, and routing doctor through problems() would change doctor’s output. This task is the typed stored size only.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T21:10:28Z",
+          "kind": "review",
+          "text": "CR-480: The Store answers its stored size",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-19T20:49:49Z",
@@ -18885,7 +18891,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "20a1faecdf9cac24db7b9190b0bdadd665ae6f4f",
+      "code_reviews": [
+        {
+          "id": "01a29024-4eb4-7065-9bda-1ee09248b865",
+          "ref": "CR-480"
+        }
+      ],
+      "review_requested_at": "2026-12-19T21:10:28Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a27c0e-cab4-7358-9a87-945b362d4414",
