@@ -20747,7 +20747,7 @@
       "description": "Hakan, CR-440 c5 ([the analysis](docs/code-reviews-analysis.md) §3.8). Today an author can only rewrite the review's one summary, so each round's note replaces the last (CR-440 lost its round 1 note).\n\n## Change\n- `Round` gains `note` (Markdown); `atm review round CR-7 --note-file F` sets it, and `atm review create` gives the first round's from its summary option.\n- The review page lists every round's note under the review's description, newest first, folded, and the header shows the shown round's.\n- `atm review show` lists them; the skills say to write a round's note instead of rewriting the summary.\n\n## Tests\nUnit tests in the folder store and the rules; a CLI scenario; a component test of the page's list. Skills change, so the agent sandbox runs before the release PR merges.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-common/src/review.rs",
@@ -20757,7 +20757,7 @@
         "skills/"
       ],
       "created_at": "2026-12-18T03:58:59Z",
-      "updated_at": "2026-12-18T23:03:58Z",
+      "updated_at": "2026-12-19T03:30:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -20782,15 +20782,39 @@
         }
       ],
       "review_requested_at": "2026-12-18T23:03:58Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-18T23:03:58Z",
           "kind": "review",
           "text": "CR-462: A round’s own note, shown under the review’s description",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T03:30:18Z",
+          "kind": "note",
+          "text": "Approved: in CR-462 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T03:30:28Z",
+          "kind": "outcome",
+          "text": "Approved in CR-462: each round keeps its own note, listed under the description newest first. The skills changed, so the agent sandbox runs before the release PR merges.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-18T23:03:58Z",
+          "to": "2026-12-19T03:30:18Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-19T03:30:28Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a2874d-99ae-7091-aebf-8b0b6191e449",

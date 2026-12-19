@@ -2,12 +2,12 @@
 id = "01a28b65-dd9e-7787-b17d-4fcb93445d31"
 number = 462
 title = "A round’s own note, shown under the review’s description"
-status = "open"
+status = "approved"
 tasks = ["ATM-1115"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-18T23:03:58Z
-updated = 2026-12-18T23:03:58Z
+updated = 2026-12-19T03:30:18Z
 +++
 
 A round's own note (ATM-1115): an author says what a round changed in its note, instead of rewriting the review's one summary.
