@@ -234,3 +234,57 @@ fn text_before_the_first_file_and_a_no_newline_mark_before_any_line_are_passed_o
         }])
     );
 }
+
+/// A submodule's change shown in the project: each kind's paths under its folder, its content as it was
+#[test]
+fn a_change_under_a_folder_has_each_of_its_paths_in_it() {
+    let similarity = Similarity::percent(90).unwrap();
+    let cases = [
+        (
+            ChangeKind::Added { path: path("a") },
+            ChangeKind::Added {
+                path: path("lib/a"),
+            },
+        ),
+        (
+            ChangeKind::Deleted { path: path("a") },
+            ChangeKind::Deleted {
+                path: path("lib/a"),
+            },
+        ),
+        (
+            ChangeKind::Modified {
+                path: path("src/a"),
+            },
+            ChangeKind::Modified {
+                path: path("lib/src/a"),
+            },
+        ),
+        (
+            ChangeKind::Renamed {
+                from: path("a"),
+                to: path("b"),
+                similarity,
+            },
+            ChangeKind::Renamed {
+                from: path("lib/a"),
+                to: path("lib/b"),
+                similarity,
+            },
+        ),
+    ];
+    let content = FileContent::Binary(None);
+    for (kind, shown) in cases {
+        let change = FileChange {
+            kind,
+            content: content.clone(),
+        };
+        assert_eq!(
+            change.under(&path("lib")),
+            FileChange {
+                kind: shown,
+                content: content.clone(),
+            }
+        );
+    }
+}

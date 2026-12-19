@@ -4,7 +4,7 @@
 //! only, which the view says.
 
 use atm_common::{ProjectPath, Result};
-use atm_vcs::{ChangeKind, DiffOptions, FileChange, Rev, VersionControl};
+use atm_vcs::{DiffOptions, FileChange, Rev, VersionControl};
 
 use super::{CommitId, DiffRecipe, SubmodulePointer, SubmodulePointers, SubmoduleState};
 
@@ -28,18 +28,17 @@ pub fn changes(recipe: &DiffRecipe, vcs: &dyn VersionControl) -> Result<Vec<Roun
         vcs,
         (Some(&recipe.from), Some(&recipe.to)),
         recipe.options,
-        None,
         &mut out,
     )?;
     Ok(out)
 }
 
-/// The changes between `ends` in `vcs` (an end it lacks: the empty tree), their paths under `folder`, into `out`.
+/// The changes between `ends` in `vcs` (an end it lacks: the empty tree) into `out`. Version control shows a
+/// submodule's files from the project's root; its submodules' paths are its own, put under its folder here.
 fn walk(
     vcs: &dyn VersionControl,
     (before, after): (Option<&CommitId>, Option<&CommitId>),
     options: DiffOptions,
-    folder: Option<&ProjectPath>,
     out: &mut Vec<RoundChange>,
 ) -> Result<()> {
     let end = |commit: Option<&CommitId>| -> Result<Rev> {
@@ -49,19 +48,20 @@ fn walk(
         }
     };
     let files = vcs.file_changes(&end(before)?, &end(after)?, &options)?;
-    out.extend(
-        files
-            .into_iter()
-            .map(|file| RoundChange::File(under(file, folder))),
-    );
+    out.extend(files.into_iter().map(RoundChange::File));
+    let folder = vcs
+        .shown_folder()
+        .map(|f| ProjectPath::parse(&f))
+        .transpose()?;
     let pointers = SubmodulePointers::between(states(vcs, before)?, states(vcs, after)?);
     for pointer in pointers.changed() {
-        let path = folder.map_or_else(|| pointer.path.clone(), |f| f.join(&pointer.path));
         let ends = (pointer.before.as_ref(), pointer.after.as_ref());
         match vcs.submodule_at(pointer.path.as_str()) {
-            Some(sub) if holds(&*sub, ends) => walk(&*sub, ends, options, Some(&path), out)?,
+            Some(sub) if holds(&*sub, ends) => walk(&*sub, ends, options, out)?,
             _ => out.push(RoundChange::Pointer(SubmodulePointer {
-                path,
+                path: folder
+                    .as_ref()
+                    .map_or_else(|| pointer.path.clone(), |f| f.join(&pointer.path)),
                 before: pointer.before.clone(),
                 after: pointer.after.clone(),
             })),
@@ -94,32 +94,6 @@ fn holds(
         .into_iter()
         .flatten()
         .all(|commit| vcs.resolve(&commit.rev()).is_some())
-}
-
-/// `file` with its paths inside `folder` (none: the project's own).
-fn under(file: FileChange, folder: Option<&ProjectPath>) -> FileChange {
-    let Some(folder) = folder else {
-        return file;
-    };
-    let inside = |path: ProjectPath| folder.join(&path);
-    let kind = match file.kind {
-        ChangeKind::Added { path } => ChangeKind::Added { path: inside(path) },
-        ChangeKind::Deleted { path } => ChangeKind::Deleted { path: inside(path) },
-        ChangeKind::Modified { path } => ChangeKind::Modified { path: inside(path) },
-        ChangeKind::Renamed {
-            from,
-            to,
-            similarity,
-        } => ChangeKind::Renamed {
-            from: inside(from),
-            to: inside(to),
-            similarity,
-        },
-    };
-    FileChange {
-        kind,
-        content: file.content,
-    }
 }
 
 #[cfg(test)]

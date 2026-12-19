@@ -164,6 +164,14 @@ fn a_submodule_in_a_submodule_is_walked_under_both_paths() {
         ["A vendor/lib/x.rs", "A vendor/lib/deep/f.rs"],
         "added: its files, then its own submodule's, all added"
     );
+    // Its own submodule not checked out: the pointer, at its path from the project's root
+    if let Some((_, Some(lib))) = repo.submodules.first_mut() {
+        lib.submodules = vec![("deep".to_owned(), None)];
+    }
+    assert_eq!(
+        rows(&repo, &recipe("at-l1", "at-l2"), &["d1", "d2"]),
+        ["P vendor/lib/deep d1..d2"]
+    );
 }
 
 #[test]

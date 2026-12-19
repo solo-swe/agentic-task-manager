@@ -113,10 +113,17 @@ impl VersionControl for FakeGit {
     fn shown_folder(&self) -> Option<String> {
         self.repo().shown_folder.clone()
     }
+    /// As git's: its files shown from the project's root (`lib/a.rs`), under this one's own folder when it is a
+    /// submodule too.
     fn submodule_at(&self, folder: &str) -> Option<Vcs> {
         let repo = self.repo();
         let (_, sub) = repo.submodules.iter().find(|(f, _)| f == folder)?;
-        sub.as_ref().map(FakeRepository::handle)
+        let mut sub = sub.clone()?;
+        sub.shown_folder = Some(match &repo.shown_folder {
+            Some(outer) => format!("{outer}/{folder}"),
+            None => folder.to_owned(),
+        });
+        Some(sub.handle())
     }
     /// The fake has no folders on disk: no folder is in a submodule.
     fn submodule_containing(&self, _: &Path) -> Option<String> {
@@ -499,11 +506,19 @@ impl VersionControl for FakeGit {
     /// where that isn't git's); its submodules' pointers are not files.
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         let repo = self.repo();
-        changes::file_changes(
+        let changes = changes::file_changes(
             &repo.files_or_refuse(from)?,
             &repo.files_or_refuse(to)?,
             *options,
-        )
+        )?;
+        // A submodule's, as git's: shown from the project's root
+        match &repo.shown_folder {
+            Some(folder) => {
+                let folder = ProjectPath::parse(folder)?;
+                Ok(changes.into_iter().map(|c| c.under(&folder)).collect())
+            }
+            None => Ok(changes),
+        }
     }
     fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
         let repo = self.repo();

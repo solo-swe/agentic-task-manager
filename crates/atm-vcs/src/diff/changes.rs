@@ -132,6 +132,32 @@ pub struct FileChange {
     pub content: FileContent,
 }
 
+impl FileChange {
+    /// The same change, its paths inside `folder` (a submodule's, as the project shows its files).
+    #[must_use]
+    pub fn under(self, folder: &ProjectPath) -> Self {
+        let inside = |path: ProjectPath| folder.join(&path);
+        let kind = match self.kind {
+            ChangeKind::Added { path } => ChangeKind::Added { path: inside(path) },
+            ChangeKind::Deleted { path } => ChangeKind::Deleted { path: inside(path) },
+            ChangeKind::Modified { path } => ChangeKind::Modified { path: inside(path) },
+            ChangeKind::Renamed {
+                from,
+                to,
+                similarity,
+            } => ChangeKind::Renamed {
+                from: inside(from),
+                to: inside(to),
+                similarity,
+            },
+        };
+        Self {
+            kind,
+            content: self.content,
+        }
+    }
+}
+
 const NO_NEWLINE: &str = "\\ No newline at end of file";
 
 /// One side of a hunk's header, `12,3` (a count of 1 left out: `12`).

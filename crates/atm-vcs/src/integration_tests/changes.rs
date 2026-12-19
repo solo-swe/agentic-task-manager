@@ -149,3 +149,59 @@ fn a_diffs_file_changes_are_gits_under_each_option_and_the_fake_says_the_same() 
             .is_err()
     );
 }
+
+/// ADR-018 §4.2: a submodule's own repository shows its changes from the project's root, under its folder, and the
+/// fake's does the same
+#[test]
+fn a_submodules_file_changes_are_shown_under_its_folder_by_git_and_the_fake() {
+    let dir = scratch();
+    let sub = init(&dir.0.join("sub-origin"));
+    write(&sub, "x.md", "x\n");
+    let s1 = commit_all(&sub, "s1");
+    write(&sub, "x.md", "x2\n");
+    write(&sub, "y.md", "y\n");
+    let s2 = commit_all(&sub, "s2");
+    let vcs = init(&dir.0.join("repo"));
+    write(&vcs, "top.md", "t\n");
+    commit_all(&vcs, "first");
+    git(
+        &vcs.root,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "add",
+            "../sub-origin",
+            "vendor/lib",
+        ],
+    );
+    commit_all(&vcs, "the submodule");
+    let mut lib = crate::fake::FakeRepository::default();
+    lib.commit_on_head("s1", "s1", &[("x.md", Some(b"x\n"))]);
+    lib.commit_on_head(
+        "s2",
+        "s2",
+        &[("x.md", Some(b"x2\n")), ("y.md", Some(b"y\n"))],
+    );
+    let mut fake = crate::fake::FakeRepository::default();
+    fake.submodules = vec![("vendor/lib".to_owned(), Some(lib))];
+    let options = DiffOptions::default();
+    let by_git = vcs
+        .submodule_at("vendor/lib")
+        .unwrap()
+        .file_changes(&Rev::of(&s1), &Rev::of(&s2), &options)
+        .unwrap();
+    let by_fake = fake
+        .handle()
+        .submodule_at("vendor/lib")
+        .unwrap()
+        .file_changes(&r("s1"), &r("s2"), &options)
+        .unwrap();
+    assert_eq!(by_fake, by_git);
+    let paths: Vec<_> = by_git
+        .iter()
+        .filter_map(|c| c.kind.path_after().map(ToString::to_string))
+        .collect();
+    assert_eq!(paths, ["vendor/lib/x.md", "vendor/lib/y.md"]);
+}

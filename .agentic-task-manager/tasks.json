@@ -18151,7 +18151,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-15T18:04:10Z",
-      "updated_at": "2026-12-19T09:17:28Z",
+      "updated_at": "2026-12-19T09:20:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18165,7 +18165,7 @@
         "01a27845-dfbf-71ec-982a-1dbc55fada6b"
       ],
       "number": 1071,
-      "commit": "f3adb9a6c301823deb05eef2016691ecac6bfd3a",
+      "commit": "a019f9e5045c229a461732496faf71cf3ffd44c4",
       "code_reviews": [
         {
           "id": "01a28aed-bbed-71b2-85e3-7f236deacc62",
@@ -18230,6 +18230,12 @@
           "at": "2026-12-19T07:25:15Z",
           "kind": "note",
           "text": "Increment 5 (f3adb9a): VersionControl file_changes(from, to, options) gives each file its ChangeKind and hunks, in git and the fake, renames, context and binary options honored, submodule pointers left out. An integration test checks the fake against git under six option sets. Next: changes(recipe, vcs) in atm-review with submodules expanded.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-19T09:20:48Z",
+          "kind": "note",
+          "text": "Increment 6 (a019f9e): changes(recipe, vcs) in atm-review gives the project’s files, then each submodule added, removed or moved, walked under its path (nested ones too). One the clone can’t walk (not checked out, or without either commit) is its pointer’s change only (RoundChange::Pointer). 5 table tests. Next: blame, reverse blame, a line’s history and range comparison in VersionControl, the fake checked against git.",
           "by": "claude:04883633"
         }
       ],
