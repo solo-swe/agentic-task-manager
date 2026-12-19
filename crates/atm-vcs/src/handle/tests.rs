@@ -62,6 +62,11 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     );
     assert!(
         handle
+            .blame_reverse(&rev, &rev, &ProjectPath::parse("a.md").unwrap())
+            .is_err()
+    );
+    assert!(
+        handle
             .file_changes(&rev, &rev, &crate::DiffOptions::default())
             .is_err()
     );

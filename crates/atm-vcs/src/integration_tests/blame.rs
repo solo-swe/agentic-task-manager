@@ -38,6 +38,10 @@ const HISTORY: &[FixtureCommit] = &[
         name: "added",
         files: &[("c.md", Some("c\n"))],
     },
+    FixtureCommit {
+        name: "removed",
+        files: &[("c.md", None)],
+    },
 ];
 
 /// The history in git at `vcs` and in `fake`: git's commits' IDs by name.
@@ -75,6 +79,81 @@ fn named(lines: Vec<BlameLine>, name_of: &dyn Fn(&ObjectId) -> String) -> Vec<St
             ),
         })
         .collect()
+}
+
+/// The reverse blame's lines, each one's last commit and the one that deleted it named, as both can be compared
+fn named_reverse(
+    lines: Vec<crate::ReverseBlameLine>,
+    name_of: &dyn Fn(&ObjectId) -> String,
+) -> Vec<String> {
+    lines
+        .into_iter()
+        .map(|line| {
+            let by = line
+                .deleted_by
+                .as_ref()
+                .map_or_else(|| "-".to_owned(), name_of);
+            let last = &line.last;
+            format!(
+                "{} {}:{}:{} {by}",
+                line.line.0,
+                name_of(&last.commit),
+                last.path,
+                last.line.0
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_ranges_reverse_blame_is_gits_and_the_fake_says_the_same() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    let mut fake = crate::fake::FakeRepository::default();
+    let ids = build(&vcs, &mut fake);
+    let fake = fake.handle();
+    let by_git_id = |id: &ObjectId| ids.iter().find(|(_, sha)| *sha == id).unwrap().0.clone();
+    let by_fake_id = |id: &ObjectId| {
+        HISTORY
+            .iter()
+            .find(|commit| crate::fake::id(commit.name) == *id)
+            .unwrap()
+            .name
+            .to_owned()
+    };
+    let cases = [
+        ("base", "base", "a.md"),
+        ("base", "two", "a.md"),
+        ("two", "three", "a.md"),
+        ("base", "four", "a.md"),
+        ("base", "removed", "a.md"),
+        ("added", "removed", "c.md"),
+        ("base", "three", "e.md"),
+    ];
+    for (from, to, file) in cases {
+        let file = atm_common::ProjectPath::parse(file).unwrap();
+        let by_git = vcs
+            .blame_reverse(&Rev::of(&ids[from]), &Rev::of(&ids[to]), &file)
+            .unwrap();
+        let by_fake = fake.blame_reverse(&r(from), &r(to), &file).unwrap();
+        assert_eq!(
+            named_reverse(by_fake, &by_fake_id),
+            named_reverse(by_git, &by_git_id),
+            "{from}..{to} {file}"
+        );
+    }
+    // What both said, for one: line 2 changed right after the start, the others followed through the rename
+    let four = vcs
+        .blame_reverse(
+            &Rev::of(&ids["base"]),
+            &Rev::of(&ids["four"]),
+            &atm_common::ProjectPath::parse("a.md").unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        named_reverse(four, &by_git_id),
+        ["1 four:b.md:2 -", "2 base:a.md:2 two", "3 four:b.md:4 -"]
+    );
 }
 
 #[test]

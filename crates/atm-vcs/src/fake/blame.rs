@@ -1,10 +1,11 @@
-//! The fake repository's blame of a range, as git's: from `to`, each commit's file against its parent's, back until a
-//! commit in `from`'s history (whose lines are boundary lines) or the root (whose lines are its own). A file not at
-//! its path in the parent is followed to the path it was renamed from, at git's default similarity (50%); otherwise it
-//! was added there, every line left its commit's.
+//! The fake repository's blame of a range, as git's. Forward: from `to`, each commit's file against its parent's, back
+//! until a commit in `from`'s history (whose lines are boundary lines) or the root (whose lines are its own). Reverse:
+//! from `from`, each commit's file against its child's, on to `to`; a line its child takes away was last in it. A file
+//! not at its path in the next commit looked at is followed through a rename, at git's default similarity (50%);
+//! otherwise it was added (forward) or deleted (reverse) there.
 //!
 //! Where the fake is not git: its lines are aligned by a longest common subsequence (git's diff may pick another of as
-//! short an alignment), and it holds no merges.
+//! short an alignment), it holds no merges, and it refuses a reverse blame whose `from` isn't in `to`'s history.
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,10 +13,33 @@ use atm_common::{Error, ObjectId, ProjectPath, Result};
 
 use super::RepositoryCommit;
 use super::patch::{self, Files};
-use crate::{BlameLine, LineNumber, LineOrigin};
+use crate::{BlameLine, LineNumber, LineOrigin, ReverseBlameLine};
 
 /// git's default similarity for a rename blame follows, in percent.
 const RENAME_SIMILARITY: usize = 50;
+
+/// What a blame reads: its ends' commits, the path in this repository, and the folder it is shown under (a
+/// submodule's), as the fake's version control resolved them.
+pub(super) struct BlameEnds {
+    pub(super) from: ObjectId,
+    pub(super) to: ObjectId,
+    pub(super) path: ProjectPath,
+    pub(super) folder: Option<ProjectPath>,
+}
+
+impl BlameEnds {
+    /// A path of this repository's, as the project shows it.
+    pub(super) fn shown(&self, path: &ProjectPath) -> ProjectPath {
+        self.folder
+            .as_ref()
+            .map_or_else(|| path.clone(), |folder| folder.join(path))
+    }
+}
+
+/// The line at index `n`, numbered from 1.
+fn number(n: usize) -> LineNumber {
+    LineNumber(u32::try_from(n + 1).unwrap_or(u32::MAX))
+}
 
 /// A file's lines as blame counts them: a binary file's split at its newlines too.
 fn lines_of(data: &[u8]) -> Vec<String> {
@@ -43,6 +67,53 @@ fn old_lines(old: &[String], new: &[String]) -> Vec<Option<usize>> {
         at_old += 1;
     }
     map
+}
+
+/// For each line of `old`, the line of `new` it is: none for a line `new` took away.
+fn new_lines(old: &[String], new: &[String]) -> Vec<Option<usize>> {
+    let mut map = vec![None; old.len()];
+    for (at_new, at_old) in old_lines(old, new).into_iter().enumerate() {
+        if let Some(at_old) = at_old {
+            map[at_old] = Some(at_new);
+        }
+    }
+    map
+}
+
+/// The path `path` has in `child`, the files of its parent being `parent`: its own, the one it was renamed to, or
+/// none when the child deleted it.
+fn path_after(parent: &Files, child: &Files, path: &str) -> Option<String> {
+    if child.contains_key(path) {
+        return Some(path.to_owned());
+    }
+    patch::renames(parent, child, RENAME_SIMILARITY)
+        .into_iter()
+        .find(|(_, (from, _))| from == path)
+        .map(|(to, _)| to)
+}
+
+/// The commits after `from`, up to `to`, oldest first: none when they are one.
+///
+/// # Errors
+/// `from` isn't in `to`'s history.
+fn commits_after(
+    commits: &HashMap<ObjectId, RepositoryCommit>,
+    from: &ObjectId,
+    to: &ObjectId,
+) -> Result<Vec<ObjectId>> {
+    let mut chain = Vec::new();
+    let mut at = to.clone();
+    while at != *from {
+        let parent = commits.get(&at).and_then(|c| c.parent.clone());
+        chain.push(at);
+        at = parent.ok_or_else(|| {
+            Error::failed(format!(
+                "git blame failed: fatal: {from} isn't in the history of {to}"
+            ))
+        })?;
+    }
+    chain.reverse();
+    Ok(chain)
 }
 
 /// The path `path` had in `parent`, the files of its child being `child`: its own, the one it was renamed from, or
@@ -90,7 +161,6 @@ pub(super) fn blame(
     // Each line not placed yet: its number at the end, and where it is in the version being looked at
     let mut pending: Vec<(usize, usize)> = (0..lines.len()).map(|n| (n, n)).collect();
     let (mut sha, mut at_path) = (to.clone(), path.as_str().to_owned());
-    let number = |n: usize| LineNumber(u32::try_from(n + 1).unwrap_or(u32::MAX));
     while !pending.is_empty() && !boundary.contains(&sha) {
         let commit = &commits[&sha];
         let origin = |n: usize| -> Result<LineOrigin> {
@@ -134,6 +204,78 @@ pub(super) fn blame(
             origin,
         })
         .collect())
+}
+
+/// The reverse blame of `path` at `from` over `from..to`.
+///
+/// # Errors
+/// `from` hasn't the file, as git refuses it; `from` isn't in `to`'s history.
+pub(super) fn blame_reverse(
+    commits: &HashMap<ObjectId, RepositoryCommit>,
+    from: &ObjectId,
+    to: &ObjectId,
+    path: &ProjectPath,
+) -> Result<Vec<ReverseBlameLine>> {
+    let data = commits
+        .get(from)
+        .and_then(|commit| commit.files.get(path.as_str()))
+        .ok_or_else(|| {
+            Error::failed(format!(
+                "git blame failed: fatal: no such path {path} in {from}"
+            ))
+        })?;
+    let mut lines = lines_of(data);
+    let mut fates: Vec<Option<ReverseBlameLine>> = vec![None; lines.len()];
+    // Each line still there: its number at the start, and where it is in the version being looked at
+    let mut pending: Vec<(usize, usize)> = (0..lines.len()).map(|n| (n, n)).collect();
+    let (mut sha, mut at_path) = (from.clone(), path.as_str().to_owned());
+    for child_sha in commits_after(commits, from, to)? {
+        let (parent, child) = (&commits[&sha], &commits[&child_sha]);
+        let next = path_after(&parent.files, &child.files, &at_path).map(|next_path| {
+            let next = lines_of(&child.files[&next_path]);
+            (next_path, next)
+        });
+        // Deleted with the file: every line gone
+        let map = next.as_ref().map_or_else(
+            || vec![None; lines.len()],
+            |(_, next)| new_lines(&lines, next),
+        );
+        let mut still = Vec::with_capacity(pending.len());
+        for (start, n) in pending {
+            match map[n] {
+                Some(later) => still.push((start, later)),
+                None => {
+                    fates[start] = Some(ReverseBlameLine {
+                        line: number(start),
+                        last: LineOrigin {
+                            commit: sha.clone(),
+                            path: ProjectPath::parse(&at_path)?,
+                            line: number(n),
+                        },
+                        deleted_by: Some(child_sha.clone()),
+                    });
+                }
+            }
+        }
+        pending = still;
+        if let Some((next_path, next)) = next {
+            (at_path, lines) = (next_path, next);
+        }
+        sha = child_sha;
+    }
+    // Lasting to the end
+    for (start, n) in pending {
+        fates[start] = Some(ReverseBlameLine {
+            line: number(start),
+            last: LineOrigin {
+                commit: sha.clone(),
+                path: ProjectPath::parse(&at_path)?,
+                line: number(n),
+            },
+            deleted_by: None,
+        });
+    }
+    Ok(fates.into_iter().flatten().collect())
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use super::patch::{self, Files};
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, blame, changes, id, tree_id};
 use crate::{
     BlameLine, Diff, DiffOptions, FileChange, Gitlink, ListedFile, ListedSubmodule, Listing, Rev,
-    Vcs, VersionControl, WHOLE_TREE,
+    ReverseBlameLine, Vcs, VersionControl, WHOLE_TREE,
 };
 
 /// The version control of a [`FakeRepository`].
@@ -83,6 +83,37 @@ impl FakeRepository {
             // `HEAD` with no commit held: an empty history
             None => (self.head.as_ref() == Some(&sha)).then(Files::new),
         }
+    }
+
+    /// What a blame of `path` (as the project shows it) over `from..to` reads, refused as git refuses an end it hasn't
+    /// or a path outside it.
+    fn blame_ends(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<blame::BlameEnds> {
+        let commit = |rev: &Rev| {
+            self.resolve_commit(rev.as_str())
+                .filter(|sha| self.commits.contains_key(sha))
+                .ok_or_else(|| {
+                    Error::failed(format!("git blame failed: fatal: bad revision '{rev}'"))
+                })
+        };
+        let folder = self
+            .shown_folder
+            .as_deref()
+            .map(ProjectPath::parse)
+            .transpose()?;
+        let inside = match &folder {
+            Some(folder) => path
+                .as_str()
+                .strip_prefix(&format!("{folder}/"))
+                .ok_or_else(|| Error::Invalid(format!("{path} isn't in this repository")))
+                .and_then(ProjectPath::parse)?,
+            None => path.clone(),
+        };
+        Ok(blame::BlameEnds {
+            from: commit(from)?,
+            to: commit(to)?,
+            path: inside,
+            folder,
+        })
     }
 
     fn files_or_refuse(&self, rev: &Rev) -> Result<Files> {
@@ -507,26 +538,24 @@ impl VersionControl for FakeGit {
     /// As git's: the path as the project shows it, and each origin's too, under a submodule's folder.
     fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>> {
         let repo = self.repo();
-        let commit = |rev: &Rev| {
-            repo.resolve_commit(rev.as_str())
-                .filter(|sha| repo.commits.contains_key(sha))
-                .ok_or_else(|| {
-                    Error::failed(format!("git blame failed: fatal: bad revision '{rev}'"))
-                })
-        };
-        let (from, to) = (commit(from)?, commit(to)?);
-        let shown = repo
-            .shown_folder
-            .as_ref()
-            .map(|folder| format!("{folder}/"))
-            .unwrap_or_default();
-        let inside = path
-            .as_str()
-            .strip_prefix(&shown)
-            .ok_or_else(|| Error::Invalid(format!("{path} isn't in this repository")))?;
-        let mut lines = blame::blame(&repo.commits, &from, &to, &ProjectPath::parse(inside)?)?;
+        let ends = repo.blame_ends(from, to, path)?;
+        let mut lines = blame::blame(&repo.commits, &ends.from, &ends.to, &ends.path)?;
         for origin in lines.iter_mut().filter_map(|line| line.origin.as_mut()) {
-            origin.path = ProjectPath::parse(&format!("{shown}{}", origin.path))?;
+            origin.path = ends.shown(&origin.path);
+        }
+        Ok(lines)
+    }
+    fn blame_reverse(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        path: &ProjectPath,
+    ) -> Result<Vec<ReverseBlameLine>> {
+        let repo = self.repo();
+        let ends = repo.blame_ends(from, to, path)?;
+        let mut lines = blame::blame_reverse(&repo.commits, &ends.from, &ends.to, &ends.path)?;
+        for line in &mut lines {
+            line.last.path = ends.shown(&line.last.path);
         }
         Ok(lines)
     }

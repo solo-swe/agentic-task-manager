@@ -167,4 +167,114 @@ fn a_submodules_blame_names_its_paths_from_the_projects_root() {
         refused.to_string().contains("isn't in this repository"),
         "{refused}"
     );
+    assert_eq!(
+        reverse_row(&*lib, "base", "two", "vendor/lib/a.md"),
+        [
+            "two:vendor/lib/a.md:1 -",
+            "base:vendor/lib/a.md:2 two",
+            "two:vendor/lib/a.md:3 -"
+        ]
+    );
+}
+
+/// `vcs`'s reverse blame of `file` over `from..to`, as a row: each line of the file at `from` as
+/// `commit:path:line deleted_by` (where it last was, and the commit that deleted it, `-` for none)
+fn reverse_row(vcs: &dyn VersionControl, from: &str, to: &str, file: &str) -> Vec<String> {
+    let name = |commit: &atm_common::ObjectId| {
+        (*NAMES.iter().find(|name| id(name) == *commit).unwrap()).to_owned()
+    };
+    vcs.blame_reverse(&r(from), &r(to), &path(file))
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(n, line)| {
+            assert_eq!(line.line.0 as usize, n + 1, "numbered from 1, in order");
+            let last = &line.last;
+            let by = line
+                .deleted_by
+                .as_ref()
+                .map_or_else(|| "-".to_owned(), name);
+            format!("{}:{}:{} {by}", name(&last.commit), last.path, last.line.0)
+        })
+        .collect()
+}
+
+#[test]
+fn each_line_at_the_start_is_the_last_commit_that_had_it_and_the_one_that_deleted_it() {
+    let vcs = history().handle();
+    let cases: &[(&str, &str, &str, &[&str])] = &[
+        // nothing in the range: every line lasts, where it is
+        (
+            "base",
+            "base",
+            "a.md",
+            &["base:a.md:1 -", "base:a.md:2 -", "base:a.md:3 -"],
+        ),
+        // changed right after the start: last at the start, deleted by the next commit
+        (
+            "base",
+            "two",
+            "a.md",
+            &["two:a.md:1 -", "base:a.md:2 two", "two:a.md:3 -"],
+        ),
+        (
+            "two",
+            "three",
+            "a.md",
+            &["three:a.md:1 -", "two:a.md:2 three", "three:a.md:3 -"],
+        ),
+        // through a rename and a line put on top: those lasting found at the end, at their new path and line
+        (
+            "base",
+            "four",
+            "a.md",
+            &["four:b.md:2 -", "base:a.md:2 two", "four:b.md:4 -"],
+        ),
+    ];
+    for (from, to, file, expected) in cases {
+        assert_eq!(
+            reverse_row(&*vcs, from, to, file),
+            *expected,
+            "{from}..{to} {file}"
+        );
+    }
+}
+
+#[test]
+fn a_file_deleted_in_the_range_has_every_line_deleted_by_that_commit() {
+    let mut repo = history();
+    repo.commit_on_head("root", "root", &[("c.md", None)]);
+    let vcs = repo.handle();
+    assert_eq!(
+        reverse_row(&*vcs, "added", "root", "c.md"),
+        ["added:c.md:1 root"]
+    );
+    // and an empty file: no lines
+    let mut empty = FakeRepository::default();
+    empty.commit_on_head("base", "base", &[("e.md", Some(b""))]);
+    empty.commit_on_head("two", "two", &[("e.md", None)]);
+    assert_eq!(
+        reverse_row(&*empty.handle(), "base", "two", "e.md"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_reverse_blame_refuses_a_file_not_at_from_an_end_not_held_and_a_from_not_before_to() {
+    let vcs = history().handle();
+    let cases = [
+        ("base", "four", "b.md", "no such path b.md"),
+        ("gone", "two", "a.md", "bad revision 'gone'"),
+        ("base", "gone", "a.md", "bad revision 'gone'"),
+        ("three", "two", "a.md", "isn't in the history of"),
+    ];
+    for (from, to, file, says) in cases {
+        let refused = vcs
+            .blame_reverse(&r(from), &r(to), &path(file))
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains(says),
+            "{from}..{to} {file}: {refused}"
+        );
+    }
 }

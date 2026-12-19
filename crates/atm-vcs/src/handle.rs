@@ -11,7 +11,9 @@ use atm_common::document::DocumentSubmodule;
 use atm_common::{FileStamp, ObjectId, ProjectPath, Result};
 use atm_fs::git::Git;
 
-use crate::{BlameLine, Diff, DiffOptions, FileChange, GitVcs, Gitlink, Listing, Rev};
+use crate::{
+    BlameLine, Diff, DiffOptions, FileChange, GitVcs, Gitlink, Listing, Rev, ReverseBlameLine,
+};
 
 /// What atm asks of a project's version control.
 #[allow(missing_docs, clippy::missing_errors_doc)] // reason: each is GitVcs's method of the same name, documented there
@@ -59,6 +61,12 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<ObjectId>;
     fn submodules_at(&self, commit: &Rev) -> Result<Vec<Gitlink>>;
     fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>>;
+    fn blame_reverse(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        path: &ProjectPath,
+    ) -> Result<Vec<ReverseBlameLine>>;
     // Diffs and trees
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>>;
     fn diff_range<'a>(&self, base: &Rev, head: &Rev, leave_out: &[&'a str]) -> Result<Diff>;
@@ -225,6 +233,14 @@ impl VersionControl for GitVcs {
     }
     fn blame(&self, from: &Rev, to: &Rev, path: &ProjectPath) -> Result<Vec<BlameLine>> {
         GitVcs::blame(self, from, to, path)
+    }
+    fn blame_reverse(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        path: &ProjectPath,
+    ) -> Result<Vec<ReverseBlameLine>> {
+        GitVcs::blame_reverse(self, from, to, path)
     }
     fn file_changes(&self, from: &Rev, to: &Rev, options: &DiffOptions) -> Result<Vec<FileChange>> {
         GitVcs::file_changes(self, from, to, options)
