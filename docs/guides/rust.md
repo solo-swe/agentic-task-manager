@@ -32,7 +32,8 @@ Written in American English, atm's output, names and comments alike: `labeled`, 
   declares, so the compiler checks the layer rule, and `tests/scripts/layers.test.mjs` checks the `Cargo.toml` files.
 - **Module files:** `foo.rs` next to a `foo/` directory, never `foo/mod.rs`.
 - **Visibility:** `pub` only for the crate's API; `pub(crate)` for the rest.
-- **IDs are newtypes** (`TaskId`, `SprintId`, `ProjectId`, …), never bare `String` in APIs.
+- **IDs are newtypes** (`TaskId`, `SprintId`, `ProjectId`, …), never bare `String` in APIs; so is every other value
+  with a meaning (Naming and types, *Strongly typed*).
 
 ## Naming and types
 
@@ -40,6 +41,20 @@ The rules in [AGENTS.md](../../AGENTS.md) (Naming and types), as they apply in R
 
 - **Structs, enums, associated types and type aliases are concrete nouns:** what the data is, never what
   happened to it. `ExecutionReport`, not `Ran`; `SearchMatch`, not `Found`; `VerifiedPayload`, not `Validated`.
+- **Strongly typed, no bare primitives:** a field, parameter or return value is a primitive (`String`, `&str`, `u32`,
+  `i64`, `usize`, `bool`, …) only when what it models really is one: a count of items, an index into a slice, a byte
+  buffer. Everything with a meaning of its own gets a type that says it:
+  - **a string or a number with a meaning** is a newtype: `RoundNumber(u32)`, `LineNumber(u32)`,
+    `CommentBody(String)`, `Snippet(String)`, `RecipeVersion(u32)`, as `TaskId` and `CommitId` are. It validates in
+    its constructor, so a value of it is always a good one, and the compiler keeps a line number out of a round's
+    place;
+  - **a point in time** is atm-common's `Instant` (UTC, to the second, written as atm writes times), never a `String`,
+    an `i64` of seconds, or `std::time::Instant` (a monotonic reading that can't be written down); a length of time is
+    `std::time::Duration`; a calendar day is `Date`;
+  - **text in a known format** is its type: `Markdown`, `RepoPath`, a URL type, never `String`;
+  - **a yes/no about the domain** is an `Option` of what it records or an enum naming the states
+    (`resolution: Option<Resolution>`, holding who resolved it and when, not `resolved: bool`), as the next rule says.
+  In a design document's sketches too: a type a sketch names is the type the code will have.
 - **A newtype wraps a domain value** (an ID, a path, a version), never a `bool` or a status flag:
   `struct Ran(bool)` is written as a `Result`, an `Option`, or an enum that names the outcomes
   (`enum TaskOutcome { Completed, Skipped }`). A function that "did or didn't" returns that, not a wrapper.

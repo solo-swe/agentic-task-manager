@@ -112,16 +112,17 @@ classDiagram
     whole() DiffRecipe
   }
   class Round {
-    number: u32
+    number: RoundNumber
     commit: CommitId
     note: Markdown
+    at: Instant
   }
   class DiffRecipe {
     <<derived>>
     from: CommitId
     to: CommitId
     options: DiffOptions
-    version: u32
+    version: RecipeVersion
   }
   class LiveReview {
     worktree: WorktreePath
@@ -133,15 +134,20 @@ classDiagram
   class Chain {
     id: ChainId
     anchor: Anchor
-    made_in: u32
-    snippet: String
+    made_in: RoundNumber
+    snippet: Snippet
     comments: Vec~Comment~
+    resolution: Option~Resolution~
   }
   class Comment {
     id: CommentId
     author: Actor
-    body: String
-    resolved: bool
+    at: Instant
+    body: Markdown
+  }
+  class Resolution {
+    by: Actor
+    at: Instant
   }
   class Anchor {
     <<enumeration>>
@@ -153,13 +159,13 @@ classDiagram
   class LineOrigin {
     commit: CommitId
     path: RepoPath
-    line: u32
+    line: LineNumber
   }
 
   %% Whose line is it: derived, never stored
   class LineOwner {
     <<derived>>
-    line: u32
+    line: LineNumber
     origin: LineOrigin
     owner: Owner
   }
@@ -201,6 +207,7 @@ classDiagram
   LiveReview "1" *-- "*" Chain
 
   Chain "1" *-- "1..*" Comment
+  Chain "1" *-- "0..1" Resolution
   Chain --> Anchor
   Anchor --> LineOrigin
   LineOrigin --> Commit : origin
@@ -235,7 +242,8 @@ What each one is, and what it promises:
   lines, binary files) and a version. It is the cache key.
 - **LiveReview:** a worktree and a baseline the user may change. It has no rounds.
 - **Chain:** a thread of comments at one **Anchor**. It also keeps the round it was made in and the **snippet** of the
-  lines it was made on, so it can still be shown when its lines are gone.
+  lines it was made on, so it can still be shown when its lines are gone. Its **Resolution**, once it has one, says
+  who resolved it and when; an open chain has none (not a `resolved: bool`).
 - **Anchor:** where a chain points.
   - `Line`: a blame origin.
   - `Live`: a position in an uncommitted file.
@@ -247,7 +255,10 @@ What each one is, and what it promises:
   comparing. Recorded once, keyed by its old and new heads, and applied to `CommitOwners` and the anchors; applying it
   again changes nothing (§4.6).
 
-The names keep the repository's rule (AGENTS.md, *Naming and types*): concrete nouns, and enums for outcomes.
+The names keep the repository's rule (AGENTS.md, *Naming and types*): concrete nouns, and enums for outcomes. Every
+value is strongly typed (the [Rust guide](../guides/rust.md), *Strongly typed*): numbers and strings with a meaning
+are newtypes (`RoundNumber`, `LineNumber`, `LineRange`, `Snippet`, `RecipeVersion`), text in a format is its type
+(`Markdown`, `RepoPath`), and a time is atm-common's `Instant`.
 
 ## 4. The critical code
 
@@ -265,28 +276,37 @@ impl CodeReview {
 
     /// Adds a round at `commit`, with its author's note (`--summary-file`). Refused when the commit doesn't descend
     /// from where the round starts (a rewrite is recorded first, §4.6), so every round is a range of real history.
-    pub fn add_round(&mut self, commit: CommitId, note: Markdown, vcs: &impl VersionControl) -> Result<&Round> {
-        let start = self.start_of(self.rounds.len() as u32 + 1);
+    pub fn add_round(&mut self, commit: CommitId, note: Markdown, at: Instant, vcs: &impl VersionControl) -> Result<&Round> {
+        let number = self.next_round();
+        let start = self.start_of(number);
         if !vcs.is_ancestor(start, &commit)? {
             return Err(Error::NotAfter { commit, start: start.clone() });
         }
-        self.rounds.push(Round { number: self.rounds.len() as u32 + 1, commit, note });
+        self.rounds.push(Round { number, commit, note, at });
         Ok(self.rounds.last().expect("just pushed"))
+    }
+
+    fn next_round(&self) -> RoundNumber {
+        self.rounds.last().map_or(RoundNumber::FIRST, |r| r.number.next())
+    }
+
+    /// The round numbered `n`. Rounds are numbered from 1 with no gaps, so `n` is its place in the list plus one.
+    fn round(&self, n: RoundNumber) -> &Round {
+        &self.rounds[n.index()]
     }
 
     /// Where round `n` starts: the round before's commit, or the baseline for round 1. Never stored: derived from the
     /// rounds, so a round can't disagree with the one before it.
-    fn start_of(&self, n: u32) -> &CommitId {
-        match n {
-            1 => &self.baseline,
-            n => &self.rounds[n as usize - 2].commit,
+    fn start_of(&self, n: RoundNumber) -> &CommitId {
+        match n.previous() {
+            None => &self.baseline,
+            Some(before) => &self.round(before).commit,
         }
     }
 
     /// Round `n`'s own change: start_of(n)..its commit.
-    pub fn recipe(&self, n: u32, options: DiffOptions) -> DiffRecipe {
-        let round = &self.rounds[n as usize - 1];
-        DiffRecipe::new(self.start_of(n), &round.commit, options)
+    pub fn recipe(&self, n: RoundNumber, options: DiffOptions) -> DiffRecipe {
+        DiffRecipe::new(self.start_of(n), &self.round(n).commit, options)
     }
 
     /// The whole review so far: baseline..the last round's commit (the review page's "all rounds").
@@ -295,9 +315,20 @@ impl CodeReview {
     }
 
     /// Rounds `n` to `m` together: start_of(n)..round m's commit.
-    pub fn span(&self, n: u32, m: u32, options: DiffOptions) -> DiffRecipe {
-        DiffRecipe::new(self.start_of(n), &self.rounds[m as usize - 1].commit, options)
+    pub fn span(&self, n: RoundNumber, m: RoundNumber, options: DiffOptions) -> DiffRecipe {
+        DiffRecipe::new(self.start_of(n), &self.round(m).commit, options)
     }
+}
+
+/// A round's number: 1 for the first, one more for each after it. Never 0.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct RoundNumber(NonZeroU32);
+
+impl RoundNumber {
+    pub const FIRST: Self = Self(NonZeroU32::MIN);
+    pub fn next(self) -> Self { Self(self.0.checked_add(1).expect("fewer than 4 billion rounds")) }
+    pub fn previous(self) -> Option<Self> { NonZeroU32::new(self.0.get() - 1).map(Self) }
+    fn index(self) -> usize { self.0.get() as usize - 1 }
 }
 ```
 
@@ -359,11 +390,11 @@ commit message (`feat(ATM-1071): …`), as atm does today. With neither, the own
 ### 4.4 A comment's anchor
 
 ```rust
-/// The anchor of a comment made on lines `start..=end` of `path`, as shown in `head`: the first line's blame origin.
+/// The anchor of a comment made on `lines` of `path`, as shown in `head`: the first line's blame origin.
 /// The snippet is kept with it, to show when the lines are gone.
-fn anchor_at(head: &CommitId, path: &RepoPath, start: u32, end: u32, vcs: &impl VersionControl) -> Result<(Anchor, String)> {
-    let line = vcs.blame_line(head, path, start)?; // origin of that one line, whatever commit last changed it
-    let snippet = vcs.lines(head, path, start..=end)?;
+fn anchor_at(head: &CommitId, path: &RepoPath, lines: LineRange, vcs: &impl VersionControl) -> Result<(Anchor, Snippet)> {
+    let line = vcs.blame_line(head, path, lines.first())?; // origin of that one line, whatever commit last changed it
+    let snippet = Snippet::from(vcs.lines(head, path, lines)?);
     Ok((Anchor::Line(LineOrigin { commit: line.commit, path: line.path, line: line.number }), snippet))
 }
 ```
@@ -377,7 +408,7 @@ way, to a commit older than the baseline.
 ```rust
 pub enum Placement {
     /// The anchored line is in this head, at `line`.
-    On { path: RepoPath, line: u32 },
+    On { path: RepoPath, line: LineNumber },
     /// A later commit changed or deleted it: shown outdated, with the chain's snippet, naming that commit.
     Outdated { by: CommitId },
     /// The anchor's commit is gone and no rewrite maps it (§6, C10): shown outdated, with the snippet.
