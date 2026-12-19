@@ -6041,9 +6041,9 @@
         "docs/review-page-design.md"
       ],
       "created_at": "2026-12-06T22:42:46Z",
-      "updated_at": "2026-12-19T07:12:47Z",
+      "updated_at": "2026-12-19T07:14:27Z",
       "created_by": "claude:04f0ee31",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "related": [
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
@@ -6061,15 +6061,14 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "44b2d4fe30c8b3acc7f87d8b6d411dd514936b3c",
+      "commit": "9c5ab2756e2558cd41f95441702cce382f88f0a2",
       "code_reviews": [
         {
           "id": "01a28b2d-2397-7498-8a2f-3b50968f7fee",
           "ref": "CR-458"
         }
       ],
-      "review_requested_at": "2026-12-18T22:02:01Z",
-      "review_state": "changes_requested",
+      "review_requested_at": "2026-12-19T07:14:27Z",
       "notes": [
         {
           "at": "2026-12-18T22:02:01Z",
@@ -6082,9 +6081,22 @@
           "kind": "rejection",
           "text": "CR-458 round 1: 4 open comments",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-19T07:14:27Z",
+          "kind": "review",
+          "text": "CR-458: round 2",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-19T07:12:47Z"
+      "reviews": [
+        {
+          "from": "2026-12-18T22:02:01Z",
+          "to": "2026-12-19T07:12:47Z",
+          "outcome": "changes_requested"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a24d86-265b-71f6-9c44-333669e96580",
