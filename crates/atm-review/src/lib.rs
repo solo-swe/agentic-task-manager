@@ -20,6 +20,7 @@ pub mod open;
 pub mod rounds;
 pub mod rules;
 pub mod store;
+pub mod waiting;
 
 #[cfg(test)]
 mod store_contract;

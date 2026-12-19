@@ -129,7 +129,7 @@ pub struct ListedReview {
     /// Whether its decision or round is the reader's ([`needs`]).
     pub needs_you: bool,
     /// What it waits on the reader for ([`waiting_for`]), if anything.
-    pub waiting: Option<&'static str>,
+    pub waiting: Option<super::WaitReason>,
     /// When it began waiting on its reviewers: its latest round's time (ATM-610, the list's "waited 3 days").
     pub waiting_since: Option<atm_common::Instant>,
     /// Decided, approved or closed (ATM-714): atm's rule, which the list's groups read instead of their own copy.

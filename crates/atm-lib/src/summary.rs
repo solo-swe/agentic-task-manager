@@ -684,7 +684,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     // it, so it isn't counted again
     let waiting_reviews = crate::review_pages::waiting_reviews(project);
     let waiting_ids: std::collections::HashSet<&atm_common::review::ReviewId> =
-        waiting_reviews.iter().map(|(h, _)| &h.id).collect();
+        waiting_reviews.iter().map(|w| &w.header.id).collect();
     let through_review = |t: &Task| {
         t.code_reviews()
             .filter_map(CodeReviewLink::id)
@@ -760,7 +760,9 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
             };
             waiting_reviews
                 .iter()
-                .filter(|(h, _)| h.tasks.is_empty() || h.tasks.iter().any(names_sprint_task))
+                .filter(|w| {
+                    w.header.tasks.is_empty() || w.header.tasks.iter().any(names_sprint_task)
+                })
                 .count()
         }
     };
@@ -804,11 +806,11 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         needs_you_tasks,
         needs_you_reviews: waiting_reviews
             .iter()
-            .map(|(h, why)| ReviewForYou {
-                id: h.id.clone(),
-                reference: h.reference.clone(),
-                title: capped(Some(&h.title)),
-                why,
+            .map(|w| ReviewForYou {
+                id: w.header.id.clone(),
+                reference: w.header.reference.clone(),
+                title: capped(Some(&w.header.title)),
+                why: w.reason,
             })
             .collect(),
         git: git_summary(project, &tasks),

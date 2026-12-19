@@ -237,6 +237,15 @@ pub trait ReviewStore {
             .collect()
     }
 
+    /// The reviews waiting on `me`, and why, the longest waiting first ([`crate::waiting`]): every project's summary
+    /// asks it on each refresh. The default reads every review; a store with an index answers from it.
+    ///
+    /// # Errors
+    /// When the reviews can't be read.
+    fn waiting_on(&self, me: &Actor) -> Result<Vec<crate::waiting::WaitingReview>> {
+        Ok(crate::waiting::waiting_on(self.reviews()?, me))
+    }
+
     /// What it holds that atm can't read, a line each (for `atm doctor`); none for a store that only keeps what it
     /// was given.
     ///
